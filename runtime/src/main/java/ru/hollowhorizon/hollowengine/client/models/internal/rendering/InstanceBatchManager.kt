@@ -5,7 +5,7 @@ import org.joml.Matrix3f
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.models.internal.Material
 import ru.hollowhorizon.hollowengine.client.models.internal.packedLight
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshAttachment
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.utils.InstancingEntityInfo
 import ru.hollowhorizon.hollowengine.client.utils.instancingBackend
 import ru.hollowhorizon.hollowengine.client.utils.instancingEntityInfo
@@ -127,7 +127,7 @@ internal class KeptSlots(var material: Material, slotCount: Int) {
 
 fun RenderContext.submitStatic(
     geometry: StaticGeometry,
-    meshes: Array<MeshAttachment?>,
+    meshes: Array<MeshSurface?>,
     kept: StaticSubmissions,
     poseVersion: Int,
     appearanceVersion: Int,
@@ -185,7 +185,7 @@ fun RenderContext.submitStatic(
 }
 
 /** Brings [slots] up to date: which slots of [part] draw in [material], and their matrices after a new pose. */
-private fun fillSlots(part: StaticPart, meshes: Array<MeshAttachment?>, material: Material, slots: KeptSlots, poseVersion: Int) {
+private fun fillSlots(part: StaticPart, meshes: Array<MeshSurface?>, material: Material, slots: KeptSlots, poseVersion: Int) {
     var changed = slots.poseVersion != poseVersion
     part.slots.forEach { slot ->
         val shown = meshes[slot.index]?.let { it.isVisible && it.material == material } == true

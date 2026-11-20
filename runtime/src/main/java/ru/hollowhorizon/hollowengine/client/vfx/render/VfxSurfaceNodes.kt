@@ -110,15 +110,16 @@ internal class VfxPrimitiveNode(private val spec: VfxSurfaceSpec, node: VfxNodeR
     }
     private val meshId = node.sceneObject.components.entries.firstOrNull { it.value is Mesh }?.key
         ?: node.sceneObject.attach(mesh, id = MeshBinding)
-    private var geometry: MeshGeometry = mesh.geometry
+    private var geometry: MeshGeometry = checkNotNull(mesh.geometry)
     private var material = spec.material
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {
         if (!node.sceneObject.componentEnabled(meshId)) return
         val current = node.sceneObject.component(meshId) as? Mesh ?: return
+        val nextGeometry = current.geometry ?: return
         if (current != mesh) {
             mesh = current
-            geometry = current.geometry
+            geometry = nextGeometry
             material = spec.material.copy(texture = current.texture)
         }
 

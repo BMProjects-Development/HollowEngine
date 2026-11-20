@@ -8,7 +8,6 @@ import ru.hollowhorizon.hollowengine.client.vfx.render.SceneMeshDraw
 import ru.hollowhorizon.hollowengine.client.vfx.render.meshes
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.ComponentActivity
-import ru.hollowhorizon.hollowengine.common.scene.Updatable
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.BoundsBuilder
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBlend
@@ -25,14 +24,28 @@ internal class SceneMeshes : SceneDrawSystem {
     override val hasDraws: Boolean get() = active.isNotEmpty()
 
     override fun onStateChanged(binding: SceneComponentKey, state: ComponentActivity) {
-        if (state == ComponentActivity.ACTIVE) active.getOrPut(binding, ::MeshBinding)
-        else active.remove(binding)
+        if (state == ComponentActivity.ACTIVE && (binding.value as? Mesh)?.geometry != null) {
+            active.getOrPut(binding, ::MeshBinding)
+        } else {
+            active.remove(binding)
+        }
+    }
+
+    override fun onValueChanged(binding: SceneComponentKey, value: Any) {
+        if (value is Mesh && value.geometry != null) {
+            if (binding.owner.isActive && binding.owner.componentEnabled(binding.id)) {
+                active.getOrPut(binding, ::MeshBinding)
+            }
+        } else {
+            active.remove(binding)
+        }
     }
 
     override fun collect(frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
         for ((key, binding) in active) {
             if (!key.owner.modelVisible || VfxBranch.drawsMesh(key.owner, key.id)) continue
             val mesh = key.value as? Mesh ?: continue
+            if (mesh.geometry == null) continue
             binding.update(mesh)
             val draw = frame.meshes().submit(frame, key, binding.draw) ?: continue
             key.owner.worldTransform.copyTo(draw.matrix).mulLocal(sceneToView)
@@ -47,18 +60,20 @@ internal class SceneMeshes : SceneDrawSystem {
         for (key in active.keys) {
             if (!key.owner.modelVisible || VfxBranch.drawsMesh(key.owner, key.id)) continue
             val mesh = key.value as? Mesh ?: continue
-            builder.include(mesh.localBounds(), key.owner.worldTransform)
+            val local = mesh.localBounds() ?: continue
+            builder.include(local, key.owner.worldTransform)
         }
         return builder.build()
     }
 
-    private class MeshBinding : Updatable<Mesh> {
+    private class MeshBinding {
         private var value: Mesh? = null
         lateinit var draw: SceneMeshDraw
             private set
 
-        override fun update(new: Mesh): Boolean {
-            if (value == new) return false
+        fun update(new: Mesh) {
+            val geometry = new.geometry ?: return
+            if (value == new) return
             val translucent = new.color.a < 1f
             val material = VfxMaterialSpec(
                 texture = ResourceLocation.tryParse(new.texture)?.toString() ?: Mesh.WHITE_TEXTURE,
@@ -66,9 +81,8 @@ internal class SceneMeshes : SceneDrawSystem {
                 lighting = VfxLighting.WORLD,
                 depthWrite = !translucent,
             )
-            draw = SceneMeshDraw(material, new.geometry, new.color)
+            draw = SceneMeshDraw(material, geometry, new.color)
             value = new
-            return true
         }
     }
 }

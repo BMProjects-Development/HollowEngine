@@ -2,18 +2,25 @@ package ru.hollowhorizon.hollowengine.common.ui.panels
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.models.RigAttachmentType
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 
 private const val LANG = "hollowengine.gui.ui_panel"
 
 /**
- * A panel declared in a `.ui.kts` script, hung on a bone or the whole model: a flat screen facing along +Z of its
+ * A panel declared in a `.ui.kts` script, hung on a scene node: a flat screen facing along +Z of its
  * place, [width] blocks across and as tall as the proportions of the panel make it.
  */
+@Registerable
+@Syncable
+@Attach(SceneObject::class)
 @Serializable
 @SerialName("hollowengine:rig/ui_panel")
+@EditorName("hollowengine.gui.rig_editor.kind_ui_panel")
 data class UiPanelAttachmentSpec(
     @EditorHidden
     val id: String = "panel",
@@ -33,7 +40,6 @@ data class UiPanelAttachmentSpec(
     @EditorName("$LANG.emissive")
     val emissive: Boolean = true,
 ) {
-    /** The running panel takes every change in place. */
     companion object {
         val TYPE = RigAttachmentType(
             "hollowengine:rig/ui_panel", UiPanelAttachmentSpec::class, UiPanelAttachmentSpec::id, serializer(),

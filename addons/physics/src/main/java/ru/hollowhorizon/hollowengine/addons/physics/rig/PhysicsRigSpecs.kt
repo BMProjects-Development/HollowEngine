@@ -10,6 +10,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
 import ru.hollowhorizon.hollowengine.common.models.RigAttachmentType
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.math.abs
 
@@ -50,6 +52,7 @@ data class BodyCollision(
 /**
  * Physics body on a bone.
  */
+@Attach(SceneObject::class)
 @Serializable
 @SerialName(RigidBodyAttachmentSpec.TYPE_ID)
 data class RigidBodyAttachmentSpec(
@@ -154,6 +157,7 @@ data class JointLimits(
 /**
  * What holds a bone's body to another one. Physical skeleton, which is not always the model's.
  */
+@Attach(SceneObject::class)
 @Serializable
 @SerialName(JointAttachmentSpec.TYPE_ID)
 data class JointAttachmentSpec(

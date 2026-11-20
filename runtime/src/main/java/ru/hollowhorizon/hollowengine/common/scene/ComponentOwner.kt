@@ -77,6 +77,8 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
 
     fun component(id: UUID): Any? = entries[id]?.data
 
+    fun lifecycle(id: UUID): ComponentLifecycle? = entries[id]?.lifecycle
+
     fun add(value: Any, id: UUID, enabled: Boolean): UUID {
         require(owner.accepts(value)) {
             "Component ${value::class.simpleName} is unavailable on this owner"

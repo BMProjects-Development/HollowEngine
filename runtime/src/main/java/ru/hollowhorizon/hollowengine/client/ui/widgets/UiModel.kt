@@ -26,9 +26,9 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderContext
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstance
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RenderModelNode
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.walk
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.isNodeVisible
 import ru.hollowhorizon.hollowengine.client.render.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
@@ -111,7 +111,7 @@ class ModelViewerState(model: String) : OrbitCamera {
     internal fun advanceZoom(frameNanos: Long) = zoomSpring.advance(frameNanos)
 
     /** The model's runtime node hierarchy (roots), for inspection UIs. */
-    val nodes: List<RenderModelNode>
+    val nodes: List<SceneObject>
         get() {
             attachment.ensureReady()
             return attachment.nodes
@@ -196,8 +196,8 @@ class ModelViewerState(model: String) : OrbitCamera {
     }
 
     /** Toggles a node's visibility (cascades to its children) and refreshes any tree UI. */
-    fun toggleNodeVisibility(node: RenderModelNode) {
-        node.isVisible = !node.isVisible
+    fun toggleNodeVisibility(node: SceneObject) {
+        node.isNodeVisible = !node.isNodeVisible
         nodeVisibilityRevision++
     }
 
@@ -209,7 +209,7 @@ class ModelViewerState(model: String) : OrbitCamera {
     /**
      * The bones under the pointer, nearest first.
      */
-    fun bonesAt(x: Float, y: Float, radius: Float = PICK_RADIUS): List<RenderModelNode> {
+    fun bonesAt(x: Float, y: Float, radius: Float = PICK_RADIUS): List<SceneObject> {
         val matrix = viewMatrix()
         val head = MutableVec3f()
         val tail = MutableVec3f()

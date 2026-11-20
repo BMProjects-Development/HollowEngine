@@ -1,14 +1,18 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model as ModelSpec
+import ru.hollowhorizon.hollowengine.common.models.ItemSlotAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.models.MaterialOverride
+import ru.hollowhorizon.hollowengine.common.models.Mesh
+import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.models.ModelAttachmentSpec
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
+import ru.hollowhorizon.hollowengine.common.models.RigItemSlot
 import ru.hollowhorizon.hollowengine.common.models.rigId
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -26,17 +30,14 @@ internal class ModelRenderScene private constructor(
     val root: SceneObject get() = instance.root
     private var imported: Map<SceneObject, Set<UUID>> = emptyMap()
 
-    /** Imports migrated rig entries as scene defaults so untouched entries follow the rig without baking into saves. */
-    fun bindComponents(rig: ModelRig, ready: Boolean = instance.model !== Model.EMPTY) {
+    /** Imports model meshes, material overrides, and rig entries as scene defaults without baking into saves. */
+    fun bindComponents(rig: ModelRig, assetId: String = "", ready: Boolean = instance.model !== Model.EMPTY) {
         val retained = buildMap<SceneObject, Set<UUID>> {
-            for ((node, specs) in sequenceOf(root to rig.attachments) + instance.poseNodesByIndex.values.asSequence()
-                .map { it to rig.bone(it.poseName)?.attachments.orEmpty() }) {
-                if (specs.isEmpty()) continue
+            for ((node, entries) in componentEntries(rig, assetId)) {
+                if (entries.isEmpty()) continue
                 val ids = LinkedHashSet<UUID>()
-                for (spec in specs) {
-                    val component = sceneComponentOf(spec)
+                for ((id, component) in entries) {
                     if (!node.accepts(component)) continue
-                    val id = rigComponentId(spec.rigId)
                     node.setDefaultComponent(id, component)
                     ids += id
                 }
@@ -53,18 +54,39 @@ internal class ModelRenderScene private constructor(
         if (ready) SceneTreeData.activateMount(root, syncOnly = true)
     }
 
-    fun respecComponents(rig: ModelRig) {
-        for ((node, specs) in sequenceOf(root to rig.attachments) + instance.poseNodesByIndex.values.asSequence().map {
-            it to rig.bone(it.poseName)?.attachments.orEmpty()
-        }) {
+    fun respecComponents(rig: ModelRig, assetId: String = "") {
+        for ((node, entries) in componentEntries(rig, assetId)) {
             if (node.isRemoved) continue
-            for (spec in specs) {
-                val component = sceneComponentOf(spec)
+            for ((id, component) in entries) {
                 if (!node.accepts(component)) continue
-                val id = rigComponentId(spec.rigId)
                 node.setDefaultComponent(id, component)
             }
         }
+    }
+
+    private fun componentEntries(rig: ModelRig, assetId: String): Sequence<Pair<SceneObject, List<Pair<UUID, Any>>>> =
+        sequenceOf(root to rig.attachments.map { rigComponentId(it.rigId) to sceneComponentOf(it) }) +
+            instance.poseNodesByIndex.values.asSequence().map { node ->
+                val list = ArrayList<Pair<UUID, Any>>()
+                val definition = node.source as NodeDefinition
+                if (definition.mesh != null) {
+                    list += ASSET_MESH_COMPONENT_ID to Mesh(source = MeshSource.Asset(assetId))
+                }
+                val bone = rig.bone(node.poseName)
+                bone?.material?.let { materialName ->
+                    list += MATERIAL_OVERRIDE_COMPONENT_ID to MaterialOverride(material = materialName)
+                }
+                val specs = if (bone != null) bone.attachments else defaultItemSlotsFor(node.poseName)
+                for (spec in specs) {
+                    list += rigComponentId(spec.rigId) to sceneComponentOf(spec)
+                }
+                node to list
+            }
+
+    private fun defaultItemSlotsFor(boneName: String): List<Any> = when (boneName) {
+        "RightHandItem" -> listOf(ItemSlotAttachmentSpec(id = "item", slot = RigItemSlot.MAINHAND))
+        "LeftHandItem" -> listOf(ItemSlotAttachmentSpec(id = "item", slot = RigItemSlot.OFFHAND))
+        else -> emptyList()
     }
 
     private fun sceneComponentOf(spec: Any): Any = when (spec) {
@@ -80,13 +102,13 @@ internal class ModelRenderScene private constructor(
         instance.setRigBones(rig).forEach { HollowEngine.LOGGER.warn("Rig rebuild removed scene subtree '{}'", it) }
     }
 
-    fun bindNodes(owner: ModelAttachment, materials: (Material) -> Material): List<RenderModelNode> = buildList {
+    /** Initializes model visibility on pose nodes and returns the root pose [SceneObject]s. */
+    fun preparePoseNodes(): List<SceneObject> = buildList {
         for (node in instance.poseNodesByIndex.values) {
             val definition = node.source as NodeDefinition
             val parent = node.poseParent
             node.setModelVisibility(definition.visible && parent?.modelVisible != false, includeChildren = false)
-            val binding = RenderModelNode(node, definition, owner, materials)
-            if (parent == null) add(binding)
+            if (parent == null) add(node)
         }
     }
 
@@ -96,23 +118,21 @@ internal class ModelRenderScene private constructor(
     }
 
     companion object {
+        private val ASSET_MESH_COMPONENT_ID = UUID.nameUUIDFromBytes("hollowengine:asset_mesh".toByteArray(StandardCharsets.UTF_8))
+        private val MATERIAL_OVERRIDE_COMPONENT_ID = UUID.nameUUIDFromBytes("hollowengine:material_override".toByteArray(StandardCharsets.UTF_8))
+
         fun create(
-            parent: Attachment?,
             model: Model,
             root: SceneObject?,
             collectSceneSystems: Boolean,
             asset: String? = null,
         ): ModelRenderScene {
-            val scene = if (root == null) Scene(
-                ClientSceneContext(),
-                parent?.let(::AttachmentSceneTransform),
-            ) else null
+            val scene = if (root == null) Scene(ClientSceneContext()) else null
             try {
                 val mount = root ?: checkNotNull(scene).create("model").also {
                     if (asset != null) it.modelMountAsset = asset
                 }
-                val context =
-                    if (collectSceneSystems && (scene != null || parent == null)) mount.scene.context as? ClientSceneContext else null
+                val context = if (collectSceneSystems) mount.scene.context as? ClientSceneContext else null
                 return ModelRenderScene(scene, ModelSceneInstance.mount(mount, model), context)
             } catch (exception: Exception) {
                 try {

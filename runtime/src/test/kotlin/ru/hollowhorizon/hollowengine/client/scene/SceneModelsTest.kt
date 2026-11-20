@@ -17,6 +17,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -46,12 +47,11 @@ class SceneModelsTest {
     }
 
     @Test
-    fun `Model component mounts, updates rig in place via Updatable, suspends, and cleans up mounts on detach`() {
+    fun `Model component mounts, updates rig in place, remounts on asset change, suspends, and cleans up on detach`() {
         val context = ClientSceneContext()
         Scene(context).use { scene ->
             val node = scene.create("prop")
-            val initial = Model(model = "")
-            val id = node.attach(initial)
+            val id = node.attach(Model(model = ""))
 
             val first = assertNotNull(node.modelAttachmentOf(id))
             val mount = first.sceneRoot
@@ -60,7 +60,6 @@ class SceneModelsTest {
 
             val updatedRig = ModelRig(bones = mapOf("root" to RigBone(pose = RigPose(position = Vec3f(0f, 1f, 0f)))))
             node.setComponent(id, Model(model = "", rig = updatedRig))
-            assertSame(initial, node.component(id))
             val afterRig = assertNotNull(node.modelAttachmentOf(id))
             assertSame(first, afterRig)
             assertEquals(updatedRig, afterRig.rig)
@@ -73,9 +72,15 @@ class SceneModelsTest {
             node.setEnabled(true)
             assertSame(first, node.modelAttachmentOf(id))
 
+            // Changing the model asset path unmounts the previous branch and mounts a fresh one.
+            node.setComponent(id, Model(model = " "))
+            assertTrue(mount.isRemoved)
+            val remounted = assertNotNull(node.modelAttachmentOf(id))
+            assertNotSame(first, remounted)
+
             node.detach(id)
             assertNull(node.modelAttachmentOf(id))
-            assertTrue(mount.isRemoved)
+            assertTrue(remounted.sceneRoot.isRemoved)
         }
     }
 

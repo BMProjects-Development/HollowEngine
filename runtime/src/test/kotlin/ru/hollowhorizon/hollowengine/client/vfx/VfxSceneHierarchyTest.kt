@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshShape
+import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
 import ru.hollowhorizon.hollowengine.common.scene.applyTo
@@ -75,7 +76,7 @@ class VfxSceneHierarchyTest {
         assertEquals(MeshShape.PLANE, (mesh as Mesh).shape)
         val edit = SceneEdit.Component(
             owner.address, binding, owner.editComponentData(binding, syncOnly = false),
-            SceneComponentData.encode(mesh.copy(shape = MeshShape.CUBE), enabled = true),
+            SceneComponentData.encode(mesh.copy(source = MeshSource.Primitive(shape = MeshShape.CUBE)), enabled = true),
         )
         assertTrue(edit.applyTo(instance.sceneRoot))
         draws.clear()

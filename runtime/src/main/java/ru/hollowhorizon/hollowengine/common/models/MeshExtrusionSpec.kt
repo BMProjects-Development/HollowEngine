@@ -2,19 +2,27 @@ package ru.hollowhorizon.hollowengine.common.models
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 
 private const val TYPE_ID = "hollowengine:rig/mesh_extrusion"
 private const val DEFAULT_THICKNESS = 1.0f / 32.0f
 private const val MAX_THICKNESS = 1.0
 
 /** Extrudes the visible texels along the surface normals, or against them when [thickness] is negative. */
+@Registerable
+@Syncable
+@Attach(SceneObject::class)
 @Serializable
 @SerialName(TYPE_ID)
+@EditorName("hollowengine.gui.rig_editor.kind_mesh_extrusion")
 data class MeshExtrusionSpec(
     @EditorHidden val id: String = "mesh_extrusion",
     @EditorName("hollowengine.gui.rig_editor.extrusion_thickness")

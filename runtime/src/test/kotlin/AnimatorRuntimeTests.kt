@@ -8,11 +8,12 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.Animation
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationData
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.interpolations.Interpolator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RenderModelNode
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.definition
 import ru.hollowhorizon.hollowengine.common.attachments.components.*
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySerialization
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -166,7 +167,7 @@ class AnimatorRuntimeTests {
     fun `stop fade is measured exactly on an old world clock`() {
         val start = 100_000_000L
         val node = testNode()
-        val target = PoseTarget(mapOf(node.definition.index to node.sceneObject), mapOf("wave" to waveAnimation()))
+        val target = PoseTarget(mapOf(node.definition.index to node), mapOf("wave" to waveAnimation()))
         val stopping = clip(id = "npc:wave", animation = "wave", playMode = AnimationPlayMode.Loop).copy(
             startGameTime = start,
             stopAtGameTime = start + 10,
@@ -175,10 +176,10 @@ class AnimatorRuntimeTests {
         )
         val animator = ModelAnimator().apply { configure(null, AnimationsComponent(clips = listOf(stopping))) }
 
-        node.sceneObject.resetPose()
+        node.resetPose()
         animator.applyTo(target, clockAt(start + 10, 5f))
 
-        assertEquals(0.5f, node.transform.translation.x, 0.0001f)
+        assertEquals(0.5f, node.localTransform.translation.x, 0.0001f)
     }
 
     @Test
@@ -294,7 +295,7 @@ class AnimatorRuntimeTests {
 
         animator.step(node, seconds = 0.5f)
 
-        assertEquals(0.5f, node.transform.translation.x, 0.0001f)
+        assertEquals(0.5f, node.localTransform.translation.x, 0.0001f)
     }
 
     @Test
@@ -320,7 +321,7 @@ class AnimatorRuntimeTests {
         assertEquals(0.5f, animator.layerTime(layer.id)!!, 0.0001f)
         animator.step(node, seconds = 0.25f)
         assertEquals(0.75f, animator.layerTime(layer.id)!!, 0.0001f)
-        assertEquals(0.5f, node.transform.translation.x, 0.0001f)
+        assertEquals(0.5f, node.localTransform.translation.x, 0.0001f)
     }
 
     @Test
@@ -343,7 +344,7 @@ class AnimatorRuntimeTests {
         assertEquals(0.5f, animator.layerTime(layer.id)!!, 0.0001f)
         animator.step(node, seconds = 0.25f)
         assertEquals(0.75f, animator.layerTime(layer.id)!!, 0.0001f)
-        assertEquals(0.5f, node.transform.translation.x, 0.0001f)
+        assertEquals(0.5f, node.localTransform.translation.x, 0.0001f)
     }
 
     /** A one-shot layer keeps posing while it fades, and is gone once the fade is over. */
@@ -358,7 +359,7 @@ class AnimatorRuntimeTests {
 
         animator.step(node, seconds = 0.75f)
         animator.step(node, seconds = 0.5f)
-        assertEquals(0.5f, node.transform.translation.x, 0.0001f)
+        assertEquals(0.5f, node.localTransform.translation.x, 0.0001f)
 
         animator.step(node, seconds = 0.5f)
         assertTrue(animator.isEmpty)
@@ -381,10 +382,10 @@ class AnimatorRuntimeTests {
         animator.configure(model = null, animations = AnimationsComponent(clips = listOf(stopping)))
 
         animator.step(node, seconds = 0f)
-        assertEquals(1f, node.transform.translation.x, 0.0001f)
+        assertEquals(1f, node.localTransform.translation.x, 0.0001f)
 
         animator.step(node, seconds = 0.25f)
-        assertEquals(0.5f, node.transform.translation.x, 0.0001f)
+        assertEquals(0.5f, node.localTransform.translation.x, 0.0001f)
 
         animator.step(node, seconds = 0.25f)
         assertTrue(animator.isEmpty)
@@ -522,7 +523,6 @@ class AnimatorRuntimeTests {
                 children = mutableListOf(),
                 transform = baseTransform,
             ),
-            parent = null,
         )
         val pose = AnimationPose().apply {
             bone(0).translation = Vec3f(0f, 1f, 0f)
@@ -530,13 +530,13 @@ class AnimatorRuntimeTests {
 
         applyAnimationPose(
             pose = pose,
-            nodes = mapOf(0 to node.sceneObject),
+            nodes = mapOf(0 to node),
             blendMode = LayerBlendMode.Override,
             weight = 1f,
         )
 
         assertEquals(10f, node.definition.baseTransform.translation.y, 0.0001f)
-        assertEquals(11f, node.transform.translation.y, 0.0001f)
+        assertEquals(11f, node.localTransform.translation.y, 0.0001f)
     }
 
     private fun clip(
@@ -555,7 +555,7 @@ class AnimatorRuntimeTests {
         playMode = playMode,
     )
 
-    private fun testNode(): RenderModelNode =
+    private fun testNode(): SceneObject =
         renderModelNode(
             NodeDefinition(
                 index = 0,
@@ -563,7 +563,6 @@ class AnimatorRuntimeTests {
                 children = mutableListOf(),
                 transform = TrsTransformF(),
             ),
-            parent = null,
         )
 
     private fun constantTranslationAnimation(): AnimationClip =
@@ -638,12 +637,12 @@ private fun animationContext(
  * Two calls because the animator takes its step from the clock rather than from a delta handed to it:
  * the first one only sets the clock, the second one is the frame being tested.
  */
-private fun ModelAnimator.step(node: RenderModelNode, seconds: Float) {
-    val target = PoseTarget(mapOf(node.definition.index to node.sceneObject), mapOf("wave" to waveAnimation()))
-    node.sceneObject.resetPose()
+private fun ModelAnimator.step(node: SceneObject, seconds: Float) {
+    val target = PoseTarget(mapOf(node.definition.index to node), mapOf("wave" to waveAnimation()))
+    node.resetPose()
     applyTo(target, animationContext(time = clockTicks))
     clockTicks += seconds * 20f
-    node.sceneObject.resetPose()
+    node.resetPose()
     applyTo(target, animationContext(time = clockTicks))
 }
 

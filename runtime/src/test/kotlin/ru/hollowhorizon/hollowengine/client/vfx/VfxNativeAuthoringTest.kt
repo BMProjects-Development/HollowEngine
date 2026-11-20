@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshShape
+import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
@@ -56,7 +57,10 @@ class VfxNativeAuthoringTest {
             val plane = assertNotNull(document.node("plane"))
             val mesh = plane.components.entries.single { it.value is Mesh }
             val before = plane.editComponentData(mesh.key, syncOnly = true)
-            val replacement = assertIs<Mesh>(mesh.value).copy(shape = MeshShape.CUBE, color = Color(0.5f, 1f, 1f))
+            val replacement = assertIs<Mesh>(mesh.value).copy(
+                source = MeshSource.Primitive(shape = MeshShape.CUBE),
+                color = Color(0.5f, 1f, 1f),
+            )
             val edit = SceneEdit.Component(
                 plane.address, mesh.key, before, SceneComponentData.encode(replacement, enabled = true),
             )

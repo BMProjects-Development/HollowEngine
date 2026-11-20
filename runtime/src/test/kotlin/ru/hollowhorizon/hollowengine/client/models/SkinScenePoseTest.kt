@@ -10,7 +10,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 import ru.hollowhorizon.hollowengine.client.models.internal.Skin
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshAttachment
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
@@ -35,23 +34,20 @@ class SkinScenePoseTest {
         joint.parent = root
         mesh.parent = root
         val model = Model(0, listOf(ModelScene(listOf(root))), emptySet())
-        val instance = ModelAttachment(MutableStateFlow(model), null)
+        val instance = ModelAttachment(MutableStateFlow(model))
         val host = instance.findNode("mesh")!!
-        val attachment = host.attachments.filterIsInstance<MeshAttachment>().single()
+        val surface = instance.meshesOf(host).single()
 
-        attachment.updateGlobalMatrix()
-        assertSame(host.sceneObject.worldTransform, host.globalMatrix)
-        assertMatrixEquals(host.sceneObject.worldTransform, attachment.globalMatrix)
-        val matrices = attachment.skinMatrices()
-        assertSame(matrices, attachment.skinMatrices())
+        assertSame(host.worldTransform, surface.matrix)
+        val matrices = surface.skinMatrices()
+        assertSame(matrices, surface.skinMatrices())
 
         instance.sceneRoot.localTransform.translate(3f, 0f, 0f)
-        attachment.updateGlobalMatrix()
-        assertEquals(3f, attachment.globalMatrix.getTranslation().x)
-        assertSame(matrices, attachment.skinMatrices())
-        assertTrue(attachment.isVisible)
+        assertEquals(3f, surface.matrix.getTranslation().x)
+        assertSame(matrices, surface.skinMatrices())
+        assertTrue(surface.isVisible)
         instance.sceneRoot.setEnabled(false)
-        assertFalse(attachment.isVisible)
+        assertFalse(surface.isVisible)
         instance.close()
     }
 
@@ -62,13 +58,14 @@ class SkinScenePoseTest {
         val first = NodeDefinition(1, "first", mutableListOf(), TrsTransformF(), Mesh(emptyList(), floatArrayOf()), skin)
         val second = NodeDefinition(2, "second", mutableListOf(), TrsTransformF(), Mesh(emptyList(), floatArrayOf()), skin)
         val model = Model(0, listOf(ModelScene(listOf(joint, first, second))), emptySet())
-        val attachment = ModelAttachment(MutableStateFlow(model), null)
+        val attachment = ModelAttachment(MutableStateFlow(model))
         val jointNode = attachment.findNode("joint")!!
         val firstNode = attachment.findNode("first")!!
         val secondNode = attachment.findNode("second")!!
 
-        assertSame(jointNode.transform, firstNode.modelPoseNodes.getValue(0).localTransform)
-        assertSame(firstNode.modelPoseNodes, secondNode.modelPoseNodes)
+        assertSame(jointNode.localTransform, attachment.scenePoseNodes.getValue(0).localTransform)
+        assertSame(firstNode, attachment.scenePoseNodes.getValue(1))
+        assertSame(secondNode, attachment.scenePoseNodes.getValue(2))
         attachment.close()
     }
 

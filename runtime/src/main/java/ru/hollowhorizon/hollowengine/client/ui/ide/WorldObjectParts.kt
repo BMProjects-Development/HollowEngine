@@ -362,7 +362,7 @@ internal object WorldObjectParts {
         val spec = if (path.attachment != null) holder.attachment(path.attachment) as? Decal
         else holder.attachments.firstOrNull { it is Decal } as? Decal
         spec ?: return null
-        val node = if (path.bone == null) drawn.sceneRoot else drawn.findNode(path.bone)?.sceneObject ?: return null
+        val node = if (path.bone == null) drawn.sceneRoot else drawn.findNode(path.bone) ?: return null
         val world = resolveNodeWorldTransform(entity, partialTick).matrixF.mul(node.worldTransform, MutableMat4f())
         return spec to world
     }
@@ -371,7 +371,7 @@ internal object WorldObjectParts {
     private fun drawnScope(entity: WorldObjectEntity, model: ModelNodeEntry, steps: List<NestStep>): ModelAttachment? {
         var current = entity.modelInstanceOrNull(model)?.attachment ?: return null
         steps.forEach { step ->
-            val holder = if (step.bone == null) current.sceneRoot else current.findNode(step.bone)?.sceneObject ?: return null
+            val holder = if (step.bone == null) current.sceneRoot else current.findNode(step.bone) ?: return null
             current = holder.modelAttachmentOf(rigComponentId(step.attachment)) ?: return null
         }
         return current

@@ -5,9 +5,10 @@ import kotlinx.coroutines.delay
 import ru.hollowhorizon.hollowengine.client.editor.GizmoTarget
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.*
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RenderModelNode
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.walk
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.client.render.DebugSkeletonRenderer
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.GizmoToolbarButtons
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOpenFile
@@ -81,7 +82,7 @@ internal fun RigEditorPanel(file: HollowIdeOpenFile) {
         }
     }
 
-    val bones = remember(model) { viewer.nodes.flatMap { node -> node.walk().map(RenderModelNode::name) } }
+    val bones = remember(model) { viewer.nodes.flatMap { node -> node.walkPoseNodes().map(SceneObject::poseName) } }
 
     PublishInspector(source = "rig-${file.path}", key = Triple(state.selected, state.selectedPart, bones)) {
         rigInspectorTarget(document, state, bones)
@@ -234,9 +235,9 @@ internal class RigEditorState(private val document: RigEditing, modelId: String)
         path.dropLast(1).forEach { name -> if (name !in expanded) expanded += name }
     }
 
-    private fun pathTo(node: RenderModelNode, bone: String): List<String>? {
-        if (node.name == bone) return listOf(node.name)
-        return node.children.firstNotNullOfOrNull { child -> pathTo(child, bone) }?.let { listOf(node.name) + it }
+    private fun pathTo(node: SceneObject, bone: String): List<String>? {
+        if (node.poseName == bone) return listOf(node.poseName)
+        return node.poseChildren.firstNotNullOfOrNull { child -> pathTo(child, bone) }?.let { listOf(node.poseName) + it }
     }
 
     fun pointer(x: Float, y: Float) {
@@ -253,7 +254,7 @@ internal class RigEditorState(private val document: RigEditing, modelId: String)
         if (selection.id == BONE_POSE_PART) {
             val bone = selection.bone ?: return null
             val node =
-                viewer.nodes.firstNotNullOfOrNull { root -> root.walk().firstOrNull { it.name == bone } } ?: return null
+                viewer.nodes.firstNotNullOfOrNull { root -> root.walkPoseNodes().firstOrNull { it.poseName == bone } } ?: return null
             return BonePoseFrame(bone, node, document.rig.bone(bone)?.pose)
         }
         if (selection.id == BONE_ORIGIN_PART) {

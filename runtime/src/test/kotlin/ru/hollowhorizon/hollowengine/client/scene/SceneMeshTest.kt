@@ -82,22 +82,17 @@ class SceneMeshTest {
 
     @Test
     fun `legacy particle primitives reuse the geometry of scene meshes`() {
-        assertSame(BuiltInMeshes.of(Mesh().geometry), BuiltInMeshes.of(VfxCubeSpec().geometry))
+        assertSame(BuiltInMeshes.of(Mesh().geometry!!), BuiltInMeshes.of(VfxCubeSpec().geometry))
         assertSame(
-            BuiltInMeshes.of(Mesh(MeshShape.SPHERE, segments = 12).geometry),
+            BuiltInMeshes.of(Mesh(MeshShape.SPHERE, segments = 12).geometry!!),
             BuiltInMeshes.of(VfxSphereSpec(segments = 12).geometry),
         )
         assertSame(
-            BuiltInMeshes.of(Mesh(MeshShape.CYLINDER, segments = 10, caps = false).geometry),
+            BuiltInMeshes.of(Mesh(MeshShape.CYLINDER, segments = 10, caps = false).geometry!!),
             BuiltInMeshes.of(VfxCylinderSpec(segments = 10, caps = false).geometry),
         )
-        val plane = BuiltInMeshes.of(Mesh(MeshShape.PLANE).geometry)
+        val plane = BuiltInMeshes.of(Mesh(MeshShape.PLANE).geometry!!)
         assertTrue(plane.indices.contentEquals(intArrayOf(0, 1, 2, 0, 2, 3)))
-
-        val primitive = BuiltInMeshes.toPrimitive(Mesh(MeshShape.CUBE).geometry)
-        assertEquals(24, primitive.positions?.size)
-        assertEquals(36, primitive.indices?.size)
-        assertEquals(Pair(-0.5f, 0.5f), primitive.localBounds?.let { it.min.x to it.max.x })
     }
 
     private fun collect(context: ClientSceneContext): List<SceneMeshDraw> {

@@ -88,4 +88,36 @@ class RenderFrameAndPassesTest {
         assertTrue(frame.isEmpty)
         assertTrue(frame.claim("item-1"))
     }
+
+    @Test
+    fun `RenderFrame forbids submitting earlier or already executed passes until clear`() {
+        val log = ArrayList<String>()
+        val frame = RenderFrame(isPreview = false)
+        frame.submit(RenderPasses.OPAQUE) {
+            log += "opaque"
+            frame.submit(RenderPasses.TRANSLUCENT) { log += "translucent-from-opaque" }
+            assertFailsWith<IllegalStateException> {
+                frame.submit(RenderPasses.SKY) { log += "late-sky" }
+            }
+            assertFailsWith<IllegalStateException> {
+                frame.submit(RenderPasses.OPAQUE) { log += "late-opaque" }
+            }
+        }
+
+        val view = RenderView(Matrix4f(), Matrix4f())
+        frame.execute(view) { it.order < RenderPasses.POST.order }
+        assertEquals(listOf("opaque", "translucent-from-opaque"), log)
+
+        assertFailsWith<IllegalStateException> {
+            frame.submit(RenderPasses.OPAQUE) { log += "after-execute-opaque" }
+        }
+        frame.submit(RenderPasses.POST) { log += "post" }
+        frame.execute(view) { it.order >= RenderPasses.POST.order }
+        assertEquals(listOf("opaque", "translucent-from-opaque", "post"), log)
+
+        frame.clear()
+        frame.submit(RenderPasses.SKY) { log += "next-frame-sky" }
+        frame.execute(view)
+        assertEquals("next-frame-sky", log.last())
+    }
 }

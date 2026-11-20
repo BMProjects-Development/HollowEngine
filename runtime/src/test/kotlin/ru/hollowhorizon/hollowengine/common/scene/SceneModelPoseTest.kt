@@ -1,6 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import ru.hollowhorizon.hollowengine.client.models.renderModelNode
+import ru.hollowhorizon.hollowengine.client.models.renderModel
 import ru.hollowhorizon.hollowengine.client.models.internal.Material
 import ru.hollowhorizon.hollowengine.client.models.internal.Mesh
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
@@ -58,7 +58,8 @@ class SceneModelPoseTest {
                 transform = TrsTransformF().translate(1f, 0f, 0f),
                 mesh = Mesh(listOf(Primitive(material = Material(), weights = weights)), weights),
             )
-            val existing = renderModelNode(definition, null)
+            val rendered = renderModel(definition)
+            val existing = rendered.nodes.single()
             node.localTransform.set(definition.baseTransform)
             node.setModelSource(definition, weights)
             val pose = AnimationPose().apply {
@@ -71,13 +72,13 @@ class SceneModelPoseTest {
                 bone(7).weights = floatArrayOf(0.5f, 0.5f)
             }
 
-            applyAnimationPose(pose, mapOf(7 to existing.sceneObject), mode, 0.5f, reference)
+            applyAnimationPose(pose, mapOf(7 to existing), mode, 0.5f, reference)
             applyAnimationPose(pose, mapOf(7 to node), mode, 0.5f, reference)
 
-            assertEquals(existing.transform.translation, node.localTransform.translation)
-            assertEquals(existing.transform.scale, node.localTransform.scale)
-            assertContentEquals(existing.sceneObject.morphWeights, node.morphWeights)
-            existing.close()
+            assertEquals(existing.localTransform.translation, node.localTransform.translation)
+            assertEquals(existing.localTransform.scale, node.localTransform.scale)
+            assertContentEquals(existing.morphWeights, node.morphWeights)
+            rendered.close()
             scene.close()
         }
     }

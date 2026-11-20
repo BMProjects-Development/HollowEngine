@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.*
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -82,9 +83,9 @@ class IkTests {
     fun `a chain on model nodes puts its end on the target and keeps the end turned as animated`() {
         val foot = definition(2, "foot", Vec3f(0f, -1f, 0f))
         val knee = definition(1, "knee", Vec3f(0f, -1f, 0.01f), foot)
-        val hip = renderModelNode(definition(0, "hip", Vec3f.ZERO, knee), parent = null)
-        val nodes = hip.walk().associateBy { it.name }
-        val footTurn = nodes.getValue("foot").sceneObject.modelRotation()
+        val hip = renderModelNode(definition(0, "hip", Vec3f.ZERO, knee))
+        val nodes = hip.walkPoseNodes().associateBy { it.poseName }
+        val footTurn = nodes.getValue("foot").modelRotation()
 
         val goal = Vec3f(0.3f, -1.5f, 0.4f)
         val rig = ModelRig(
@@ -93,11 +94,11 @@ class IkTests {
                 "step" to RigBone(attachments = listOf(IkTargetSpec(id = "step"))),
             ),
         )
-        val step = renderModelNode(definition(3, "step", goal), null)
-        applyRigConstraintsToPose(hip.walk().map { it.sceneObject } + step.sceneObject, rig, AnimatorEvaluationContext())
+        val step = renderModelNode(definition(3, "step", goal))
+        applyRigConstraintsToPose(hip.walkPoseNodes() + step, rig, AnimatorEvaluationContext())
 
-        assertClose(goal, nodes.getValue("foot").sceneObject.modelMatrix().getTranslation(), tolerance = 1e-3f)
-        assertEquals(1f, abs(footTurn.dot(nodes.getValue("foot").sceneObject.modelRotation())), 1e-4f)
+        assertClose(goal, nodes.getValue("foot").modelMatrix().getTranslation(), tolerance = 1e-3f)
+        assertEquals(1f, abs(footTurn.dot(nodes.getValue("foot").modelRotation())), 1e-4f)
     }
 
     @Test
@@ -115,49 +116,49 @@ class IkTests {
             ),
         )
 
-        val model = ModelAttachment(MutableStateFlow(Model(0, listOf(Scene(listOf(leg))), emptySet())), null)
+        val model = ModelAttachment(MutableStateFlow(Model(0, listOf(Scene(listOf(leg))), emptySet())))
         model.rig = rig
         val roots = model.nodes
-        val names = roots.flatMap { it.walk() }.map { it.name }
+        val names = roots.flatMap { it.walkPoseNodes() }.map { it.poseName }
         assertEquals(setOf("leg", "foot", "toe", "spot"), names.toSet())
 
         model.applyRigConstraints(AnimatorEvaluationContext())
-        val toe = roots.flatMap { it.walk() }.single { it.name == "toe" }
-        assertClose(Vec3f(0.5f, -0.5f, 0f), toe.sceneObject.modelMatrix().getTranslation(), tolerance = 1e-2f)
+        val toe = roots.flatMap { it.walkPoseNodes() }.single { it.poseName == "toe" }
+        assertClose(Vec3f(0.5f, -0.5f, 0f), toe.modelMatrix().getTranslation(), tolerance = 1e-2f)
         model.close()
     }
 
     @Test
     fun `a body lowered over a grounded leg bends it and keeps the foot where it stood, but only when drawn`() {
-        fun leg(): RenderModelNode {
+        fun leg(): SceneObject {
             val foot = definition(2, "foot", Vec3f(0f, -1f, 0f))
             val knee = definition(1, "knee", Vec3f(0f, -1f, 0.05f), foot)
-            return renderModelNode(definition(0, "hip", Vec3f.ZERO, knee), parent = null).also { hip ->
-                hip.transform.translation.set(Vec3f(0f, -0.3f, 0f))
-                hip.transform.markDirty()
+            return renderModelNode(definition(0, "hip", Vec3f.ZERO, knee)).also { hip ->
+                hip.localTransform.translation.set(Vec3f(0f, -0.3f, 0f))
+                hip.localTransform.markDirty()
             }
         }
         val rig = ModelRig(bones = mapOf("foot" to RigBone(attachments = listOf(IkChainSpec(id = "leg", ground = true)))))
 
         val drawn = leg()
-        applyRigConstraintsToPose(drawn.walk().map { it.sceneObject }, rig, AnimatorEvaluationContext(), RigGroundingState())
-        val foot = drawn.walk().single { it.name == "foot" }.sceneObject.modelMatrix().getTranslation()
-        val knee = drawn.walk().single { it.name == "knee" }.sceneObject.modelMatrix().getTranslation()
+        applyRigConstraintsToPose(drawn.walkPoseNodes(), rig, AnimatorEvaluationContext(), RigGroundingState())
+        val foot = drawn.walkPoseNodes().single { it.poseName == "foot" }.modelMatrix().getTranslation()
+        val knee = drawn.walkPoseNodes().single { it.poseName == "knee" }.modelMatrix().getTranslation()
         assertEquals(-2f, foot.y, 1e-3f)
         assertClose(Vec3f(0f, 1f, 0f), (knee - foot).normed(), tolerance = 1e-2f)
 
         val forColliders = leg()
-        applyRigConstraintsToPose(forColliders.walk().map { it.sceneObject }, rig, AnimatorEvaluationContext())
-        assertEquals(-2.3f, forColliders.walk().single { it.name == "foot" }.sceneObject.modelMatrix().getTranslation().y, 1e-3f)
+        applyRigConstraintsToPose(forColliders.walkPoseNodes(), rig, AnimatorEvaluationContext())
+        assertEquals(-2.3f, forColliders.walkPoseNodes().single { it.poseName == "foot" }.modelMatrix().getTranslation().y, 1e-3f)
     }
 
     @Test
     fun `a grounded leg whose knee pivot sits behind it steps up bending toward its pole`() {
         val foot = definition(2, "foot", Vec3f(0f, -1f, 0.1f))
         val knee = definition(1, "knee", Vec3f(0f, -1f, -0.1f), foot)
-        val hip = renderModelNode(definition(0, "hip", Vec3f.ZERO, knee), parent = null).apply {
-            transform.translation.set(Vec3f(0f, -0.5f, 0f))
-            transform.markDirty()
+        val hip = renderModelNode(definition(0, "hip", Vec3f.ZERO, knee)).apply {
+            localTransform.translation.set(Vec3f(0f, -0.5f, 0f))
+            localTransform.markDirty()
         }
         val rig = ModelRig(
             bones = mapOf(
@@ -165,13 +166,13 @@ class IkTests {
                 "front" to RigBone(attachments = listOf(IkTargetSpec(id = "front"))),
             ),
         )
-        val pole = renderModelNode(definition(3, "front", Vec3f(0f, -1f, 3f)), null)
-        applyRigConstraintsToPose(hip.walk().map { it.sceneObject } + pole.sceneObject, rig, AnimatorEvaluationContext(), RigGroundingState())
+        val pole = renderModelNode(definition(3, "front", Vec3f(0f, -1f, 3f)))
+        applyRigConstraintsToPose(hip.walkPoseNodes() + pole, rig, AnimatorEvaluationContext(), RigGroundingState())
 
-        val nodes = hip.walk().associateBy { it.name }
-        val placedFoot = nodes.getValue("foot").sceneObject.modelMatrix().getTranslation()
-        val placedKnee = nodes.getValue("knee").sceneObject.modelMatrix().getTranslation()
-        val placedHip = nodes.getValue("hip").sceneObject.modelMatrix().getTranslation()
+        val nodes = hip.walkPoseNodes().associateBy { it.poseName }
+        val placedFoot = nodes.getValue("foot").modelMatrix().getTranslation()
+        val placedKnee = nodes.getValue("knee").modelMatrix().getTranslation()
+        val placedHip = nodes.getValue("hip").modelMatrix().getTranslation()
         assertEquals(-2f, placedFoot.y, 1e-2f)
         assertTrue((placedKnee - placedHip).normed().z > 0.2f, "the thigh leans toward the pole: ${placedKnee - placedHip}")
     }

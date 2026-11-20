@@ -1,7 +1,9 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.panels
 
 import androidx.compose.runtime.*
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RenderModelNode
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.isNodeVisible
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.inspector.CollapsibleSection
@@ -198,7 +200,7 @@ private fun ModelSidebar(viewer: ModelViewerState, width: Float, loaded: Any?) {
 private fun ModelNodeTree(viewer: ModelViewerState, loaded: Any?) {
     val expandedIds = remember(viewer) { mutableStateListOf<String>() }
     val items = remember(loaded, expandedIds.toList(), viewer.nodeVisibilityRevision) {
-        buildList<UiTreeItem<RenderModelNode>> { appendNodeItems(viewer.nodes, expandedIds) }
+        buildList<UiTreeItem<SceneObject>> { appendNodeItems(viewer.nodes, expandedIds) }
     }
 
     if (items.isEmpty()) {
@@ -206,7 +208,7 @@ private fun ModelNodeTree(viewer: ModelViewerState, loaded: Any?) {
         return
     }
 
-    fun toggleExpand(item: UiTreeItem<RenderModelNode>) {
+    fun toggleExpand(item: UiTreeItem<SceneObject>) {
         if (item.id in expandedIds) expandedIds.remove(item.id) else expandedIds.add(item.id)
     }
 
@@ -221,28 +223,29 @@ private fun ModelNodeTree(viewer: ModelViewerState, loaded: Any?) {
     )
 }
 
-private fun MutableList<UiTreeItem<RenderModelNode>>.appendNodeItems(
-    nodes: List<RenderModelNode>,
+private fun MutableList<UiTreeItem<SceneObject>>.appendNodeItems(
+    nodes: List<SceneObject>,
     expandedIds: List<String>,
     depth: Int = 0,
 ) {
     nodes.forEach { node ->
-        val id = node.definition.index.toString()
-        val hasChildren = node.children.isNotEmpty()
+        val id = node.poseIndex.toString()
+        val children = node.poseChildren
+        val hasChildren = children.isNotEmpty()
         val isExpanded = id in expandedIds
         add(
             UiTreeItem(
                 id = id,
-                label = node.name,
+                label = node.poseName,
                 depth = depth,
                 payload = node,
-                icon = if (node.isVisible) VisibleIcon else InvisibleIcon,
+                icon = if (node.isNodeVisible) VisibleIcon else InvisibleIcon,
                 hasChildren = hasChildren,
                 expanded = isExpanded,
                 selected = false,
             )
         )
-        if (hasChildren && isExpanded) appendNodeItems(node.children, expandedIds, depth + 1)
+        if (hasChildren && isExpanded) appendNodeItems(children, expandedIds, depth + 1)
     }
 }
 

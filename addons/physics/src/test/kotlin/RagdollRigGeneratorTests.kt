@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.common.colliders.BoxShapeSpec
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.RigBone
+import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.test.Test
@@ -15,7 +16,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RagdollRigGeneratorTests {
-    private val geometry = HashMap<Int, Pair<Vec3f, Vec3f>>()
+    private val geometry = HashMap<Int, Bounds3f>()
     private var nextIndex = 0
 
     private fun node(name: String, x: Float = 0f, y: Float = 0f, z: Float = 0f, vararg children: NodeDefinition): NodeDefinition {
@@ -32,7 +33,7 @@ class RagdollRigGeneratorTests {
     /** A bone holding a cube from [min] to [max] in its own space. */
     private fun bone(name: String, x: Float, y: Float, z: Float, min: Vec3f, max: Vec3f, vararg children: NodeDefinition): NodeDefinition {
         val cubes = node("${name}_cubes")
-        geometry[cubes.index] = min to max
+        geometry[cubes.index] = Bounds3f(min, max)
         return node(name, x, y, z, cubes, *children)
     }
 

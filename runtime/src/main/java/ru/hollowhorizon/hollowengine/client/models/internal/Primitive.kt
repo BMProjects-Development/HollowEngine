@@ -4,7 +4,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.PipelineRe
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderPipeline
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.GeometryUtils
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshAttachment
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 class Primitive(
@@ -55,7 +55,7 @@ class Primitive(
 
     fun setupPipeline(
         pipeline: RenderPipeline,
-        instance: MeshAttachment,
+        instance: MeshSurface,
     ) {
         val renderer = standaloneRenderer()
         if (isDynamic) pipeline.addSkinnable { renderer.deform(instance) }

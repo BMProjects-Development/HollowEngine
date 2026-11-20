@@ -11,15 +11,17 @@ import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.RagdollState
 import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.RagdollStateSpec
 import ru.hollowhorizon.hollowengine.addons.physics.rig.*
 import ru.hollowhorizon.hollowengine.addons.physics.world.PhysicsWorlds
+import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.api.extensions.closeWith
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorStateFactories
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.ColliderFitters
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.RigGenerators
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.RigOverlays
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.RigPreviews
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RigAttachmentFactories
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonContext
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonEntrypoint
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeFactories
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeTypes
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
@@ -28,6 +30,7 @@ import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.models.AnimatorStateTypes
 import ru.hollowhorizon.hollowengine.common.models.RigAttachmentTypes
+import ru.hollowhorizon.hollowengine.common.utils.rl
 
 /**
  * Physics for HollowEngine, on Jolt.
@@ -40,13 +43,13 @@ class HollowPhysicsAddon : HollowAddonEntrypoint {
         }.closeWith(scope)
 
         RigAttachmentTypes.register(RigidBodyAttachmentSpec.TYPE).closeWith(scope)
-        RigAttachmentFactories.register(RigidBodyAttachmentSpec.TYPE_ID) { spec, context ->
-            RigidBodyAttachment(spec as RigidBodyAttachmentSpec, context.node)
-        }.closeWith(scope)
+        registerComponent(
+            ComponentDescriptor(RigidBodyAttachmentSpec.TYPE_ID.rl, RigidBodyAttachmentSpec::class, RigidBodyAttachmentSpec.serializer())
+        ).closeWith(scope)
         RigAttachmentTypes.register(JointAttachmentSpec.TYPE).closeWith(scope)
-        RigAttachmentFactories.register(JointAttachmentSpec.TYPE_ID) { spec, context ->
-            JointAttachment(spec as JointAttachmentSpec, context.node)
-        }.closeWith(scope)
+        registerComponent(
+            ComponentDescriptor(JointAttachmentSpec.TYPE_ID.rl, JointAttachmentSpec::class, JointAttachmentSpec.serializer())
+        ).closeWith(scope)
 
         PhysicsColliderShapes.TYPES.forEach { type ->
             ColliderShapeTypes.register(type).closeWith(scope)
@@ -94,6 +97,11 @@ class HollowPhysicsAddon : HollowAddonEntrypoint {
     @SubscribeEvent
     fun onLevelUnload(event: LevelEvent.Unload) {
         if (!event.level.isClientSide) PhysicsWorlds.close(event.level)
+    }
+
+    private fun registerComponent(descriptor: ComponentDescriptor<*>): ExtensionHandle {
+        ComponentDescriptorRegistry.register(descriptor)
+        return ExtensionHandle { ComponentDescriptorRegistry.unregisterDescriptor(descriptor.id) }
     }
 
     private companion object {

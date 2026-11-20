@@ -47,21 +47,21 @@ class ModelNodePathsTest {
         val literalPath = listOf(body, ScenePathSegment("hand (2)"))
         val clientModel =
             BlockBenchModelLoader.convert(BlockBenchModel.parse(source), "test:model.bbmodel".rl, ModelSide.CLIENT)
-        val first = ModelAttachment(MutableStateFlow(model), null)
-        val second = ModelAttachment(MutableStateFlow(model), null)
+        val first = ModelAttachment(MutableStateFlow(model))
+        val second = ModelAttachment(MutableStateFlow(model))
         try {
             val firstHand = first.findNode(firstPath)!!
             val secondHand = first.findNode(secondPath)!!
             val otherInstanceHand = second.findNode(secondPath)!!
             assertNotSame(firstHand, secondHand)
             assertNotSame(secondHand, otherInstanceHand)
-            assertSame(secondHand.definition, otherInstanceHand.definition)
-            assertSame(secondHand.definition, model.nodePaths.node(secondPath))
-            assertEquals(secondPath, model.nodePaths.path(secondHand.definition))
+            assertSame(secondHand.source, otherInstanceHand.source)
+            assertSame<Any?>(secondHand.source, model.nodePaths.node(secondPath))
+            assertEquals(secondPath, model.nodePaths.path(secondHand.source as NodeDefinition))
             assertEquals("hand", clientModel.nodePaths.node(secondPath)?.name)
             assertNotSame(secondHand, first.findNode(literalPath))
-            secondHand.transform.translate(1f, 0f, 0f)
-            assertEquals(0f, otherInstanceHand.transform.translation.x)
+            secondHand.localTransform.translate(1f, 0f, 0f)
+            assertEquals(0f, otherInstanceHand.localTransform.translation.x)
             assertNull(first.findNode(listOf(body, ScenePathSegment("hand", 3))))
         } finally {
             first.close()

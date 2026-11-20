@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.client.editor
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RenderModelNode
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.RigEditing
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.models.RigPose
@@ -67,21 +66,21 @@ internal sealed class PartGizmo(
 internal class BoneGizmo(
     entity: Entity,
     private val model: ModelAttachment,
-    private val node: RenderModelNode,
+    private val node: SceneObject,
     private val rigEditing: RigEditing,
     key: String,
 ) : PartGizmo(entity, rigEditing, key) {
-    val bone: String get() = node.name
+    val bone: String get() = node.poseName
 
     override val label: String get() = bone
 
-    override fun local(): Mat4f = node.globalMatrix
+    override fun local(): Mat4f = node.worldTransform
 
-    override fun parent(): Mat4f = node.attachmentParent?.globalMatrix ?: Mat4f.IDENTITY
+    override fun parent(): Mat4f = (node.poseParent ?: model.sceneRoot).worldTransform
 
     override fun place(relative: TrsTransformF) {
         val current = model.rig.bone(bone)?.pose ?: RigPose.IDENTITY
-        val animated = node.transform
+        val animated = node.localTransform
         val animatedTranslation = Vec3f(animated.translation) - current.position
         val animatedRotation = MutableQuatF(animated.rotation).mul(QuatF(current.rotation).inverted()).norm()
         val animatedScale = Vec3f(animated.scale) / current.scale
