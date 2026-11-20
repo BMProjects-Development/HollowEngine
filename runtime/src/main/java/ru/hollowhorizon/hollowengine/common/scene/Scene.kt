@@ -15,6 +15,7 @@ interface SceneContext {
     fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? =
         (value as? ComponentBehavior)?.bind(owner, id)
     fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) = Unit
+    fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) = Unit
 
     companion object {
         /** Live server context with component behavior lifecycles enabled. */
@@ -78,6 +79,8 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     private val created = mutableMapOf<UUID, SceneObject>()
     private val componentSet = SceneComponentStore(this)
     private var mutating = false
+    private var flushingDeferred = false
+    private var deferred: ArrayDeque<() -> Unit>? = null
     internal var revision: Int = 0
         private set
     var isClosed: Boolean = false
@@ -155,13 +158,41 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     internal fun checkOpen() = check(!isClosed) { "Scene is closed" }
 
 
+    /** Runs [action] immediately when idle, or right after the current [mutate] finishes. */
+    internal fun defer(action: () -> Unit) {
+        if (!mutating) {
+            action()
+            return
+        }
+        val queue = deferred ?: ArrayDeque<() -> Unit>().also { deferred = it }
+        queue.addLast(action)
+    }
+
     internal inline fun <T> mutate(action: () -> T): T {
         check(!mutating) { "Scene cannot be mutated from a lifecycle callback" }
         mutating = true
+        var succeeded = false
         try {
-            return action()
+            return action().also { succeeded = true }
         } finally {
             mutating = false
+            if (succeeded && !isClosed) flushDeferred()
+            else deferred?.clear()
+        }
+    }
+
+    private fun flushDeferred() {
+        if (flushingDeferred) return
+        val queue = deferred ?: return
+        if (queue.isEmpty()) return
+        flushingDeferred = true
+        try {
+            while (queue.isNotEmpty() && !isClosed) {
+                queue.removeFirst().invoke()
+            }
+        } finally {
+            queue.clear()
+            flushingDeferred = false
         }
     }
 }

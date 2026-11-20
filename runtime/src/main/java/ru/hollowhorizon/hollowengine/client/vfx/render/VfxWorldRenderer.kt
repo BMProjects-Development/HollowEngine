@@ -5,21 +5,21 @@ import net.minecraft.client.Minecraft
 import org.joml.Matrix4f
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
-import ru.hollowhorizon.hollowengine.client.decals.Decals
-import ru.hollowhorizon.hollowengine.client.render.CameraSetupEvent
-import ru.hollowhorizon.hollowengine.client.scene.SceneMeshDraws
+import ru.hollowhorizon.hollowengine.client.decals.decalsOrNull
+import ru.hollowhorizon.hollowengine.client.render.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
 import ru.hollowhorizon.hollowengine.client.utils.shouldOverrideShaders
-import ru.hollowhorizon.hollowengine.client.vfx.SceneVfxBindings
+import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
 import ru.hollowhorizon.hollowengine.client.vfx.VfxInstance
 import ru.hollowhorizon.hollowengine.client.vfx.VfxScenes
+import ru.hollowhorizon.hollowengine.client.vfx.vfxOrNull
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 
 /**
- * Ticks and draws the effects of the world.
+ * Ticks and draws the effects and deferred passes of the world.
  */
 @ClientOnly
 object VfxWorldRenderer {
@@ -27,23 +27,23 @@ object VfxWorldRenderer {
     private const val SECONDS_PER_DAY = 1200f
 
     private val frame = VfxDrawList()
+    private val activePasses = RenderFrame(isPreview = false)
     private val shake = FloatArray(3)
 
     /** The view of the frame, while its surfaces wait for the shader pack to finish. */
-    private var deferred: VfxView? = null
+    private var deferred: RenderView? = null
 
     /** The view the effects of the frame were drawn with, which its post effects read the depth back with. */
-    private var frameView: VfxView? = null
+    private var frameView: RenderView? = null
 
     @SubscribeEvent
     fun onRenderLevel(event: RenderLevelStageEvent) {
         when (event.stage) {
             RenderStage.AFTER_SKY -> {
-                SceneVfxBindings.clear()
-                SceneMeshDraws.clearWorld()
-                Decals.clear()
+                RenderFrames.clearWorld()
                 if (!WorldCameraPreviewRenderer.isRendering) VfxScenes.current()?.update(event.camera.position)
             }
+
             RenderStage.AFTER_WEATHER -> drawEffects(event)
             else -> Unit
         }
@@ -52,9 +52,11 @@ object VfxWorldRenderer {
     /** Before the overlays of the level, so that a gizmo or a selection outline stays readable. */
     @SubscribeEvent(10)
     fun onLevelDone(event: RenderLevelStageEvent) {
-        if (event.stage != RenderStage.AFTER_LEVEL || deferred != null || frame.posts.isEmpty()) return
+        if (event.stage != RenderStage.AFTER_LEVEL || deferred != null) return
         val view = frameView ?: return
-        VfxPostProcessor.apply(frame.posts, Minecraft.getInstance().mainRenderTarget, view)
+        if (activePasses.activePasses(isPreview = false) { it.order >= RenderPasses.POST.order }.isEmpty()) return
+        activePasses.execute(view) { it.order >= RenderPasses.POST.order }
+        activePasses.clear()
         frame.posts.clear()
     }
 
@@ -65,8 +67,11 @@ object VfxWorldRenderer {
 
         val main = Minecraft.getInstance().mainRenderTarget
         main.bindWrite(true)
-        VfxFrameRenderer.renderSurfaces(frame, view, main)
-        VfxPostProcessor.apply(frame.posts, main, view)
+        if (frame.readsScene || activePasses.requiresSceneCopy(isPreview = false)) {
+            VfxSceneTextures.capture(main)
+        }
+        activePasses.execute(view)
+        activePasses.clear()
         frame.posts.clear()
     }
 
@@ -80,13 +85,17 @@ object VfxWorldRenderer {
     private fun drawEffects(event: RenderLevelStageEvent) {
         val camera = event.camera.position
         val scene = VfxScenes.current()
-        val boundEffects = SceneVfxBindings.drain()
-        val decals = Decals.drain()
+        val world = RenderFrames.world
         frame.clear()
-        SceneMeshDraws.drainWorldTo(frame.meshes)
+        activePasses.clear()
+        world.meshesOrNull()?.draws?.let(frame.meshes::addAll)
+        world.decalsOrNull()?.draws?.let(frame.decals::addAll)
+        val boundEffects = world.vfxOrNull()?.bindings?.takeIf { it.isNotEmpty() }?.let(::ArrayList).orEmpty()
+        activePasses.absorbCommandsFrom(world)
+        world.clear()
         deferred = null
         frameView = null
-        if (scene == null && boundEffects.isEmpty() && decals.isEmpty() && frame.meshes.isEmpty()) {
+        if (scene == null && boundEffects.isEmpty() && frame.decals.isEmpty() && frame.meshes.isEmpty() && activePasses.isEmpty) {
             if (!WorldCameraPreviewRenderer.isRendering) shake.fill(0f)
             return
         }
@@ -96,23 +105,35 @@ object VfxWorldRenderer {
             instance.collectInWorld(frame, placeInWorld(instance, levelPose, camera.x, camera.y, camera.z), camera)
         }
         boundEffects.forEach { binding -> binding.instance.collectInWorld(frame, binding.placement, camera) }
-        frame.decals += decals
         if (!WorldCameraPreviewRenderer.isRendering) frame.shake.copyInto(shake)
-        if (frame.isEmpty) return
+        if (frame.isEmpty && activePasses.isEmpty) return
 
         val time = RenderSystem.getShaderGameTime() * SECONDS_PER_DAY
-        val view = VfxView.ofCamera(
-            RenderSystem.getModelViewMatrix(), RenderSystem.getProjectionMatrix(), time, DecalGround.world(camera),
-        )
-        frameView = view
+        val modelView = Matrix4f(RenderSystem.getModelViewMatrix())
+        val projection = Matrix4f(RenderSystem.getProjectionMatrix())
+        val vfxView = VfxView.ofCamera(modelView, projection, time, DecalGround.world(camera))
         val main = Minecraft.getInstance().mainRenderTarget
+        val view = RenderView(
+            modelView = modelView,
+            projection = projection,
+            timeSeconds = time,
+            isPreview = false,
+            target = main,
+        ).with(VFX_VIEW_KEY, vfxView)
+        VfxFrameRenderer.submitPasses(activePasses, frame, main)
+        frameView = view
         val depthWrite = GL33.glGetBoolean(GL33.GL_DEPTH_WRITEMASK)
         try {
             if (shouldOverrideShaders()) {
                 VfxFrameRenderer.renderModels(frame.models)
                 deferred = view
             } else {
-                VfxFrameRenderer.render(frame, view, main)
+                VfxFrameRenderer.renderModels(frame.models)
+                val nonPost: (RenderPass) -> Boolean = { it.order < RenderPasses.POST.order }
+                if (frame.readsScene || activePasses.requiresSceneCopy(isPreview = false, filter = nonPost)) {
+                    VfxSceneTextures.capture(main)
+                }
+                activePasses.execute(view, nonPost)
             }
         } finally {
             RenderSystem.depthMask(depthWrite)

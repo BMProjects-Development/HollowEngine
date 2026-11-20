@@ -10,10 +10,14 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimat
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstanceMaterials
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.NestedModelAttachment
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.BaseAttachment
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.rigComponentId
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.scene.modelAttachmentOf
 import ru.hollowhorizon.hollowengine.common.attachments.components.AnimationsComponent
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.components.Model as ModelSpec
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
@@ -56,11 +60,11 @@ class ModelInstanceIsolationTests {
         ObjectScene(ClientSceneContext()).use { scene ->
             val owner = scene.create("owner")
             ModelAttachment(MutableStateFlow(model), null, root = owner.create("model")).use { attachment ->
-                assertEquals(2f, attachment.cullingBounds()?.first?.x)
+                assertEquals(2f, attachment.cullingBounds()?.min?.x)
                 owner.localTransform.translate(9f, 0f, 0f)
                 assertEquals(11f, attachment.nodes.single().globalMatrix.getTranslation().x)
-                assertEquals(11f, attachment.cullingBounds()?.first?.x)
-                assertEquals(12f, attachment.calculateBounds()?.second?.x)
+                assertEquals(11f, attachment.cullingBounds()?.min?.x)
+                assertEquals(12f, attachment.calculateBounds()?.max?.x)
             }
             assertFalse(owner.isRemoved)
         }
@@ -158,54 +162,61 @@ class ModelInstanceIsolationTests {
 
     @Test
     fun `nested model scene survives parent asset and rig rebuilds`() {
-        NestedModelAttachment.register()
-        fun model(offset: Float): Model {
-            val hand = NodeDefinition(1, "hand", mutableListOf(), TrsTransformF())
-            val pivot = NodeDefinition(0, null, mutableListOf(hand), TrsTransformF().translate(offset, 0f, 0f)).also {
-                it.isSynthetic = true
-                hand.parent = it
+        val modelDescriptor = ComponentDescriptor("test:nested_model".rl, ModelSpec::class, ModelSpec.serializer())
+        val registeredHere = ComponentDescriptorRegistry.descriptorOrNull(ModelSpec::class) == null
+        if (registeredHere) ComponentDescriptorRegistry.register(modelDescriptor)
+        try {
+            fun model(offset: Float): Model {
+                val hand = NodeDefinition(1, "hand", mutableListOf(), TrsTransformF())
+                val pivot = NodeDefinition(0, null, mutableListOf(hand), TrsTransformF().translate(offset, 0f, 0f)).also {
+                    it.isSynthetic = true
+                    hand.parent = it
+                }
+                return Model(0, listOf(Scene(listOf(pivot))), emptySet())
             }
-            return Model(0, listOf(Scene(listOf(pivot))), emptySet())
+            val flow = MutableStateFlow(model(1f))
+            val attachment = ModelAttachment(flow, null)
+            val sword = ModelAttachmentSpec(id = "sword")
+            val rig = ModelRig(bones = mapOf("hand" to RigBone(attachments = listOf(sword))))
+            attachment.rig = rig
+            val hand = attachment.findNode("hand")!!
+            val swordId = rigComponentId(sword.id)
+            val first = hand.sceneObject.modelAttachmentOf(swordId)!!
+            val nestedRoot = first.sceneRoot
+            assertSame(hand.sceneObject, nestedRoot.physicalParent)
+            first.transform.translate(0f, 1f, 0f)
+            val addition = nestedRoot.create("added")
+            val moved = RigPose(position = Vec3f(0f, 2f, 0f))
+            attachment.rig = rig.withBone("hand", RigBone(attachments = listOf(sword), pose = moved))
+            attachment.beginPose()
+            attachment.applyRigPose()
+            attachment.endPose()
+
+            assertSame(hand, attachment.findNode("hand"))
+            assertSame(first, hand.sceneObject.modelAttachmentOf(swordId))
+            assertEquals(3f, nestedRoot.worldTransform.getTranslation().y)
+            assertSame(nestedRoot.worldTransform, first.globalMatrix)
+
+            flow.value = model(3f)
+
+            attachment.ensureReady()
+
+            val afterReload = attachment.findNode("hand")!!.sceneObject.modelAttachmentOf(swordId)!!
+            assertSame(first, afterReload)
+            assertSame(nestedRoot, afterReload.sceneRoot)
+            assertSame(addition, nestedRoot.children.single())
+
+            attachment.rig = rig.copy(bones = rig.bones + ("extra" to RigBone(origin = RigBoneOrigin("hand"))))
+            val afterRigChange = attachment.findNode("hand")!!.sceneObject.modelAttachmentOf(swordId)!!
+            assertSame(first, afterRigChange)
+            assertSame(addition, nestedRoot.children.single())
+            attachment.findNode("hand")!!.sceneObject.remove()
+            assertTrue(nestedRoot.isRemoved)
+            assertNull(attachment.findNode("hand"))
+            attachment.close()
+        } finally {
+            if (registeredHere) ComponentDescriptorRegistry.unregisterDescriptor(modelDescriptor.id)
         }
-        val flow = MutableStateFlow(model(1f))
-        val attachment = ModelAttachment(flow, null)
-        val sword = ModelAttachmentSpec(id = "sword")
-        val rig = ModelRig(bones = mapOf("hand" to RigBone(attachments = listOf(sword))))
-        attachment.rig = rig
-        val hand = attachment.findNode("hand")!!
-        val first = hand.attachments.filterIsInstance<NestedModelAttachment>().single()
-        val nestedRoot = first.model.sceneRoot
-        assertSame(hand.sceneObject, nestedRoot.physicalParent)
-        first.transform.translate(0f, 1f, 0f)
-        val addition = nestedRoot.create("added")
-        val moved = RigPose(position = Vec3f(0f, 2f, 0f))
-        attachment.rig = rig.withBone("hand", RigBone(attachments = listOf(sword), pose = moved))
-        attachment.beginPose()
-        attachment.applyRigPose()
-        attachment.endPose()
-
-        assertSame(hand, attachment.findNode("hand"))
-        assertSame(first, hand.attachments.filterIsInstance<NestedModelAttachment>().single())
-        assertEquals(3f, nestedRoot.worldTransform.getTranslation().y)
-        assertSame(nestedRoot.worldTransform, first.model.globalMatrix)
-
-        flow.value = model(3f)
-
-        attachment.ensureReady()
-
-        val afterReload = attachment.findNode("hand")!!.attachments.filterIsInstance<NestedModelAttachment>().single()
-        assertSame(first, afterReload)
-        assertSame(nestedRoot, afterReload.model.sceneRoot)
-        assertSame(addition, nestedRoot.children.single())
-
-        attachment.rig = rig.copy(bones = rig.bones + ("extra" to RigBone(origin = RigBoneOrigin("hand"))))
-        val afterRigChange = attachment.findNode("hand")!!.attachments.filterIsInstance<NestedModelAttachment>().single()
-        assertSame(first, afterRigChange)
-        assertSame(addition, nestedRoot.children.single())
-        attachment.findNode("hand")!!.sceneObject.remove()
-        assertTrue(nestedRoot.isRemoved)
-        assertNull(attachment.findNode("hand"))
-        attachment.close()
     }
 
     @Test

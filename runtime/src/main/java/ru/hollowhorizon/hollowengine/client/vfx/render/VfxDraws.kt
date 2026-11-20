@@ -13,6 +13,9 @@ import ru.hollowhorizon.hollowengine.client.decals.DecalGround
 import ru.hollowhorizon.hollowengine.client.decals.DecalRenderer
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.InstanceBatchManager
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderContext
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.render.RenderPasses
+import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
 import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
 
 /**
@@ -28,6 +31,49 @@ object VfxFrameRenderer {
     fun render(list: VfxDrawList, view: VfxView, target: RenderTarget) {
         renderModels(list.models)
         renderSurfaces(list, view, target)
+    }
+
+    /**
+     * Submits the surface and post passes for [list] into [frame] so custom passes registered via
+     * [RenderPasses] execute in exact pass order alongside engine draws.
+     */
+    fun submitPasses(frame: RenderFrame, list: VfxDrawList, target: RenderTarget? = null, includePost: Boolean = true) {
+        if (list.skies.isNotEmpty()) {
+            frame.submit(RenderPasses.SKY) { view ->
+                view[VFX_VIEW_KEY]?.let { VfxSkyRenderer.render(list.skies, it) }
+            }
+        }
+        if (list.decals.isNotEmpty()) {
+            frame.submit(RenderPasses.DECAL) { view ->
+                view[VFX_VIEW_KEY]?.let { DecalRenderer.render(list.decals, it) }
+            }
+        }
+        if (list.meshes.isNotEmpty() || list.ribbons.isNotEmpty() || list.quads.isNotEmpty()) {
+            frame.submit(RenderPasses.SURFACE) { view ->
+                val vfxView = view[VFX_VIEW_KEY] ?: return@submit
+                VfxMeshRenderer.render(list.meshes, vfxView)
+                VfxRibbonRenderer.render(list.ribbons, vfxView)
+                VfxQuadRenderer.render(list.quads, vfxView)
+            }
+        }
+        if (list.glows && target != null) {
+            frame.submit(RenderPasses.GLOW) { view ->
+                val vfxView = view[VFX_VIEW_KEY] ?: return@submit
+                if (VfxGlow.begin(target)) {
+                    VfxMeshRenderer.renderGlow(vfxView)
+                    VfxRibbonRenderer.render(list.ribbons, vfxView, glow = true)
+                    VfxQuadRenderer.renderGlow(vfxView)
+                    VfxGlow.finish(target)
+                }
+            }
+        }
+        if (includePost && list.posts.isNotEmpty() && target != null) {
+            frame.submit(RenderPasses.POST) { view ->
+                val vfxView = view[VFX_VIEW_KEY] ?: return@submit
+                VfxPostProcessor.apply(list.posts, target, vfxView)
+                list.posts.clear()
+            }
+        }
     }
 
     /**

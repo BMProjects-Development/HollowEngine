@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.decals
 
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
 import ru.hollowhorizon.hollowengine.client.scene.SceneDrawSystem
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
@@ -18,14 +19,14 @@ internal class SceneDecals : SceneDrawSystem {
         if (state == ComponentActivity.ACTIVE) active.add(binding) else active.remove(binding)
     }
 
-    override fun collect(sceneToView: Matrix4fc, light: Int) {
+    override fun collect(frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
         for (binding in active) {
             val node = binding.owner
             if (!node.modelVisible) continue
             val decal = binding.value as? Decal ?: continue
-            Decals.submitComponent(binding) { capturing ->
+            frame.decals().submit(frame, binding) { isPreview ->
                 val placement = node.worldTransform.copyTo(Matrix4f()).mulLocal(sceneToView)
-                val key = if (capturing) {
+                val key = if (isPreview) {
                     val bone = if (node.modelSource != null) node.poseName else ""
                     "$bone/${decal.id}"
                 } else null

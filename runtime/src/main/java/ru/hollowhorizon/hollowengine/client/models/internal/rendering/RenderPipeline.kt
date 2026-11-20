@@ -10,6 +10,7 @@ import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.models.internal.SHADER
 import ru.hollowhorizon.hollowengine.client.models.internal.drawWithShader
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.utils.shouldOverrideShaders
 
 typealias Renderable = RenderContext.() -> Unit
@@ -38,6 +39,7 @@ data class RenderContext(
     val allowInstancing: Boolean = false,
     val opacity: Float = 1f,
     val wireframe: Boolean = false,
+    val sceneFrame: RenderFrame? = null,
 )
 
 

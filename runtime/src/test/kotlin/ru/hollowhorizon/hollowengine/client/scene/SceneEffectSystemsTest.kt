@@ -5,10 +5,11 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
-import ru.hollowhorizon.hollowengine.client.decals.Decals
 import ru.hollowhorizon.hollowengine.client.decals.SceneDecals
+import ru.hollowhorizon.hollowengine.client.decals.decalsOrNull
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.renderModel
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.sounds.ManagedSound
 import ru.hollowhorizon.hollowengine.client.sounds.SceneSounds
 import ru.hollowhorizon.hollowengine.client.sounds.SoundEmitter
@@ -108,14 +109,13 @@ class SceneEffectSystemsTest {
         }
     }
 
-    private fun collect(context: ClientSceneContext, offset: Float): List<DecalDraw> =
-        ArrayList<DecalDraw>().also { draws ->
-            val view = Matrix4f().translation(offset, 0f, 0f)
-            Decals.capturing(draws) {
-                context.collect(view, 77)
-                context.collect(view, 77)
-            }
-        }
+    private fun collect(context: ClientSceneContext, offset: Float): List<DecalDraw> {
+        val frame = RenderFrame(isPreview = true)
+        val view = Matrix4f().translation(offset, 0f, 0f)
+        context.collect(frame, view, 77)
+        context.collect(frame, view, 77)
+        return frame.decalsOrNull()?.draws.orEmpty()
+    }
 
     companion object {
         private val descriptors = listOf(

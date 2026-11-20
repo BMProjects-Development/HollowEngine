@@ -21,7 +21,7 @@ class SceneObject internal constructor(
     occurrence: Int,
     internal val isSynthetic: Boolean = false,
     internal val modelMountKey: UUID? = null,
-    internal val modelMountAsset: String? = null,
+    internal var modelMountAsset: String? = null,
 ) : ComponentOwner {
     internal val isModelMount: Boolean get() = modelMountKey != null
 
@@ -355,7 +355,8 @@ class SceneObject internal constructor(
 
     internal fun setDefaultComponent(id: UUID, value: Any) {
         val defaults = defaultComponents ?: LinkedHashMap<UUID, Any>().also { defaultComponents = it }
-        val previousDefault = defaults.put(id, value)
+        val baseline = if (value is Updatable<*>) value.trySnapshot() else value
+        val previousDefault = defaults.put(id, baseline)
         if (removedDefaults?.contains(id) == true) return
         val current = component(id)
         if (current == null) {

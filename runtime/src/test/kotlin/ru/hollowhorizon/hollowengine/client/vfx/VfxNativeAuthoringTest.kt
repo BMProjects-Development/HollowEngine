@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.vfx
 
 import net.minecraft.nbt.NbtIo
 import org.joml.Matrix4f
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
@@ -100,8 +101,9 @@ class VfxNativeAuthoringTest {
                 val placed = assertNotNull(scene.resolve(address))
                 val system = assertNotNull(context.vfx)
                 system.updatePreview(0.25f, null)
-                val draws = ArrayList<VfxBoneBinding>()
-                SceneVfxBindings.capturing(draws) { context.collect(Matrix4f()) }
+                val frame = RenderFrame(isPreview = true)
+                context.collect(frame, Matrix4f())
+                val draws = frame.vfxOrNull()!!.bindings
                 assertEquals(2, draws.size)
                 assertTrue(draws.all { it.instance.particleCount > 0 })
                 assertTrue(draws.all { it.instance.node("plane")?.sceneObject?.parent != null })
@@ -222,22 +224,22 @@ class VfxNativeAuthoringTest {
                 prefab.applyTo(plain)
                 val system = assertNotNull(context.vfx)
                 system.updatePreview(0.25f, null)
-                val initialDraws = ArrayList<VfxBoneBinding>()
-                SceneVfxBindings.capturing(initialDraws) { context.collect(Matrix4f()) }
-                val instance = initialDraws.single().instance
+                val initialFrame = RenderFrame(isPreview = true)
+                context.collect(initialFrame, Matrix4f())
+                val instance = initialFrame.vfxOrNull()!!.bindings.single().instance
                 val simScene = assertNotNull(instance.node("plane")?.sceneObject?.scene)
                 assertFalse(simScene.isClosed)
 
                 plain.setEnabled(false)
                 assertFalse(simScene.isClosed)
-                val suspendedDraws = ArrayList<VfxBoneBinding>()
-                SceneVfxBindings.capturing(suspendedDraws) { context.collect(Matrix4f()) }
-                assertTrue(suspendedDraws.isEmpty())
+                val suspendedFrame = RenderFrame(isPreview = true)
+                context.collect(suspendedFrame, Matrix4f())
+                assertTrue(suspendedFrame.vfxOrNull()?.bindings.orEmpty().isEmpty())
 
                 plain.setEnabled(true)
-                val resumedDraws = ArrayList<VfxBoneBinding>()
-                SceneVfxBindings.capturing(resumedDraws) { context.collect(Matrix4f()) }
-                assertTrue(resumedDraws.single().instance === instance)
+                val resumedFrame = RenderFrame(isPreview = true)
+                context.collect(resumedFrame, Matrix4f())
+                assertTrue(resumedFrame.vfxOrNull()!!.bindings.single().instance === instance)
                 assertFalse(simScene.isClosed)
 
                 plain.remove()

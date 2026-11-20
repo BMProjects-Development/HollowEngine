@@ -33,6 +33,7 @@ private data class WorldObjectRow(
     val parts: ObjectParts?,
     /** Whether the object itself falls within the chosen [WorldSceneScope]. */
     val inScope: Boolean,
+    val sceneRevision: Int,
 )
 
 /** How much of the level, that scene window lists. Search always looks through every loaded object. */
@@ -112,7 +113,7 @@ internal object WorldObjectScene {
         if (parts?.loading == true) dirty = true
         return WorldObjectRow(
             entity.id, entity.uuid, entity.parentId, entity.name.string, icon, model != null || components.isNotEmpty() || hasChildren,
-            parts, inScope(entity),
+            parts, inScope(entity), entity.sceneObjectOrNull?.scene?.revision ?: 0,
         )
     }
 

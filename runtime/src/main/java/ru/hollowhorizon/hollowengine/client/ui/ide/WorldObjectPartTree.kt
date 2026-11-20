@@ -3,8 +3,8 @@ package ru.hollowhorizon.hollowengine.client.ui.ide
 import kotlinx.serialization.json.Json
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.NestedModelAttachment
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RenderModelNode
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.rigComponentId
+import ru.hollowhorizon.hollowengine.client.scene.modelAttachmentOf
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.RigModelInfo
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.rigText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.title
@@ -302,7 +302,7 @@ internal class PartsReader {
                 children = buildList {
                     addAll(
                         attachments(
-                            node.observer as? RenderModelNode,
+                            node,
                             name,
                             rig,
                             own,
@@ -346,7 +346,7 @@ internal class PartsReader {
             materialRows
         )
         return attachments(
-            model.modelRoot,
+            model.sceneRoot,
             null,
             rig,
             own,
@@ -359,7 +359,7 @@ internal class PartsReader {
     private fun SceneObject.modelChildren() = physicalChildren.filter { it.modelSource != null }
 
     private fun attachments(
-        holder: RenderModelNode?,
+        holder: SceneObject?,
         bone: String?,
         rig: ModelRig,
         own: ModelRig,
@@ -373,21 +373,21 @@ internal class PartsReader {
         attachmentNode(spec, path, holder, own.holder(bone).attachment(spec.rigId) == null, modelOwner, modelBinding)
     }
 
-    private fun Any.isSceneRigComponent() = this is VfxComponent || this is Sound || this is Decal
+    private fun Any.isSceneRigComponent() =
+        this is VfxComponent || this is Sound || this is Decal || this is ModelAttachmentSpec
 
     private fun attachmentNode(
         spec: Any,
         path: PartPath,
-        holder: RenderModelNode? = null,
+        holder: SceneObject? = null,
         inherited: Boolean = false,
         modelOwner: SceneAddress? = null,
         modelBinding: UUID? = null,
     ): PartNode {
         val children = when (spec) {
             is ModelAttachmentSpec -> {
-                val nested = holder?.attachments?.filterIsInstance<NestedModelAttachment>()
-                    ?.firstOrNull { it.spec.id == spec.id }
-                scope(nested?.model, spec.rig, path.steps + NestStep(path.bone, spec.id), modelOwner, modelBinding)
+                val nested = holder?.modelAttachmentOf(rigComponentId(spec.id))
+                scope(nested, spec.rig, path.steps + NestStep(path.bone, spec.id), modelOwner, modelBinding)
             }
 
             is VfxComponent -> spec.played()?.nodes.orEmpty().map { effectNode(it, path) }

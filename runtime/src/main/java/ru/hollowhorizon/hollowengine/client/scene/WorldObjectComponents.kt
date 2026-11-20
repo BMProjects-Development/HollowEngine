@@ -7,6 +7,7 @@ import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
+import ru.hollowhorizon.hollowengine.client.render.RenderFrames
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
 import ru.hollowhorizon.hollowengine.client.sounds.sounds
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
@@ -42,6 +43,7 @@ internal object WorldObjectComponents {
 
     fun collect(event: RenderLevelStageEvent) {
         val level = Minecraft.getInstance().level ?: return
+        val target = RenderFrames.worldTarget() ?: return
         val camera = event.camera.position
         val view = event.poseStack.last().pose()
         for (entity in WorldObjects.all(level)) {
@@ -54,7 +56,7 @@ internal object WorldObjectComponents {
                 (position.y - camera.y).toFloat(),
                 (position.z - camera.z).toFloat(),
             ).rotate(pose.rotation).scale(pose.scale).mulLocal(view)
-            context.collect(placement, LevelRenderer.getLightColor(level, entity.blockPosition()))
+            context.collect(target, placement, LevelRenderer.getLightColor(level, entity.blockPosition()))
         }
     }
 }

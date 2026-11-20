@@ -32,7 +32,7 @@ internal fun PrefabEditorPanel(file: HollowIdeOpenFile) {
     PublishInspector(source, Triple(state.selected, revision, document.root)) { state.inspector() }
     val modified = document.isModified
     LaunchedEffect(modified) { file.updateDirty(modified) }
-    SceneTreePanel(target, surface = source)
+    PrefabPreviewPanel(document.root, source)
 }
 
 private class PrefabEditorState(private val document: HollowIdePrefabDocument) {

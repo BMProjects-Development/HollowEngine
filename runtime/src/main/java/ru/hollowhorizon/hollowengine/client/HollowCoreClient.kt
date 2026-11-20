@@ -5,7 +5,6 @@ import net.minecraft.client.KeyMapping
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.decals.SceneDecals
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.NestedModelAttachment
 import ru.hollowhorizon.hollowengine.client.particles.BedrockParticles
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
 import ru.hollowhorizon.hollowengine.client.render.entity.EmptyEntityRenderer
@@ -46,7 +45,6 @@ object HollowCoreClient {
         ClientSceneContext.registerSystem(Decal::class, ::SceneDecals)
         ClientSceneContext.registerSystem(Mesh::class, ::SceneMeshes)
         UiPanelAttachment.register()
-        NestedModelAttachment.register()
     }
 
     @SubscribeEvent

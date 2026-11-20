@@ -6,8 +6,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeom
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.GeometryUtils
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshAttachment
 import ru.hollowhorizon.hollowengine.common.utils.math.*
-import kotlin.math.max
-import kotlin.math.min
 
 class Primitive(
     var positions: Array<Vec3f>? = null,
@@ -38,7 +36,7 @@ class Primitive(
      */
     val isDynamic: Boolean get() = hasSkinning || morphTargets.isNotEmpty()
 
-    val localBounds: Pair<Vec3f, Vec3f>? = computeBounds()
+    val localBounds: Bounds3f? = computeBounds()
 
     private var renderer: PipelineRenderer? = null
 
@@ -95,17 +93,11 @@ class Primitive(
         additionalSkinWeights = null
     }
 
-    private fun computeBounds(): Pair<Vec3f, Vec3f>? {
+    private fun computeBounds(): Bounds3f? {
         val pos = positions ?: return null
         if (pos.isEmpty()) return null
-
-        var min = MutableVec3f(Float.POSITIVE_INFINITY)
-        var max = MutableVec3f(Float.NEGATIVE_INFINITY)
-
-        pos.forEach {
-            min.x = min(min.x, it.x); min.y = min(min.y, it.y); min.z = min(min.z, it.z)
-            max.x = max(max.x, it.x); max.y = max(max.y, it.y); max.z = max(max.z, it.z)
-        }
-        return Vec3f(min) to Vec3f(max)
+        val builder = BoundsBuilder()
+        pos.forEach(builder::include)
+        return builder.build()
     }
 }

@@ -4,8 +4,9 @@ import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMeshes
 import ru.hollowhorizon.hollowengine.client.models.renderModel
-import ru.hollowhorizon.hollowengine.client.vfx.render.MeshDraw
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.vfx.render.SceneMeshDraw
+import ru.hollowhorizon.hollowengine.client.vfx.render.meshesOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
@@ -92,15 +93,18 @@ class SceneMeshTest {
         )
         val plane = BuiltInMeshes.of(Mesh(MeshShape.PLANE).geometry)
         assertTrue(plane.indices.contentEquals(intArrayOf(0, 1, 2, 0, 2, 3)))
+
+        val primitive = BuiltInMeshes.toPrimitive(Mesh(MeshShape.CUBE).geometry)
+        assertEquals(24, primitive.positions?.size)
+        assertEquals(36, primitive.indices?.size)
+        assertEquals(Pair(-0.5f, 0.5f), primitive.localBounds?.let { it.min.x to it.max.x })
     }
 
     private fun collect(context: ClientSceneContext): List<SceneMeshDraw> {
-        val draws = ArrayList<MeshDraw>()
         val toPanel = Matrix4f().translation(2f, 0f, 0f)
-        SceneMeshDraws.capturing(draws, Matrix4f(toPanel).invert()) {
-            context.collect(toPanel, 71)
-            context.collect(toPanel, 71)
-        }
-        return draws.filterIsInstance<SceneMeshDraw>()
+        val frame = RenderFrame(isPreview = true, viewToPreview = Matrix4f(toPanel).invert())
+        context.collect(frame, toPanel, 71)
+        context.collect(frame, toPanel, 71)
+        return frame.meshesOrNull()?.draws.orEmpty().filterIsInstance<SceneMeshDraw>()
     }
 }

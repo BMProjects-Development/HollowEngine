@@ -7,6 +7,7 @@ import org.joml.Matrix4f
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.decals.*
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
+import ru.hollowhorizon.hollowengine.client.render.RenderFrames
 import ru.hollowhorizon.hollowengine.client.ui.UiCanvasDrawScope
 import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectParts
@@ -34,7 +35,7 @@ internal object DecalPartOverlay {
             (world.m31() - camera.y).toFloat(),
             (world.m32() - camera.z).toFloat(),
         )
-        Decals.submit(DecalDraw(decal, placement, overlay = true))
+        RenderFrames.worldTarget()?.decals()?.add(DecalDraw(decal, placement, overlay = true))
     }
 
     /** Draws the selected decal in the space of [WorldToScreenProjector]. */

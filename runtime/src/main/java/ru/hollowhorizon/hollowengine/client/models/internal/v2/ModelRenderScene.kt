@@ -6,6 +6,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.common.attachments.components.Model as ModelSpec
+import ru.hollowhorizon.hollowengine.common.models.ModelAttachmentSpec
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.rigId
 import ru.hollowhorizon.hollowengine.common.scene.Scene
@@ -32,9 +34,10 @@ internal class ModelRenderScene private constructor(
                 if (specs.isEmpty()) continue
                 val ids = LinkedHashSet<UUID>()
                 for (spec in specs) {
-                    if (!node.accepts(spec)) continue
-                    val id = UUID.nameUUIDFromBytes(spec.rigId.toByteArray(StandardCharsets.UTF_8))
-                    node.setDefaultComponent(id, spec)
+                    val component = sceneComponentOf(spec)
+                    if (!node.accepts(component)) continue
+                    val id = rigComponentId(spec.rigId)
+                    node.setDefaultComponent(id, component)
                     ids += id
                 }
                 if (ids.isNotEmpty()) put(node, ids)
@@ -56,11 +59,17 @@ internal class ModelRenderScene private constructor(
         }) {
             if (node.isRemoved) continue
             for (spec in specs) {
-                if (!node.accepts(spec)) continue
-                val id = UUID.nameUUIDFromBytes(spec.rigId.toByteArray(StandardCharsets.UTF_8))
-                node.setDefaultComponent(id, spec)
+                val component = sceneComponentOf(spec)
+                if (!node.accepts(component)) continue
+                val id = rigComponentId(spec.rigId)
+                node.setDefaultComponent(id, component)
             }
         }
+    }
+
+    private fun sceneComponentOf(spec: Any): Any = when (spec) {
+        is ModelAttachmentSpec -> ModelSpec(model = spec.model, rig = spec.rig)
+        else -> spec
     }
 
     fun prepare(model: Model, rig: ModelRig) {
@@ -92,13 +101,16 @@ internal class ModelRenderScene private constructor(
             model: Model,
             root: SceneObject?,
             collectSceneSystems: Boolean,
+            asset: String? = null,
         ): ModelRenderScene {
             val scene = if (root == null) Scene(
                 ClientSceneContext(),
                 parent?.let(::AttachmentSceneTransform),
             ) else null
             try {
-                val mount = root ?: checkNotNull(scene).create("model")
+                val mount = root ?: checkNotNull(scene).create("model").also {
+                    if (asset != null) it.modelMountAsset = asset
+                }
                 val context =
                     if (collectSceneSystems && (scene != null || parent == null)) mount.scene.context as? ClientSceneContext else null
                 return ModelRenderScene(scene, ModelSceneInstance.mount(mount, model), context)
@@ -113,3 +125,5 @@ internal class ModelRenderScene private constructor(
         }
     }
 }
+
+internal fun rigComponentId(rigId: String): UUID = UUID.nameUUIDFromBytes(rigId.toByteArray(StandardCharsets.UTF_8))

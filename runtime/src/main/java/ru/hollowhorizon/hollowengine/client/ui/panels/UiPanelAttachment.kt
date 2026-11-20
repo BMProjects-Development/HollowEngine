@@ -10,8 +10,8 @@ import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderPipeline
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.BaseAttachment
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RespecAttachment
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.RigAttachmentFactories
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.RigSpecAttachment
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.RenderModelNode
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
@@ -27,14 +27,16 @@ class UiPanelAttachment(
     spec: UiPanelAttachmentSpec,
     private val node: RenderModelNode,
     private val carrier: () -> Entity?,
-) : BaseAttachment(node), RespecAttachment {
+) : BaseAttachment(node), RigSpecAttachment<UiPanelAttachmentSpec> {
     override var spec: UiPanelAttachmentSpec = spec
         private set
 
     private var panel: UiPanelInstance? = null
 
-    override fun respec(spec: Any) {
-        if (spec is UiPanelAttachmentSpec) this.spec = spec
+    override fun update(new: UiPanelAttachmentSpec): Boolean {
+        if (spec == new) return false
+        spec = new
+        return true
     }
 
     /** The panel for what [spec] names now, made again when the name, the declaration or the entity changed. */

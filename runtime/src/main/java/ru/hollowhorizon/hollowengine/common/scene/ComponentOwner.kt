@@ -109,13 +109,23 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         checkAttached()
         val entry = requireNotNull(entries[id]) { "Unknown component $id" }
         require(value::class == entry.data::class)
-        if (entry.data == value) return@mutate
-        entry.data = value
+        val current = entry.data
+        if (current is Updatable<*> && current.tryCanUpdate(value)) {
+            if (!current.tryUpdate(value)) return@mutate
+        } else {
+            if (current == value) return@mutate
+            entry.data = value
+        }
         changed()
+        val updated = entry.data
         val failures = SceneFailures()
-        if (!failures.capture { entry.lifecycle?.change(value) }) {
+        if (!failures.capture { entry.lifecycle?.change(updated) }) {
             entry.enabled = false
             entry.refresh(owner, id, owner.isActive, failures)
+            failures.throwIfAny()
+        }
+        if (entry.active) {
+            failures.capture { owner.scene.context.onComponentChanged(owner, id, updated) }
             failures.throwIfAny()
         }
     }

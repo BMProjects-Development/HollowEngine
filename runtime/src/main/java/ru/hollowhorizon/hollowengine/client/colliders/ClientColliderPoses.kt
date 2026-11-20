@@ -6,8 +6,9 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.NestedModelAttachment
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.modelInstanceOrNull
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.rigComponentId
+import ru.hollowhorizon.hollowengine.client.scene.modelAttachmentOf
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.binding.ModelNodeEntry
 import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
@@ -28,7 +29,7 @@ object ClientColliderPoses {
         val node = modelNode(entity) ?: return emptyList()
         if (rig(entity)?.hasColliders() != true) return emptyList()
 
-        val instance = entity.modelInstanceOrNull(node.nodeId, node.model.model) ?: return emptyList()
+        val instance = entity.modelInstanceOrNull(node) ?: return emptyList()
         val partialTick = Minecraft.getInstance().timer.getGameTimeDeltaPartialTick(false)
         val host = hostLinearMatrix(entity, partialTick)
         val root = instance.attachment.globalMatrix
@@ -67,9 +68,9 @@ object ClientColliderPoses {
             if (spec !is ModelAttachmentSpec) return@mapNotNull null
             if (spec.model.isNotBlank() && spec.model in visited) return@mapNotNull null
             val nextVisited = if (spec.model.isBlank()) visited else visited + spec.model
-            val holder = if (bone == null) model.modelRoot else model.findNode(bone)
-            val drawn = holder?.attachments?.filterIsInstance<NestedModelAttachment>()?.firstOrNull { it.spec.id == spec.id } ?: return@mapNotNull null
-            DrawnScope(drawn.model, drawn.model.globalMatrix, nextVisited)
+            val holder = if (bone == null) model.sceneRoot else model.findNode(bone)?.sceneObject ?: return@mapNotNull null
+            val drawn = holder.modelAttachmentOf(rigComponentId(spec.id)) ?: return@mapNotNull null
+            DrawnScope(drawn, drawn.globalMatrix, nextVisited)
         }
     }
 }

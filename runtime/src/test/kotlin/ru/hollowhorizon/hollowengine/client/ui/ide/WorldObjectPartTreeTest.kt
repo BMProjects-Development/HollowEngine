@@ -11,14 +11,14 @@ import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelAssetScene
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
 import ru.hollowhorizon.hollowengine.client.models.renderModel
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
 import ru.hollowhorizon.hollowengine.client.scene.SceneDrawSystem
 import ru.hollowhorizon.hollowengine.client.sounds.SceneSounds
 import ru.hollowhorizon.hollowengine.client.vfx.SceneVfx
-import ru.hollowhorizon.hollowengine.client.vfx.SceneVfxBindings
-import ru.hollowhorizon.hollowengine.client.vfx.VfxBoneBinding
 import ru.hollowhorizon.hollowengine.client.vfx.vfx
+import ru.hollowhorizon.hollowengine.client.vfx.vfxOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
@@ -72,7 +72,7 @@ class WorldObjectPartTreeTest {
                     events += "${binding.owner.name} $state"
                 }
 
-                override fun collect(sceneToView: Matrix4fc, light: Int) {
+                override fun collect(frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
                     for (binding in active) events += "draw ${(binding.value as Marker).label} $light"
                 }
             }
@@ -86,9 +86,10 @@ class WorldObjectPartTreeTest {
                 assertTrue(context.hasDraws)
                 assertEquals(id, PartsReader().read(null, null, owner.components).roots.single().path.componentId)
                 owner.setComponent(id, Marker("edited"))
-                context.collect(Matrix4f(), 1)
+                val frame = RenderFrame(isPreview = true)
+                context.collect(frame, Matrix4f(), 1)
                 owner.setEnabled(false)
-                context.collect(Matrix4f(), 2)
+                context.collect(frame, Matrix4f(), 2)
                 owner.detach(id)
                 other.detach(id)
                 assertFalse(context.hasDraws)
@@ -112,34 +113,33 @@ class WorldObjectPartTreeTest {
                 val id = node.attach(spec)
                 val system = checkNotNull(context.vfx)
                 system.updatePreview(0.25f, null)
-                val draws = ArrayList<VfxBoneBinding>()
-                SceneVfxBindings.capturing(draws) {
-                    context.collect(Matrix4f())
-                    context.collect(Matrix4f())
-                }
-                val first = draws.single()
+                val firstFrame = RenderFrame(isPreview = true)
+                context.collect(firstFrame, Matrix4f())
+                context.collect(firstFrame, Matrix4f())
+                val first = firstFrame.vfxOrNull()!!.bindings.single()
                 assertEquals(0.25f, first.instance.time, 0.001f)
                 assertEquals(2f, first.placement.m30())
 
-                draws.clear()
-                SceneVfxBindings.capturing(draws) { context.collect(Matrix4f().translate(5f, 0f, 0f)) }
-                val second = draws.single()
+                val secondFrame = RenderFrame(isPreview = true)
+                context.collect(secondFrame, Matrix4f().translate(5f, 0f, 0f))
+                val second = secondFrame.vfxOrNull()!!.bindings.single()
                 assertSame(first.instance, second.instance)
                 assertEquals(0.25f, second.instance.time, 0.001f)
                 assertEquals(7f, second.placement.m30())
                 assertEquals(2f, first.placement.m30())
 
                 node.setComponent(id, spec.copy(autoPlay = false))
-                draws.clear()
-                SceneVfxBindings.capturing(draws) { context.collect(Matrix4f()) }
-                assertTrue(draws.isEmpty())
+                val pausedFrame = RenderFrame(isPreview = true)
+                context.collect(pausedFrame, Matrix4f())
+                assertTrue(pausedFrame.vfxOrNull()?.bindings.orEmpty().isEmpty())
                 node.setComponent(id, spec)
                 node.setEnabled(false)
                 assertFalse(context.hasDraws)
                 node.setEnabled(true)
                 system.updatePreview(0.25f, null)
-                SceneVfxBindings.capturing(draws) { context.collect(Matrix4f()) }
-                assertSame(first.instance, draws.single().instance)
+                val resumedFrame = RenderFrame(isPreview = true)
+                context.collect(resumedFrame, Matrix4f())
+                assertSame(first.instance, resumedFrame.vfxOrNull()!!.bindings.single().instance)
                 node.detach(id)
                 assertFalse(context.hasDraws)
             }
