@@ -1,14 +1,12 @@
 package ru.hollowhorizon.hollowengine.common.colliders
 
-import ru.hollowhorizon.hollowengine.client.models.renderModelNode
 import ru.hollowhorizon.hollowengine.client.models.renderModel
 import net.minecraft.world.phys.Vec3
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.BaseAttachment
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.walk
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ModelAttachmentSpec
@@ -45,22 +43,20 @@ class ColliderScenePoseTest {
         val scene = Scene(object : SceneContext { override val side = LogicalSide.SERVER })
         val posed = PosedModel(outer, rig, scene.create("entity"), "model", { ColliderPoseAssets(innerRig, null, inner) })
 
-        val legacy = renderModelNode(outerNode, null)
-        legacy.updateGlobalMatrix()
-        val holder = object : BaseAttachment(legacy) {}
-        holder.transform.set(placement.localTransform())
-        holder.updateGlobalMatrix()
-        val blade = renderModelNode(innerNode, holder)
-        blade.updateGlobalMatrix()
-        val expected = blade.globalMatrix.getTranslation()
+        val renderedOuter = renderModel(outerNode)
+        val holder = renderedOuter.nodes.single().create("holder").apply {
+            localTransform.set(placement.localTransform())
+        }
+        val renderedBlade = renderModel(innerNode, root = holder.create("blade_mount"))
+        val expected = renderedBlade.nodes.single().worldTransform.getTranslation()
         val actual = posed.placeColliders(MutableMat4f(), Vec3.ZERO).single().volume.center
 
         assertEquals(expected.x.toDouble(), actual.x, 1e-5)
         assertEquals(expected.y.toDouble(), actual.y, 1e-5)
         assertEquals(expected.z.toDouble(), actual.z, 1e-5)
         scene.close()
-        blade.close()
-        legacy.close()
+        renderedBlade.close()
+        renderedOuter.close()
     }
 
     @Test
@@ -86,11 +82,11 @@ class ColliderScenePoseTest {
         drawn.applyRigConstraints(AnimatorEvaluationContext())
 
         val sceneNodes = posed.poseNodes.associateBy { it.poseName }
-        drawn.nodes.flatMap { it.walk() }.forEach { node ->
-            val actual = sceneNodes.getValue(node.name).localTransform
-            assertTrue(Vec3f(node.transform.translation).distance(Vec3f(actual.translation)) < 1e-4f, node.name)
-            assertTrue(Vec3f(node.transform.scale).distance(Vec3f(actual.scale)) < 1e-4f, node.name)
-            assertEquals(1f, abs(node.transform.rotation.dot(actual.rotation)), 1e-4f, node.name)
+        drawn.nodes.flatMap { it.walkPoseNodes() }.forEach { node ->
+            val actual = sceneNodes.getValue(node.poseName).localTransform
+            assertTrue(Vec3f(node.localTransform.translation).distance(Vec3f(actual.translation)) < 1e-4f, node.poseName)
+            assertTrue(Vec3f(node.localTransform.scale).distance(Vec3f(actual.scale)) < 1e-4f, node.poseName)
+            assertEquals(1f, abs(node.localTransform.rotation.dot(actual.rotation)), 1e-4f, node.poseName)
         }
         scene.close()
         drawn.close()

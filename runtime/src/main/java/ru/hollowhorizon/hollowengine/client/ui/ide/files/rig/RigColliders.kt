@@ -9,8 +9,7 @@ import ru.hollowhorizon.hollowengine.client.colliders.ColliderDebugRenderer
 import ru.hollowhorizon.hollowengine.client.editor.GizmoEditMode
 import ru.hollowhorizon.hollowengine.client.editor.GizmoTransformValues
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RenderModelNode
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.walk
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.client.render.DebugLines
 import ru.hollowhorizon.hollowengine.common.colliders.*
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
@@ -36,9 +35,9 @@ internal fun previewColliders(rig: ModelRig, pose: Collection<SceneObject>): Lis
     rig.placeCollidersOnPose(pose, IDENTITY, Vec3.ZERO)
 
 /** The matrix of what a collider hangs on, in model space; the model itself is the identity. */
-internal fun holderMatrix(roots: List<RenderModelNode>, bone: String?): Mat4f? {
+internal fun holderMatrix(roots: List<SceneObject>, bone: String?): Mat4f? {
     if (bone == null) return IDENTITY
-    return roots.firstNotNullOfOrNull { root -> root.walk().firstOrNull { it.name == bone } }?.globalMatrix
+    return roots.firstNotNullOfOrNull { root -> root.walkPoseNodes().firstOrNull { it.poseName == bone } }?.worldTransform
 }
 
 internal fun DebugLines.Batch.colliders(colliders: List<EntityCollider>, selected: RigPartSelection?) {

@@ -2,14 +2,18 @@ package ru.hollowhorizon.hollowengine.client.scene
 
 import net.minecraft.client.renderer.LightTexture
 import org.joml.Matrix4fc
+import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.ClientMeshExtrusion
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.ui.panels.ClientUiPanel
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.MeshExtrusionSpec
 import ru.hollowhorizon.hollowengine.common.scene.ComponentActivity
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelAttachmentSpec
 import java.util.UUID
 import kotlin.reflect.KClass
 
@@ -38,8 +42,15 @@ class ClientSceneContext : SceneContext {
 
     val hasDraws: Boolean get() = drawSystems?.any { it.hasDraws } == true
 
-    override fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? =
-        if (owner is SceneObject && value is Model) ClientModelRuntime(owner, id, value) else null
+    override fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? {
+        if (owner !is SceneObject) return null
+        return when (value) {
+            is Model -> ClientModelMount(owner, id, value)
+            is UiPanelAttachmentSpec -> ClientUiPanel(owner, value)
+            is MeshExtrusionSpec -> ClientMeshExtrusion(owner, value)
+            else -> null
+        }
+    }
 
     override fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) {
         if (owner !is SceneObject) return

@@ -2,16 +2,15 @@
 
 package ru.hollowhorizon.hollowengine.common.models
 
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.UseSerializers
-import kotlinx.serialization.EncodeDefault
-import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.KeepGeneratedSerializer
+import kotlinx.serialization.*
+import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForQuatF
@@ -24,8 +23,7 @@ data class ModelRig(
     val attachments: List<Any> = emptyList(),
     /** What the named materials of the model look like here, over how the model authored them. */
     val materials: Map<String, MaterialSource> = emptyMap(),
-    @EncodeDefault
-    private val formatVersion: Int = 1,
+    @EncodeDefault private val formatVersion: Int = 1,
 ) {
     val boneByAlias: Map<String, String> by lazy {
         buildMap {
@@ -44,7 +42,8 @@ data class ModelRig(
      * What hangs on [bone], or on the model itself when [bone] is null, as a bone, so both are edited the
      * same way.
      */
-    fun holder(bone: String?): RigBone = if (bone == null) RigBone(attachments = attachments) else bone(bone) ?: RigBone.EMPTY
+    fun holder(bone: String?): RigBone =
+        if (bone == null) RigBone(attachments = attachments) else bone(bone) ?: RigBone.EMPTY
 
     fun withHolder(bone: String?, holder: RigBone): ModelRig =
         if (bone == null) copy(attachments = holder.attachments) else withBone(bone, holder)
@@ -132,11 +131,15 @@ data class RigBone(
     }
 }
 
-/** Draws whatever the entity wears in [slot] at this bone. */
+/** Draws whatever the entity wears in [slot] at this node. */
+@Registerable
+@Syncable
+@Attach(SceneObject::class)
 @Serializable
 @SerialName("hollowengine:rig/item")
+@EditorName("hollowengine.gui.rig_editor.kind_item")
 data class ItemSlotAttachmentSpec(
-    val id: String = "item",
+    @EditorHidden val id: String = "item",
     val slot: RigItemSlot = RigItemSlot.MAINHAND,
 )
 
@@ -149,21 +152,19 @@ data class ItemSlotAttachmentSpec(
 @EditorName("hollowengine.gui.rig_editor.kind_model")
 @EditorIcon("hollowengine:textures/gui/icons/files/model.svg")
 data class ModelAttachmentSpec(
-    @EditorHidden
-    val id: String = "model",
-    @EditorName("hollowengine.gui.rig_editor.kind_model")
-    @EditorAsset("gltf", "glb", "geo.json", "fbx", "obj", "bbmodel")
-    val model: String = "",
-    @EditorHidden
-    val rig: ModelRig = ModelRig.EMPTY,
+    @EditorHidden val id: String = "model",
+    @EditorName("hollowengine.gui.rig_editor.kind_model") @EditorAsset(
+        "gltf",
+        "glb",
+        "geo.json",
+        "fbx",
+        "obj",
+        "bbmodel"
+    ) val model: String = "",
+    @EditorHidden val rig: ModelRig = ModelRig.EMPTY,
 )
 
 @Serializable
 enum class RigItemSlot {
-    MAINHAND,
-    OFFHAND,
-    HEAD,
-    CHEST,
-    LEGS,
-    FEET,
+    MAINHAND, OFFHAND, HEAD, CHEST, LEGS, FEET,
 }

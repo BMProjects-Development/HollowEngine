@@ -2,7 +2,6 @@ package ru.hollowhorizon.hollowengine.client.render
 
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Identifies an ordered rendering pass inside a [RenderFrame].
@@ -24,7 +23,8 @@ data class RenderPass(
  * Extensible registry of rendering passes executed by [RenderFrame].
  */
 object RenderPasses {
-    private val passes = ConcurrentHashMap<ResourceLocation, RenderPass>()
+    private val passes = LinkedHashMap<ResourceLocation, RenderPass>()
+    private var sortedSnapshot: List<RenderPass>? = null
 
     val SKY: RenderPass = registerBuiltin("hollowengine:sky", 1000, allowInPreview = false)
     val OPAQUE: RenderPass = registerBuiltin("hollowengine:opaque", 2000)
@@ -42,12 +42,16 @@ object RenderPasses {
         allowInPreview: Boolean = true,
     ): RenderPass = RenderPass(id.rl, order, requiresSceneCopy, allowInPreview).also {
         passes[it.id] = it
+        sortedSnapshot = null
     }
 
     /** Registers a custom render pass. Closing the returned handle unregisters it. */
     fun register(pass: RenderPass): AutoCloseable {
         require(passes.putIfAbsent(pass.id, pass) == null) { "Duplicate render pass: ${pass.id}" }
-        return AutoCloseable { passes.remove(pass.id, pass) }
+        sortedSnapshot = null
+        return AutoCloseable {
+            if (passes.remove(pass.id, pass)) sortedSnapshot = null
+        }
     }
 
     /** Creates a pass ordered immediately before [anchor] by [offset]. */
@@ -76,5 +80,5 @@ object RenderPasses {
 
     fun find(id: ResourceLocation): RenderPass? = passes[id]
 
-    fun all(): List<RenderPass> = passes.values.sorted()
+    fun all(): List<RenderPass> = sortedSnapshot ?: passes.values.sorted().also { sortedSnapshot = it }
 }

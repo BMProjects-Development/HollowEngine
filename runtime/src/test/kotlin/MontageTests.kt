@@ -40,13 +40,13 @@ class MontageTests {
     }
 
     private val arm = renderModelNode(
-        NodeDefinition(index = 1, name = "arm", children = mutableListOf(), transform = TrsTransformF()), parent = null
+        NodeDefinition(index = 1, name = "arm", children = mutableListOf(), transform = TrsTransformF())
     )
     private val leg = renderModelNode(
-        NodeDefinition(index = 0, name = "leg", children = mutableListOf(), transform = TrsTransformF()), parent = null
+        NodeDefinition(index = 0, name = "leg", children = mutableListOf(), transform = TrsTransformF())
     )
     private val target = PoseTarget(
-        mapOf(0 to leg.sceneObject, 1 to arm.sceneObject),
+        mapOf(0 to leg, 1 to arm),
         mapOf("walk" to clip("walk", 1f, 1f), "wave" to clip("wave", 1f, 5f)),
     )
 
@@ -96,13 +96,13 @@ class MontageTests {
     @Test
     fun `the first clip fading in blends from the pose the montage is played over`() {
         val montage = Montage(duration = 1f, clips = listOf(MontageClip("a", "walk", length = 1f, fadeIn = 0.2f)))
-        leg.transform.translation.set(Vec3f(10f, 0f, 0f))
+        leg.localTransform.translation.set(Vec3f(10f, 0f, 0f))
 
         applyAnimationPose(
-            MontageSampler.sample(montage, 0.1f, target, setOf(0)), mapOf(0 to leg.sceneObject), LayerBlendMode.Override, 1f
+            MontageSampler.sample(montage, 0.1f, target, setOf(0)), mapOf(0 to leg), LayerBlendMode.Override, 1f
         )
 
-        assertEquals((10f + 0.1f) / 2f, leg.transform.translation.x, 1e-4f)
+        assertEquals((10f + 0.1f) / 2f, leg.localTransform.translation.x, 1e-4f)
     }
 
     @Test

@@ -48,6 +48,7 @@ class ModelInstanceMaterials(model: Model) {
         val made = base.copyForInstance().also { it.name = name }
         added[name] = base to made
         names[name] = made
+        wearing[name]?.let { applyOverride(made, it) }
         made
     }
 
@@ -62,15 +63,19 @@ class ModelInstanceMaterials(model: Model) {
 
         overrides.forEach { (name, source) ->
             val material = names[name] ?: return@forEach
-            val resolved = MaterialSources.resolve(source) { apply(wearing) }
-            resolved.texture?.let {
-                material.texture = it
-                material.textureContent = null
-            }
-            resolved.normal?.let { material.normalTexture = it }
-            resolved.specular?.let { material.specularTexture = it }
-            resolved.color?.let { hex -> Color.fromHexOrNull(hex)?.let { material.color = it } }
+            applyOverride(material, source)
         }
+    }
+
+    private fun applyOverride(material: Material, source: MaterialSource) {
+        val resolved = MaterialSources.resolve(source) { apply(wearing) }
+        resolved.texture?.let {
+            material.texture = it
+            material.textureContent = null
+        }
+        resolved.normal?.let { material.normalTexture = it }
+        resolved.specular?.let { material.specularTexture = it }
+        resolved.color?.let { hex -> Color.fromHexOrNull(hex)?.let { material.color = it } }
     }
 
     private fun Material.restoreFrom(source: Material) {

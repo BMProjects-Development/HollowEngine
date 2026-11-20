@@ -68,7 +68,7 @@ object ClientColliderPoses {
             if (spec !is ModelAttachmentSpec) return@mapNotNull null
             if (spec.model.isNotBlank() && spec.model in visited) return@mapNotNull null
             val nextVisited = if (spec.model.isBlank()) visited else visited + spec.model
-            val holder = if (bone == null) model.sceneRoot else model.findNode(bone)?.sceneObject ?: return@mapNotNull null
+            val holder = if (bone == null) model.sceneRoot else model.findNode(bone) ?: return@mapNotNull null
             val drawn = holder.modelAttachmentOf(rigComponentId(spec.id)) ?: return@mapNotNull null
             DrawnScope(drawn, drawn.globalMatrix, nextVisited)
         }

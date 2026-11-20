@@ -338,6 +338,7 @@ class SceneObject internal constructor(
     internal fun restoreUnknown(value: Any, id: UUID) = componentSet.restoreUnknown(value, id)
     override fun setComponent(id: UUID, value: Any) = componentSet.set(id, value)
     override fun componentEnabled(id: UUID): Boolean = componentState?.enabled(id) == true
+    internal fun componentLifecycle(id: UUID): ComponentLifecycle? = componentState?.lifecycle(id)
     override fun setComponentEnabled(id: UUID, enabled: Boolean) = componentSet.setEnabled(id, enabled)
     override fun detach(id: UUID): Boolean = detachInternal(id, recordDefaultRemoval = true)
 

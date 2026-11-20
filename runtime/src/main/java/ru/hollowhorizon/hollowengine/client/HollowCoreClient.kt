@@ -13,7 +13,6 @@ import ru.hollowhorizon.hollowengine.client.scene.SceneMeshes
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeReloadListener
 import ru.hollowhorizon.hollowengine.client.sounds.SceneSounds
 import ru.hollowhorizon.hollowengine.client.ui.ide.recipe.RecipeEditorsReloadListener
-import ru.hollowhorizon.hollowengine.client.ui.panels.UiPanelAttachment
 import ru.hollowhorizon.hollowengine.client.ui.render.UiPathTileResources
 import ru.hollowhorizon.hollowengine.client.ui.screen.HollowUiDemoScreen
 import ru.hollowhorizon.hollowengine.client.ui.text.UiFontResources
@@ -44,7 +43,6 @@ object HollowCoreClient {
         ClientSceneContext.registerSystem(VfxComponent::class, ::SceneVfx)
         ClientSceneContext.registerSystem(Decal::class, ::SceneDecals)
         ClientSceneContext.registerSystem(Mesh::class, ::SceneMeshes)
-        UiPanelAttachment.register()
     }
 
     @SubscribeEvent

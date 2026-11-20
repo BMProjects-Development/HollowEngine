@@ -8,7 +8,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPo
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.walk
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.scene.Scene
@@ -43,7 +42,7 @@ class FbxGeometryTest {
         assertEquals(2, assertNotNull(model.nodePaths.node(second)).index)
         assertEquals(first, model.nodePaths.path(model.nodePaths.node(first)!!))
         assertNull(model.nodePaths.node(listOf(ScenePathSegment("Node_3"))))
-        val instance = ModelAttachment(MutableStateFlow(model), null)
+        val instance = ModelAttachment(MutableStateFlow(model))
         val scene = Scene(object : SceneContext {
             override val side = LogicalSide.SERVER
         })
@@ -51,8 +50,8 @@ class FbxGeometryTest {
         val sceneModel = ModelSceneInstance.create(parent, "model", model)
         try {
             instance.endPose()
-            assertEquals(-1f, assertNotNull(instance.findNode(first)).globalMatrix.getTranslation().x, 0.0001f)
-            assertEquals(-1f, assertNotNull(instance.findNode(second)).globalMatrix.getTranslation().x, 0.0001f)
+            assertEquals(-1f, assertNotNull(instance.findNode(first)).worldTransform.getTranslation().x, 0.0001f)
+            assertEquals(-1f, assertNotNull(instance.findNode(second)).worldTransform.getTranslation().x, 0.0001f)
             val body = assertNotNull(sceneModel.node(listOf(ScenePathSegment("Body"))))
             val sceneHand = assertNotNull(sceneModel.node(first))
             assertSame(sceneModel.root, body.parent)
@@ -77,7 +76,7 @@ class FbxGeometryTest {
             instance.endPose()
             assertEquals(-3f, sceneHand.worldTransform.getTranslation().x, 0.0001f)
             assertEquals(
-                assertNotNull(instance.findNode(first)).globalMatrix.getTranslation().x,
+                assertNotNull(instance.findNode(first)).worldTransform.getTranslation().x,
                 sceneHand.worldTransform.getTranslation().x,
                 0.0001f
             )

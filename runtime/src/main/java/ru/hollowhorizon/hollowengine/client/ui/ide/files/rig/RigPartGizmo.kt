@@ -4,10 +4,11 @@ import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.editor.*
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RenderModelNode
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.definition
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ModelViewerState
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 /**
@@ -161,15 +162,15 @@ internal class BoneOriginFrame(private val bone: String, private val origin: Rig
  * taken once, when the frame is: drag events come faster than frames, and the drawn bone lags a step behind
  * the pose being written.
  */
-internal class BonePoseFrame(private val bone: String, private val node: RenderModelNode, private val pose: RigPose?) :
+internal class BonePoseFrame(private val bone: String, private val node: SceneObject, private val pose: RigPose?) :
     RigGizmoFrame {
-    private val parent: Mat4f = MutableMat4f((node.attachmentParent as? RenderModelNode)?.globalMatrix ?: Mat4f.IDENTITY)
+    private val parent: Mat4f = MutableMat4f(node.poseParent?.worldTransform ?: Mat4f.IDENTITY)
     private val current = pose ?: RigPose.IDENTITY
-    private val animatedTranslation = Vec3f(node.transform.translation) - current.position
-    private val animatedRotation = MutableQuatF(node.transform.rotation).mul(current.rotation.inverted()).norm()
-    private val animatedScale = Vec3f(node.transform.scale) / current.scale
+    private val animatedTranslation = Vec3f(node.localTransform.translation) - current.position
+    private val animatedRotation = MutableQuatF(node.localTransform.rotation).mul(current.rotation.inverted()).norm()
+    private val animatedScale = Vec3f(node.localTransform.scale) / current.scale
 
-    override val values: GizmoTransformValues = decompose(node.globalMatrix)
+    override val values: GizmoTransformValues = decompose(node.worldTransform)
 
     override fun placed(rig: ModelRig, values: GizmoTransformValues): ModelRig {
         val inverse = MutableMat4f(parent)

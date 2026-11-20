@@ -148,7 +148,7 @@ class RagdollSceneTests {
             override val side = LogicalSide.SERVER
         })
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
-        val legacy = ModelAttachment(MutableStateFlow(model), null)
+        val legacy = ModelAttachment(MutableStateFlow(model))
 
         val sceneRig = RagdollRigGenerator.generate(RigGenerationSource(model, instance.poseNodes), ModelRig.EMPTY)
         assertEquals(

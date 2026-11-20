@@ -9,7 +9,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.packedLight
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.toFloatBuffer
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshAttachment
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.utils.InstancingEntityInfo
 import ru.hollowhorizon.hollowengine.client.utils.areShadersEnabled
 import ru.hollowhorizon.hollowengine.client.utils.instancingEntityInfo
@@ -109,15 +109,15 @@ class PipelineRenderer(private val primitive: Primitive) {
         GL33.glEnableVertexAttribArray(location)
     }
 
-    internal fun deform(instance: MeshAttachment) {
+    internal fun deform(instance: MeshSurface) {
         if (instance.isVisible) deformer?.compute(instance)
     }
 
-    internal fun draw(context: RenderContext, instance: MeshAttachment) {
+    internal fun draw(context: RenderContext, instance: MeshSurface) {
         if (instance.isVisible) context.renderVAO(instance)
     }
 
-    private fun RenderContext.renderVAO(instance: MeshAttachment) {
+    private fun RenderContext.renderVAO(instance: MeshSurface) {
         val shader = RenderSystem.getShader() ?: return
         val nodeMatrix = instance.matrix.asMatrix4f()
 

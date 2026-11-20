@@ -38,6 +38,7 @@ class RenderFrame(
     private val commands = LinkedHashMap<RenderPass, ArrayList<Command>>()
     private val claimed = HashSet<Any>()
     private var nextSequence = 0
+    private var executedThroughOrder = Int.MIN_VALUE
 
     val isEmpty: Boolean
         get() = buckets.values.all(RenderBucket::isEmpty) && commands.values.all(List<Command>::isEmpty)
@@ -54,8 +55,15 @@ class RenderFrame(
     @Suppress("UNCHECKED_CAST")
     fun <B : RenderBucket> bucketOrNull(key: RenderBucketKey<B>): B? = buckets[key] as? B
 
-    /** Queues an arbitrary draw command into [pass], ordered by [order] (then submission sequence). */
+    /**
+     * Queues an arbitrary draw command into [pass], ordered by [order] (then submission sequence).
+     *
+     * Submissions must target a pass strictly after any pass that has already started executing in this frame.
+     */
     fun submit(pass: RenderPass, order: Int = 0, command: (RenderView) -> Unit) {
+        check(pass.order > executedThroughOrder) {
+            "Cannot submit to render pass '${pass.id}' (order=${pass.order}) after passes up to order=$executedThroughOrder have executed"
+        }
         commands.getOrPut(pass) { ArrayList() }.add(Command(order, nextSequence++, command))
     }
 
@@ -93,14 +101,17 @@ class RenderFrame(
      * flushing participating buckets before running commands submitted directly to each pass.
      */
     fun execute(view: RenderView, filter: (RenderPass) -> Boolean = { true }) {
-        val ordered = activePasses(view.isPreview, filter)
-        for (pass in ordered) {
+        val executed = HashSet<RenderPass>()
+        while (true) {
+            val next = activePasses(view.isPreview) { it !in executed && filter(it) }.firstOrNull() ?: break
+            executed += next
+            if (next.order > executedThroughOrder) executedThroughOrder = next.order
             for (bucket in buckets.values) {
-                if (!bucket.isEmpty && pass in bucket.passes) {
-                    bucket.flush(pass, this, view)
+                if (!bucket.isEmpty && next in bucket.passes) {
+                    bucket.flush(next, this, view)
                 }
             }
-            val passCommands = commands[pass]
+            val passCommands = commands[next]
             if (!passCommands.isNullOrEmpty()) {
                 if (passCommands.size > 1) {
                     passCommands.sortWith(compareBy<Command> { it.order }.thenBy { it.sequence })
@@ -114,6 +125,9 @@ class RenderFrame(
     fun absorbCommandsFrom(other: RenderFrame) {
         for ((pass, list) in other.commands) {
             if (list.isEmpty()) continue
+            check(pass.order > executedThroughOrder) {
+                "Cannot absorb pass '${pass.id}' (order=${pass.order}) after passes up to order=$executedThroughOrder have executed"
+            }
             val target = commands.getOrPut(pass) { ArrayList() }
             for (command in list) target.add(Command(command.order, nextSequence++, command.run))
         }
@@ -124,6 +138,7 @@ class RenderFrame(
         commands.values.forEach(ArrayList<Command>::clear)
         claimed.clear()
         nextSequence = 0
+        executedThroughOrder = Int.MIN_VALUE
     }
 }
 

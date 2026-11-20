@@ -1,9 +1,11 @@
 package ru.hollowhorizon.hollowengine.client.render
 
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RenderModelNode
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.walk
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.definition
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.common.models.addedBones
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
@@ -13,13 +15,13 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
  * One bone as it is drawn. From a joint to wherever the bone reaches.
  */
 class SkeletonBone(
-    val node: RenderModelNode,
+    val node: SceneObject,
     val head: Vec3f,
     val tail: Vec3f,
     val roll: Vec3f,
     val links: List<Vec3f>,
 ) {
-    val name: String get() = node.name
+    val name: String get() = node.poseName
 }
 
 /**
@@ -31,19 +33,20 @@ object SkeletonLayout {
     fun of(attachment: ModelAttachment): List<SkeletonBone> {
         val bones = boneNodes(attachment)
         val layout = ArrayList<SkeletonBone>()
+        val rootRest = attachment.sceneRoot.worldTransform
         attachment.nodes.forEach { root ->
-            trace(root, root.attachmentParent?.globalMatrix ?: Mat4f.IDENTITY, parent = null, bones, layout)
+            trace(root, rootRest, parent = null, bones, layout)
         }
         return layout
     }
 
     private fun boneNodes(attachment: ModelAttachment): Set<Int>? {
-        val all = attachment.nodes.flatMap { it.walk() }
+        val all = attachment.nodes.flatMap { it.walkPoseNodes() }
         val joints = all.mapNotNull { it.definition.skin }.flatMap { it.jointsIds }.toSet()
         val added = attachment.rig.addedBones.keys
-        if (joints.isNotEmpty()) return joints + all.filter { it.name in added }.map { it.definition.index }
+        if (joints.isNotEmpty()) return joints + all.filter { it.poseName in added }.map { it.poseIndex }
 
-        val withoutGeometry = all.filter { it.definition.mesh == null }.mapTo(HashSet()) { it.definition.index }
+        val withoutGeometry = all.filter { it.definition.mesh == null }.mapTo(HashSet()) { it.poseIndex }
         return withoutGeometry.ifEmpty { null }
     }
 
@@ -51,51 +54,52 @@ object SkeletonLayout {
     private class RestBone(val direction: Vec3f, val length: Float)
 
     private fun trace(
-        node: RenderModelNode,
+        node: SceneObject,
         parentRest: Mat4f,
         parent: RestBone?,
         bones: Set<Int>?,
         into: MutableList<SkeletonBone>,
     ) {
         val rest = parentRest.mul(node.definition.baseTransform.matrixF, MutableMat4f())
-        if (bones != null && node.definition.index !in bones) {
-            node.children.forEach { trace(it, rest, parent, bones, into) }
+        val nodeChildren = node.poseChildren
+        if (bones != null && node.poseIndex !in bones) {
+            nodeChildren.forEach { trace(it, rest, parent, bones, into) }
             return
         }
 
         val restHead = rest.origin()
         val heading = parent?.direction ?: rest.axis(Vec3f.Y_AXIS, restHead)
-        val children = node.children
-            .filter { bones == null || it.definition.index in bones }
+        val children = nodeChildren
+            .filter { bones == null || it.poseIndex in bones }
             .map { it to rest.mul(it.definition.baseTransform.matrixF, MutableMat4f()).origin() }
         val chain = children.chainChild(restHead, heading)
         val restTail = chain?.second ?: (restHead + heading * stubLength(parent))
 
-        val head = node.globalMatrix.origin()
+        val head = node.worldTransform.origin()
         into += SkeletonBone(
             node = node,
             head = head,
-            tail = chain?.first?.globalMatrix?.origin() ?: node.posed(restTail, rest),
-            roll = node.globalMatrix.axis(Vec3f.Z_AXIS, head),
-            links = children.filter { it !== chain }.map { it.first.globalMatrix.origin() },
+            tail = chain?.first?.worldTransform?.origin() ?: node.posed(restTail, rest),
+            roll = node.worldTransform.axis(Vec3f.Z_AXIS, head),
+            links = children.filter { it !== chain }.map { it.first.worldTransform.origin() },
         )
 
         val restBone = (restTail - restHead).let { RestBone(it.directionOr(heading), it.length()) }
-        node.children.forEach { trace(it, rest, restBone, bones, into) }
+        nodeChildren.forEach { trace(it, rest, restBone, bones, into) }
     }
 
     /** Where [restPoint], held by this node in the bind pose, is now. */
-    private fun RenderModelNode.posed(restPoint: Vec3f, rest: Mat4f): Vec3f {
+    private fun SceneObject.posed(restPoint: Vec3f, rest: Mat4f): Vec3f {
         val inverse = MutableMat4f()
         if (!rest.invert(inverse)) return restPoint
         val local = inverse.transform(restPoint, 1f, MutableVec3f())
-        return globalMatrix.transform(local, 1f, MutableVec3f())
+        return worldTransform.transform(local, 1f, MutableVec3f())
     }
 
     private fun stubLength(parent: RestBone?): Float =
         (parent?.length ?: DEFAULT_LENGTH).coerceIn(MIN_STUB_LENGTH, MAX_STUB_LENGTH)
 
-    private fun List<Pair<RenderModelNode, Vec3f>>.chainChild(head: Vec3f, heading: Vec3f): Pair<RenderModelNode, Vec3f>? {
+    private fun List<Pair<SceneObject, Vec3f>>.chainChild(head: Vec3f, heading: Vec3f): Pair<SceneObject, Vec3f>? {
         if (isEmpty()) return null
 
         val aligned = mapNotNull { child ->

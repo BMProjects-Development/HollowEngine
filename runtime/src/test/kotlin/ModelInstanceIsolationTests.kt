@@ -10,7 +10,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimat
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstanceMaterials
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.BaseAttachment
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.isNodeVisible
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.rigComponentId
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.modelAttachmentOf
@@ -59,10 +60,10 @@ class ModelInstanceIsolationTests {
 
         ObjectScene(ClientSceneContext()).use { scene ->
             val owner = scene.create("owner")
-            ModelAttachment(MutableStateFlow(model), null, root = owner.create("model")).use { attachment ->
+            ModelAttachment(MutableStateFlow(model), root = owner.create("model")).use { attachment ->
                 assertEquals(2f, attachment.cullingBounds()?.min?.x)
                 owner.localTransform.translate(9f, 0f, 0f)
-                assertEquals(11f, attachment.nodes.single().globalMatrix.getTranslation().x)
+                assertEquals(11f, attachment.nodes.single().worldTransform.getTranslation().x)
                 assertEquals(11f, attachment.cullingBounds()?.min?.x)
                 assertEquals(12f, attachment.calculateBounds()?.max?.x)
             }
@@ -72,7 +73,7 @@ class ModelInstanceIsolationTests {
 
     @Test
     fun `montage changes scene visibility and restores it after the layer ends`() {
-        val attachment = ModelAttachment(MutableStateFlow(modelWith(Material(), floatArrayOf())), null)
+        val attachment = ModelAttachment(MutableStateFlow(modelWith(Material(), floatArrayOf())))
         val instance = ModelInstance(attachment)
         val node = attachment.sceneRoot.children.single()
         val key = "test:montages/scene_visibility"
@@ -85,37 +86,37 @@ class ModelInstanceIsolationTests {
         instance.animator.add(layer)
         instance.update(contextAt(0f), frame = 0L)
         assertFalse(node.modelVisible)
-        assertFalse(attachment.findNode("Root")!!.isVisible)
+        assertFalse(attachment.findNode("Root")!!.isNodeVisible)
         assertTrue(node.isActive)
 
         instance.animator.remove(layer.id)
         instance.update(contextAt(1f), frame = 1L)
         assertTrue(node.modelVisible)
-        assertTrue(attachment.findNode("Root")!!.isVisible)
+        assertTrue(attachment.findNode("Root")!!.isNodeVisible)
         instance.close()
     }
 
     @Test
     fun `settled rendered model follows an external parent transform`() {
-        val parent = object : BaseAttachment() {}
-        parent.updateGlobalMatrix()
-        val attachment = ModelAttachment(MutableStateFlow(modelWith(Material(), floatArrayOf())), parent)
-        val instance = ModelInstance(attachment)
-        instance.update(contextAt(0f), frame = 0L)
-        val node = attachment.findNode("Root")!!
+        ObjectScene(ClientSceneContext()).use { scene ->
+            val parent = scene.create("parent")
+            val attachment = ModelAttachment(MutableStateFlow(modelWith(Material(), floatArrayOf())), root = parent.create("model"))
+            val instance = ModelInstance(attachment)
+            instance.update(contextAt(0f), frame = 0L)
+            val node = attachment.findNode("Root")!!
 
-        parent.transform.translate(4f, 0f, 0f)
-        parent.updateGlobalMatrix()
-        instance.update(contextAt(1f), frame = 1L)
+            parent.localTransform.translate(4f, 0f, 0f)
+            instance.update(contextAt(1f), frame = 1L)
 
-        assertEquals(4f, node.globalMatrix.getTranslation().x)
-        instance.close()
+            assertEquals(4f, node.worldTransform.getTranslation().x)
+            instance.close()
+        }
     }
 
     @Test
     fun `removed model scene is not recreated by resource or rig updates`() {
         val flow = MutableStateFlow(modelWith(Material(), floatArrayOf()))
-        val attachment = ModelAttachment(flow, null)
+        val attachment = ModelAttachment(flow)
         val instance = ModelInstance(attachment)
         val root = attachment.sceneRoot
         instance.update(contextAt(0f), frame = 0L)
@@ -132,32 +133,27 @@ class ModelInstanceIsolationTests {
     }
 
     @Test
-    fun `scene activity and removal control rendered node resources`() {
+    fun `scene activity and removal update model node hierarchy and appearance`() {
         val child = NodeDefinition(1, "child", mutableListOf(), TrsTransformF())
         val parent = NodeDefinition(0, "parent", mutableListOf(child), TrsTransformF())
         child.parent = parent
-        val attachment = ModelAttachment(MutableStateFlow(Model(0, listOf(Scene(listOf(parent))), emptySet())), null)
+        val attachment = ModelAttachment(MutableStateFlow(Model(0, listOf(Scene(listOf(parent))), emptySet())))
         val parentNode = attachment.findNode("parent")!!
         val childNode = attachment.findNode("child")!!
-        val childObject = childNode.sceneObject
-        val events = mutableListOf<String>()
-        childNode.attachments.add(object : BaseAttachment(childNode) {
-            override fun onSceneActiveChanged(active: Boolean) { events += if (active) "resume" else "pause" }
-            override fun close() { events += "close" }
-        })
-        val snapshot = parentNode.children
-        assertSame(snapshot, parentNode.children)
-        assertSame(childNode, snapshot.single())
+        assertEquals(listOf(childNode), parentNode.poseChildren)
 
-        childObject.setEnabled(false)
-        childObject.setEnabled(true)
-        childObject.remove()
+        val before = attachment.appearanceVersion
+        childNode.setEnabled(false)
+        assertFalse(childNode.isNodeVisible)
+        assertTrue(attachment.appearanceVersion > before)
 
-        assertEquals(listOf("pause", "resume", "close"), events)
-        assertTrue(parentNode.children.isEmpty())
+        childNode.setEnabled(true)
+        assertTrue(childNode.isNodeVisible)
+
+        childNode.remove()
+        assertTrue(parentNode.poseChildren.isEmpty())
         assertNull(attachment.findNode("child"))
         attachment.close()
-        assertEquals(listOf("pause", "resume", "close"), events)
     }
 
     @Test
@@ -175,15 +171,15 @@ class ModelInstanceIsolationTests {
                 return Model(0, listOf(Scene(listOf(pivot))), emptySet())
             }
             val flow = MutableStateFlow(model(1f))
-            val attachment = ModelAttachment(flow, null)
+            val attachment = ModelAttachment(flow)
             val sword = ModelAttachmentSpec(id = "sword")
             val rig = ModelRig(bones = mapOf("hand" to RigBone(attachments = listOf(sword))))
             attachment.rig = rig
             val hand = attachment.findNode("hand")!!
             val swordId = rigComponentId(sword.id)
-            val first = hand.sceneObject.modelAttachmentOf(swordId)!!
+            val first = hand.modelAttachmentOf(swordId)!!
             val nestedRoot = first.sceneRoot
-            assertSame(hand.sceneObject, nestedRoot.physicalParent)
+            assertSame(hand, nestedRoot.physicalParent)
             first.transform.translate(0f, 1f, 0f)
             val addition = nestedRoot.create("added")
             val moved = RigPose(position = Vec3f(0f, 2f, 0f))
@@ -193,7 +189,7 @@ class ModelInstanceIsolationTests {
             attachment.endPose()
 
             assertSame(hand, attachment.findNode("hand"))
-            assertSame(first, hand.sceneObject.modelAttachmentOf(swordId))
+            assertSame(first, hand.modelAttachmentOf(swordId))
             assertEquals(3f, nestedRoot.worldTransform.getTranslation().y)
             assertSame(nestedRoot.worldTransform, first.globalMatrix)
 
@@ -201,16 +197,16 @@ class ModelInstanceIsolationTests {
 
             attachment.ensureReady()
 
-            val afterReload = attachment.findNode("hand")!!.sceneObject.modelAttachmentOf(swordId)!!
+            val afterReload = attachment.findNode("hand")!!.modelAttachmentOf(swordId)!!
             assertSame(first, afterReload)
             assertSame(nestedRoot, afterReload.sceneRoot)
             assertSame(addition, nestedRoot.children.single())
 
             attachment.rig = rig.copy(bones = rig.bones + ("extra" to RigBone(origin = RigBoneOrigin("hand"))))
-            val afterRigChange = attachment.findNode("hand")!!.sceneObject.modelAttachmentOf(swordId)!!
+            val afterRigChange = attachment.findNode("hand")!!.modelAttachmentOf(swordId)!!
             assertSame(first, afterRigChange)
             assertSame(addition, nestedRoot.children.single())
-            attachment.findNode("hand")!!.sceneObject.remove()
+            attachment.findNode("hand")!!.remove()
             assertTrue(nestedRoot.isRemoved)
             assertNull(attachment.findNode("hand"))
             attachment.close()
@@ -230,30 +226,29 @@ class ModelInstanceIsolationTests {
             return Model(0, listOf(Scene(listOf(pivot))), emptySet())
         }
         val flow = MutableStateFlow(model(2f))
-        val attachment = ModelAttachment(flow, null)
+        val attachment = ModelAttachment(flow)
         val instance = ModelInstance(attachment)
         val root = attachment.sceneRoot
         val hand = root.scene.resolve(root.address.copy(importedPath = listOf(ScenePathSegment("hand"))))!!
         val sword = hand.create("sword")
         val node = attachment.findNode("hand")!!
-        assertSame(hand.localTransform, node.transform)
-        assertSame(hand.worldTransform, node.globalMatrix)
+        assertSame(hand, node)
 
         instance.update(contextAt(0f), frame = 0L)
         hand.localTransform.translate(0f, 3f, 0f)
         instance.update(contextAt(1f), frame = 1L)
-        assertEquals(Vec3f(2f, 3f, 0f), node.globalMatrix.getTranslation())
+        assertEquals(Vec3f(2f, 3f, 0f), node.worldTransform.getTranslation())
         hand.setEnabled(false)
         instance.update(contextAt(2f), frame = 2L)
-        assertFalse(node.isVisible)
+        assertFalse(node.isNodeVisible)
         hand.setEnabled(true)
 
         flow.value = model(5f)
         instance.update(contextAt(3f), frame = 3L)
         assertSame(hand, root.scene.resolve(hand.address))
         assertSame(sword, hand.children.single())
-        assertSame(hand.localTransform, attachment.findNode("hand")!!.transform)
-        assertEquals(5f, attachment.findNode("hand")!!.globalMatrix.getTranslation().x)
+        assertSame(hand, attachment.findNode("hand"))
+        assertEquals(5f, attachment.findNode("hand")!!.worldTransform.getTranslation().x)
         instance.close()
     }
 
@@ -275,8 +270,8 @@ class ModelInstanceIsolationTests {
     fun `morph weights stay inside one runtime node`() {
         val sourceWeights = floatArrayOf(0.25f, 0.75f)
         val definition = modelWith(Material(), sourceWeights).scenes.single().nodes.single()
-        val first = renderModelNode(definition, null).sceneObject
-        val second = renderModelNode(definition, null).sceneObject
+        val first = renderModelNode(definition)
+        val second = renderModelNode(definition)
         val pose = AnimationPose().apply {
             bone(definition.index).weights = floatArrayOf(1f, 0f)
         }
@@ -297,27 +292,24 @@ class ModelInstanceIsolationTests {
     fun `skin poses keep joint matrices per instance and reuse their storage`() {
         val skin = Skin(listOf(0), arrayOf<Mat4f>(MutableMat4f().translate(Vec3f(-1f, 0f, 0f))))
         val definition = NodeDefinition(0, "joint", mutableListOf(), TrsTransformF())
-        val firstJoint = renderModelNode(definition, null)
-        val secondJoint = renderModelNode(definition, null)
-        firstJoint.transform.translate(5f, 0f, 0f)
-        secondJoint.transform.translate(9f, 0f, 0f)
-        firstJoint.updateGlobalMatrix()
-        secondJoint.updateGlobalMatrix()
+        val firstJoint = renderModelNode(definition)
+        val secondJoint = renderModelNode(definition)
+        firstJoint.localTransform.translate(5f, 0f, 0f)
+        secondJoint.localTransform.translate(9f, 0f, 0f)
         val root = MutableMat4f().translate(Vec3f(2f, 0f, 0f))
         val first = skin.pose()
         val second = skin.pose()
 
-        val firstMatrices = first.compute(root, mapOf(0 to firstJoint.sceneObject))
+        val firstMatrices = first.compute(root, mapOf(0 to firstJoint))
         val firstMatrix = firstMatrices[0]
-        val secondMatrices = second.compute(root, mapOf(0 to secondJoint.sceneObject))
+        val secondMatrices = second.compute(root, mapOf(0 to secondJoint))
         assertNotSame(firstMatrices, secondMatrices)
         assertNotSame(firstMatrix, secondMatrices[0])
         assertEquals(2f, firstMatrix.m30)
         assertEquals(6f, secondMatrices[0].m30)
 
-        firstJoint.transform.translate(2f, 0f, 0f)
-        firstJoint.updateGlobalMatrix()
-        assertSame(firstMatrices, first.compute(root, mapOf(0 to firstJoint.sceneObject)))
+        firstJoint.localTransform.translate(2f, 0f, 0f)
+        assertSame(firstMatrices, first.compute(root, mapOf(0 to firstJoint)))
         assertSame(firstMatrix, firstMatrices[0])
         assertEquals(4f, firstMatrix.m30)
         assertEquals(6f, secondMatrices[0].m30)
@@ -343,7 +335,7 @@ class ModelInstanceIsolationTests {
             materials = emptySet(),
             animations = listOf(animation),
         )
-        val instance = ModelInstance(ModelAttachment(MutableStateFlow(model), null))
+        val instance = ModelInstance(ModelAttachment(MutableStateFlow(model)))
         instance.animator.configure(
             model = null, animations = AnimationsComponent(
                 clips = listOf(
@@ -373,7 +365,7 @@ class ModelInstanceIsolationTests {
         val original = modelWith(Material(), floatArrayOf())
         val replacement = modelWith(Material(), floatArrayOf())
         val flow = MutableStateFlow(original)
-        val attachment = ModelAttachment(flow, null)
+        val attachment = ModelAttachment(flow)
         val instance = ModelInstance(attachment)
         instance.update(contextAt(0f), frame = 0L)
 

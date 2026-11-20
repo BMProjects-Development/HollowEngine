@@ -10,24 +10,25 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.loadModelAttachment
 import ru.hollowhorizon.hollowengine.common.attachments.binding.modelMountId
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
-import ru.hollowhorizon.hollowengine.common.models.ModelClientRuntime
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
+import ru.hollowhorizon.hollowengine.common.scene.Bounded
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
+import ru.hollowhorizon.hollowengine.common.utils.math.BoundsBuilder
 import java.util.UUID
 
 /**
- * Client-side lifecycle and mounted [ModelInstance] owned directly by a [Model] component on a [SceneObject].
+ * One-way client lifecycle owned by [ru.hollowhorizon.hollowengine.common.scene.SceneComponentStore] for a [Model]
+ * component on a [SceneObject].
  *
- * Replaces the parallel `SceneModels` registry system: mounting and cleanup defer cleanly past `Scene.mutate`,
- * while rig edits flow through `Model.update(...)` (`Updatable<Model>`) in place.
+ * Mounts the imported model branch under [owner] outside `Scene.mutate`, receives in-place rig updates through
+ * [change], and unmounts cleanly on removal.
  */
-internal class ClientModelRuntime(
+internal class ClientModelMount(
     val owner: SceneObject,
     val id: UUID,
-    private val component: Model,
-) : ModelClientRuntime, ComponentLifecycle {
+    private var spec: Model,
+) : ComponentLifecycle, Bounded {
     private var mounted: ModelInstance? = null
     private var active = false
     private var removed = false
@@ -35,24 +36,35 @@ internal class ClientModelRuntime(
     val instance: ModelInstance?
         get() {
             if (!active || removed) return null
-            val current = mounted
-            if (current != null && !current.attachment.sceneRoot.isRemoved) return current
-            return null
+            return mounted?.takeUnless { it.attachment.sceneRoot.isRemoved }
         }
 
     val attachment: ModelAttachment? get() = instance?.attachment
 
-    override val hasEffects: Boolean get() = attachment?.carriesEffects == true
-
-    override fun attach() {
-        component.clientRuntime = this
-    }
+    val hasEffects: Boolean get() = attachment?.carriesEffects == true
 
     override fun activate() {
         active = true
         if (mounted == null || mounted?.attachment?.sceneRoot?.isRemoved == true) {
             owner.scene.defer(::mountIfNeeded)
         }
+    }
+
+    override fun change(value: Any) {
+        val next = value as? Model ?: return
+        val modelChanged = spec.model != next.model
+        spec = next
+        if (!modelChanged) {
+            updateRig(next.rig)
+            return
+        }
+        val closing = mounted
+        mounted = null
+        if (closing != null) {
+            if (owner.scene.isClosed) closeSafely(closing)
+            else owner.scene.defer { closeSafely(closing) }
+        }
+        if (active && !removed) owner.scene.defer(::mountIfNeeded)
     }
 
     override fun suspend() {
@@ -62,24 +74,15 @@ internal class ClientModelRuntime(
     override fun remove() {
         active = false
         removed = true
-        if (component.clientRuntime === this) component.clientRuntime = null
         val closing = mounted ?: return
         mounted = null
-        if (owner.scene.isClosed) {
-            closeSafely(closing)
-        } else {
-            owner.scene.defer { closeSafely(closing) }
-        }
+        if (owner.scene.isClosed) closeSafely(closing)
+        else owner.scene.defer { closeSafely(closing) }
     }
 
-    override fun updateRig(rig: ModelRig) {
-        val attachment = mounted?.attachment?.takeUnless { it.sceneRoot.isRemoved } ?: return
-        attachment.rig = RigAssets.of(attachment.location).overlay(rig)
-    }
-
-    override fun calculateBounds(): Bounds3f? {
-        if (!active || !owner.modelVisible) return null
-        return attachment?.calculateBounds()
+    override fun includeBounds(owner: SceneObject, builder: BoundsBuilder) {
+        if (!active || !owner.modelVisible) return
+        attachment?.calculateBounds()?.let(builder::merge)
     }
 
     fun pose(entity: LivingEntity?, carrier: Entity?) {
@@ -96,51 +99,54 @@ internal class ClientModelRuntime(
         attachment?.pipeline?.render(context)
     }
 
-    override fun close() = remove()
+    private fun updateRig(rig: ModelRig) {
+        val attachment = mounted?.attachment?.takeUnless { it.sceneRoot.isRemoved } ?: return
+        attachment.rig = RigAssets.of(attachment.location).overlay(rig)
+    }
 
     private fun mountIfNeeded() {
         if (!active || removed || owner.isRemoved || owner.scene.isClosed) return
         val existing = mounted
         if (existing != null && !existing.attachment.sceneRoot.isRemoved) {
-            updateRig(component.rig)
+            updateRig(spec.rig)
             return
         }
         if (existing != null) {
             mounted = null
             closeSafely(existing)
         }
-        if (owner.hasModelMountCycle(component.model)) {
-            HollowEngine.LOGGER.warn("Skipping recursive model '{}'", component.model)
+        if (owner.hasModelMountCycle(spec.model)) {
+            HollowEngine.LOGGER.warn("Skipping recursive model '{}'", spec.model)
             return
         }
         val instanceKey = UUID.nameUUIDFromBytes("${owner.address}/$id".encodeToByteArray())
         val mount = owner.createModelMount(
             "geometry",
-            modelMountId(instanceKey, component.model),
-            modelMountId(id, component.model),
-            asset = component.model,
+            modelMountId(instanceKey, spec.model),
+            modelMountId(id, spec.model),
+            asset = spec.model,
         )
-        val attachment = loadModelAttachment(component.model, root = mount, collectSceneSystems = false)
+        val attachment = loadModelAttachment(spec.model, root = mount, collectSceneSystems = false)
         attachment.instanceId = instanceKey.toString()
-        attachment.rig = RigAssets.of(attachment.location).overlay(component.rig)
+        attachment.rig = RigAssets.of(attachment.location).overlay(spec.rig)
         mounted = ModelInstance(attachment)
     }
 
     private fun closeSafely(target: ModelInstance) {
         runCatching(target::close).onFailure {
-            HollowEngine.LOGGER.error("Failed to close model runtime {}", id, it)
+            HollowEngine.LOGGER.error("Failed to close model mount {}", id, it)
         }
     }
 }
 
-internal fun SceneObject.modelRuntimeOf(id: UUID): ClientModelRuntime? =
-    (component(id) as? Model)?.clientRuntime as? ClientModelRuntime
+internal fun SceneObject.modelMountOf(id: UUID): ClientModelMount? =
+    componentLifecycle(id) as? ClientModelMount
 
 internal fun SceneObject.modelInstanceOf(id: UUID): ModelInstance? =
-    modelRuntimeOf(id)?.instance
+    modelMountOf(id)?.instance
 
 internal fun SceneObject.modelAttachmentOf(id: UUID): ModelAttachment? =
-    modelRuntimeOf(id)?.attachment
+    modelMountOf(id)?.attachment
 
 /** Poses all top-level [Model] components in this branch; nested models follow through [poseChildModels]. */
 internal fun SceneObject.poseModels(entity: LivingEntity? = null, carrier: Entity? = null) {
@@ -167,9 +173,9 @@ internal fun SceneObject.hasModelEffects(): Boolean {
     var found = false
     fun visit(node: SceneObject) {
         if (found || !node.isActive) return
-        for ((id, component) in node.components) {
-            if (!node.componentEnabled(id) || component !is Model) continue
-            if (component.clientRuntime?.hasEffects == true) {
+        for (id in node.components.keys) {
+            if (!node.componentEnabled(id)) continue
+            if (node.modelMountOf(id)?.hasEffects == true) {
                 found = true
                 return
             }
@@ -180,14 +186,14 @@ internal fun SceneObject.hasModelEffects(): Boolean {
     return found
 }
 
-private fun SceneObject.forEachDirectModel(action: (ClientModelRuntime) -> Unit) {
+private fun SceneObject.forEachDirectModel(action: (ClientModelMount) -> Unit) {
     fun visit(node: SceneObject, isStart: Boolean) {
         if (!node.isActive) return
         if (!isStart && node.isModelMount) return
-        for ((id, component) in node.components.entries.toList()) {
-            if (!node.componentEnabled(id) || component !is Model) continue
-            val runtime = component.clientRuntime as? ClientModelRuntime ?: continue
-            action(runtime)
+        for (id in node.components.keys.toList()) {
+            if (!node.componentEnabled(id)) continue
+            val mount = node.modelMountOf(id) ?: continue
+            action(mount)
         }
         for (child in node.physicalChildren.toList()) visit(child, isStart = false)
     }

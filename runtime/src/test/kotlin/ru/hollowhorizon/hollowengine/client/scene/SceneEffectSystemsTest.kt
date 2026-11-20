@@ -50,7 +50,6 @@ class SceneEffectSystemsTest {
                     val context = model.sceneRoot.scene.context as ClientSceneContext
                     model.rig = ModelRig(bones = mapOf("hand" to RigBone(attachments = listOf(Decal(id = "rig")))))
                     assertTrue(bone.components.values.any { it is Decal })
-                    assertTrue(model.nodes.single().attachments.isEmpty())
                     prefab.applyTo(bone)
                     bone.setComponent(id, value.copy(width = 4f))
 

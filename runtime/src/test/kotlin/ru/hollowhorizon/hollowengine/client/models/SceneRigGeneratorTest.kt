@@ -35,7 +35,7 @@ class SceneRigGeneratorTest {
         val model = Model(0, listOf(ModelScene(listOf(bone))), emptySet())
         val scene = Scene(object : SceneContext { override val side = LogicalSide.SERVER })
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
-        val legacy = ModelAttachment(MutableStateFlow(model), null)
+        val legacy = ModelAttachment(MutableStateFlow(model))
 
         val sceneRig = ColliderRigGenerator.generate(RigGenerationSource(model, instance.poseNodes), ModelRig.EMPTY)
         val legacyRig = ColliderRigGenerator.generate(RigGenerationSource(model, legacy.poseTarget().poseNodesByIndex.values), ModelRig.EMPTY)

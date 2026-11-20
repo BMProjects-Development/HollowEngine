@@ -1,7 +1,9 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.rig
 
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RenderModelNode
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.walk
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.isNodeVisible
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.supportsMeshExtrusion
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.client.ui.ide.PartIcons
 import ru.hollowhorizon.hollowengine.client.ui.ide.PartPath
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneTarget
@@ -14,6 +16,7 @@ import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.freeBoneName
 import ru.hollowhorizon.hollowengine.common.models.withAddedBone
 import ru.hollowhorizon.hollowengine.common.models.rigId
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 
 /** The id of the row that stands for the model itself, above its bones. */
 private const val RigRootId = "rig-root"
@@ -89,7 +92,7 @@ internal fun rigSceneTarget(
 }
 
 private fun MutableList<UiTreeItem<Any?>>.appendBones(
-    nodes: List<RenderModelNode>,
+    nodes: List<SceneObject>,
     rig: ModelRig,
     expanded: List<String>,
     selected: String?,
@@ -97,7 +100,9 @@ private fun MutableList<UiTreeItem<Any?>>.appendBones(
     depth: Int,
 ) {
     nodes.forEach { node ->
-        val bone = rig.bone(node.name)
+        val name = node.poseName
+        val children = node.poseChildren
+        val bone = rig.bone(name)
         val marks = listOfNotNull(
             bone?.alias?.takeIf { it.isNotBlank() }?.let { "→$it" },
             "+".takeIf { bone?.origin != null },
@@ -105,19 +110,19 @@ private fun MutableList<UiTreeItem<Any?>>.appendBones(
 
         add(
             UiTreeItem(
-                id = node.name,
-                label = if (marks.isEmpty()) node.name else "${node.name}  $marks",
+                id = name,
+                label = if (marks.isEmpty()) name else "$name  $marks",
                 depth = depth,
                 payload = null,
-                icon = if (node.isVisible) VisibleIcon else InvisibleIcon,
-                hasChildren = node.children.isNotEmpty() || !bone?.attachments.isNullOrEmpty(),
-                expanded = node.name in expanded,
-                selected = node.name == selected && selectedPart == null,
+                icon = if (node.isNodeVisible) VisibleIcon else InvisibleIcon,
+                hasChildren = children.isNotEmpty() || !bone?.attachments.isNullOrEmpty(),
+                expanded = name in expanded,
+                selected = name == selected && selectedPart == null,
             )
         )
-        if (node.name in expanded) {
-            appendAttachments(bone?.attachments.orEmpty(), node.name, selectedPart, depth + 1)
-            appendBones(node.children, rig, expanded, selected, selectedPart, depth + 1)
+        if (name in expanded) {
+            appendAttachments(bone?.attachments.orEmpty(), name, selectedPart, depth + 1)
+            appendBones(children, rig, expanded, selected, selectedPart, depth + 1)
         }
     }
 }
@@ -155,7 +160,7 @@ private fun boneMenu(document: RigEditing, state: RigEditorState, bone: String?,
     val kinds = attachableKinds(bone, node?.supportsMeshExtrusion == true).availableOn(document.occupied.holder(bone))
     return listOfNotNull(
         UiDropdownItem(rigText("add_bone"), mark = UiMenuParts.icon(AddIcon)) {
-            val existing = state.viewer.nodes.flatMap { it.walk() }.map(RenderModelNode::name)
+            val existing = state.viewer.nodes.flatMap { it.walkPoseNodes() }.map(SceneObject::poseName)
             var added: String? = null
             document.edit { rig -> rig.freeBoneName(existing).let { name -> added = name; rig.withAddedBone(name, bone) } }
             if (bone != null && bone !in state.expanded) state.expanded += bone
@@ -178,13 +183,13 @@ private fun boneMenu(document: RigEditing, state: RigEditorState, bone: String?,
         ).takeIf { kinds.isNotEmpty() },
         node?.let {
             UiDropdownItem(
-                rigText(if (it.isVisible) "hide_in_preview" else "show_in_preview"),
-                mark = UiMenuParts.icon(if (it.isVisible) InvisibleIcon else VisibleIcon),
+                rigText(if (it.isNodeVisible) "hide_in_preview" else "show_in_preview"),
+                mark = UiMenuParts.icon(if (it.isNodeVisible) InvisibleIcon else VisibleIcon),
                 separatorBefore = kinds.isNotEmpty(),
             ) { state.viewer.toggleNodeVisibility(it) }
         },
     )
 }
 
-private fun List<RenderModelNode>.findBone(name: String): RenderModelNode? =
-    firstNotNullOfOrNull { root -> root.walk().firstOrNull { it.name == name } }
+private fun List<SceneObject>.findBone(name: String): SceneObject? =
+    firstNotNullOfOrNull { root -> root.walkPoseNodes().firstOrNull { it.poseName == name } }

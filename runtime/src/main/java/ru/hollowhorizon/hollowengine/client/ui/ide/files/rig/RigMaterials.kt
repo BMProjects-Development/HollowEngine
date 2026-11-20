@@ -6,7 +6,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.walk
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.definition
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.supportsMeshExtrusion
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.common.models.MaterialSource
 import ru.hollowhorizon.hollowengine.common.models.RigBone
@@ -19,11 +21,11 @@ data class RigModelInfo(
 )
 
 internal fun ModelAttachment.rigModelInfo(): RigModelInfo {
-    val nodes = nodes.flatMap { it.walk() }
+    val nodes = nodes.flatMap { it.walkPoseNodes() }
     return RigModelInfo(
         materials = materials.map { it.name }.filter(String::isNotEmpty).distinct(),
-        meshBones = nodes.filter { it.definition.mesh != null }.mapTo(HashSet()) { it.name },
-        texturedMeshBones = nodes.filter { it.supportsMeshExtrusion }.mapTo(HashSet()) { it.name },
+        meshBones = nodes.filter { it.definition.mesh != null }.mapTo(HashSet()) { it.poseName },
+        texturedMeshBones = nodes.filter { it.supportsMeshExtrusion }.mapTo(HashSet()) { it.poseName },
     )
 }
 

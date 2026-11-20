@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.rigText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.title
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.treeLabel
 import ru.hollowhorizon.hollowengine.client.vfx.played
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.ModelAttachmentSpec
@@ -374,7 +375,8 @@ internal class PartsReader {
     }
 
     private fun Any.isSceneRigComponent() =
-        this is VfxComponent || this is Sound || this is Decal || this is ModelAttachmentSpec
+        this is VfxComponent || this is Sound || this is Decal || this is ModelAttachmentSpec ||
+            ComponentDescriptorRegistry.descriptorOrNull(this::class) != null
 
     private fun attachmentNode(
         spec: Any,

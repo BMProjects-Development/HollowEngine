@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.models.RigBone
+import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
@@ -36,7 +37,7 @@ object RagdollRigGenerator : RigGenerator {
 
     internal fun generate(
         nodes: Collection<SceneObject>,
-        geometry: Map<Int, Pair<Vec3f, Vec3f>>,
+        geometry: Map<Int, Bounds3f>,
         current: ModelRig,
     ): ModelRig {
         val corners = BoneGeometry.cornersPerBone(nodes, geometry)
