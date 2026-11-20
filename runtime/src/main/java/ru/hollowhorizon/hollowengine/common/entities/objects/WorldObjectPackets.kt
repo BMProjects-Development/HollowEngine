@@ -39,7 +39,7 @@ import java.util.*
 /** Places a client-authored prefab into the player's level. */
 @HollowPacketHandler(HollowPacketHandler.Direction.TO_SERVER)
 @Serializable
-class SpawnWorldObjectPrefabPacket(
+class SpawnPrefabPacket(
     val prefab: ScenePrefab,
     val position: @Serializable(ForVec3::class) Vec3,
     val name: String? = null,
