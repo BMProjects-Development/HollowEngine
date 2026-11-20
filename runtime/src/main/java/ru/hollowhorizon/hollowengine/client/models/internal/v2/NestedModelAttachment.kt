@@ -1,9 +1,9 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
+import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.models.internal.createModelRoot
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderPipeline
-import ru.hollowhorizon.hollowengine.common.models.MAX_NESTING
 import ru.hollowhorizon.hollowengine.common.models.ModelAttachmentSpec
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -66,16 +66,23 @@ class NestedModelAttachment private constructor(
     override fun close() = model.close()
 
     companion object {
-        /**
-         * How many models [owner] is nested in. Rig files may hang a model on itself, or two on each other; past
-         * [MAX_NESTING] nothing more is built, as the colliders stop there too.
-         */
-        private fun nesting(owner: ModelAttachment?): Int =
-            generateSequence<Attachment>(owner) { it.attachmentParent }.count { it is NestedModelAttachment }
+        private fun hasModelCycle(owner: ModelAttachment?, holder: SceneObject, asset: String): Boolean {
+            if (asset.isBlank()) return false
+            if (holder.hasModelMountCycle(asset)) return true
+            for (current in generateSequence<Attachment>(owner) { it.attachmentParent }) {
+                if (current is NestedModelAttachment && current.spec.model == asset) return true
+                if (current is ModelAttachment && current.location?.toString() == asset) return true
+            }
+            return false
+        }
 
         fun register() {
             RigAttachmentFactories.register("hollowengine:rig/model") { spec, context ->
-                if (nesting(context.owner) >= MAX_NESTING) null else NestedModelAttachment(spec as ModelAttachmentSpec, context)
+                val modelSpec = spec as ModelAttachmentSpec
+                if (hasModelCycle(context.owner, context.node.sceneObject, modelSpec.model)) {
+                    HollowEngine.LOGGER.warn("Skipping recursive nested model '{}'", modelSpec.model)
+                    null
+                } else NestedModelAttachment(modelSpec, context)
             }
         }
     }

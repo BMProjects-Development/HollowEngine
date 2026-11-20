@@ -7,7 +7,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.models.LegacyNodePlacement
+import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyNodePlacement
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.rl

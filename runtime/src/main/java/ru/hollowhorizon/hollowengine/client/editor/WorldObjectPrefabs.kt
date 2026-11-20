@@ -13,7 +13,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
 internal fun worldObjectPrefab(build: SceneObject.() -> Unit): ScenePrefab =
-    Scene(SceneContext.CLIENT_EMPTY).use { scene ->
+    Scene(SceneContext.CLIENT_DATA).use { scene ->
         ScenePrefab.capture(scene.create("object").apply(build))
     }
 

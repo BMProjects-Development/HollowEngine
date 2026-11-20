@@ -4,6 +4,7 @@ import net.minecraft.nbt.Tag
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyNodePlacement
 import ru.hollowhorizon.hollowengine.common.utils.bytebuf.ByteBufFormat
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f

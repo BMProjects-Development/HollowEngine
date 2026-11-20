@@ -49,12 +49,17 @@ private fun ColliderScope.placeColliders(
  * This rig with the colliders of every model nested in it gathered onto the model itself: all an entity's
  * colliders by name, for what only needs to know which there are and what they do.
  */
-internal fun ModelRig.withNestedColliders(fileRigOf: (String) -> ModelRig, depth: Int = 0): ModelRig {
-    if (depth >= MAX_NESTING) return this
+internal fun ModelRig.withNestedColliders(
+    fileRigOf: (String) -> ModelRig,
+    visited: Set<String> = emptySet(),
+): ModelRig {
     val nested = allAttachments().mapNotNull { (_, spec) -> spec as? ModelAttachmentSpec }
     if (nested.isEmpty()) return this
     val gathered = nested.flatMap { spec ->
-        fileRigOf(spec.model).overlay(spec.rig).withNestedColliders(fileRigOf, depth + 1).colliders.map { it.second }
+        val modelName = spec.model
+        if (modelName.isNotBlank() && modelName in visited) return@flatMap emptyList()
+        val nextVisited = if (modelName.isBlank()) visited else visited + modelName
+        fileRigOf(modelName).overlay(spec.rig).withNestedColliders(fileRigOf, nextVisited).colliders.map { it.second }
     }
     return if (gathered.isEmpty()) this else copy(attachments = attachments + gathered)
 }
@@ -76,7 +81,8 @@ internal class EntityRigs(private val fileRigOf: (String) -> ModelRig) {
         val runtime = AttachmentRegistry.attachmentsOrNull(entity)?.runtime
         runtime?.getOrNull<Cached>(this)?.takeIf { it.file === file && it.own === model.rig && it.montages == key }?.let { return it.rig }
 
-        val rig = file.overlay(model.rig).withMontages(moments).rig.withNestedColliders(fileRigOf)
+        val visited = setOfNotNull(model.model.takeIf(String::isNotBlank))
+        val rig = file.overlay(model.rig).withMontages(moments).rig.withNestedColliders(fileRigOf, visited)
         runtime?.remove(this)
         runtime?.getOrPut(this) { Cached(file, model.rig, key, rig) }
         return rig
@@ -94,7 +100,7 @@ internal class PosedModel(
     parent: SceneObject,
     name: String,
     assetsOf: (String) -> ColliderPoseAssets?,
-    depth: Int = 0,
+    visited: Set<String> = emptySet(),
 ) : ColliderScope, AutoCloseable {
     private val instance = ModelSceneInstance.mount(parent.createModelRoot(name), model).also { it.setRigBones(rig) }
     override var rig: ModelRig = rig
@@ -108,13 +114,15 @@ internal class PosedModel(
     override val modelMatrix: Mat4f get() = instance.root.worldTransform
     override val isActive: Boolean get() = instance.root.isActive
 
-    override val nested: List<PosedModel> = if (depth >= MAX_NESTING) emptyList() else rig.allAttachments().mapNotNull { (bone, spec) ->
+    override val nested: List<PosedModel> = rig.allAttachments().mapNotNull { (bone, spec) ->
         val attachment = spec as? ModelAttachmentSpec ?: return@mapNotNull null
+        if (attachment.model.isNotBlank() && attachment.model in visited) return@mapNotNull null
         val assets = assetsOf(attachment.model) ?: return@mapNotNull null
+        val nextVisited = if (attachment.model.isBlank()) visited else visited + attachment.model
         val owner = if (bone == null) instance.root else {
             instance.poseNodesByIndex.values.firstOrNull { it.poseName == bone } ?: return@mapNotNull null
         }
-        PosedModel(assets.model, assets.rig.overlay(attachment.rig), owner, attachment.id.ifBlank { attachment.model }, assetsOf, depth + 1)
+        PosedModel(assets.model, assets.rig.overlay(attachment.rig), owner, attachment.id.ifBlank { attachment.model }, assetsOf, nextVisited)
     }
 
     /** Puts every node of this model and of the models nested in it back at rest. */

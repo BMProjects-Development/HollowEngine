@@ -11,7 +11,6 @@ import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.tracking.MCEntity
 import ru.hollowhorizon.hollowengine.common.utils.bytebuf.ByteBufFormat
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.yaml.YamlFormat
@@ -26,8 +25,8 @@ object EntitySerialization {
     fun nbtFormat() = NBTFormat(serializersModule())
     fun byteBufFormat() = ByteBufFormat(serializersModule())
 
-    fun extract(entity: MCEntity): EntitySnapshot = snapshotOf(entity)
-    fun apply(target: MCEntity, snapshot: EntitySnapshot) = applySnapshot(target, snapshot)
+    fun extract(entity: Entity): EntitySnapshot = snapshotOf(entity)
+    fun apply(target: Entity, snapshot: EntitySnapshot) = applySnapshot(target, snapshot)
 
     fun serializeToNbt(snapshot: EntitySnapshot): Tag = nbtFormat().serialize(EntitySnapshot.serializer(), snapshot)
     fun deserializeFromNbt(tag: Tag): EntitySnapshot =

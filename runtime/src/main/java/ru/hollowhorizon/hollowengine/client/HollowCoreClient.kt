@@ -24,7 +24,6 @@ import ru.hollowhorizon.hollowengine.client.vfx.SceneVfx
 import ru.hollowhorizon.hollowengine.client.vfx.VfxAssets
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
 import ru.hollowhorizon.hollowengine.common.decals.Decal
-import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.registry.RegisterEntityRenderersEvent
@@ -42,7 +41,6 @@ object HollowCoreClient {
 
     init {
         RenderSystem.recordRenderCall(RenderManager::onInitialize)
-        WorldObjectEntity.clientSceneContext = ::ClientSceneContext
         ClientSceneContext.registerSystem(Sound::class, ::SceneSounds)
         ClientSceneContext.registerSystem(VfxComponent::class, ::SceneVfx)
         ClientSceneContext.registerSystem(Decal::class, ::SceneDecals)

@@ -11,7 +11,6 @@ import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxEditing
-import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEffect
@@ -21,7 +20,7 @@ import java.util.*
  * An open effect prefab. The specialized panels project the scene into their property model.
  */
 class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing {
-    private var scene = Scene(EditContext)
+    private var scene = Scene(SceneContext.CLIENT_DATA)
     internal var root = scene.create("effect")
         private set
     override var effect by mutableStateOf(VfxEffect.EMPTY)
@@ -126,7 +125,7 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing
         if (!readOnly && bytes.contentEquals(encode())) return
         history.clear()
         scene.close()
-        scene = Scene(EditContext)
+        scene = Scene(SceneContext.CLIENT_DATA)
         root = scene.create("effect")
         load(bytes)
         revision++
@@ -151,10 +150,5 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing
             error = e.message ?: e::class.simpleName
             HollowEngine.LOGGER.warn("Could not read effect: {}", error)
         }
-    }
-
-    private object EditContext : SceneContext {
-        override val side = LogicalSide.CLIENT
-        override fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? = null
     }
 }

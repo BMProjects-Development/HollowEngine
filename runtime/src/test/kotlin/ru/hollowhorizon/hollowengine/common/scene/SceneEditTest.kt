@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelAssetScene
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.bytes
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
@@ -511,6 +512,71 @@ class SceneEditTest {
             bone.setImportedRestTransform(TrsTransformF().translate(0f, 5f, 0f))
             assertNotEquals(startBranchRevision, root.branchRevision)
             assertNotEquals(startSceneRevision, scene.revision)
+        }
+    }
+
+    @Serializable
+    private class SpyBehavior : ComponentBehavior {
+        @kotlinx.serialization.Transient
+        var binds = 0
+
+        override fun bind(owner: ComponentOwner, id: UUID): ComponentLifecycle {
+            binds++
+            return object : ComponentLifecycle {}
+        }
+    }
+
+    @Test
+    fun `model mounts detect cycles while allowing non-cyclic chains and blank assets`() {
+        Scene(context).use { scene ->
+            val root = scene.create("root")
+            val blankMount = root.createModelMount("blank", asset = "")
+            assertFalse(blankMount.hasModelMountCycle(""))
+
+            val mountA = root.createModelMount("a", asset = "test:a")
+            val boneA = mountA.importChild("hand")
+            val mountB = boneA.createModelMount("b", asset = "test:b")
+            val boneB = mountB.importChild("tip")
+            assertTrue(boneB.hasModelMountCycle("test:a"))
+            assertTrue(boneB.hasModelMountCycle("test:b"))
+            assertFalse(boneB.hasModelMountCycle("test:c"))
+
+            var current = root
+            repeat(10) { depth ->
+                current = current.createModelMount("m$depth", asset = "test:m$depth").importChild("node")
+            }
+            assertFalse(current.hasModelMountCycle("test:m10"))
+            assertTrue(current.hasModelMountCycle("test:m0"))
+        }
+    }
+
+    @Test
+    fun `data contexts suppress component behaviors while live contexts activate per side`() {
+        val behaviorType = "test:edit_behavior".rl
+        ComponentDescriptorRegistry.register(ComponentDescriptor(behaviorType, SpyBehavior::class, SpyBehavior.serializer()))
+        try {
+            Scene(SceneContext.CLIENT_DATA).use { clientData ->
+                val spy = SpyBehavior()
+                clientData.create("node").attach(spy)
+                assertEquals(0, spy.binds)
+            }
+            Scene(SceneContext.SERVER_DATA).use { serverData ->
+                val spy = SpyBehavior()
+                serverData.create("node").attach(spy)
+                assertEquals(0, spy.binds)
+            }
+            Scene(SceneContext.SERVER).use { liveServer ->
+                val spy = SpyBehavior()
+                liveServer.create("node").attach(spy)
+                assertEquals(1, spy.binds)
+            }
+
+            val firstClient = assertIs<ClientSceneContext>(SceneContext.forSide(LogicalSide.CLIENT))
+            val secondClient = assertIs<ClientSceneContext>(SceneContext.forSide(LogicalSide.CLIENT))
+            assertNotSame(firstClient, secondClient)
+            assertSame(SceneContext.SERVER, SceneContext.forSide(LogicalSide.SERVER))
+        } finally {
+            ComponentDescriptorRegistry.unregisterDescriptor(behaviorType)
         }
     }
 }

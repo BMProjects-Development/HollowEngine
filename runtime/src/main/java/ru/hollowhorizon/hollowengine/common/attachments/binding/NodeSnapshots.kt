@@ -10,8 +10,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.Snapshot
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
-import ru.hollowhorizon.hollowengine.common.models.MAX_NESTING
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyEntityModelMigration
 import java.util.*
 
 val ROOT_COMPONENT_ID: UUID = UUID(0L, 1L)
@@ -69,26 +69,25 @@ internal fun Entity.modelNodes(
     val root = if (this is WorldObjectEntity) sceneObjectOrNull
     else AttachmentRegistry.attachmentsOrNull(this)?.modelNodeOrNull
 
-    val legacy = snapshot?.modelNodes().orEmpty()
+    val legacy = LegacyEntityModelMigration.modelNodes(snapshot)
     if (root == null) return legacy
     val animations = snapshot?.animationsOrNull()
     val materials = snapshot?.materialsOrNull()
     return buildList {
         addAll(legacy)
-        fun visit(node: SceneObject, depth: Int) {
+        fun visit(node: SceneObject) {
             if (!includeDisabled && !node.isActive) return
-            if (node.isModelMount && depth >= MAX_NESTING) return
-            val nextDepth = if (node.isModelMount) depth + 1 else depth
             if (!node.isModelMount) {
                 for ((id, component) in node.components) {
                     if (component !is Model || (!includeDisabled && !node.componentEnabled(id))) continue
+                    if (node.hasModelMountCycle(component.model)) continue
                     val key = UUID.nameUUIDFromBytes("${node.address}/$id".encodeToByteArray())
                     add(ModelNodeEntry(key, component, animations, materials, node, id))
                 }
             }
-            for (child in node.children) visit(child, nextDepth)
+            for (child in node.children) visit(child)
         }
-        visit(root, 0)
+        visit(root)
     }
 }
 

@@ -21,8 +21,19 @@ class SceneObject internal constructor(
     occurrence: Int,
     internal val isSynthetic: Boolean = false,
     internal val modelMountKey: UUID? = null,
+    internal val modelMountAsset: String? = null,
 ) : ComponentOwner {
     internal val isModelMount: Boolean get() = modelMountKey != null
+
+    internal fun hasModelMountCycle(asset: String): Boolean {
+        if (asset.isBlank()) return false
+        var current: SceneObject? = this
+        while (current != null) {
+            if (current.modelMountAsset == asset) return true
+            current = current.physicalParent
+        }
+        return false
+    }
     internal var mounts: CompoundTag? = null
     internal var unresolvedOverrides: ListTag? = null
     internal var modelMountReady = false
@@ -228,9 +239,14 @@ class SceneObject internal constructor(
         scene.createObject(this, name, id).also(::addChild)
     }
 
-    internal fun createModelMount(name: String, id: UUID = UUID.randomUUID(), key: UUID = id): SceneObject = scene.mutate {
+    internal fun createModelMount(
+        name: String,
+        id: UUID = UUID.randomUUID(),
+        key: UUID = id,
+        asset: String? = null,
+    ): SceneObject = scene.mutate {
         checkAttached()
-        scene.createObject(this, name, id, modelMountKey = key).also(::addChild)
+        scene.createObject(this, name, id, modelMountKey = key, modelMountAsset = asset).also(::addChild)
     }
 
     fun importChild(name: String): SceneObject = scene.mutate {

@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.vfx
 
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
+import ru.hollowhorizon.hollowengine.client.scene.migration.LegacyVfxInstanceMigration
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSections
@@ -72,7 +73,7 @@ class VfxInstance private constructor(
     val camera = MutableVec3f()
 
     /** Effect-local placement. The host places this branch in the world at collection time. */
-    internal val sceneRoot = Scene(SceneContext.CLIENT_EMPTY).create("effect")
+    internal val sceneRoot = Scene(SceneContext.CLIENT_DATA).create("effect")
     private val bindings = LinkedHashMap<SceneObject, VfxNodeRuntime>()
     private val byLegacyId = HashMap<String, VfxNodeRuntime>()
 
@@ -82,10 +83,7 @@ class VfxInstance private constructor(
         fun import(parent: SceneObject, spec: VfxNodeSpec, nodeSeed: Int, authored: SceneObject?) {
             val preferred = spec.name.ifBlank { spec.id.ifBlank { "node" } }
             val name = parent.availableName(preferred)
-            // Legacy ids are effect-local and may repeat in hand-edited assets.
-            val occurrence = occurrences.getOrDefault(spec.id, 0) + 1
-            occurrences[spec.id] = occurrence
-            val id = authored?.createdId ?: UUID.nameUUIDFromBytes("${occurrence}:${spec.id}".encodeToByteArray())
+            val id = authored?.createdId ?: LegacyVfxInstanceMigration.legacyNodeId(occurrences, spec.id)
             val owner = parent.create(name, id)
             val meshBinding = authored?.let(VfxBranch::meshBinding)
             if (authored != null && meshBinding != null) {

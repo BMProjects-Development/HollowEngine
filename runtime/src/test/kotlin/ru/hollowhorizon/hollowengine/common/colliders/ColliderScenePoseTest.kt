@@ -169,4 +169,96 @@ class ColliderScenePoseTest {
         assertTrue(owner.children.isEmpty())
         scene.close()
     }
+
+    @Test
+    fun `recursive nested model colliders stop on cycles without overflow`() {
+        val selfNode = NodeDefinition(0, "hand", mutableListOf(), TrsTransformF())
+        val selfModel = Model(0, listOf(ModelScene(listOf(selfNode))), emptySet())
+        val selfRig = ModelRig(
+            bones = mapOf(
+                "hand" to RigBone(
+                    attachments = listOf(
+                        ModelAttachmentSpec(id = "loop", model = "test:self"),
+                        ColliderAttachmentSpec(id = "self_col"),
+                    ),
+                ),
+            ),
+        )
+        val selfExpanded = selfRig.withNestedColliders({ selfRig }, visited = setOf("test:self"))
+        assertEquals(1, selfExpanded.colliders.size)
+
+        val rigB = ModelRig(
+            bones = mapOf(
+                "hand" to RigBone(
+                    attachments = listOf(
+                        ModelAttachmentSpec(id = "back", model = "test:a"),
+                        ColliderAttachmentSpec(id = "cb"),
+                    ),
+                ),
+            ),
+        )
+        val rigA = ModelRig(
+            bones = mapOf(
+                "hand" to RigBone(
+                    attachments = listOf(
+                        ModelAttachmentSpec(id = "to_b", model = "test:b"),
+                        ColliderAttachmentSpec(id = "ca"),
+                    ),
+                ),
+            ),
+        )
+        val abExpanded = rigA.withNestedColliders({ if (it == "test:b") rigB else rigA }, visited = setOf("test:a"))
+        assertEquals(2, abExpanded.colliders.size)
+
+        val scene = Scene(SceneContext.SERVER_DATA)
+        try {
+            val owner = scene.create("entity")
+            val posed = PosedModel(
+                selfModel, selfRig, owner, "model",
+                assetsOf = { ColliderPoseAssets(selfRig, null, selfModel) },
+                visited = setOf("test:self"),
+            )
+            posed.resetPose()
+            posed.updateMatrices()
+            assertEquals(1, posed.placeColliders(MutableMat4f(), Vec3.ZERO).size)
+            posed.close()
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
+    fun `non-cyclic nested model colliders work beyond eight levels`() {
+        val model = Model(0, listOf(ModelScene(listOf(NodeDefinition(0, "hand", mutableListOf(), TrsTransformF().translate(1f, 0f, 0f))))), emptySet())
+        val rigs = (0..9).associate { level ->
+            val asset = "test:level_$level"
+            val attachment = if (level < 9) {
+                ModelAttachmentSpec(id = "next_$level", model = "test:level_${level + 1}")
+            } else {
+                ColliderAttachmentSpec(id = "deep_tip")
+            }
+            asset to ModelRig(bones = mapOf("hand" to RigBone(attachments = listOf(attachment))))
+        }
+        val rootRig = rigs.getValue("test:level_0")
+        val expanded = rootRig.withNestedColliders(rigs::getValue, visited = setOf("test:level_0"))
+        assertTrue(expanded.colliders.any { it.second.id == "deep_tip" })
+
+        val scene = Scene(SceneContext.SERVER_DATA)
+        try {
+            val owner = scene.create("entity")
+            val posed = PosedModel(
+                model, rootRig, owner, "model",
+                assetsOf = { key -> rigs[key]?.let { ColliderPoseAssets(it, null, model) } },
+                visited = setOf("test:level_0"),
+            )
+            posed.resetPose()
+            posed.updateMatrices()
+            val colliders = posed.placeColliders(MutableMat4f(), Vec3.ZERO)
+            assertEquals(1, colliders.size)
+            assertEquals(10.0, colliders.single().volume.center.x, 1e-4)
+            posed.close()
+        } finally {
+            scene.close()
+        }
+    }
 }
