@@ -8,8 +8,9 @@ import ru.hollowhorizon.hollowengine.client.editor.PartGizmo
 import ru.hollowhorizon.hollowengine.client.editor.WorldHistory
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.NestedModelAttachment
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.modelInstanceOrNull
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.rigComponentId
+import ru.hollowhorizon.hollowengine.client.scene.modelAttachmentOf
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.Hint
@@ -63,8 +64,11 @@ internal object WorldObjectParts {
         val instance = legacy?.let { entity.modelInstanceOrNull(it.nodeId, it.model.model)?.attachment }
         val root = entity.sceneObjectOrNull
         return PartsReader().read(legacy?.model, instance, root?.components.orEmpty(), root) { owner, binding, spec ->
-            val key = UUID.nameUUIDFromBytes("${owner.address}/$binding".encodeToByteArray())
-            entity.modelInstanceOrNull(key, spec.model)?.attachment
+            owner.modelAttachmentOf(binding)
+                ?: entity.modelInstanceOrNull(
+                    UUID.nameUUIDFromBytes("${owner.address}/$binding".encodeToByteArray()),
+                    spec.model,
+                )?.attachment
         }
     }
 
@@ -365,11 +369,10 @@ internal object WorldObjectParts {
 
     /** The drawn model a part belongs to, found through the models nested on the way. */
     private fun drawnScope(entity: WorldObjectEntity, model: ModelNodeEntry, steps: List<NestStep>): ModelAttachment? {
-        var current = entity.modelInstanceOrNull(model.nodeId, model.model.model)?.attachment ?: return null
+        var current = entity.modelInstanceOrNull(model)?.attachment ?: return null
         steps.forEach { step ->
-            val holder = if (step.bone == null) current.modelRoot else current.findNode(step.bone)
-            current = holder?.attachments?.filterIsInstance<NestedModelAttachment>()
-                ?.firstOrNull { it.spec.id == step.attachment }?.model ?: return null
+            val holder = if (step.bone == null) current.sceneRoot else current.findNode(step.bone)?.sceneObject ?: return null
+            current = holder.modelAttachmentOf(rigComponentId(step.attachment)) ?: return null
         }
         return current
     }

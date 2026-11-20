@@ -3,7 +3,7 @@ package ru.hollowhorizon.hollowengine.client.models.internal
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.bedrock.MolangDefaults
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 
 /**
  * A model as it came out of a loader: the node hierarchy, its materials and its animation clips.
@@ -35,7 +35,7 @@ data class Model(
      * Measured here rather than on demand: a primitive hands its vertices to the driver the first time
      * it is drawn, and nothing can measure them afterwards.
      */
-    val boneBounds: Map<Int, Pair<Vec3f, Vec3f>> = BoneGeometry.of(this)
+    val boneBounds: Map<Int, Bounds3f> = BoneGeometry.of(this)
 
     private var geometry: StaticGeometry? = null
     private var geometryBuilt = false

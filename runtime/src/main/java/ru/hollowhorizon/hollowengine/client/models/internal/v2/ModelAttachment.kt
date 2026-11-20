@@ -24,39 +24,48 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ListRender
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderPipeline
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticSubmissions
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.submitStatic
+import ru.hollowhorizon.hollowengine.client.render.RenderFrames
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.scene.hasModelEffects
+import ru.hollowhorizon.hollowengine.client.scene.poseChildModels
+import ru.hollowhorizon.hollowengine.client.scene.renderChildModels
 import ru.hollowhorizon.hollowengine.client.sounds.sounds
 import ru.hollowhorizon.hollowengine.client.vfx.vfx
 import ru.hollowhorizon.hollowengine.common.models.MaterialSource
+import ru.hollowhorizon.hollowengine.common.models.ModelAttachmentSpec
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.rigId
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
-import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
-import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
+import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.utils.math.*
 import java.util.*
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * The model at [model] or fallback; a blank path is a model with no geometry, which only carries what
  * hangs on the model itself.
  */
-fun ModelAttachment(model: String, parent: Attachment? = null): ModelAttachment =
-    loadModelAttachment(model, parent)
+fun ModelAttachment(model: String, parent: Attachment? = null): ModelAttachment = loadModelAttachment(model, parent)
 
 internal fun loadModelAttachment(
     model: String, parent: Attachment? = null, root: SceneObject? = null, collectSceneSystems: Boolean = true,
 ): ModelAttachment {
-    if (model.isBlank()) return ModelAttachment(MutableStateFlow(Model.EMPTY), parent, root = root, collectSceneSystems = collectSceneSystems)
+    if (model.isBlank()) return ModelAttachment(
+        MutableStateFlow(Model.EMPTY),
+        parent,
+        root = root,
+        collectSceneSystems = collectSceneSystems
+    )
     val location = ResourceLocation.tryParse(model) ?: run {
         HollowEngine.LOGGER.warn("Model path '{}' is not a valid resource location, using the fallback", model)
         ModelLoader.FALLBACK_MODEL
     }
     return ModelAttachment(
-        HollowModelManager.getOrCreate(location), parent, location = location, root = root, collectSceneSystems = collectSceneSystems,
+        HollowModelManager.getOrCreate(location),
+        parent,
+        location = location,
+        root = root,
+        collectSceneSystems = collectSceneSystems,
     )
 }
 
@@ -75,13 +84,13 @@ class ModelAttachment(
     root: SceneObject? = null,
     collectSceneSystems: Boolean = true,
 ) : Attachment {
-    private val renderScene = ModelRenderScene.create(parent, flow.value, root, collectSceneSystems)
-    private var rebuildingNested: ModelNestedAttachments? = null
+    private val renderScene =
+        ModelRenderScene.create(parent, flow.value, root, collectSceneSystems, location?.toString())
     val sceneRoot: SceneObject get() = renderScene.root
     internal val branchRevision: Int get() = sceneRoot.branchRevision
     internal val parentWorldVersion: Int
-        get() = (sceneRoot.physicalParent?.worldVersion ?: attachmentParent?.globalVersion ?: 0) * 31 +
-            sceneRoot.localTransform.modCount
+        get() = (sceneRoot.physicalParent?.worldVersion ?: attachmentParent?.globalVersion
+        ?: 0) * 31 + sceneRoot.localTransform.modCount
     override val attachmentParent: Attachment? = parent
     override val transform: TrsTransformF get() = sceneRoot.localTransform
     override val globalMatrix: Mat4f get() = sceneRoot.worldTransform
@@ -106,8 +115,8 @@ class ModelAttachment(
     internal val scenePoseNodes get() = renderScene.instance.poseNodesByIndex
     private var runtimeMaterials = ModelInstanceMaterials(Model.EMPTY)
     private var renderPipeline: ListRenderPipeline? = null
-    private var cachedBounds: Pair<Vec3f, Vec3f>? = null
-    private var keptCullingBounds: Pair<Vec3f, Vec3f>? = null
+    private var cachedBounds: Bounds3f? = null
+    private var keptCullingBounds: Bounds3f? = null
     private var boundsPlacementVersion = 0
     private var posesSinceCullingBounds = 0
 
@@ -120,6 +129,7 @@ class ModelAttachment(
     val nodes: List<RenderModelNode> get() = runtimeNodes
     val animations: Collection<AnimationClip> get() = model.animations
     val materials: List<Material> get() = runtimeMaterials.values
+
     /** GPU buffers are created on the render thread, the first time something draws this instance. */
     val pipeline: RenderPipeline
         get() {
@@ -156,9 +166,9 @@ class ModelAttachment(
     private fun respecAttachments() {
         fun update(node: RenderModelNode, specs: List<Any>) {
             for (running in node.attachments) {
-                if (running !is RespecAttachment) continue
+                if (running !is RigSpecAttachment<*>) continue
                 val spec = specs.firstOrNull { it.rigId == running.spec.rigId } ?: continue
-                if (running.spec != spec) running.respec(spec)
+                if (running.spec != spec) running.updateSpec(spec)
             }
         }
         for (node in allNodes) {
@@ -178,7 +188,7 @@ class ModelAttachment(
     /** Whether any effect hangs on this model, here or on a model nested in it; effects reach past any box. */
     private var rigCarriesEffects = false
     val carriesEffects: Boolean
-        get() = (sceneRoot.scene.context as? ClientSceneContext)?.hasDraws == true || rigCarriesEffects
+        get() = (sceneRoot.scene.context as? ClientSceneContext)?.hasDraws == true || sceneRoot.hasModelEffects() || rigCarriesEffects
 
     internal fun updatePreviewSystems(
         playSounds: Boolean, effectTime: Float?, effectEmitting: ((String?, String, Float) -> Boolean)?,
@@ -241,6 +251,7 @@ class ModelAttachment(
         updateGlobalMatrix()
         allNodes.forEach(RenderModelNode::updateAttachmentMatrices)
         modelRoot?.updateAttachmentMatrices()
+        sceneRoot.poseChildModels(entity, carrier)
         cachedBounds = null
         posesSinceCullingBounds++
         poseVersion++
@@ -254,7 +265,8 @@ class ModelAttachment(
     /** Drops the draw commands, which something hung on this model changed under; they are collected again on the next draw. */
     fun invalidatePipeline() {
         renderPipeline = null
-        generateSequence(attachmentParent) { it.attachmentParent }.filterIsInstance<ModelAttachment>().firstOrNull()?.invalidatePipeline()
+        generateSequence(attachmentParent) { it.attachmentParent }.filterIsInstance<ModelAttachment>().firstOrNull()
+            ?.invalidatePipeline()
     }
 
     /**
@@ -292,14 +304,7 @@ class ModelAttachment(
     private fun rebuild(model: Model) {
         val nextRig = authoredRig ?: RigAssets.of(location)
         renderScene.prepare(model, nextRig)
-        ModelNestedAttachments(allNodes, modelRoot).use { retained ->
-            rebuildingNested = retained
-            try {
-                rebuildContents(model, nextRig)
-            } finally {
-                rebuildingNested = null
-            }
-        }
+        rebuildContents(model, nextRig)
     }
 
     private fun rebuildContents(model: Model, nextRig: ModelRig) {
@@ -379,7 +384,11 @@ class ModelAttachment(
         if (bone.hidden) node.isVisible = false
         bone.material?.let { name ->
             node.attachments.replaceAll { mesh ->
-                if (mesh is MeshAttachment) MeshAttachment(mesh.primitive, node, runtimeMaterials.named(name, mesh.material)) else mesh
+                if (mesh is MeshAttachment) MeshAttachment(
+                    mesh.primitive,
+                    node,
+                    runtimeMaterials.named(name, mesh.material)
+                ) else mesh
             }
         }
         val context = RigAttachmentContext(node, { entity }, this) { carrier }
@@ -387,7 +396,7 @@ class ModelAttachment(
     }
 
     private fun createRigAttachment(spec: Any, context: RigAttachmentContext): Attachment? =
-        rebuildingNested?.reuse(spec, context) ?: RigAttachmentFactories.create(spec, context)
+        RigAttachmentFactories.create(spec, context)
 
     private fun bindLegacyRoot(): RenderModelNode? {
         if (currentRig.attachments.none(RigAttachmentFactories::canCreate)) return null
@@ -403,8 +412,14 @@ class ModelAttachment(
         collectStaticMeshes(pipeline)
         allNodes.forEach { it.collectCommands(pipeline) }
         modelRoot?.collectCommands(pipeline)
+        pipeline.addBatchedRenderable {
+            sceneRoot.renderChildModels(this)
+        }
         val context = renderScene.clientContext
-        if (context != null) pipeline.addBatchedRenderable { context.collect(stack.last().pose(), light) }
+        if (context != null) pipeline.addBatchedRenderable {
+            val target = sceneFrame ?: RenderFrames.worldTarget() ?: return@addBatchedRenderable
+            context.collect(target, stack.last().pose(), light)
+        }
     }
 
     /** Hands the unskinned meshes of this instance to the model's merged geometry, to be drawn as one. */
@@ -447,7 +462,7 @@ class ModelAttachment(
     }
 
     /** The instance's bounds in its own space, recomputed after every pose. */
-    fun calculateBounds(): Pair<Vec3f, Vec3f>? {
+    fun calculateBounds(): Bounds3f? {
         invalidateBoundsOnPlacementChange()
         return cachedBounds ?: calculateBoundsInternal().also { cachedBounds = it }
     }
@@ -456,7 +471,7 @@ class ModelAttachment(
      * The bounds a renderer culls the instance by: [calculateBounds] of a pose a few poses old at most, as a pose
      * moves little from one frame to the next and working them out takes every corner of every mesh.
      */
-    fun cullingBounds(): Pair<Vec3f, Vec3f>? {
+    fun cullingBounds(): Bounds3f? {
         invalidateBoundsOnPlacementChange()
         keptCullingBounds?.takeIf { posesSinceCullingBounds < CULLING_BOUNDS_POSES }?.let { return it }
         posesSinceCullingBounds = 0
@@ -472,50 +487,18 @@ class ModelAttachment(
         }
     }
 
-    private fun calculateBoundsInternal(): Pair<Vec3f, Vec3f>? {
-        var minX = Float.POSITIVE_INFINITY
-        var minY = Float.POSITIVE_INFINITY
-        var minZ = Float.POSITIVE_INFINITY
-        var maxX = Float.NEGATIVE_INFINITY
-        var maxY = Float.NEGATIVE_INFINITY
-        var maxZ = Float.NEGATIVE_INFINITY
-        var hasBounds = false
-        val source = MutableVec3f()
-        val transformed = MutableVec3f()
-
+    private fun calculateBoundsInternal(): Bounds3f? {
+        val builder = BoundsBuilder()
         nodesByIndex.values.forEach { runtimeNode ->
             val matrix = runtimeNode.globalMatrix
-            val margin = runtimeNode.attachments.firstNotNullOfOrNull { (it as? MeshExtrusionAttachment)?.boundsMargin } ?: 0f
+            val margin =
+                runtimeNode.attachments.firstNotNullOfOrNull { (it as? MeshExtrusionAttachment)?.boundsMargin } ?: 0f
             runtimeNode.definition.mesh?.primitives?.forEach { primitive ->
                 val localBounds = primitive.localBounds ?: return@forEach
-                val min = localBounds.first - margin
-                val max = localBounds.second + margin
-
-                fun update(x: Float, y: Float, z: Float) {
-                    source.set(x, y, z)
-                    matrix.transform(source, 1f, transformed)
-                    minX = min(minX, transformed.x)
-                    minY = min(minY, transformed.y)
-                    minZ = min(minZ, transformed.z)
-                    maxX = max(maxX, transformed.x)
-                    maxY = max(maxY, transformed.y)
-                    maxZ = max(maxZ, transformed.z)
-                }
-
-                update(min.x, min.y, min.z)
-                update(min.x, min.y, max.z)
-                update(min.x, max.y, min.z)
-                update(min.x, max.y, max.z)
-                update(max.x, min.y, min.z)
-                update(max.x, min.y, max.z)
-                update(max.x, max.y, min.z)
-                update(max.x, max.y, max.z)
-                hasBounds = true
+                builder.include(localBounds, matrix, margin)
             }
         }
-
-        if (!hasBounds) return null
-        return Vec3f(minX, minY, minZ) to Vec3f(maxX, maxY, maxZ)
+        return builder.build()
     }
 }
 
@@ -533,11 +516,10 @@ private fun canUpdateRig(
         if ((before.origin == null) != (after.origin == null) || before.origin?.parent != after.origin?.parent) return false
         if (!canUpdateAttachments(before.attachments, after.attachments)) return false
     }
-    return (root == null || root.canUpdateAttachments(current.attachments, next.attachments)) &&
-        nodes.all { node ->
-            val oldBone = current.bone(node.name)
-            oldBone == null || node.canUpdateAttachments(oldBone.attachments, next.bones.getValue(node.name).attachments)
-        }
+    return (root == null || root.canUpdateAttachments(current.attachments, next.attachments)) && nodes.all { node ->
+        val oldBone = current.bone(node.name)
+        oldBone == null || node.canUpdateAttachments(oldBone.attachments, next.bones.getValue(node.name).attachments)
+    }
 }
 
 private fun canUpdateAttachments(current: List<Any>, next: List<Any>): Boolean =
@@ -551,6 +533,24 @@ private fun RenderModelNode.canUpdateAttachments(current: List<Any>, next: List<
     current.indices.all { index ->
         val before = current[index]
         val after = next[index]
-        before == after || !RigAttachmentFactories.canCreate(after) ||
-            attachments.any { it is RespecAttachment && it.spec.rigId == after.rigId && it.canRespec(after) }
+        before == after || !RigAttachmentFactories.canCreate(after) || attachments.any {
+            it is RigSpecAttachment<*> && it.spec.rigId == after.rigId && it.canUpdateSpec(
+                after
+            )
+        }
     }
+
+@Suppress("UNCHECKED_CAST")
+private fun <T : Any> RigSpecAttachment<T>.canUpdateSpec(next: Any): Boolean =
+    spec::class == next::class && canUpdate(next as T)
+
+@Suppress("UNCHECKED_CAST")
+private fun <T : Any> RigSpecAttachment<T>.updateSpec(next: Any): Boolean =
+    spec::class == next::class && update(next as T)
+
+/** Whether a legacy draw extends beyond the rig's geometry, including nested rigs. */
+internal fun ModelRig.carriesLegacyEffects(): Boolean =
+    attachments.any(::carriesLegacyEffects) || bones.values.any { it.attachments.any(::carriesLegacyEffects) }
+
+private fun carriesLegacyEffects(spec: Any): Boolean =
+    spec is UiPanelAttachmentSpec || spec is ModelAttachmentSpec && spec.rig.carriesLegacyEffects()

@@ -25,6 +25,7 @@ import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.entities.objects.*
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -230,10 +231,12 @@ object WorldObjectEditing {
      */
     fun bounds(target: WorldObjectEntity, partialTick: Float): AABB {
         val placement = resolveNodeWorldTransform(target, partialTick)
-        val bounds = target.modelNodes().mapNotNull { node ->
-            val local = target.modelInstanceOrNull(node.nodeId, node.model.model)?.attachment?.calculateBounds()
+        val modelBounds = target.modelNodes().mapNotNull { node ->
+            val local = target.modelInstanceOrNull(node)?.attachment?.calculateBounds()
             local?.let { buildNodeRenderBounds(it, placement) }
-        }.reduceOrNull(AABB::minmax)
+        }
+        val sceneBounds = target.sceneObjectOrNull?.calculateBounds()?.let { buildNodeRenderBounds(it, placement) }
+        val bounds = (modelBounds + listOfNotNull(sceneBounds)).reduceOrNull(AABB::minmax)
         if (bounds == null) {
             val position = target.pose(partialTick).position
             return target.boundingBox.move(position.x - target.x, position.y - target.y, position.z - target.z)

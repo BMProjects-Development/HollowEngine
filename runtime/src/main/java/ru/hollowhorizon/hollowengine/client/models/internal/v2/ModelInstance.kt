@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEva
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
+import ru.hollowhorizon.hollowengine.client.scene.modelInstanceOf
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.RuntimeAttachment
 import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
@@ -184,6 +185,9 @@ internal fun Entity.modelInstance(node: ModelNodeEntry): ModelInstance =
     modelInstance(node.nodeId, node.model.model, node.owner, node.binding)
 
 private fun Entity.modelInstance(nodeId: UUID, model: String, owner: SceneObject?, binding: UUID?): ModelInstance {
+    if (owner != null && binding != null) {
+        owner.modelInstanceOf(binding)?.let { return it }
+    }
     val state = AttachmentRegistry.attachments(this)
     val key = ModelInstanceKey(nodeId, model)
     if (state.runtime.getOrNull<ModelInstance>(key)?.attachment?.sceneRoot?.isRemoved == true) state.runtime.remove(key)
@@ -203,3 +207,12 @@ private fun Entity.modelInstance(nodeId: UUID, model: String, owner: SceneObject
 /** The instance already drawn for this node, or null when nothing has drawn it yet. */
 fun Entity.modelInstanceOrNull(nodeId: UUID, model: String): ModelInstance? =
     AttachmentRegistry.attachmentsOrNull(this)?.runtime?.getOrNull(ModelInstanceKey(nodeId, model))
+
+internal fun Entity.modelInstanceOrNull(node: ModelNodeEntry): ModelInstance? {
+    val owner = node.owner
+    val binding = node.binding
+    if (owner != null && binding != null) {
+        owner.modelInstanceOf(binding)?.let { return it }
+    }
+    return modelInstanceOrNull(node.nodeId, node.model.model)
+}

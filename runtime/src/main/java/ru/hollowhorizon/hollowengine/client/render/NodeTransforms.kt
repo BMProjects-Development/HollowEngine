@@ -19,7 +19,6 @@ import ru.hollowhorizon.hollowengine.common.utils.math.*
 import java.util.*
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 
 data class ResolvedNodeTransform(
     val transform: TrsTransformF,
@@ -72,8 +71,7 @@ fun hostRenderShift(host: Entity, partialTick: Float): Vec3 {
 }
 
 /** The world-space box of a node, from the local bounds of whatever is drawn for it. */
-fun buildNodeRenderBounds(localBounds: Pair<Vec3f, Vec3f>?, transform: TrsTransformF): AABB {
-
+fun buildNodeRenderBounds(localBounds: Bounds3f?, transform: TrsTransformF): AABB {
     if (localBounds == null) {
         val maxAxis =
             max(max(abs(transform.scale.x), abs(transform.scale.y)), abs(transform.scale.z)).toDouble()
@@ -87,47 +85,7 @@ fun buildNodeRenderBounds(localBounds: Pair<Vec3f, Vec3f>?, transform: TrsTransf
             position.z + maxAxis,
         )
     }
-
-    val min = localBounds.first
-    val max = localBounds.second
-    val matrix = transform.matrixF
-    val source = MutableVec3f()
-    val transformed = MutableVec3f()
-    var minX = Float.POSITIVE_INFINITY
-    var minY = Float.POSITIVE_INFINITY
-    var minZ = Float.POSITIVE_INFINITY
-    var maxX = Float.NEGATIVE_INFINITY
-    var maxY = Float.NEGATIVE_INFINITY
-    var maxZ = Float.NEGATIVE_INFINITY
-
-    fun update(x: Float, y: Float, z: Float) {
-        source.set(x, y, z)
-        matrix.transform(source, 1f, transformed)
-        minX = min(minX, transformed.x)
-        minY = min(minY, transformed.y)
-        minZ = min(minZ, transformed.z)
-        maxX = max(maxX, transformed.x)
-        maxY = max(maxY, transformed.y)
-        maxZ = max(maxZ, transformed.z)
-    }
-
-    update(min.x, min.y, min.z)
-    update(min.x, min.y, max.z)
-    update(min.x, max.y, min.z)
-    update(min.x, max.y, max.z)
-    update(max.x, min.y, min.z)
-    update(max.x, min.y, max.z)
-    update(max.x, max.y, min.z)
-    update(max.x, max.y, max.z)
-
-    return AABB(
-        minX.toDouble(),
-        minY.toDouble(),
-        minZ.toDouble(),
-        maxX.toDouble(),
-        maxY.toDouble(),
-        maxZ.toDouble(),
-    )
+    return localBounds.transformed(transform.matrixF).toAABB()
 }
 
 fun worldToLocalPose(

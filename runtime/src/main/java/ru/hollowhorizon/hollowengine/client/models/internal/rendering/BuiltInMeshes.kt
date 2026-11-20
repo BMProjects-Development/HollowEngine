@@ -1,7 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.rendering
 
+import ru.hollowhorizon.hollowengine.client.models.internal.Material
+import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
+import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
 import ru.hollowhorizon.hollowengine.common.models.MeshShape
+import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec2f
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -29,6 +35,34 @@ internal object BuiltInMeshes {
             MeshShape.CYLINDER -> cylinder(geometry.segments, geometry.caps)
         }
     }
+
+    /** Builds a model-pipeline [Primitive] from [geometry] without duplicating vertex formulas. */
+    fun toPrimitive(geometry: MeshGeometry, material: Material = Material()): Primitive {
+        val data = of(geometry)
+        val count = data.vertices.size / BuiltInMeshData.FLOATS
+        val positions = Array(count) { i ->
+            val at = i * BuiltInMeshData.FLOATS
+            Vec3f(data.vertices[at], data.vertices[at + 1], data.vertices[at + 2])
+        }
+        val normals = Array(count) { i ->
+            val at = i * BuiltInMeshData.FLOATS + 3
+            Vec3f(data.vertices[at], data.vertices[at + 1], data.vertices[at + 2])
+        }
+        val texCoords = Array(count) { i ->
+            val at = i * BuiltInMeshData.FLOATS + 6
+            Vec2f(data.vertices[at], data.vertices[at + 1])
+        }
+        return Primitive(
+            positions = positions,
+            normals = normals,
+            texCoords = texCoords,
+            indices = data.indices.copyOf(),
+            material = material,
+        )
+    }
+
+    /** Axis-aligned local bounds of any unit built-in primitive before node scaling. */
+    fun localBounds(shape: MeshShape): Bounds3f = Mesh.localBounds(shape)
 
     private class Builder {
         val vertices = ArrayList<Float>()

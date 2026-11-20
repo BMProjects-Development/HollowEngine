@@ -77,13 +77,12 @@ internal fun Entity.modelNodes(
         addAll(legacy)
         fun visit(node: SceneObject) {
             if (!includeDisabled && !node.isActive) return
-            if (!node.isModelMount) {
-                for ((id, component) in node.components) {
-                    if (component !is Model || (!includeDisabled && !node.componentEnabled(id))) continue
-                    if (node.hasModelMountCycle(component.model)) continue
-                    val key = UUID.nameUUIDFromBytes("${node.address}/$id".encodeToByteArray())
-                    add(ModelNodeEntry(key, component, animations, materials, node, id))
-                }
+            if (node.isModelMount) return
+            for ((id, component) in node.components) {
+                if (component !is Model || (!includeDisabled && !node.componentEnabled(id))) continue
+                if (node.hasModelMountCycle(component.model)) continue
+                val key = UUID.nameUUIDFromBytes("${node.address}/$id".encodeToByteArray())
+                add(ModelNodeEntry(key, component, animations, materials, node, id))
             }
             for (child in node.children) visit(child)
         }

@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.models.internal
 
+import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
+import ru.hollowhorizon.hollowengine.common.utils.math.BoundsBuilder
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
@@ -9,8 +11,8 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 object BoneGeometry {
     private const val WEIGHT_THRESHOLD = 0.3f
 
-    fun of(model: Model): Map<Int, Pair<Vec3f, Vec3f>> {
-        val bounds = HashMap<Int, Bounds>()
+    fun of(model: Model): Map<Int, Bounds3f> {
+        val bounds = HashMap<Int, BoundsBuilder>()
 
         model.walkNodes().forEach { node ->
             val mesh = node.mesh ?: return@forEach
@@ -22,15 +24,15 @@ object BoneGeometry {
             }
         }
 
-        return bounds.mapValues { (_, box) -> box.min to box.max }
+        return bounds.mapNotNull { (bone, box) -> box.build()?.let { bone to it } }.toMap()
     }
 
-    private fun rigid(node: NodeDefinition, primitive: Primitive, bounds: MutableMap<Int, Bounds>) {
-        val (min, max) = primitive.localBounds ?: return
-        bounds.getOrPut(node.index, ::Bounds).add(min).add(max)
+    private fun rigid(node: NodeDefinition, primitive: Primitive, bounds: MutableMap<Int, BoundsBuilder>) {
+        val local = primitive.localBounds ?: return
+        bounds.getOrPut(node.index, ::BoundsBuilder).merge(local)
     }
 
-    private fun skinned(primitive: Primitive, skin: Skin, bounds: MutableMap<Int, Bounds>) {
+    private fun skinned(primitive: Primitive, skin: Skin, bounds: MutableMap<Int, BoundsBuilder>) {
         val positions = primitive.positions ?: return
         val joints = primitive.joints ?: return
         val weights = primitive.jointWeights ?: return
@@ -56,30 +58,13 @@ object BoneGeometry {
         weight: Float,
         position: Vec3f,
         skin: Skin,
-        bounds: MutableMap<Int, Bounds>,
+        bounds: MutableMap<Int, BoundsBuilder>,
         scratch: MutableVec3f,
     ) {
         if (weight < WEIGHT_THRESHOLD) return
 
         val node = skin.jointsIds.getOrNull(joint) ?: return
         skin.inverseBindMatrices[joint].transform(position, 1f, scratch)
-        bounds.getOrPut(node, ::Bounds).add(scratch)
-    }
-
-    private class Bounds {
-        private val minimum = MutableVec3f(Float.POSITIVE_INFINITY)
-        private val maximum = MutableVec3f(Float.NEGATIVE_INFINITY)
-
-        val min: Vec3f get() = Vec3f(minimum)
-        val max: Vec3f get() = Vec3f(maximum)
-
-        fun add(point: Vec3f) = apply {
-            minimum.x = minOf(minimum.x, point.x)
-            minimum.y = minOf(minimum.y, point.y)
-            minimum.z = minOf(minimum.z, point.z)
-            maximum.x = maxOf(maximum.x, point.x)
-            maximum.y = maxOf(maximum.y, point.y)
-            maximum.z = maxOf(maximum.z, point.z)
-        }
+        bounds.getOrPut(node, ::BoundsBuilder).include(scratch)
     }
 }

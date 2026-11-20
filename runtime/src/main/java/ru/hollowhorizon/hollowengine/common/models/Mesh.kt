@@ -7,9 +7,12 @@ import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
+import ru.hollowhorizon.hollowengine.common.scene.Bounded
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
 /** Built-in geometry in the local space of its owner. */
 @Registerable
@@ -31,11 +34,20 @@ data class Mesh(
     val texture: String = WHITE_TEXTURE,
     @EditorName("hollowengine.gui.scene_mesh.color")
     val color: Color = Color.WHITE,
-) {
+) : Bounded {
     internal val geometry: MeshGeometry get() = MeshGeometry.of(shape, segments, caps)
+
+    override fun localBounds(): Bounds3f = localBounds(shape)
 
     companion object {
         const val WHITE_TEXTURE = "hollowengine:textures/particle/white.png"
+        private val PLANE_BOUNDS = Bounds3f(Vec3f(-0.5f, -0.5f, -0.01f), Vec3f(0.5f, 0.5f, 0.01f))
+        private val UNIT_BOUNDS = Bounds3f(Vec3f(-0.5f, -0.5f, -0.5f), Vec3f(0.5f, 0.5f, 0.5f))
+
+        fun localBounds(shape: MeshShape): Bounds3f = when (shape) {
+            MeshShape.PLANE -> PLANE_BOUNDS
+            MeshShape.CUBE, MeshShape.SPHERE, MeshShape.CYLINDER -> UNIT_BOUNDS
+        }
     }
 }
 

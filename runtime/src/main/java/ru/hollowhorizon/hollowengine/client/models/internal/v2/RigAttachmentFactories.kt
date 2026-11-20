@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.common.models.ItemSlotAttachmentSpec
 import ru.hollowhorizon.hollowengine.common.models.MeshExtrusionSpec
 import ru.hollowhorizon.hollowengine.common.models.RigAttachmentTypes
 import ru.hollowhorizon.hollowengine.common.models.RigItemSlot
+import ru.hollowhorizon.hollowengine.common.scene.Updatable
 import ru.hollowhorizon.hollowengine.common.utils.rl
 
 /** What one bone of the model this attachment is being built for is, and whose model it is. */
@@ -29,14 +30,12 @@ fun interface RigAttachmentFactory {
 }
 
 /**
- * A running attachment that can take a changed component without being recreated.
+ * A legacy rig attachment that implements [Updatable] to absorb spec edits in place without recreation.
  */
-interface RespecAttachment {
-    val spec: Any
+interface RigSpecAttachment<T : Any> : Updatable<T> {
+    val spec: T
 
-    fun canRespec(spec: Any): Boolean = this.spec::class == spec::class
-
-    fun respec(spec: Any)
+    override fun canUpdate(new: T): Boolean = spec::class == new::class
 }
 
 object RigAttachmentFactories {

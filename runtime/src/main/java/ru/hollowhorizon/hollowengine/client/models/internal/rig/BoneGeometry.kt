@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.rig
 
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
@@ -28,7 +29,7 @@ class BoneBounds(val min: Vec3f, val max: Vec3f) {
  */
 object BoneGeometry {
     /** The corners of every piece of geometry each bone holds, in the bone's own space. */
-    fun cornersPerBone(nodes: Collection<SceneObject>, geometry: Map<Int, Pair<Vec3f, Vec3f>>): Map<SceneObject, List<Vec3f>> {
+    fun cornersPerBone(nodes: Collection<SceneObject>, geometry: Map<Int, Bounds3f>): Map<SceneObject, List<Vec3f>> {
         if (nodes.isEmpty() || geometry.isEmpty()) return emptyMap()
 
         val bindGlobals = bindGlobalsOf(nodes)

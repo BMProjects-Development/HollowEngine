@@ -2,8 +2,11 @@ package ru.hollowhorizon.hollowengine.client.scene
 
 import net.minecraft.client.renderer.LightTexture
 import org.joml.Matrix4fc
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.ComponentActivity
+import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -17,12 +20,15 @@ fun interface SceneComponentSystem {
      * The system reads current component data from [binding] when it needs it.
      */
     fun onStateChanged(binding: SceneComponentKey, state: ComponentActivity)
+
+    /** Notified when an active binding's component data is replaced in place. */
+    fun onValueChanged(binding: SceneComponentKey, value: Any) = Unit
 }
 
 /** Submits draw data without advancing simulation. A frame may collect several views. */
 interface SceneDrawSystem : SceneComponentSystem {
     val hasDraws: Boolean
-    fun collect(sceneToView: Matrix4fc, light: Int)
+    fun collect(frame: RenderFrame, sceneToView: Matrix4fc, light: Int)
 }
 
 class ClientSceneContext : SceneContext {
@@ -31,6 +37,9 @@ class ClientSceneContext : SceneContext {
     private var drawSystems: MutableList<SceneDrawSystem>? = null
 
     val hasDraws: Boolean get() = drawSystems?.any { it.hasDraws } == true
+
+    override fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? =
+        if (owner is SceneObject && value is Model) ClientModelRuntime(owner, id, value) else null
 
     override fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) {
         if (owner !is SceneObject) return
@@ -50,12 +59,17 @@ class ClientSceneContext : SceneContext {
         system.onStateChanged(SceneComponentKey(owner, id), state)
     }
 
+    override fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) {
+        if (owner !is SceneObject) return
+        systems?.get(value::class)?.onValueChanged(SceneComponentKey(owner, id), value)
+    }
+
     /** Returns the system initialized for [type] in this scene, if any binding has activated it. */
     fun systemFor(type: KClass<*>): SceneComponentSystem? = systems?.get(type)
 
-    fun collect(sceneToView: Matrix4fc, light: Int = LightTexture.FULL_BRIGHT) {
+    fun collect(frame: RenderFrame, sceneToView: Matrix4fc, light: Int = LightTexture.FULL_BRIGHT) {
         for (system in drawSystems.orEmpty()) {
-            if (system.hasDraws) system.collect(sceneToView, light)
+            if (system.hasDraws) system.collect(frame, sceneToView, light)
         }
     }
 

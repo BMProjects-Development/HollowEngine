@@ -16,7 +16,6 @@ import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
 import ru.hollowhorizon.hollowengine.client.decals.DecalRenderer
-import ru.hollowhorizon.hollowengine.client.decals.Decals
 import ru.hollowhorizon.hollowengine.client.editor.ModelPreviewAxes
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
@@ -33,13 +32,14 @@ import ru.hollowhorizon.hollowengine.client.render.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
-import ru.hollowhorizon.hollowengine.client.vfx.VfxBoneBinding
-import ru.hollowhorizon.hollowengine.client.vfx.SceneVfxBindings
-import ru.hollowhorizon.hollowengine.client.scene.SceneMeshDraws
+import ru.hollowhorizon.hollowengine.client.decals.decalsOrNull
+import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxFrameRenderer
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxView
+import ru.hollowhorizon.hollowengine.client.vfx.render.meshesOrNull
 import ru.hollowhorizon.hollowengine.client.vfx.render.ofCamera
+import ru.hollowhorizon.hollowengine.client.vfx.vfxOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.AnimationsComponent
 import ru.hollowhorizon.hollowengine.common.models.AnimationExpression
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
@@ -164,10 +164,10 @@ class ModelViewerState(model: String) : OrbitCamera {
 
     /** Centers the model and zooms it to fill [share] of the panel; false while it has no geometry to measure. */
     fun frame(share: Float = FRAME_SHARE): Boolean {
-        val (low, high) = attachment.calculateBounds() ?: return false
-        val size = maxOf(high.x - low.x, high.y - low.y, high.z - low.z)
+        val bounds = attachment.calculateBounds() ?: return false
+        val size = bounds.span
         if (size <= 0f) return false
-        focus(Vec3f((low.x + high.x) / 2f, (low.y + high.y) / 2f, (low.z + high.z) / 2f))
+        focus(bounds.center)
         zoomSpring.snapTo(share / size)
         return true
     }
@@ -335,24 +335,26 @@ class ModelViewerState(model: String) : OrbitCamera {
         RenderSystem.setShaderLights(CUSTOM_IMGUI_LIGHT_0, CUSTOM_IMGUI_LIGHT_1)
 
         val bufferSource = Minecraft.getInstance().renderBuffers().bufferSource()
-        val context = RenderContext(stack, bufferSource, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, wireframe = showWireframe)
-        val decals = ArrayList<DecalDraw>()
         val modelToPanel = stack.last().pose()
         panelToModel.set(modelToPanel).invert()
+        previewFrame.clear()
+        val context = RenderContext(
+            stack,
+            bufferSource,
+            LightTexture.FULL_BRIGHT,
+            OverlayTexture.NO_OVERLAY,
+            wireframe = showWireframe,
+            sceneFrame = previewFrame,
+        )
         try {
-            Decals.capturing(decals) {
-                SceneVfxBindings.capturing(capturedEffects) {
-                    SceneMeshDraws.capturing(effectFrame.meshes, panelToModel) {
-                        attachment.pipeline.render(context)
-                    }
-                }
-            }
+            attachment.pipeline.render(context)
             bufferSource.endBatch()
+            val decals = previewFrame.decalsOrNull()?.draws.orEmpty()
             drawDecals(decals + decals.filter { draw -> draw.key?.let { decalOverlay?.invoke(it) } == true }
                 .map(DecalDraw::asOverlay), stack)
             drawEffects(modelToPanel)
         } finally {
-            capturedEffects.clear()
+            previewFrame.clear()
             effectFrame.clear()
         }
         if (showWireframe) {
@@ -393,8 +395,8 @@ class ModelViewerState(model: String) : OrbitCamera {
     }
 
     private val effectFrame = VfxDrawList()
-    private val capturedEffects = ArrayList<VfxBoneBinding>()
     private val panelToModel = Matrix4f()
+    private val previewFrame = RenderFrame(isPreview = true, viewToPreview = panelToModel)
 
     /**
      * The seconds the effects on the model play by, as a timeline's playhead, so they stand still while it does
@@ -416,23 +418,25 @@ class ModelViewerState(model: String) : OrbitCamera {
      * as in the world, and are seen through the same matrices that put the model into the panel.
      */
     private fun drawEffects(modelToPanel: Matrix4f) {
-        capturedEffects.forEach { binding ->
+        previewFrame.meshesOrNull()?.draws?.let(effectFrame.meshes::addAll)
+        previewFrame.vfxOrNull()?.bindings?.forEach { binding ->
             binding.instance.collect(effectFrame, binding.placement.mulLocal(panelToModel))
         }
-        if (effectFrame.isEmpty) return
+        if (effectFrame.isEmpty && previewFrame.activePasses(isPreview = true).isEmpty()) return
 
         val modelView = RenderSystem.getModelViewStack()
         modelView.pushMatrix()
         modelView.mul(modelToPanel)
         RenderSystem.applyModelViewMatrix()
         try {
-            val view = VfxView.ofCamera(
-                Matrix4f(modelView),
-                Matrix4f(RenderSystem.getProjectionMatrix()),
-                TickHandler.gameTime / TICKS_PER_SECOND,
-                DecalGround.floor(),
+            val mv = Matrix4f(modelView)
+            val proj = Matrix4f(RenderSystem.getProjectionMatrix())
+            val time = TickHandler.gameTime / TICKS_PER_SECOND
+            val view = VfxView.ofCamera(mv, proj, time, DecalGround.floor())
+            if (!effectFrame.isEmpty) VfxFrameRenderer.renderInPanel(effectFrame, view)
+            previewFrame.execute(
+                RenderView(mv, proj, time, isPreview = true, viewToLocal = panelToModel).with(VFX_VIEW_KEY, view),
             )
-            VfxFrameRenderer.renderInPanel(effectFrame, view)
         } finally {
             modelView.popMatrix()
             RenderSystem.applyModelViewMatrix()

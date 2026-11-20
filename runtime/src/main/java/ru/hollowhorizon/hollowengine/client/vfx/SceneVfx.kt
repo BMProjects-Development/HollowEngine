@@ -9,6 +9,7 @@ import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
@@ -52,8 +53,8 @@ internal class SceneVfx : SceneDrawSystem {
         for (effect in active) effect.updatePreview(seconds, emittingAt)
     }
 
-    override fun collect(sceneToView: Matrix4fc, light: Int) {
-        for (effect in active) effect.collect(sceneToView)
+    override fun collect(frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
+        for (effect in active) effect.collect(frame, sceneToView)
     }
 }
 
@@ -125,11 +126,11 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
         }
     }
 
-    fun collect(sceneToView: Matrix4fc) {
+    fun collect(frame: RenderFrame, sceneToView: Matrix4fc) {
         val playing = binding ?: return
         val spec = playableValue() ?: return
         if (native != (spec.timeline != null) || spec.effect != asset || spec.ownEffect != own) return
-        val placement = SceneVfxBindings.submit(playing) ?: return
+        val placement = frame.vfx().submit(frame, playing) ?: return
         node.worldTransform.copyTo(placement).mulLocal(sceneToView)
     }
 
@@ -233,56 +234,6 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
 
 /** One placed effect, already advanced, with the matrix that places it in front of the camera. */
 class VfxBoneBinding(val instance: VfxInstance, val placement: Matrix4f)
-
-/**
- * The effects carried by bones and entities, drawn this frame.
- */
-internal object SceneVfxBindings {
-    private val submitted = LinkedHashSet<VfxBoneBinding>()
-    private val bindings = ArrayList<VfxBoneBinding>()
-
-    private class Capture(val draws: MutableList<VfxBoneBinding>) {
-        val submitted = HashSet<VfxBoneBinding>()
-    }
-
-    private var captured: Capture? = null
-
-    /** Returns the matrix for this submission, or null when this view already has the effect. */
-    fun submit(source: VfxBoneBinding): Matrix4f? {
-        val into = captured
-        if (into != null) {
-            if (!into.submitted.add(source)) return null
-            val placement = Matrix4f()
-            into.draws += VfxBoneBinding(source.instance, placement)
-            return placement
-        }
-        return source.placement.takeIf {
-            RenderManager.isWorldPass && !RenderManager.isShadowPass && submitted.add(
-                source
-            )
-        }
-    }
-
-    /** Runs [draw], keeping the effects submitted meanwhile in [into], for a preview that draws them itself. */
-    fun <T> capturing(into: MutableList<VfxBoneBinding>, draw: () -> T): T {
-        val previous = captured
-        captured = Capture(into)
-        try {
-            return draw()
-        } finally {
-            captured = previous
-        }
-    }
-
-    fun drain(): List<VfxBoneBinding> {
-        bindings.clear()
-        bindings.addAll(submitted)
-        submitted.clear()
-        return bindings
-    }
-
-    internal fun clear() = submitted.clear()
-}
 
 /** What the attachment plays: its own copy of the effect, or the file; null while the file is missing. */
 fun VfxComponent.played(): VfxEffect? = ownEffect ?: VfxAssets[effect]

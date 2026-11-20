@@ -44,10 +44,10 @@ class BoneGeometryTests {
         val bounds = BoneGeometry.of(skinnedModel())
 
         val lower = requireNotNull(bounds[5]) { "The lower joint owns two vertices" }
-        assertEquals(0f, lower.first.y, 0.001f, "A vertex at the joint sits at zero in the bone's space")
-        assertEquals(0.4f, lower.second.y, 0.001f)
-        assertEquals(-0.1f, lower.first.x, 0.001f)
-        assertEquals(0.1f, lower.second.x, 0.001f)
+        assertEquals(0f, lower.min.y, 0.001f, "A vertex at the joint sits at zero in the bone's space")
+        assertEquals(0.4f, lower.max.y, 0.001f)
+        assertEquals(-0.1f, lower.min.x, 0.001f)
+        assertEquals(0.1f, lower.max.x, 0.001f)
     }
 
     @Test
@@ -55,7 +55,7 @@ class BoneGeometryTests {
         val bounds = BoneGeometry.of(skinnedModel())
 
         assertNull(bounds[7], "A quarter of a vertex is not geometry the bone owns")
-        assertEquals(0.4f, requireNotNull(bounds[5]).second.y, 0.001f, "and it does not stretch the other bone")
+        assertEquals(0.4f, requireNotNull(bounds[5]).max.y, 0.001f, "and it does not stretch the other bone")
     }
 
     @Test
@@ -74,7 +74,7 @@ class BoneGeometryTests {
 
         val bounds = BoneGeometry.of(Model(0, listOf(Scene(listOf(node))), setOf()))
 
-        assertEquals(Vec3f(-0.2f, 0f, -0.2f), requireNotNull(bounds[3]).first)
-        assertEquals(Vec3f(0.2f, 0.5f, 0.2f), requireNotNull(bounds[3]).second)
+        assertEquals(Vec3f(-0.2f, 0f, -0.2f), requireNotNull(bounds[3]).min)
+        assertEquals(Vec3f(0.2f, 0.5f, 0.2f), requireNotNull(bounds[3]).max)
     }
 }

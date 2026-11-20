@@ -1,0 +1,138 @@
+package ru.hollowhorizon.hollowengine.client.render
+
+import org.joml.Matrix4fc
+
+/**
+ * A subsystem-owned container stored inside a [RenderFrame] to batch or defer draw data for one view.
+ */
+interface RenderBucket {
+    val isEmpty: Boolean
+    val passes: Set<RenderPass> get() = emptySet()
+
+    fun clear()
+
+    fun flush(pass: RenderPass, frame: RenderFrame, view: RenderView) = Unit
+}
+
+/** Typed lookup key for a [RenderBucket] inside a [RenderFrame]. */
+class RenderBucketKey<B : RenderBucket>(
+    val name: String,
+    val factory: () -> B,
+) {
+    override fun toString(): String = "RenderBucketKey($name)"
+}
+
+/**
+ * Generic per-view collection of typed [RenderBucket]s and ordered per-[RenderPass] draw commands.
+ *
+ * Subsystems (models, decals, meshes, VFX, or addons) register their own buckets and passes without
+ * hardcoding feature types into the frame container itself.
+ */
+class RenderFrame(
+    val isPreview: Boolean = false,
+    val viewToPreview: Matrix4fc? = null,
+) {
+    private class Command(val order: Int, val sequence: Int, val run: (RenderView) -> Unit)
+
+    private val buckets = LinkedHashMap<RenderBucketKey<*>, RenderBucket>()
+    private val commands = LinkedHashMap<RenderPass, ArrayList<Command>>()
+    private val claimed = HashSet<Any>()
+    private var nextSequence = 0
+
+    val isEmpty: Boolean
+        get() = buckets.values.all(RenderBucket::isEmpty) && commands.values.all(List<Command>::isEmpty)
+
+    /** Deduplicates submissions by [key] within the current frame; returns true only on the first call. */
+    fun claim(key: Any): Boolean = claimed.add(key)
+
+    /** Returns the bucket for [key], creating it on first use. */
+    @Suppress("UNCHECKED_CAST")
+    fun <B : RenderBucket> bucket(key: RenderBucketKey<B>): B =
+        buckets.getOrPut(key, key.factory) as B
+
+    /** Returns the bucket for [key] if already created in this frame. */
+    @Suppress("UNCHECKED_CAST")
+    fun <B : RenderBucket> bucketOrNull(key: RenderBucketKey<B>): B? = buckets[key] as? B
+
+    /** Queues an arbitrary draw command into [pass], ordered by [order] (then submission sequence). */
+    fun submit(pass: RenderPass, order: Int = 0, command: (RenderView) -> Unit) {
+        commands.getOrPut(pass) { ArrayList() }.add(Command(order, nextSequence++, command))
+    }
+
+    /** Whether any non-empty bucket or command targets [pass]. */
+    fun hasPass(pass: RenderPass): Boolean =
+        commands[pass]?.isNotEmpty() == true || buckets.values.any { !it.isEmpty && pass in it.passes }
+
+    /** Sorted list of passes with pending work for [isPreview] and matching [filter]. */
+    fun activePasses(
+        isPreview: Boolean = this.isPreview,
+        filter: (RenderPass) -> Boolean = { true },
+    ): List<RenderPass> {
+        val result = LinkedHashSet<RenderPass>()
+        for (bucket in buckets.values) {
+            if (bucket.isEmpty) continue
+            for (pass in bucket.passes) {
+                if ((!isPreview || pass.allowInPreview) && filter(pass)) result += pass
+            }
+        }
+        for ((pass, list) in commands) {
+            if (list.isEmpty()) continue
+            if ((!isPreview || pass.allowInPreview) && filter(pass)) result += pass
+        }
+        return result.sorted()
+    }
+
+    /** Whether any pending pass matching [filter] requires a scene texture copy before execution. */
+    fun requiresSceneCopy(
+        isPreview: Boolean = this.isPreview,
+        filter: (RenderPass) -> Boolean = { true },
+    ): Boolean = activePasses(isPreview, filter).any(RenderPass::requiresSceneCopy)
+
+    /**
+     * Executes all active passes matching [filter] in ascending [RenderPass] order,
+     * flushing participating buckets before running commands submitted directly to each pass.
+     */
+    fun execute(view: RenderView, filter: (RenderPass) -> Boolean = { true }) {
+        val ordered = activePasses(view.isPreview, filter)
+        for (pass in ordered) {
+            for (bucket in buckets.values) {
+                if (!bucket.isEmpty && pass in bucket.passes) {
+                    bucket.flush(pass, this, view)
+                }
+            }
+            val passCommands = commands[pass]
+            if (!passCommands.isNullOrEmpty()) {
+                if (passCommands.size > 1) {
+                    passCommands.sortWith(compareBy<Command> { it.order }.thenBy { it.sequence })
+                }
+                for (command in passCommands) command.run(view)
+            }
+        }
+    }
+
+    /** Moves all pending commands from [other] into this frame (used when deferring world passes past shaders). */
+    fun absorbCommandsFrom(other: RenderFrame) {
+        for ((pass, list) in other.commands) {
+            if (list.isEmpty()) continue
+            val target = commands.getOrPut(pass) { ArrayList() }
+            for (command in list) target.add(Command(command.order, nextSequence++, command.run))
+        }
+    }
+
+    fun clear() {
+        buckets.values.forEach(RenderBucket::clear)
+        commands.values.forEach(ArrayList<Command>::clear)
+        claimed.clear()
+        nextSequence = 0
+    }
+}
+
+/** Holds the world pass's [RenderFrame], cleared after sky and drained after weather. */
+object RenderFrames {
+    val world = RenderFrame(isPreview = false)
+
+    fun worldTarget(): RenderFrame? =
+        world.takeIf { RenderManager.isWorldPass && !RenderManager.isShadowPass }
+
+    fun clearWorld() = world.clear()
+}

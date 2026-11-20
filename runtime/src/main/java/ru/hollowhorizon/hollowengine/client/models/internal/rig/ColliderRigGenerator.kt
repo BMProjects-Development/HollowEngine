@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeSpec
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.models.RigBone
+import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 
@@ -44,7 +45,7 @@ object ColliderRigGenerator : RigGenerator {
 
     private fun generate(
         nodes: Collection<SceneObject>,
-        geometry: Map<Int, Pair<Vec3f, Vec3f>>,
+        geometry: Map<Int, Bounds3f>,
         current: ModelRig,
     ): ModelRig {
         val taken = current.allAttachments().mapNotNullTo(HashSet()) { (_, spec) -> (spec as? ColliderAttachmentSpec)?.id }

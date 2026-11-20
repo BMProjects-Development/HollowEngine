@@ -41,54 +41,6 @@ class DecalDraw(
 }
 
 /**
- * The decals hung on models this frame, handed over as the models are drawn and drawn after them, with the effects.
- * A preview that draws models into a panel takes them for itself.
- */
-object Decals {
-    private class Draws(val items: MutableList<DecalDraw> = ArrayList()) {
-        val components = HashSet<SceneComponentKey>()
-    }
-
-    private val submitted = Draws()
-    private var captured: Draws? = null
-
-    /** Takes [draw] for the frame; a model drawn into an interface outside a preview that takes it hands in nothing. */
-    fun submit(draw: DecalDraw) {
-        queue()?.items?.add(draw)
-    }
-
-    internal fun submitComponent(binding: SceneComponentKey, draw: (capturing: Boolean) -> DecalDraw) {
-        val into = queue() ?: return
-        if (into.components.add(binding)) into.items += draw(into === captured)
-    }
-
-    private fun queue(): Draws? =
-        captured ?: submitted.takeIf { RenderManager.isWorldPass && !RenderManager.isShadowPass }
-
-    /** Runs [draw], keeping the decals submitted meanwhile in [into]. */
-    fun <T> capturing(into: MutableList<DecalDraw>, draw: () -> T): T {
-        val previous = captured
-        captured = Draws(into)
-        try {
-            return draw()
-        } finally {
-            captured = previous
-        }
-    }
-
-    /** The decals of this frame, taken away so the next starts empty. */
-    fun drain(): List<DecalDraw> {
-        if (submitted.items.isEmpty()) return emptyList()
-        return ArrayList(submitted.items).also { clear() }
-    }
-
-    internal fun clear() {
-        submitted.items.clear()
-        submitted.components.clear()
-    }
-}
-
-/**
  * Draws decals over what the bound framebuffer already shows. Each is the box or the cone it reaches, drawn by its
  * back faces with no depth test, so a camera inside it still sees it; the shader finds the surface under each
  * pixel in a copy of the depth and keeps the pixels that lie inside.
