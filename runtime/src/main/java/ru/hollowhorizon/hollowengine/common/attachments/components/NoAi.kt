@@ -5,7 +5,6 @@ import kotlinx.serialization.Serializable
 import net.minecraft.world.entity.Mob
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
-import ru.hollowhorizon.hollowengine.common.attachments.tracking.MCEntity
 import net.minecraft.world.entity.Entity
 import java.util.*
 
@@ -18,7 +17,7 @@ class NoAi
 object NoAiRuntime {
     private val applied = hashSetOf<UUID>()
 
-    fun apply(entity: MCEntity, hasNoAiComponent: Boolean) {
+    fun apply(entity: Entity, hasNoAiComponent: Boolean) {
         val mob = entity as? Mob ?: return
         if (hasNoAiComponent) {
             mob.isNoAi = true
@@ -28,7 +27,7 @@ object NoAiRuntime {
         }
     }
 
-    fun cleanup(entity: MCEntity) {
+    fun cleanup(entity: Entity) {
         val mob = entity as? Mob ?: return
         if (applied.remove(entity.uuid)) {
             mob.isNoAi = false

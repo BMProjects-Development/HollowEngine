@@ -4,10 +4,10 @@ import androidx.compose.runtime.mutableStateMapOf
 import kotlinx.coroutines.CoroutineScope
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
+import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.common.attachments.binding.ROOT_COMPONENT_ID
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
-import ru.hollowhorizon.hollowengine.common.attachments.tracking.MCEntity
 import ru.hollowhorizon.hollowengine.common.coroutines.EntityScope
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.data.Sync
@@ -35,8 +35,8 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
  * - [nodes] are script-behavior, server-side only.
  * - [runtime] is whatever should live exactly as long as the entity and never be saved or sent.
  */
-class HollowAttachments internal constructor(entity: MCEntity) {
-    var entity: MCEntity = entity
+class HollowAttachments internal constructor(entity: Entity) {
+    var entity: Entity = entity
         internal set
 
     val components = ComponentStore()
@@ -58,7 +58,7 @@ class HollowAttachments internal constructor(entity: MCEntity) {
     val modelNode: SceneObject
         get() {
             modelNodeOrNull?.let { return it }
-            val context = if (entity.level().isClientSide) WorldObjectEntity.clientSceneContext() else SceneContext.SERVER_EMPTY
+            val context = SceneContext.forSide(if (entity.level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER)
             return Scene(context).create("model", ROOT_COMPONENT_ID).also {
                 modelRoot = it
                 observedModelScene = it.scene.revision
@@ -205,7 +205,7 @@ class HollowAttachments internal constructor(entity: MCEntity) {
      * the old one is canceled by the caller, which hands [nodes] over as the state the new instance
      * re-attaches them from once it joins a level.
      */
-    internal fun rebindTo(newEntity: MCEntity, nodes: CompoundTag?, scene: CompoundTag?): HollowAttachments =
+    internal fun rebindTo(newEntity: Entity, nodes: CompoundTag?, scene: CompoundTag?): HollowAttachments =
         HollowAttachments(newEntity).also { target ->
             target.pendingNodes = nodes
             target.components.putAll(components.copyOf())
@@ -219,4 +219,4 @@ class HollowAttachments internal constructor(entity: MCEntity) {
 }
 
 /** The model's local pose lives on this node. Entity position still comes from Minecraft. */
-val MCEntity.modelNode: SceneObject get() = AttachmentRegistry.attachments(this).modelNode
+val Entity.modelNode: SceneObject get() = AttachmentRegistry.attachments(this).modelNode

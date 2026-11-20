@@ -12,7 +12,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.binding.ModelNodeEntry
 import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
 import ru.hollowhorizon.hollowengine.common.colliders.*
-import ru.hollowhorizon.hollowengine.common.models.MAX_NESTING
 import ru.hollowhorizon.hollowengine.common.models.ModelAttachmentSpec
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
@@ -33,7 +32,8 @@ object ClientColliderPoses {
         val partialTick = Minecraft.getInstance().timer.getGameTimeDeltaPartialTick(false)
         val host = hostLinearMatrix(entity, partialTick)
         val root = instance.attachment.globalMatrix
-        val placed = DrawnScope(instance.attachment, root, 0).placeColliders(
+        val visited = setOfNotNull(node.model.model.takeIf(String::isNotBlank))
+        val placed = DrawnScope(instance.attachment, root, visited).placeColliders(
             host,
             hostPosition(entity, partialTick),
         )
@@ -59,15 +59,17 @@ object ClientColliderPoses {
         entity.modelNodes().firstOrNull()
 
     /** A drawn model as its colliders see it, the models drawn on it included. */
-    private class DrawnScope(private val model: ModelAttachment, override val modelMatrix: Mat4f?, depth: Int) : ColliderScope {
+    private class DrawnScope(private val model: ModelAttachment, override val modelMatrix: Mat4f?, visited: Set<String>) : ColliderScope {
         override val poseNodes: Collection<SceneObject> get() = model.scenePoseNodes.values
         override val rig: ModelRig get() = model.rig
 
-        override val nested: List<ColliderScope> = if (depth >= MAX_NESTING) emptyList() else model.rig.allAttachments().mapNotNull { (bone, spec) ->
+        override val nested: List<ColliderScope> = model.rig.allAttachments().mapNotNull { (bone, spec) ->
             if (spec !is ModelAttachmentSpec) return@mapNotNull null
+            if (spec.model.isNotBlank() && spec.model in visited) return@mapNotNull null
+            val nextVisited = if (spec.model.isBlank()) visited else visited + spec.model
             val holder = if (bone == null) model.modelRoot else model.findNode(bone)
             val drawn = holder?.attachments?.filterIsInstance<NestedModelAttachment>()?.firstOrNull { it.spec.id == spec.id } ?: return@mapNotNull null
-            DrawnScope(drawn.model, drawn.model.globalMatrix, depth + 1)
+            DrawnScope(drawn.model, drawn.model.globalMatrix, nextVisited)
         }
     }
 }

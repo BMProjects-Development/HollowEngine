@@ -9,10 +9,10 @@ import net.minecraft.nbt.TagParser
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
-import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshShape
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyVfxMigration
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -44,29 +44,21 @@ internal object VfxBranch {
     private val curvesId = bindingId("curves")
     private val meshId = bindingId("mesh")
 
-    private object AssetContext : SceneContext {
-        override val side = LogicalSide.CLIENT
-        override fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? = null
-    }
-
     fun read(bytes: ByteArray): ScenePrefab {
-        if (ScenePrefab.isBinaryNbt(bytes)) return ScenePrefab.read(bytes.inputStream())
-        val text = bytes.decodeToString().removePrefix("\uFEFF")
-        if (text.isBlank()) return import(VfxEffect.EMPTY)
-        val snbt = runCatching { TagParser.parseTag(text) }.getOrNull()
-        if (snbt != null && snbt.contains("contents", Tag.TAG_COMPOUND.toInt())) {
-            return NBTFormat.deserialize(ScenePrefab.serializer(), snbt)
+        if (!ScenePrefab.isBinaryNbt(bytes)) {
+            val text = bytes.decodeToString().removePrefix("\uFEFF")
+            val snbt = if (text.isBlank()) null else runCatching { TagParser.parseTag(text) }.getOrNull()
+            if (snbt != null && snbt.contains("contents", Tag.TAG_COMPOUND.toInt())) {
+                return NBTFormat.deserialize(ScenePrefab.serializer(), snbt)
+            }
+            return LegacyVfxMigration.readLegacyPrefab(bytes, text)
         }
-        return import(VfxFormat.read(text))
+        return LegacyVfxMigration.readLegacyPrefab(bytes)
     }
 
-    fun import(legacy: VfxEffect): ScenePrefab = Scene(AssetContext).use { scene ->
-        val root = scene.create("effect")
-        replace(root, legacy)
-        ScenePrefab.capture(root)
-    }
+    fun import(legacy: VfxEffect): ScenePrefab = LegacyVfxMigration.importEffect(legacy)
 
-    fun <T> inspect(prefab: ScenePrefab, action: (SceneObject) -> T): T = Scene(AssetContext).use { scene ->
+    fun <T> inspect(prefab: ScenePrefab, action: (SceneObject) -> T): T = Scene(SceneContext.CLIENT_DATA).use { scene ->
         val root = scene.create("effect")
         prefab.applyTo(root, syncOnly = false, preserveIds = true)
         action(root)

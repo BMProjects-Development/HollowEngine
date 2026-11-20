@@ -17,6 +17,9 @@ import ru.hollowhorizon.hollowengine.common.playback.PlaybackSection
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSections
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackStep
 import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
+import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyNodePlacement
+import ru.hollowhorizon.hollowengine.common.scene.migration.hadLegacyPlacement
+import ru.hollowhorizon.hollowengine.common.scene.migration.legacyPlacementNode
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision

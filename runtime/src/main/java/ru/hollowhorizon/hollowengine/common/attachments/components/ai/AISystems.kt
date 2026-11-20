@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.common.attachments.components.ai
 
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.InteractionHand
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.Mob
 import net.minecraft.world.entity.PathfinderMob
@@ -9,7 +10,6 @@ import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.tracking.MCEntity
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.NpcPathNavigation
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.faceTowards
 import java.util.*
@@ -32,7 +32,7 @@ object AIComponentSystems {
     private val lookAtId by lazy { descriptorId(LookAtTargetComponent::class) }
     private val pickupId by lazy { descriptorId(PickupLootComponent::class) }
 
-    fun tickEntity(entity: MCEntity, components: Map<ResourceLocation, Any>) {
+    fun tickEntity(entity: Entity, components: Map<ResourceLocation, Any>) {
         val attack = components[attackId] as? AttackTargetComponent
         val follow = components[followId] as? FollowTargetComponent
         val moveTo = components[moveToId] as? MoveToPositionComponent
@@ -49,7 +49,7 @@ object AIComponentSystems {
         cleanupMissing(entity.uuid, attack, patrol, pickup)
     }
 
-    fun cleanup(entity: MCEntity) {
+    fun cleanup(entity: Entity) {
         val id = entity.uuid
         AIRuntimeState.attackCooldowns.remove(id)
         AIRuntimeState.patrolIndices.remove(id)
@@ -57,7 +57,7 @@ object AIComponentSystems {
         AIRuntimeState.lootScanCooldowns.remove(id)
     }
 
-    private fun handleAttack(entity: MCEntity, attack: AttackTargetComponent?) {
+    private fun handleAttack(entity: Entity, attack: AttackTargetComponent?) {
         if (attack?.enabled != true) return
         val mob = entity as? Mob ?: return
         val target = attack.targetEntity.resolve(entity.level()) as? LivingEntity ?: return
@@ -105,7 +105,7 @@ object AIComponentSystems {
         }
     }
 
-    private fun handleFollow(entity: MCEntity, follow: FollowTargetComponent?, attack: AttackTargetComponent?) {
+    private fun handleFollow(entity: Entity, follow: FollowTargetComponent?, attack: AttackTargetComponent?) {
         if (follow?.enabled != true) return
         if (attack?.enabled == true) return
         val mob = entity as? PathfinderMob ?: return
@@ -131,7 +131,7 @@ object AIComponentSystems {
         }
     }
 
-    private fun handleMoveTo(entity: MCEntity, move: MoveToPositionComponent?) {
+    private fun handleMoveTo(entity: Entity, move: MoveToPositionComponent?) {
         if (move?.enabled != true) return
         val mob = entity as? PathfinderMob ?: return
         if (mob.navigation.moveTo(
@@ -147,7 +147,7 @@ object AIComponentSystems {
         }
     }
 
-    private fun handlePatrol(entity: MCEntity, patrol: PatrolPathComponent?, moveTo: MoveToPositionComponent?) {
+    private fun handlePatrol(entity: Entity, patrol: PatrolPathComponent?, moveTo: MoveToPositionComponent?) {
         if (patrol?.enabled != true || patrol.points.isEmpty()) return
         if (moveTo?.enabled == true) return
         val mob = entity as? PathfinderMob ?: return
@@ -208,7 +208,7 @@ object AIComponentSystems {
         return points
     }
 
-    private fun handleLookAt(entity: MCEntity, lookAt: LookAtTargetComponent?) {
+    private fun handleLookAt(entity: Entity, lookAt: LookAtTargetComponent?) {
         if (lookAt?.enabled != true) return
         val mob = entity as? Mob ?: return
         when (lookAt.targetMode) {
@@ -221,7 +221,7 @@ object AIComponentSystems {
         }
     }
 
-    private fun handlePickup(entity: MCEntity, pickup: PickupLootComponent?) {
+    private fun handlePickup(entity: Entity, pickup: PickupLootComponent?) {
         if (pickup?.enabled != true) return
         val mob = entity as? Mob ?: return
         val pathfinder = entity as? PathfinderMob ?: return

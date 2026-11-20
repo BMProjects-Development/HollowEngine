@@ -75,7 +75,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         get() {
             objectRoot?.let { return it }
             check(!isRemoved) { "Cannot create a scene for a removed world object" }
-            val context = if (level().isClientSide) clientSceneContext() else SceneContext.SERVER_EMPTY
+            val context = SceneContext.forSide(if (level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER)
             return Scene(context).create("object", id = uuid).also { objectRoot = it }
         }
 
@@ -405,10 +405,6 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         getList(key, Tag.TAG_FLOAT.toInt()).takeIf { it.size == size }
 
     companion object {
-        internal var clientSceneContext: () -> SceneContext = {
-            object : SceneContext { override val side = LogicalSide.CLIENT }
-        }
-
         private val SCENE_COMPONENTS = SynchedEntityData.defineId(WorldObjectEntity::class.java, EntityDataSerializers.COMPOUND_TAG)
         private val PARENT: EntityDataAccessor<Optional<UUID>> =
             SynchedEntityData.defineId(WorldObjectEntity::class.java, EntityDataSerializers.OPTIONAL_UUID)

@@ -132,12 +132,6 @@ data class RigBone(
     }
 }
 
-/**
- * How many models deep nesting goes. Rig files can hang a model on itself, or two models on each other, so
- * whatever follows nested models stops here: drawing, colliders, the scene window.
- */
-const val MAX_NESTING = 8
-
 /** Draws whatever the entity wears in [slot] at this bone. */
 @Serializable
 @SerialName("hollowengine:rig/item")

@@ -5,12 +5,27 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.AudioFileExtensi
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.prefab.PrefabEditorPanel
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.utils.rl
 
-internal fun newPrefabAction(ide: HollowIdeContext, directory: String): HollowIdeProjectActionEntry {
-    val title = "hollowengine.gui.ide.objects.new_prefab".lang
-    return HollowIdeProjectActionEntry(title, PartIcons.BONE) {
-        ide.createFile(directory, title, "prefab", ScenePrefab.EXTENSION) { ScenePrefab.empty().bytes() }
-    }
+internal fun registerBuiltinProjectActions() {
+    HollowIdeExtensionPoints.PROJECT_ACTIONS.register(
+        "hollowengine:prefab".rl,
+        HollowIdeProjectActionProvider { context ->
+            if (!context.isDirectory) return@HollowIdeProjectActionProvider emptyList()
+            listOf(
+                HollowIdeProjectAction(
+                    id = "new_prefab",
+                    label = "hollowengine.gui.ide.objects.new_prefab",
+                    icon = PartIcons.BONE,
+                ) { action ->
+                    val title = "hollowengine.gui.ide.objects.new_prefab".lang
+                    action.ide.createFile(action.path, title, "prefab", ScenePrefab.EXTENSION) {
+                        ScenePrefab.empty().bytes()
+                    }
+                },
+            )
+        },
+    )
 }
 
 internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(

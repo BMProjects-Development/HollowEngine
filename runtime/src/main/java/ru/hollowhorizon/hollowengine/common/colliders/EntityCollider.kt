@@ -82,7 +82,7 @@ private fun ColliderAttachmentSpec.frame(holder: Mat4f, toEntity: Mat4f, origin:
 /** [fitEntityBox] around the colliders [rig] hangs on [model] standing at rest, placed by [modelMatrix]. */
 internal fun fitEntityBox(model: Model, rig: ModelRig, modelMatrix: Mat4f): Pair<Float, Float>? {
     if (!rig.hasColliders()) return null
-    val scene = Scene(SceneContext.CLIENT_EMPTY)
+    val scene = Scene(SceneContext.CLIENT_DATA)
     return scene.use {
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
         fitEntityBox(rig.placeCollidersOnPose(instance.poseNodes, modelMatrix, Vec3.ZERO))

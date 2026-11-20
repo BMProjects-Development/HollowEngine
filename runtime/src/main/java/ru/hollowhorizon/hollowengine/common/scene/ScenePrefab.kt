@@ -34,11 +34,7 @@ class ScenePrefab private constructor(
         var name = preferredName
         var suffix = 2
         while (owner.children.any { it.name == name }) name = "$preferredName (${suffix++})"
-        val context = object : SceneContext {
-            override val side = owner.scene.context.side
-            override fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? = null
-        }
-        val branch = Scene(context).use { scene ->
+        val branch = Scene(SceneContext.data(owner.scene.context.side)).use { scene ->
             val root = scene.create(name, id)
             applyTo(root)
             SceneTreeData.writeNode(root, syncOnly = false)

@@ -34,6 +34,7 @@ internal class ColliderPoseTrack(
     private val assetsOf: (String) -> ColliderPoseAssets?,
     private val logicalSide: LogicalSide,
     val owner: SceneObject? = null,
+    private val modelName: String = "",
 ) : AutoCloseable {
     /** The rig before montages; what they hang on it and animate is laid over it tick by tick. */
     private val rig = assets.rig.overlay(own)
@@ -91,10 +92,11 @@ internal class ColliderPoseTrack(
             override val matrix get() = node.worldTransform
             override val version get() = node.worldVersion
         } }
-        val scene = Scene(object : SceneContext { override val side = logicalSide }, parent)
+        val scene = Scene(SceneContext.data(logicalSide), parent)
         try {
             val root = scene.create("colliders")
-            return PosedScene(root, PosedModel(assets.model, rig, root, "model", assetsOf))
+            val visited = setOfNotNull(modelName.takeIf(String::isNotBlank))
+            return PosedScene(root, PosedModel(assets.model, rig, root, "model", assetsOf, visited))
         } catch (exception: Exception) {
             try {
                 scene.close()
@@ -150,7 +152,11 @@ internal class ColliderPoseTracks(
         if (track == null || track.assets !== assets || track.own != own || track.owner !== node.owner) {
             runtime.remove(this)
             track = runtime.getOrPut(this) {
-                ColliderPoseTrack(assets, own, historyTicks, assetsOf, if (entity.level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER, node.owner)
+                ColliderPoseTrack(
+                    assets, own, historyTicks, assetsOf,
+                    if (entity.level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER,
+                    node.owner, node.model.model,
+                )
             }
         }
         if (advance || track.history.isEmpty()) track.advance(entity, node)

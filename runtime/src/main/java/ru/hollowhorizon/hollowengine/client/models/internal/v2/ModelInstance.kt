@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
+import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
@@ -15,7 +16,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.binding.modelMountId
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model as ModelSpec
 import ru.hollowhorizon.hollowengine.common.attachments.components.AnimationsComponent
 import ru.hollowhorizon.hollowengine.common.attachments.components.MaterialsComponent
-import ru.hollowhorizon.hollowengine.common.attachments.tracking.MCEntity
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.ikChains
 import ru.hollowhorizon.hollowengine.common.models.MontageBoneProperty
@@ -180,18 +180,16 @@ private data class ModelInstanceKey(val nodeId: UUID, val model: String)
 /**
  * The instance of [model] on [nodeId], created on first use.
  */
-fun MCEntity.modelInstance(nodeId: UUID, model: String): ModelInstance = modelInstance(nodeId, model, null, null)
-
-internal fun MCEntity.modelInstance(node: ModelNodeEntry): ModelInstance =
+internal fun Entity.modelInstance(node: ModelNodeEntry): ModelInstance =
     modelInstance(node.nodeId, node.model.model, node.owner, node.binding)
 
-private fun MCEntity.modelInstance(nodeId: UUID, model: String, owner: SceneObject?, binding: UUID?): ModelInstance {
+private fun Entity.modelInstance(nodeId: UUID, model: String, owner: SceneObject?, binding: UUID?): ModelInstance {
     val state = AttachmentRegistry.attachments(this)
     val key = ModelInstanceKey(nodeId, model)
     if (state.runtime.getOrNull<ModelInstance>(key)?.attachment?.sceneRoot?.isRemoved == true) state.runtime.remove(key)
     return state.runtime.getOrPut(key) {
         val root = (owner ?: state.modelNode).createModelMount(
-            "geometry", modelMountId(nodeId, model), modelMountId(binding ?: ROOT_COMPONENT_ID, model),
+            "geometry", modelMountId(nodeId, model), modelMountId(binding ?: ROOT_COMPONENT_ID, model), asset = model,
         )
         val attachment = loadModelAttachment(model, root = root, collectSceneSystems = owner == null)
         ModelInstance(attachment.apply { instanceId = nodeId.toString() }) {
@@ -203,5 +201,5 @@ private fun MCEntity.modelInstance(nodeId: UUID, model: String, owner: SceneObje
 }
 
 /** The instance already drawn for this node, or null when nothing has drawn it yet. */
-fun MCEntity.modelInstanceOrNull(nodeId: UUID, model: String): ModelInstance? =
+fun Entity.modelInstanceOrNull(nodeId: UUID, model: String): ModelInstance? =
     AttachmentRegistry.attachmentsOrNull(this)?.runtime?.getOrNull(ModelInstanceKey(nodeId, model))

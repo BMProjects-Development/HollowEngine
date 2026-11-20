@@ -6,7 +6,7 @@ import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.StringTag
 import net.minecraft.nbt.Tag
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.common.models.LegacyNodePlacement
+import ru.hollowhorizon.hollowengine.common.scene.migration.applyLegacySceneComponents
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import java.util.*
@@ -77,7 +77,7 @@ internal object SceneTreeData {
         if (!data.isEmpty && !data.contains("components") && !data.contains("children") && !data.contains("overrides") &&
             !data.contains("mounts") && !data.contains("removedComponents")
         ) {
-            applyLegacy(root, data, syncOnly)
+            applyLegacySceneComponents(root, data, syncOnly)
             return
         }
         val incoming = HashSet<UUID>()
@@ -338,25 +338,5 @@ internal object SceneTreeData {
     fun readPose(tag: CompoundTag, destination: TrsTransformF = TrsTransformF()): TrsTransformF? {
         val pose = runCatching { NBTFormat.deserialize(SceneTransformSerializer, tag) }.getOrNull() ?: return null
         return pose.copyValidatedPoseTo(destination)
-    }
-
-    private fun applyLegacy(root: SceneObject, data: CompoundTag, syncOnly: Boolean) {
-        val direct = data.copy()
-        for (key in data.allKeys) {
-            val id = runCatching { UUID.fromString(key) }.getOrNull() ?: continue
-            val entry = data.getCompound(key)
-            if (entry.getString("type") != "hollowengine:rig/vfx") continue
-            val placement = runCatching {
-                NBTFormat.deserialize(LegacyNodePlacement.serializer(), entry.getCompound("data"))
-            }.getOrNull() ?: continue
-            if (placement == LegacyNodePlacement()) continue
-            val nodeId = UUID.nameUUIDFromBytes("placement:${root.createdId}:$id".toByteArray(Charsets.UTF_8))
-            val name = "effect_$id"
-            val child = root.children.firstOrNull { it.createdId == nodeId } ?: root.create(name, nodeId)
-            child.localTransform.set(placement.origin(null).localTransform())
-            direct.remove(key)
-            SceneComponentData.apply(child, CompoundTag().apply { put(key, entry) }, syncOnly)
-        }
-        SceneComponentData.apply(root, direct, syncOnly)
     }
 }

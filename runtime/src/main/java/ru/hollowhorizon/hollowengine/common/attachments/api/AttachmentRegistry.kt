@@ -26,7 +26,6 @@ import ru.hollowhorizon.hollowengine.common.entities.objects.migrateStandaloneRi
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySerialization
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
-import ru.hollowhorizon.hollowengine.common.attachments.tracking.MCEntity
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.data.Sync
 import java.util.*
@@ -76,7 +75,7 @@ object AttachmentRegistry {
      * before it is added, and the copies worldgen builds only to write a structure's entities into a
      * chunk and then forgets.
      */
-    private var MCEntity.detachedState: HollowAttachments?
+    private var Entity.detachedState: HollowAttachments?
         get() = (this as EntityExtension).`hollowengine$detachedAttachments`() as HollowAttachments?
         set(value) = (this as EntityExtension).`hollowengine$setDetachedAttachments`(value)
 
@@ -119,10 +118,10 @@ object AttachmentRegistry {
     }
 
     /** The attachments of [entity], created on first use. */
-    fun attachments(entity: MCEntity): HollowAttachments = state(entity)
+    fun attachments(entity: Entity): HollowAttachments = state(entity)
 
     /** The attachments of [entity], or null when it has none. Creates nothing. */
-    fun attachmentsOrNull(entity: MCEntity): HollowAttachments? {
+    fun attachmentsOrNull(entity: Entity): HollowAttachments? {
         entity.detachedState?.let { return if (entity.isInLevel) promote(entity) else it }
         return stateOrNull(entity.level(), entity.uuid)
     }
@@ -135,14 +134,14 @@ object AttachmentRegistry {
     /**
      * Points entity's attachments and start the node scripts that were waiting for it.
      */
-    fun onEntityJoinedLevel(entity: MCEntity) {
+    fun onEntityJoinedLevel(entity: Entity) {
         val owner = stateOrNull(entity.level(), entity.uuid)?.entity
         if (owner != null && owner !== entity && owner.isInLevel) return
 
         promote(entity).activateNodes()
     }
 
-    fun componentsById(entity: MCEntity): MutableMap<ResourceLocation, Any> = state(entity).components.asMutableMap()
+    fun componentsById(entity: Entity): MutableMap<ResourceLocation, Any> = state(entity).components.asMutableMap()
 
     /** The components that are allowed over the network, i.e. the ones whose descriptor is `@Syncable`. */
     fun syncableComponents(entity: Entity): Map<ResourceLocation, Any> {
@@ -407,13 +406,13 @@ object AttachmentRegistry {
      * one while it is still being built. Everything that takes an entity has to resolve them the same
      * way its writes do, or a caller ends up reading an empty set and putting it back.
      */
-    private fun existingState(entity: MCEntity): HollowAttachments? =
+    private fun existingState(entity: Entity): HollowAttachments? =
         entity.detachedState ?: stateOrNull(entity.level(), entity.uuid)
 
     /**
      * The entity's attachments, including pendingByEntityUuid by cloned/died player.
      */
-    private fun resolveState(entity: MCEntity): HollowAttachments? {
+    private fun resolveState(entity: Entity): HollowAttachments? {
         existingState(entity)?.let { return it }
         val pending = synchronized(sideTransferState) {
             sideState(entity.level()).pendingByEntityUuid.containsKey(entity.uuid)
@@ -421,7 +420,7 @@ object AttachmentRegistry {
         return if (pending) state(entity) else null
     }
 
-    private fun state(entity: MCEntity): HollowAttachments {
+    private fun state(entity: Entity): HollowAttachments {
         stateOrNull(entity.level(), entity.uuid)?.let { if (it.entity === entity) return it }
         if (entity.isInLevel) return promote(entity)
         return entity.detachedState ?: createState(entity).also { entity.detachedState = it }
@@ -430,7 +429,7 @@ object AttachmentRegistry {
     /**
      * Applies attachments to [entity], which the level holds.
      */
-    private fun promote(entity: MCEntity): HollowAttachments = synchronized(levelStates) {
+    private fun promote(entity: Entity): HollowAttachments = synchronized(levelStates) {
         val map = levelState(entity.level()).byUuid
         val previous = map[entity.uuid]
         if (previous?.entity === entity) return previous
@@ -448,12 +447,12 @@ object AttachmentRegistry {
         state
     }
 
-    private val MCEntity.isInLevel: Boolean get() = level().getEntity(id) === this
+    private val Entity.isInLevel: Boolean get() = level().getEntity(id) === this
 
-    private fun createState(entity: MCEntity): HollowAttachments =
+    private fun createState(entity: Entity): HollowAttachments =
         HollowAttachments(entity).also { restoreFromTransfer(entity.level(), entity.uuid, it) }
 
-    private fun rebind(source: HollowAttachments, entity: MCEntity): HollowAttachments {
+    private fun rebind(source: HollowAttachments, entity: Entity): HollowAttachments {
         val nodes = source.nodesNbt
         val scene = source.modelSceneData(syncOnly = false)
         source.scope.cancel()

@@ -10,7 +10,6 @@ import net.minecraft.world.level.Level
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
-import ru.hollowhorizon.hollowengine.common.attachments.tracking.MCEntity
 import ru.hollowhorizon.hollowengine.common.colliders.hostPosition
 import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
 import ru.hollowhorizon.hollowengine.common.colliders.hostScale
@@ -166,7 +165,7 @@ fun worldToLocalPose(
     }
 }
 
-fun findNodeHostEntity(level: Level, hostEntityUuid: UUID): MCEntity? {
+fun findNodeHostEntity(level: Level, hostEntityUuid: UUID): Entity? {
     if (level is ServerLevel) return level.getEntity(hostEntityUuid)
     if (level is ClientLevel) {
         level.entitiesForRendering().forEach { entity ->

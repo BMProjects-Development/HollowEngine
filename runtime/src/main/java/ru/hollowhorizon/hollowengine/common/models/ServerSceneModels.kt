@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.models
 
 import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.common.attachments.binding.ModelNodeEntry
@@ -20,7 +21,8 @@ import java.util.*
 /** Resolves an authored bone target without allocating client render resources. */
 internal object ServerSceneModels {
     fun prepare(entity: Entity, root: SceneObject, target: SceneAddress) {
-        for (attempt in 0..MAX_NESTING) {
+        val attempted = HashSet<UUID>()
+        while (true) {
             val existing = root.scene.resolve(target)
             val currentMount =
                 existing?.let { generateSequence(it) { node -> node.parent }.firstOrNull(SceneObject::isModelMount) }
@@ -34,11 +36,9 @@ internal object ServerSceneModels {
             }
             if (entry != null) {
                 if (existing != null) return
-                if (!mountEntry(root, entry)) return
-                if (root.scene.resolve(target) != null || modelMountId(
-                        entry.nodeId, entry.model.model
-                    ) == target.instanceId
-                ) return
+                val mountId = modelMountId(entry.nodeId, entry.model.model)
+                if (!attempted.add(mountId) || !mountEntry(root, entry)) return
+                if (root.scene.resolve(target) != null || mountId == target.instanceId) return
                 continue
             }
             if (currentMount != null) {
@@ -49,9 +49,9 @@ internal object ServerSceneModels {
                 val owner = candidate.owner ?: root
                 val id = modelMountId(candidate.nodeId, candidate.model.model)
                 val mountKey = modelMountId(candidate.binding ?: ROOT_COMPONENT_ID, candidate.model.model).toString()
-                owner.scene.resolve(SceneAddress(id)) == null && owner.mounts?.contains(mountKey) == true
+                id !in attempted && owner.scene.resolve(SceneAddress(id)) == null && owner.mounts?.contains(mountKey) == true
             } ?: return
-            if (!mountEntry(root, nextParent)) return
+            if (!attempted.add(modelMountId(nextParent.nodeId, nextParent.model.model)) || !mountEntry(root, nextParent)) return
         }
     }
 
@@ -87,13 +87,17 @@ internal object ServerSceneModels {
     private fun mountEntry(root: SceneObject, entry: ModelNodeEntry): Boolean {
         val owner = entry.owner ?: root
         val spec = entry.model
+        if (owner.hasModelMountCycle(spec.model)) {
+            HollowEngine.LOGGER.warn("Skipping recursive model mount '{}' under '{}'", spec.model, owner.name)
+            return false
+        }
         val id = modelMountId(entry.nodeId, spec.model)
         owner.scene.resolve(SceneAddress(id))?.let { stale ->
             SceneTreeData.retainMountForReload(stale)
             stale.remove()
         }
         val asset = if (spec.isEmpty) Model.EMPTY else ServerModelAnimationMetadata.model(spec.model) ?: return false
-        val mount = owner.createModelMount("geometry", id, modelMountId(entry.binding ?: ROOT_COMPONENT_ID, spec.model))
+        val mount = owner.createModelMount("geometry", id, modelMountId(entry.binding ?: ROOT_COMPONENT_ID, spec.model), asset = spec.model)
         try {
             val instance = ModelSceneInstance.mount(mount, asset)
             val rig = ServerColliderAssets.of(spec.model).rig.overlay(spec.rig)

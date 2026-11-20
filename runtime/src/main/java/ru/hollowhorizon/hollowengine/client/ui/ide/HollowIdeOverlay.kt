@@ -716,6 +716,7 @@ object HollowIdeOverlay {
         dock.onDetachItem = detachedWindows::detach
         dock.onDetachedFocus = detachedWindows::requestFocus
         model.onFileRemoved = ::forgetFile
+        registerBuiltinProjectActions()
         contributions.start()
         restoreLayout()
         surface.pointerWrap = HollowIdePointerWrap
@@ -1377,9 +1378,7 @@ object HollowIdeOverlay {
                 onDelete = project::delete,
                 onDismiss = { project.closePopups() },
                 contributedActions = { menu ->
-                    val directory = menu.path.fromReadablePath().isDirectory
-                    val actions = contributions.projectActions(menu.path, directory)
-                    if (directory) listOf(newPrefabAction(ideContext, menu.path)) + actions else actions
+                    contributions.projectActions(menu.path, menu.path.fromReadablePath().isDirectory)
                 },
             )
         }

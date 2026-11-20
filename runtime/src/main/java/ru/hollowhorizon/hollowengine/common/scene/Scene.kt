@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
@@ -16,11 +17,29 @@ interface SceneContext {
     fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) = Unit
 
     companion object {
-        val CLIENT_EMPTY = object : SceneContext {
-            override val side = LogicalSide.CLIENT
-        }
-        val SERVER_EMPTY = object : SceneContext {
+        /** Live server context with component behavior lifecycles enabled. */
+        val SERVER: SceneContext = object : SceneContext {
             override val side = LogicalSide.SERVER
+        }
+
+        /** Offline/data-only contexts that never bind component behaviors or runtime systems. */
+        val CLIENT_DATA: SceneContext = object : SceneContext {
+            override val side = LogicalSide.CLIENT
+            override fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? = null
+        }
+        val SERVER_DATA: SceneContext = object : SceneContext {
+            override val side = LogicalSide.SERVER
+            override fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? = null
+        }
+
+        fun data(side: LogicalSide): SceneContext = when (side) {
+            LogicalSide.CLIENT -> CLIENT_DATA
+            LogicalSide.SERVER -> SERVER_DATA
+        }
+
+        fun forSide(side: LogicalSide): SceneContext = when (side) {
+            LogicalSide.CLIENT -> ClientSceneContext()
+            LogicalSide.SERVER -> SERVER
         }
     }
 }
@@ -110,14 +129,14 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
 
     internal fun createObject(
         parent: SceneObject?, name: String, id: UUID?, occurrence: Int = 1, synthetic: Boolean = false,
-        modelMountKey: UUID? = null,
+        modelMountKey: UUID? = null, modelMountAsset: String? = null,
     ): SceneObject {
         require(name.isNotBlank()) { "Scene object name cannot be blank" }
         require(id != null || parent != null) { "An imported node must belong to a created instance" }
         require(!synthetic || id == null) { "A synthetic node cannot have a created object ID" }
         require(occurrence > 0) { "Scene path occurrence must be positive" }
         if (id != null) require(id !in created) { "Duplicate scene object ID: $id" }
-        return SceneObject(this, parent, name, id, occurrence, synthetic, modelMountKey).also { if (id != null) created[id] = it }
+        return SceneObject(this, parent, name, id, occurrence, synthetic, modelMountKey, modelMountAsset).also { if (id != null) created[id] = it }
     }
 
     internal fun forget(node: SceneObject) {

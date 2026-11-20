@@ -273,4 +273,40 @@ class WorldObjectPartTreeTest {
             ComponentDescriptorRegistry.unregisterDescriptor(modelDescriptorId)
         }
     }
+
+    @Test
+    fun `builtin prefab project action registers on extension point only for directories`() {
+        registerBuiltinProjectActions()
+        val provider = assertNotNull(HollowIdeExtensionPoints.PROJECT_ACTIONS.find("hollowengine:prefab".rl))
+        val fakeIde = object : HollowIdeContext {
+            override val focusedFile: HollowIdeOpenFile? = null
+            override val activeFile: HollowIdeOpenFile? = null
+            override fun openFile(path: String) = false
+            override fun createFile(
+                directory: String,
+                title: String,
+                suggestedName: String,
+                extension: String,
+                content: (String) -> ByteArray,
+            ) = Unit
+            override fun openPanel(id: String) = false
+            override fun closePanel(id: String) = false
+            override fun isPanelOpen(id: String) = false
+            override fun saveAll() = 0
+            override fun refreshProject() = Unit
+            override fun setStatus(message: String) = Unit
+        }
+        val dirActions = provider.actions(object : HollowIdeProjectActionContext {
+            override val ide = fakeIde
+            override val path = "data/test"
+            override val isDirectory = true
+        })
+        assertEquals(listOf("new_prefab"), dirActions.map { it.id })
+        val fileActions = provider.actions(object : HollowIdeProjectActionContext {
+            override val ide = fakeIde
+            override val path = "data/test/sample.prefab"
+            override val isDirectory = false
+        })
+        assertTrue(fileActions.isEmpty())
+    }
 }
