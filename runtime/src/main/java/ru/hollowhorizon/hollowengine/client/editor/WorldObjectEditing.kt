@@ -63,7 +63,7 @@ object WorldObjectEditing {
         name: String? = null,
         parent: WorldObjectEntity? = null,
     ) {
-        SpawnWorldObjectPrefabPacket(prefab, position, name, parent?.uuid).send()
+        SpawnPrefabPacket(prefab, position, name, parent?.uuid).send()
     }
 
     /** An empty object to group others under: at [parent], or in front of the player. */
