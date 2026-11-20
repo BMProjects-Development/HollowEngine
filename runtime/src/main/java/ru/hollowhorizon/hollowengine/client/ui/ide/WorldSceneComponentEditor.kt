@@ -1,5 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.serialization.json.JsonObject
 import net.minecraft.client.Minecraft
 import net.minecraft.nbt.CompoundTag
@@ -29,6 +32,7 @@ import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.RigAttachmentTypes
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.*
@@ -77,8 +81,11 @@ internal fun sceneComponentInspector(
 }
 
 internal fun sceneNodeInspector(
-    key: String, node: SceneObject, history: UndoHistory, change: (SceneEdit, String?) -> Unit,
+    key: String, node: SceneObject, history: UndoHistory,
+    observe: () -> Any? = { null },
+    change: (SceneEdit, String?) -> Unit,
 ): InspectorTarget = InspectorTarget(key, node.name, PartIcons.BONE, history = history) {
+    observe()
     if (node.isRemoved) return@InspectorTarget
     Column(tags = listOf("insp-body")) {
         if (node.createdId != null) {
@@ -91,12 +98,11 @@ internal fun sceneNodeInspector(
         val json = ComponentJson.format.encodeToJsonElement(serializer, pose) as JsonObject
         AutoFields("hollowengine:transform".rl, serializer.descriptor, json, "$key/pose") { changed ->
             val transform = runCatching { ComponentJson.format.decodeFromJsonElement(serializer, changed) }.getOrNull()
-            if (transform != null) {
-                change(
-                    SceneEdit.Pose(node.address, node.editPoseData(), SceneTreeData.writePose(transform)),
-                    "$key/pose"
-                )
-            }
+            val normalized = transform?.copyValidatedPoseTo(TrsTransformF()) ?: return@AutoFields
+            change(
+                SceneEdit.Pose(node.address, node.editPoseData(), SceneTreeData.writePose(normalized)),
+                "$key/pose"
+            )
         }
     }
 }
@@ -107,6 +113,8 @@ internal fun sceneNodeActivityItem(node: SceneObject, change: (SceneEdit.Enable)
     }
 
 internal object WorldSceneComponentEditor {
+    private var editRevision by mutableIntStateOf(0)
+
     fun addMenu(entity: WorldObjectEntity, root: SceneObject = entity.sceneObject): List<UiDropdownItem> {
         val ownerAddress = if (root === entity.sceneObject) null else root.address
         val nodeMenu =
@@ -200,8 +208,9 @@ internal object WorldSceneComponentEditor {
         return sceneComponentInspector(
             "scene-component-$id", WorldHistory.history,
             read = {
-                val snapshot = WorldObjectScene.partsOf(ref.uuid); owner.takeUnless { it.isRemoved }?.component(id)
-                ?: snapshot?.component(ref.path)
+                editRevision
+                val snapshot = WorldObjectScene.partsOf(ref.uuid)
+                owner.takeUnless { it.isRemoved }?.component(id) ?: snapshot?.component(ref.path)
             },
         ) {
             rewrite(entity, owner, id, it, "component")
@@ -217,7 +226,15 @@ internal object WorldSceneComponentEditor {
     fun nodeTarget(ref: PartRef): InspectorTarget? {
         val entity = entity(ref) ?: return null
         val node = owner(entity, ref.path) ?: return null
-        return sceneNodeInspector("scene-node-${node.address}", node, WorldHistory.history) { edit, mergeKey ->
+        return sceneNodeInspector(
+            "scene-node-${node.address}",
+            node,
+            WorldHistory.history,
+            observe = {
+                editRevision
+                WorldObjectScene.partsOf(ref.uuid)
+            },
+        ) { edit, mergeKey ->
             apply(entity, edit, mergeKey)
         }
     }
@@ -263,9 +280,10 @@ internal object WorldSceneComponentEditor {
         val node = owner(entity, ref.path) ?: return null
         return SceneNodeGizmo(entity, node, { transform ->
             if (!node.isRemoved) {
+                val normalized = transform.copyValidatedPoseTo(TrsTransformF()) ?: return@SceneNodeGizmo
                 apply(
                     entity,
-                    SceneEdit.Pose(node.address, node.editPoseData(), SceneTreeData.writePose(transform)),
+                    SceneEdit.Pose(node.address, node.editPoseData(), SceneTreeData.writePose(normalized)),
                     "pose:${node.address}"
                 )
             }
@@ -345,7 +363,9 @@ internal object WorldSceneComponentEditor {
             val root = entity.sceneObject
             if (!runCatching { change.applyTo(root, syncOnly = true) }.getOrDefault(false)) return false
             entity.onComponentsChanged()
-            EditWorldScenePacket(entity.id, entity.uuid, change, operation, restore).send()
+            editRevision++
+            val sequence = entity.nextSceneEditSequence()
+            EditWorldScenePacket(entity.id, entity.uuid, change, operation, restore, sequence).send()
             return true
         }
 

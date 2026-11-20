@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.common.addons.HollowAddonManager
 import ru.hollowhorizon.hollowengine.common.addons.project.HollowProject.root
 import ru.hollowhorizon.hollowengine.common.coroutines.ServerRuntimeState
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
 import java.io.File
@@ -19,7 +20,7 @@ object HollowProject {
     val root: File get() = DirectoryManager.HOLLOW_ENGINE.toFile()
 
     /** Folders that make up the project, relative to [root]. */
-    val contentDirectories = listOf("scripts", "assets", "data", "META-INF")
+    val contentDirectories = listOf("scripts", ScenePrefabs.DIRECTORY, "assets", "data", "META-INF")
 
     val propertiesFile: File get() = root.resolve(ProjectProperties.PATH)
 
@@ -40,6 +41,7 @@ object HollowProject {
         val scriptsAffected = previous.id != properties.id || previous.version != properties.version ||
             previous.dependsOn != properties.dependsOn
         if (scriptsAffected) ScriptRegistry.reloadSandbox()
+        if (previous.id != properties.id) ScenePrefabs.reloadSandbox()
     }
 
     /** Every regular file under the project folder [directory], with its path relative to [root]. */
@@ -55,6 +57,7 @@ object HollowProject {
     /** Makes the running game see what is now in the folder: its scripts, assets and data. */
     fun reloadGame() {
         ScriptRegistry.reloadSandbox()
+        ScenePrefabs.reloadSandbox()
         ServerRuntimeState.servers().forEach { server ->
             server.execute {
                 server.packRepository.reload()

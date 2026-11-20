@@ -68,6 +68,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     private var shownName: String? = null
     private var objectRoot: SceneObject? = null
     private var syncedSceneRevision = 0
+    private val sceneSyncGuard = SceneSyncGuard()
 
     val sceneObjectOrNull: SceneObject? get() = objectRoot
 
@@ -198,14 +199,19 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
     override fun tick() {
         shownBefore = shown
-        if (level().isClientSide) ease()
+        if (level().isClientSide) {
+            ease()
+            sceneSyncGuard.tick()?.let(::applySceneState)
+        }
         drift()
         followParent()
         if (parent != null) updateWorldCache()
         if (!level().isClientSide) {
             val root = objectRoot
             if (root != null && root.scene.revision != syncedSceneRevision) {
-                entityData.set(SCENE_COMPONENTS, SceneTreeData.writeNode(root, syncOnly = true))
+                val synced = SceneTreeData.writeNode(root, syncOnly = true)
+                synced.putInt(SYNC_REVISION_KEY, root.scene.revision)
+                entityData.set(SCENE_COMPONENTS, synced)
                 syncedSceneRevision = root.scene.revision
             }
         }
@@ -279,7 +285,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         super.onSyncedDataUpdated(accessor)
         when (accessor) {
             SCENE_COMPONENTS -> if (level().isClientSide) {
-                applySceneState(entityData.get(SCENE_COMPONENTS))
+                receiveSyncedSceneState(entityData.get(SCENE_COMPONENTS))
             }
 
             OFFSET, ROTATION, SCALE -> when {
@@ -306,8 +312,23 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         }
     }
 
+    internal fun nextSceneEditSequence(): Int = sceneSyncGuard.nextSequence()
+
+    internal fun acknowledgeSceneEdit(sequence: Int, serverRevision: Int) {
+        sceneSyncGuard.acknowledge(sequence, serverRevision)?.let(::applySceneState)
+    }
+
+    internal fun rejectSceneEdit(sequence: Int, serverRevision: Int): Boolean =
+        sceneSyncGuard.reject(sequence, serverRevision)
+
+    private fun receiveSyncedSceneState(data: CompoundTag) {
+        val revision = data.getInt(SYNC_REVISION_KEY)
+        sceneSyncGuard.receiveSync(data, revision)?.let(::applySceneState)
+    }
+
     internal fun applySceneState(data: CompoundTag) {
-        if (!data.isEmpty || objectRoot != null) SceneTreeData.apply(sceneObject, data, syncOnly = true)
+        val cleaned = if (data.contains(SYNC_REVISION_KEY)) data.copy().apply { remove(SYNC_REVISION_KEY) } else data
+        if (!cleaned.isEmpty || objectRoot != null) SceneTreeData.apply(sceneObject, cleaned, syncOnly = true)
         onComponentsChanged()
     }
 
@@ -421,6 +442,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
         private const val SAVE_KEY = "HollowObject"
         private const val SCENE_COMPONENTS_KEY = "SceneComponents"
+        private const val SYNC_REVISION_KEY = "_syncRevision"
 
         /** How deep a hierarchy is followed; deeper parents are treated as missing. */
         private const val MAX_DEPTH = 64

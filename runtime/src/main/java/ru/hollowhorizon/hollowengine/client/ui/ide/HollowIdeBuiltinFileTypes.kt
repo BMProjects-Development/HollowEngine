@@ -5,13 +5,17 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.AudioFileExtensi
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.prefab.PrefabEditorPanel
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.utils.rl
 
 internal fun registerBuiltinProjectActions() {
+    ScenePrefabs.sandbox
     HollowIdeExtensionPoints.PROJECT_ACTIONS.register(
         "hollowengine:prefab".rl,
         HollowIdeProjectActionProvider { context ->
-            if (!context.isDirectory) return@HollowIdeProjectActionProvider emptyList()
+            if (!context.isDirectory || !ScenePrefabs.isPrefabDirectory(context.path)) {
+                return@HollowIdeProjectActionProvider emptyList()
+            }
             listOf(
                 HollowIdeProjectAction(
                     id = "new_prefab",

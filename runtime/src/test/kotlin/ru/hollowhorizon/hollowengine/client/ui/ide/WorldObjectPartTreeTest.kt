@@ -296,17 +296,17 @@ class WorldObjectPartTreeTest {
             override fun refreshProject() = Unit
             override fun setStatus(message: String) = Unit
         }
-        val dirActions = provider.actions(object : HollowIdeProjectActionContext {
+        fun actionsFor(targetPath: String, directory: Boolean) = provider.actions(object : HollowIdeProjectActionContext {
             override val ide = fakeIde
-            override val path = "data/test"
-            override val isDirectory = true
-        })
-        assertEquals(listOf("new_prefab"), dirActions.map { it.id })
-        val fileActions = provider.actions(object : HollowIdeProjectActionContext {
-            override val ide = fakeIde
-            override val path = "data/test/sample.prefab"
-            override val isDirectory = false
-        })
-        assertTrue(fileActions.isEmpty())
+            override val path = targetPath
+            override val isDirectory = directory
+        }).map { it.id }
+
+        assertEquals(listOf("new_prefab"), actionsFor("prefabs", directory = true))
+        assertEquals(listOf("new_prefab"), actionsFor("prefabs/npcs", directory = true))
+        assertTrue(actionsFor("", directory = true).isEmpty())
+        assertTrue(actionsFor("data/test", directory = true).isEmpty())
+        assertTrue(actionsFor("scripts", directory = true).isEmpty())
+        assertTrue(actionsFor("prefabs/sample.prefab", directory = false).isEmpty())
     }
 }

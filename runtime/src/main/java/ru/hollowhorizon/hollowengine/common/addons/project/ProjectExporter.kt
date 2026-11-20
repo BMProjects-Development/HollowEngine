@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.HollowEngineBuild
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonLayout
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonMappingNamespace
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonRuntimeEnvironment
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptingEnvironment
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptCache
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
@@ -190,7 +191,8 @@ object ProjectExporter {
                 val bytes = ByteArrayOutputStream().also(remapTable::write).toByteArray()
                 put(HollowAddonLayout.REMAP_TABLE) { it.write(bytes) }
             }
-            (HollowProject.files("assets") + HollowProject.files("data")).forEach { (path, file) -> put(path, file) }
+            (HollowProject.files(ScenePrefabs.DIRECTORY) + HollowProject.files("assets") + HollowProject.files("data"))
+                .forEach { (path, file) -> put(path, file) }
         }
         Files.move(temporary.toPath(), output.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
