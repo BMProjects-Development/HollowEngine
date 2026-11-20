@@ -1,20 +1,25 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
+import kotlinx.serialization.json.Json
+import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.NestedModelAttachment
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.RenderModelNode
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.walk
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.RigModelInfo
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.rigText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.title
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.treeLabel
 import ru.hollowhorizon.hollowengine.client.vfx.played
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
+import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.ModelAttachmentSpec
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.RigAttachmentTypes
 import ru.hollowhorizon.hollowengine.common.models.rigId
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.resolveEditTarget
+import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeTypes
@@ -34,10 +39,12 @@ internal data class PartPath(
     val material: String? = null,
     val effectNode: String? = null,
     val componentId: UUID? = null,
-    val sceneNodeId: UUID? = null,
+    val sceneAddress: SceneAddress? = null,
 ) {
+    val isRigPart: Boolean get() = steps.isNotEmpty() || bone != null || attachment != null || material != null
+
     fun encode(): String = buildString {
-        sceneNodeId?.let { append('n').append(it).append(SEPARATOR) }
+        sceneAddress?.let { append('n').append(Json.encodeToString(SceneAddress.serializer(), it)).append(SEPARATOR) }
         componentId?.let { append('c').append(it).append(SEPARATOR) }
         steps.forEach { step ->
             append('s').append(step.bone.orEmpty()).append(FIELD).append(step.attachment).append(SEPARATOR)
@@ -59,7 +66,7 @@ internal data class PartPath(
             var material: String? = null
             var effectNode: String? = null
             var componentId: UUID? = null
-            var sceneNodeId: UUID? = null
+            var sceneAddress: SceneAddress? = null
             text.split(SEPARATOR).filter { it.isNotEmpty() }.forEach { token ->
                 val value = token.substring(1)
                 when (token[0]) {
@@ -67,16 +74,20 @@ internal data class PartPath(
                         val (holder, id) = value.split(FIELD).takeIf { it.size == 2 } ?: return null
                         steps += NestStep(holder.ifEmpty { null }, id)
                     }
+
                     'b' -> bone = value
                     'a' -> attachment = value
                     'm' -> material = value
                     'v' -> effectNode = value
                     'c' -> componentId = runCatching { UUID.fromString(value) }.getOrNull() ?: return null
-                    'n' -> sceneNodeId = runCatching { UUID.fromString(value) }.getOrNull() ?: return null
+                    'n' -> sceneAddress =
+                        runCatching { Json.decodeFromString(SceneAddress.serializer(), value) }.getOrNull()
+                            ?: return null
+
                     else -> return null
                 }
             }
-            return PartPath(steps, bone, attachment, material, effectNode, componentId, sceneNodeId)
+            return PartPath(steps, bone, attachment, material, effectNode, componentId, sceneAddress)
         }
     }
 }
@@ -93,6 +104,12 @@ internal data class PartNode(
     val inherited: Boolean = false,
 )
 
+internal data class ModelScopeKey(
+    val sceneAddress: SceneAddress?,
+    val componentId: UUID?,
+    val steps: List<NestStep>,
+)
+
 /** An object's model and everything on it, read off the drawn instance. */
 internal data class ObjectParts(
     val model: Model?,
@@ -101,11 +118,30 @@ internal data class ObjectParts(
     val bones: Map<List<NestStep>, List<String>>,
     val models: Map<List<NestStep>, RigModelInfo>,
     val loading: Boolean,
-    val sceneComponents: Map<UUID, Map<UUID, Any>> = emptyMap(),
+    val sceneComponents: Map<SceneAddress, Map<UUID, Any>> = emptyMap(),
+    val scopedBones: Map<ModelScopeKey, List<String>> = emptyMap(),
+    val scopedModels: Map<ModelScopeKey, RigModelInfo> = emptyMap(),
+    val sceneModels: Map<Pair<SceneAddress?, UUID>, Model> = emptyMap(),
 ) {
+    fun scopeKey(path: PartPath): ModelScopeKey = ModelScopeKey(
+        sceneAddress = if (path.isRigPart) path.sceneAddress else null,
+        componentId = if (path.isRigPart) path.componentId else null,
+        steps = path.steps,
+    )
+
+    fun bonesFor(path: PartPath): List<String> = scopedBones[scopeKey(path)] ?: bones[path.steps].orEmpty()
+
+    fun modelInfoFor(path: PartPath): RigModelInfo =
+        scopedModels[scopeKey(path)] ?: models[path.steps] ?: RigModelInfo()
+
+    fun modelFor(path: PartPath): Model? {
+        val binding = path.componentId
+        return if (binding != null && path.isRigPart) sceneModels[path.sceneAddress to binding] else model
+    }
+
     fun component(path: PartPath): Any? {
         val id = path.componentId ?: return null
-        return if (path.sceneNodeId == null) components[id] else sceneComponents[path.sceneNodeId]?.get(id)
+        return if (path.sceneAddress == null) components[id] else sceneComponents[path.sceneAddress]?.get(id)
     }
 
     fun find(path: PartPath): PartNode? {
@@ -132,47 +168,91 @@ internal object PartIcons {
     const val INVISIBLE = "hollowengine:textures/gui/icons/invisible.svg"
 }
 
-/** Reads one object's parts off its drawn model, remembering the bones and materials of every model on the way. */
+/** Builds the hierarchy from scene nodes and expands legacy rig bindings while their editors still use them. */
 internal class PartsReader {
-    private val sceneComponents = LinkedHashMap<UUID, Map<UUID, Any>>()
+    private val sceneComponents = LinkedHashMap<SceneAddress, Map<UUID, Any>>()
+    private val sceneModels = HashMap<Pair<SceneAddress?, UUID>, Model>()
+    private var worldRoot: SceneObject? = null
     private val bones = HashMap<List<NestStep>, List<String>>()
     private val models = HashMap<List<NestStep>, RigModelInfo>()
+    private val scopedBones = HashMap<ModelScopeKey, List<String>>()
+    private val scopedModels = HashMap<ModelScopeKey, RigModelInfo>()
+    private var modelAttachment: (SceneObject, UUID, Model) -> ModelAttachment? = { _, _, _ -> null }
     private var loading = false
 
-    fun read(model: Model?, instance: ModelAttachment?, components: Map<UUID, Any>, scene: SceneObject? = null): ObjectParts {
+    fun read(
+        model: Model?,
+        instance: ModelAttachment?,
+        components: Map<UUID, Any>,
+        scene: SceneObject? = null,
+        resolveModelAttachment: (owner: SceneObject, binding: UUID, model: Model) -> ModelAttachment? = { _, _, _ -> null },
+    ): ObjectParts {
+        worldRoot = scene
+        modelAttachment = resolveModelAttachment
         val roots = buildList {
-            if (model != null) add(PartNode(
-                PartPath(),
-                modelTitle(model.model),
-                PartIcons.MODEL,
-                PartKind.MODEL,
-                scope(instance, model.rig, emptyList()),
-            ))
-            addAll(componentRows(components))
+            if (model != null) add(
+                PartNode(
+                    PartPath(),
+                    modelTitle(model.model),
+                    PartIcons.MODEL,
+                    PartKind.MODEL,
+                    scope(instance, model.rig, emptyList()),
+                )
+            )
+            addAll(componentRows(components, owner = scene))
             scene?.children?.mapNotNullTo(this, ::sceneNode)
         }
-        return ObjectParts(model, components, roots, bones, models, loading, sceneComponents)
+        return ObjectParts(
+            model,
+            components,
+            roots,
+            bones,
+            models,
+            loading,
+            sceneComponents,
+            scopedBones,
+            scopedModels,
+            sceneModels
+        )
     }
 
-    private fun componentRows(components: Map<UUID, Any>, nodeId: UUID? = null): List<PartNode> =
-        components.map { (id, value) ->
-            val path = PartPath(componentId = id, sceneNodeId = nodeId)
-            PartNode(
-                path,
-                componentLabel(value),
-                componentIcon(value),
-                PartKind.COMPONENT,
-                (value as? VfxComponent)?.played()?.nodes.orEmpty().map { effectNode(it, path) },
-            )
+    private fun componentRows(
+        components: Map<UUID, Any>,
+        address: SceneAddress? = null,
+        owner: SceneObject? = null,
+    ): List<PartNode> = components.map { (id, value) ->
+        val path = PartPath(componentId = id, sceneAddress = address)
+        val children = when {
+            value is Model && owner != null -> {
+                sceneModels[address to id] = value
+                val attachment = modelAttachment(owner, id, value)
+                val active = owner.isActive && owner.componentEnabled(id)
+                if (attachment == null && !active) emptyList()
+                else scope(attachment, value.rig, emptyList(), modelOwner = address, modelBinding = id)
+            }
+
+            value is VfxComponent && value.timeline == null -> value.played()?.nodes.orEmpty()
+                .map { effectNode(it, path) }
+
+            else -> emptyList()
         }
+        PartNode(
+            path,
+            if (value is Model) modelTitle(value.model) else componentLabel(value),
+            if (value is Model) PartIcons.MODEL else componentIcon(value),
+            PartKind.COMPONENT,
+            children,
+        )
+    }
 
     private fun sceneNode(node: SceneObject): PartNode? {
-        val id = node.createdId ?: return null
+        if (node.isModelMount) return null
+        val address = node.address
         val components = node.components
-        if (components.isNotEmpty()) sceneComponents[id] = components
+        if (components.isNotEmpty()) sceneComponents[address] = components
         return PartNode(
-            PartPath(sceneNodeId = id), node.name, PartIcons.BONE, PartKind.SCENE_NODE,
-            componentRows(components, id) + node.children.mapNotNull(::sceneNode),
+            PartPath(sceneAddress = address), node.name, PartIcons.BONE, PartKind.SCENE_NODE,
+            componentRows(components, address, node) + node.children.mapNotNull(::sceneNode),
         )
     }
 
@@ -180,24 +260,77 @@ internal class PartsReader {
      * What a model shows: what hangs on the model itself, its bones, then its materials. [own] is the rig
      * this object gives it.
      */
-    private fun scope(model: ModelAttachment?, own: ModelRig, steps: List<NestStep>): List<PartNode> {
-        if (model == null || model.location != null && model.nodes.isEmpty()) {
+    private fun scope(
+        model: ModelAttachment?,
+        own: ModelRig,
+        steps: List<NestStep>,
+        modelOwner: SceneAddress? = null,
+        modelBinding: UUID? = null,
+    ): List<PartNode> {
+        val roots = model?.sceneRoot?.modelChildren().orEmpty()
+        if (model == null || model.location != null && roots.isEmpty()) {
             loading = true
             return emptyList()
         }
-        val nodes = model.nodes.flatMap { it.walk() }
+        val rig = model.rig
+        val native =
+            model.sceneRoot.modelMountReady && worldRoot?.resolveEditTarget(model.sceneRoot.address) === model.sceneRoot
+        val names = ArrayList<String>()
+        val meshNodes = HashSet<String>()
+        val extrusionNodes = HashSet<String>()
         val materials =
-            (model.materials.map { it.name } + model.rig.materials.keys).filter { it.isNotEmpty() }.distinct().sorted()
-        bones[steps] = nodes.map { it.name }
-        models[steps] = RigModelInfo(
-            materials,
-            nodes.filter { it.definition.mesh != null }.mapTo(HashSet()) { it.name },
-            nodes.filter { it.supportsMeshExtrusion }.mapTo(HashSet()) { it.name },
-        )
+            (model.materials.map { it.name } + rig.materials.keys).filter { it.isNotEmpty() }.distinct().sorted()
+
+        fun bone(node: SceneObject): PartNode {
+            val name = node.poseName
+            val mesh = (node.modelSource as? NodeDefinition)?.mesh
+            names.add(name)
+            if (mesh != null) meshNodes.add(name)
+            if (mesh?.primitives?.any { it.supportsExtrusion } == true) extrusionNodes.add(name)
+            val address = if (native && !node.isSynthetic) node.address else null
+            if (address != null && node.components.isNotEmpty()) sceneComponents[address] = node.components
+            return PartNode(
+                path = if (address == null) PartPath(steps, name, componentId = modelBinding, sceneAddress = modelOwner)
+                else PartPath(sceneAddress = address),
+                label = name,
+                icon = when {
+                    rig.bone(name)?.hidden == true -> PartIcons.INVISIBLE
+                    mesh != null -> PartIcons.MESH
+                    else -> PartIcons.BONE
+                },
+                kind = PartKind.BONE,
+                children = buildList {
+                    addAll(
+                        attachments(
+                            node.observer as? RenderModelNode,
+                            name,
+                            rig,
+                            own,
+                            steps,
+                            native = address != null,
+                            modelOwner,
+                            modelBinding
+                        )
+                    )
+                    if (address != null) addAll(componentRows(node.components, address, node))
+                    for (child in node.physicalChildren) {
+                        if (child.modelSource != null) add(bone(child))
+                        else if (address != null && child.createdId != null) sceneNode(child)?.let(::add)
+                    }
+                },
+            )
+        }
+
+        val boneRows = roots.map(::bone)
+        val info = RigModelInfo(materials, meshNodes, extrusionNodes)
+        bones[steps] = names
+        models[steps] = info
+        scopedBones[ModelScopeKey(modelOwner, modelBinding, steps)] = names
+        scopedModels[ModelScopeKey(modelOwner, modelBinding, steps)] = info
 
         val materialRows = materials.map { name ->
             PartNode(
-                PartPath(steps, material = name),
+                PartPath(steps, material = name, componentId = modelBinding, sceneAddress = modelOwner),
                 name,
                 PartIcons.MATERIAL,
                 PartKind.MATERIAL,
@@ -206,36 +339,24 @@ internal class PartsReader {
             )
         }
         val materialGroup = PartNode(
-            PartPath(steps, material = ""),
+            PartPath(steps, material = "", componentId = modelBinding, sceneAddress = modelOwner),
             rigText("materials"),
             PartIcons.MATERIALS,
             PartKind.MATERIALS,
             materialRows
         )
-        return attachments(model.modelRoot, null, model.rig, own, steps) + model.nodes.map {
-            bone(
-                it,
-                model.rig,
-                own,
-                steps
-            )
-        } + listOfNotNull(materialGroup.takeIf { materialRows.isNotEmpty() })
+        return attachments(
+            model.modelRoot,
+            null,
+            rig,
+            own,
+            steps,
+            modelOwner = modelOwner,
+            modelBinding = modelBinding
+        ) + boneRows + listOfNotNull(materialGroup.takeIf { materialRows.isNotEmpty() })
     }
 
-    private fun bone(node: RenderModelNode, rig: ModelRig, own: ModelRig, steps: List<NestStep>): PartNode {
-        val hidden = rig.bone(node.name)?.hidden == true
-        return PartNode(
-            path = PartPath(steps, node.name),
-            label = node.name,
-            icon = when {
-                hidden -> PartIcons.INVISIBLE
-                node.definition.mesh != null -> PartIcons.MESH
-                else -> PartIcons.BONE
-            },
-            kind = PartKind.BONE,
-            children = attachments(node, node.name, rig, own, steps) + node.children.map { bone(it, rig, own, steps) },
-        )
-    }
+    private fun SceneObject.modelChildren() = physicalChildren.filter { it.modelSource != null }
 
     private fun attachments(
         holder: RenderModelNode?,
@@ -243,22 +364,30 @@ internal class PartsReader {
         rig: ModelRig,
         own: ModelRig,
         steps: List<NestStep>,
-    ): List<PartNode> = rig.holder(bone).attachments.map { spec ->
-        val path = PartPath(steps, bone, spec.rigId)
-        attachmentNode(spec, path, holder, own.holder(bone).attachment(spec.rigId) == null)
+        native: Boolean = false,
+        modelOwner: SceneAddress? = null,
+        modelBinding: UUID? = null,
+    ): List<PartNode> = rig.holder(bone).attachments.mapNotNull { spec ->
+        if (native && spec.isSceneRigComponent()) return@mapNotNull null
+        val path = PartPath(steps, bone, spec.rigId, componentId = modelBinding, sceneAddress = modelOwner)
+        attachmentNode(spec, path, holder, own.holder(bone).attachment(spec.rigId) == null, modelOwner, modelBinding)
     }
+
+    private fun Any.isSceneRigComponent() = this is VfxComponent || this is Sound || this is Decal
 
     private fun attachmentNode(
         spec: Any,
         path: PartPath,
         holder: RenderModelNode? = null,
         inherited: Boolean = false,
+        modelOwner: SceneAddress? = null,
+        modelBinding: UUID? = null,
     ): PartNode {
         val children = when (spec) {
             is ModelAttachmentSpec -> {
                 val nested = holder?.attachments?.filterIsInstance<NestedModelAttachment>()
                     ?.firstOrNull { it.spec.id == spec.id }
-                scope(nested?.model, spec.rig, path.steps + NestStep(path.bone, spec.id))
+                scope(nested?.model, spec.rig, path.steps + NestStep(path.bone, spec.id), modelOwner, modelBinding)
             }
 
             is VfxComponent -> spec.played()?.nodes.orEmpty().map { effectNode(it, path) }
@@ -287,8 +416,7 @@ internal class PartsReader {
 
 internal fun attachmentLabel(spec: Any): String = when (spec) {
     is ModelAttachmentSpec -> fileName(spec.model) ?: spec.id
-    is VfxComponent -> fileName(spec.effect)?.let { if (spec.ownEffect != null) "$it *" else it }
-        ?: spec.id
+    is VfxComponent -> fileName(spec.effect)?.let { if (spec.ownEffect != null) "$it *" else it } ?: spec.id
     else -> "${RigAttachmentTypes.of(spec).title()} (${spec.rigId})"
 }
 

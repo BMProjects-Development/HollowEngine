@@ -4,6 +4,7 @@ import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
 import ru.hollowhorizon.hollowengine.client.vfx.render.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import kotlin.math.sqrt
@@ -13,13 +14,16 @@ import kotlin.math.sqrt
  */
 class VfxNodeRuntime(
     val spec: VfxNodeSpec,
-    val parent: VfxNodeRuntime?,
+    internal val sceneObject: SceneObject,
     val instance: VfxInstance,
     val expressions: VfxExpressions,
     val seed: Int,
     driven: Map<VfxProperty, Int>,
+    internal val behaviorEnabled: Boolean = true,
 ) {
     val frame = VfxFrame()
+    val parent: VfxNodeRuntime? get() = sceneObject.parent?.let { instance.runtimeFor(it) }
+    private var appliedTransform: VfxTransform? = null
 
     /** What the author wrote for this node; the timeline starts from it every frame. */
     var authoredEnabled: Boolean = spec.enabled
@@ -45,28 +49,23 @@ class VfxNodeRuntime(
     /** The emitter this node draws the particles of, when it is a renderer directly under one. */
     val particleSource: VfxEmitter? = if (spec is VfxParticleRendererSpec) parent?.emitter else null
 
-    val behavior: VfxNodeBehavior? = VfxNodeRuntimes.create(this)
+    val behavior: VfxNodeBehavior? = if (behaviorEnabled) VfxNodeRuntimes.create(this) else null
 
     val emitter: VfxEmitter? get() = behavior as? VfxEmitter
 
-    val children: List<VfxNodeRuntime> = spec.children.mapIndexed { index, child ->
-        VfxNodeRuntime(
-            child,
-            this,
-            instance,
-            expressions,
-            seed + index * 977 + 13,
-            instance.drivenProperties(child.id),
-        )
-    }
+    val children: List<VfxNodeRuntime> get() = sceneObject.children.mapNotNull { instance.runtimeFor(it) }
 
     /** Whether this node and every node above it is on. */
-    val isActive: Boolean get() = enabled && (parent?.isActive ?: true)
+    val isActive: Boolean get() = sceneObject.isActive
 
-    fun place(root: VfxFrame) {
-        frame.setCombined(parent?.frame ?: root, transform)
+    internal fun place() {
+        if (appliedTransform != transform) {
+            sceneObject.localTransform.setCompositionOf(transform.position, VfxFrame.eulerOf(transform.rotation), transform.scale)
+            appliedTransform = transform
+        }
+        if (sceneObject.enabled != enabled) sceneObject.setEnabled(enabled)
+        frame.read(sceneObject, parent?.frame)
         behavior?.place()
-        children.forEach { it.place(root) }
     }
 
     fun walk(): List<VfxNodeRuntime> = buildList {
@@ -77,7 +76,6 @@ class VfxNodeRuntime(
     fun reset() {
         enabled = authoredEnabled
         transform = authoredTransform
-        children.forEach { it.reset() }
     }
 
     /** Refreshes [context] for this frame. */
@@ -86,7 +84,7 @@ class VfxNodeRuntime(
         val dx = frame.position.x - camera.x
         val dy = frame.position.y - camera.y
         val dz = frame.position.z - camera.z
-        val duration = instance.effect.timeline.duration.coerceAtLeast(MIN_DURATION)
+        val duration = instance.timelineSpec.duration.coerceAtLeast(MIN_DURATION)
         val local = instance.timelineTime
 
         context.age = local
@@ -122,6 +120,12 @@ interface VfxNodeBehavior {
     /** The effect is stopping; [immediate] clears what is left at once. */
     fun stop(immediate: Boolean) = Unit
 
+    /** The effect was paused or its scene branch was suspended. */
+    fun pause() = Unit
+
+    /** Releases any external resources owned by this behavior; called when its instance closes. */
+    fun close() = Unit
+
     /** Whether nothing of this node is left on screen. */
     val isIdle: Boolean get() = true
 
@@ -148,10 +152,9 @@ object VfxNodeRuntimes {
 
     init {
         register("hollowengine:vfx/emitter") { VfxEmitter(it.spec as VfxEmitterSpec, it) }
-        register("hollowengine:vfx/plane") { VfxPlaneNode(it.spec as VfxPlaneSpec, it) }
-        register("hollowengine:vfx/cube") { VfxMeshNode(it.spec as VfxMeshSpec, it) }
-        register("hollowengine:vfx/sphere") { VfxMeshNode(it.spec as VfxMeshSpec, it) }
-        register("hollowengine:vfx/cylinder") { VfxMeshNode(it.spec as VfxMeshSpec, it) }
+        for (shape in listOf("plane", "cube", "sphere", "cylinder")) {
+            register("hollowengine:vfx/$shape") { VfxPrimitiveNode(it.spec as VfxSurfaceSpec, it) }
+        }
         register("hollowengine:vfx/model") { VfxModelNode(it.spec as VfxModelSpec, it) }
         register("hollowengine:vfx/trail") { VfxTrailRenderer(it.spec as VfxTrailSpec, it) }
         register("hollowengine:vfx/beam") { VfxBeamRenderer(it.spec as VfxBeamSpec, it) }

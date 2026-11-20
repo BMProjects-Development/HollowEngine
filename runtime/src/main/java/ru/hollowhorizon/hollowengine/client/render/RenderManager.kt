@@ -36,7 +36,9 @@ import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStag
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderPlayerEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.models.StandardPlayerAnimatorPreset
+import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
 import java.util.*
@@ -63,6 +65,7 @@ object RenderManager {
     private val modelCullingBounds = IdentityHashMap<Entity, AABB>()
     private val componentPlacement = Matrix4d()
     private val componentRotation = Quaternionf()
+    private val modelOrigin = MutableVec3f()
     private val frustumCullingDisabledHosts = Collections.newSetFromMap(IdentityHashMap<Entity, Boolean>())
 
     fun onInitialize() {
@@ -136,7 +139,7 @@ object RenderManager {
 
         NodeRuntimeState.service(level).forEachModelNodeRecord { record, node ->
             val host = record.hostEntity ?: return@forEachModelNodeRecord
-            val instance = host.modelInstance(node.nodeId, node.model.model)
+            val instance = host.modelInstance(node)
 
             instance.attachment.entity = host as? LivingEntity
             instance.attachment.carrier = host
@@ -235,7 +238,7 @@ object RenderManager {
         val allowInstancing = isWorldPass && shouldAllowInstancingInCurrentPass()
 
         materialization.forEachModelNodeOf(entity) { _, node ->
-            val instance = entity.modelInstance(node.nodeId, node.model.model)
+            val instance = entity.modelInstance(node)
             val attachment = instance.attachment
             attachment.entity = entity as? LivingEntity
             attachment.carrier = entity
@@ -244,8 +247,9 @@ object RenderManager {
             val thinned = isWorldPass && attachment.isFrustumCullingEnabled && !attachment.carriesEffects
             if (posesThisFrame(instance, entity, thinned)) instance.update(animationContext(entity, partialTick, worldTransform))
             val light = if (isWorldPass) {
-                val pose = attachment.sceneRoot.parent?.localTransform
-                lightAt(level, entity, resolveNodeWorldTransform(entity, partialTick, pose), packedLight)
+                attachment.sceneRoot.worldTransform.getTranslation(modelOrigin)
+                worldTransform.matrixF.transform(modelOrigin, 1f, modelOrigin)
+                lightAt(level, entity, modelOrigin, packedLight)
             } else packedLight
 
             val hostRotation = hostRotation(entity, partialTick)
@@ -282,10 +286,9 @@ object RenderManager {
     private fun lightAt(
         level: Level,
         entity: Entity,
-        worldTransform: TrsTransformF,
+        origin: Vec3f,
         packedLight: Int,
     ): Int {
-        val origin = worldTransform.translation
         val position = BlockPos.containing(origin.x.toDouble(), origin.y.toDouble(), origin.z.toDouble())
         if (position == entity.blockPosition()) return packedLight
         if (!level.getBlockState(position).isAir) {

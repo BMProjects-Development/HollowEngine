@@ -23,6 +23,7 @@ data class EntityStateSyncPacket(
     val removed: List<ResourceLocation> = emptyList(),
     val dataChanged: CompoundTag = CompoundTag(),
     val dataRemoved: List<String> = emptyList(),
+    val modelScene: CompoundTag? = null,
 ) : HollowPacket {
     override fun handle(player: Player) {
         EntityStateSync.receive(player.level(), this)

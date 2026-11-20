@@ -12,6 +12,10 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.editBranchData
+import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeTypes
 
@@ -25,7 +29,7 @@ internal fun vfxSceneTarget(document: HollowIdeVfxDocument, state: VfxEditorStat
     id = "vfx-nodes",
     history = document.history,
     items = buildList {
-        val nodes = document.effect.nodes
+        val nodes = VfxBranch.children(document.root)
         val timeline = document.effect.timeline
         add(laneItem(VfxEventsId, "${playbackText("events")}  ●${timeline.events.size}", EventsIcon, state))
         add(laneItem(VfxSectionsId, "${playbackText("sections")}  ●${timeline.sections.size}", SectionsIcon, state))
@@ -41,7 +45,13 @@ internal fun vfxSceneTarget(document: HollowIdeVfxDocument, state: VfxEditorStat
                 selected = state.selected == null && state.selectedLane == null,
             )
         )
-        if (state.rootExpanded) appendNodes(nodes, state.expanded, state.selected, depth = 1)
+        if (state.rootExpanded) appendNodes(
+            nodes,
+            document.effect.walk().associateBy { it.id },
+            state.expanded,
+            state.selected,
+            depth = 1
+        )
     },
     onSelect = { id ->
         when (id) {
@@ -69,9 +79,7 @@ internal fun vfxSceneTarget(document: HollowIdeVfxDocument, state: VfxEditorStat
     },
     onKey = { input -> handleVfxNodeKey(document, state, input.key, input.modifiers, input.repeat) },
     onMove = { dragged, target -> move(document, state, dragged, target.takeUnless { it == VfxRootId }) },
-    canMove = { dragged, target ->
-        dragged !in LaneItems && target !in LaneItems && (target == VfxRootId || !document.effect.isWithin(target, dragged))
-    },
+    canMove = { dragged, target -> canMove(document, dragged, target) },
 )
 
 /** The events and the sections of the timeline as objects of the scene, picked like nodes, which open their lanes. */
@@ -100,27 +108,29 @@ private fun VfxEditorState.selectLane(id: String, lane: SegmentLane) {
 }
 
 private fun MutableList<UiTreeItem<Any?>>.appendNodes(
-    nodes: List<VfxNodeSpec>,
+    nodes: List<SceneObject>,
+    settings: Map<String, VfxNodeSpec>,
     expanded: List<String>,
     selected: String?,
     depth: Int,
 ) {
     nodes.forEach { node ->
+        val id = VfxBranch.alias(node)
+        val spec = settings[id]
+        val children = VfxBranch.children(node)
         add(
             UiTreeItem(
-                id = node.id,
-                label = node.treeLabel(),
+                id = id,
+                label = if (node.enabled) node.name else "${node.name} (${vfxText("off")})",
                 depth = depth,
                 payload = node,
-                icon = VfxNodeTypes.of(node)?.icon,
-                hasChildren = node.children.isNotEmpty(),
-                expanded = node.id in expanded,
-                selected = node.id == selected,
+                icon = spec?.let(VfxNodeTypes::of)?.icon,
+                hasChildren = children.isNotEmpty(),
+                expanded = id in expanded,
+                selected = id == selected,
             )
         )
-        if (node.children.isNotEmpty() && node.id in expanded) {
-            appendNodes(node.children, expanded, selected, depth + 1)
-        }
+        if (children.isNotEmpty() && id in expanded) appendNodes(children, settings, expanded, selected, depth + 1)
     }
 }
 
@@ -134,7 +144,14 @@ internal fun vfxNodeMenu(document: VfxEditing, state: VfxNodeSelection, id: Stri
         mark = UiMenuParts.icon(VfxIcons.ADD),
         children = VfxNodeTypes.all.mapNotNull { type ->
             val create = type.createDefault ?: return@mapNotNull null
-            UiDropdownItem(type.titleKey.lang, mark = UiMenuParts.icon(type.icon)) { add(document, state, id, create()) }
+            UiDropdownItem(type.titleKey.lang, mark = UiMenuParts.icon(type.icon)) {
+                add(
+                    document,
+                    state,
+                    id,
+                    create()
+                )
+            }
         },
     )
     val node = id?.let(document.effect::node) ?: return listOf(add)
@@ -143,17 +160,35 @@ internal fun vfxNodeMenu(document: VfxEditing, state: VfxNodeSelection, id: Stri
     val index = siblings.indexOfFirst { it.id == node.id }
     return listOf(
         add,
-        UiDropdownItem(vfxText("duplicate"), mark = UiMenuParts.icon(VfxIcons.DUPLICATE), tail = UiMenuParts.shortcut(HollowKeys.DUPLICATE.shortcut), separatorBefore = true) {
+        UiDropdownItem(
+            vfxText("duplicate"),
+            mark = UiMenuParts.icon(VfxIcons.DUPLICATE),
+            tail = UiMenuParts.shortcut(HollowKeys.DUPLICATE.shortcut),
+            separatorBefore = true
+        ) {
             duplicate(document, state, node.id)
         },
-        UiDropdownItem(vfxText("rename"), mark = UiMenuParts.icon(VfxIcons.RENAME), tail = UiMenuParts.shortcut(HollowKeys.RENAME.shortcut)) { rename(state, node.id) },
+        UiDropdownItem(
+            vfxText("rename"),
+            mark = UiMenuParts.icon(VfxIcons.RENAME),
+            tail = UiMenuParts.shortcut(HollowKeys.RENAME.shortcut)
+        ) { rename(state, node.id) },
         UiDropdownItem(vfxText(if (node.enabled) "disable" else "enable"), mark = UiMenuParts.icon(VfxIcons.TOGGLE)) {
             document.replace(node.withCommon(enabled = !node.enabled))
         },
-        UiDropdownItem(vfxText("move_up"), tail = UiMenuParts.shortcut(HollowKeys.MOVE_UP.shortcut), enabled = index > 0, separatorBefore = true) {
+        UiDropdownItem(
+            vfxText("move_up"),
+            tail = UiMenuParts.shortcut(HollowKeys.MOVE_UP.shortcut),
+            enabled = index > 0,
+            separatorBefore = true
+        ) {
             document.edit { it.withShifted(node.id, -1) }
         },
-        UiDropdownItem(vfxText("move_down"), tail = UiMenuParts.shortcut(HollowKeys.MOVE_DOWN.shortcut), enabled = index < siblings.lastIndex) {
+        UiDropdownItem(
+            vfxText("move_down"),
+            tail = UiMenuParts.shortcut(HollowKeys.MOVE_DOWN.shortcut),
+            enabled = index < siblings.lastIndex
+        ) {
             document.edit { it.withShifted(node.id, 1) }
         },
         UiDropdownItem(vfxText("move_out"), enabled = document.effect.parentOf(node.id) != null) {
@@ -162,14 +197,25 @@ internal fun vfxNodeMenu(document: VfxEditing, state: VfxNodeSelection, id: Stri
             val at = (grand?.children ?: document.effect.nodes).indexOfFirst { it.id == parent.id } + 1
             document.edit { it.withMoved(node.id, grand?.id, at) }
         },
-        UiDropdownItem(vfxText("remove_node"), mark = UiMenuParts.icon(VfxIcons.REMOVE), tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut), separatorBefore = true) {
+        UiDropdownItem(
+            vfxText("remove_node"),
+            mark = UiMenuParts.icon(VfxIcons.REMOVE),
+            tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut),
+            separatorBefore = true
+        ) {
             remove(document, state, node.id)
         },
     )
 }
 
 /** Undo and redo, and what the menu of the selected node offers by key. */
-internal fun handleVfxNodeKey(document: VfxEditing, state: VfxNodeSelection, key: Int, modifiers: Int, repeat: Boolean): Boolean {
+internal fun handleVfxNodeKey(
+    document: VfxEditing,
+    state: VfxNodeSelection,
+    key: Int,
+    modifiers: Int,
+    repeat: Boolean,
+): Boolean {
     if (!repeat && UndoKeys.handle(document.history, key, modifiers)) return true
     val id = state.selected ?: return false
     return when {
@@ -200,14 +246,29 @@ private fun duplicate(document: VfxEditing, state: VfxNodeSelection, id: String)
 
 private fun remove(document: VfxEditing, state: VfxNodeSelection, id: String) {
     val parent = document.effect.parentOf(id)?.id
-    document.edit { it.withoutNode(id) }
+    if (document is HollowIdeVfxDocument) {
+        val node = document.node(id) ?: return
+        val owner = node.parent ?: return
+        val childId = node.createdId ?: return
+        if (!document.editScene(SceneEdit.Branch(owner.address, childId, node.editBranchData(false), null))) return
+    } else document.edit { it.withoutNode(id) }
     state.select(parent)
 }
 
+private fun canMove(document: HollowIdeVfxDocument, dragged: String, target: String): Boolean {
+    if (dragged in LaneItems || target in LaneItems) return false
+    if (target != VfxRootId && document.effect.isWithin(target, dragged)) return false
+    val node = document.node(dragged) ?: return false
+    val next = if (target == VfxRootId) document.root else document.node(target) ?: return false
+    if (node.parent === next) return false
+    return next.children.none { !it.isModelMount && it.name == node.name }
+}
+
 private fun move(document: HollowIdeVfxDocument, state: VfxEditorState, dragged: String, target: String?): Boolean {
-    if (target != null && document.effect.isWithin(target, dragged)) return false
-    if (document.effect.parentOf(dragged)?.id == target && target != null) return false
-    document.edit { it.withMoved(dragged, target) }
+    val node = document.node(dragged) ?: return false
+    val previous = node.parent ?: return false
+    val next = if (target == null) document.root else document.node(target) ?: return false
+    if (!document.editScene(SceneEdit.Move(node.address, previous.address, next.address))) return false
     state.reveal(target)
     state.select(dragged)
     return true

@@ -34,6 +34,8 @@ class SceneTarget(
     val toolbar: (@Composable () -> Unit)? = null,
     /** Where edits made through this hierarchy go back, for keys and history window. */
     val history: UndoHistory? = null,
+    val onAssetDrop: ((target: String, file: HollowIdeFileDrag) -> Boolean)? = null,
+    val canDropAsset: (target: String, file: HollowIdeFileDrag) -> Boolean = { _, _ -> false },
 )
 
 /**
@@ -131,6 +133,11 @@ private data class SceneDrag(val scene: String, val item: String)
 internal fun SceneDock(onFilterOpened: (String) -> Unit) {
     val context = LocalHollowIdeContext.current
     val target = IdeScenes.current ?: WorldObjectScene.target(context)
+    SceneTreePanel(target, onFilterOpened)
+}
+
+@Composable
+internal fun SceneTreePanel(target: SceneTarget?, onFilterOpened: (String) -> Unit = {}, surface: String = "scene-dock") {
     var menu by remember { mutableStateOf<SceneMenu?>(null) }
 
     Column(tags = listOf("ide-panel", "scene-panel"), modifier = Modifier.size(100.percent, 100.percent)) {
@@ -153,6 +160,7 @@ internal fun SceneDock(onFilterOpened: (String) -> Unit) {
         Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 0.px).grow(1f)) {
             UiTreeView(
                 items = items,
+                rowIdPrefix = "$surface-row",
                 filterState = filter.takeIf { search != null },
                 filterPlaceholder = "hollowengine.message.filter".lang,
                 onFilterOpened = onFilterOpened,
@@ -176,15 +184,20 @@ internal fun SceneDock(onFilterOpened: (String) -> Unit) {
                 dragItem = if (move == null) null else { item ->
                     UiDragItem(payload = SceneDrag(target.id, item.id), icon = item.icon, label = item.label)
                 },
-                onDrop = if (move == null) null else { item, dragged ->
-                    val drag = dragged.payload as? SceneDrag
-                    drag != null && move(drag.item, item.id)
+                onDrop = if (move == null && target.onAssetDrop == null) null else { item, dragged ->
+                    when (val payload = dragged.payload) {
+                        is SceneDrag -> move?.invoke(payload.item, item.id) == true
+                        is HollowIdeFileDrag -> target.onAssetDrop?.invoke(item.id, payload) == true
+                        else -> false
+                    }
                 },
                 canDrop = { item, dragged ->
-                    val drag = dragged.payload as? SceneDrag
-                    drag != null && drag.scene == target.id && drag.item != item.id && target.canMove(
-                        drag.item, item.id
-                    )
+                    when (val payload = dragged.payload) {
+                        is SceneDrag -> move != null && payload.scene == target.id &&
+                                payload.item != item.id && target.canMove(payload.item, item.id)
+                        is HollowIdeFileDrag -> target.onAssetDrop != null && target.canDropAsset(item.id, payload)
+                        else -> false
+                    }
                 },
                 modifier = Modifier.size(100.percent, 100.percent).onKeyInput { input ->
                     if (input.key == GLFW.GLFW_KEY_ESCAPE && target.items.any { it.selected }) {
@@ -202,7 +215,7 @@ internal fun SceneDock(onFilterOpened: (String) -> Unit) {
 
         menu?.let { open ->
             ContextMenu(
-                id = "scene-context-menu",
+                id = "$surface-context-menu",
                 anchorBounds = UiRect(open.x, open.y, 0f, 0f),
                 alignment = UiPopupAlignment.Cursor,
                 items = open.items,

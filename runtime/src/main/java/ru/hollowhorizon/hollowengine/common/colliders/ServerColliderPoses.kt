@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
 import ru.hollowhorizon.hollowengine.common.colliders.ServerColliderPoses.HISTORY_TICKS
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
@@ -41,7 +42,7 @@ object ServerColliderPoses {
 
     /** The rig of [entity]'s model with what it hangs on it, the colliders of nested models gathered in. */
     fun rig(entity: Entity): ModelRig? {
-        val node = AttachmentRegistry.entitySnapshot(entity.level(), entity.uuid)?.modelNodes()?.firstOrNull() ?: return null
+        val node = entity.modelNodes().firstOrNull() ?: return null
         return rigs.of(entity, node)
     }
 
@@ -68,7 +69,7 @@ object ServerColliderPoses {
 @SubscribeEvent
 fun onColliderServerTick(event: TickEvent.Server) {
     event.server.allLevels.forEach { level ->
-        val entities = AttachmentRegistry.entitySnapshots(level).map { it.first }
+        val entities = (AttachmentRegistry.entitySnapshots(level).map { it.first } + WorldObjects.all(level)).distinct()
         ServerColliderPoses.tick(level, entities)
         ColliderPathObstacles.update(level, entities)
     }

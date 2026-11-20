@@ -6,9 +6,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
 import ru.hollowhorizon.hollowengine.client.vfx.VfxFrame
-import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
+import ru.hollowhorizon.hollowengine.common.utils.math.*
 import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import ru.hollowhorizon.hollowengine.common.vfx.VfxTransform
 
@@ -47,15 +45,22 @@ internal class VfxNodeTarget(
     private val nodeId: String,
     frame: VfxFrame,
     parent: VfxFrame?,
+    parentMatrix: Mat4f?,
     private val start: VfxTransform,
 ) : GizmoTarget {
     private val parent = parent?.let { VfxFrame().set(it) } ?: VfxFrame()
+    private val worldToParent = parentMatrix?.let { matrix -> MutableMat4f().takeIf(matrix::invert) }
 
     override val values = GizmoTransformValues(frame.position.copy(), frame.rotation.copy(), start.scale)
 
     override fun place(values: GizmoTransformValues, mode: GizmoEditMode) = write(
         when (mode) {
-            GizmoEditMode.TRANSLATE -> start.copy(position = parent.toLocalPoint(values.translation))
+            GizmoEditMode.TRANSLATE -> start.copy(
+                position = worldToParent?.transform(values.translation, 1f, MutableVec3f()) ?: parent.toLocalPoint(
+                    values.translation
+                ),
+            )
+
             GizmoEditMode.ROTATE -> start.copy(rotation = (parent.rotation.conjugate() * values.rotation).eulerDegreesXyz())
             GizmoEditMode.SCALE -> start.copy(scale = values.scale)
         },
@@ -90,8 +95,8 @@ internal class VfxNodeTarget(
     }
 
     private fun VfxFrame.toLocalPoint(world: Vec3f): Vec3f {
-        val relative = Vec3f(world.x - position.x, world.y - position.y, world.z - position.z)
-            .rotateBy(rotation.conjugate())
+        val relative =
+            Vec3f(world.x - position.x, world.y - position.y, world.z - position.z).rotateBy(rotation.conjugate())
         return Vec3f(relative.x / safe(scale.x), relative.y / safe(scale.y), relative.z / safe(scale.z))
     }
 

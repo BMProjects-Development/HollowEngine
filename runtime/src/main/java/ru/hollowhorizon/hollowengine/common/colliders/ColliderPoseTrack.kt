@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneTransformParent
 import ru.hollowhorizon.hollowengine.common.scene.hasIdentityPose
 import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -32,6 +33,7 @@ internal class ColliderPoseTrack(
     private val historyTicks: Int,
     private val assetsOf: (String) -> ColliderPoseAssets?,
     private val logicalSide: LogicalSide,
+    val owner: SceneObject? = null,
 ) : AutoCloseable {
     /** The rig before montages; what they hang on it and animate is laid over it tick by tick. */
     private val rig = assets.rig.overlay(own)
@@ -55,7 +57,7 @@ internal class ColliderPoseTrack(
         if (posedAt == now) return
         posedAt = now
 
-        val local = AttachmentRegistry.attachmentsOrNull(entity)?.modelTransformOrNull
+        val local = if (owner == null) AttachmentRegistry.attachmentsOrNull(entity)?.modelTransformOrNull else null
         current.place(local)
         posed.resetPose()
         animator.configure(assets.animator, node.animations)
@@ -85,7 +87,11 @@ internal class ColliderPoseTrack(
     }
 
     private fun buildScene(rig: ModelRig): PosedScene {
-        val scene = Scene(object : SceneContext { override val side = logicalSide })
+        val parent = owner?.let { node -> object : SceneTransformParent {
+            override val matrix get() = node.worldTransform
+            override val version get() = node.worldVersion
+        } }
+        val scene = Scene(object : SceneContext { override val side = logicalSide }, parent)
         try {
             val root = scene.create("colliders")
             return PosedScene(root, PosedModel(assets.model, rig, root, "model", assetsOf))
@@ -131,7 +137,7 @@ internal class ColliderPoseTracks(
      */
     fun track(entity: Entity, advance: Boolean = false): ColliderPoseTrack? {
         val runtime = AttachmentRegistry.attachmentsOrNull(entity)?.runtime ?: return null
-        val node = AttachmentRegistry.entitySnapshot(entity.level(), entity.uuid)?.modelNodes()?.firstOrNull()
+        val node = entity.modelNodes().firstOrNull()
         val needed = node != null && (EntityColliders.rig(entity)?.hasColliders() == true || posedAnyway(node.model.model))
         val assets = node?.takeIf { needed }?.let { assetsOf(it.model.model) }
         if (node == null || assets == null) {
@@ -141,10 +147,10 @@ internal class ColliderPoseTracks(
 
         val own = node.model.rig
         var track = runtime.getOrNull<ColliderPoseTrack>(this)
-        if (track == null || track.assets !== assets || track.own != own) {
+        if (track == null || track.assets !== assets || track.own != own || track.owner !== node.owner) {
             runtime.remove(this)
             track = runtime.getOrPut(this) {
-                ColliderPoseTrack(assets, own, historyTicks, assetsOf, if (entity.level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER)
+                ColliderPoseTrack(assets, own, historyTicks, assetsOf, if (entity.level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER, node.owner)
             }
         }
         if (advance || track.history.isEmpty()) track.advance(entity, node)

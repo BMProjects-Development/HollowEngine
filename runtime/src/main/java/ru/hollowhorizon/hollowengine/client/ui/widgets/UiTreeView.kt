@@ -77,6 +77,7 @@ fun <T> UiTreeView(
     onBackgroundContextMenu: ((UiEvent) -> Unit)? = null,
     reveal: UiTreeReveal? = null,
     onRevealed: (() -> Unit)? = null,
+    rowIdPrefix: String = "tree-item",
     rowTail: (@Composable (UiTreeItem<T>) -> Unit)? = null,
 ) {
     val latestItems by rememberUpdatedState(items)
@@ -132,6 +133,7 @@ fun <T> UiTreeView(
                 key(item.id) {
                     UiTreeRow(
                         item,
+                        "$rowIdPrefix-${item.id}",
                         continuations[index],
                         onToggle,
                         onSelect,
@@ -207,6 +209,7 @@ private fun UiTreeFilter(
 @Composable
 private fun <T> UiTreeRow(
     item: UiTreeItem<T>,
+    id: String,
     continues: BooleanArray,
     onToggle: (UiTreeItem<T>) -> Unit,
     onSelect: (UiTreeItem<T>, UiEvent) -> Unit,
@@ -220,7 +223,6 @@ private fun <T> UiTreeRow(
     tail: (@Composable (UiTreeItem<T>) -> Unit)?,
     drag: () -> UiDragItem?,
 ) {
-    val id = "tree-item-${item.id}"
     val dragAndDrop = LocalDragAndDrop.current
     val dragSource = dragAndDrop.takeIf { draggable }
     val dropModifier = if (onDrop == null) Modifier else Modifier.dropTarget(

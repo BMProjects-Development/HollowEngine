@@ -12,8 +12,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiKeyInput
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.binding.modelOrNull
+import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectFavorite
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
@@ -102,8 +101,9 @@ internal object WorldObjectScene {
     }
 
     private fun rowOf(entity: WorldObjectEntity): WorldObjectRow {
-        val model = AttachmentRegistry.entitySnapshot(entity.level(), entity.uuid)?.modelOrNull()
+        val model = entity.modelNodes().firstOrNull()?.model
         val components = entity.sceneObjectOrNull?.components.orEmpty()
+        val hasChildren = entity.sceneObjectOrNull?.children?.any { !it.isModelMount } == true
         val icon = if (model?.isEmpty == false) MODEL_ICON else
             components.values.firstOrNull()?.let(::componentIcon)
                 ?: model?.rig?.attachments?.firstOrNull()?.let(::componentIcon)
@@ -111,7 +111,7 @@ internal object WorldObjectScene {
         val parts = if (entity.uuid.toString() in expanded) WorldObjectParts.of(entity) else null
         if (parts?.loading == true) dirty = true
         return WorldObjectRow(
-            entity.id, entity.uuid, entity.parentId, entity.name.string, icon, model != null || components.isNotEmpty(),
+            entity.id, entity.uuid, entity.parentId, entity.name.string, icon, model != null || components.isNotEmpty() || hasChildren,
             parts, inScope(entity),
         )
     }
@@ -155,6 +155,15 @@ internal object WorldObjectScene {
             onKey = ::handleKey,
             onMove = ::move,
             canMove = { dragged, target -> canMove(dragged, target, byId) },
+            canDropAsset = { target, file ->
+                SceneAssetDrop.accepts(file) &&
+                        (objectOf(target) != null || partOf(target)?.first?.path?.let { it.sceneAddress != null && it.componentId == null } == true)
+            },
+            onAssetDrop = { target, file ->
+                val part = partOf(target)?.first
+                val entity = objectOf(target) ?: part?.let { objectOf(it.uuid.toString()) }
+                entity != null && WorldSceneComponentEditor.placeAsset(file, entity, part?.path)
+            },
             search = { query ->
                 val matches = all.filter { it.label.contains(query, ignoreCase = true) }
                 val favoriteMatches = favorites.filter { it.name.contains(query, ignoreCase = true) }
@@ -333,6 +342,11 @@ internal object WorldObjectScene {
     }
 
     private fun move(dragged: String, target: String): Boolean {
+        partOf(dragged)?.first?.let { source ->
+            val parent = partOf(target)?.first
+            if (parent == null && objectOf(target)?.uuid != source.uuid) return false
+            return WorldSceneComponentEditor.move(source, parent)
+        }
         val moved = objectOf(dragged) ?: return false
         if (target == FAVORITES) {
             WorldObjectEditing.setFavorite(moved.uuid, true)
@@ -344,6 +358,10 @@ internal object WorldObjectScene {
 
     /** Whether [dragged] may go under [target]: not under itself or anything below it, and only loaded objects. */
     private fun canMove(dragged: String, target: String, byId: Map<UUID, WorldObjectRow>): Boolean {
+        partOf(dragged)?.first?.let { source ->
+            val parent = partOf(target)?.first
+            return (parent != null || objectOf(target)?.uuid == source.uuid) && WorldSceneComponentEditor.canMove(source, parent)
+        }
         val uuid = parseUuid(dragged)?.takeIf(byId::containsKey) ?: return false
         if (target == FAVORITES || target == ROOT) return true
         var current = byId[parseUuid(target) ?: favoriteUuid(target) ?: return false] ?: return false

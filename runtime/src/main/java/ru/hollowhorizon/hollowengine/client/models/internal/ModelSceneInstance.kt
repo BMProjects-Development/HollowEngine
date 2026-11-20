@@ -45,20 +45,22 @@ class ModelSceneInstance private constructor(
         for ((name, node) in rigBones) {
             val origin = rig.bone(name)?.origin ?: continue
             if (origin == previous.bone(name)?.origin) continue
-            val rest = node.restTransform
+            val rest = node.source.restTransform
             val next = origin.localTransform()
-            val pose = node.localTransform
-            fun scale(value: Float, before: Float, after: Float): Float =
-                if (before == 0f) after else (value / before) * after
-            pose.setCompositionOf(
-                Vec3f(pose.translation) + (origin.offset - rest.translation),
-                QuatF(next.rotation) * QuatF(rest.rotation).inverted() * QuatF(pose.rotation),
-                Vec3f(
-                    scale(pose.scale.x, rest.scale.x, next.scale.x),
-                    scale(pose.scale.y, rest.scale.y, next.scale.y),
-                    scale(pose.scale.z, rest.scale.z, next.scale.z),
-                ),
-            )
+            if (node.importedRestTransform == null) {
+                val pose = node.localTransform
+                fun scale(value: Float, before: Float, after: Float): Float =
+                    if (before == 0f) after else (value / before) * after
+                pose.setCompositionOf(
+                    Vec3f(pose.translation) + (origin.offset - rest.translation),
+                    QuatF(next.rotation) * QuatF(rest.rotation).inverted() * QuatF(pose.rotation),
+                    Vec3f(
+                        scale(pose.scale.x, rest.scale.x, next.scale.x),
+                        scale(pose.scale.y, rest.scale.y, next.scale.y),
+                        scale(pose.scale.z, rest.scale.z, next.scale.z),
+                    ),
+                )
+            }
             rest.set(next)
         }
     }
@@ -101,6 +103,10 @@ class ModelSceneInstance private constructor(
         val remaining = existing.toMutableMap()
         val next = LinkedHashMap<Int, SceneObject>()
         val failures = SceneFailures()
+        rigBones.values.toList().asReversed().forEach { old ->
+            if (!old.isRemoved) failures.capture(old::remove)
+        }
+        rigBones.clear()
         fun visit(definition: NodeDefinition, holder: SceneObject, logicalPath: List<ScenePathSegment>): Boolean {
             val path = if (definition.isSynthetic) logicalPath else logicalPath + checkNotNull(paths.segment(definition))
             val node = if (definition.isSynthetic) {
@@ -110,8 +116,8 @@ class ModelSceneInstance private constructor(
                 if (retained == null) holder.importModelChild(checkNotNull(paths.segment(definition)))
                 else retained.also { failures.capture { it.moveWithinLogicalParent(holder) } }
             }
-            node.localTransform.set(definition.baseTransform)
             node.setModelSource(definition, definition.mesh?.primitives?.firstOrNull()?.weights)
+            if (node.importedRestTransform == null) node.localTransform.set(definition.baseTransform)
             next[definition.index] = node
             var geometry = definition.mesh != null
             definition.children.forEach { child ->
@@ -164,12 +170,12 @@ class ModelSceneInstance private constructor(
                         previous.remove()
                         removed += name
                     }
-                    holder.create(name)
+                    holder.importModelChild(ScenePathSegment(name))
                 }
                 val definition = NodeDefinition(index++, name, mutableListOf(), origin.localTransform())
                 definition.parent = parent?.source as? NodeDefinition
-                node.localTransform.set(definition.baseTransform)
                 node.setModelSource(definition)
+                if (node.importedRestTransform == null) node.localTransform.set(definition.baseTransform)
                 next[definition.index] = node
                 retained[name] = node
                 byName[name] = node

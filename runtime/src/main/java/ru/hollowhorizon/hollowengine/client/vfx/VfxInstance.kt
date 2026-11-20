@@ -5,9 +5,14 @@ import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSections
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneContext
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.*
+import java.util.*
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.random.Random
@@ -18,12 +23,25 @@ import kotlin.random.Random
  * Time comes from the caller rather than from a clock of its own, because the same instance plays in
  * the world off the game clock and in the editor off a scrubbing timeline.
  */
-class VfxInstance(
-    val effect: VfxEffect,
+class VfxInstance private constructor(
+    effect: VfxEffect,
     val asset: String,
-    val environment: VfxEnvironment = VfxEnvironment.EMPTY,
-    seed: Int = Random.nextInt(),
-) {
+    val environment: VfxEnvironment,
+    seed: Int,
+    source: SceneObject?,
+) : AutoCloseable {
+    constructor(
+        effect: VfxEffect,
+        asset: String,
+        environment: VfxEnvironment = VfxEnvironment.EMPTY,
+        seed: Int = Random.nextInt(),
+    ) : this(effect, asset, environment, seed, null)
+
+    internal constructor(
+        source: SceneObject, asset: String, environment: VfxEnvironment, seed: Int = Random.nextInt(),
+    ) : this(VfxBranch.project(source), asset, environment, seed, source)
+
+    internal val timelineSpec = effect.timeline
     private val expressions = VfxExpressions.compile(effect.expressions(), asset)
 
     /** Which properties of which node have a track, and how many channels each carries. */
@@ -39,9 +57,6 @@ class VfxInstance(
 
     internal fun drivenProperties(nodeId: String): Map<VfxProperty, Int> = driven[nodeId].orEmpty()
 
-    /** The frame the whole effect sits in; a bone or a moving entity writes into it. */
-    val root = VfxFrame()
-
     /** Where effect space sits in the world. */
     var origin: Vec3 = Vec3.ZERO
         private set
@@ -56,18 +71,64 @@ class VfxInstance(
     /** Where the camera is, in effect space; whoever plays the effect keeps it current. */
     val camera = MutableVec3f()
 
-    val nodes: List<VfxNodeRuntime> = effect.nodes.mapIndexed { index, node ->
-        VfxNodeRuntime(node, null, this, expressions, seed + index * 7919, drivenProperties(node.id))
-    }
+    /** Effect-local placement. The host places this branch in the world at collection time. */
+    internal val sceneRoot = Scene(SceneContext.CLIENT_EMPTY).create("effect")
+    private val bindings = LinkedHashMap<SceneObject, VfxNodeRuntime>()
+    private val byLegacyId = HashMap<String, VfxNodeRuntime>()
 
     /** Every node, parents before children, which is also the order they update and draw in. */
-    val allNodes: List<VfxNodeRuntime> = nodes.flatMap { it.walk() }
+    val allNodes: List<VfxNodeRuntime> = buildList {
+        val occurrences = HashMap<String, Int>()
+        fun import(parent: SceneObject, spec: VfxNodeSpec, nodeSeed: Int, authored: SceneObject?) {
+            val preferred = spec.name.ifBlank { spec.id.ifBlank { "node" } }
+            val name = parent.availableName(preferred)
+            // Legacy ids are effect-local and may repeat in hand-edited assets.
+            val occurrence = occurrences.getOrDefault(spec.id, 0) + 1
+            occurrences[spec.id] = occurrence
+            val id = authored?.createdId ?: UUID.nameUUIDFromBytes("${occurrence}:${spec.id}".encodeToByteArray())
+            val owner = parent.create(name, id)
+            val meshBinding = authored?.let(VfxBranch::meshBinding)
+            if (authored != null && meshBinding != null) {
+                owner.attach(
+                    checkNotNull(authored.component(meshBinding)),
+                    meshBinding,
+                    authored.componentEnabled(meshBinding)
+                )
+            }
+            val runtime = VfxNodeRuntime(
+                if (spec.children.isEmpty()) spec else spec.withCommon(children = emptyList()),
+                owner, this@VfxInstance, expressions, nodeSeed, drivenProperties(spec.id),
+                behaviorEnabled = authored == null || behaviorEnabled(authored, spec, meshBinding),
+            )
+            bindings[owner] = runtime
+            byLegacyId.putIfAbsent(spec.id, runtime)
+            add(runtime)
+            val children = authored?.let(VfxBranch::children).orEmpty()
+            spec.children.forEachIndexed { index, child ->
+                import(owner, child, nodeSeed + index * 977 + 13, children.getOrNull(index))
+            }
+        }
+
+        val children = source?.let(VfxBranch::children).orEmpty()
+        effect.nodes.forEachIndexed { index, spec ->
+            import(
+                sceneRoot,
+                spec,
+                seed + index * 7919,
+                children.getOrNull(index)
+            )
+        }
+    }
+
+    val nodes: List<VfxNodeRuntime> get() = sceneRoot.children.mapNotNull(::runtimeFor)
+
+    internal fun runtimeFor(node: SceneObject): VfxNodeRuntime? = bindings[node]
 
     private val behaviors: List<VfxNodeBehavior> = allNodes.mapNotNull { it.behavior }
 
     val emitters: List<VfxEmitter> = behaviors.filterIsInstance<VfxEmitter>()
 
-    private val timeline = VfxTimelinePlayer(effect.timeline, allNodes)
+    private val timeline = VfxTimelinePlayer(timelineSpec, allNodes)
 
     /** Seconds since the effect started playing. */
     var time: Float = 0f
@@ -105,12 +166,17 @@ class VfxInstance(
         private set
 
     /** Whether anything here is lit by the world, so light is only looked up when it is used. */
-    val readsLight: Boolean =
-        effect.walk().filterIsInstance<VfxSurfaceSpec>().any { it.material.lighting == VfxLighting.WORLD } ||
-                effect.walk().any { it is VfxModelSpec && !it.emissive }
+    val readsLight: Boolean = allNodes.any { node ->
+        when (val spec = node.spec) {
+            is VfxSurfaceSpec -> spec.material.lighting == VfxLighting.WORLD
+            is VfxModelSpec -> !spec.emissive
+            else -> false
+        }
+    }
 
     var isStopping: Boolean = false
         private set
+    private var closed: Boolean = false
 
     /**
      * Whether everything has stopped and nothing is left on screen. Without emitters, an effect
@@ -120,7 +186,7 @@ class VfxInstance(
         get() = when {
             isStopping -> behaviors.all { it.isIdle }
             emitters.isNotEmpty() -> emitters.all { it.isFinished }
-            else -> !effect.timeline.loop && timelineTime >= effect.timeline.duration
+            else -> !timelineSpec.loop && timelineTime >= timelineSpec.duration
         }
 
     /** How many particles this effect may still create this frame; the scene refills it. */
@@ -180,6 +246,15 @@ class VfxInstance(
         if (isPaused) return
         isPaused = true
         emitters.forEach(VfxEmitter::hold)
+        behaviors.forEach(VfxNodeBehavior::pause)
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        stop(immediate = true)
+        behaviors.forEach(VfxNodeBehavior::close)
+        sceneRoot.scene.close()
     }
 
     /** Goes on from where it was held: the emitters make particles again. */
@@ -207,7 +282,7 @@ class VfxInstance(
 
     /** Moves the timeline on by [dt] seconds, through its sections unless [seeking], starting over when it loops. */
     private fun advanceTimeline(dt: Float) {
-        val spec = effect.timeline
+        val spec = timelineSpec
         val duration = spec.duration
         val next = timelineTime + dt
         val straight = if (spec.loop && duration > 0f) next.mod(duration) else next
@@ -218,7 +293,14 @@ class VfxInstance(
         }
         var at = PlaybackSections.advance(spec.sections, spec.events, timelineTime, dt, entering, ::holds).time
         if (spec.loop && duration > 0f && at >= duration) {
-            at = PlaybackSections.advance(spec.sections, spec.events, 0f, (at - duration).mod(duration), true, ::holds).time
+            at = PlaybackSections.advance(
+                spec.sections,
+                spec.events,
+                0f,
+                (at - duration).mod(duration),
+                true,
+                ::holds
+            ).time
         }
         if (abs(at - straight) > PlaybackSections.EPSILON) detoured = true
         entering = false
@@ -239,7 +321,7 @@ class VfxInstance(
 
     /** Moves the timeline to the event [name] and plays on from there; false when the effect has no such event. */
     fun jumpTo(name: String): Boolean {
-        val target = effect.timeline.events.firstOrNull { it.name == name }?.time ?: return false
+        val target = timelineSpec.events.firstOrNull { it.name == name }?.time ?: return false
         timelineTime = target
         entering = true
         detoured = true
@@ -258,10 +340,12 @@ class VfxInstance(
 
     /** Places every node for the current time: the authored transform, then the timeline over it. */
     private fun pose() {
-        nodes.forEach { it.reset() }
+        allNodes.forEach { it.reset() }
         if (!timeline.isEmpty) timeline.apply(timelineTime, held)
-        nodes.forEach { it.place(root) }
-        allNodes.forEach { it.fillContext() }
+        allNodes.forEach {
+            it.place()
+            it.fillContext()
+        }
     }
 
     /** Updates frame-driven behavior once the simulation or a seek has reached its target time. */
@@ -292,22 +376,68 @@ class VfxInstance(
         }
     }
 
-    fun node(id: String): VfxNodeRuntime? = allNodes.firstOrNull { it.spec.id == id }
+    fun node(id: String): VfxNodeRuntime? = byLegacyId[id]
+
+    internal fun node(address: SceneAddress): VfxNodeRuntime? = sceneRoot.scene.resolve(address)?.let(::runtimeFor)
 
     /**
      * Takes the placement of [next] - where nodes are, whether they are on, what they are called -
      * without building the effect again. Returns false when [next] differs in anything else.
      */
     fun adoptPlacement(next: VfxEffect): Boolean {
-        if (next.withoutPlacement() != effect.withoutPlacement()) return false
-        allNodes.forEach { node ->
-            val spec = next.node(node.spec.id) ?: return@forEach
+        if (next.timeline != timelineSpec) return false
+        val nextNodes = ArrayList<VfxNodeSpec>(allNodes.size)
+        fun matches(spec: VfxNodeSpec, parent: VfxNodeRuntime?): Boolean {
+            val runtime = allNodes.getOrNull(nextNodes.size) ?: return false
+            if (runtime.parent !== parent || spec.withCommon(
+                    name = runtime.spec.name, enabled = runtime.spec.enabled,
+                    transform = runtime.spec.transform, children = emptyList(),
+                ) != runtime.spec
+            ) return false
+            nextNodes.add(spec)
+            return spec.children.all { matches(it, runtime) }
+        }
+        if (!next.nodes.all { matches(it, null) } || nextNodes.size != allNodes.size) return false
+        allNodes.forEachIndexed { index, node ->
+            val spec = nextNodes[index]
             node.authoredTransform = spec.transform
             node.authoredEnabled = spec.enabled
+            val owner = node.sceneObject
+            val name = owner.parent?.availableName(spec.name.ifBlank { owner.name }, owner) ?: owner.name
+            owner.rename(name)
         }
         pose()
         return true
     }
+
+    internal fun adoptScenePlacement(source: SceneObject): Boolean {
+        val meshes = ArrayList<Triple<SceneObject, SceneObject, UUID>>()
+        fun matches(node: SceneObject): Boolean = VfxBranch.children(node).all { child ->
+            val target = child.createdId?.let { sceneRoot.scene.resolve(SceneAddress(it)) } ?: return@all false
+            val runtime = runtimeFor(target) ?: return@all false
+            val binding = VfxBranch.meshBinding(child)
+            if (binding != VfxBranch.meshBinding(target) || runtime.behaviorEnabled != behaviorEnabled(
+                    child,
+                    runtime.spec,
+                    binding
+                )
+            ) {
+                return@all false
+            }
+            if (binding != null) meshes += Triple(child, target, binding)
+            matches(child)
+        }
+        if (!matches(source)) return false
+        if (!adoptPlacement(VfxBranch.project(source))) return false
+        for ((authored, target, id) in meshes) {
+            target.setComponent(id, checkNotNull(authored.component(id)))
+            target.setComponentEnabled(id, authored.componentEnabled(id))
+        }
+        return true
+    }
+
+    private fun behaviorEnabled(node: SceneObject, spec: VfxNodeSpec, mesh: UUID?): Boolean =
+        VfxBranch.settingsEnabled(node) && (mesh != null || spec !is VfxPlaneSpec && spec !is VfxMeshSpec)
 
     /**
      * Back to the first moment. No particles, every emitter about to start its first loop, and
@@ -350,7 +480,13 @@ class VfxInstance(
         }
     }
 
-    private fun playTo(at: Float, target: Float, maxSteps: Int, emittingAt: (Float) -> Boolean, advance: (Float) -> Unit) {
+    private fun playTo(
+        at: Float,
+        target: Float,
+        maxSteps: Int,
+        emittingAt: (Float) -> Boolean,
+        advance: (Float) -> Unit,
+    ) {
         val distance = target - at
         if (distance <= SEEK_EPSILON) {
             emit(emittingAt(target))
@@ -395,6 +531,13 @@ class VfxInstance(
         const val MAX_SEEK_STEPS = 600
         private const val SEEK_EPSILON = 1.0e-4f
     }
+}
+
+private fun SceneObject.availableName(preferred: String, except: SceneObject? = null): String {
+    var name = preferred
+    var suffix = 2
+    while (children.any { it !== except && it.name == name }) name = "$preferred (${suffix++})"
+    return name
 }
 
 /**
@@ -462,7 +605,9 @@ class VfxTimelinePlayer(private val spec: VfxTimelineSpec, nodes: List<VfxNodeRu
         track.curves.forEach { (channel, curve) ->
             values[channel] = curve.valueAt(time, values[channel])
         }
-        held?.let { for (channel in 0 until track.channels) values[channel] = it.getOrElse(channel) { values[channel] } }
+        held?.let {
+            for (channel in 0 until track.channels) values[channel] = it.getOrElse(channel) { values[channel] }
+        }
 
         when (track.property) {
             VfxProperty.ENABLED -> track.node.enabled = values[0] >= 0.5f

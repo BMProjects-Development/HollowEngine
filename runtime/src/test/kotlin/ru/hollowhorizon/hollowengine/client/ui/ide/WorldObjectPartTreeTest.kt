@@ -1,11 +1,15 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.Serializable
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
+import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
+import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelAssetScene
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
 import ru.hollowhorizon.hollowengine.client.models.renderModel
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
@@ -18,6 +22,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.vfx
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
+import ru.hollowhorizon.hollowengine.common.models.MaterialSource
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.RigBone
 import ru.hollowhorizon.hollowengine.common.scene.ComponentActivity
@@ -156,6 +161,21 @@ class WorldObjectPartTreeTest {
     }
 
     @Test
+    fun `model hierarchy follows the scene when a render binding is absent`() {
+        val joint = NodeDefinition(1, "joint", mutableListOf(), TrsTransformF())
+        val parent = NodeDefinition(0, "parent", mutableListOf(joint), TrsTransformF())
+        renderModel(parent).use { instance ->
+            val owner = instance.sceneRoot.children.single().children.single()
+            instance.nodes.single().children.single().close()
+            assertNull(owner.observer)
+            val parts = PartsReader().read(Model("test:models/branch.gltf"), instance, emptyMap())
+            val root = parts.roots.single().children.single()
+            assertEquals("parent", root.path.bone)
+            assertEquals("joint", root.children.single().path.bone)
+        }
+    }
+
+    @Test
     fun `rig effects belong to scene bones and stay separate from object level rows`() {
         val sound = Sound()
         val vfx = VfxComponent()
@@ -179,6 +199,78 @@ class WorldObjectPartTreeTest {
                     assertEquals(vfx.id, boneRow.children.single().path.attachment)
                 }
             }
+        }
+    }
+
+    @Test
+    fun `model components expand inline with native bone paths and scoped lookups`() {
+        val modelDescriptorId = "test:scene_model".rl
+        ComponentDescriptorRegistry.register(ComponentDescriptor(modelDescriptorId, Model::class, Model.serializer()))
+        try {
+            Scene(ClientSceneContext()).use { scene ->
+                val worldRoot = scene.create("object")
+                val rig1 = ModelRig(materials = mapOf("body_mat" to MaterialSource.Texture("test:textures/body.png".rl)))
+                val model1 = Model("test:models/body.gltf", rig1)
+                val model1Id = worldRoot.attach(model1)
+                val mount1 = worldRoot.createModelMount("model1", model1Id)
+                val asset1 = AssetModel(0, listOf(ModelAssetScene(listOf(NodeDefinition(0, "hand", mutableListOf(), TrsTransformF())))), emptySet())
+                val attachment1 = ModelAttachment(MutableStateFlow(asset1), parent = null, location = null, root = mount1)
+                attachment1.rig = model1.rig
+                val handBone = mount1.children.single()
+
+                val rig2 = ModelRig(materials = mapOf("blade_mat" to MaterialSource.Texture("test:textures/blade.png".rl)))
+                val model2 = Model("test:models/blade.gltf", rig2)
+                val model2Id = handBone.attach(model2)
+                val mount2 = handBone.createModelMount("model2", model2Id)
+                val asset2 = AssetModel(0, listOf(ModelAssetScene(listOf(NodeDefinition(0, "blade", mutableListOf(), TrsTransformF())))), emptySet())
+                val attachment2 = ModelAttachment(MutableStateFlow(asset2), parent = null, location = null, root = mount2)
+                attachment2.rig = model2.rig
+                val bladeBone = mount2.children.single()
+
+                val parts = PartsReader().read(
+                    model = null,
+                    instance = null,
+                    components = worldRoot.components,
+                    scene = worldRoot,
+                ) { owner, binding, _ ->
+                    when {
+                        owner === worldRoot && binding == model1Id -> attachment1
+                        owner === handBone && binding == model2Id -> attachment2
+                        else -> null
+                    }
+                }
+
+                assertTrue(parts.roots.none { it.kind == PartKind.MODEL })
+                val rootComponent = parts.roots.single()
+                assertEquals(PartKind.COMPONENT, rootComponent.kind)
+                assertEquals(PartPath(componentId = model1Id), rootComponent.path)
+                assertFalse(rootComponent.path.isRigPart)
+
+                val handRow = rootComponent.children.single { it.kind == PartKind.BONE }
+                assertEquals(PartPath(sceneAddress = handBone.address), handRow.path)
+
+                val nestedComponent = handRow.children.single { it.kind == PartKind.COMPONENT }
+                assertEquals(PartPath(componentId = model2Id, sceneAddress = handBone.address), nestedComponent.path)
+                assertFalse(nestedComponent.path.isRigPart)
+                assertNull(parts.modelFor(nestedComponent.path))
+
+                val bladeRow = nestedComponent.children.single { it.kind == PartKind.BONE }
+                assertEquals(PartPath(sceneAddress = bladeBone.address), bladeRow.path)
+
+                val bodyMatRow = rootComponent.children.single { it.kind == PartKind.MATERIALS }.children.single()
+                assertTrue(bodyMatRow.path.isRigPart)
+                assertEquals(listOf("hand"), parts.bonesFor(bodyMatRow.path))
+                assertEquals(listOf("body_mat"), parts.modelInfoFor(bodyMatRow.path).materials)
+                assertEquals(model1, parts.modelFor(bodyMatRow.path))
+
+                val bladeMatRow = nestedComponent.children.single { it.kind == PartKind.MATERIALS }.children.single()
+                assertTrue(bladeMatRow.path.isRigPart)
+                assertEquals(listOf("blade"), parts.bonesFor(bladeMatRow.path))
+                assertEquals(listOf("blade_mat"), parts.modelInfoFor(bladeMatRow.path).materials)
+                assertEquals(model2, parts.modelFor(bladeMatRow.path))
+            }
+        } finally {
+            ComponentDescriptorRegistry.unregisterDescriptor(modelDescriptorId)
         }
     }
 }

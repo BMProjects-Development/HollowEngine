@@ -58,6 +58,14 @@ class VfxSoundNode(private val spec: VfxSoundSpec, private val node: VfxNodeRunt
         sound.stop(if (immediate) 0f else null)
     }
 
+    override fun pause() {
+        sound.pause()
+    }
+
+    override fun close() {
+        sound.close()
+    }
+
     override fun frame() {
         val frame = TickHandler.renderFrame
         if (frame == lastFrame) return

@@ -37,7 +37,10 @@ internal class SceneVfx : SceneDrawSystem {
                 it.pause()
             }
 
-            ComponentActivity.REMOVED -> effects.remove(binding)?.let { active.remove(it) }
+            ComponentActivity.REMOVED -> effects.remove(binding)?.let {
+                active.remove(it)
+                it.close()
+            }
         }
     }
 
@@ -59,6 +62,8 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
     private val value get() = key.value as? VfxComponent
     private var asset = ""
     private var own: VfxEffect? = null
+    private var native = false
+    private var authoredRevision = 0
     private val local = Matrix4f()
     private var worldPlacement: Matrix4d? = null
 
@@ -76,6 +81,13 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
     fun pause() {
         lastGameTime = Float.NaN
         simulationFrame = Long.MIN_VALUE
+        binding?.instance?.pause()
+    }
+
+    fun close() {
+        pause()
+        binding?.instance?.close()
+        binding = null
     }
 
     /** Advance once even if the level prepares several views of the same scene in a frame. */
@@ -85,7 +97,7 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
         if (simulationFrame == frame) return
         simulationFrame = frame
 
-        use(spec.effect, spec.ownEffect)
+        use(spec)
         val condition = spec.activeWhile.source
         if (condition.isBlank()) conditionMet = true
         else if (animation != null) {
@@ -100,7 +112,7 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
 
     fun updatePreview(seconds: Float?, emittingAt: ((bone: String?, id: String, time: Float) -> Boolean)?) {
         val spec = playableValue() ?: return pause()
-        use(spec.effect, spec.ownEffect)
+        use(spec)
         emitting = spec.emitting
         node.worldTransform.copyTo(local)
         val origin = Vec3(local.m30().toDouble(), local.m31().toDouble(), local.m32().toDouble())
@@ -116,13 +128,13 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
     fun collect(sceneToView: Matrix4fc) {
         val playing = binding ?: return
         val spec = playableValue() ?: return
-        if (spec.effect != asset || spec.ownEffect != own) return
+        if (native != (spec.timeline != null) || spec.effect != asset || spec.ownEffect != own) return
         val placement = SceneVfxBindings.submit(playing) ?: return
         node.worldTransform.copyTo(placement).mulLocal(sceneToView)
     }
 
     private fun playableValue() = value?.takeIf {
-        node.modelVisible && it.autoPlay && (it.effect.isNotBlank() || it.ownEffect != null)
+        node.modelVisible && it.autoPlay && (it.timeline != null || it.effect.isNotBlank() || it.ownEffect != null)
     }
 
     private fun advance(
@@ -177,21 +189,40 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
      * Plays [asset], or [own] in its place, from now on. A change that only moves or switches nodes keeps the
      * running effect; any other starts it over.
      */
-    private fun use(asset: String, own: VfxEffect?) {
-        if (asset == this.asset && own == this.own) return
+    private fun use(spec: VfxComponent) {
+        val asset = spec.effect
+        val own = spec.ownEffect
+        val nextNative = spec.timeline != null
+        if (nextNative == native && asset == this.asset && own == this.own &&
+            (!native || authoredRevision == node.branchRevision)
+        ) return
         val playing = binding?.instance
-        val next = own ?: VfxAssets[asset]
-        val keeps = asset == this.asset && playing != null && next != null && playing.adoptPlacement(next)
+        val keeps = playing != null && nextNative == native && if (native) {
+            playing.adoptScenePlacement(node)
+        } else {
+            val next = own ?: VfxAssets[asset]
+            asset == this.asset && next != null && playing.adoptPlacement(next)
+        }
+        native = nextNative
+        authoredRevision = node.branchRevision
         this.asset = asset
         this.own = own
-        if (!keeps) binding = null
+        if (!keeps) {
+            binding?.instance?.close()
+            binding = null
+        }
     }
 
     /** Starts the effect in [environment], or in the world when none is given. */
     private fun create(environment: VfxEnvironment?): VfxInstance? {
         val surroundings = environment ?: VfxWorldEnvironment(Minecraft.getInstance().level ?: return null)
-        val effect = own ?: VfxAssets[asset] ?: return null
-        return VfxInstance(effect, asset, surroundings).also { binding = VfxBoneBinding(it, Matrix4f()) }
+        val instance = when {
+            native -> VfxInstance(node, node.address.toString(), surroundings)
+            own != null -> VfxInstance(checkNotNull(own), asset, surroundings)
+            else -> VfxAssets.instantiate(asset, surroundings) ?: return null
+        }
+        binding = VfxBoneBinding(instance, Matrix4f())
+        return instance
     }
 
     private companion object {

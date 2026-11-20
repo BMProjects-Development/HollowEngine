@@ -23,8 +23,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.NoAiRuntime
 import ru.hollowhorizon.hollowengine.common.attachments.components.ai.AIComponentSystems
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.migrateStandaloneRig
-import ru.hollowhorizon.hollowengine.common.scene.hasIdentityPose
-import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySerialization
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
@@ -41,7 +39,7 @@ private data class LevelEntityState(
 private class PendingTransfer(
     val components: Map<ResourceLocation, Any>?,
     val data: NbtDataStore?,
-    val modelPose: TrsTransformF?,
+    val modelScene: CompoundTag?,
 )
 
 private data class SideTransferState(
@@ -65,9 +63,10 @@ object AttachmentRegistry {
      */
     private const val DATA_SYNC_NBT = "dataSync"
     private const val NODES_NBT = "nodes"
+    private const val MODEL_SCENE_NBT = "scene"
 
     /** Bump when the layout under [ROOT_NBT] changes. */
-    private const val CURRENT_VERSION = 1
+    private const val CURRENT_VERSION = 2
 
     private val levelStates = Collections.synchronizedMap(WeakHashMap<Level, LevelEntityState>())
     private val sideTransferState = Collections.synchronizedMap(linkedMapOf<Boolean, SideTransferState>())
@@ -102,7 +101,7 @@ object AttachmentRegistry {
             val components = state.components.readOnly
             NoAiRuntime.apply(entity, components.containsKey(noAiId))
             AIComponentSystems.tickEntity(entity, components)
-            if (!level.isClientSide && state.observeModelTransformChange()) EntityStateSync.markDirty(entity)
+            if (!level.isClientSide && state.observeModelSceneChange()) EntityStateSync.markDirty(entity)
         }
     }
 
@@ -197,7 +196,8 @@ object AttachmentRegistry {
             val root = CompoundTag()
             root.putInt(VERSION_NBT, CURRENT_VERSION)
 
-            state.snapshot()?.let { root.put(COMPONENTS_NBT, EntitySerialization.serializeToNbt(it)) }
+            state.components.snapshot(entity)?.let { root.put(COMPONENTS_NBT, EntitySerialization.serializeToNbt(it)) }
+            state.modelSceneData(syncOnly = false)?.let { root.put(MODEL_SCENE_NBT, it) }
 
             state.dataOrNull?.takeUnless { it.isEmpty() }?.let {
                     root.put(DATA_NBT, it.save())
@@ -222,6 +222,7 @@ object AttachmentRegistry {
                 data = root.compoundOrNull(DATA_NBT),
                 dataSync = root.compoundOrNull(DATA_SYNC_NBT),
                 nodes = root.compoundOrNull(NODES_NBT),
+                modelScene = root.compoundOrNull(MODEL_SCENE_NBT),
             )
             return
         }
@@ -242,15 +243,17 @@ object AttachmentRegistry {
         data: CompoundTag?,
         dataSync: CompoundTag?,
         nodes: CompoundTag?,
+        modelScene: CompoundTag? = null,
     ) {
-        if (components == null && data == null && nodes == null) return
+        if (components == null && data == null && nodes == null && modelScene == null) return
 
         val state = state(entity)
+        if (modelScene != null) state.applyModelScene(modelScene, syncOnly = false)
         components?.let {
             val saved = EntitySerialization.deserializeFromNbt(it)
-            state.setModelPose(saved.modelPose)
+            if (modelScene == null) state.setModelPose(saved.modelPose)
             state.components.replaceAll(
-                if (entity is WorldObjectEntity) entity.migrateStandaloneRig(saved.components, saved.modelPose) else saved.components,
+                if (entity is WorldObjectEntity) entity.migrateStandaloneRig(saved.components, state.modelTransformOrNull) else saved.components,
             )
         }
         data?.let {
@@ -305,7 +308,7 @@ object AttachmentRegistry {
         val data = source?.dataOrNull ?: cached?.data
 
         val target = state(new)
-        target.setModelPose(source?.modelTransformOrNull ?: cached?.modelPose)
+        target.applyModelScene(source?.modelSceneData(syncOnly = false) ?: cached?.modelScene, syncOnly = false)
         target.components.clear()
         target.components.putAll(if (dropLooseOnDeath) components.withoutLooseOnDeath() else components)
         data?.takeUnless { it.isEmpty() }?.let(target::adoptData)
@@ -333,8 +336,9 @@ object AttachmentRegistry {
     fun removeEntitySnapshot(level: Level, entityUuid: UUID): Entity? {
         val pending = sideState(level).pendingByEntityUuid
         pending[entityUuid]?.let { cached ->
-            if (cached.data == null) pending.remove(entityUuid)
-            else pending[entityUuid] = PendingTransfer(null, cached.data, null)
+            val scene = cached.modelScene?.copy()?.apply { remove("pose") }
+            if (cached.data == null && scene == null) pending.remove(entityUuid)
+            else pending[entityUuid] = PendingTransfer(null, cached.data, scene)
         }
         val state = stateOrNull(level, entityUuid) ?: return null
         state.setModelPose(null)
@@ -361,9 +365,9 @@ object AttachmentRegistry {
     private fun cacheForTransfer(level: Level, uuid: UUID, state: HollowAttachments) {
         val components = state.components.copyOf().takeUnless { it.isEmpty() }
         val data = state.dataOrNull?.takeUnless { it.isEmpty() }
-        val pose = state.modelTransformOrNull?.takeUnless { it.hasIdentityPose() }?.let { TrsTransformF().set(it) }
-        if (components == null && data == null && pose == null) sideState(level).pendingByEntityUuid.remove(uuid)
-        else sideState(level).pendingByEntityUuid[uuid] = PendingTransfer(components, data, pose)
+        val scene = state.modelSceneData(syncOnly = false)
+        if (components == null && data == null && scene == null) sideState(level).pendingByEntityUuid.remove(uuid)
+        else sideState(level).pendingByEntityUuid[uuid] = PendingTransfer(components, data, scene)
     }
 
     /** Takes what [cacheForTransfer] left for [uuid], so only one instance can claim it. */
@@ -372,7 +376,7 @@ object AttachmentRegistry {
 
     private fun restoreFromTransfer(level: Level, uuid: UUID, target: HollowAttachments) {
         takePendingTransfer(level, uuid)?.let { cached ->
-            target.setModelPose(cached.modelPose)
+            target.applyModelScene(cached.modelScene, syncOnly = false)
             cached.components?.let {
                 target.components.clear()
                 target.components.putAll(it)
@@ -451,10 +455,10 @@ object AttachmentRegistry {
 
     private fun rebind(source: HollowAttachments, entity: MCEntity): HollowAttachments {
         val nodes = source.nodesNbt
-        val pose = source.modelTransformOrNull?.let { TrsTransformF().set(it) }
+        val scene = source.modelSceneData(syncOnly = false)
         source.scope.cancel()
         source.closeRuntime()
-        return source.rebindTo(entity, nodes, pose)
+        return source.rebindTo(entity, nodes, scene)
     }
 
     private fun levelState(level: Level): LevelEntityState = synchronized(levelStates) {

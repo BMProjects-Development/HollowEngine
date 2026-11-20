@@ -21,13 +21,15 @@ interface ComponentOwner {
 inline fun <reified T : Any> ComponentOwner.componentsOfType(): List<T> =
     components.values.filterIsInstance<T>()
 
-private val componentOwnerTypes = object : ClassValue<Class<*>>() {
-    override fun computeValue(type: Class<*>): Class<*> =
-        type.getAnnotation(Attach::class.java)?.value?.java ?: Any::class.java
+private val componentOwnerTypes = object : ClassValue<Array<Class<*>>>() {
+    override fun computeValue(type: Class<*>): Array<Class<*>> {
+        val attach = type.getAnnotation(Attach::class.java) ?: return arrayOf(Any::class.java)
+        return arrayOf(attach.value.java, *attach.additionalOwners.map { it.java }.toTypedArray())
+    }
 }
 
 internal fun KClass<*>.acceptsComponentOwner(owner: Class<*>): Boolean =
-    componentOwnerTypes.get(java).isAssignableFrom(owner)
+    componentOwnerTypes.get(java).any { it.isAssignableFrom(owner) }
 
 /** Used by the editor, loading, and direct attachment to validate the same owner constraint. */
 fun ComponentOwner.accepts(value: Any): Boolean =
@@ -154,7 +156,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
 
     private fun changed() {
         snapshot = null
-        owner.scene.markChanged()
+        if (owner is SceneObject) owner.markBranchChanged() else owner.scene.markChanged()
     }
 
     private fun checkAttached() = check(!owner.isRemoved && !owner.scene.isClosed) { "Any owner has been removed" }

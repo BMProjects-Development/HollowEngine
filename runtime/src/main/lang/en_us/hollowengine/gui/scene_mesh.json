@@ -1,0 +1,12 @@
+{
+  "name": "Mesh",
+  "shape": "Shape",
+  "shape.plane": "Plane",
+  "shape.cube": "Cube",
+  "shape.sphere": "Sphere",
+  "shape.cylinder": "Cylinder",
+  "segments": "Segments",
+  "caps": "Closed ends",
+  "texture": "Texture",
+  "color": "Color"
+}

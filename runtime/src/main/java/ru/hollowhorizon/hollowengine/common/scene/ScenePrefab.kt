@@ -3,11 +3,14 @@ package ru.hollowhorizon.hollowengine.common.scene
 import kotlinx.serialization.Serializable
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
+import net.minecraft.nbt.NbtIo
+import net.minecraft.nbt.SnbtPrinterTagVisitor
+import net.minecraft.nbt.Tag
+import net.minecraft.nbt.TagParser
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
-import ru.hollowhorizon.hollowengine.common.utils.nbt.loadAsNBT
-import ru.hollowhorizon.hollowengine.common.utils.nbt.save
+import java.io.DataInputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
@@ -15,31 +18,81 @@ import java.util.UUID
 /** Reusable authored contents of a scene object. The target keeps its own placement. */
 @Serializable
 class ScenePrefab private constructor(
-    @Serializable(with = ForCompoundNBT::class) private val contents: CompoundTag,
+    @Serializable(with = ForCompoundNBT::class)
+    private val contents: CompoundTag,
 ) {
-    fun write(output: OutputStream) = NBTFormat.serialize(serializer(), this).save(output)
+    fun write(output: OutputStream) {
+        val tag = NBTFormat.serialize(serializer(), this)
+        val text = SnbtPrinterTagVisitor("  ", 0, ArrayList()).visit(tag) + "\n"
+        output.write(text.toByteArray(Charsets.UTF_8))
+    }
 
-    fun applyTo(owner: SceneObject) {
-        val application = Application(owner.address, owner.scene)
+    fun applyTo(owner: SceneObject) = applyTo(owner, syncOnly = false)
+
+    internal fun insertion(owner: SceneObject, preferredName: String): SceneEdit.Branch {
+        val id = UUID.randomUUID()
+        var name = preferredName
+        var suffix = 2
+        while (owner.children.any { it.name == name }) name = "$preferredName (${suffix++})"
+        val context = object : SceneContext {
+            override val side = owner.scene.context.side
+            override fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? = null
+        }
+        val branch = Scene(context).use { scene ->
+            val root = scene.create(name, id)
+            applyTo(root)
+            SceneTreeData.writeNode(root, syncOnly = false)
+        }
+        return SceneEdit.Branch(owner.address, id, null, branch)
+    }
+
+    internal fun applyTo(owner: SceneObject, syncOnly: Boolean, preserveIds: Boolean = false) {
+        val application = Application(owner.address, owner.scene, syncOnly, preserveIds)
         application.apply(application.prepare(owner, contents, place = false))
     }
 
     companion object {
-        fun read(input: InputStream): ScenePrefab = NBTFormat.deserialize(serializer(), input.loadAsNBT())
+        const val EXTENSION = ".prefab"
+
+        fun empty(): ScenePrefab = ScenePrefab(CompoundTag())
+
+        internal fun isBinaryNbt(bytes: ByteArray): Boolean =
+            bytes.firstOrNull() == Tag.TAG_COMPOUND && bytes.getOrNull(1) == 0.toByte()
+
+        fun read(input: InputStream): ScenePrefab {
+            val bytes = input.readBytes()
+            val tag = if (isBinaryNbt(bytes)) {
+                DataInputStream(bytes.inputStream()).use(NbtIo::read)
+            } else {
+                TagParser.parseTag(bytes.decodeToString().removePrefix("\uFEFF"))
+            }
+            return NBTFormat.deserialize(serializer(), tag)
+        }
 
         fun capture(owner: SceneObject): ScenePrefab {
             check(!owner.isRemoved && !owner.scene.isClosed) { "Cannot capture a removed scene object" }
-            return ScenePrefab(SceneTreeData.write(owner, syncOnly = false, includeImported = true).copy())
+            return ScenePrefab(SceneTreeData.write(owner, syncOnly = false))
+        }
+
+        internal fun insert(parent: SceneObject, id: UUID, data: CompoundTag, syncOnly: Boolean) {
+            val name = data.getString("name")
+            requireUniqueName(parent.children, name)
+            require(parent.scene.resolve(SceneAddress(id)) == null) { "Duplicate scene object ID $id" }
+            val application = Application(parent.address, parent.scene, syncOnly, preserveIds = true, branchId = id)
+            application.apply(application.prepare(null, data, id, name), parent)
         }
     }
 
-    private class Application(anchor: SceneAddress, private val scene: Scene) {
+    private class Application(
+        anchor: SceneAddress, private val scene: Scene, private val syncOnly: Boolean,
+        private val preserveIds: Boolean = false, branchId: UUID? = null,
+    ) {
         private val prefix = buildString {
             append(anchor.instanceId)
             for ((name, occurrence) in anchor.importedPath) append('/').append(name.length).append(':').append(name)
                 .append(':').append(occurrence)
         }
-        private val ids = HashSet<UUID>()
+        private val ids = HashSet<UUID>().apply { branchId?.let(::add) }
         private val targets = HashSet<SceneObject>()
 
         fun prepare(
@@ -53,6 +106,7 @@ class ScenePrefab private constructor(
                         require(componentId !in this) { "Duplicate prefab component ID $componentId" }
                         val value = SceneComponentData.readPrefab(requireNotNull(stored.compound(key)))
                         SceneComponentData.validatePrefab(owner, componentId, value)
+                        if (syncOnly) require(SceneComponentData.synced(value.data)) { "Component cannot be edited over the network" }
                         put(componentId, value)
                     }
                 }
@@ -65,10 +119,11 @@ class ScenePrefab private constructor(
                 val childName = child.getString("name")
                 require(childName.isNotBlank() && names.add(childName)) { "Invalid or duplicate prefab name '$childName'" }
                 val existing = scene.resolve(SceneAddress(sourceId))?.takeIf { owner != null && it.parent === owner }
-                val instanceId = existing?.createdId ?: UUID.nameUUIDFromBytes("$prefix/$sourceId".toByteArray(Charsets.UTF_8))
+                val instanceId = if (preserveIds) sourceId else
+                    existing?.createdId ?: instanceId(sourceId)
                 val target = existing ?: scene.resolve(SceneAddress(instanceId))
                 require(target == null || owner != null && target.parent === owner) { "Prefab object $instanceId has another parent" }
-                require(owner?.children?.none { it !== target && it.name == childName } != false) {
+                require(owner?.children?.none { it !== target && !it.isModelMount && it.name == childName } != false) {
                     "Prefab name '$childName' conflicts with an existing child"
                 }
                 prepare(target, child, instanceId, childName)
@@ -84,10 +139,43 @@ class ScenePrefab private constructor(
                 requireNotNull(SceneTreeData.readPose(it)) { "Invalid prefab pose" }
             } else null
             val enabled = if (place && data.contains("enabled")) data.getBoolean("enabled") else null
-            return Edit(owner, id, name, pose, enabled, components, children, overrides)
+            val mounts = data.compound("mounts")
+            if (syncOnly && mounts != null) require(SceneTreeData.syncedMounts(mounts) == mounts) {
+                "Model overrides contain components that cannot be edited over the network"
+            }
+            return Edit(owner, id, name, pose, enabled, components, children, overrides, mounts?.let { prepareMounts(owner, it) })
         }
 
-        fun apply(root: Edit) {
+        private fun instanceId(sourceId: UUID): UUID =
+            UUID.nameUUIDFromBytes("$prefix/$sourceId".encodeToByteArray())
+
+        private fun prepareMounts(owner: SceneObject?, mounts: CompoundTag): CompoundTag {
+            if (preserveIds) return mounts
+            return mounts.copy().apply {
+                for (key in allKeys) {
+                    val mountKey = UUID.fromString(key)
+                    val loaded = owner?.children?.firstOrNull { it.modelMountKey == mountKey }
+                    fun remap(node: CompoundTag) {
+                        if (node.hasUUID("id")) {
+                            val id = node.getUUID("id")
+                            require(ids.add(id)) { "Duplicate prefab object ID $id" }
+                            val existing = scene.resolve(SceneAddress(id))
+                            val inMount = loaded != null && generateSequence(existing) { it.parent }.any { it === loaded }
+                            val deferred = owner != null && SceneTreeData.hasMountTarget(owner, mountKey, id)
+                            if (!inMount && !deferred) node.putUUID("id", instanceId(id))
+                        }
+                        for (child in node.entries("children")) remap(child)
+                        for (override in node.entries("overrides")) remap(override)
+                        node.compound("mounts")?.let { nested ->
+                            for (entry in nested.allKeys) remap(requireNotNull(nested.compound(entry)))
+                        }
+                    }
+                    remap(requireNotNull(compound(key)))
+                }
+            }
+        }
+
+        fun apply(root: Edit, parent: SceneObject? = null) {
             val rollback = ArrayDeque<() -> Unit>()
             val ready = ArrayList<Pair<SceneObject, Map<UUID, SceneComponentData.Value>>>()
             val activate = ArrayList<SceneObject>()
@@ -116,12 +204,20 @@ class ScenePrefab private constructor(
                     }
                 }
                 if (edit.components.isNotEmpty()) ready.add(node to edit.components)
+                edit.mounts?.let { mounts ->
+                    val previous = SceneTreeData.write(node, syncOnly = false).getCompound("mounts")
+                    val next = overlayMounts(previous, mounts)
+                    rollback.addFirst {
+                        SceneTreeData.updateMounts(node, previous, syncOnly = false)
+                    }
+                    SceneTreeData.updateMounts(node, next, syncOnly)
+                }
                 for (child in edit.children) prepareNodes(child, node)
                 for (override in edit.overrides) prepareNodes(override, null)
             }
 
             try {
-                prepareNodes(root, null)
+                prepareNodes(root, parent)
                 for ((owner, components) in ready) {
                     for ((id, value) in components) {
                         val previous = owner.component(id)?.let { SceneComponentData.Value(it, owner.componentEnabled(id)) }
@@ -157,7 +253,45 @@ class ScenePrefab private constructor(
         val components: Map<UUID, SceneComponentData.Value>,
         val children: List<Edit>,
         val overrides: List<Edit>,
+        val mounts: CompoundTag?,
     )
+}
+
+private fun overlayMounts(previous: CompoundTag, incoming: CompoundTag): CompoundTag = previous.copy().apply {
+    for (key in incoming.allKeys) {
+        val data = requireNotNull(incoming.compound(key))
+        put(key, overlayMountNode(getCompound(key), data))
+    }
+}
+
+private fun overlayMountNode(previous: CompoundTag, incoming: CompoundTag): CompoundTag = previous.copy().apply {
+    for (key in incoming.allKeys) {
+        when (key) {
+            "children", "overrides" -> {
+                val identity = if (key == "children") "id" else "path"
+                val merged = entries(key).associateByTo(LinkedHashMap()) { it.get(identity) }
+                for (entry in incoming.entries(key)) {
+                    val id = requireNotNull(entry.get(identity))
+                    merged[id] = merged[id]?.let { overlayMountNode(it, entry) } ?: entry.copy()
+                }
+                if (key == "children") {
+                    val names = HashSet<String>()
+                    require(merged.values.all { names.add(it.getString("name")) }) {
+                        "Conflicting prefab names in model mount"
+                    }
+                }
+                put(key, ListTag().apply { addAll(merged.values) })
+            }
+            "components" -> {
+                val components = getCompound(key)
+                val next = requireNotNull(incoming.compound(key))
+                for (binding in next.allKeys) components.put(binding, requireNotNull(next.get(binding)).copy())
+                put(key, components)
+            }
+            "mounts" -> put(key, overlayMounts(getCompound(key), requireNotNull(incoming.compound(key))))
+            else -> put(key, requireNotNull(incoming.get(key)).copy())
+        }
+    }
 }
 
 private fun CompoundTag.compound(key: String): CompoundTag? =

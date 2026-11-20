@@ -8,6 +8,8 @@
   "scope.loaded": "All loaded",
   "create_empty": "Create empty object",
   "create_child": "Create empty child",
+  "add_node": "Add node",
+  "remove_node": "Remove node",
   "unparent": "Move out to the world",
   "duplicate": "Duplicate",
   "reset_transform": "Reset rotation and scale",
@@ -17,5 +19,9 @@
   "favorite_remove": "Remove from favorites",
   "copy_id": "Copy UUID",
   "id_copied": "UUID copied",
+  "edit_conflict": "The edit was rejected. The scene has been refreshed from the server.",
+  "prefab_read_failed": "Could not open the prefab: %s",
+  "prefab_spawn_failed": "The server could not place this prefab. Check the component types and permissions.",
+  "new_prefab": "New Prefab",
   "delete": "Delete"
 }

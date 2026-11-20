@@ -1,0 +1,152 @@
+@file:UseSerializers(ForUuid::class, ForCompoundNBT::class)
+
+package ru.hollowhorizon.hollowengine.common.scene
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
+import net.minecraft.nbt.CompoundTag
+import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
+import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
+import java.util.UUID
+
+/** A reversible change to one target within a scene. The old value is the precondition for the edit. */
+@Serializable
+sealed interface SceneEdit {
+    val target: SceneAddress
+    fun inverse(): SceneEdit
+
+    @Serializable
+    @SerialName("component")
+    data class Component(
+        override val target: SceneAddress, val id: UUID, val before: CompoundTag?, val after: CompoundTag?,
+    ) : SceneEdit {
+        override fun inverse() = copy(before = after, after = before)
+    }
+
+    @Serializable
+    @SerialName("pose")
+    data class Pose(
+        override val target: SceneAddress, val before: CompoundTag?, val after: CompoundTag?,
+    ) : SceneEdit {
+        override fun inverse() = copy(before = after, after = before)
+    }
+
+    @Serializable
+    @SerialName("rename")
+    data class Rename(override val target: SceneAddress, val before: String, val after: String) : SceneEdit {
+        override fun inverse() = copy(before = after, after = before)
+    }
+
+    @Serializable
+    @SerialName("enable")
+    data class Enable(override val target: SceneAddress, val before: Boolean, val after: Boolean) : SceneEdit {
+        override fun inverse() = copy(before = after, after = before)
+    }
+
+    @Serializable
+    @SerialName("move")
+    data class Move(override val target: SceneAddress, val before: SceneAddress, val after: SceneAddress) : SceneEdit {
+        override fun inverse() = copy(before = after, after = before)
+    }
+
+    /** [target] is the parent. A null branch means the child is absent. */
+    @Serializable
+    @SerialName("branch")
+    data class Branch(
+        override val target: SceneAddress, val id: UUID, val before: CompoundTag?, val after: CompoundTag?,
+    ) : SceneEdit {
+        override fun inverse() = copy(before = after, after = before)
+    }
+}
+
+/**
+ * Applies an editor operation under [root], returning false when its target has changed or gone away.
+ * A network edit can only write components allowed by the registry's sync policy.
+ */
+fun SceneEdit.applyTo(root: SceneObject, syncOnly: Boolean = false): Boolean {
+    if (root.isRemoved || root.scene.isClosed) return false
+    val node = root.resolveEditTarget(target) ?: return false
+    return when (this) {
+        is SceneEdit.Component -> applyComponent(node, syncOnly)
+        is SceneEdit.Pose -> applyPose(node)
+        is SceneEdit.Rename -> if (node.createdId == null || node.isModelMount || node.name != before) false else {
+            node.rename(after)
+            true
+        }
+        is SceneEdit.Enable -> if (node.enabled != before) false else {
+            node.setEnabled(after)
+            true
+        }
+        is SceneEdit.Move -> {
+            val parent = root.resolveEditTarget(after)
+            if (node === root || node.isModelMount || parent == null || node.parent?.address != before) false else {
+                node.reparent(parent)
+                true
+            }
+        }
+        is SceneEdit.Branch -> applyBranch(node, syncOnly)
+    }
+}
+
+internal fun SceneObject.resolveEditTarget(target: SceneAddress): SceneObject? {
+    val node = scene.resolve(target) ?: return null
+    for (ancestor in generateSequence(node) { it.parent }) {
+        if (ancestor === this) return node
+    }
+    return null
+}
+
+internal fun SceneObject.editComponentData(id: UUID, syncOnly: Boolean): CompoundTag? =
+    component(id)?.let { SceneComponentData.encode(it, componentEnabled(id), syncOnly) }
+
+internal fun SceneObject.editPoseData(): CompoundTag? =
+    (if (createdId == null) importedRestTransform else localTransform)?.let(SceneTreeData::writePose)
+
+internal fun SceneObject.editBranchData(syncOnly: Boolean): CompoundTag =
+    SceneTreeData.writeNode(this, syncOnly)
+
+/** Captures the canonical result after validation, including any defaults filled in on insert. */
+internal fun SceneEdit.withResult(root: SceneObject, syncOnly: Boolean): SceneEdit = when (this) {
+    is SceneEdit.Component -> copy(after = root.resolveEditTarget(target)?.editComponentData(id, syncOnly))
+    is SceneEdit.Pose -> copy(after = root.resolveEditTarget(target)?.editPoseData())
+    is SceneEdit.Branch -> copy(after = root.resolveEditTarget(SceneAddress(id))?.editBranchData(syncOnly))
+    else -> this
+}
+
+private fun SceneEdit.Component.applyComponent(node: SceneObject, syncOnly: Boolean): Boolean {
+    val current = node.component(id)
+    if (syncOnly && current != null && !SceneComponentData.synced(current)) return false
+    if (node.editComponentData(id, syncOnly) != before) return false
+    val data = after
+    if (data == null) {
+        node.detach(id)
+        return true
+    }
+    if (syncOnly) return SceneComponentData.set(node, id, data, syncOnly = true)
+    val value = SceneComponentData.readPrefab(data)
+    SceneComponentData.validatePrefab(node, id, value)
+    SceneComponentData.put(node, id, value)
+    return true
+}
+
+private fun SceneEdit.Pose.applyPose(node: SceneObject): Boolean {
+    if (node.editPoseData() != before) return false
+    val pose = after?.let { SceneTreeData.readPose(it) ?: return false }
+    if (node.createdId == null) node.setImportedRestTransform(pose)
+    else node.localTransform.set(pose ?: return false)
+    return true
+}
+
+private fun SceneEdit.Branch.applyBranch(parent: SceneObject, syncOnly: Boolean): Boolean {
+    val child = parent.scene.resolve(SceneAddress(id))
+    if (child != null && (child.parent !== parent || child.isModelMount)) return false
+    if (child?.editBranchData(syncOnly) != before) return false
+    if (after == null) {
+        child?.remove()
+        return true
+    }
+    if (child != null) return false
+    ScenePrefab.insert(parent, id, after, syncOnly)
+    return true
+}

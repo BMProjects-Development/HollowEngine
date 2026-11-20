@@ -2,6 +2,16 @@ package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.AudioFileExtensions
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.prefab.PrefabEditorPanel
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+
+internal fun newPrefabAction(ide: HollowIdeContext, directory: String): HollowIdeProjectActionEntry {
+    val title = "hollowengine.gui.ide.objects.new_prefab".lang
+    return HollowIdeProjectActionEntry(title, PartIcons.BONE) {
+        ide.createFile(directory, title, "prefab", ScenePrefab.EXTENSION) { ScenePrefab.empty().bytes() }
+    }
+}
 
 internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
     modelEditor: HollowIdeFileEditor,
@@ -15,6 +25,15 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
     shaderGraphEditor: HollowIdeFileEditor,
     textEditor: HollowIdeFileEditor,
 ) {
+    register(
+        HollowIdeFileType.extensions(
+            id = "prefab",
+            extensions = listOf(ScenePrefab.EXTENSION),
+            priority = 278,
+            loader = { _, bytes -> HollowIdePrefabDocument(bytes) },
+            editor = { PrefabEditorPanel(it) },
+        ),
+    )
     register(
         HollowIdeFileType.extensions(
             id = "material",

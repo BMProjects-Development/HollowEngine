@@ -40,6 +40,8 @@ class VfxPlayback(
 
     fun stop(immediate: Boolean) = instance.stop(immediate)
 
+    fun close() = instance.close()
+
     /** Follows whatever it is bound to, then advances the simulation. */
     fun update(dt: Float, partialTick: Float, gameTime: Float, camera: Vec3) {
         val next = entity?.getPosition(partialTick)?.add(0.0, entity.bbHeight * 0.5, 0.0) ?: position
@@ -74,23 +76,31 @@ class VfxScene(private val environment: VfxEnvironment) {
     val isEmpty: Boolean get() = playbacks.isEmpty()
 
     fun play(handle: Int, asset: String, position: Vec3, entity: Entity?, data: CompoundTag): VfxPlayback? {
-        val effect = VfxAssets[asset] ?: return null
-
-        val instance = VfxInstance(effect, asset, environment)
+        val instance = VfxAssets.instantiate(asset, environment) ?: return null
         instance.moveTo(position, resetAnchor = true)
 
         val playback = VfxPlayback(handle, instance, entity)
         playback.moveTo(position)
         if (!data.isEmpty) playback.applyData(data)
 
-        playbacks.removeAll { it.handle == handle }
+        val iter = playbacks.iterator()
+        while (iter.hasNext()) {
+            val existing = iter.next()
+            if (existing.handle == handle) {
+                existing.close()
+                iter.remove()
+            }
+        }
         playbacks += playback
         return playback
     }
 
     fun of(handle: Int): VfxPlayback? = playbacks.firstOrNull { it.handle == handle }
 
-    fun clear() = playbacks.clear()
+    fun clear() {
+        playbacks.forEach(VfxPlayback::close)
+        playbacks.clear()
+    }
 
     /** Advances everything with the time the game is keeping, seen from [camera]. */
     fun update(camera: Vec3) {
@@ -107,7 +117,14 @@ class VfxScene(private val environment: VfxEnvironment) {
             playback.instance.budget = budget
             playback.update(dt, partialTick, now, camera)
         }
-        playbacks.removeAll { it.isFinished }
+        val iter = playbacks.iterator()
+        while (iter.hasNext()) {
+            val playback = iter.next()
+            if (playback.isFinished) {
+                playback.close()
+                iter.remove()
+            }
+        }
     }
 
     fun forEachInstance(action: (VfxInstance, Vec3) -> Unit) {
@@ -142,6 +159,7 @@ object VfxScenes {
     fun current(): VfxScene? {
         val current = Minecraft.getInstance().level ?: return null
         if (level !== current) {
+            scene?.clear()
             level = current
             scene = VfxScene(VfxWorldEnvironment(current))
         }

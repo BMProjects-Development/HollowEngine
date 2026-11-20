@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorModel
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 
 /**
  * Model, that can be attached to the bone or entity.
@@ -18,7 +19,7 @@ import ru.hollowhorizon.hollowengine.common.models.ModelRig
  * [rig] allows to customize model with special components or decorations.
  */
 @Registerable
-@Attach(Entity::class)
+@Attach(Entity::class, SceneObject::class)
 @Syncable
 @Serializable
 @EditorIcon("hollowengine:textures/gui/icons/file_model.svg")

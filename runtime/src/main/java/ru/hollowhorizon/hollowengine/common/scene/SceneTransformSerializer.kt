@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForQuatF
+import kotlin.math.abs
 
 /** The saved and network representation of a node's local transform. */
 internal object SceneTransformSerializer : KSerializer<TrsTransformF> {
@@ -41,5 +42,6 @@ internal fun TrsTransformF.copyValidatedPoseTo(destination: TrsTransformF): TrsT
     if (!norm.isFinite() || norm == 0f || !translation.x.isFinite() || !translation.y.isFinite() ||
         !translation.z.isFinite() || !scale.x.isFinite() || !scale.y.isFinite() || !scale.z.isFinite()
     ) return null
-    return destination.setCompositionOf(translation, rotation.normed(), scale)
+    val validatedRotation = if (abs(norm - 1f) <= 1e-6f) rotation else rotation.normed()
+    return destination.setCompositionOf(translation, validatedRotation, scale)
 }

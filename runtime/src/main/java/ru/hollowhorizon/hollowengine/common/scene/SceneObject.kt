@@ -1,9 +1,13 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.ListTag
 import ru.hollowhorizon.hollowengine.common.models.ModelNodeSource
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import java.util.LinkedHashMap
+import java.util.LinkedHashSet
 import java.util.UUID
 
 private val EMPTY_WEIGHTS = FloatArray(0)
@@ -16,13 +20,31 @@ class SceneObject internal constructor(
     val createdId: UUID?,
     occurrence: Int,
     internal val isSynthetic: Boolean = false,
+    internal val modelMountKey: UUID? = null,
 ) : ComponentOwner {
+    internal val isModelMount: Boolean get() = modelMountKey != null
+    internal var mounts: CompoundTag? = null
+    internal var unresolvedOverrides: ListTag? = null
+    internal var modelMountReady = false
+    internal var defaultComponents: MutableMap<UUID, Any>? = null
+    internal var removedDefaults: MutableSet<UUID>? = null
     internal var physicalParent: SceneObject? = physicalParent
         private set
     private var ownChildren: MutableList<SceneObject>? = null
     internal val physicalChildren: List<SceneObject> get() = ownChildren ?: emptyList()
     internal var childrenRevision: Int = 0
         private set
+    internal var branchRevision: Int = 0
+        private set
+
+    internal fun markBranchChanged() {
+        scene.markChanged()
+        var node: SceneObject? = this
+        while (node != null) {
+            node.branchRevision++
+            node = node.physicalParent
+        }
+    }
     private var visibleChildren: List<SceneObject>? = null
     private var childIndex: ChildIndex? = null
     private var componentState: SceneComponentStore? = null
@@ -34,7 +56,8 @@ class SceneObject internal constructor(
     val children: List<SceneObject>
         get() = visibleChildren ?: buildList { collectVisibleChildren(this) }.also { visibleChildren = it }
     /** Moves between synthetic transforms preserve this logical parent. */
-    val parent: SceneObject? = if (physicalParent?.isSynthetic == true) physicalParent.parent else physicalParent
+    var parent: SceneObject? = if (physicalParent?.isSynthetic == true) physicalParent.parent else physicalParent
+        private set
     override val components: Map<UUID, Any> get() = componentState?.components ?: emptyMap()
     override fun component(id: UUID): Any? = componentState?.component(id)
     var name: String = name
@@ -85,6 +108,7 @@ class SceneObject internal constructor(
         require(createdId == null && !isSynthetic) { "Rest overrides require an imported scene object" }
         importedRestTransform = transform?.let { TrsTransformF().set(it) }
         (importedRestTransform ?: modelSource?.restTransform)?.let(localTransform::set)
+        markBranchChanged()
     }
 
     internal fun includeSyntheticGeometry() {
@@ -95,7 +119,7 @@ class SceneObject internal constructor(
         val state = modelState ?: return
         if (state.visible != visible) {
             state.visible = visible
-            scene.markChanged()
+            markBranchChanged()
             observer?.onActivityChanged(isActive)
         }
         if (includeChildren) ownChildren?.forEach { it.setModelVisibility(visible) }
@@ -146,7 +170,7 @@ class SceneObject internal constructor(
         override fun markDirty() {
             super.markDirty()
             worldTransformDirty = true
-            scene.markChanged()
+            if (modelState == null) markBranchChanged()
         }
     }
 
@@ -195,7 +219,7 @@ class SceneObject internal constructor(
         name = value
         occurrence = 1
         index?.add(this)
-        scene.markChanged()
+        markBranchChanged()
     }
 
     fun create(name: String, id: UUID = UUID.randomUUID()): SceneObject = scene.mutate {
@@ -204,11 +228,16 @@ class SceneObject internal constructor(
         scene.createObject(this, name, id).also(::addChild)
     }
 
+    internal fun createModelMount(name: String, id: UUID = UUID.randomUUID(), key: UUID = id): SceneObject = scene.mutate {
+        checkAttached()
+        scene.createObject(this, name, id, modelMountKey = key).also(::addChild)
+    }
+
     fun importChild(name: String): SceneObject = scene.mutate {
         checkAttached()
         require(name.isNotBlank()) { "Scene object name cannot be blank" }
         val siblings = children
-        require(siblings.none { it.createdId != null && it.name == name }) { "Duplicate sibling name: $name" }
+        require(siblings.none { it.createdId != null && !it.isModelMount && it.name == name }) { "Duplicate sibling name: $name" }
         val occurrence = (siblings.asSequence().filter { it.createdId == null && it.name == name }
             .maxOfOrNull { it.occurrence } ?: 0) + 1
         scene.createObject(this, name, null, occurrence).also(::addChild)
@@ -218,7 +247,7 @@ class SceneObject internal constructor(
         checkAttached()
         if (enabled != value) {
             enabled = value
-            scene.markChanged()
+            markBranchChanged()
             val failures = SceneFailures()
             updateBranchActivity()
             notifyBranchActivity(failures)
@@ -226,12 +255,129 @@ class SceneObject internal constructor(
         }
     }
 
-    override fun attach(value: Any, id: UUID, enabled: Boolean): UUID = componentSet.add(value, id, enabled)
+    /** Moves an authored child to another node in the same scene, keeping the child's local pose. */
+    fun reparent(newParent: SceneObject) = scene.mutate {
+        checkAttached()
+        newParent.checkAttached()
+        require(createdId != null && parent != null) { "Only authored children can be moved" }
+        require(newParent.scene === scene && !newParent.isSynthetic) { "Invalid scene parent" }
+        if (parent === newParent) return@mutate
+        var ancestor: SceneObject? = newParent
+        while (ancestor != null) {
+            require(ancestor !== this) { "Cannot move a node below itself" }
+            ancestor = ancestor.parent
+        }
+        requireUniqueName(newParent.children, name)
+        unlinkForReconciliation()
+        linkReconciled(newParent, name)
+        val failures = SceneFailures()
+        refreshActivity(failures)
+        failures.throwIfAny()
+    }
+
+    // Snapshot reconciliation validates the destination tree before changing any parent links.
+    internal fun unlinkForReconciliation() {
+        checkNotNull(physicalParent).forgetChild(this)
+    }
+
+    internal fun linkReconciled(newParent: SceneObject, newName: String) {
+        name = newName
+        physicalParent = newParent
+        parent = newParent
+        newParent.addChild(this)
+        worldTransformDirty = true
+    }
+
+    internal fun orderReconciledChildren(ordered: List<SceneObject>) {
+        val children = ownChildren ?: return
+        if (ordered.size < 2) return
+        var next = 0
+        var changed = false
+        for (index in children.indices) {
+            val child = children[index]
+            if (child.createdId == null || child.isModelMount) continue
+            val expected = ordered[next++]
+            if (child !== expected) {
+                children[index] = expected
+                changed = true
+            }
+        }
+        if (changed) {
+            childrenRevision++
+            invalidateVisibleChildren()
+            markBranchChanged()
+        }
+    }
+
+    internal fun refreshActivity(failures: SceneFailures) {
+        updateBranchActivity()
+        notifyBranchActivity(failures)
+    }
+
+    override fun attach(value: Any, id: UUID, enabled: Boolean): UUID = componentSet.add(value, id, enabled).also {
+        removedDefaults?.let { removed ->
+            if (removed.remove(id) && removed.isEmpty()) removedDefaults = null
+        }
+    }
     internal fun restoreUnknown(value: Any, id: UUID) = componentSet.restoreUnknown(value, id)
     override fun setComponent(id: UUID, value: Any) = componentSet.set(id, value)
     override fun componentEnabled(id: UUID): Boolean = componentState?.enabled(id) == true
     override fun setComponentEnabled(id: UUID, enabled: Boolean) = componentSet.setEnabled(id, enabled)
-    override fun detach(id: UUID): Boolean = componentState?.remove(id) == true
+    override fun detach(id: UUID): Boolean = detachInternal(id, recordDefaultRemoval = true)
+
+    internal fun detachInternal(id: UUID, recordDefaultRemoval: Boolean): Boolean {
+        if (componentState?.remove(id) != true) return false
+        if (recordDefaultRemoval && defaultComponents?.containsKey(id) == true) {
+            val removed = removedDefaults ?: LinkedHashSet<UUID>().also { removedDefaults = it }
+            if (removed.add(id)) markBranchChanged()
+        }
+        return true
+    }
+
+    internal fun isUnchangedDefault(id: UUID, value: Any): Boolean =
+        defaultComponents?.get(id) == value && componentEnabled(id)
+
+    internal fun setDefaultComponent(id: UUID, value: Any) {
+        val defaults = defaultComponents ?: LinkedHashMap<UUID, Any>().also { defaultComponents = it }
+        val previousDefault = defaults.put(id, value)
+        if (removedDefaults?.contains(id) == true) return
+        val current = component(id)
+        if (current == null) {
+            if (previousDefault == null) attach(value, id)
+        } else if (previousDefault != null && current == previousDefault && current != value) {
+            if (current::class == value::class) setComponent(id, value)
+            else {
+                detachInternal(id, recordDefaultRemoval = false)
+                attach(value, id)
+            }
+        }
+    }
+
+    internal fun removeDefaultComponent(id: UUID) {
+        val previousDefault = defaultComponents?.remove(id)
+        if (defaultComponents?.isEmpty() == true) defaultComponents = null
+        removedDefaults?.let { removed ->
+            if (removed.remove(id) && removed.isEmpty()) removedDefaults = null
+        }
+        if (previousDefault != null && component(id) == previousDefault) {
+            detachInternal(id, recordDefaultRemoval = false)
+        }
+    }
+
+    internal fun applyRemovedDefaults(ids: Set<UUID>, isSynced: (UUID) -> Boolean) {
+        val current = removedDefaults
+        val next = LinkedHashSet<UUID>()
+        if (current != null) {
+            for (id in current) {
+                if (id !in ids && !isSynced(id)) next.add(id)
+            }
+        }
+        next.addAll(ids)
+        val changed = current.orEmpty() != next
+        removedDefaults = next.takeIf { it.isNotEmpty() }
+        for (id in ids) detachInternal(id, recordDefaultRemoval = false)
+        if (changed) markBranchChanged()
+    }
 
     internal fun observe(value: SceneObjectObserver) {
         checkAttached()
@@ -256,7 +402,7 @@ class SceneObject internal constructor(
         val children = ownChildren ?: return
         if (children.remove(child)) {
             childrenRevision++
-            scene.markChanged()
+            markBranchChanged()
             if (children.isEmpty()) ownChildren = null
             if (!child.isSynthetic) logicalOwner()?.childIndex?.remove(child)
             invalidateVisibleChildren()
@@ -307,7 +453,7 @@ class SceneObject internal constructor(
         val children = ownChildren ?: ArrayList<SceneObject>().also { ownChildren = it }
         children.add(child)
         childrenRevision++
-        scene.markChanged()
+        markBranchChanged()
         if (!child.isSynthetic) logicalOwner()?.childIndex?.add(child)
         invalidateVisibleChildren()
     }
@@ -374,12 +520,12 @@ class SceneObject internal constructor(
 
         fun add(child: SceneObject) {
             if (child.createdId == null) imported[ScenePathSegment(child.name, child.occurrence)] = child
-            else createdNames.add(child.name)
+            else if (!child.isModelMount) createdNames.add(child.name)
         }
 
         fun remove(child: SceneObject) {
             if (child.createdId == null) imported.remove(ScenePathSegment(child.name, child.occurrence))
-            else createdNames.remove(child.name)
+            else if (!child.isModelMount) createdNames.remove(child.name)
         }
     }
 }

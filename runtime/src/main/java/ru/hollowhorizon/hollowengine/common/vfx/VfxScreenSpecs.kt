@@ -2,6 +2,13 @@ package ru.hollowhorizon.hollowengine.common.vfx
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
 
@@ -13,12 +20,22 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
  * an expression such as `1 - n.camera_distance / 32` makes it weaker the farther away the node is.
  */
 @Serializable
+@Registerable
+@Syncable
+@Attach(SceneObject::class)
+@EditorName("hollowengine.gui.vfx.node_post_effect")
+@EditorIcon("hollowengine:textures/gui/icons/vfx/node_post_effect.svg")
 @SerialName("hollowengine:vfx/post_effect")
 data class VfxPostEffectSpec(
+    @EditorHidden
     override val id: String = newVfxNodeId("post"),
+    @EditorHidden
     override val name: String = "Post Effect",
+    @EditorHidden
     override val enabled: Boolean = true,
+    @EditorHidden
     override val transform: VfxTransform = VfxTransform.IDENTITY,
+    @EditorHidden
     override val children: List<VfxNodeSpec> = emptyList(),
     /**
      * `namespace:path` of `assets/namespace/shaders/core/path.json`, or the location of a post effect
@@ -48,12 +65,22 @@ data class VfxPostEffectSpec(
  * `1 - n.camera_distance / 24`.
  */
 @Serializable
+@Registerable
+@Syncable
+@Attach(SceneObject::class)
+@EditorName("hollowengine.gui.vfx.node_camera_shake")
+@EditorIcon("hollowengine:textures/gui/icons/vfx/node_camera_shake.svg")
 @SerialName("hollowengine:vfx/camera_shake")
 data class VfxCameraShakeSpec(
+    @EditorHidden
     override val id: String = newVfxNodeId("shake"),
+    @EditorHidden
     override val name: String = "Camera Shake",
+    @EditorHidden
     override val enabled: Boolean = true,
+    @EditorHidden
     override val transform: VfxTransform = VfxTransform.IDENTITY,
+    @EditorHidden
     override val children: List<VfxNodeSpec> = emptyList(),
     val strength: VfxValue = VfxValue.ONE,
     /** Shakes per second. */
@@ -82,12 +109,22 @@ data class VfxCameraShakeSpec(
  * nothing else stands in front of. Terrain, entities and clouds stay over it.
  */
 @Serializable
+@Registerable
+@Syncable
+@Attach(SceneObject::class)
+@EditorName("hollowengine.gui.vfx.node_sky")
+@EditorIcon("hollowengine:textures/gui/icons/vfx/node_sky.svg")
 @SerialName("hollowengine:vfx/sky")
 data class VfxSkySpec(
+    @EditorHidden
     override val id: String = newVfxNodeId("sky"),
+    @EditorHidden
     override val name: String = "Sky",
+    @EditorHidden
     override val enabled: Boolean = true,
+    @EditorHidden
     override val transform: VfxTransform = VfxTransform(position = Vec3f(0f, 200f, 0f)),
+    @EditorHidden
     override val children: List<VfxNodeSpec> = emptyList(),
     /** `namespace:path` of `assets/namespace/shaders/core/path.json`. */
     val shader: String = "hollowengine:vfx/sky/shockwave",

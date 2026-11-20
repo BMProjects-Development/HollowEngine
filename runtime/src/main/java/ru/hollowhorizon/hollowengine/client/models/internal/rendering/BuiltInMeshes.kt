@@ -1,8 +1,7 @@
-package ru.hollowhorizon.hollowengine.client.vfx.render
+package ru.hollowhorizon.hollowengine.client.models.internal.rendering
 
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxPrimitiveGeometry.Companion.FLOATS
-import ru.hollowhorizon.hollowengine.common.vfx.VfxPrimitive
-import ru.hollowhorizon.hollowengine.common.vfx.VfxPrimitiveKind
+import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
+import ru.hollowhorizon.hollowengine.common.models.MeshShape
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -11,22 +10,23 @@ import kotlin.math.sin
  * A built-in mesh on the CPU, one block across: [FLOATS] floats per vertex (position, normal,
  * texture coordinate) and counter-clockwise triangles seen from outside.
  */
-class VfxPrimitiveGeometry(val vertices: FloatArray, val indices: IntArray) {
+internal class BuiltInMeshData(val vertices: FloatArray, val indices: IntArray) {
     companion object {
         const val FLOATS = 8
     }
 }
 
-/** The geometry of every built-in mesh an effect has asked for, built once. */
-object VfxPrimitiveMeshes {
-    private val built = HashMap<VfxPrimitive, VfxPrimitiveGeometry>()
+/** Built-in meshes are shared by scene objects and particle batches. */
+internal object BuiltInMeshes {
+    private val built = HashMap<MeshGeometry, BuiltInMeshData>()
 
     @Synchronized
-    fun of(primitive: VfxPrimitive): VfxPrimitiveGeometry = built.getOrPut(primitive) {
-        when (primitive.kind) {
-            VfxPrimitiveKind.CUBE -> cube()
-            VfxPrimitiveKind.SPHERE -> sphere(primitive.segments)
-            VfxPrimitiveKind.CYLINDER -> cylinder(primitive.segments, primitive.caps)
+    fun of(geometry: MeshGeometry): BuiltInMeshData = built.getOrPut(geometry) {
+        when (geometry.shape) {
+            MeshShape.PLANE -> plane()
+            MeshShape.CUBE -> cube()
+            MeshShape.SPHERE -> sphere(geometry.segments)
+            MeshShape.CYLINDER -> cylinder(geometry.segments, geometry.caps)
         }
     }
 
@@ -46,11 +46,22 @@ object VfxPrimitiveMeshes {
             indices += a; indices += b; indices += c
         }
 
-        fun build() = VfxPrimitiveGeometry(vertices.toFloatArray(), indices.toIntArray())
+        fun build() = BuiltInMeshData(vertices.toFloatArray(), indices.toIntArray())
+    }
+
+    private fun plane(): BuiltInMeshData {
+        val builder = Builder()
+        builder.vertex(-0.5f, -0.5f, 0f, 0f, 0f, 1f, 0f, 1f)
+        builder.vertex(0.5f, -0.5f, 0f, 0f, 0f, 1f, 1f, 1f)
+        builder.vertex(0.5f, 0.5f, 0f, 0f, 0f, 1f, 1f, 0f)
+        builder.vertex(-0.5f, 0.5f, 0f, 0f, 0f, 1f, 0f, 0f)
+        builder.triangle(0, 1, 2)
+        builder.triangle(0, 2, 3)
+        return builder.build()
     }
 
     /** Six faces, each with the whole texture; the two edge axes of a face cross into its normal. */
-    private fun cube(): VfxPrimitiveGeometry {
+    private fun cube(): BuiltInMeshData {
         val builder = Builder()
         val faces = listOf(
             floatArrayOf(1f, 0f, 0f, 0f, 0f, -1f, 0f, 1f, 0f),
@@ -77,7 +88,7 @@ object VfxPrimitiveMeshes {
         return builder.build()
     }
 
-    private fun sphere(segments: Int): VfxPrimitiveGeometry {
+    private fun sphere(segments: Int): BuiltInMeshData {
         val builder = Builder()
         val rings = (segments / 2).coerceAtLeast(2)
         for (ring in 0..rings) {
@@ -103,7 +114,7 @@ object VfxPrimitiveMeshes {
         return builder.build()
     }
 
-    private fun cylinder(segments: Int, caps: Boolean): VfxPrimitiveGeometry {
+    private fun cylinder(segments: Int, caps: Boolean): BuiltInMeshData {
         val builder = Builder()
         for (slice in 0..segments) {
             val theta = TAU * slice / segments

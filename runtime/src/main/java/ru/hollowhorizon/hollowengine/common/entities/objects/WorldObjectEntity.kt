@@ -24,6 +24,7 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.registry.ModEntities
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
+import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import java.util.Optional
@@ -74,7 +75,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         get() {
             objectRoot?.let { return it }
             check(!isRemoved) { "Cannot create a scene for a removed world object" }
-            val context = if (level().isClientSide) clientSceneContext() else ServerSceneContext
+            val context = if (level().isClientSide) clientSceneContext() else SceneContext.SERVER_EMPTY
             return Scene(context).create("object", id = uuid).also { objectRoot = it }
         }
 
@@ -204,7 +205,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         if (!level().isClientSide) {
             val root = objectRoot
             if (root != null && root.scene.revision != syncedSceneRevision) {
-                entityData.set(SCENE_COMPONENTS, SceneTreeData.write(root, syncOnly = true))
+                entityData.set(SCENE_COMPONENTS, SceneTreeData.writeNode(root, syncOnly = true))
                 syncedSceneRevision = root.scene.revision
             }
         }
@@ -278,9 +279,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         super.onSyncedDataUpdated(accessor)
         when (accessor) {
             SCENE_COMPONENTS -> if (level().isClientSide) {
-                val data = entityData.get(SCENE_COMPONENTS)
-                if (!data.isEmpty || objectRoot != null) SceneTreeData.apply(sceneObject, data, syncOnly = true)
-                onComponentsChanged()
+                applySceneState(entityData.get(SCENE_COMPONENTS))
             }
 
             OFFSET, ROTATION, SCALE -> when {
@@ -307,8 +306,14 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         }
     }
 
+    internal fun applySceneState(data: CompoundTag) {
+        if (!data.isEmpty || objectRoot != null) SceneTreeData.apply(sceneObject, data, syncOnly = true)
+        onComponentsChanged()
+    }
+
     /** The components changed, and with them what the scene window shows for this object. */
     fun onComponentsChanged() {
+        AttachmentRegistry.attachmentsOrNull(this)?.pruneInvalidRuntime()
         WorldObjects.changed(level())
     }
 
@@ -364,8 +369,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         data.put("WorldRotation", entityData.get(WORLD_ROTATION).let { newFloatList(it.x, it.y, it.z, it.w) })
         data.put("WorldScale", entityData.get(WORLD_SCALE).let { newFloatList(it.x, it.y, it.z) })
         objectRoot?.let { root ->
-            val components = SceneTreeData.write(root, syncOnly = false)
-            if (!components.isEmpty) data.put(SCENE_COMPONENTS_KEY, components)
+            data.put(SCENE_COMPONENTS_KEY, SceneTreeData.writeNode(root, syncOnly = false))
         }
         tag.put(SAVE_KEY, data)
         if (!level().isClientSide) WorldObjectFavorites.refresh(this)
@@ -401,7 +405,6 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         getList(key, Tag.TAG_FLOAT.toInt()).takeIf { it.size == size }
 
     companion object {
-        private object ServerSceneContext : SceneContext { override val side = LogicalSide.SERVER }
         internal var clientSceneContext: () -> SceneContext = {
             object : SceneContext { override val side = LogicalSide.CLIENT }
         }
