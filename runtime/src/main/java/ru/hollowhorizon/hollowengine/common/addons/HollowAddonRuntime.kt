@@ -9,6 +9,8 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.bootstrap.runtime.AddonBootstrapContract
 import ru.hollowhorizon.hollowengine.bootstrap.runtime.AddonVersions
 import ru.hollowhorizon.hollowengine.common.coroutines.ServerRuntimeState
+import ru.hollowhorizon.hollowengine.common.scene.AddonPrefabSource
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.scripting.mixins.MixinScripts
 import ru.hollowhorizon.hollowengine.common.scripting.source.AddonScriptSource
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
@@ -583,6 +585,7 @@ internal class HollowAddonRuntime(
                 )
             }
             registerScripts(candidate, classLoader, libraries)
+            ScenePrefabs.register(AddonPrefabSource(descriptor.id, candidate.artifactFile))
             loadedAddons[descriptor.id] = LoadedHollowAddon(
                 candidate = candidate,
                 classLoader = classLoader,
@@ -601,6 +604,7 @@ internal class HollowAddonRuntime(
             HollowEngine.LOGGER.error("Failed to load addon '${descriptor.id}'", error)
             obstacles[candidate.key] = Obstacle(HollowAddonState.FAILED, describe(error))
             ScriptRegistry.unregister(descriptor.id)
+            ScenePrefabs.unregister(descriptor.id)
             addonJob?.cancelAndJoin()
             HollowAddonPacketRegistry.unregister(descriptor.id)
             // Its `load` returned, so it holds whatever it set up there and has to let go of it.
@@ -640,6 +644,7 @@ internal class HollowAddonRuntime(
     private suspend fun unloadSingle(addon: LoadedHollowAddon) {
         val id = addon.candidate.descriptor.id
         ScriptRegistry.unregister(id)
+        ScenePrefabs.unregister(id)
         addon.job.cancelAndJoin()
         HollowAddonPacketRegistry.unregister(id)
         runUnloadHook(id, addon.entrypoint, addon.context, addon.classLoader)

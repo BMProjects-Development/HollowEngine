@@ -86,13 +86,13 @@ private class PrefabEditorState(private val document: HollowIdePrefabDocument) {
         val node = row.owner
         val id = row.component
         if (id != null) {
-            return sceneComponentInspector("$selected", document.history, { node.component(id) }) { value ->
+            return sceneComponentInspector("$selected", document.history, { document.revision; node.component(id) }) { value ->
                 val data = SceneComponentData.encode(value, node.componentEnabled(id))
                 if (data != null) document.edit(SceneEdit.Component(node.address, id, node.editComponentData(id, false), data), "$selected/value")
             }
         }
         if (node === document.root) return null
-        return sceneNodeInspector("$selected", node, document.history) { edit, mergeKey ->
+        return sceneNodeInspector("$selected", node, document.history, observe = { document.revision }) { edit, mergeKey ->
             document.edit(edit, mergeKey)
         }
     }

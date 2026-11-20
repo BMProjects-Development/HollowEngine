@@ -87,6 +87,7 @@ class EditWorldScenePacket(
     val edit: SceneEdit,
     val operation: @Serializable(ForUuid::class) UUID? = null,
     val restore: Boolean = false,
+    val sequence: Int = 0,
 ) : HollowPacket {
     override fun handle(player: Player) {
         if (player !is ServerPlayer || !player.canEditEntities()) return
@@ -101,15 +102,40 @@ class EditWorldScenePacket(
                 if (applied) ServerSceneModels.pruneStaleMounts(entity, root)
                 applied
             }.getOrDefault(false)) {
-            if (entity is WorldObjectEntity) entity.onComponentsChanged() else EntityStateSync.markDirty(entity)
+            if (entity is WorldObjectEntity) {
+                entity.onComponentsChanged()
+                if (sequence > 0) {
+                    WorldSceneEditAckPacket(entityId, entityUuid, sequence, root.scene.revision).send(player)
+                }
+            } else {
+                EntityStateSync.markDirty(entity)
+            }
         } else {
             WorldSceneEditRejectedPacket(
                 entityId,
                 entityUuid,
                 SceneTreeData.writeNode(root, syncOnly = true),
-                edit
+                edit,
+                sequence,
+                root.scene.revision,
             ).send(player)
         }
+    }
+}
+
+/** Confirms that an optimistic scene edit was applied at [serverRevision] so stale snapshots are ignored. */
+@HollowPacketHandler(HollowPacketHandler.Direction.TO_CLIENT)
+@Serializable
+class WorldSceneEditAckPacket(
+    val entityId: Int,
+    val entityUuid: @Serializable(ForUuid::class) UUID,
+    val sequence: Int,
+    val serverRevision: Int,
+) : HollowPacket {
+    override fun handle(player: Player) {
+        val entity = player.level().getEntity(entityId) as? WorldObjectEntity ?: return
+        if (entity.uuid != entityUuid || entity.isRemoved) return
+        entity.acknowledgeSceneEdit(sequence, serverRevision)
     }
 }
 
@@ -121,10 +147,13 @@ class WorldSceneEditRejectedPacket(
     val entityUuid: @Serializable(ForUuid::class) UUID,
     val state: @Serializable(ForCompoundNBT::class) CompoundTag,
     val rejected: SceneEdit? = null,
+    val sequence: Int = 0,
+    val serverRevision: Int = 0,
 ) : HollowPacket {
     override fun handle(player: Player) {
         val entity = player.level().getEntity(entityId) ?: return
         if (entity.uuid != entityUuid || entity.isRemoved) return
+        if (entity is WorldObjectEntity && !entity.rejectSceneEdit(sequence, serverRevision)) return
         val root =
             if (entity is WorldObjectEntity) entity.sceneObject else AttachmentRegistry.attachments(entity).modelNode
         rejected?.let { edit -> runCatching { edit.inverse().applyTo(root, syncOnly = true) } }
