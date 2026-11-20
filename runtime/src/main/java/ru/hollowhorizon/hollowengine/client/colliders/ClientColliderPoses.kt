@@ -56,7 +56,7 @@ object ClientColliderPoses {
     fun rig(entity: Entity): ModelRig? = modelNode(entity)?.let { rigs.of(entity, it) }
 
     private fun modelNode(entity: Entity): ModelNodeEntry? =
-        AttachmentRegistry.entitySnapshot(entity.level(), entity.uuid)?.modelNodes()?.firstOrNull()
+        entity.modelNodes().firstOrNull()
 
     /** A drawn model as its colliders see it, the models drawn on it included. */
     private class DrawnScope(private val model: ModelAttachment, override val modelMatrix: Mat4f?, depth: Int) : ColliderScope {

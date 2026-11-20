@@ -17,11 +17,22 @@ internal object SceneComponentData {
 
     fun write(owner: ComponentOwner, syncOnly: Boolean = false) = CompoundTag().apply {
         for ((id, value) in owner.components) {
+            if (owner is SceneObject && owner.isUnchangedDefault(id, value)) continue
             encode(value, owner.componentEnabled(id), syncOnly)?.let { put(id.toString(), it) }
         }
     }
 
-    fun apply(owner: ComponentOwner, tag: CompoundTag, syncOnly: Boolean) {
+    fun apply(
+        owner: ComponentOwner,
+        tag: CompoundTag,
+        syncOnly: Boolean,
+        removedDefaults: Set<UUID> = emptySet(),
+    ) {
+        if (owner is SceneObject) {
+            owner.applyRemovedDefaults(removedDefaults) { id ->
+                !syncOnly || owner.defaultComponents?.get(id)?.let(::synced) != false
+            }
+        }
         for (key in tag.allKeys) {
             val id = runCatching { UUID.fromString(key) }.getOrNull() ?: continue
             val item = tag.getCompound(key)
@@ -33,8 +44,21 @@ internal object SceneComponentData {
                 }
             }
         }
+        if (owner is SceneObject) {
+            val removed = owner.removedDefaults.orEmpty()
+            for ((id, defaultValue) in owner.defaultComponents.orEmpty()) {
+                if (id !in removed && !tag.contains(id.toString()) && (!syncOnly || synced(defaultValue))) {
+                    put(owner, id, Value(defaultValue, true))
+                }
+            }
+        }
         for ((id, value) in owner.components) {
-            if (!tag.contains(id.toString()) && (!syncOnly || synced(value))) owner.detach(id)
+            if (!tag.contains(id.toString()) && (!syncOnly || synced(value)) &&
+                (owner !is SceneObject || !owner.isUnchangedDefault(id, value))
+            ) {
+                if (owner is SceneObject) owner.detachInternal(id, recordDefaultRemoval = false)
+                else owner.detach(id)
+            }
         }
     }
 
@@ -95,6 +119,10 @@ internal object SceneComponentData {
 
     fun synced(value: Any): Boolean =
         ComponentDescriptorRegistry.descriptorOrNull(value::class)?.syncPolicy == ComponentSyncPolicy.SYNC
+
+    fun syncedEntry(tag: CompoundTag): Boolean =
+        ResourceLocation.tryParse(tag.getString("type"))
+            ?.let(ComponentDescriptorRegistry::descriptorOrNull)?.syncPolicy == ComponentSyncPolicy.SYNC
 
     fun encode(value: Any, enabled: Boolean, syncOnly: Boolean = false): CompoundTag? {
         if (value is Unresolved) return if (syncOnly) null else value.raw.copy()

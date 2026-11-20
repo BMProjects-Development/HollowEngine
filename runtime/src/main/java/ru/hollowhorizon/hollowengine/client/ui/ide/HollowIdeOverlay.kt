@@ -1377,9 +1377,9 @@ object HollowIdeOverlay {
                 onDelete = project::delete,
                 onDismiss = { project.closePopups() },
                 contributedActions = { menu ->
-                    contributions.projectActions(
-                        menu.path, menu.path.fromReadablePath().isDirectory
-                    )
+                    val directory = menu.path.fromReadablePath().isDirectory
+                    val actions = contributions.projectActions(menu.path, directory)
+                    if (directory) listOf(newPrefabAction(ideContext, menu.path)) + actions else actions
                 },
             )
         }

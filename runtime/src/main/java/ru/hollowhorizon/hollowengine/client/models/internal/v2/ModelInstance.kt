@@ -2,7 +2,6 @@ package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
-import ru.hollowhorizon.hollowengine.client.models.internal.createModelRoot
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
@@ -10,6 +9,10 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.RuntimeAttachment
 import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
+import ru.hollowhorizon.hollowengine.common.attachments.binding.ModelNodeEntry
+import ru.hollowhorizon.hollowengine.common.attachments.binding.ROOT_COMPONENT_ID
+import ru.hollowhorizon.hollowengine.common.attachments.binding.modelMountId
+import ru.hollowhorizon.hollowengine.common.attachments.components.Model as ModelSpec
 import ru.hollowhorizon.hollowengine.common.attachments.components.AnimationsComponent
 import ru.hollowhorizon.hollowengine.common.attachments.components.MaterialsComponent
 import ru.hollowhorizon.hollowengine.common.attachments.tracking.MCEntity
@@ -126,10 +129,10 @@ class ModelInstance(val attachment: ModelAttachment, private val valid: () -> Bo
         posedFrame = frame
         effectAnimation = null
         if (isSettled()) {
-            if (settledSceneRevision != attachment.sceneRevision || settledParentRevision != attachment.parentRevision) {
+            if (settledSceneRevision != attachment.branchRevision || settledParentRevision != attachment.parentWorldVersion) {
                 attachment.refreshScenePose()
-                settledSceneRevision = attachment.sceneRevision
-                settledParentRevision = attachment.parentRevision
+                settledSceneRevision = attachment.branchRevision
+                settledParentRevision = attachment.parentWorldVersion
             }
             if (attachment.readsEffectAnimation) effectAnimation = context
             return
@@ -150,8 +153,8 @@ class ModelInstance(val attachment: ModelAttachment, private val valid: () -> Bo
         val still = animator.isEmpty && !attachment.carriesEffects && attachment.rig.ikChains().isEmpty()
         settledRig = if (still) attachment.rig else null
         settledModel = attachment.model
-        settledSceneRevision = attachment.sceneRevision
-        settledParentRevision = attachment.parentRevision
+        settledSceneRevision = attachment.branchRevision
+        settledParentRevision = attachment.parentWorldVersion
     }
 
     /** The rig and model of the last pose, when nothing in it moves by itself; see [isSettled]. */
@@ -177,14 +180,23 @@ private data class ModelInstanceKey(val nodeId: UUID, val model: String)
 /**
  * The instance of [model] on [nodeId], created on first use.
  */
-fun MCEntity.modelInstance(nodeId: UUID, model: String): ModelInstance {
+fun MCEntity.modelInstance(nodeId: UUID, model: String): ModelInstance = modelInstance(nodeId, model, null, null)
+
+internal fun MCEntity.modelInstance(node: ModelNodeEntry): ModelInstance =
+    modelInstance(node.nodeId, node.model.model, node.owner, node.binding)
+
+private fun MCEntity.modelInstance(nodeId: UUID, model: String, owner: SceneObject?, binding: UUID?): ModelInstance {
     val state = AttachmentRegistry.attachments(this)
     val key = ModelInstanceKey(nodeId, model)
     if (state.runtime.getOrNull<ModelInstance>(key)?.attachment?.sceneRoot?.isRemoved == true) state.runtime.remove(key)
     return state.runtime.getOrPut(key) {
-        val attachment = loadModelAttachment(model, root = state.modelNode.createModelRoot("geometry"))
+        val root = (owner ?: state.modelNode).createModelMount(
+            "geometry", modelMountId(nodeId, model), modelMountId(binding ?: ROOT_COMPONENT_ID, model),
+        )
+        val attachment = loadModelAttachment(model, root = root, collectSceneSystems = owner == null)
         ModelInstance(attachment.apply { instanceId = nodeId.toString() }) {
-            AttachmentRegistry.entitySnapshot(level(), uuid)?.modelNodes()
+            if (owner != null && binding != null) !owner.isRemoved && (owner.component(binding) as? ModelSpec)?.model == model
+            else AttachmentRegistry.entitySnapshot(level(), uuid)?.modelNodes()
                 ?.any { it.nodeId == nodeId && it.model.model == model } == true
         }
     }

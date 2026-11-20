@@ -7,6 +7,9 @@ import kotlinx.serialization.modules.polymorphic
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.modules.*
@@ -55,7 +58,7 @@ object VfxNodeTypes {
         serializer: KSerializer<S>,
         icon: String,
         noinline createDefault: () -> S,
-    ) = register(
+    ) = registerLegacy(
         VfxNodeType(
             id = "hollowengine:vfx/$name",
             specClass = S::class,
@@ -66,7 +69,24 @@ object VfxNodeTypes {
         )
     )
 
-    fun register(type: VfxNodeType<*>): ExtensionHandle = point.register(type.key, type)
+    private fun registerLegacy(type: VfxNodeType<*>): ExtensionHandle = point.register(type.key, type)
+
+    fun <S : VfxNodeSpec> register(type: VfxNodeType<S>): ExtensionHandle {
+        val handle = registerLegacy(type)
+        if (ComponentDescriptorRegistry.descriptorOrNull(type.specClass) != null) return handle
+        try {
+            ComponentDescriptorRegistry.register(ComponentDescriptor(
+                type.key, type.specClass, type.serializer, syncPolicy = ComponentSyncPolicy.SYNC, defaultFactory = type.createDefault,
+            ))
+        } catch (failure: Exception) {
+            handle.close()
+            throw failure
+        }
+        return ExtensionHandle {
+            handle.close()
+            ComponentDescriptorRegistry.unregisterDescriptor(type.key)
+        }
+    }
 
     val all: List<VfxNodeType<*>> get() = point.extensions
 

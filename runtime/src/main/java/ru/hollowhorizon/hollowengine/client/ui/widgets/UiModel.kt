@@ -35,6 +35,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.vfx.VfxBoneBinding
 import ru.hollowhorizon.hollowengine.client.vfx.SceneVfxBindings
+import ru.hollowhorizon.hollowengine.client.scene.SceneMeshDraws
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxFrameRenderer
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxView
@@ -336,18 +337,23 @@ class ModelViewerState(model: String) : OrbitCamera {
         val bufferSource = Minecraft.getInstance().renderBuffers().bufferSource()
         val context = RenderContext(stack, bufferSource, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, wireframe = showWireframe)
         val decals = ArrayList<DecalDraw>()
+        val modelToPanel = stack.last().pose()
+        panelToModel.set(modelToPanel).invert()
         try {
             Decals.capturing(decals) {
                 SceneVfxBindings.capturing(capturedEffects) {
-                    attachment.pipeline.render(context)
+                    SceneMeshDraws.capturing(effectFrame.meshes, panelToModel) {
+                        attachment.pipeline.render(context)
+                    }
                 }
             }
             bufferSource.endBatch()
             drawDecals(decals + decals.filter { draw -> draw.key?.let { decalOverlay?.invoke(it) } == true }
                 .map(DecalDraw::asOverlay), stack)
-            drawEffects(capturedEffects, stack)
+            drawEffects(modelToPanel)
         } finally {
             capturedEffects.clear()
+            effectFrame.clear()
         }
         if (showWireframe) {
             GL33.glPolygonMode(GL33.GL_FRONT_AND_BACK, GL33.GL_FILL)
@@ -388,6 +394,7 @@ class ModelViewerState(model: String) : OrbitCamera {
 
     private val effectFrame = VfxDrawList()
     private val capturedEffects = ArrayList<VfxBoneBinding>()
+    private val panelToModel = Matrix4f()
 
     /**
      * The seconds the effects on the model play by, as a timeline's playhead, so they stand still while it does
@@ -408,19 +415,15 @@ class ModelViewerState(model: String) : OrbitCamera {
      * Draws the effects the model's bones carry over the model. They play in the model's own space, in blocks
      * as in the world, and are seen through the same matrices that put the model into the panel.
      */
-    private fun drawEffects(sources: List<VfxBoneBinding>, stack: PoseStack) {
-        if (sources.isEmpty()) return
-        val drawn = Matrix4f(stack.last().pose())
-        val toModel = Matrix4f(drawn).invert()
-        effectFrame.clear()
-        sources.forEach { binding ->
-            binding.instance.collect(effectFrame, binding.placement.mulLocal(toModel))
+    private fun drawEffects(modelToPanel: Matrix4f) {
+        capturedEffects.forEach { binding ->
+            binding.instance.collect(effectFrame, binding.placement.mulLocal(panelToModel))
         }
         if (effectFrame.isEmpty) return
 
         val modelView = RenderSystem.getModelViewStack()
         modelView.pushMatrix()
-        modelView.mul(drawn)
+        modelView.mul(modelToPanel)
         RenderSystem.applyModelViewMatrix()
         try {
             val view = VfxView.ofCamera(

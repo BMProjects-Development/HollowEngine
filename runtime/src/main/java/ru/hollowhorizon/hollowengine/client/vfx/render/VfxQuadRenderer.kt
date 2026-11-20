@@ -6,8 +6,11 @@ import com.mojang.blaze3d.vertex.VertexFormat
 import net.minecraft.client.renderer.ShaderInstance
 import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL33
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMeshData
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMeshes
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxQuadRenderer.render
+import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
+import ru.hollowhorizon.hollowengine.common.models.MeshShape
 import ru.hollowhorizon.hollowengine.common.registry.ModShaders
 import java.nio.FloatBuffer
 import java.util.*
@@ -146,19 +149,17 @@ object VfxQuadRenderer {
     private fun ensureBuffers() {
         if (quadBuffer != null) return
         RenderSystem.glBindVertexArray(0)
+        val plane = BuiltInMeshes.of(MeshGeometry.of(MeshShape.PLANE))
 
         quadBuffer = VboWrapper.createArrayBuffer().apply {
-            val corners = BufferUtils.createFloatBuffer(4 * 5)
-            corners.put(-0.5f).put(-0.5f).put(0f).put(0f).put(1f)
-            corners.put(0.5f).put(-0.5f).put(0f).put(1f).put(1f)
-            corners.put(0.5f).put(0.5f).put(0f).put(1f).put(0f)
-            corners.put(-0.5f).put(0.5f).put(0f).put(0f).put(0f)
+            val corners = BufferUtils.createFloatBuffer(plane.vertices.size)
+            corners.put(plane.vertices)
             corners.flip()
             uploadData(corners)
         }
         indexBuffer = VboWrapper.createElementBuffer().apply {
-            val indices = BufferUtils.createIntBuffer(6)
-            indices.put(0).put(1).put(2).put(0).put(2).put(3)
+            val indices = BufferUtils.createIntBuffer(plane.indices.size)
+            indices.put(plane.indices)
             indices.flip()
             uploadData(indices, bindingTarget = GL33.GL_ARRAY_BUFFER)
         }
@@ -171,8 +172,9 @@ object VfxQuadRenderer {
         GL33.glBindVertexArray(vao)
 
         quadBuffer?.bind()
-        bindFloats(shader, "Position", 3, 5 * Float.SIZE_BYTES, 0L, divisor = 0)
-        bindFloats(shader, "UV0", 2, 5 * Float.SIZE_BYTES, 3L * Float.SIZE_BYTES, divisor = 0)
+        val vertexBytes = BuiltInMeshData.FLOATS * Float.SIZE_BYTES
+        bindFloats(shader, "Position", 3, vertexBytes, 0L, divisor = 0)
+        bindFloats(shader, "UV0", 2, vertexBytes, 6L * Float.SIZE_BYTES, divisor = 0)
 
         instanceBuffer?.bind()
         pointInstances(shader, 0L)

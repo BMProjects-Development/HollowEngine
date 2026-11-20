@@ -7,7 +7,7 @@ import ru.hollowhorizon.hollowengine.client.decals.DecalGround
 import ru.hollowhorizon.hollowengine.client.decals.DecalShapes
 import ru.hollowhorizon.hollowengine.common.decals.DecalProjection
 import ru.hollowhorizon.hollowengine.common.decals.Decal
-import ru.hollowhorizon.hollowengine.common.entities.objects.decalPoseOf
+import ru.hollowhorizon.hollowengine.client.editor.decalPoseOf
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals

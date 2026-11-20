@@ -21,7 +21,8 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.binding.ROOT_COMPONENT_ID
+import ru.hollowhorizon.hollowengine.common.attachments.binding.ModelNodeEntry
+import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
 import ru.hollowhorizon.hollowengine.common.attachments.binding.modelOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
@@ -29,10 +30,8 @@ import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
-import ru.hollowhorizon.hollowengine.common.models.RigAttachmentType
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
@@ -60,10 +59,13 @@ internal object WorldObjectParts {
     private val effectInspector by lazy { VfxInspectorState() }
 
     fun of(entity: WorldObjectEntity): ObjectParts {
-        val model = AttachmentRegistry.entitySnapshot(entity.level(), entity.uuid)?.modelOrNull()
-        val instance = model?.let { entity.modelInstanceOrNull(ROOT_COMPONENT_ID, it.model)?.attachment }
+        val legacy = entity.modelNodes().firstOrNull { it.owner == null }
+        val instance = legacy?.let { entity.modelInstanceOrNull(it.nodeId, it.model.model)?.attachment }
         val root = entity.sceneObjectOrNull
-        return PartsReader().read(model, instance, root?.components.orEmpty(), root)
+        return PartsReader().read(legacy?.model, instance, root?.components.orEmpty(), root) { owner, binding, spec ->
+            val key = UUID.nameUUIDFromBytes("${owner.address}/$binding".encodeToByteArray())
+            entity.modelInstanceOrNull(key, spec.model)?.attachment
+        }
     }
 
     fun rootMenu(entity: WorldObjectEntity): List<UiDropdownItem> = WorldSceneComponentEditor.addMenu(entity)
@@ -109,13 +111,13 @@ internal object WorldObjectParts {
      * before the scene has read it, since it may have been added a moment ago.
      */
     fun select(ref: PartRef, parts: ObjectParts) {
-        val target = if (ref.path.componentId != null) {
+        val target = if (ref.path.componentId != null && !ref.path.isRigPart) {
             if (ref.path.effectNode != null) effectTarget(ref, WorldSceneComponentEditor.effectEditing(ref) ?: return)
             else WorldSceneComponentEditor.target(ref) ?: return
-        } else if (ref.path.sceneNodeId != null) {
+        } else if (ref.path.sceneAddress != null && !ref.path.isRigPart) {
             WorldSceneComponentEditor.nodeTarget(ref) ?: return
         } else {
-            val editing = editing(ref, parts.model ?: return)
+            val editing = editing(ref, parts.modelFor(ref.path) ?: return)
             if (ref.path.effectNode != null) effectTarget(ref, effectEditing(ref, editing) ?: return)
             else target(editing, ref, parts.find(ref.path) ?: return, parts)
         }
@@ -156,7 +158,7 @@ internal object WorldObjectParts {
     /** What a right click on a part offers. */
     fun menu(ref: PartRef, parts: ObjectParts): List<UiDropdownItem> {
         val node = parts.find(ref.path) ?: return emptyList()
-        if (ref.path.componentId != null) {
+        if (ref.path.componentId != null && !ref.path.isRigPart) {
             val effect = WorldSceneComponentEditor.effectEditing(ref)
             val effectMenu = effect?.let { vfxNodeMenu(it, EffectNodes(ref), ref.path.effectNode) }.orEmpty()
             return if (ref.path.effectNode != null) effectMenu else {
@@ -165,8 +167,8 @@ internal object WorldObjectParts {
                 }
             }
         }
-        if (ref.path.sceneNodeId != null) return WorldSceneComponentEditor.nodeMenu(ref)
-        val editing = editing(ref, parts.model ?: return emptyList())
+        if (ref.path.sceneAddress != null && !ref.path.isRigPart) return WorldSceneComponentEditor.nodeMenu(ref)
+        val editing = editing(ref, parts.modelFor(ref.path) ?: return emptyList())
         val path = ref.path
         return when (node.kind) {
             PartKind.MODEL, PartKind.BONE -> listOfNotNull(
@@ -207,7 +209,11 @@ internal object WorldObjectParts {
             PartKind.MATERIAL -> {
                 val name = path.material ?: return emptyList()
                 listOf(
-                    UiDropdownItem(rigText("material_reset"), mark = UiMenuParts.icon(PartIcons.REMOVE), enabled = !node.inherited) {
+                    UiDropdownItem(
+                        rigText("material_reset"),
+                        mark = UiMenuParts.icon(PartIcons.REMOVE),
+                        enabled = !node.inherited
+                    ) {
                         editing.edit { rig -> rig.copy(materials = rig.materials - name) }
                     },
                 )
@@ -218,9 +224,9 @@ internal object WorldObjectParts {
     }
 
     private fun attachMenu(ref: PartRef, parts: ObjectParts, editing: RigEditing, bone: String?): UiDropdownItem? {
-        val model = parts.models[ref.path.steps]
-        val kinds = attachableKinds(bone, model?.texturedMeshBones?.contains(bone) == true)
-            .availableOn(editing.occupied.holder(bone))
+        val model = parts.modelInfoFor(ref.path)
+        val kinds =
+            attachableKinds(bone, model.texturedMeshBones.contains(bone)).availableOn(editing.occupied.holder(bone))
         if (kinds.isEmpty()) return null
         return UiDropdownItem(
             rigText("attach"),
@@ -241,7 +247,8 @@ internal object WorldObjectParts {
      * of its own that needs no file. The new part comes up selected.
      */
     private fun effectPartMenu(ref: PartRef, editing: RigEditing, bone: String?): UiDropdownItem? {
-        val type = attachableKinds(bone, hasMesh = false).firstOrNull { it.specClass == VfxComponent::class } ?: return null
+        val type =
+            attachableKinds(bone, hasMesh = false).firstOrNull { it.specClass == VfxComponent::class } ?: return null
         return UiDropdownItem(
             rigText("attach_effect_part"),
             mark = UiMenuParts.icon(PartIcons.EFFECT),
@@ -266,7 +273,8 @@ internal object WorldObjectParts {
     private fun visibilityItem(editing: RigEditing, bone: String): UiDropdownItem {
         val hidden = editing.occupied.bone(bone)?.hidden == true
         return UiDropdownItem(
-            rigText(if (hidden) "visible" else "hidden"), mark = UiMenuParts.icon(if (hidden) PartIcons.VISIBLE else PartIcons.INVISIBLE)
+            rigText(if (hidden) "visible" else "hidden"),
+            mark = UiMenuParts.icon(if (hidden) PartIcons.VISIBLE else PartIcons.INVISIBLE)
         ) {
             editing.edit { rig -> rig.withBone(bone, rig.holder(bone).copy(hidden = !hidden)) }
         }
@@ -284,7 +292,7 @@ internal object WorldObjectParts {
     fun handleKey(key: Int, modifiers: Int, parts: (UUID) -> ObjectParts?): Boolean {
         val ref = selected ?: return false
         val objectParts = parts(ref.uuid) ?: return false
-        if (ref.path.componentId != null) {
+        if (ref.path.componentId != null && !ref.path.isRigPart) {
             if (ref.path.effectNode == null) {
                 if (!HollowKeys.DELETE.matches(key, modifiers) || !WorldSceneComponentEditor.remove(ref)) return false
                 clear()
@@ -293,12 +301,12 @@ internal object WorldObjectParts {
             val effect = WorldSceneComponentEditor.effectEditing(ref) ?: return false
             return handleVfxNodeKey(effect, EffectNodes(ref), key, modifiers, repeat = false)
         }
-        if (ref.path.sceneNodeId != null) {
+        if (ref.path.sceneAddress != null && !ref.path.isRigPart) {
             if (!HollowKeys.DELETE.matches(key, modifiers) || !WorldSceneComponentEditor.removeNode(ref)) return false
             clear()
             return true
         }
-        val editing = editing(ref, objectParts.model ?: return false)
+        val editing = editing(ref, objectParts.modelFor(ref.path) ?: return false)
         if (ref.path.effectNode != null) {
             val effect = effectEditing(ref, editing) ?: return false
             return handleVfxNodeKey(effect, EffectNodes(ref), key, modifiers, repeat = false)
@@ -318,14 +326,13 @@ internal object WorldObjectParts {
     fun selectedPart(): PartGizmo? {
         val ref = selected?.takeIf { it.path.material == null && it.path.effectNode == null } ?: return null
         val path = ref.path
-        if (path.componentId != null || path.attachment != null) return null
-        if (path.sceneNodeId != null) return WorldSceneComponentEditor.nodeGizmo(ref)
+        if (!path.isRigPart && path.componentId != null || path.attachment != null) return null
+        if (!path.isRigPart && path.sceneAddress != null) return WorldSceneComponentEditor.nodeGizmo(ref)
         if (path.bone == null) return null
         val entity = Minecraft.getInstance().level?.getEntity(ref.entityId) as? WorldObjectEntity ?: return null
-        val snapshot = AttachmentRegistry.entitySnapshot(entity.level(), entity.uuid) ?: return null
-        val model = snapshot.modelOrNull() ?: return null
+        val model = matchingModel(entity, path) ?: return null
         val drawn = drawnScope(entity, model, path.steps) ?: return null
-        val editing = editing(ref, model)
+        val editing = editing(ref, model.model)
         val bone = drawn.findNode(path.bone) ?: return null
         return BoneGizmo(entity, drawn, bone, editing, path.encode())
     }
@@ -333,20 +340,19 @@ internal object WorldObjectParts {
     fun selectedDecal(partialTick: Float): Pair<Decal, Mat4f>? {
         val ref = selected?.takeIf { it.path.material == null && it.path.effectNode == null } ?: return null
         val path = ref.path
-        val entity = (Minecraft.getInstance().level?.getEntity(ref.entityId) as? WorldObjectEntity)
-            ?.takeIf { it.uuid == ref.uuid } ?: return null
-        if (path.componentId != null || path.sceneNodeId != null) {
+        val entity =
+            (Minecraft.getInstance().level?.getEntity(ref.entityId) as? WorldObjectEntity)?.takeIf { it.uuid == ref.uuid }
+                ?: return null
+        if ((path.componentId != null || path.sceneAddress != null) && !path.isRigPart) {
             val root = entity.sceneObjectOrNull ?: return null
-            val owner = if (path.sceneNodeId == null) root else root.scene.resolve(SceneAddress(path.sceneNodeId)) ?: return null
+            val owner = if (path.sceneAddress == null) root else root.scene.resolve(path.sceneAddress) ?: return null
             val decal = if (path.componentId != null) owner.component(path.componentId) as? Decal
             else owner.components.values.firstOrNull { it is Decal } as? Decal
             decal ?: return null
-            val world = resolveNodeWorldTransform(entity, partialTick).matrixF
-                .mul(owner.worldTransform, MutableMat4f())
+            val world = resolveNodeWorldTransform(entity, partialTick).matrixF.mul(owner.worldTransform, MutableMat4f())
             return decal to world
         }
-        val snapshot = AttachmentRegistry.entitySnapshot(entity.level(), entity.uuid) ?: return null
-        val model = snapshot.modelOrNull() ?: return null
+        val model = matchingModel(entity, path) ?: return null
         val drawn = drawnScope(entity, model, path.steps) ?: return null
         val holder = drawn.rig.holder(path.bone)
         val spec = if (path.attachment != null) holder.attachment(path.attachment) as? Decal
@@ -358,8 +364,8 @@ internal object WorldObjectParts {
     }
 
     /** The drawn model a part belongs to, found through the models nested on the way. */
-    private fun drawnScope(entity: WorldObjectEntity, model: Model, steps: List<NestStep>): ModelAttachment? {
-        var current = entity.modelInstanceOrNull(ROOT_COMPONENT_ID, model.model)?.attachment ?: return null
+    private fun drawnScope(entity: WorldObjectEntity, model: ModelNodeEntry, steps: List<NestStep>): ModelAttachment? {
+        var current = entity.modelInstanceOrNull(model.nodeId, model.model.model)?.attachment ?: return null
         steps.forEach { step ->
             val holder = if (step.bone == null) current.modelRoot else current.findNode(step.bone)
             current = holder?.attachments?.filterIsInstance<NestedModelAttachment>()
@@ -368,13 +374,33 @@ internal object WorldObjectParts {
         return current
     }
 
+    private fun matchingModel(
+        entity: WorldObjectEntity,
+        path: PartPath,
+        includeDisabled: Boolean = false,
+    ): ModelNodeEntry? {
+        val entries = entity.modelNodes(includeDisabled = includeDisabled)
+        if (path.componentId == null || !path.isRigPart) return entries.firstOrNull { it.owner == null }
+            ?: entries.firstOrNull()
+        val root = entity.sceneObjectOrNull
+        return entries.firstOrNull { entry ->
+            entry.binding == path.componentId && (path.sceneAddress == null && entry.owner === root || entry.owner?.address == path.sceneAddress)
+        }
+    }
+
     /** The rig the part belongs to, reached through every model nested on the way. */
-    fun editing(ref: PartRef, model: Model): RigEditing =
-        ref.path.steps.fold(session(ref.entityId, model) as RigEditing) { outer, step ->
+    fun editing(ref: PartRef, model: Model): RigEditing {
+        val entity = Minecraft.getInstance().level?.getEntity(ref.entityId) as? WorldObjectEntity
+        val binding =
+            entity?.takeIf { it.uuid == ref.uuid }?.let { matchingModel(it, ref.path, includeDisabled = true) }
+        val root =
+            if (entity != null && binding != null) WorldSceneComponentEditor.rigEditing(entity, binding) else null
+        return ref.path.steps.fold(root ?: session(ref.entityId, model)) { outer, step ->
             NestedRigEditing(
                 outer, step.bone, step.attachment
             )
         }
+    }
 
     /** The effect the part's attachment plays; null when the attachment is not an effect. */
     private fun effectEditing(ref: PartRef, editing: RigEditing): AttachedVfxEditing? {
@@ -407,8 +433,8 @@ internal object WorldObjectParts {
         ),
     ) {
         CompositionLocalProvider(
-            LocalEditorBones provides parts.bones[ref.path.steps].orEmpty(),
-            LocalRigModelInfo provides (parts.models[ref.path.steps] ?: RigModelInfo()),
+            LocalEditorBones provides parts.bonesFor(ref.path),
+            LocalRigModelInfo provides parts.modelInfoFor(ref.path),
         ) {
             key(ref.path) {
                 when (node.kind) {

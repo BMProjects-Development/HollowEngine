@@ -2,6 +2,13 @@ package ru.hollowhorizon.hollowengine.common.vfx
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
 import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.vector
@@ -135,12 +142,22 @@ data class VfxSubEmission(
  * each per particle.
  */
 @Serializable
+@Registerable
+@Syncable
+@Attach(SceneObject::class)
+@EditorName("hollowengine.gui.vfx.node_emitter")
+@EditorIcon("hollowengine:textures/gui/icons/vfx/node_emitter.svg")
 @SerialName("hollowengine:vfx/emitter")
 data class VfxEmitterSpec(
+    @EditorHidden
     override val id: String = newVfxNodeId("emitter"),
+    @EditorHidden
     override val name: String = "Emitter",
+    @EditorHidden
     override val enabled: Boolean = true,
+    @EditorHidden
     override val transform: VfxTransform = VfxTransform.IDENTITY,
+    @EditorHidden
     override val children: List<VfxNodeSpec> = emptyList(),
     val emission: VfxEmission = VfxEmission(),
     val space: VfxSimulationSpace = VfxSimulationSpace.WORLD,

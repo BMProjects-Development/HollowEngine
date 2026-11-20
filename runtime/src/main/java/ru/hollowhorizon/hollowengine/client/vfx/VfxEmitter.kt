@@ -199,7 +199,7 @@ class VfxEmitter(
      * Advances the emitter by [dt] seconds, split into steps no longer than the emitter asked for.
      */
     override fun update(dt: Float) {
-        if (dt <= 0f) return
+        if (dt <= 0f || !node.isActive) return
 
         val maxStep = spec.maxStep.coerceAtLeast(MIN_STEP)
         val steps = ceil(dt / maxStep).toInt().coerceIn(1, MAX_SUBSTEPS)

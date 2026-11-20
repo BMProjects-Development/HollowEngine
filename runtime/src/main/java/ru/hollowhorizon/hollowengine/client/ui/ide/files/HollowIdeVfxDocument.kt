@@ -3,19 +3,27 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.client.history.SceneEditStep
 import ru.hollowhorizon.hollowengine.client.history.SnapshotStep
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxEditing
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEffect
-import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
+import java.util.*
 
 /**
- * An open `.vfx` file: one [VfxEffect] the editor rewrites whole.
+ * An open effect prefab. The specialized panels project the scene into their property model.
  */
 class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing {
+    private var scene = Scene(EditContext)
+    internal var root = scene.create("effect")
+        private set
     override var effect by mutableStateOf(VfxEffect.EMPTY)
         private set
 
@@ -23,12 +31,18 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing
     var error by mutableStateOf<String?>(null)
         private set
 
-    private var original: String = ""
+    private var original = bytes.copyOf()
 
     override val readOnly: Boolean get() = error != null
 
-    override var isModified by mutableStateOf(false)
-        private set
+    /**
+     * Edits of the effect and of its timeline, in the order they were made. Restoring an effect keeps the
+     * timeline as it is: the timeline's own steps put it back.
+     */
+    override val history = UndoHistory()
+
+    override val isModified: Boolean
+        get() = !history.isAtSaved
 
     var revision by mutableStateOf(0)
         private set
@@ -43,12 +57,6 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing
     fun <T : Any> editorState(create: () -> T): T = (editorState as? T) ?: create().also { editorState = it }
 
     /**
-     * Edits of the effect and of its timeline, in the order they were made. Restoring an effect keeps the
-     * timeline as it is: the timeline's own steps put it back.
-     */
-    override val history = UndoHistory()
-
-    /**
      * Told about every edit the author makes, once it is in; edits made without [edit]'s history, such
      * as the timeline writing its tracks back, are not reported. Auto-keying listens here.
      */
@@ -61,46 +69,92 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing
         val next = change(previous)
         if (next == previous) return
 
-        if (recorded) history.record(SnapshotStep(this, label ?: UndoLabel.EDIT, previous, { effect }, ::restore), mergeKey)
-        apply(next)
-        if (recorded) onEdit?.invoke(previous, next)
+        val before = if (recorded) snapshot() else null
+        VfxBranch.replace(root, next)
+        if (before != null) history.record(
+            SnapshotStep(this, label ?: UndoLabel.EDIT, before, ::snapshot, ::restore),
+            mergeKey
+        )
+        refresh()
+        if (recorded) onEdit?.invoke(previous, effect)
+    }
+
+    internal fun editScene(edit: SceneEdit, mergeKey: String? = null): Boolean {
+        val previous = effect
+        if (edit == edit.inverse() || !applySceneEdit(edit)) return false
+        history.record(SceneEditStep(this, UndoLabel.EDIT, edit.withResult(root, false), ::applySceneEdit), mergeKey)
+        onEdit?.invoke(previous, effect)
+        return true
+    }
+
+    internal fun node(id: String): SceneObject? {
+        fun find(owner: SceneObject): SceneObject? {
+            for (child in VfxBranch.children(owner)) {
+                if (VfxBranch.alias(child) == id) return child
+                find(child)?.let { return it }
+            }
+            return null
+        }
+        return find(root)
+    }
+
+    private fun applySceneEdit(edit: SceneEdit): Boolean {
+        if (readOnly || !runCatching { edit.applyTo(root) }.getOrDefault(false)) return false
+        refresh()
+        return true
     }
 
     override fun beginGesture() = history.begin()
 
     override fun endGesture() = history.commit()
 
-    private fun restore(snapshot: VfxEffect) = apply(snapshot.copy(timeline = effect.timeline))
+    private fun snapshot(): CompoundTag = SceneTreeData.writeNode(root, syncOnly = false)
 
-    private fun apply(next: VfxEffect) {
-        effect = next
-        isModified = true
+    private fun restore(snapshot: CompoundTag) {
+        SceneTreeData.apply(root, snapshot, syncOnly = false)
+        refresh()
+    }
+
+    private fun refresh() {
+        effect = VfxBranch.project(root)
         revision++
     }
 
-    override fun encode(): ByteArray = if (readOnly) original.toByteArray() else VfxFormat.write(effect).toByteArray()
+    override fun encode(): ByteArray = if (readOnly) original.copyOf() else ScenePrefab.capture(root).bytes()
 
     override fun reload(bytes: ByteArray) {
-        if (!readOnly && bytes.toString(Charsets.UTF_8) == VfxFormat.write(effect)) return
+        if (!readOnly && bytes.contentEquals(encode())) return
         history.clear()
+        scene.close()
+        scene = Scene(EditContext)
+        root = scene.create("effect")
         load(bytes)
-        isModified = false
         revision++
     }
 
     override fun markSaved() {
-        isModified = false
+        history.breakMerge()
+        history.markSaved()
     }
 
+    override fun close() = scene.close()
+
     private fun load(bytes: ByteArray) {
-        original = bytes.toString(Charsets.UTF_8)
+        original = bytes.copyOf()
         try {
-            effect = VfxFormat.read(original)
+            VfxBranch.read(bytes).applyTo(root, syncOnly = false, preserveIds = true)
+            effect = VfxBranch.project(root)
             error = null
+            history.markSaved()
         } catch (e: Exception) {
             effect = VfxEffect.EMPTY
             error = e.message ?: e::class.simpleName
             HollowEngine.LOGGER.warn("Could not read effect: {}", error)
         }
+    }
+
+    private object EditContext : SceneContext {
+        override val side = LogicalSide.CLIENT
+        override fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? = null
     }
 }

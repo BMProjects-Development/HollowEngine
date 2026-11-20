@@ -1,0 +1,12 @@
+{
+  "name": "Меш",
+  "shape": "Форма",
+  "shape.plane": "Плоскость",
+  "shape.cube": "Куб",
+  "shape.sphere": "Сфера",
+  "shape.cylinder": "Цилиндр",
+  "segments": "Сегменты",
+  "caps": "Закрытые торцы",
+  "texture": "Текстура",
+  "color": "Цвет"
+}

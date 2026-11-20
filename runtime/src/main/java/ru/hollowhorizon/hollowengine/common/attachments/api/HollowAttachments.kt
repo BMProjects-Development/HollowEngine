@@ -17,6 +17,7 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
 import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
 import ru.hollowhorizon.hollowengine.common.scene.hasIdentityPose
 import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
@@ -45,19 +46,23 @@ class HollowAttachments internal constructor(entity: MCEntity) {
     private var nodeManager: EntityNodeManager? = null
     private var runtimeState: RuntimeAttachments? = null
     private var modelRoot: SceneObject? = null
-    private var observedModelTransform = 0
-    private var modelTransformPending = false
+    private var observedModelScene = 0
+    private var modelScenePending = false
+
+    internal val modelNodeOrNull: SceneObject? get() = modelRoot?.takeUnless { it.isRemoved }
 
     internal val modelTransformOrNull: TrsTransformF?
-        get() = modelRoot?.takeUnless { it.isRemoved }?.localTransform
+        get() = modelNodeOrNull?.localTransform
 
     /** The node that places the entity's model relative to the Minecraft entity. */
     val modelNode: SceneObject
         get() {
-            modelRoot?.takeUnless { it.isRemoved }?.let { return it }
-            observeModelTransformChange()
-            val context = if (entity.level().isClientSide) WorldObjectEntity.clientSceneContext() else ServerModelContext
-            return Scene(context).create("model", ROOT_COMPONENT_ID).also { modelRoot = it }
+            modelNodeOrNull?.let { return it }
+            val context = if (entity.level().isClientSide) WorldObjectEntity.clientSceneContext() else SceneContext.SERVER_EMPTY
+            return Scene(context).create("model", ROOT_COMPONENT_ID).also {
+                modelRoot = it
+                observedModelScene = it.scene.revision
+            }
         }
 
     internal fun setModelPose(pose: TrsTransformF?) {
@@ -69,20 +74,36 @@ class HollowAttachments internal constructor(entity: MCEntity) {
         }
     }
 
-    /** Called during the entity tick and before building a batch, since scripts may edit the node directly. */
-    internal fun observeModelTransformChange(): Boolean {
-        val version = modelTransformOrNull?.modCount ?: 0
-        if (version != observedModelTransform) {
-            observedModelTransform = version
-            modelTransformPending = true
+    /** Called also before building a batch, since scripts can change the scene directly. */
+    internal fun observeModelSceneChange(): Boolean {
+        val version = modelNodeOrNull?.scene?.revision ?: 0
+        if (version != observedModelScene) {
+            observedModelScene = version
+            modelScenePending = true
         }
-        return modelTransformPending
+        return modelScenePending
     }
 
-    internal fun takeModelTransformChange(): TrsTransformF? {
-        if (!observeModelTransformChange()) return null
-        modelTransformPending = false
-        return TrsTransformF().also { copy -> modelTransformOrNull?.let(copy::set) }
+    internal fun takeModelSceneChange(): CompoundTag? {
+        if (!observeModelSceneChange()) return null
+        val data = modelSceneData(syncOnly = true) ?: CompoundTag()
+        modelScenePending = false
+        return data
+    }
+
+    internal fun modelSceneData(syncOnly: Boolean): CompoundTag? = modelNodeOrNull?.let {
+        SceneTreeData.writeNode(it, syncOnly)
+    }
+
+    internal fun applyModelScene(data: CompoundTag?, syncOnly: Boolean) {
+        if (data == null && modelNodeOrNull == null) return
+        val root = modelNode
+        if (data == null || data.isEmpty) {
+            root.localTransform.setIdentity()
+            root.setEnabled(true)
+            root.rename("model")
+        }
+        SceneTreeData.apply(root, data ?: CompoundTag(), syncOnly)
     }
 
     internal fun snapshot(): EntitySnapshot? = components.snapshot(entity, modelTransformOrNull)
@@ -102,6 +123,10 @@ class HollowAttachments internal constructor(entity: MCEntity) {
      * worth keeping while it exists. Never saved, never synced, gone when the entity is removed.
      */
     val runtime: RuntimeAttachments get() = runtimeState ?: RuntimeAttachments().also { runtimeState = it }
+
+    internal fun pruneInvalidRuntime() {
+        runtimeState?.pruneInvalid()
+    }
 
     internal fun closeRuntime() {
         val previous = runtimeState
@@ -180,19 +205,17 @@ class HollowAttachments internal constructor(entity: MCEntity) {
      * the old one is canceled by the caller, which hands [nodes] over as the state the new instance
      * re-attaches them from once it joins a level.
      */
-    internal fun rebindTo(newEntity: MCEntity, nodes: CompoundTag?, pose: TrsTransformF?): HollowAttachments =
+    internal fun rebindTo(newEntity: MCEntity, nodes: CompoundTag?, scene: CompoundTag?): HollowAttachments =
         HollowAttachments(newEntity).also { target ->
             target.pendingNodes = nodes
             target.components.putAll(components.copyOf())
-            target.setModelPose(pose)
+            target.applyModelScene(scene, syncOnly = false)
             target.adoptData(dataStore)
             target.syncVersion = syncVersion
             target.lastSyncedComponents = lastSyncedComponents
             target.lastSyncedData = lastSyncedData
             target.lastSyncedOwnerData = lastSyncedOwnerData
         }
-
-    private object ServerModelContext : SceneContext { override val side = LogicalSide.SERVER }
 }
 
 /** The model's local pose lives on this node. Entity position still comes from Minecraft. */

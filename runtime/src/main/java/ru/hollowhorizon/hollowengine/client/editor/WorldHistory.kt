@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.editor
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
 import ru.hollowhorizon.hollowengine.client.history.UndoStep
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldSceneUndo
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
@@ -13,9 +14,7 @@ import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
  */
 @ClientOnly
 internal object WorldHistory : UndoOwner {
-    const val LIMIT = 200
-
-    override val history = UndoHistory(LIMIT)
+    override val history = UndoHistory(WorldSceneUndo.LIMIT)
 
     /** Remembers [step], done to the entity [entityId]. */
     fun record(entityId: Int, step: UndoStep, mergeKey: String? = null) = history.record(EntityStep(entityId, step), mergeKey)

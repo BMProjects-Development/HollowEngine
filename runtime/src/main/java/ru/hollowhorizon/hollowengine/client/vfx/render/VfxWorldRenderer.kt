@@ -7,6 +7,7 @@ import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
 import ru.hollowhorizon.hollowengine.client.decals.Decals
 import ru.hollowhorizon.hollowengine.client.render.CameraSetupEvent
+import ru.hollowhorizon.hollowengine.client.scene.SceneMeshDraws
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
 import ru.hollowhorizon.hollowengine.client.utils.shouldOverrideShaders
 import ru.hollowhorizon.hollowengine.client.vfx.SceneVfxBindings
@@ -39,6 +40,7 @@ object VfxWorldRenderer {
         when (event.stage) {
             RenderStage.AFTER_SKY -> {
                 SceneVfxBindings.clear()
+                SceneMeshDraws.clearWorld()
                 Decals.clear()
                 if (!WorldCameraPreviewRenderer.isRendering) VfxScenes.current()?.update(event.camera.position)
             }
@@ -81,9 +83,10 @@ object VfxWorldRenderer {
         val boundEffects = SceneVfxBindings.drain()
         val decals = Decals.drain()
         frame.clear()
+        SceneMeshDraws.drainWorldTo(frame.meshes)
         deferred = null
         frameView = null
-        if (scene == null && boundEffects.isEmpty() && decals.isEmpty()) {
+        if (scene == null && boundEffects.isEmpty() && decals.isEmpty() && frame.meshes.isEmpty()) {
             if (!WorldCameraPreviewRenderer.isRendering) shake.fill(0f)
             return
         }

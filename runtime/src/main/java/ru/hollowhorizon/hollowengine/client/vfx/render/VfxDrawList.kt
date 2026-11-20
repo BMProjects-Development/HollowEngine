@@ -8,6 +8,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
 import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
 import ru.hollowhorizon.hollowengine.client.vfx.VfxParticles
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxRibbonDraw.Companion.STRIDE
+import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
@@ -56,18 +58,40 @@ class VfxParticleBatch(
 
 /** One plane renderer's worth of quads. */
 class VfxQuadDraw(
-    val plane: VfxPlaneSpec,
+    val material: VfxMaterialSpec,
+    val facing: VfxFacing,
+    val facingAxis: Vec3f,
     val batch: VfxParticleBatch,
     val uniforms: VfxUniformValues?,
 )
 
-/** One mesh renderer's worth of instances of a built-in mesh. */
+sealed interface MeshDraw {
+    val material: VfxMaterialSpec
+    val geometry: MeshGeometry
+    val count: Int
+    val uniforms: VfxUniformValues? get() = null
+}
+
+internal class SceneMeshDraw(
+    override val material: VfxMaterialSpec,
+    override val geometry: MeshGeometry,
+    val color: Color,
+) : MeshDraw {
+    val matrix = Matrix4f()
+    var light = 0
+    override val count: Int get() = 1
+}
+
+/** Instances of a built-in mesh supplied by an emitter. */
 class VfxMeshDraw(
-    val spec: VfxMeshSpec,
-    val primitive: VfxPrimitive,
+    override val material: VfxMaterialSpec,
+    override val geometry: MeshGeometry,
     val batch: VfxParticleBatch,
-    val uniforms: VfxUniformValues?,
-)
+    override val uniforms: VfxUniformValues?,
+    val alignToVelocity: Boolean = false,
+) : MeshDraw {
+    override val count: Int get() = batch.particles.count
+}
 
 /** One model renderer's worth of model instances. */
 class VfxModelDraw(
@@ -108,7 +132,7 @@ class VfxSkyDraw(val shader: String, val uniforms: VfxUniformValues, val positio
  */
 class VfxDrawList {
     val quads = ArrayList<VfxQuadDraw>()
-    val meshes = ArrayList<VfxMeshDraw>()
+    val meshes = ArrayList<MeshDraw>()
     val models = ArrayList<VfxModelDraw>()
     val ribbons = ArrayList<VfxRibbonDraw>()
     val posts = ArrayList<VfxPostDraw>()
@@ -136,7 +160,7 @@ class VfxDrawList {
         get() = materials().any { it.effectiveGlow() > 0f }
 
     private fun materials(): Sequence<VfxMaterialSpec> =
-        quads.asSequence().map { it.plane.material } + meshes.asSequence().map { it.spec.material } +
+        quads.asSequence().map { it.material } + meshes.asSequence().map { it.material } +
                 ribbons.asSequence().map { it.material }
 
     fun clear() {

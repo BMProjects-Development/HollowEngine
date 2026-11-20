@@ -40,4 +40,7 @@ data class VfxComponent(
     @EditorHidden
     @EditorNotAnimated
     val emitting: Boolean = true,
+    /** A clock for the nodes below this binding. Curves live on their target nodes. */
+    @EditorHidden
+    val timeline: VfxTimelineSpec? = null,
 )

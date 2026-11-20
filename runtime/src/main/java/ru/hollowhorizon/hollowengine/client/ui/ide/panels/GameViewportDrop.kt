@@ -15,13 +15,19 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelM
 import ru.hollowhorizon.hollowengine.client.ui.UiCanvasDrawScope
 import ru.hollowhorizon.hollowengine.client.ui.UiDragItem
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
+import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.AudioFileExtensions
 import ru.hollowhorizon.hollowengine.client.ui.ide.projectPathReference
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
 import ru.hollowhorizon.hollowengine.common.decals.Decal
-import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectKind
+import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.attachments.components.Model
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.sounds.*
 import ru.hollowhorizon.hollowengine.common.utils.PlayerPermissions
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 import kotlin.math.PI
 import kotlin.math.cos
@@ -47,22 +53,21 @@ internal object GameViewportDrop {
     var preview by mutableStateOf<Vec3?>(null)
         private set
 
-    /** What [item] would place, with the resource it shows; null when it is nothing a world object can show. */
-    fun placement(item: UiDragItem): Pair<WorldObjectKind, String>? {
+    private fun placeableFile(item: UiDragItem): HollowIdeFileDrag? {
         val file = item.payload as? HollowIdeFileDrag ?: return null
-        if (file.isDirectory || !file.path.startsWith("assets/")) return null
+        if (file.isDirectory) return null
+        if (file.path.endsWith(ScenePrefab.EXTENSION, ignoreCase = true)) return file
+        if (!file.path.startsWith("assets/")) return null
         val reference = projectPathReference(file.path)
-        return when {
-            reference.endsWith(VfxFormat.EXTENSION) -> WorldObjectKind.VFX to reference
-            HollowModelManager.supports(reference) -> WorldObjectKind.MODEL to reference
-            AudioFileExtensions.any { reference.endsWith(it, ignoreCase = true) } -> WorldObjectKind.SOUND to reference
-            DecalExtensions.any { reference.endsWith(it, ignoreCase = true) } -> WorldObjectKind.DECAL to reference
-            else -> null
+        return file.takeIf {
+            reference.endsWith(VfxFormat.EXTENSION, ignoreCase = true) || HollowModelManager.supports(reference) ||
+                    AudioFileExtensions.any { reference.endsWith(it, ignoreCase = true) } ||
+                    DecalExtensions.any { reference.endsWith(it, ignoreCase = true) }
         }
     }
 
     fun accepts(item: UiDragItem): Boolean =
-        placement(item) != null && Minecraft.getInstance().player?.hasPermissions(PlayerPermissions.GAMEMASTER) == true
+        placeableFile(item) != null && Minecraft.getInstance().player?.hasPermissions(PlayerPermissions.GAMEMASTER) == true
 
     fun hover(panel: UiRect?, x: Float, y: Float) {
         preview = panel?.let { hitAt(it, x, y) }?.point
@@ -70,12 +75,35 @@ internal object GameViewportDrop {
 
     fun drop(item: UiDragItem, panel: UiRect?, x: Float, y: Float): Boolean {
         preview = null
-        val (kind, asset) = placement(item) ?: return false
-
+        val file = placeableFile(item) ?: return false
         val hit = panel?.let { hitAt(it, x, y) } ?: return false
-        val at = hit.point
-        WorldObjectEditing.spawn(kind, asset, at.x, at.y, at.z, face = hit.face)
+        val prefab = runCatching { prefabFor(file.path, hit.face) }.getOrElse { error ->
+            HollowNotifications.info("hollowengine.gui.ide.objects.prefab_read_failed".lang(error.message.orEmpty()))
+            return false
+        }
+        WorldObjectEditing.spawn(prefab, hit.point, file.path.substringAfterLast('/').substringBeforeLast('.'))
         return true
+    }
+
+    private fun prefabFor(path: String, face: Direction): ScenePrefab {
+        SceneAssetDrop.read(path)?.let { return it }
+        val asset = projectPathReference(path)
+        return worldObjectPrefab {
+            when {
+                HollowModelManager.supports(asset) -> attach(Model(asset))
+                AudioFileExtensions.any { asset.endsWith(it, ignoreCase = true) } -> attach(
+                    Sound(
+                        id = "sound", source = asset,
+                        playback = SoundPlayback(repeat = SoundRepeat.Forever, falloff = SoundFalloff(distance = 4f)),
+                        areas = listOf(SoundArea.Box(offset = Vec3f(0f, 2f, 0f), size = Vec3f(8f, 4f, 8f))),
+                    ),
+                )
+                else -> create("decal").apply {
+                    localTransform.set(decalPoseOf(face))
+                    attach(Decal(texture = asset))
+                }
+            }
+        }
     }
 
     fun clear() {

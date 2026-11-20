@@ -9,16 +9,17 @@ import org.joml.Matrix4f
 import org.joml.Quaternionf
 import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL33
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMeshData
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMeshes
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
 import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxMeshRenderer.render
+import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
 import ru.hollowhorizon.hollowengine.common.registry.ModShaders
 import ru.hollowhorizon.hollowengine.common.vfx.VfxLighting
-import ru.hollowhorizon.hollowengine.common.vfx.VfxPrimitive
 import java.nio.FloatBuffer
 
 /**
- * Draws the built-in meshes, one instance per particle, one draw call per mesh and material.
+ * Draws instances of the built-in meshes, batching scene components and particles by geometry and material.
  *
  * An instance carries its whole transform, so a mesh needs nothing per draw but its material.
  */
@@ -26,26 +27,26 @@ object VfxMeshRenderer {
     /** Floats per instance: three axes and an origin, color, texture window, light. */
     private const val STRIDE = 22
     private const val STRIDE_BYTES = STRIDE * Float.SIZE_BYTES
-    private const val VERTEX_BYTES = VfxPrimitiveGeometry.FLOATS * Float.SIZE_BYTES
+    private const val VERTEX_BYTES = BuiltInMeshData.FLOATS * Float.SIZE_BYTES
 
     private class GpuMesh(val vertices: VboWrapper, val indices: VboWrapper, val indexCount: Int)
 
-    private class Batch(val primitive: VfxPrimitive, val key: VfxBatchKey, val shaded: Boolean) {
-        val draws = ArrayList<VfxMeshDraw>()
+    private class Batch(val primitive: MeshGeometry, val key: VfxBatchKey) {
+        val draws = ArrayList<MeshDraw>()
         var first = 0
         var count = 0
         var depth = 0f
         val sorted: Boolean get() = key.blend == VfxBatchBlend.BLEND
     }
 
-    private val meshes = HashMap<VfxPrimitive, GpuMesh>()
-    private val vaos = HashMap<Pair<ShaderInstance, VfxPrimitive>, Int>()
+    private val meshes = HashMap<MeshGeometry, GpuMesh>()
+    private val vaos = HashMap<Pair<ShaderInstance, MeshGeometry>, Int>()
     private var instanceBuffer: VboWrapper? = null
     private var instanceCapacity = 0
     private var packed = FloatArray(STRIDE * 64)
     private var upload: FloatBuffer = BufferUtils.createFloatBuffer(STRIDE * 64)
 
-    private val batches = LinkedHashMap<Pair<VfxPrimitive, VfxBatchKey>, Batch>()
+    private val batches = LinkedHashMap<Pair<MeshGeometry, VfxBatchKey>, Batch>()
 
     /** The batches of the last [render], in the order they were drawn; the glow pass draws them again. */
     private var drawn: List<Batch> = emptyList()
@@ -66,7 +67,7 @@ object VfxMeshRenderer {
         instanceCapacity = 0
     }
 
-    fun render(draws: List<VfxMeshDraw>, view: VfxView) {
+    fun render(draws: List<MeshDraw>, view: VfxView) {
         drawn = emptyList()
         if (draws.isEmpty()) return
         val total = pack(draws, view)
@@ -85,18 +86,18 @@ object VfxMeshRenderer {
         if (glowing.isNotEmpty()) drawInstanced(glowing, view, glow = true)
     }
 
-    private fun pack(draws: List<VfxMeshDraw>, view: VfxView): Int {
+    private fun pack(draws: List<MeshDraw>, view: VfxView): Int {
         batches.clear()
         draws.forEach { draw ->
-            val key = VfxBatchKey.of(draw.spec.material, mixed = false, owner = draw)
-            batches.getOrPut(draw.primitive to key) {
-                Batch(draw.primitive, key, draw.spec.material.lighting == VfxLighting.WORLD)
+            val key = VfxBatchKey.of(draw.material, mixed = false, owner = draw)
+            batches.getOrPut(draw.geometry to key) {
+                Batch(draw.geometry, key)
             }.draws += draw
         }
 
         var total = 0
         batches.values.forEach { batch ->
-            batch.count = batch.draws.sumOf { it.batch.particles.count }
+            batch.count = batch.draws.sumOf { it.count }
             total += batch.count
         }
         if (packed.size < total * STRIDE) packed = FloatArray(Integer.highestOneBit(total.coerceAtLeast(1)) * 2 * STRIDE)
@@ -106,10 +107,17 @@ object VfxMeshRenderer {
             batch.first = cursor
             var depthSum = 0f
             batch.draws.forEach { draw ->
-                for (slot in 0 until draw.batch.particles.count) {
-                    write(cursor * STRIDE, draw, slot)
-                    depthSum += distanceSquared(cursor * STRIDE, view)
-                    cursor++
+                when (draw) {
+                    is SceneMeshDraw -> {
+                        val at = cursor++ * STRIDE
+                        writeSceneMesh(at, draw)
+                        depthSum += distanceSquared(at, view)
+                    }
+                    is VfxMeshDraw -> for (slot in 0 until draw.count) {
+                        val at = cursor++ * STRIDE
+                        writeParticle(at, draw, slot)
+                        depthSum += distanceSquared(at, view)
+                    }
                 }
             }
             batch.depth = if (batch.count > 0) depthSum / batch.count else 0f
@@ -118,10 +126,21 @@ object VfxMeshRenderer {
         return total
     }
 
-    private fun write(at: Int, draw: VfxMeshDraw, slot: Int) {
+    private fun writeSceneMesh(at: Int, draw: SceneMeshDraw) {
+        val color = draw.color
+        val uv = draw.material.uv
+        writePlacement(at, draw.matrix)
+        packed[at + 12] = color.r
+        packed[at + 13] = color.g
+        packed[at + 14] = color.b
+        packed[at + 15] = color.a
+        writeSurface(at, uv.u0, uv.v0, uv.width, uv.height, draw.light)
+    }
+
+    private fun writeParticle(at: Int, draw: VfxMeshDraw, slot: Int) {
         val batch = draw.batch
         val particles = batch.particles
-        val material = draw.spec.material
+        val material = draw.material
         val look = batch.look
         val size = batch.lookOf(slot) + VfxParticleLook.SIZE
         val spin = batch.lookOf(slot) + VfxParticleLook.ROTATION
@@ -132,7 +151,7 @@ object VfxMeshRenderer {
             particles.positionY[slot] + batch.offset.y,
             particles.positionZ[slot] + batch.offset.z,
         )
-        if (draw.spec.alignToVelocity) {
+        if (draw.alignToVelocity) {
             matrix.rotate(
                 VfxBillboards.facing(particles.velocityX[slot], particles.velocityY[slot], particles.velocityZ[slot])
             )
@@ -154,21 +173,30 @@ object VfxMeshRenderer {
         val cellWidth = region.width / batch.uvColumns
         val cellHeight = region.height / batch.uvRows
         val frame = particles.frame[slot].toInt().coerceIn(0, batch.uvColumns * batch.uvRows - 1)
-        val light = particles.light[slot]
         val tint = batch.tint
 
-        packed[at] = matrix.m00(); packed[at + 1] = matrix.m01(); packed[at + 2] = matrix.m02()
-        packed[at + 3] = matrix.m10(); packed[at + 4] = matrix.m11(); packed[at + 5] = matrix.m12()
-        packed[at + 6] = matrix.m20(); packed[at + 7] = matrix.m21(); packed[at + 8] = matrix.m22()
-        packed[at + 9] = matrix.m30(); packed[at + 10] = matrix.m31(); packed[at + 11] = matrix.m32()
+        writePlacement(at, matrix)
         packed[at + 12] = look[color] * tint[0]
         packed[at + 13] = look[color + 1] * tint[1]
         packed[at + 14] = look[color + 2] * tint[2]
         packed[at + 15] = look[color + 3] * tint[3]
-        packed[at + 16] = region.u0 + (frame % batch.uvColumns) * cellWidth
-        packed[at + 17] = region.v0 + (frame / batch.uvColumns) * cellHeight
-        packed[at + 18] = cellWidth
-        packed[at + 19] = cellHeight
+        val u = region.u0 + (frame % batch.uvColumns) * cellWidth
+        val v = region.v0 + (frame / batch.uvColumns) * cellHeight
+        writeSurface(at, u, v, cellWidth, cellHeight, particles.light[slot])
+    }
+
+    private fun writePlacement(at: Int, matrix: Matrix4f) {
+        packed[at] = matrix.m00(); packed[at + 1] = matrix.m01(); packed[at + 2] = matrix.m02()
+        packed[at + 3] = matrix.m10(); packed[at + 4] = matrix.m11(); packed[at + 5] = matrix.m12()
+        packed[at + 6] = matrix.m20(); packed[at + 7] = matrix.m21(); packed[at + 8] = matrix.m22()
+        packed[at + 9] = matrix.m30(); packed[at + 10] = matrix.m31(); packed[at + 11] = matrix.m32()
+    }
+
+    private fun writeSurface(at: Int, u: Float, v: Float, width: Float, height: Float, light: Int) {
+        packed[at + 16] = u
+        packed[at + 17] = v
+        packed[at + 18] = width
+        packed[at + 19] = height
         packed[at + 20] = (light and 0xFFFF).toFloat()
         packed[at + 21] = (light shr 16 and 0xFFFF).toFloat()
     }
@@ -205,8 +233,8 @@ object VfxMeshRenderer {
                 val mesh = gpuMesh(batch.primitive)
                 view.setDefaultUniforms(shader, VertexFormat.Mode.TRIANGLES)
                 VfxMaterialStates.bindCommonSamplers(shader, VfxMaterialStates.texture(batch.key.texture))
-                shader.safeGetUniform("Shaded").set(if (batch.shaded) 1f else 0f)
-                shader.safeGetUniform("BlendMode").set(VfxQuadPacker.blendMode(batch.draws.first().spec.material.blend))
+                shader.safeGetUniform("Shaded").set(if (batch.key.lighting == VfxLighting.WORLD) 1f else 0f)
+                shader.safeGetUniform("BlendMode").set(VfxQuadPacker.blendMode(batch.draws.first().material.blend))
                 shader.safeGetUniform("Softness").set(batch.key.softness)
                 shader.safeGetUniform("Glow").set(batch.key.glow)
                 shader.safeGetUniform("GlowPass").set(if (glow) 1f else 0f)
@@ -244,9 +272,9 @@ object VfxMeshRenderer {
         GL33.glBufferSubData(GL33.GL_ARRAY_BUFFER, 0L, upload)
     }
 
-    private fun gpuMesh(primitive: VfxPrimitive): GpuMesh = meshes.getOrPut(primitive) {
+    private fun gpuMesh(primitive: MeshGeometry): GpuMesh = meshes.getOrPut(primitive) {
         RenderSystem.glBindVertexArray(0)
-        val geometry = VfxPrimitiveMeshes.of(primitive)
+        val geometry = BuiltInMeshes.of(primitive)
         val vertices = VboWrapper.createArrayBuffer().apply {
             val data = BufferUtils.createFloatBuffer(geometry.vertices.size)
             data.put(geometry.vertices).flip()
@@ -260,7 +288,7 @@ object VfxMeshRenderer {
         GpuMesh(vertices, indices, geometry.indices.size)
     }
 
-    private fun vaoFor(shader: ShaderInstance, primitive: VfxPrimitive, mesh: GpuMesh): Int =
+    private fun vaoFor(shader: ShaderInstance, primitive: MeshGeometry, mesh: GpuMesh): Int =
         vaos.getOrPut(shader to primitive) {
             val vao = GL33.glGenVertexArrays()
             GL33.glBindVertexArray(vao)

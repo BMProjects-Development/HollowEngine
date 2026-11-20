@@ -1,9 +1,10 @@
 package ru.hollowhorizon.hollowengine.common.entities.objects
 
 import kotlinx.serialization.Serializable
-import net.minecraft.core.Direction
+import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.Registries
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceKey
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerLevel
@@ -14,102 +15,60 @@ import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
-import org.joml.Matrix3f
 import org.joml.Quaternionf
 import org.joml.Vector3d
 import org.joml.Vector3f
+import ru.hollowhorizon.hollowengine.client.editor.WorldHistory
 import ru.hollowhorizon.hollowengine.client.editor.WorldObjectEditing
-import ru.hollowhorizon.hollowengine.common.attachments.api.set
-import ru.hollowhorizon.hollowengine.common.attachments.components.Model
+import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.canEditEntities
-import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
+import ru.hollowhorizon.hollowengine.common.models.ServerSceneModels
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
-import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
-import ru.hollowhorizon.hollowengine.common.sounds.*
+import ru.hollowhorizon.hollowengine.common.scene.applyTo
 import ru.hollowhorizon.hollowengine.common.utils.literal
-import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
-import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
-import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
+import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
+import ru.hollowhorizon.hollowengine.common.utils.nbt.ForVec3
 import java.util.*
 
-/** What a new object starts out showing. */
-@Serializable
-enum class WorldObjectKind {
-    EMPTY,
-    MODEL,
-    VFX,
-
-    /** A sound that fills a room-sized space around where it stands, on and on. */
-    SOUND,
-    /** A picture, or a video, laid on the surface the object stands on. */
-    DECAL,
-}
-
-/** What an object made from a dragged sound plays, and where: a box on the ground it stands on, faded out past. */
-private fun soundOf(asset: String) = Sound(
-    id = "sound",
-    source = asset,
-    playback = SoundPlayback(repeat = SoundRepeat.Forever, falloff = SoundFalloff(distance = 4f)),
-    areas = listOf(SoundArea.Box(offset = Vec3f(0f, 2f, 0f), size = Vec3f(8f, 4f, 8f))),
-)
-
-/** How far off the face a dropped decal is cast from, in blocks. */
-private const val DECAL_LIFT = 0.25f
-
-internal fun decalPoseOf(face: Direction): TrsTransformF {
-    val normal = face.normal.let { Vector3f(it.x.toFloat(), it.y.toFloat(), it.z.toFloat()) }
-    val toBottom = if (face.axis == Direction.Axis.Y) Vector3f(0f, 0f, 1f) else Vector3f(0f, -1f, 0f)
-    val right = Vector3f(normal).cross(toBottom)
-    val turn = Quaternionf().setFromNormalized(Matrix3f(right, normal, toBottom))
-    return TrsTransformF().setCompositionOf(
-        Vec3f(normal.x, normal.y, normal.z) * DECAL_LIFT,
-        QuatF(turn.x, turn.y, turn.z, turn.w),
-        Vec3f.ONES,
-    )
-}
-
-/** Places a new object at a point, showing [asset], and selects it for the player who placed it. */
+/** Places a client-authored prefab into the player's level. */
 @HollowPacketHandler(HollowPacketHandler.Direction.TO_SERVER)
 @Serializable
-class SpawnWorldObjectPacket(
-    val kind: WorldObjectKind,
-    val asset: String = "",
-    val x: Double,
-    val y: Double,
-    val z: Double,
-    val parentId: Int? = null,
-
-    /** The face of the block the object stands on, by its 3D data value; up unless it was placed on a block. */
-    val face: Int = Direction.UP.get3DDataValue(),
+class SpawnWorldObjectPrefabPacket(
+    val prefab: ScenePrefab,
+    val position: @Serializable(ForVec3::class) Vec3,
+    val name: String? = null,
+    val parentUuid: @Serializable(ForUuid::class) UUID? = null,
 ) : HollowPacket {
     override fun handle(player: Player) {
-        if (!player.canEditEntities()) return
-        if (kind != WorldObjectKind.EMPTY && ResourceLocation.tryParse(asset) == null) return
-        val level = player.level()
-        val parent = parentId?.let { level.getEntity(it) as? WorldObjectEntity }
-
+        if (player !is ServerPlayer || !player.canEditEntities()) return
+        if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return
+        val level = player.serverLevel()
+        if (!level.isInWorldBounds(BlockPos.containing(position))) return
+        val parent =
+            parentUuid?.let { WorldObjects.find(level, it)?.takeUnless(WorldObjectEntity::isRemoved) ?: return }
         val created = WorldObjectEntity(level)
-        created.moveTo(x, y, z, 0f, 0f)
-        when (kind) {
-            WorldObjectKind.MODEL -> created set Model(asset)
-            WorldObjectKind.VFX -> created.sceneObject.attach(VfxComponent(id = "effect", effect = asset))
-            WorldObjectKind.SOUND -> created.sceneObject.attach(soundOf(asset))
-            WorldObjectKind.DECAL -> created.sceneObject.create("decal").apply {
-                localTransform.set(decalPoseOf(Direction.from3DDataValue(face)))
-                attach(Decal(texture = asset))
-            }
-            WorldObjectKind.EMPTY -> Unit
+        created.moveTo(position.x, position.y, position.z, 0f, 0f)
+        if (runCatching { prefab.applyTo(created.sceneObject, syncOnly = true) }.isFailure) {
+            created.closeScene()
+            player.displayClientMessage(
+                Component.translatable("hollowengine.gui.ide.objects.prefab_spawn_failed"),
+                true
+            )
+            return
         }
-        if (kind != WorldObjectKind.EMPTY) created.customName = asset.substringAfterLast('/').substringBefore('.').literal
-        if (!level.addFreshEntity(created)) return
+        name?.takeIf(String::isNotBlank)?.let { created.customName = it.literal }
+        if (!level.addFreshEntity(created)) {
+            created.closeScene()
+            return
+        }
         parent?.let(created::setParent)
-        WorldObjectSpawnedPacket(created.id).send(player as? ServerPlayer ?: return)
+        WorldObjectSpawnedPacket(created.id).send(player)
     }
 }
 
@@ -119,63 +78,60 @@ class WorldObjectSpawnedPacket(val entityId: Int) : HollowPacket {
     override fun handle(player: Player) = WorldObjectEditing.select(entityId)
 }
 
-/** The editor changes one component on the object. The normal entity tracker publishes the result. */
+/** Applies the same operation used by the scene editor, against the current server target. */
 @HollowPacketHandler(HollowPacketHandler.Direction.TO_SERVER)
 @Serializable
-class EditWorldObjectComponentPacket(
+class EditWorldScenePacket(
     val entityId: Int,
     val entityUuid: @Serializable(ForUuid::class) UUID,
-    val componentId: @Serializable(ForUuid::class) UUID,
-    val data: @Serializable(ForCompoundNBT::class) CompoundTag? = null,
-    val nodeId: @Serializable(ForUuid::class) UUID? = null,
+    val edit: SceneEdit,
+    val operation: @Serializable(ForUuid::class) UUID? = null,
+    val restore: Boolean = false,
 ) : HollowPacket {
     override fun handle(player: Player) {
-        if (!player.canEditEntities()) return
-        val entity = player.level().getEntity(entityId) as? WorldObjectEntity ?: return
-        if (entity.uuid != entityUuid) return
-        val root = entity.sceneObject
-        val owner = if (nodeId == null) root else root.scene.resolve(SceneAddress(nodeId)) ?: return
-        val current = owner.component(componentId)
-        if (current != null && !SceneComponentData.synced(current)) return
-        if (data == null) owner.detach(componentId)
-        else SceneComponentData.set(owner, componentId, data, syncOnly = true)
+        if (player !is ServerPlayer || !player.canEditEntities()) return
+        val entity = player.level().getEntity(entityId) ?: return
+        if (entity.isRemoved || entity.uuid != entityUuid) return
+        val root =
+            if (entity is WorldObjectEntity) entity.sceneObject else AttachmentRegistry.attachments(entity).modelNode
+        if (runCatching {
+                ServerSceneModels.prepare(entity, root, edit.target)
+                if (edit is SceneEdit.Move) ServerSceneModels.prepare(entity, root, edit.after)
+                val applied = WorldSceneUndo.apply(player, entityUuid, root, edit, operation, restore)
+                if (applied) ServerSceneModels.pruneStaleMounts(entity, root)
+                applied
+            }.getOrDefault(false)) {
+            if (entity is WorldObjectEntity) entity.onComponentsChanged() else EntityStateSync.markDirty(entity)
+        } else {
+            WorldSceneEditRejectedPacket(
+                entityId,
+                entityUuid,
+                SceneTreeData.writeNode(root, syncOnly = true),
+                edit
+            ).send(player)
+        }
     }
 }
 
-/** Creates or edits an authored child of a world object's scene root. */
-@HollowPacketHandler(HollowPacketHandler.Direction.TO_SERVER)
+/** Reconciles an optimistic edit whose target no longer matched the server. */
+@HollowPacketHandler(HollowPacketHandler.Direction.TO_CLIENT)
 @Serializable
-class EditWorldObjectNodePacket(
+class WorldSceneEditRejectedPacket(
     val entityId: Int,
     val entityUuid: @Serializable(ForUuid::class) UUID,
-    val nodeId: @Serializable(ForUuid::class) UUID,
-    val parentId: @Serializable(ForUuid::class) UUID? = null,
-    val name: String? = null,
-    val pose: @Serializable(ForCompoundNBT::class) CompoundTag? = null,
-    val contents: @Serializable(ForCompoundNBT::class) CompoundTag? = null,
+    val state: @Serializable(ForCompoundNBT::class) CompoundTag,
+    val rejected: SceneEdit? = null,
 ) : HollowPacket {
     override fun handle(player: Player) {
-        if (!player.canEditEntities()) return
-        val entity = player.level().getEntity(entityId) as? WorldObjectEntity ?: return
-        if (entity.uuid != entityUuid) return
-        val root = entity.sceneObject
-        val node = root.scene.resolve(SceneAddress(nodeId))
-        if (node === root) return
-        when {
-            name != null -> {
-                if (node != null || name.isBlank()) return
-                val parent = if (parentId == null) root else root.scene.resolve(SceneAddress(parentId)) ?: return
-                if (parent.children.any { it.name == name }) return
-                val child = parent.create(name, nodeId)
-                if (pose != null) SceneTreeData.applyPose(child, pose)
-                if (contents != null) {
-                    child.setEnabled(contents.getBoolean("enabled"))
-                    SceneTreeData.apply(child, contents, syncOnly = true)
-                }
-            }
-            pose != null -> node?.let { SceneTreeData.applyPose(it, pose) }
-            else -> node?.remove()
-        }
+        val entity = player.level().getEntity(entityId) ?: return
+        if (entity.uuid != entityUuid || entity.isRemoved) return
+        val root =
+            if (entity is WorldObjectEntity) entity.sceneObject else AttachmentRegistry.attachments(entity).modelNode
+        rejected?.let { edit -> runCatching { edit.inverse().applyTo(root, syncOnly = true) } }
+        if (entity is WorldObjectEntity) entity.applySceneState(state)
+        else AttachmentRegistry.attachments(entity).applyModelScene(state, syncOnly = true)
+        WorldHistory.forget(entityId)
+        WorldObjectEditing.sceneEditRejected()
     }
 }
 
@@ -230,7 +186,8 @@ class RemoveWorldObjectsPacket(val entityIds: List<Int>) : HollowPacket {
     override fun handle(player: Player) {
         if (!player.canEditEntities()) return
         entityIds.forEach { id ->
-            player.level().worldObject(id)?.subtree()?.asReversed()?.forEach { it.remove(Entity.RemovalReason.DISCARDED) }
+            player.level().worldObject(id)?.subtree()?.asReversed()
+                ?.forEach { it.remove(Entity.RemovalReason.DISCARDED) }
         }
     }
 }
@@ -282,7 +239,12 @@ class GoToWorldObjectPacket(val uuid: @Serializable(ForUuid::class) UUID) : Holl
             level to Vec3(favorite.x, favorite.y, favorite.z)
         }
 
-        val heading = traveler.lookAngle.multiply(1.0, 0.0, 1.0).takeIf { it.lengthSqr() > 1.0e-4 }?.normalize() ?: Vec3(0.0, 0.0, 1.0)
+        val heading =
+            traveler.lookAngle.multiply(1.0, 0.0, 1.0).takeIf { it.lengthSqr() > 1.0e-4 }?.normalize() ?: Vec3(
+                0.0,
+                0.0,
+                1.0
+            )
         val standAt = target.subtract(heading.scale(STAND_OFF)).add(0.0, 1.0, 0.0)
         val look = target.subtract(standAt)
         val yaw = (Mth.atan2(look.z, look.x) * Mth.RAD_TO_DEG).toFloat() - 90f

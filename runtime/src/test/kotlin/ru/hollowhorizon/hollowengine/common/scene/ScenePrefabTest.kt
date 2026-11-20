@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import kotlinx.serialization.Serializable
+import net.minecraft.nbt.NbtIo
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
@@ -9,8 +10,10 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ModelNodeSource
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -160,6 +163,40 @@ class ScenePrefabTest {
                 assertTrue(target.children.isEmpty())
                 assertEquals(mapOf(unaffected to Label("keep")), target.components)
                 assertFalse(target.componentEnabled(unaffected))
+            }
+        }
+    }
+
+    @Test
+    fun `prefab writes UTF-8 SNBT and reads both SNBT and legacy binary NBT`() {
+        Scene(Context()).use { source ->
+            val template = source.create("template")
+            val binding = template.attach(Label("hello"))
+            template.create("child")
+            val prefab = ScenePrefab.capture(template)
+
+            val snbtBytes = ByteArrayOutputStream().also { prefab.write(it) }.toByteArray()
+            assertFalse(ScenePrefab.isBinaryNbt(snbtBytes))
+            val text = snbtBytes.decodeToString()
+            assertTrue("contents:" in text)
+            assertTrue("hello" in text)
+
+            val tag = NBTFormat.serialize(ScenePrefab.serializer(), prefab)
+            val binaryBytes = ByteArrayOutputStream().also { out ->
+                DataOutputStream(out).use { NbtIo.writeUnnamedTag(tag, it) }
+            }.toByteArray()
+            assertTrue(ScenePrefab.isBinaryNbt(binaryBytes))
+
+            Scene(Context()).use { targetScene ->
+                val fromSnbt = targetScene.create("from_snbt")
+                ScenePrefab.read(snbtBytes.inputStream()).applyTo(fromSnbt)
+                assertEquals(Label("hello"), fromSnbt.component(binding))
+                assertEquals(listOf("child"), fromSnbt.children.map { it.name })
+
+                val fromBinary = targetScene.create("from_binary")
+                ScenePrefab.read(binaryBytes.inputStream()).applyTo(fromBinary)
+                assertEquals(Label("hello"), fromBinary.component(binding))
+                assertEquals(listOf("child"), fromBinary.children.map { it.name })
             }
         }
     }

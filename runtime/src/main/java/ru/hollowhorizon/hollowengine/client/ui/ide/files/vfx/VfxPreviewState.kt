@@ -20,6 +20,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.VfxInstance
 import ru.hollowhorizon.hollowengine.client.vfx.VfxPlaneEnvironment
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEffect
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import kotlin.math.cos
 import kotlin.math.sin
@@ -84,23 +85,33 @@ class VfxPreviewState(initialDistance: Float = 4.5f) : OrbitCamera {
     }
 
     private var builtFor: VfxEffect? = null
+    private var builtRevision = 0
     private var lastFrameNanos = 0L
 
     /**
      * Brings the playing instance in line with [effect]. Returns whether it had to be rebuilt.
      */
-    fun sync(effect: VfxEffect, asset: String): Boolean {
-        if (builtFor === effect) return false
+    fun sync(effect: VfxEffect, asset: String): Boolean = sync(effect, asset, null)
+
+    internal fun sync(effect: VfxEffect, asset: String, source: SceneObject?): Boolean {
+        val sourceRevision = source?.branchRevision ?: 0
+        if (builtFor === effect && builtRevision == sourceRevision) return false
         val playing = instance
         val previous = builtFor
         builtFor = effect
-        if (playing != null && previous != null && playing.adoptPlacement(effect)) {
+        builtRevision = sourceRevision
+        val keeps = playing != null && previous != null && if (source == null) playing.adoptPlacement(effect)
+        else playing.adoptScenePlacement(source)
+        if (keeps) {
             revision++
             return false
         }
 
         val at = timelineTime
-        instance = VfxInstance(effect, asset, VfxPlaneEnvironment(0.0), seed = PREVIEW_SEED).also {
+        val environment = VfxPlaneEnvironment(0.0)
+        playing?.close()
+        instance = (if (source == null) VfxInstance(effect, asset, environment, PREVIEW_SEED)
+        else VfxInstance(source, asset, environment, PREVIEW_SEED)).also {
             it.held = { node, property -> held(node, property) }
             it.useData(data)
             it.update(0f)
@@ -317,7 +328,11 @@ class VfxPreviewState(initialDistance: Float = 4.5f) : OrbitCamera {
     }
 
     /** Frees the target the preview draws into. */
-    fun close() = renderer.close()
+    fun close() {
+        instance?.close()
+        instance = null
+        renderer.close()
+    }
 
     private companion object {
         const val NANOS_PER_SECOND = 1_000_000_000.0

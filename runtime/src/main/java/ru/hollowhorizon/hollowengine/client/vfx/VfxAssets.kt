@@ -7,6 +7,8 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.decals.DecalTextures
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaders
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEffect
 import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 
@@ -14,13 +16,22 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
  * The `.vfx` files of every loaded pack, by resource id.
  */
 object VfxAssets : ResourceManagerReloadListener {
-    private val effects = HashMap<ResourceLocation, VfxEffect>()
+    private class Asset(val prefab: ScenePrefab) {
+        val legacyView by lazy { VfxBranch.inspect(prefab) { VfxBranch.project(it) } }
+    }
+
+    private val effects = HashMap<ResourceLocation, Asset>()
 
     val ids: Set<ResourceLocation> get() = effects.keys
 
-    operator fun get(id: ResourceLocation): VfxEffect? = effects[id]
+    operator fun get(id: ResourceLocation): VfxEffect? = effects[id]?.legacyView
 
-    operator fun get(id: String): VfxEffect? = ResourceLocation.tryParse(normalize(id))?.let(effects::get)
+    operator fun get(id: String): VfxEffect? = find(id)?.legacyView
+
+    internal fun instantiate(id: String, environment: VfxEnvironment): VfxInstance? =
+        find(id)?.let { asset -> VfxBranch.inspect(asset.prefab) { VfxInstance(it, id, environment) } }
+
+    private fun find(id: String): Asset? = ResourceLocation.tryParse(normalize(id))?.let(effects::get)
 
     override fun onResourceManagerReload(resourceManager: ResourceManager) {
         effects.clear()
@@ -28,7 +39,7 @@ object VfxAssets : ResourceManagerReloadListener {
             .forEach { (location, resource) ->
                 try {
                     effects[location] = resource.open().use { stream ->
-                        VfxFormat.read(stream.readBytes().toString(Charsets.UTF_8))
+                        Asset(VfxBranch.read(stream.readBytes()))
                     }
                 } catch (e: Exception) {
                     HollowEngine.LOGGER.warn("Could not read effect {}: {}", location, e.message)

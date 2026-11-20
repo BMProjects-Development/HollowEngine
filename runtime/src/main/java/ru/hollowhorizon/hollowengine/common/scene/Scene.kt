@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.scene
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
+import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.UUID
 import kotlin.reflect.KClass
 
@@ -13,6 +14,15 @@ interface SceneContext {
     fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? =
         (value as? ComponentBehavior)?.bind(owner, id)
     fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) = Unit
+
+    companion object {
+        val CLIENT_EMPTY = object : SceneContext {
+            override val side = LogicalSide.CLIENT
+        }
+        val SERVER_EMPTY = object : SceneContext {
+            override val side = LogicalSide.SERVER
+        }
+    }
 }
 
 enum class ComponentActivity { ACTIVE, SUSPENDED, REMOVED }
@@ -33,7 +43,11 @@ data class ScenePathSegment(val name: String, val occurrence: Int = 1) {
 }
 
 /** Addresses are relative to a scene owner; an imported path starts at a created instance. */
-data class SceneAddress(val instanceId: UUID, val importedPath: List<ScenePathSegment> = emptyList())
+@Serializable
+data class SceneAddress(
+    val instanceId: @Serializable(ForUuid::class) UUID,
+    val importedPath: List<ScenePathSegment> = emptyList(),
+)
 
 /**
  * An in-memory hierarchy confined to its host's thread. Closing it removes children before owner components.
@@ -96,13 +110,14 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
 
     internal fun createObject(
         parent: SceneObject?, name: String, id: UUID?, occurrence: Int = 1, synthetic: Boolean = false,
+        modelMountKey: UUID? = null,
     ): SceneObject {
         require(name.isNotBlank()) { "Scene object name cannot be blank" }
         require(id != null || parent != null) { "An imported node must belong to a created instance" }
         require(!synthetic || id == null) { "A synthetic node cannot have a created object ID" }
         require(occurrence > 0) { "Scene path occurrence must be positive" }
         if (id != null) require(id !in created) { "Duplicate scene object ID: $id" }
-        return SceneObject(this, parent, name, id, occurrence, synthetic).also { if (id != null) created[id] = it }
+        return SceneObject(this, parent, name, id, occurrence, synthetic, modelMountKey).also { if (id != null) created[id] = it }
     }
 
     internal fun forget(node: SceneObject) {
@@ -134,5 +149,5 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
 
 internal fun requireUniqueName(siblings: List<SceneObject>, name: String, except: SceneObject? = null) {
     require(name.isNotBlank()) { "Scene object name cannot be blank" }
-    require(siblings.none { it !== except && it.name == name }) { "Duplicate sibling name: $name" }
+    require(siblings.none { it !== except && !it.isModelMount && it.name == name }) { "Duplicate sibling name: $name" }
 }

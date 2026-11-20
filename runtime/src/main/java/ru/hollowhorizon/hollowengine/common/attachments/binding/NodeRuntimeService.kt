@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.findEntityByUuid
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.Snapshot
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
 import ru.hollowhorizon.hollowengine.common.network.sendTrackingEntityAndSelf
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.*
@@ -26,8 +27,14 @@ class NodeRuntimeService(
         }
 
     fun forEachModelNodeRecord(action: (NodeMaterializedRecord, ModelNodeEntry) -> Unit) {
-        records.forEach { record ->
-            record.snapshot.modelNodes().forEach { node -> action(record, node) }
+        val seen = HashSet<UUID>()
+        for (record in records) {
+            val entity = record.hostEntity ?: continue
+            seen.add(record.snapshotId)
+            entity.modelNodes(record.snapshot).forEach { node -> action(record, node) }
+        }
+        for (entity in WorldObjects.all(level)) {
+            if (entity.uuid !in seen) forEachModelNodeOf(entity, action)
         }
     }
 
@@ -36,9 +43,9 @@ class NodeRuntimeService(
      * record for each of them made that pass quadratic in the number of models in the level.
      */
     fun forEachModelNodeOf(entity: Entity, action: (NodeMaterializedRecord, ModelNodeEntry) -> Unit) {
-        val snapshot = AttachmentRegistry.entitySnapshot(level, entity.uuid) ?: return
+        val snapshot = AttachmentRegistry.entitySnapshot(level, entity.uuid) ?: EntitySnapshot()
         val record = NodeMaterializedRecord(entity.uuid, snapshot, entity)
-        snapshot.modelNodes().forEach { node -> action(record, node) }
+        entity.modelNodes(snapshot).forEach { node -> action(record, node) }
     }
 
     fun snapshot(id: UUID): Snapshot? {

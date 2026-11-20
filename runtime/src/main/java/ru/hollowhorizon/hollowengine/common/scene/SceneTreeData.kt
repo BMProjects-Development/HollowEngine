@@ -3,26 +3,45 @@ package ru.hollowhorizon.hollowengine.common.scene
 import kotlinx.serialization.builtins.ListSerializer
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
+import net.minecraft.nbt.StringTag
 import net.minecraft.nbt.Tag
+import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.models.LegacyNodePlacement
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
-import java.util.UUID
+import java.util.*
 
 /** Saves the authored branch of a world object or sends it to tracked clients. */
 internal object SceneTreeData {
     val importedPathSerializer = ListSerializer(ScenePathSegment.serializer())
 
-    fun write(root: SceneObject, syncOnly: Boolean, includeImported: Boolean = false): CompoundTag {
+    fun write(root: SceneObject, syncOnly: Boolean): CompoundTag {
         val components = SceneComponentData.write(root, syncOnly)
+        val removed = root.removedDefaults.orEmpty().filter { id ->
+            !syncOnly || root.defaultComponents?.get(id)?.let(SceneComponentData::synced) != false
+        }
         val children = ListTag()
-        val overrides = if (includeImported) ListTag() else null
+        val overrides = ListTag()
+        root.unresolvedOverrides?.forEach { entry ->
+            val copy = (entry as CompoundTag).copy()
+            if (syncOnly) retainSyncedComponents(copy)
+            overrides.add(copy)
+        }
+        val mounts = root.mounts?.let { if (syncOnly) syncedMounts(it) else it.copy() } ?: CompoundTag()
         for (child in root.children) {
+            val mount = child.modelMountKey
+            if (mount != null) {
+                if (child.modelMountReady) {
+                    val data = write(child, syncOnly)
+                    mounts.put(mount.toString(), data)
+                }
+                continue
+            }
             val id = child.createdId
             if (id != null) {
-                children.add(writeNode(child, syncOnly, includeImported).apply { putUUID("id", id) })
-            } else if (overrides != null) {
-                val data = write(child, syncOnly, includeImported)
+                children.add(writeNode(child, syncOnly).apply { putUUID("id", id) })
+            } else {
+                val data = write(child, syncOnly)
                 if (!child.enabled) data.putBoolean("enabled", false)
                 child.importedRestTransform?.let { data.put("pose", writePose(it)) }
                 if (!data.isEmpty) {
@@ -37,51 +56,280 @@ internal object SceneTreeData {
                 put("components", components)
                 if (children.isNotEmpty()) put("children", children)
             }
-            if (overrides != null && overrides.isNotEmpty()) put("overrides", overrides)
+            if (overrides.isNotEmpty()) put("overrides", overrides)
+            if (!mounts.isEmpty) put("mounts", mounts)
+            if (removed.isNotEmpty()) {
+                put("removedComponents", ListTag().apply {
+                    for (id in removed) add(StringTag.valueOf(id.toString()))
+                })
+            }
         }
     }
 
-    fun writeNode(node: SceneObject, syncOnly: Boolean, includeImported: Boolean = false): CompoundTag =
-        write(node, syncOnly, includeImported).apply {
-            if (!contains("components")) put("components", CompoundTag())
-            putString("name", node.name)
-            putBoolean("enabled", node.enabled)
-            val pose = if (includeImported && node.modelSource != null) node.restTransform else node.localTransform
-            put("pose", writePose(pose))
-        }
+    fun writeNode(node: SceneObject, syncOnly: Boolean): CompoundTag = write(node, syncOnly).apply {
+        if (!contains("components")) put("components", CompoundTag())
+        putString("name", node.name)
+        putBoolean("enabled", node.enabled)
+        put("pose", writePose(node.localTransform))
+    }
 
     fun apply(root: SceneObject, data: CompoundTag, syncOnly: Boolean) {
-        if (!data.contains("components") && !data.contains("children")) {
-            if (data.isEmpty) root.children.filter { it.createdId != null }.forEach(SceneObject::remove)
+        if (!data.isEmpty && !data.contains("components") && !data.contains("children") && !data.contains("overrides") &&
+            !data.contains("mounts") && !data.contains("removedComponents")
+        ) {
             applyLegacy(root, data, syncOnly)
             return
         }
-        SceneComponentData.apply(root, data.getCompound("components"), syncOnly)
-        val children = data.getList("children", Tag.TAG_COMPOUND.toInt())
         val incoming = HashSet<UUID>()
-        for (index in children.indices) {
-            val child = children.getCompound(index)
-            if (child.hasUUID("id")) incoming.add(child.getUUID("id"))
+        val placements = ArrayList<NodeState>()
+        val managedMounts = HashSet<SceneObject>()
+        val state = readNode(root, data, incoming, placements, managedMounts, root)
+        val changed = placements.filter { entry ->
+            val node = entry.node
+            node != null && (node.parent !== entry.parent?.node || node.name != entry.name)
         }
-        for (child in root.children) {
-            val id = child.createdId ?: continue
-            if (id !in incoming) child.remove()
+        val failures = SceneFailures()
+        root.scene.mutate {
+            for (entry in changed) checkNotNull(entry.node).unlinkForReconciliation()
+            prune(root, incoming, managedMounts, failures)
+            for (entry in changed) prune(checkNotNull(entry.node), incoming, managedMounts, failures)
+            for (entry in placements) {
+                val parent = checkNotNull(entry.parent?.node)
+                val node = entry.node
+                if (node == null) {
+                    entry.node = root.scene.createObject(parent, entry.name, entry.id).also {
+                        it.linkReconciled(parent, entry.name)
+                    }
+                } else if (node.parent !== parent || node.name != entry.name) {
+                    node.linkReconciled(parent, entry.name)
+                }
+            }
+            orderChildren(state)
+            for (entry in changed) checkNotNull(entry.node).refreshActivity(failures)
         }
-        for (index in children.indices) {
-            val entry = children.getCompound(index)
+        failures.throwIfAny()
+        applyNode(state, syncOnly)
+    }
+
+    private class NodeState(
+        var node: SceneObject?,
+        val data: CompoundTag,
+        val name: String,
+        val id: UUID?,
+        val parent: NodeState?,
+    ) {
+        val children = ArrayList<NodeState>()
+        var deferredMounts: CompoundTag? = null
+        var deferredOverrides: ListTag? = null
+    }
+
+    private fun readNode(
+        root: SceneObject, data: CompoundTag, incoming: MutableSet<UUID>, placements: MutableList<NodeState>,
+        managedMounts: MutableSet<SceneObject>,
+        node: SceneObject?, parent: NodeState? = null, id: UUID? = null, name: String = node?.name.orEmpty(),
+    ): NodeState {
+        val state = NodeState(node, data, name, id, parent)
+        if (id != null) placements.add(state)
+        val names = node?.children.orEmpty().filter { it.createdId == null }.mapTo(HashSet()) { it.name }
+        for (entry in data.compounds("children")) {
             if (!entry.hasUUID("id")) continue
-            val id = entry.getUUID("id")
-            val name = entry.getString("name").takeIf(String::isNotBlank) ?: continue
-            val existing = root.scene.resolve(SceneAddress(id))
-            if (existing != null && existing.parent !== root) continue
-            if (existing?.name != name && root.children.any { it.name == name }) continue
-            val child = existing ?: root.create(name, id)
-            if (child.name != name) child.rename(name)
-            child.setEnabled(entry.getBoolean("enabled"))
-            entry.get("pose")?.let { applyPose(child, it as? CompoundTag ?: return@let) }
-            apply(child, entry, syncOnly)
+            val childId = entry.getUUID("id")
+            val childName = entry.getString("name")
+            if (childName.isBlank() || childName in names || childId in incoming) continue
+            val address = SceneAddress(childId)
+            val child = root.scene.resolve(address)
+            if (child === root || child?.isModelMount == true || child != null && root.resolveEditTarget(address) == null) continue
+            incoming.add(childId)
+            names.add(childName)
+            state.children.add(
+                readNode(
+                    root,
+                    entry,
+                    incoming,
+                    placements,
+                    managedMounts,
+                    child,
+                    state,
+                    childId,
+                    childName
+                )
+            )
+        }
+        val mounts = (data.get("mounts") as? CompoundTag)?.copy()
+        state.deferredMounts = mounts
+        val overrides = HashMap<SceneObject, CompoundTag>()
+        val modelLoaded = node != null && ((node.isModelMount && node.modelMountReady) || node.modelSource != null)
+        for (entry in data.compounds("overrides")) {
+            val path = entry.get("path")?.let { raw ->
+                runCatching { NBTFormat.deserialize(importedPathSerializer, raw) }.getOrNull()
+            }
+            val imported = path?.singleOrNull()?.let { node?.importedChild(it) }
+            if (imported != null) overrides[imported] = entry
+            else if (modelLoaded) {
+                HollowEngine.LOGGER.warn(
+                    "Dropping unresolved override {} under '{}': target node no longer exists",
+                    path ?: entry.get("path"),
+                    node.name,
+                )
+            } else {
+                val unresolved = state.deferredOverrides ?: ListTag().also { state.deferredOverrides = it }
+                unresolved.add(entry.copy())
+            }
+        }
+        if (node == null) return state
+        for (child in node.children) {
+            val mountKey = child.modelMountKey
+            if (mountKey != null && child.modelMountReady) {
+                val contents = mounts?.get(mountKey.toString()) as? CompoundTag ?: continue
+                managedMounts.add(child)
+                state.children.add(readNode(root, contents, incoming, placements, managedMounts, child, state))
+                mounts.remove(mountKey.toString())
+            } else if (child.createdId == null) {
+                state.children.add(
+                    readNode(
+                        root,
+                        overrides[child] ?: CompoundTag(),
+                        incoming,
+                        placements,
+                        managedMounts,
+                        child,
+                        state
+                    )
+                )
+            }
+        }
+        return state
+    }
+
+    private fun prune(
+        node: SceneObject,
+        incoming: Set<UUID>,
+        managedMounts: Set<SceneObject>,
+        failures: SceneFailures,
+    ) {
+        for (child in node.children) {
+            if (child.isModelMount) {
+                if (child in managedMounts) prune(child, incoming, managedMounts, failures)
+            } else if (child.createdId != null && child.createdId !in incoming) {
+                child.removeInternal(failures)
+            } else prune(child, incoming, managedMounts, failures)
         }
     }
+
+    private fun orderChildren(state: NodeState) {
+        if (state.children.isEmpty()) return
+        val node = checkNotNull(state.node)
+        val ordered = state.children.mapNotNull {
+            it.node?.takeIf { child -> it.id != null && child.physicalParent === node }
+        }
+        node.orderReconciledChildren(ordered)
+        for (child in state.children) orderChildren(child)
+    }
+
+    private fun applyNode(state: NodeState, syncOnly: Boolean) {
+        val node = checkNotNull(state.node)
+        val data = state.data
+        val pose = (data.get("pose") as? CompoundTag)?.let { readPose(it) }
+        if (node.createdId == null) {
+            if (pose != null && !pose.hasSamePoseAs(node.importedRestTransform) || pose == null && node.importedRestTransform != null) node.setImportedRestTransform(
+                pose
+            )
+            node.setEnabled(!data.contains("enabled") || data.getBoolean("enabled"))
+        } else {
+            if (state.parent == null) data.getString("name").takeIf(String::isNotBlank)?.let { node.rename(it) }
+            if (data.contains("enabled")) node.setEnabled(data.getBoolean("enabled"))
+            if (pose != null && !pose.hasSamePoseAs(node.localTransform)) node.localTransform.set(pose)
+        }
+        val removed = data.getList("removedComponents", Tag.TAG_STRING.toInt())
+            .mapNotNullTo(LinkedHashSet()) { tag -> runCatching { UUID.fromString(tag.asString) }.getOrNull() }
+        SceneComponentData.apply(node, data.getCompound("components"), syncOnly, removed)
+        storeMounts(node, state.deferredMounts)
+        if (node.unresolvedOverrides != state.deferredOverrides) {
+            node.unresolvedOverrides = state.deferredOverrides
+            node.markBranchChanged()
+        }
+        for (child in state.children) applyNode(child, syncOnly)
+    }
+
+    internal fun updateMounts(owner: SceneObject, mounts: CompoundTag, syncOnly: Boolean) {
+        storeMounts(owner, mounts)
+        for (mount in owner.children) {
+            if (mount.modelMountReady) applyMount(mount, syncOnly)
+        }
+    }
+
+    private fun storeMounts(owner: SceneObject, mounts: CompoundTag?) {
+        val next = mounts?.takeUnless { it.isEmpty }
+        if (owner.mounts != next) {
+            owner.mounts = next?.copy()
+            owner.markBranchChanged()
+        }
+    }
+
+    internal fun hasMountTarget(owner: SceneObject, key: UUID, target: UUID): Boolean {
+        fun contains(node: CompoundTag): Boolean {
+            if (node.hasUUID("id") && node.getUUID("id") == target) return true
+            if (node.compounds("children").any(::contains) || node.compounds("overrides").any(::contains)) return true
+            val mounts = node.get("mounts") as? CompoundTag ?: return false
+            return mounts.allKeys.any { contains(mounts.getCompound(it)) }
+        }
+
+        val data = owner.mounts?.get(key.toString()) as? CompoundTag ?: return false
+        return contains(data)
+    }
+
+    internal fun syncedMounts(mounts: CompoundTag): CompoundTag {
+        val filtered = mounts.copy()
+        retainSyncedMounts(filtered)
+        return filtered
+    }
+
+    private fun retainSyncedMounts(entries: CompoundTag) {
+        for (key in entries.allKeys.toList()) {
+            val node = entries.get(key) as? CompoundTag
+            if (node == null) entries.remove(key) else retainSyncedComponents(node)
+        }
+    }
+
+    private fun retainSyncedComponents(node: CompoundTag) {
+        val components = node.getCompound("components")
+        for (id in components.allKeys.toList()) {
+            if (!SceneComponentData.syncedEntry(components.getCompound(id))) components.remove(id)
+        }
+        for (child in node.compounds("children")) retainSyncedComponents(child)
+        for (override in node.compounds("overrides")) retainSyncedComponents(override)
+        (node.get("mounts") as? CompoundTag)?.let(::retainSyncedMounts)
+    }
+
+    internal fun activateMount(mount: SceneObject, syncOnly: Boolean) {
+        if (!mount.isModelMount) return
+        mount.modelMountReady = true
+        applyMount(mount, syncOnly)
+    }
+
+    internal fun retainMountForReload(mount: SceneObject) {
+        if (!mount.modelMountReady) return
+        val owner = mount.parent ?: return
+        val key = checkNotNull(mount.modelMountKey).toString()
+        val pending = owner.mounts ?: CompoundTag().also { owner.mounts = it }
+        pending.put(key, write(mount, syncOnly = false))
+        mount.modelMountReady = false
+    }
+
+    private fun applyMount(mount: SceneObject, syncOnly: Boolean) {
+        val owner = mount.parent ?: return
+        val pending = owner.mounts ?: return
+        val key = checkNotNull(mount.modelMountKey).toString()
+        if (!pending.contains(key)) return
+        val contents = pending.getCompound(key).copy()
+        if (!contents.contains("components")) contents.put("components", CompoundTag())
+        apply(mount, contents, syncOnly)
+        pending.remove(key)
+        if (pending.isEmpty) owner.mounts = null
+    }
+
+    private fun CompoundTag.compounds(key: String): List<CompoundTag> =
+        getList(key, Tag.TAG_COMPOUND.toInt()).map { it as CompoundTag }
 
     fun writePose(transform: TrsTransformF): CompoundTag = NBTFormat.serialize(
         SceneTransformSerializer, transform,
@@ -91,8 +339,6 @@ internal object SceneTreeData {
         val pose = runCatching { NBTFormat.deserialize(SceneTransformSerializer, tag) }.getOrNull() ?: return null
         return pose.copyValidatedPoseTo(destination)
     }
-
-    fun applyPose(node: SceneObject, tag: CompoundTag): Boolean = readPose(tag, node.localTransform) != null
 
     private fun applyLegacy(root: SceneObject, data: CompoundTag, syncOnly: Boolean) {
         val direct = data.copy()

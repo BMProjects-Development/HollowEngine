@@ -79,7 +79,7 @@ internal fun VfxEditorPanel(file: HollowIdeOpenFile) {
         while (isActive) {
             withFrameNanos { frameNanos ->
                 state.preview.advanceCamera(frameNanos)
-                val rebuilt = state.preview.sync(document.effect, file.path)
+                val rebuilt = state.preview.sync(document.effect, file.path, document.root)
                 state.playbackPreview.values.let { if (state.preview.data !== it) state.preview.data = it }
                 val sought = state.preview.applyPendingSeek()
                 val delta = state.preview.deltaSinceLastFrame(frameNanos)
@@ -292,7 +292,10 @@ private fun Viewport(document: HollowIdeVfxDocument, state: VfxEditorState, sele
             null
         } else {
             transform.capture(preview)
-            VfxNodeTarget(document, state, current.id, placed.frame, placed.parent?.frame, current.transform)
+            VfxNodeTarget(
+                document, state, current.id, placed.frame, placed.parent?.frame,
+                placed.sceneObject.parent?.worldTransform, current.transform,
+            )
         }
     }
 

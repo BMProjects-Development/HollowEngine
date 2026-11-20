@@ -10,9 +10,10 @@ import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.rigId
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
 import ru.hollowhorizon.hollowengine.common.scene.accepts
 import java.nio.charset.StandardCharsets
-import java.util.UUID
+import java.util.*
 
 /** Scene-owned spatial state for a rendered model and its rig-added bones. */
 internal class ModelRenderScene private constructor(
@@ -21,57 +22,50 @@ internal class ModelRenderScene private constructor(
     val clientContext: ClientSceneContext?,
 ) : AutoCloseable {
     val root: SceneObject get() = instance.root
-    private var imported: Map<SceneObject, Map<String, UUID>> = emptyMap()
+    private var imported: Map<SceneObject, Set<UUID>> = emptyMap()
 
-    /** Imports migrated rig entries into the same component store scripts and editors use. */
-    fun bindComponents(rig: ModelRig) {
-        val retained = buildMap {
-            for ((node, specs) in sequenceOf(root to rig.attachments) + instance.poseNodesByIndex.values.asSequence().map {
-                it to rig.bone(it.poseName)?.attachments.orEmpty()
-            }) {
+    /** Imports migrated rig entries as scene defaults so untouched entries follow the rig without baking into saves. */
+    fun bindComponents(rig: ModelRig, ready: Boolean = instance.model !== Model.EMPTY) {
+        val retained = buildMap<SceneObject, Set<UUID>> {
+            for ((node, specs) in sequenceOf(root to rig.attachments) + instance.poseNodesByIndex.values.asSequence()
+                .map { it to rig.bone(it.poseName)?.attachments.orEmpty() }) {
                 if (specs.isEmpty()) continue
-                val ids = buildMap {
-                    for (spec in specs) {
-                        if (!node.accepts(spec)) continue
-                        val name = spec.rigId
-                        val id = imported[node]?.get(name)
-                            ?: UUID.nameUUIDFromBytes(name.toByteArray(StandardCharsets.UTF_8))
-                        val previous = node.component(id)
-                        if (previous != null && imported[node]?.get(name) != id) continue
-                        if (previous == null) node.attach(spec, id)
-                        else if (previous::class == spec::class) node.setComponent(id, spec)
-                        else {
-                            node.detach(id)
-                            node.attach(spec, id)
-                        }
-                        put(name, id)
-                    }
+                val ids = LinkedHashSet<UUID>()
+                for (spec in specs) {
+                    if (!node.accepts(spec)) continue
+                    val id = UUID.nameUUIDFromBytes(spec.rigId.toByteArray(StandardCharsets.UTF_8))
+                    node.setDefaultComponent(id, spec)
+                    ids += id
                 }
-                put(node, ids)
+                if (ids.isNotEmpty()) put(node, ids)
             }
         }
         for ((node, ids) in imported) {
-            if (!node.isRemoved) for ((name, id) in ids) {
-                if (name !in retained[node].orEmpty()) node.detach(id)
+            if (!node.isRemoved) {
+                val keep = retained[node].orEmpty()
+                for (id in ids) if (id !in keep) node.removeDefaultComponent(id)
             }
         }
         imported = retained
+        if (ready) SceneTreeData.activateMount(root, syncOnly = true)
     }
 
     fun respecComponents(rig: ModelRig) {
-        for ((node, ids) in imported) {
+        for ((node, specs) in sequenceOf(root to rig.attachments) + instance.poseNodesByIndex.values.asSequence().map {
+            it to rig.bone(it.poseName)?.attachments.orEmpty()
+        }) {
             if (node.isRemoved) continue
-            val specs = if (node === root) rig.attachments else rig.bone(node.poseName)?.attachments.orEmpty()
             for (spec in specs) {
-                val id = ids[spec.rigId] ?: continue
-                val previous = node.component(id)
-                if (previous != null && previous::class == spec::class) node.setComponent(id, spec)
+                if (!node.accepts(spec)) continue
+                val id = UUID.nameUUIDFromBytes(spec.rigId.toByteArray(StandardCharsets.UTF_8))
+                node.setDefaultComponent(id, spec)
             }
         }
     }
 
     fun prepare(model: Model, rig: ModelRig) {
         if (instance.model !== model) {
+            SceneTreeData.retainMountForReload(root)
             instance.reload(model).forEach { HollowEngine.LOGGER.warn("Model reload removed scene node {}", it) }
         }
         instance.setRigBones(rig).forEach { HollowEngine.LOGGER.warn("Rig rebuild removed scene subtree '{}'", it) }
@@ -93,14 +87,20 @@ internal class ModelRenderScene private constructor(
     }
 
     companion object {
-        fun create(parent: Attachment?, model: Model, root: SceneObject?): ModelRenderScene {
+        fun create(
+            parent: Attachment?,
+            model: Model,
+            root: SceneObject?,
+            collectSceneSystems: Boolean,
+        ): ModelRenderScene {
             val scene = if (root == null) Scene(
                 ClientSceneContext(),
                 parent?.let(::AttachmentSceneTransform),
             ) else null
             try {
                 val mount = root ?: checkNotNull(scene).create("model")
-                val context = if (scene != null || parent == null) mount.scene.context as? ClientSceneContext else null
+                val context =
+                    if (collectSceneSystems && (scene != null || parent == null)) mount.scene.context as? ClientSceneContext else null
                 return ModelRenderScene(scene, ModelSceneInstance.mount(mount, model), context)
             } catch (exception: Exception) {
                 try {

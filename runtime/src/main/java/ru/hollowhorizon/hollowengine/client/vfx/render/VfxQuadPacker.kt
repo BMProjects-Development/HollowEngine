@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxQuadPacker.Companion.STRIDE
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBlend
 import ru.hollowhorizon.hollowengine.common.vfx.VfxFacing
+import ru.hollowhorizon.hollowengine.common.vfx.VfxLighting
 import ru.hollowhorizon.hollowengine.common.vfx.VfxMaterialSpec
 import kotlin.math.cos
 import kotlin.math.sin
@@ -52,6 +53,7 @@ internal data class VfxBatchKey(
     val owner: Any? = null,
     val softness: Float = 0f,
     val glow: Float = 0f,
+    val lighting: VfxLighting? = null,
 ) {
     companion object {
         fun of(material: VfxMaterialSpec, mixed: Boolean, owner: Any?): VfxBatchKey {
@@ -67,6 +69,7 @@ internal data class VfxBatchKey(
                 owner = if (custom) owner else null,
                 softness = if (perParticle) 0f else material.softness,
                 glow = if (perParticle) 0f else material.effectiveGlow(),
+                lighting = material.lighting.takeUnless { mixed },
             )
         }
     }
@@ -82,13 +85,13 @@ internal class VfxQuadBatch(val key: VfxBatchKey) {
     /** Whether anything in the batch is alpha blended, which is what makes its order matter. */
     val sorted: Boolean
         get() = key.blend == VfxBatchBlend.BLEND ||
-                key.blend == VfxBatchBlend.MIXED && draws.any { it.plane.material.blend == VfxBlend.BLEND }
+                key.blend == VfxBatchBlend.MIXED && draws.any { it.material.blend == VfxBlend.BLEND }
 
     /** The uniforms of the one draw a batch with a shader of its own holds. */
     val uniforms: VfxUniformValues? get() = draws.firstOrNull()?.uniforms
 
     /** Whether anything in the batch glows, which is what draws it again in the glow pass. */
-    val glows: Boolean get() = draws.any { it.plane.material.effectiveGlow() > 0f }
+    val glows: Boolean get() = draws.any { it.material.effectiveGlow() > 0f }
 }
 
 /**
@@ -113,7 +116,7 @@ internal class VfxQuadPacker {
         batches.clear()
         if (draws.isEmpty()) return 0
         draws.forEach { draw ->
-            val key = VfxBatchKey.of(draw.plane.material, mixed = true, owner = draw)
+            val key = VfxBatchKey.of(draw.material, mixed = true, owner = draw)
             byKey.getOrPut(key) { VfxQuadBatch(key) }.draws += draw
         }
 
@@ -145,7 +148,7 @@ internal class VfxQuadPacker {
         var depthSum = 0f
 
         batch.draws.forEach { draw ->
-            val glow = draw.plane.material.effectiveGlow()
+            val glow = draw.material.effectiveGlow()
             for (slot in 0 until draw.batch.particles.count) {
                 write(target, offset, draw, slot, glow, view)
                 if (sorted) {
@@ -185,7 +188,6 @@ internal class VfxQuadPacker {
     }
 
     private fun write(out: FloatArray, base: Int, draw: VfxQuadDraw, slot: Int, glow: Float, view: VfxView) {
-        val plane = draw.plane
         val batch = draw.batch
         val particles = batch.particles
         val matrix = batch.matrix
@@ -202,11 +204,11 @@ internal class VfxQuadPacker {
         val width = look[at + VfxParticleLook.SIZE] * batch.sizeScale.x
         val height = look[at + VfxParticleLook.SIZE + 1] * batch.sizeScale.y
         val roll = look[at + VfxParticleLook.ROTATION + 2] + batch.spin.z
-        when (plane.facing) {
+        when (draw.facing) {
             VfxFacing.CAMERA -> VfxBillboards.cameraEdges(edges, matrix, view, roll, width, height)
             VfxFacing.CAMERA_AXIS -> VfxBillboards.axisEdges(
                 edges, matrix, view, cx, cy, cz,
-                plane.facingAxis.x, plane.facingAxis.y, plane.facingAxis.z,
+                draw.facingAxis.x, draw.facingAxis.y, draw.facingAxis.z,
                 width, height,
             )
 
@@ -223,7 +225,7 @@ internal class VfxQuadPacker {
             )
         }
 
-        val region = plane.material.uv
+        val region = draw.material.uv
         val columns = batch.uvColumns
         val rows = batch.uvRows
         val cellWidth = region.width / columns
@@ -247,8 +249,8 @@ internal class VfxQuadPacker {
         out[base + 16] = cellHeight
         out[base + 17] = (light and 0xFFFF).toFloat()
         out[base + 18] = (light shr 16 and 0xFFFF).toFloat()
-        out[base + 19] = blendMode(plane.material.blend)
-        out[base + 20] = plane.material.softness
+        out[base + 19] = blendMode(draw.material.blend)
+        out[base + 20] = draw.material.softness
         out[base + 21] = glow
     }
 

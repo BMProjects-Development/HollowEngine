@@ -2,7 +2,14 @@ package ru.hollowhorizon.hollowengine.common.vfx
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.color
 import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
 
@@ -13,13 +20,18 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
  * [opacity] and [tint] multiply those of [decal], and are the place for expressions and timeline tracks.
  */
 @Serializable
+@Registerable
+@Syncable
+@Attach(SceneObject::class)
+@EditorName("hollowengine.gui.vfx.node_decal")
+@EditorIcon("hollowengine:textures/gui/icons/vfx/node_decal.svg")
 @SerialName("hollowengine:vfx/decal")
 data class VfxDecalSpec(
-    override val id: String = newVfxNodeId("decal"),
-    override val name: String = "Decal",
-    override val enabled: Boolean = true,
-    override val transform: VfxTransform = VfxTransform.IDENTITY,
-    override val children: List<VfxNodeSpec> = emptyList(),
+    @EditorHidden override val id: String = newVfxNodeId("decal"),
+    @EditorHidden override val name: String = "Decal",
+    @EditorHidden override val enabled: Boolean = true,
+    @EditorHidden override val transform: VfxTransform = VfxTransform.IDENTITY,
+    @EditorHidden override val children: List<VfxNodeSpec> = emptyList(),
     val decal: Decal = Decal(),
     val opacity: VfxValue = VfxValue.ONE,
     val tint: VfxColorValue = VfxColorValue.WHITE,

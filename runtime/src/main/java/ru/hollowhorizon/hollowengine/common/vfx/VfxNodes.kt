@@ -2,6 +2,13 @@ package ru.hollowhorizon.hollowengine.common.vfx
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
 /** A fresh node id; readable on purpose, because it appears in timeline tracks and in save files. */
@@ -82,12 +89,22 @@ data class VfxAppearance(
 
 /** Nothing but a place in the tree: moves, turns, scales and switches off everything under it. */
 @Serializable
+@Registerable
+@Syncable
+@Attach(SceneObject::class)
+@EditorName("hollowengine.gui.vfx.node_group")
+@EditorIcon("hollowengine:textures/gui/icons/vfx/node_group.svg")
 @SerialName("hollowengine:vfx/group")
 data class VfxGroupSpec(
+    @EditorHidden
     override val id: String = newVfxNodeId("group"),
+    @EditorHidden
     override val name: String = "Group",
+    @EditorHidden
     override val enabled: Boolean = true,
+    @EditorHidden
     override val transform: VfxTransform = VfxTransform.IDENTITY,
+    @EditorHidden
     override val children: List<VfxNodeSpec> = emptyList(),
 ) : VfxNodeSpec() {
     override fun withCommon(

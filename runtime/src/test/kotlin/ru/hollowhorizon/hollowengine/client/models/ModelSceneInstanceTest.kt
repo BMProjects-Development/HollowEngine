@@ -18,6 +18,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxInterpolation
 import ru.hollowhorizon.hollowengine.common.vfx.VfxKey
 import ru.hollowhorizon.hollowengine.common.vfx.VfxTrackCurve
 import kotlin.test.*
+import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as ModelMesh
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 
 class ModelSceneInstanceTest {
@@ -141,7 +142,7 @@ class ModelSceneInstanceTest {
             null,
             mutableListOf(),
             TrsTransformF(),
-            Mesh(emptyList(), floatArrayOf())
+            ModelMesh(emptyList(), floatArrayOf())
         ).also { it.isSynthetic = true }
         val geometryTransform = NodeDefinition(2, null, mutableListOf(geometry), TrsTransformF()).also {
                 it.isSynthetic = true; geometry.parent = it

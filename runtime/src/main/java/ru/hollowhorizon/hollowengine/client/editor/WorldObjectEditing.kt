@@ -4,7 +4,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import net.minecraft.client.Minecraft
-import net.minecraft.core.Direction
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.HitResult
@@ -21,12 +20,11 @@ import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.binding.ROOT_COMPONENT_ID
-import ru.hollowhorizon.hollowengine.common.attachments.binding.modelOrNull
+import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.entities.objects.*
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -60,15 +58,12 @@ object WorldObjectEditing {
     private const val DELETE_ICON = "hollowengine:textures/gui/icons/remove.svg"
 
     fun spawn(
-        kind: WorldObjectKind,
-        asset: String,
-        x: Double,
-        y: Double,
-        z: Double,
+        prefab: ScenePrefab,
+        position: Vec3,
+        name: String? = null,
         parent: WorldObjectEntity? = null,
-        face: Direction = Direction.UP,
     ) {
-        SpawnWorldObjectPacket(kind, asset, x, y, z, parent?.id, face.get3DDataValue()).send()
+        SpawnWorldObjectPrefabPacket(prefab, position, name, parent?.uuid).send()
     }
 
     /** An empty object to group others under: at [parent], or in front of the player. */
@@ -77,7 +72,7 @@ object WorldObjectEditing {
             val player = Minecraft.getInstance().player ?: return
             player.eyePosition.add(player.lookAngle.scale(PLACE_DISTANCE))
         }
-        spawn(WorldObjectKind.EMPTY, "", at.x, at.y, at.z, parent)
+        spawn(ScenePrefab.empty(), at, parent = parent)
     }
 
     fun delete(objects: Collection<WorldObjectEntity>) {
@@ -142,6 +137,10 @@ object WorldObjectEditing {
         HollowNotifications.info("$LANG.id_copied".lang)
     }
 
+    internal fun sceneEditRejected() {
+        HollowNotifications.info("$LANG.edit_conflict".lang)
+    }
+
     /** Lowers the object straight down until its origin rests on the first solid thing below it. */
     fun dropToGround(target: WorldObjectEntity) {
         val minecraft = Minecraft.getInstance()
@@ -177,16 +176,13 @@ object WorldObjectEditing {
         add(UiDropdownItem("$LANG.create_child".lang, mark = UiMenuParts.icon(EMPTY_ICON)) { spawnEmpty(target) })
         if (target.parentId != null) add(UiDropdownItem("$LANG.unparent".lang, mark = UiMenuParts.icon(WORLD_ICON)) {
             setParent(
-                target,
-                null
+                target, null
             )
         })
 
         add(
             UiDropdownItem(
-                "$LANG.reset_transform".lang,
-                mark = UiMenuParts.icon(RESET_ICON),
-                separatorBefore = true
+                "$LANG.reset_transform".lang, mark = UiMenuParts.icon(RESET_ICON), separatorBefore = true
             ) { resetRotationAndScale(target) })
         add(UiDropdownItem("$LANG.drop_to_ground".lang, mark = UiMenuParts.icon(DROP_ICON)) { dropToGround(target) })
         if (inScene) add(UiDropdownItem("$LANG.go_to".lang, mark = UiMenuParts.icon(GO_TO_ICON)) { goTo(target.uuid) })
@@ -233,24 +229,23 @@ object WorldObjectEditing {
      * Box, that every editor tool outlines and picks the object by.
      */
     fun bounds(target: WorldObjectEntity, partialTick: Float): AABB {
-        val snapshot = AttachmentRegistry.entitySnapshot(target.level(), target.uuid)
-        val model = snapshot?.modelOrNull()
-        val local =
-            model?.let { target.modelInstanceOrNull(ROOT_COMPONENT_ID, it.model)?.attachment?.calculateBounds() }
-        if (local == null) {
+        val placement = resolveNodeWorldTransform(target, partialTick)
+        val bounds = target.modelNodes().mapNotNull { node ->
+            val local = target.modelInstanceOrNull(node.nodeId, node.model.model)?.attachment?.calculateBounds()
+            local?.let { buildNodeRenderBounds(it, placement) }
+        }.reduceOrNull(AABB::minmax)
+        if (bounds == null) {
             val position = target.pose(partialTick).position
             return target.boundingBox.move(position.x - target.x, position.y - target.y, position.z - target.z)
         }
-        return buildNodeRenderBounds(local, resolveNodeWorldTransform(target, partialTick))
+        return bounds
     }
 
     /** Moves the object to where the gizmo left it. */
     internal fun applyGizmo(target: WorldObjectEntity, values: GizmoTransformValues) {
         val pose = ObjectPose(
             position = Vector3d(
-                values.translation.x.toDouble(),
-                values.translation.y.toDouble(),
-                values.translation.z.toDouble()
+                values.translation.x.toDouble(), values.translation.y.toDouble(), values.translation.z.toDouble()
             ),
             rotation = Quaternionf(values.rotation.x, values.rotation.y, values.rotation.z, values.rotation.w),
             scale = Vector3f(values.scale.x, values.scale.y, values.scale.z),
@@ -274,8 +269,7 @@ object WorldObjectEditing {
 
     internal fun refreshInspector(target: WorldObjectEntity) {
         if (WorldInspector.holds(target.id)) EntityEditorClient.request(
-            target,
-            EntityEditorClient.Destination.INSPECTOR
+            target, EntityEditorClient.Destination.INSPECTOR
         )
     }
 

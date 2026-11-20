@@ -8,10 +8,11 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelM
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.NestedModelAttachment
 import ru.hollowhorizon.hollowengine.client.particles.BedrockParticles
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
-import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
-import ru.hollowhorizon.hollowengine.client.sounds.SceneSounds
 import ru.hollowhorizon.hollowengine.client.render.entity.EmptyEntityRenderer
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.scene.SceneMeshes
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeReloadListener
+import ru.hollowhorizon.hollowengine.client.sounds.SceneSounds
 import ru.hollowhorizon.hollowengine.client.ui.ide.recipe.RecipeEditorsReloadListener
 import ru.hollowhorizon.hollowengine.client.ui.panels.UiPanelAttachment
 import ru.hollowhorizon.hollowengine.client.ui.render.UiPathTileResources
@@ -19,9 +20,11 @@ import ru.hollowhorizon.hollowengine.client.ui.screen.HollowUiDemoScreen
 import ru.hollowhorizon.hollowengine.client.ui.text.UiFontResources
 import ru.hollowhorizon.hollowengine.client.utils.HollowPack
 import ru.hollowhorizon.hollowengine.client.utils.open
-import ru.hollowhorizon.hollowengine.client.vfx.VfxAssets
 import ru.hollowhorizon.hollowengine.client.vfx.SceneVfx
+import ru.hollowhorizon.hollowengine.client.vfx.VfxAssets
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
+import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.registry.RegisterEntityRenderersEvent
@@ -29,9 +32,8 @@ import ru.hollowhorizon.hollowengine.common.events.registry.RegisterKeyBindingsE
 import ru.hollowhorizon.hollowengine.common.events.registry.RegisterReloadListenersEvent
 import ru.hollowhorizon.hollowengine.common.events.registry.RegisterResourcePacksEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
+import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.registry.ModEntities
-import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
-import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
 
@@ -44,6 +46,7 @@ object HollowCoreClient {
         ClientSceneContext.registerSystem(Sound::class, ::SceneSounds)
         ClientSceneContext.registerSystem(VfxComponent::class, ::SceneVfx)
         ClientSceneContext.registerSystem(Decal::class, ::SceneDecals)
+        ClientSceneContext.registerSystem(Mesh::class, ::SceneMeshes)
         UiPanelAttachment.register()
         NestedModelAttachment.register()
     }

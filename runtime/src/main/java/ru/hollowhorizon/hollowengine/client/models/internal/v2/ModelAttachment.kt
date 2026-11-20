@@ -24,6 +24,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ListRender
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderPipeline
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticSubmissions
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.submitStatic
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.sounds.sounds
 import ru.hollowhorizon.hollowengine.client.vfx.vfx
 import ru.hollowhorizon.hollowengine.common.models.MaterialSource
@@ -46,13 +47,17 @@ import kotlin.math.min
 fun ModelAttachment(model: String, parent: Attachment? = null): ModelAttachment =
     loadModelAttachment(model, parent)
 
-internal fun loadModelAttachment(model: String, parent: Attachment? = null, root: SceneObject? = null): ModelAttachment {
-    if (model.isBlank()) return ModelAttachment(MutableStateFlow(Model.EMPTY), parent, root = root)
+internal fun loadModelAttachment(
+    model: String, parent: Attachment? = null, root: SceneObject? = null, collectSceneSystems: Boolean = true,
+): ModelAttachment {
+    if (model.isBlank()) return ModelAttachment(MutableStateFlow(Model.EMPTY), parent, root = root, collectSceneSystems = collectSceneSystems)
     val location = ResourceLocation.tryParse(model) ?: run {
         HollowEngine.LOGGER.warn("Model path '{}' is not a valid resource location, using the fallback", model)
         ModelLoader.FALLBACK_MODEL
     }
-    return ModelAttachment(HollowModelManager.getOrCreate(location), parent, location = location, root = root)
+    return ModelAttachment(
+        HollowModelManager.getOrCreate(location), parent, location = location, root = root, collectSceneSystems = collectSceneSystems,
+    )
 }
 
 fun ModelAttachment(location: ResourceLocation, parent: Attachment? = null): ModelAttachment {
@@ -68,12 +73,15 @@ class ModelAttachment(
     var entity: LivingEntity? = null,
     val location: ResourceLocation? = null,
     root: SceneObject? = null,
+    collectSceneSystems: Boolean = true,
 ) : Attachment {
-    private val renderScene = ModelRenderScene.create(parent, flow.value, root)
+    private val renderScene = ModelRenderScene.create(parent, flow.value, root, collectSceneSystems)
     private var rebuildingNested: ModelNestedAttachments? = null
     val sceneRoot: SceneObject get() = renderScene.root
-    internal val sceneRevision: Int get() = sceneRoot.scene.revision
-    internal val parentRevision: Int get() = attachmentParent?.globalVersion ?: 0
+    internal val branchRevision: Int get() = sceneRoot.branchRevision
+    internal val parentWorldVersion: Int
+        get() = (sceneRoot.physicalParent?.worldVersion ?: attachmentParent?.globalVersion ?: 0) * 31 +
+            sceneRoot.localTransform.modCount
     override val attachmentParent: Attachment? = parent
     override val transform: TrsTransformF get() = sceneRoot.localTransform
     override val globalMatrix: Mat4f get() = sceneRoot.worldTransform
@@ -169,7 +177,8 @@ class ModelAttachment(
 
     /** Whether any effect hangs on this model, here or on a model nested in it; effects reach past any box. */
     private var rigCarriesEffects = false
-    val carriesEffects: Boolean get() = renderScene.clientContext?.hasDraws == true || rigCarriesEffects
+    val carriesEffects: Boolean
+        get() = (sceneRoot.scene.context as? ClientSceneContext)?.hasDraws == true || rigCarriesEffects
 
     internal fun updatePreviewSystems(
         playSounds: Boolean, effectTime: Float?, effectEmitting: ((String?, String, Float) -> Boolean)?,
@@ -306,7 +315,7 @@ class ModelAttachment(
         nodesByIndex = allNodes.associateBy { it.definition.index }
         nodesByIndex.values.forEach(::customizeNode)
         modelRoot = bindLegacyRoot()
-        renderScene.bindComponents(nextRig)
+        renderScene.bindComponents(nextRig, ready = location == null || model !== Model.EMPTY)
         dress()
         invalidatePipeline()
         cachedBounds = null
