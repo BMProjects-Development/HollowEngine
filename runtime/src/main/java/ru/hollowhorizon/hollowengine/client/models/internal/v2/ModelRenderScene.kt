@@ -76,7 +76,7 @@ internal class ModelRenderScene private constructor(
                 bone?.material?.let { materialName ->
                     list += MATERIAL_OVERRIDE_COMPONENT_ID to MaterialOverride(material = materialName)
                 }
-                val specs = if (bone != null) bone.attachments else defaultItemSlotsFor(node.poseName)
+                val specs = bone?.attachments ?: defaultItemSlotsFor(node.poseName)
                 for (spec in specs) {
                     list += rigComponentId(spec.rigId) to sceneComponentOf(spec)
                 }
