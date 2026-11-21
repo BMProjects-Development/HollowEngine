@@ -4,14 +4,14 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec2f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec4f
-import ru.hollowhorizon.hollowengine.client.models.internal.Material as InternalMaterial
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Skin as InternalSkin
 
 internal fun convertMesh(
     mesh: MeshGeometry,
     model: Model,
     skin: InternalSkin?,
-    material: (Material) -> InternalMaterial,
+    material: (Material) -> PbrMaterial,
 ): List<Primitive> {
     val (joints, weights) = skinData(mesh, skin)
     val morphs = morphTargets(mesh)
@@ -50,7 +50,7 @@ internal fun convertMesh(
             joints = joints,
             jointWeights = weights,
             indices = indices,
-            material = sourceMaterial?.let(material) ?: InternalMaterial(name = "material_default"),
+            material = sourceMaterial?.let(material) ?: PbrMaterial(name = "material_default"),
             morphTargets = morphs,
             weights = morphWeights(mesh),
         ).also { it.jointCount = skin?.jointsIds?.size ?: 0 }

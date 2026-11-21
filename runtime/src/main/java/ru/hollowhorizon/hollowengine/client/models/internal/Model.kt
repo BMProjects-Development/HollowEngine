@@ -14,7 +14,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 data class Model(
     val scene: Int,
     val scenes: List<Scene>,
-    val materials: Set<Material>,
+    val materials: Set<PbrMaterial>,
     val animations: List<AnimationClip> = emptyList(),
     val constraints: List<ModelPoseConstraint> = emptyList(),
     val textureContents: List<ModelTexture> = emptyList(),

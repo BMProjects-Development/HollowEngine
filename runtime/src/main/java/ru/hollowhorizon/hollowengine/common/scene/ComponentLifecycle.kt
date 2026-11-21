@@ -1,15 +1,16 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import java.lang.reflect.Constructor
+import ru.hollowhorizon.hollowengine.common.utils.LambdaGenerator
+import java.lang.invoke.MethodHandles
 import java.util.UUID
 import kotlin.reflect.KClass
 
 /**
  * Declares a runtime [ComponentLifecycle] implementation bound to a data-only component on [side].
  *
- * The runtime class may expose a constructor taking `(SceneObject, UUID, Spec)`, `(SceneObject, Spec)`,
- * `(ComponentOwner, UUID, Spec)`, `(ComponentOwner, Spec)`, or no arguments.
+ * The runtime class must expose the canonical `(owner: SceneObject, id: UUID, spec: T)` constructor,
+ * compiled once via `LambdaMetafactory` during annotation processing.
  */
 @Target(AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.RUNTIME)
@@ -17,6 +18,11 @@ annotation class Runtime(
     val implementation: KClass<out ComponentLifecycle>,
     val side: LogicalSide = LogicalSide.CLIENT,
 )
+
+/** Functional factory generated via `LambdaMetafactory` for `@Runtime` components. */
+fun interface ComponentRuntimeFactory {
+    fun create(owner: SceneObject, id: UUID, spec: Any): ComponentLifecycle
+}
 
 /** A component that supplies a separate runtime for a particular binding. */
 interface ComponentBehavior {
@@ -36,73 +42,58 @@ interface TemplateChildrenOwner {
 
 /** Optional per-owner behavior. Callbacks run on the scene thread. */
 interface ComponentLifecycle {
-    fun attach(owner: ComponentOwner, id: UUID) = attach()
-    fun attach() = Unit
+    fun attach(owner: ComponentOwner, id: UUID) = Unit
     fun activate() = Unit
     fun change(value: Any) = Unit
     fun suspend() = Unit
     fun remove() = Unit
 }
 
-private class RuntimeBinding(
-    val side: LogicalSide,
-    val create: (ComponentOwner, UUID, Any) -> ComponentLifecycle?,
-)
+/**
+ * Registry of [ComponentRuntimeFactory] instances generated from `@Runtime` annotations by
+ * [ru.hollowhorizon.hollowengine.common.registry.HollowModProcessor] and addon loaders.
+ */
+object ComponentRuntimeRegistry {
+    private class Entry(val side: LogicalSide, val factory: ComponentRuntimeFactory)
 
-private val runtimeBindings = object : ClassValue<RuntimeBinding?>() {
-    override fun computeValue(type: Class<*>): RuntimeBinding? {
+    private val entries = HashMap<Class<*>, Entry>()
+
+    fun register(componentClass: Class<*>, side: LogicalSide, factory: ComponentRuntimeFactory) {
+        entries[componentClass] = Entry(side, factory)
+    }
+
+    fun registerAnnotated(
+        componentClass: Class<*>,
+        annotation: Runtime,
+        lookup: MethodHandles.Lookup = MethodHandles.lookup(),
+    ) {
+        val factory = LambdaGenerator.createComponentRuntimeFactory(
+            lookup,
+            annotation.implementation.java,
+            componentClass,
+        )
+        register(componentClass, annotation.side, factory)
+    }
+
+    fun unregister(componentClass: Class<*>) {
+        entries.remove(componentClass)
+    }
+
+    internal fun create(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? {
+        if (owner !is SceneObject) return null
+        val type = value.javaClass
+        val entry = entries[type] ?: resolveFallback(type, owner.scene.context.side) ?: return null
+        if (owner.scene.context.side != entry.side) return null
+        return entry.factory.create(owner, id, value)
+    }
+
+    /** Lazy fallback for standalone unit tests where `HollowModProcessor` did not run. */
+    private fun resolveFallback(type: Class<*>, side: LogicalSide): Entry? {
         val annotation = type.getAnnotation(Runtime::class.java) ?: return null
-        return RuntimeBinding(annotation.side) { owner, id, value ->
-            val factory = runtimeFactories.get(type) ?: return@RuntimeBinding null
-            factory(owner, id, value)
-        }
+        if (annotation.side != side) return null
+        registerAnnotated(type, annotation)
+        return entries[type]
     }
-}
-
-private val runtimeFactories = object : ClassValue<((ComponentOwner, UUID, Any) -> ComponentLifecycle?)?>() {
-    override fun computeValue(type: Class<*>): ((ComponentOwner, UUID, Any) -> ComponentLifecycle?)? {
-        val annotation = type.getAnnotation(Runtime::class.java) ?: return null
-        val impl = annotation.implementation.java
-        return resolveFactory(impl, type)
-    }
-
-    private fun resolveFactory(
-        impl: Class<out ComponentLifecycle>,
-        specType: Class<*>,
-    ): (ComponentOwner, UUID, Any) -> ComponentLifecycle? {
-        val constructors = impl.declaredConstructors
-        fun find(vararg params: Class<*>): Constructor<*>? = constructors.firstOrNull { ctor ->
-            val types = ctor.parameterTypes
-            types.size == params.size && types.indices.all { types[it].isAssignableFrom(params[it]) }
-        }?.apply { isAccessible = true }
-
-        find(SceneObject::class.java, UUID::class.java, specType)?.let { ctor ->
-            return { owner, id, value ->
-                if (owner is SceneObject) ctor.newInstance(owner, id, value) as ComponentLifecycle else null
-            }
-        }
-        find(SceneObject::class.java, specType)?.let { ctor ->
-            return { owner, _, value ->
-                if (owner is SceneObject) ctor.newInstance(owner, value) as ComponentLifecycle else null
-            }
-        }
-        find(ComponentOwner::class.java, UUID::class.java, specType)?.let { ctor ->
-            return { owner, id, value -> ctor.newInstance(owner, id, value) as ComponentLifecycle }
-        }
-        find(ComponentOwner::class.java, specType)?.let { ctor ->
-            return { owner, _, value -> ctor.newInstance(owner, value) as ComponentLifecycle }
-        }
-        find()?.let { ctor ->
-            return { _, _, _ -> ctor.newInstance() as ComponentLifecycle }
-        }
-        error("No supported @Runtime constructor found on ${impl.name} for component ${specType.name}")
-    }
-}
-
-internal fun createAnnotatedRuntime(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? {
-    val binding = runtimeBindings.get(value.javaClass) ?: return null
-    if (owner.scene.context.side != binding.side) return null
-    return binding.create(owner, id, value)
 }
 
 internal class SceneFailures {

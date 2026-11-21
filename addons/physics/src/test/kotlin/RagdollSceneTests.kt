@@ -6,7 +6,7 @@ import ru.hollowhorizon.hollowengine.addons.physics.rig.JointAttachmentSpec
 import ru.hollowhorizon.hollowengine.addons.physics.rig.RigidBodyAttachmentSpec
 import ru.hollowhorizon.hollowengine.addons.physics.rig.RagdollRigGenerator
 import kotlinx.coroutines.flow.MutableStateFlow
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Mesh
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
@@ -132,7 +132,7 @@ class RagdollSceneTests {
     fun `ragdoll rig generator uses scene geometry like the rendered model`() {
         val primitive = Primitive(
             positions = arrayOf(Vec3f(-0.2f, 0f, -0.2f), Vec3f(0.2f, 0.5f, 0.2f)),
-            material = Material(),
+            material = PbrMaterial(),
         )
         val mesh = NodeDefinition(
             1,

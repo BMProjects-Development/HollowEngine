@@ -59,19 +59,19 @@ private class BlockBenchConversion(
     private val nodes = linkedMapOf<String, BBNode>()
     private val textureMaterials = file.textures.mapIndexed { index, texture ->
         val content = if (side == ModelSide.CLIENT) BBTextureContent(texture, file, location) else null
-        Material(
+        PbrMaterial(
             name = texture.name.ifBlank { "texture_$index" },
             doubleSided = texture.renderSides != "front",
             blend = when {
-                texture.renderMode == "additive" -> Material.Blend.ADDITIVE
-                texture.forceTranslucent || content?.hasTranslucency == true -> Material.Blend.BLEND
-                else -> Material.Blend.OPAQUE
+                texture.renderMode == "additive" -> PbrMaterial.Blend.ADDITIVE
+                texture.forceTranslucent || content?.hasTranslucency == true -> PbrMaterial.Blend.BLEND
+                else -> PbrMaterial.Blend.OPAQUE
             },
             emissive = texture.renderMode == "emissive",
             textureContent = content,
         )
     }
-    private val untextured = Material(name = "untextured", doubleSided = true)
+    private val untextured = PbrMaterial(name = "untextured", doubleSided = true)
 
     fun convert(): Model {
         require(file.meta.version.substringBefore('.').toInt() in 4..5) {

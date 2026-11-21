@@ -4,7 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem
 import net.minecraft.client.renderer.ShaderInstance
 import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL33
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
@@ -28,7 +28,7 @@ class StaticSlot(
 /** The slots a model gives one material: one range of indices, drawn by one call for every instance. */
 class StaticPart(
     val geometry: StaticGeometry,
-    val material: Material,
+    val material: PbrMaterial,
     val slots: List<StaticSlot>,
     val firstIndex: Int,
     val indexCount: Int,
@@ -94,7 +94,7 @@ class StaticGeometry private constructor(model: Model) {
      * Draws [instances] of [part] with one call. [shader] reads the matrices of the slots from the buffer texture,
      * as the engine's instanced shader and the programs [IrisInstancingShaderPatcher] makes do.
      */
-    fun drawInstanced(part: StaticPart, material: Material, shader: ShaderInstance, instances: List<StaticInstance>, layout: InstancedShaderLayoutMode) {
+    fun drawInstanced(part: StaticPart, material: PbrMaterial, shader: ShaderInstance, instances: List<StaticInstance>, layout: InstancedShaderLayoutMode) {
         val binding = bindings.getOrPut(shader) { bind(shader) }
         StaticInstanceData.upload(part, instances, layout)
         material.bind(MaterialBindContext(shader, binding.colorLocation))
@@ -113,7 +113,7 @@ class StaticGeometry private constructor(model: Model) {
      * Draws [instances] of [part] slot by slot with a shader that takes one model-view matrix, for when a shader pack
      * program could not be made to read the buffer texture.
      */
-    fun drawEach(part: StaticPart, material: Material, shader: ShaderInstance, instances: List<StaticInstance>, layout: InstancedShaderLayoutMode) {
+    fun drawEach(part: StaticPart, material: PbrMaterial, shader: ShaderInstance, instances: List<StaticInstance>, layout: InstancedShaderLayoutMode) {
         material.bind(MaterialBindContext(shader, FIXED_COLOR_LOCATION))
         RenderSystem.glBindVertexArray(fixedVao())
         val normalUniform = shader.getUniform("NormalMat")

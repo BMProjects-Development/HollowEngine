@@ -27,6 +27,7 @@ import java.util.UUID
  */
 internal class ClientUiPanel(
     val owner: SceneObject,
+    val id: UUID,
     private var spec: UiPanel,
 ) : ComponentLifecycle, Renderable {
     private var panel: UiPanelInstance? = null

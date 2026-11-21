@@ -9,7 +9,7 @@ import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4dc
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
@@ -109,7 +109,7 @@ class ModelAttachment(
     val model: Model get() = builtFor ?: Model.EMPTY
     val nodes: List<SceneObject> get() = rootNodes
     val animations: Collection<AnimationClip> get() = model.animations
-    val materials: List<Material> get() = runtimeMaterials.values
+    val materials: List<PbrMaterial> get() = runtimeMaterials.values
 
     /** GPU buffers are created on the render thread, the first time something draws this instance. */
     val pipeline: RenderPipeline

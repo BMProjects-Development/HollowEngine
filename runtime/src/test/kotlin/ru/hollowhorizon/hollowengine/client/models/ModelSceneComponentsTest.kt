@@ -1,10 +1,11 @@
 package ru.hollowhorizon.hollowengine.client.models
 
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as AssetMesh
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.meshExtrusions
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.assetMeshComponentId
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.meshModifiers
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
@@ -14,8 +15,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.ItemSlotAttachmentSpec
-import ru.hollowhorizon.hollowengine.common.models.MaterialAsset
-import ru.hollowhorizon.hollowengine.common.models.MaterialRegistry
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshExtrusionSpec
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
@@ -26,6 +25,7 @@ import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.test.AfterTest
@@ -53,12 +53,12 @@ class ModelSceneComponentsTest {
     fun unregister() = descriptors.forEach { ComponentDescriptorRegistry.unregisterDescriptor(it.id) }
 
     @Test
-    fun `asset mesh components bind per primitive, swap materials from MaterialRegistry, and isolate visibility`() {
+    fun `asset mesh components bind per primitive, swap materials from PbrMaterials, and isolate visibility`() {
         val matId = "test:neon".rl
-        MaterialRegistry.register(matId, MaterialAsset(color = "#00FF00", emissive = true))
+        PbrMaterials.register(matId, PbrMaterial(color = Color.fromHex("#00FF00"), emissive = true))
         try {
-            val baseA = Material(name = "body")
-            val baseB = Material(name = "eyes")
+            val baseA = PbrMaterial(name = "body")
+            val baseB = PbrMaterial(name = "eyes")
             val definition = NodeDefinition(
                 index = 0,
                 name = "head",
@@ -113,7 +113,7 @@ class ModelSceneComponentsTest {
                 assertFalse(context.hasDraws)
             }
         } finally {
-            MaterialRegistry.unregister(matId)
+            PbrMaterials.unregister(matId)
         }
     }
 

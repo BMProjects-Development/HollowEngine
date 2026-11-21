@@ -6,6 +6,8 @@ import net.minecraft.resources.ResourceLocation
 import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
@@ -152,17 +154,26 @@ data class Mesh(
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
         if (!owner.modelVisible || VfxBranch.drawsMesh(owner, id)) return
         val geometry = this.geometry ?: return
-        val asset = material.takeIf(String::isNotBlank)?.let(MaterialRegistry::get)
-        val resolvedTexture =
-            asset?.texture?.let(ResourceLocation::tryParse)?.toString() ?: ResourceLocation.tryParse(texture)
-                ?.toString() ?: WHITE_TEXTURE
-        val resolvedColor = asset?.color?.let(Color::fromHexOrNull) ?: color
-        val translucent = resolvedColor.a < 1f
+        val pbr = material.takeIf(String::isNotBlank)?.let(PbrMaterials::get)
+        val resolvedTexture = pbr?.texture?.takeIf { it != PbrMaterial.MISSING_TEXTURE }?.toString()
+            ?: ResourceLocation.tryParse(texture)?.toString()
+            ?: WHITE_TEXTURE
+        val resolvedColor = if (pbr != null) {
+            Color(color.r * pbr.color.r, color.g * pbr.color.g, color.b * pbr.color.b, color.a * pbr.color.a)
+        } else {
+            color
+        }
+        val blend = when (pbr?.blend) {
+            PbrMaterial.Blend.ADDITIVE -> VfxBlend.ADDITIVE
+            PbrMaterial.Blend.BLEND -> VfxBlend.BLEND
+            PbrMaterial.Blend.OPAQUE, null -> if (resolvedColor.a < 1f) VfxBlend.BLEND else VfxBlend.OPAQUE
+        }
         val spec = VfxMaterialSpec(
             texture = resolvedTexture,
-            blend = if (translucent) VfxBlend.BLEND else VfxBlend.OPAQUE,
-            lighting = if (asset?.emissive == true) VfxLighting.UNLIT else VfxLighting.WORLD,
-            depthWrite = !translucent,
+            blend = blend,
+            lighting = if (pbr?.emissive == true) VfxLighting.UNLIT else VfxLighting.WORLD,
+            cull = !(pbr?.doubleSided ?: false),
+            depthWrite = blend == VfxBlend.OPAQUE,
         )
         val draw =
             frame.meshes().submit(frame, SceneComponentKey(owner, id), SceneMeshDraw(spec, geometry, resolvedColor))

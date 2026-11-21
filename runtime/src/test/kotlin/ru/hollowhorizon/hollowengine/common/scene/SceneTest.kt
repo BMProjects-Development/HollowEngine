@@ -250,7 +250,7 @@ class SceneTest {
 
         val failing = TestComponent("bad") { owner ->
             object : ComponentLifecycle {
-                override fun attach() {
+                override fun attach(owner: ComponentOwner, id: UUID) {
                     assertEquals(2, owner.components.size)
                     error("failed")
                 }
@@ -332,7 +332,7 @@ class SceneTest {
         val events = mutableListOf<String>()
         fun component(value: String) = TestComponent(value) {
             object : ComponentLifecycle {
-                override fun attach() { events += "attach $value" }
+                override fun attach(owner: ComponentOwner, id: UUID) { events += "attach $value" }
                 override fun activate() { events += "activate $value" }
                 override fun suspend() { events += "suspend $value" }
                 override fun remove() { events += "remove $value" }

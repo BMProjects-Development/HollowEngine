@@ -89,7 +89,7 @@ object GltfModelLoader : ModelLoader {
     private fun parseScenes(
         file: GltfFile,
         skins: List<Skin>,
-        materials: List<Material>,
+        materials: List<PbrMaterial>,
         side: ModelSide,
     ): List<Scene> {
         return file.scenes.map { scene ->
@@ -105,7 +105,7 @@ object GltfModelLoader : ModelLoader {
         nodeIndex: Int,
         node: GltfNode,
         skins: List<Skin>,
-        materials: List<Material>,
+        materials: List<PbrMaterial>,
         side: ModelSide,
     ): NodeDefinition {
 
@@ -139,7 +139,7 @@ object GltfModelLoader : ModelLoader {
                     joints,
                     weights,
                     if (prim.indices != -1) IntAccessor(file.accessors[prim.indices]).list.toIntArray() else null,
-                    if (side == ModelSide.CLIENT && prim.material != -1) materials[prim.material] else Material(),
+                    if (side == ModelSide.CLIENT && prim.material != -1) materials[prim.material] else PbrMaterial(),
                     prim.targets.map { map ->
                         map.map { entry ->
                             entry.key to file.accessors[entry.value].let { accessor ->

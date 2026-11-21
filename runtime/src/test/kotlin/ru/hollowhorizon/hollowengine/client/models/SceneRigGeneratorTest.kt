@@ -1,7 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.models
 
 import kotlinx.coroutines.flow.MutableStateFlow
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Mesh
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
@@ -27,7 +27,7 @@ class SceneRigGeneratorTest {
     fun `collider generator measures scene geometry in the same bone space`() {
         val primitive = Primitive(
             positions = arrayOf(Vec3f(-0.2f, 0f, -0.2f), Vec3f(0.2f, 0.5f, 0.2f)),
-            material = Material(),
+            material = PbrMaterial(),
         )
         val mesh = NodeDefinition(1, "mesh", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f), Mesh(listOf(primitive), floatArrayOf()))
         val bone = NodeDefinition(0, "arm", mutableListOf(mesh), TrsTransformF().translate(3f, 0f, 0f))

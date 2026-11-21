@@ -16,33 +16,33 @@ import kotlin.test.assertTrue
 class ModelMaterialTests {
     @Test
     fun `a material declared once and used by a mesh is listed once`() {
-        val shared = Material(name = "Body")
-        val model = modelWith(listOf(shared), listOf(shared, Material(name = "Eyes")))
+        val shared = PbrMaterial(name = "Body")
+        val model = modelWith(listOf(shared), listOf(shared, PbrMaterial(name = "Eyes")))
 
-        assertEquals(listOf("Body", "Eyes"), model.allMaterials().map(Material::name))
+        assertEquals(listOf("Body", "Eyes"), model.allMaterials().map(PbrMaterial::name))
     }
 
     @Test
     fun `metadata renames the materials it names and leaves the rest alone`() {
-        val model = modelWith(listOf(Material(name = "Body"), Material(name = "material_1")))
+        val model = modelWith(listOf(PbrMaterial(name = "Body"), PbrMaterial(name = "material_1")))
 
         model.renameMaterials(ModelMetadata(materials = mapOf("skin" to "Body", "cape" to "material_1")))
 
-        assertEquals(listOf("skin", "cape"), model.allMaterials().map(Material::name))
+        assertEquals(listOf("skin", "cape"), model.allMaterials().map(PbrMaterial::name))
     }
 
     @Test
     fun `a name no material has changes nothing`() {
-        val model = modelWith(listOf(Material(name = "Body")))
+        val model = modelWith(listOf(PbrMaterial(name = "Body")))
 
         model.renameMaterials(ModelMetadata(materials = mapOf("skin" to "Torso")))
 
-        assertEquals(listOf("Body"), model.allMaterials().map(Material::name))
+        assertEquals(listOf("Body"), model.allMaterials().map(PbrMaterial::name))
     }
 
     @Test
     fun `an override dresses one instance and not the model`() {
-        val source = Material(name = "skin", texture = "test:original".rl)
+        val source = PbrMaterial(name = "skin", texture = "test:original".rl)
         val model = modelWith(listOf(source))
         val dressed = ModelInstanceMaterials(model)
         val untouched = ModelInstanceMaterials(model)
@@ -57,7 +57,7 @@ class ModelMaterialTests {
     /** Applying is a full statement of the looks, so dropping a name undoes it. */
     @Test
     fun `a dropped override goes back to the model's own texture`() {
-        val model = modelWith(listOf(Material(name = "skin", texture = "test:original".rl)))
+        val model = modelWith(listOf(PbrMaterial(name = "skin", texture = "test:original".rl)))
         val materials = ModelInstanceMaterials(model)
         materials.apply(mapOf("skin" to MaterialSource.Texture(texture = "test:replacement".rl)))
 
@@ -68,7 +68,7 @@ class ModelMaterialTests {
 
     @Test
     fun `an override for a name the model does not have is ignored`() {
-        val model = modelWith(listOf(Material(name = "skin", texture = "test:original".rl)))
+        val model = modelWith(listOf(PbrMaterial(name = "skin", texture = "test:original".rl)))
         val materials = ModelInstanceMaterials(model)
 
         materials.apply(mapOf("cape" to MaterialSource.Texture(texture = "test:cape".rl)))
@@ -78,7 +78,7 @@ class ModelMaterialTests {
         assertTrue(materials.values.none { it.texture == "test:cape".rl })
     }
 
-    private fun modelWith(declared: List<Material>, onPrimitives: List<Material> = declared): Model {
+    private fun modelWith(declared: List<PbrMaterial>, onPrimitives: List<PbrMaterial> = declared): Model {
         val node = NodeDefinition(
             index = 0,
             name = "Root",

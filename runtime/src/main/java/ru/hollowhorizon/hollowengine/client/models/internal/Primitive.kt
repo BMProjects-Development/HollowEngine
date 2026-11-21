@@ -16,7 +16,7 @@ class Primitive(
     var joints: Array<Vec4i>? = null,
     var jointWeights: Array<Vec4f>? = null,
     val indices: IntArray? = null,
-    val material: Material,
+    val material: PbrMaterial,
     val morphTargets: List<Map<String, FloatArray>> = listOf(),
     var weights: FloatArray = FloatArray(morphTargets.size) { 0f },
     var additionalSkinWeights: Array<List<SkinInfluence>>? = null,

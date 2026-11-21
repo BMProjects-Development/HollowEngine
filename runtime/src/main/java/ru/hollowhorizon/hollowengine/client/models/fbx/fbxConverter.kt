@@ -9,7 +9,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.Animation
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.client.models.internal.Material as InternalMaterial
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as InternalModel
 
 fun Document.convert(
@@ -32,7 +32,7 @@ internal class FbxConverter(
     val animationTargets = mutableMapOf<Long, Map<String, Int>>()
     private val converted = mutableSetOf<Long>()
     private val active = mutableSetOf<Long>()
-    private val materialCache = mutableMapOf<Long, InternalMaterial>()
+    private val materialCache = mutableMapOf<Long, PbrMaterial>()
 
     fun allocateIndex() = nextIndex++
 

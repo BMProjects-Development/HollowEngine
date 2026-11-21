@@ -41,11 +41,11 @@ inline fun drawWithShader(
     state.clearRenderState()
 }
 
-fun Material.packedLight(worldLight: Int): Int = if (emissive) LightTexture.FULL_BRIGHT else worldLight
+fun PbrMaterial.packedLight(worldLight: Int): Int = if (emissive) LightTexture.FULL_BRIGHT else worldLight
 
-fun opaqueShaderState(): RenderType = RenderType.entityCutoutNoCull(Material.MISSING_TEXTURE)
+fun opaqueShaderState(): RenderType = RenderType.entityCutoutNoCull(PbrMaterial.MISSING_TEXTURE)
 
-fun translucentShaderState(): RenderType = RenderType.entityTranslucent(Material.MISSING_TEXTURE)
+fun translucentShaderState(): RenderType = RenderType.entityTranslucent(PbrMaterial.MISSING_TEXTURE)
 
 val SHADER
     get() = if (IrisHelper.hasIris && (ShadowRenderer.ACTIVE || shouldOverrideShaders())) GameRenderer.getRendertypeEntityCutoutShader()!!

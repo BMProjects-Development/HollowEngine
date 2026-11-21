@@ -2,10 +2,13 @@ package ru.hollowhorizon.hollowengine.common.addons
 
 import io.github.classgraph.ClassGraph
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.job
 import ru.hollowhorizon.hollowengine.common.events.*
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
 import ru.hollowhorizon.hollowengine.common.network.HollowAddonPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRuntimeRegistry
+import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.utils.ModList
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
 import ru.hollowhorizon.hollowengine.network.HollowAddonPacketRegistry
@@ -24,7 +27,7 @@ internal object HollowAddonEventRegistrar {
         scope: CoroutineScope,
         packagePrefix: String? = null,
     ) {
-        val (annotatedListeners, annotatedPackets) = ClassGraph()
+        val (annotatedListeners, annotatedPackets, annotatedRuntimes) = ClassGraph()
             .enableClassInfo()
             .enableAnnotationInfo()
             .enableMethodInfo()
@@ -33,8 +36,11 @@ internal object HollowAddonEventRegistrar {
             .overrideClassLoaders(classLoader)
             .overrideClasspath(artifactFile)
             .scan().use { scan ->
-                scan.getClassesWithMethodAnnotation(SubscribeEvent::class.java.name).names.toList() to
-                    scan.getClassesWithAnnotation(HollowPacketHandler::class.java.name).names.toList()
+                Triple(
+                    scan.getClassesWithMethodAnnotation(SubscribeEvent::class.java.name).names.toList(),
+                    scan.getClassesWithAnnotation(HollowPacketHandler::class.java.name).names.toList(),
+                    scan.getClassesWithAnnotation(Runtime::class.java.name).names.toList(),
+                )
             }
 
         annotatedListeners.filter { packagePrefix == null || it.startsWith(packagePrefix) }.forEach { className ->
@@ -48,6 +54,15 @@ internal object HollowAddonEventRegistrar {
                 "Addon packet must implement HollowAddonPacket: ${type.name}"
             }
             HollowAddonPacketRegistry.register(addonId, type.asSubclass(HollowAddonPacket::class.java))
+        }
+
+        val lookup = MethodHandles.lookup()
+        annotatedRuntimes.filter { packagePrefix == null || it.startsWith(packagePrefix) }.forEach { className ->
+            val type = Class.forName(className, false, classLoader)
+            val annotation = type.getAnnotation(Runtime::class.java) ?: return@forEach
+            if (annotation.side == LogicalSide.CLIENT && !isPhysicalClient) return@forEach
+            ComponentRuntimeRegistry.registerAnnotated(type, annotation, lookup)
+            scope.coroutineContext.job.invokeOnCompletion { ComponentRuntimeRegistry.unregister(type) }
         }
     }
 

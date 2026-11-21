@@ -24,6 +24,7 @@ import java.util.UUID
 /** Client-side lifecycle and [Renderable] for an [ItemSlotAttachmentSpec] component on a [SceneObject]. */
 internal class ClientItemSlot(
     val owner: SceneObject,
+    val id: UUID,
     private var spec: ItemSlotAttachmentSpec,
 ) : ComponentLifecycle, Renderable {
     private var active = false

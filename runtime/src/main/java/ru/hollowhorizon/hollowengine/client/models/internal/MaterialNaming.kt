@@ -6,11 +6,11 @@ import java.util.*
 /**
  * Every material the model draws with, whether it is listed up front or only reached through a mesh.
  */
-fun Model.allMaterials(): List<Material> {
-    val seen = Collections.newSetFromMap(IdentityHashMap<Material, Boolean>())
-    val result = ArrayList<Material>()
+fun Model.allMaterials(): List<PbrMaterial> {
+    val seen = Collections.newSetFromMap(IdentityHashMap<PbrMaterial, Boolean>())
+    val result = ArrayList<PbrMaterial>()
 
-    fun add(material: Material) {
+    fun add(material: PbrMaterial) {
         if (seen.add(material)) result += material
     }
 

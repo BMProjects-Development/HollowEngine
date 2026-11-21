@@ -2,6 +2,8 @@ package ru.hollowhorizon.hollowengine.client.scene
 
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMeshData
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMeshes
 import ru.hollowhorizon.hollowengine.client.models.renderModel
@@ -12,8 +14,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
-import ru.hollowhorizon.hollowengine.common.models.MaterialAsset
-import ru.hollowhorizon.hollowengine.common.models.MaterialRegistry
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
 import ru.hollowhorizon.hollowengine.common.models.ProceduralMeshRegistry
@@ -115,13 +115,21 @@ class SceneMeshTest {
     }
 
     @Test
-    fun `procedural mesh resolves texture and color from MaterialRegistry`() {
+    fun `procedural mesh resolves texture, color, blend and lighting from PbrMaterials`() {
         val type = "test:scene_mesh_mat".rl
         val matId = "test:gold".rl
         ComponentDescriptorRegistry.register(
             ComponentDescriptor(type, Mesh::class, Mesh.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
         )
-        MaterialRegistry.register(matId, MaterialAsset(texture = "test:textures/gold.png", color = "#FFAA00", emissive = true))
+        PbrMaterials.register(
+            matId,
+            PbrMaterial(
+                texture = "test:textures/gold.png".rl,
+                color = Color.fromHex("#FFAA00"),
+                doubleSided = true,
+                emissive = true,
+            ),
+        )
         try {
             val context = ClientSceneContext()
             Scene(context).use { scene ->
@@ -131,9 +139,10 @@ class SceneMeshTest {
                 assertEquals("test:textures/gold.png", draw.material.texture)
                 assertEquals(1f, draw.color.r, 0.01f)
                 assertEquals(0f, draw.color.b, 0.01f)
+                assertEquals(false, draw.material.cull)
             }
         } finally {
-            MaterialRegistry.unregister(matId)
+            PbrMaterials.unregister(matId)
             ComponentDescriptorRegistry.unregisterDescriptor(type)
         }
     }
