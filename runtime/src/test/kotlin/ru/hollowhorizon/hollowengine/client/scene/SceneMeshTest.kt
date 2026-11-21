@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
 import ru.hollowhorizon.hollowengine.common.models.ProceduralMeshRegistry
@@ -65,12 +66,16 @@ class SceneMeshTest {
                     assertEquals(71, first.light)
 
                     val tint = Color(1f, 0f, 0f, 0.5f)
-                    val next = SceneComponentData.encode(mesh.copy(color = tint), true, syncOnly = true)
+                    val next = SceneComponentData.encode(
+                        mesh.copy(material = MaterialRef.Inline(color = tint)),
+                        true,
+                        syncOnly = true,
+                    )
                     val edit = SceneEdit.Component(bone.address, binding, bone.editComponentData(binding, true), next)
                     assertTrue(edit.applyTo(model.sceneRoot, syncOnly = true))
                     assertEquals(tint, collect(modelContext).single().color)
                     assertTrue(edit.inverse().applyTo(model.sceneRoot, syncOnly = true))
-                    assertEquals(mesh.color, collect(modelContext).single().color)
+                    assertEquals(Color.WHITE, collect(modelContext).single().color)
 
                     bone.setEnabled(false)
                     assertTrue(collect(modelContext).isEmpty())
@@ -134,7 +139,7 @@ class SceneMeshTest {
             val context = ClientSceneContext()
             Scene(context).use { scene ->
                 val node = scene.create("bar")
-                node.attach(Mesh(BuiltInMeshIds.CUBE, material = matId.toString()))
+                node.attach(Mesh(BuiltInMeshIds.CUBE, material = MaterialRef.Pbr(matId.toString())))
                 val draw = collect(context).single()
                 assertEquals("test:textures/gold.png", draw.material.texture)
                 assertEquals(1f, draw.color.r, 0.01f)

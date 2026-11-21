@@ -7,6 +7,5 @@
   "shape.cylinder": "Цилиндр",
   "segments": "Сегменты",
   "caps": "Закрытые торцы",
-  "texture": "Текстура",
-  "color": "Цвет"
+  "material": "Материал"
 }

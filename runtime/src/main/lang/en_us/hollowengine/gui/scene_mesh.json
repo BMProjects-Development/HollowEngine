@@ -7,6 +7,5 @@
   "shape.cylinder": "Cylinder",
   "segments": "Segments",
   "caps": "Closed ends",
-  "texture": "Texture",
-  "color": "Color"
+  "material": "Material"
 }

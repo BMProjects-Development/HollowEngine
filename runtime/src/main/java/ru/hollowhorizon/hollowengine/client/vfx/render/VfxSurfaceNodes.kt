@@ -1,11 +1,15 @@
 package ru.hollowhorizon.hollowengine.client.vfx.render
 
+import net.minecraft.resources.ResourceLocation
 import org.joml.Matrix4f
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
 import ru.hollowhorizon.hollowengine.client.vfx.*
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -105,31 +109,59 @@ internal class VfxPrimitiveNode(private val spec: VfxSurfaceSpec, node: VfxNodeR
     private val alignToVelocity = (spec as? VfxMeshSpec)?.alignToVelocity == true
 
     private var mesh = when (spec) {
-        is VfxMeshSpec -> spec.geometry.let { Mesh(it.id, it.segments, it.caps, texture = spec.material.texture) }
-        else -> Mesh(BuiltInMeshIds.PLANE, texture = spec.material.texture)
+        is VfxMeshSpec -> spec.geometry.let { Mesh(it.id, it.segments, it.caps) }
+        else -> Mesh(BuiltInMeshIds.PLANE)
     }
     private val meshId = node.sceneObject.components.entries.firstOrNull { it.value is Mesh }?.key
         ?: node.sceneObject.attach(mesh, id = MeshBinding)
     private var geometry: MeshGeometry = checkNotNull(mesh.geometry)
     private var material = spec.material
+    private var tint: Color = Color.WHITE
+    private var registryRevision = -1
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {
         if (!node.sceneObject.componentEnabled(meshId)) return
         val current = node.sceneObject.component(meshId) as? Mesh ?: return
         val nextGeometry = current.geometry ?: return
-        if (current != mesh) {
+        val currentRegistry = PbrMaterials.revision
+        if (current != mesh || registryRevision != currentRegistry) {
             mesh = current
             geometry = nextGeometry
-            material = spec.material.copy(texture = current.texture)
+            registryRevision = currentRegistry
+            resolveMaterial(current.material)
         }
 
-        val batch = batch(placement, current.color) ?: return
+        val batch = batch(placement, tint) ?: return
         if (geometry.id == BuiltInMeshIds.PLANE) {
             into.quads += VfxQuadDraw(
                 material, plane?.facing ?: VfxFacing.NONE, plane?.facingAxis ?: Vec3f.Y_AXIS, batch, uniforms(),
             )
         } else {
             into.meshes += VfxMeshDraw(material, geometry, batch, uniforms(), alignToVelocity)
+        }
+    }
+
+    private fun resolveMaterial(ref: MaterialRef) {
+        when (ref) {
+            MaterialRef.Default, is MaterialRef.Model -> {
+                material = spec.material
+                tint = Color.WHITE
+            }
+
+            is MaterialRef.Pbr -> {
+                val pbr = ref.id.takeIf(String::isNotBlank)?.let(PbrMaterials::get)
+                val texture = pbr?.texture?.takeIf { it != PbrMaterial.MISSING_TEXTURE }?.toString()
+                    ?: spec.material.texture
+                material = spec.material.copy(texture = texture)
+                tint = pbr?.color ?: Color.WHITE
+            }
+
+            is MaterialRef.Inline -> {
+                val texture = ref.texture.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.toString()
+                    ?: spec.material.texture
+                material = spec.material.copy(texture = texture)
+                tint = ref.color
+            }
         }
     }
 

@@ -1,10 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
+import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.allMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSources
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
+import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.MaterialSource
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.*
@@ -12,17 +15,17 @@ import java.util.*
 class ModelInstanceMaterials(model: Model) {
     private val instancesBySource = IdentityHashMap<PbrMaterial, PbrMaterial>()
 
-    /** Materials a rig or mesh component names that the model does not have, each made from the base mesh material. */
+    /** Model-local material slots named by a rig or mesh component that the model did not author up front. */
     private val added = LinkedHashMap<String, Pair<PbrMaterial, PbrMaterial>>()
 
     private val modelMaterials: List<PbrMaterial>
 
-    /** This instance's materials, the model's and those added dynamically. */
+    /** This instance's model-local materials, both authored and rig-added. */
     val values: List<PbrMaterial> get() = modelMaterials + added.values.map { it.second }
 
     private val names: LinkedHashMap<String, PbrMaterial>
 
-    /** This instance's materials by name; a name the model uses twice keeps the first. */
+    /** This instance's model-local materials by name; a name the model uses twice keeps the first. */
     internal val byName: Map<String, PbrMaterial> get() = names
 
     /** What this instance was last dressed in, to put back on when a source finally resolves. */
@@ -42,16 +45,33 @@ class ModelInstanceMaterials(model: Model) {
         instancesBySource[source] ?: source.copyForInstance().also { instancesBySource[source] = it }
 
     /**
-     * The material called [name]: the model's own, or one made for it from [base], the material the mesh
-     * asking for it was drawn with, which it looks like until it is dressed or matched in [PbrMaterials].
+     * Resolves a typed [MaterialRef] against this model instance without mixing local model slots and external
+     * `.pbr` asset IDs.
+     */
+    fun resolveRef(ref: MaterialRef, base: PbrMaterial): PbrMaterial = when (ref) {
+        MaterialRef.Default -> base
+        is MaterialRef.Model -> if (ref.name.isBlank()) base else named(ref.name, base)
+        is MaterialRef.Pbr -> {
+            val template = ref.id.takeIf(String::isNotBlank)?.let(PbrMaterials::get) ?: return base
+            base.copyForInstance().apply {
+                name = ref.id
+                applyTemplate(this, template)
+            }
+        }
+        is MaterialRef.Inline -> base.copyForInstance().apply {
+            applyInline(this, ref)
+        }
+    }
+
+    /**
+     * The model-local material called [name]: the model's own, or one created from [base] until dressed.
+     * Never falls through to [PbrMaterials], preventing collisions with external `.pbr` IDs.
      */
     fun named(name: String, base: PbrMaterial): PbrMaterial = names[name] ?: run {
         val made = base.copyForInstance().also { it.name = name }
         added[name] = base to made
         names[name] = made
-        val override = wearing[name]
-        if (override != null) applyOverride(made, override)
-        else PbrMaterials[name]?.let { applyTemplate(made, it) }
+        wearing[name]?.let { applyOverride(made, it) }
         made
     }
 
@@ -61,11 +81,7 @@ class ModelInstanceMaterials(model: Model) {
     fun apply(overrides: Map<String, MaterialSource>) {
         wearing = overrides
         instancesBySource.forEach { (source, instance) -> instance.restoreFrom(source) }
-        added.forEach { (name, pair) ->
-            val (base, made) = pair
-            made.restoreFrom(base)
-            if (name !in overrides) PbrMaterials[name]?.let { applyTemplate(made, it) }
-        }
+        added.values.forEach { (base, made) -> made.restoreFrom(base) }
         if (overrides.isEmpty()) return
 
         overrides.forEach { (name, source) ->
@@ -89,6 +105,27 @@ class ModelInstanceMaterials(model: Model) {
         material.doubleSided = template.doubleSided
         material.blend = template.blend
         material.emissive = template.emissive
+    }
+
+    private fun applyInline(material: PbrMaterial, inline: MaterialRef.Inline) {
+        inline.texture.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let {
+            material.texture = it
+            material.textureContent = null
+        }
+        inline.normal.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let {
+            material.normalTexture = it
+        }
+        inline.specular.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let {
+            material.specularTexture = it
+        }
+        material.color = Color(inline.color)
+        material.doubleSided = inline.doubleSided
+        material.blend = when (inline.blend) {
+            MaterialBlend.OPAQUE -> if (inline.color.a < 1f) PbrMaterial.Blend.BLEND else PbrMaterial.Blend.OPAQUE
+            MaterialBlend.BLEND -> PbrMaterial.Blend.BLEND
+            MaterialBlend.ADDITIVE -> PbrMaterial.Blend.ADDITIVE
+        }
+        material.emissive = inline.emissive
     }
 
     private fun applyOverride(material: PbrMaterial, source: MaterialSource) {

@@ -13,7 +13,6 @@ import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
 import ru.hollowhorizon.hollowengine.client.vfx.render.SceneMeshDraw
 import ru.hollowhorizon.hollowengine.client.vfx.render.meshes
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.scene.Bounded
@@ -125,21 +124,15 @@ sealed interface MeshSource {
 @Attach(SceneObject::class)
 data class Mesh(
     val source: MeshSource = MeshSource.Procedural(),
-    @EditorName("hollowengine.gui.scene_mesh.texture")
-    @EditorAsset("png")
-    val texture: String = WHITE_TEXTURE,
-    @EditorName("hollowengine.gui.scene_mesh.color")
-    val color: Color = Color.WHITE,
-    val material: String = "",
+    @EditorName("hollowengine.gui.scene_mesh.material")
+    val material: MaterialRef = MaterialRef.Default,
 ) : Bounded, Renderable {
     constructor(
         meshId: ResourceLocation,
         segments: Int = 24,
         caps: Boolean = true,
-        texture: String = WHITE_TEXTURE,
-        color: Color = Color.WHITE,
-        material: String = "",
-    ) : this(MeshSource.Procedural(meshId.toString(), segments, caps), texture, color, material)
+        material: MaterialRef = MaterialRef.Default,
+    ) : this(MeshSource.Procedural(meshId.toString(), segments, caps), material)
 
     val proceduralSource: MeshSource.Procedural? get() = source as? MeshSource.Procedural
     val meshId: ResourceLocation get() = proceduralSource?.id ?: BuiltInMeshIds.CUBE
@@ -157,38 +150,63 @@ data class Mesh(
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
         if (!owner.modelVisible || VfxBranch.drawsMesh(owner, id)) return
         val geometry = this.geometry ?: return
-        val pbr = material.takeIf(String::isNotBlank)?.let(PbrMaterials::get)
-        val resolvedTexture = pbr?.texture?.takeIf { it != PbrMaterial.MISSING_TEXTURE }?.toString()
-            ?: ResourceLocation.tryParse(texture)?.toString()
-            ?: WHITE_TEXTURE
-        val resolvedColor = if (pbr != null) {
-            Color(color.r * pbr.color.r, color.g * pbr.color.g, color.b * pbr.color.b, color.a * pbr.color.a)
-        } else {
-            color
-        }
-        val blend = when (pbr?.blend) {
-            PbrMaterial.Blend.ADDITIVE -> VfxBlend.ADDITIVE
-            PbrMaterial.Blend.BLEND -> VfxBlend.BLEND
-            PbrMaterial.Blend.OPAQUE, null -> if (resolvedColor.a < 1f) VfxBlend.BLEND else VfxBlend.OPAQUE
-        }
-        val spec = VfxMaterialSpec(
-            texture = resolvedTexture,
-            blend = blend,
-            lighting = if (pbr?.emissive == true) VfxLighting.UNLIT else VfxLighting.WORLD,
-            cull = !(pbr?.doubleSided ?: false),
-            depthWrite = blend == VfxBlend.OPAQUE,
-        )
+        val (spec, drawColor) = resolveProceduralMaterial()
         val draw =
-            frame.meshes().submit(frame, SceneComponentKey(owner, id), SceneMeshDraw(spec, geometry, resolvedColor))
+            frame.meshes().submit(frame, SceneComponentKey(owner, id), SceneMeshDraw(spec, geometry, drawColor))
                 ?: return
         owner.worldTransform.copyTo(draw.matrix).mulLocal(sceneToView)
         draw.light = light
         frame.viewToPreview?.let { draw.matrix.mulLocal(it) }
     }
 
+    private fun resolveProceduralMaterial(): Pair<VfxMaterialSpec, Color> = when (val ref = material) {
+        MaterialRef.Default, is MaterialRef.Model -> VfxMaterialSpec(
+            texture = WHITE_TEXTURE,
+            blend = VfxBlend.OPAQUE,
+            lighting = VfxLighting.WORLD,
+            cull = true,
+            depthWrite = true,
+        ) to Color.WHITE
+
+        is MaterialRef.Pbr -> {
+            val pbr = ref.id.takeIf(String::isNotBlank)?.let(PbrMaterials::get)
+            val resolvedTexture = pbr?.texture?.takeIf { it != PbrMaterial.MISSING_TEXTURE }?.toString()
+                ?: WHITE_TEXTURE
+            val resolvedColor = pbr?.color ?: Color.WHITE
+            val blend = when (pbr?.blend) {
+                PbrMaterial.Blend.ADDITIVE -> VfxBlend.ADDITIVE
+                PbrMaterial.Blend.BLEND -> VfxBlend.BLEND
+                PbrMaterial.Blend.OPAQUE, null -> if (resolvedColor.a < 1f) VfxBlend.BLEND else VfxBlend.OPAQUE
+            }
+            VfxMaterialSpec(
+                texture = resolvedTexture,
+                blend = blend,
+                lighting = if (pbr?.emissive == true) VfxLighting.UNLIT else VfxLighting.WORLD,
+                cull = !(pbr?.doubleSided ?: false),
+                depthWrite = blend == VfxBlend.OPAQUE,
+            ) to resolvedColor
+        }
+
+        is MaterialRef.Inline -> {
+            val resolvedTexture = ref.texture.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.toString()
+                ?: WHITE_TEXTURE
+            val blend = when (ref.blend) {
+                MaterialBlend.ADDITIVE -> VfxBlend.ADDITIVE
+                MaterialBlend.BLEND -> VfxBlend.BLEND
+                MaterialBlend.OPAQUE -> if (ref.color.a < 1f) VfxBlend.BLEND else VfxBlend.OPAQUE
+            }
+            VfxMaterialSpec(
+                texture = resolvedTexture,
+                blend = blend,
+                lighting = if (ref.emissive) VfxLighting.UNLIT else VfxLighting.WORLD,
+                cull = !ref.doubleSided,
+                depthWrite = blend == VfxBlend.OPAQUE,
+            ) to ref.color
+        }
+    }
+
     companion object {
         const val WHITE_TEXTURE = "hollowengine:textures/particle/white.png"
-
     }
 }
 

@@ -1,10 +1,12 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
-import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.SkinPose
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderPipeline
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
@@ -22,24 +24,26 @@ class MeshSurface(
     private val defaultMaterial: PbrMaterial,
     private val poseNodes: () -> Map<Int, SceneObject>,
     val meshId: UUID? = null,
-    private val resolveMaterial: (String, PbrMaterial) -> PbrMaterial = { _, fallback -> fallback },
+    private val resolveMaterial: (MaterialRef, PbrMaterial) -> PbrMaterial = { _, fallback -> fallback },
 ) {
     private var stretchScale: Vec3f? = null
     private var stretchedMatrix: MutableMat4f? = null
     private var stretchedVersion = -1
     private var suppressedBy: MutableSet<Any>? = null
     private var cachedMaterialRevision = -1
+    private var cachedRegistryRevision = -1
     private var cachedMaterial: PbrMaterial = defaultMaterial
 
     val material: PbrMaterial
         get() {
             val id = meshId ?: return defaultMaterial
             val revision = owner.branchRevision
-            if (cachedMaterialRevision != revision) {
-                val configured = (owner.component(id) as? Mesh)?.material?.takeIf(String::isNotBlank)
-                cachedMaterial =
-                    if (configured != null) resolveMaterial(configured, defaultMaterial) else defaultMaterial
+            val registryRevision = PbrMaterials.revision
+            if (cachedMaterialRevision != revision || cachedRegistryRevision != registryRevision) {
+                val configured = (owner.component(id) as? Mesh)?.material ?: MaterialRef.Default
+                cachedMaterial = resolveMaterial(configured, defaultMaterial)
                 cachedMaterialRevision = revision
+                cachedRegistryRevision = registryRevision
             }
             return cachedMaterial
         }
