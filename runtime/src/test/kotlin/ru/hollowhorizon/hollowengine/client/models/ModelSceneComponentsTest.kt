@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.models
 
 import ru.hollowhorizon.hollowengine.client.models.internal.Material
-import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as AssetMesh
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.meshExtrusions
@@ -12,29 +11,14 @@ import ru.hollowhorizon.hollowengine.client.ui.panels.uiPanels
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
-import ru.hollowhorizon.hollowengine.common.models.ItemSlotAttachmentSpec
-import ru.hollowhorizon.hollowengine.common.models.MaterialOverride
-import ru.hollowhorizon.hollowengine.common.models.MaterialSource
-import ru.hollowhorizon.hollowengine.common.models.Mesh
-import ru.hollowhorizon.hollowengine.common.models.MeshExtrusionSpec
-import ru.hollowhorizon.hollowengine.common.models.MeshShape
-import ru.hollowhorizon.hollowengine.common.models.MeshSource
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
-import ru.hollowhorizon.hollowengine.common.models.RigBone
-import ru.hollowhorizon.hollowengine.common.models.RigItemSlot
+import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelAttachmentSpec
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import kotlin.test.*
+import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as AssetMesh
 
 class ModelSceneComponentsTest {
     private val descriptors = listOf(
