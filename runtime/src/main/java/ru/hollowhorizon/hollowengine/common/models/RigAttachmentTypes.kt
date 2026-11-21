@@ -15,7 +15,7 @@ import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
-import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
@@ -114,7 +114,7 @@ object RigAttachmentTypes {
             "hollowengine.gui.rig_editor.kind_decal", { Decal(id = it) },
             allowedOnModel = true, editorColor = 0xC77DDB,
         ))
-        register(UiPanelAttachmentSpec.TYPE)
+        register(UiPanel.TYPE)
         register(IkTargetSpec.TYPE)
         register(IkChainSpec.TYPE)
         register(MeshExtrusionSpec.TYPE)

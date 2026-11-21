@@ -5,10 +5,13 @@ package ru.hollowhorizon.hollowengine.common.models
 import kotlinx.serialization.*
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientItemSlot
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
@@ -138,6 +141,7 @@ data class RigBone(
 @Serializable
 @SerialName("hollowengine:rig/item")
 @EditorName("hollowengine.gui.rig_editor.kind_item")
+@Runtime(ClientItemSlot::class, LogicalSide.CLIENT)
 data class ItemSlotAttachmentSpec(
     @EditorHidden val id: String = "item",
     val slot: RigItemSlot = RigItemSlot.MAINHAND,

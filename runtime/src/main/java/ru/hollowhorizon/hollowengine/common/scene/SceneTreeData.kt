@@ -31,7 +31,7 @@ internal object SceneTreeData {
         for (child in root.children) {
             val mount = child.modelMountKey
             if (mount != null) {
-                if (child.modelMountReady) {
+                if (child.sourceReady) {
                     val data = write(child, syncOnly)
                     mounts.put(mount.toString(), data)
                 }
@@ -52,6 +52,9 @@ internal object SceneTreeData {
             }
         }
         return CompoundTag().apply {
+            if (!root.isModelMount) {
+                root.sceneSource?.let { put("source", NBTFormat.serialize(SceneSource.serializer(), it)) }
+            }
             if (!components.isEmpty || children.isNotEmpty()) {
                 put("components", components)
                 if (children.isNotEmpty()) put("children", children)
@@ -75,7 +78,7 @@ internal object SceneTreeData {
 
     fun apply(root: SceneObject, data: CompoundTag, syncOnly: Boolean) {
         if (!data.isEmpty && !data.contains("components") && !data.contains("children") && !data.contains("overrides") &&
-            !data.contains("mounts") && !data.contains("removedComponents")
+            !data.contains("mounts") && !data.contains("removedComponents") && !data.contains("source")
         ) {
             applyLegacySceneComponents(root, data, syncOnly)
             return
@@ -158,14 +161,18 @@ internal object SceneTreeData {
         val mounts = (data.get("mounts") as? CompoundTag)?.copy()
         state.deferredMounts = mounts
         val overrides = HashMap<SceneObject, CompoundTag>()
-        val modelLoaded = node != null && ((node.isModelMount && node.modelMountReady) || node.modelSource != null)
+        val incomingSource = data.get("source")?.let {
+            runCatching { NBTFormat.deserialize(SceneSource.serializer(), it) }.getOrNull()
+        }
+        val sourceMatches = incomingSource == null || incomingSource == node?.sceneSource
+        val sourceLoaded = node != null && sourceMatches && (node.sourceReady || node.modelSource != null)
         for (entry in data.compounds("overrides")) {
             val path = entry.get("path")?.let { raw ->
                 runCatching { NBTFormat.deserialize(importedPathSerializer, raw) }.getOrNull()
             }
-            val imported = path?.singleOrNull()?.let { node?.importedChild(it) }
+            val imported = if (sourceMatches) path?.singleOrNull()?.let { node?.importedChild(it) } else null
             if (imported != null) overrides[imported] = entry
-            else if (modelLoaded) {
+            else if (sourceLoaded) {
                 HollowEngine.LOGGER.warn(
                     "Dropping unresolved override {} under '{}': target node no longer exists",
                     path ?: entry.get("path"),
@@ -179,12 +186,12 @@ internal object SceneTreeData {
         if (node == null) return state
         for (child in node.children) {
             val mountKey = child.modelMountKey
-            if (mountKey != null && child.modelMountReady) {
+            if (mountKey != null && child.sourceReady) {
                 val contents = mounts?.get(mountKey.toString()) as? CompoundTag ?: continue
                 managedMounts.add(child)
                 state.children.add(readNode(root, contents, incoming, placements, managedMounts, child, state))
                 mounts.remove(mountKey.toString())
-            } else if (child.createdId == null) {
+            } else if (child.createdId == null && sourceMatches) {
                 state.children.add(
                     readNode(
                         root,
@@ -248,13 +255,19 @@ internal object SceneTreeData {
             node.unresolvedOverrides = state.deferredOverrides
             node.markBranchChanged()
         }
+        if (!node.isModelMount && !node.isSynthetic) {
+            val incomingSource = data.get("source")?.let {
+                runCatching { NBTFormat.deserialize(SceneSource.serializer(), it) }.getOrNull()
+            }
+            if (node.sceneSource != incomingSource) node.setSceneSource(incomingSource)
+        }
         for (child in state.children) applyNode(child, syncOnly)
     }
 
     internal fun updateMounts(owner: SceneObject, mounts: CompoundTag, syncOnly: Boolean) {
         storeMounts(owner, mounts)
         for (mount in owner.children) {
-            if (mount.modelMountReady) applyMount(mount, syncOnly)
+            if (mount.sourceReady) applyMount(mount, syncOnly)
         }
     }
 
@@ -303,17 +316,50 @@ internal object SceneTreeData {
 
     internal fun activateMount(mount: SceneObject, syncOnly: Boolean) {
         if (!mount.isModelMount) return
-        mount.modelMountReady = true
+        mount.sourceReady = true
         applyMount(mount, syncOnly)
     }
 
     internal fun retainMountForReload(mount: SceneObject) {
-        if (!mount.modelMountReady) return
+        if (!mount.sourceReady) return
         val owner = mount.parent ?: return
         val key = checkNotNull(mount.modelMountKey).toString()
         val pending = owner.mounts ?: CompoundTag().also { owner.mounts = it }
         pending.put(key, write(mount, syncOnly = false))
-        mount.modelMountReady = false
+        mount.sourceReady = false
+    }
+
+    internal fun retainSourceOverrides(owner: SceneObject) {
+        if (!owner.sourceReady) return
+        val current = write(owner, syncOnly = false)
+        val overrides = current.getList("overrides", Tag.TAG_COMPOUND.toInt())
+        owner.unresolvedOverrides = if (overrides.isNotEmpty()) overrides else null
+        owner.sourceReady = false
+    }
+
+    internal fun applyDeferredOverrides(owner: SceneObject, syncOnly: Boolean) {
+        val pending = owner.unresolvedOverrides ?: return
+        owner.unresolvedOverrides = null
+        val remaining = ListTag()
+        for (raw in pending) {
+            val entry = raw as? CompoundTag ?: continue
+            val path = entry.get("path")?.let {
+                runCatching { NBTFormat.deserialize(importedPathSerializer, it) }.getOrNull()
+            }
+            val imported = path?.singleOrNull()?.let(owner::importedChild)
+            if (imported != null) {
+                apply(imported, entry, syncOnly)
+            } else if (owner.sourceReady) {
+                HollowEngine.LOGGER.warn(
+                    "Dropping unresolved override {} under '{}': target node no longer exists",
+                    path ?: entry.get("path"),
+                    owner.name,
+                )
+            } else {
+                remaining.add(entry.copy())
+            }
+        }
+        owner.unresolvedOverrides = remaining.takeIf { it.isNotEmpty() }
     }
 
     private fun applyMount(mount: SceneObject, syncOnly: Boolean) {

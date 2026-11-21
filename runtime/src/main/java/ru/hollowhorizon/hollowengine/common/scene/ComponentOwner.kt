@@ -36,7 +36,7 @@ fun ComponentOwner.accepts(value: Any): Boolean =
     value::class.acceptsComponentOwner(javaClass) && ComponentDescriptorRegistry.descriptorOrNull(value::class) != null
 
 internal class SceneComponentStore(private val owner: ComponentOwner) {
-    private class Entry(var data: Any, val lifecycle: ComponentLifecycle?, var enabled: Boolean) {
+    private class Entry(var data: Any, var lifecycle: ComponentLifecycle?, var enabled: Boolean) {
         var active = false
 
         fun refresh(owner: ComponentOwner, id: UUID, ownerActive: Boolean, failures: SceneFailures) {
@@ -79,6 +79,15 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
 
     fun lifecycle(id: UUID): ComponentLifecycle? = entries[id]?.lifecycle
 
+    val isolatesChildren: Boolean
+        get() = entries.values.any { it.active && (it.data as? TemplateChildrenOwner)?.isolatesChildren == true }
+
+    private fun updateTemplateIsolation(wasIsolated: Boolean, failures: SceneFailures) {
+        if (owner is SceneObject && wasIsolated != isolatesChildren) {
+            owner.refreshChildrenActivity(failures)
+        }
+    }
+
     fun add(value: Any, id: UUID, enabled: Boolean): UUID {
         require(owner.accepts(value)) {
             "Component ${value::class.simpleName} is unavailable on this owner"
@@ -91,17 +100,21 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     private fun insert(value: Any, id: UUID, enabled: Boolean): UUID = owner.scene.mutate {
         checkAttached()
         require(id !in entries) { "Duplicate component ID: $id" }
+        val wasIsolated = isolatesChildren
         val entry = Entry(value, owner.scene.context.createLifecycle(owner, id, value), enabled)
         entries[id] = entry
         val failures = SceneFailures()
         changed()
-        if (failures.capture { entry.lifecycle?.attach() }) entry.refresh(owner, id, owner.isActive, failures)
+        if (failures.capture { entry.lifecycle?.attach(owner, id) }) entry.refresh(owner, id, owner.isActive, failures)
+        updateTemplateIsolation(wasIsolated, failures)
         try {
             failures.throwIfAny()
         } catch (exception: Exception) {
+            val isolatedOnRollback = isolatesChildren
             entries.remove(id)
             changed()
             entry.finish(owner, id, failures)
+            updateTemplateIsolation(isolatedOnRollback, failures)
             failures.throwIfAny()
         }
         id
@@ -111,23 +124,48 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         checkAttached()
         val entry = requireNotNull(entries[id]) { "Unknown component $id" }
         require(value::class == entry.data::class)
+        val wasIsolated = isolatesChildren
         val current = entry.data
-        if (current is Updatable<*> && current.tryCanUpdate(value)) {
+        val replaced = if (current is Updatable<*> && current.tryCanUpdate(value)) {
             if (!current.tryUpdate(value)) return@mutate
+            false
         } else {
             if (current == value) return@mutate
-            entry.data = value
+            true
         }
+        val failures = SceneFailures()
+        if (replaced && entry.lifecycle === current) {
+            val wasEnabled = entry.enabled
+            entry.finish(owner, id, failures)
+            entry.data = value
+            entry.lifecycle = owner.scene.context.createLifecycle(owner, id, value)
+            entry.enabled = wasEnabled
+            changed()
+            if (failures.capture { entry.lifecycle?.attach(owner, id) }) {
+                entry.refresh(owner, id, owner.isActive, failures)
+            } else {
+                entry.enabled = false
+                entry.refresh(owner, id, owner.isActive, failures)
+            }
+            updateTemplateIsolation(wasIsolated, failures)
+            failures.throwIfAny()
+            return@mutate
+        }
+        if (replaced) entry.data = value
         changed()
         val updated = entry.data
-        val failures = SceneFailures()
         if (!failures.capture { entry.lifecycle?.change(updated) }) {
             entry.enabled = false
             entry.refresh(owner, id, owner.isActive, failures)
+            updateTemplateIsolation(wasIsolated, failures)
             failures.throwIfAny()
         }
         if (entry.active) {
             failures.capture { owner.scene.context.onComponentChanged(owner, id, updated) }
+            updateTemplateIsolation(wasIsolated, failures)
+            failures.throwIfAny()
+        } else {
+            updateTemplateIsolation(wasIsolated, failures)
             failures.throwIfAny()
         }
     }
@@ -138,19 +176,23 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         checkAttached()
         val entry = requireNotNull(entries[id]) { "Unknown component $id" }
         if (entry.enabled == enabled) return@mutate
+        val wasIsolated = isolatesChildren
         entry.enabled = enabled
         val failures = SceneFailures()
         entry.refresh(owner, id, owner.isActive, failures)
+        updateTemplateIsolation(wasIsolated, failures)
         changed()
         failures.throwIfAny()
     }
 
     fun remove(id: UUID): Boolean = owner.scene.mutate {
         checkAttached()
+        val wasIsolated = isolatesChildren
         val entry = entries.remove(id) ?: return@mutate false
         changed()
         val failures = SceneFailures()
         entry.finish(owner, id, failures)
+        updateTemplateIsolation(wasIsolated, failures)
         failures.throwIfAny()
         true
     }

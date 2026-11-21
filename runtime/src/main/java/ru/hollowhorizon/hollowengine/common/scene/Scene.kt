@@ -1,21 +1,29 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import kotlinx.serialization.Serializable
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.LivingEntity
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.UUID
+import java.util.WeakHashMap
 import kotlin.reflect.KClass
 
 /** Context supplied by the owning server, entity, preview, or another scene host. */
 interface SceneContext {
     val side: LogicalSide
+    val runsLifecycles: Boolean get() = true
     fun <T : Any> capability(type: KClass<T>): T? = null
     fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? =
-        (value as? ComponentBehavior)?.bind(owner, id)
+        if (!runsLifecycles) null
+        else (value as? ComponentLifecycle)
+            ?: (value as? ComponentBehavior)?.bind(owner, id)
+            ?: createAnnotatedRuntime(owner, id, value)
     fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) = Unit
     fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) = Unit
+    fun onSceneSourceChanged(owner: SceneObject, previous: SceneSource?, next: SceneSource?) = Unit
 
     companion object {
         /** Live server context with component behavior lifecycles enabled. */
@@ -26,11 +34,11 @@ interface SceneContext {
         /** Offline/data-only contexts that never bind component behaviors or runtime systems. */
         val CLIENT_DATA: SceneContext = object : SceneContext {
             override val side = LogicalSide.CLIENT
-            override fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? = null
+            override val runsLifecycles: Boolean get() = false
         }
         val SERVER_DATA: SceneContext = object : SceneContext {
             override val side = LogicalSide.SERVER
-            override fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? = null
+            override val runsLifecycles: Boolean get() = false
         }
 
         fun data(side: LogicalSide): SceneContext = when (side) {
@@ -38,9 +46,17 @@ interface SceneContext {
             LogicalSide.SERVER -> SERVER_DATA
         }
 
-        fun forSide(side: LogicalSide): SceneContext = when (side) {
-            LogicalSide.CLIENT -> ClientSceneContext()
-            LogicalSide.SERVER -> SERVER
+        fun forSide(side: LogicalSide, hostEntity: Entity? = null): SceneContext = when (side) {
+            LogicalSide.CLIENT -> ClientSceneContext(hostEntity)
+            LogicalSide.SERVER -> if (hostEntity == null) SERVER else object : SceneContext {
+                override val side = LogicalSide.SERVER
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : Any> capability(type: KClass<T>): T? = when (type) {
+                    Entity::class -> hostEntity as T
+                    LivingEntity::class -> (hostEntity as? LivingEntity) as T?
+                    else -> null
+                }
+            }
         }
     }
 }
@@ -92,6 +108,10 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     override val components: Map<UUID, Any> get() = componentSet.components
     override fun component(id: UUID): Any? = componentSet.component(id)
 
+    init {
+        if (context.runsLifecycles) trackLive(this)
+    }
+
     override fun attach(value: Any, id: UUID, enabled: Boolean): UUID = componentSet.add(value, id, enabled)
     internal fun restoreUnknown(value: Any, id: UUID) = componentSet.restoreUnknown(value, id)
     override fun setComponent(id: UUID, value: Any) = componentSet.set(id, value)
@@ -120,6 +140,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     override fun close() = mutate {
         if (!isClosed) {
             isClosed = true
+            untrackLive(this)
             markChanged()
             val failures = SceneFailures()
             roots.toList().asReversed().forEach { it.removeInternal(failures) }
@@ -132,14 +153,32 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
 
     internal fun createObject(
         parent: SceneObject?, name: String, id: UUID?, occurrence: Int = 1, synthetic: Boolean = false,
-        modelMountKey: UUID? = null, modelMountAsset: String? = null,
+        modelMountKey: UUID? = null, sceneSource: SceneSource? = null,
     ): SceneObject {
         require(name.isNotBlank()) { "Scene object name cannot be blank" }
         require(id != null || parent != null) { "An imported node must belong to a created instance" }
         require(!synthetic || id == null) { "A synthetic node cannot have a created object ID" }
         require(occurrence > 0) { "Scene path occurrence must be positive" }
         if (id != null) require(id !in created) { "Duplicate scene object ID: $id" }
-        return SceneObject(this, parent, name, id, occurrence, synthetic, modelMountKey, modelMountAsset).also { if (id != null) created[id] = it }
+        return SceneObject(this, parent, name, id, occurrence, synthetic, modelMountKey, sceneSource).also {
+            if (id != null) created[id] = it
+        }
+    }
+
+    internal fun registerAuthored(node: SceneObject, id: UUID) {
+        require(id !in created) { "Duplicate scene object ID: $id" }
+        created[id] = node
+    }
+
+    /** Reloads every [SceneSource] mounted in this scene (for example after `F3+T` or saving a prefab). */
+    fun reloadSources() {
+        checkOpen()
+        fun visit(node: SceneObject) {
+            if (node.isRemoved) return
+            if (node.sceneSource != null && !node.isModelMount) node.reloadSceneSource()
+            for (child in node.children.toList()) visit(child)
+        }
+        for (root in roots.toList()) visit(root)
     }
 
     internal fun forget(node: SceneObject) {
@@ -193,6 +232,31 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         } finally {
             queue.clear()
             flushingDeferred = false
+        }
+    }
+
+    companion object {
+        private val liveClient = WeakHashMap<Scene, Boolean>()
+        private val liveServer = WeakHashMap<Scene, Boolean>()
+
+        private fun liveMap(side: LogicalSide): WeakHashMap<Scene, Boolean> = when (side) {
+            LogicalSide.CLIENT -> liveClient
+            LogicalSide.SERVER -> liveServer
+        }
+
+        private fun trackLive(scene: Scene) {
+            liveMap(scene.context.side)[scene] = true
+        }
+
+        private fun untrackLive(scene: Scene) {
+            liveMap(scene.context.side).remove(scene)
+        }
+
+        /** Reloads every mounted [SceneSource] across all live scenes on [side] (called on F3+T and project reloads). */
+        fun reloadAll(side: LogicalSide) {
+            for (scene in liveMap(side).keys.toList()) {
+                if (!scene.isClosed) scene.reloadSources()
+            }
         }
     }
 }

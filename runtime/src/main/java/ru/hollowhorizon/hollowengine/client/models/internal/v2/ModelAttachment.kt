@@ -14,8 +14,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
-import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.meshExtrusionMargin
-import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.meshExtrusions
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
@@ -26,14 +24,12 @@ import ru.hollowhorizon.hollowengine.client.scene.hasModelEffects
 import ru.hollowhorizon.hollowengine.client.scene.poseChildModels
 import ru.hollowhorizon.hollowengine.client.scene.renderChildModels
 import ru.hollowhorizon.hollowengine.client.sounds.sounds
-import ru.hollowhorizon.hollowengine.client.ui.panels.uiPanels
 import ru.hollowhorizon.hollowengine.client.vfx.vfx
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.SceneObjectObserver
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
-import ru.hollowhorizon.hollowengine.common.scene.accepts
-import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import java.util.*
 
@@ -272,22 +268,23 @@ class ModelAttachment(
         nodesByIndex = allNodes.associateBy { it.poseIndex }
         val builtMeshes = LinkedHashMap<SceneObject, List<MeshSurface>>()
         val builtObservers = LinkedHashMap<SceneObject, NodeObserver>()
-        val canBindMaterialOverride = sceneRoot.accepts(MaterialOverride())
         for (node in allNodes) {
             val bone = nextRig.bone(node.poseName)
             if (bone?.hidden == true) node.setModelVisibility(false)
             val overrideMaterial = bone?.material
             val primitives = node.definition.mesh?.primitives
             if (!primitives.isNullOrEmpty()) {
-                builtMeshes[node] = primitives.map { primitive ->
+                builtMeshes[node] = primitives.mapIndexed { index, primitive ->
                     val base = runtimeMaterials.resolve(primitive.material)
-                    val defaultMaterial =
-                        if (overrideMaterial != null && !canBindMaterialOverride) runtimeMaterials.named(
-                            overrideMaterial,
-                            base
-                        )
-                        else base
-                    MeshSurface(primitive, node, defaultMaterial, ::scenePoseNodes, runtimeMaterials::named)
+                    val resolved = overrideMaterial?.let { runtimeMaterials.named(it, base) } ?: base
+                    MeshSurface(
+                        primitive = primitive,
+                        owner = node,
+                        defaultMaterial = resolved,
+                        poseNodes = ::scenePoseNodes,
+                        meshId = assetMeshComponentId(index),
+                        resolveMaterial = runtimeMaterials::named,
+                    )
                 }
             }
             val observer = NodeObserver(node)
@@ -301,7 +298,6 @@ class ModelAttachment(
             location?.toString().orEmpty(),
             ready = location == null || model !== Model.EMPTY
         )
-        for (surfaces in nodeMeshes.values) surfaces.forEach { it.material }
         dress()
         invalidatePipeline()
         cachedBounds = null
@@ -371,30 +367,21 @@ class ModelAttachment(
         for (node in allNodes) {
             val meshes = nodeMeshes[node].orEmpty()
             meshes.forEach { it.collectCommands(pipeline) }
-            for (extrusion in node.meshExtrusions()) {
-                extrusion.bind(meshes, ::scenePoseNodes, ::appearanceChanged)
-                extrusion.collectCommands(pipeline)
+            for (modifier in node.meshModifiers()) {
+                modifier.bind(meshes, ::scenePoseNodes, ::appearanceChanged)
+                modifier.collectCommands(pipeline)
             }
         }
         pipeline.addBatchedRenderable {
-            collectSceneNodeDraws(sceneRoot)
-            allNodes.forEach { collectSceneNodeDraws(it) }
             sceneRoot.renderChildModels(this)
         }
         val context = renderScene.clientContext
         if (context != null) pipeline.addBatchedRenderable {
+            val host = entity ?: carrier
+            if (host != null && context.hostEntity == null) context.hostEntity = host
             val target = sceneFrame ?: RenderFrames.worldTarget() ?: return@addBatchedRenderable
             context.collect(target, stack.last().pose(), light)
         }
-    }
-
-    private fun RenderContext.collectSceneNodeDraws(node: SceneObject) {
-        if (!node.isActive || !node.modelVisible) return
-        for ((id, component) in node.components) {
-            if (!node.componentEnabled(id)) continue
-            if (component is ItemSlotAttachmentSpec) renderItemSlot(node, component) { entity }
-        }
-        for (panel in node.uiPanels()) panel.render(this) { carrier }
     }
 
     /** Hands the unskinned meshes of this instance to the model's merged geometry, to be drawn as one. */
@@ -463,7 +450,7 @@ class ModelAttachment(
         val builder = BoundsBuilder()
         nodesByIndex.values.forEach { node ->
             val matrix = node.worldTransform
-            val margin = node.meshExtrusionMargin()
+            val margin = node.meshModifierBoundsMargin()
             node.definition.mesh?.primitives?.forEach { primitive ->
                 val localBounds = primitive.localBounds ?: return@forEach
                 builder.include(localBounds, matrix, margin)
@@ -497,4 +484,4 @@ internal fun ModelRig.carriesLegacyEffects(): Boolean =
     attachments.any(::carriesLegacyEffects) || bones.values.any { it.attachments.any(::carriesLegacyEffects) }
 
 private fun carriesLegacyEffects(spec: Any): Boolean =
-    spec is UiPanelAttachmentSpec || spec is ModelAttachmentSpec && spec.rig.carriesLegacyEffects()
+    spec is UiPanel || spec is ModelAttachmentSpec && spec.rig.carriesLegacyEffects()

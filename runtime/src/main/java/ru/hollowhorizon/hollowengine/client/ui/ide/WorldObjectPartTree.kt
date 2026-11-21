@@ -275,7 +275,7 @@ internal class PartsReader {
         }
         val rig = model.rig
         val native =
-            model.sceneRoot.modelMountReady && worldRoot?.resolveEditTarget(model.sceneRoot.address) === model.sceneRoot
+            model.sceneRoot.sourceReady && worldRoot?.resolveEditTarget(model.sceneRoot.address) === model.sceneRoot
         val names = ArrayList<String>()
         val meshNodes = HashSet<String>()
         val extrusionNodes = HashSet<String>()

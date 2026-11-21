@@ -5,9 +5,9 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
 import ru.hollowhorizon.hollowengine.client.vfx.*
+import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
-import ru.hollowhorizon.hollowengine.common.models.MeshShape
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.MutableColor
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -105,8 +105,8 @@ internal class VfxPrimitiveNode(private val spec: VfxSurfaceSpec, node: VfxNodeR
     private val alignToVelocity = (spec as? VfxMeshSpec)?.alignToVelocity == true
 
     private var mesh = when (spec) {
-        is VfxMeshSpec -> spec.geometry.let { Mesh(it.shape, it.segments, it.caps, texture = spec.material.texture) }
-        else -> Mesh(MeshShape.PLANE, texture = spec.material.texture)
+        is VfxMeshSpec -> spec.geometry.let { Mesh(it.id, it.segments, it.caps, texture = spec.material.texture) }
+        else -> Mesh(BuiltInMeshIds.PLANE, texture = spec.material.texture)
     }
     private val meshId = node.sceneObject.components.entries.firstOrNull { it.value is Mesh }?.key
         ?: node.sceneObject.attach(mesh, id = MeshBinding)
@@ -124,7 +124,7 @@ internal class VfxPrimitiveNode(private val spec: VfxSurfaceSpec, node: VfxNodeR
         }
 
         val batch = batch(placement, current.color) ?: return
-        if (geometry.shape == MeshShape.PLANE) {
+        if (geometry.id == BuiltInMeshIds.PLANE) {
             into.quads += VfxQuadDraw(
                 material, plane?.facing ?: VfxFacing.NONE, plane?.facingAxis ?: Vec3f.Y_AXIS, batch, uniforms(),
             )

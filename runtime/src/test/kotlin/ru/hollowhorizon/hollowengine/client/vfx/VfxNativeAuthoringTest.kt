@@ -9,8 +9,8 @@ import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
+import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
-import ru.hollowhorizon.hollowengine.common.models.MeshShape
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
@@ -58,7 +58,7 @@ class VfxNativeAuthoringTest {
             val mesh = plane.components.entries.single { it.value is Mesh }
             val before = plane.editComponentData(mesh.key, syncOnly = true)
             val replacement = assertIs<Mesh>(mesh.value).copy(
-                source = MeshSource.Primitive(shape = MeshShape.CUBE),
+                source = MeshSource.Procedural(BuiltInMeshIds.CUBE.toString()),
                 color = Color(0.5f, 1f, 1f),
             )
             val edit = SceneEdit.Component(
@@ -80,7 +80,7 @@ class VfxNativeAuthoringTest {
                 instance.update(0.2f)
                 val draws = VfxDrawList()
                 instance.collect(draws, Matrix4f())
-                assertEquals(MeshShape.CUBE, draws.meshes.single().geometry.shape)
+                assertEquals(BuiltInMeshIds.CUBE, draws.meshes.single().geometry.id)
             }
         }
     }
@@ -188,17 +188,17 @@ class VfxNativeAuthoringTest {
             root.attach(VfxComponent(timeline = VfxTimelineSpec()))
 
             val plain = root.create("prop")
-            val plainMesh = plain.attach(Mesh(MeshShape.CUBE))
+            val plainMesh = plain.attach(Mesh(BuiltInMeshIds.CUBE))
             assertFalse(VfxBranch.drawsMesh(plain, plainMesh))
 
             val group = root.create("group")
             group.attach(VfxGroupSpec(id = "group"))
-            val groupMesh = group.attach(Mesh(MeshShape.SPHERE))
+            val groupMesh = group.attach(Mesh(BuiltInMeshIds.SPHERE))
             assertFalse(VfxBranch.drawsMesh(group, groupMesh))
 
             val surface = root.create("surface")
             surface.attach(VfxPlaneSpec(id = "surface"))
-            val surfaceMesh = surface.attach(Mesh(MeshShape.PLANE))
+            val surfaceMesh = surface.attach(Mesh(BuiltInMeshIds.PLANE))
             assertTrue(VfxBranch.drawsMesh(surface, surfaceMesh))
 
             val projected = VfxBranch.project(root)

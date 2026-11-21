@@ -4,8 +4,11 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.client.ui.panels.ClientUiPanel
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.RigAttachmentType
+import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 
@@ -21,7 +24,8 @@ private const val LANG = "hollowengine.gui.ui_panel"
 @Serializable
 @SerialName("hollowengine:rig/ui_panel")
 @EditorName("hollowengine.gui.rig_editor.kind_ui_panel")
-data class UiPanelAttachmentSpec(
+@Runtime(ClientUiPanel::class, LogicalSide.CLIENT)
+data class UiPanel(
     @EditorHidden
     val id: String = "panel",
     @EditorName("$LANG.panel")
@@ -42,8 +46,8 @@ data class UiPanelAttachmentSpec(
 ) {
     companion object {
         val TYPE = RigAttachmentType(
-            "hollowengine:rig/ui_panel", UiPanelAttachmentSpec::class, UiPanelAttachmentSpec::id, serializer(),
-            "hollowengine.gui.rig_editor.kind_ui_panel", { UiPanelAttachmentSpec(id = it) },
+            "hollowengine:rig/ui_panel", UiPanel::class, UiPanel::id, serializer(),
+            "hollowengine.gui.rig_editor.kind_ui_panel", { UiPanel(id = it) },
             allowedOnModel = true, editorColor = 0x5FB3E6,
         )
     }

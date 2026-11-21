@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
@@ -64,6 +65,7 @@ internal class HollowIdePrefabDocument(bytes: ByteArray) : HollowIdeFileDocument
     override fun markSaved() {
         history.breakMerge()
         history.markSaved()
+        Scene.reloadAll(LogicalSide.CLIENT)
     }
 
     override fun close() = scene.close()

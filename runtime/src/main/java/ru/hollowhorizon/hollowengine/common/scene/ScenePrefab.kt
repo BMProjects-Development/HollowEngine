@@ -29,6 +29,67 @@ class ScenePrefab private constructor(
 
     fun applyTo(owner: SceneObject) = applyTo(owner, syncOnly = false)
 
+    /** Mounts this prefab's contents into [owner] as imported children and default components. */
+    internal fun mountInto(owner: SceneObject) {
+        mountNode(owner, contents, applyPlacement = false)
+        owner.sourceReady = true
+        SceneTreeData.applyDeferredOverrides(owner, syncOnly = false)
+    }
+
+    private fun mountNode(target: SceneObject, data: CompoundTag, applyPlacement: Boolean) {
+        if (applyPlacement) {
+            if (target.importedRestTransform == null) {
+                data.compound("pose")?.let { poseTag ->
+                    SceneTreeData.readPose(poseTag)?.let(target.localTransform::set)
+                }
+            }
+            if (data.contains("enabled")) target.setEnabled(data.getBoolean("enabled"))
+        }
+        val retainedDefaults = LinkedHashSet<UUID>()
+        data.compound("components")?.let { stored ->
+            for (key in stored.allKeys) {
+                val componentId = runCatching { UUID.fromString(key) }.getOrNull() ?: continue
+                val value = runCatching { SceneComponentData.readPrefab(requireNotNull(stored.compound(key))) }.getOrNull()
+                    ?: continue
+                if (!target.accepts(value.data)) continue
+                val hadBefore = target.component(componentId) != null
+                target.setDefaultComponent(componentId, value.data)
+                if (!hadBefore && !value.enabled && target.component(componentId) != null) {
+                    target.setComponentEnabled(componentId, false)
+                }
+                retainedDefaults += componentId
+            }
+        }
+        target.sourceDefaultComponents?.forEach { oldId ->
+            if (oldId !in retainedDefaults) target.removeDefaultComponent(oldId)
+        }
+        target.sourceDefaultComponents = retainedDefaults.takeIf { it.isNotEmpty() }
+
+        val nestedSource = data.get("source")?.let {
+            runCatching { NBTFormat.deserialize(SceneSource.serializer(), it) }.getOrNull()
+        }
+        if (nestedSource != null && target.sceneSource != nestedSource) {
+            target.setSceneSource(nestedSource)
+        }
+
+        val retainedChildren = LinkedHashSet<SceneObject>()
+        val nameCounts = HashMap<String, Int>()
+        for (childTag in data.entries("children")) {
+            val childName = childTag.getString("name")
+            if (childName.isBlank()) continue
+            val occurrence = (nameCounts[childName] ?: 0) + 1
+            nameCounts[childName] = occurrence
+            val segment = ScenePathSegment(childName, occurrence)
+            val child = target.importedChild(segment) ?: target.importChild(childName)
+            mountNode(child, childTag, applyPlacement = true)
+            retainedChildren += child
+        }
+        target.sourceImportedChildren?.toList()?.forEach { oldChild ->
+            if (oldChild !in retainedChildren && !oldChild.isRemoved) oldChild.remove()
+        }
+        target.sourceImportedChildren = retainedChildren.takeIf { it.isNotEmpty() }
+    }
+
     internal fun insertion(owner: SceneObject, preferredName: String): SceneEdit.Branch {
         val id = UUID.randomUUID()
         var name = preferredName

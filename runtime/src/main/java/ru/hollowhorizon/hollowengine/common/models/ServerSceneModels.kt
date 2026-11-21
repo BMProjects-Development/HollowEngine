@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.common.colliders.ServerColliderAssets
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
 import ru.hollowhorizon.hollowengine.common.scene.accepts
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
@@ -87,7 +88,7 @@ internal object ServerSceneModels {
     private fun mountEntry(root: SceneObject, entry: ModelNodeEntry): Boolean {
         val owner = entry.owner ?: root
         val spec = entry.model
-        if (owner.hasModelMountCycle(spec.model)) {
+        if (owner.hasSourceCycle(SceneSource.Model(spec.model))) {
             HollowEngine.LOGGER.warn("Skipping recursive model mount '{}' under '{}'", spec.model, owner.name)
             return false
         }

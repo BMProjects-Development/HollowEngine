@@ -76,7 +76,10 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         get() {
             objectRoot?.let { return it }
             check(!isRemoved) { "Cannot create a scene for a removed world object" }
-            val context = SceneContext.forSide(if (level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER)
+            val context = SceneContext.forSide(
+                if (level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER,
+                hostEntity = this,
+            )
             return Scene(context).create("object", id = uuid).also { objectRoot = it }
         }
 

@@ -3,12 +3,14 @@ package ru.hollowhorizon.hollowengine.client.scene
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
+import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
-import ru.hollowhorizon.hollowengine.common.models.MeshShape
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.RigBone
 import ru.hollowhorizon.hollowengine.common.models.RigPose
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneSource
+import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.test.AfterTest
@@ -89,34 +91,29 @@ class SceneModelsTest {
         val context = ClientSceneContext()
         Scene(context).use { scene ->
             val root = scene.create("root")
-            root.modelMountAsset = "test:models/loop.gltf"
+            root.setMountSource(SceneSource.Model("test:models/loop.gltf"))
             val id = root.attach(Model(model = "test:models/loop.gltf"))
             assertNull(root.modelAttachmentOf(id))
         }
     }
 
     @Test
-    fun `SceneMeshes computes transformed bounds for active meshes only`() {
-        val handle = runCatching { ClientSceneContext.registerSystem(Mesh::class, ::SceneMeshes) }.getOrNull()
-        try {
-            val context = ClientSceneContext()
-            Scene(context).use { scene ->
-                val box = scene.create("box")
-                box.localTransform.translate(2f, 1f, 0f).scale(2f)
-                val id = box.attach(Mesh(MeshShape.CUBE))
-                val bounds = assertNotNull(context.meshes?.calculateBounds())
-                assertEquals(Vec3f(1f, 0f, -1f), bounds.min)
-                assertEquals(Vec3f(3f, 2f, 1f), bounds.max)
+    fun `scene calculateBounds computes transformed bounds for active meshes only`() {
+        val context = ClientSceneContext()
+        Scene(context).use { scene ->
+            val box = scene.create("box")
+            box.localTransform.translate(2f, 1f, 0f).scale(2f)
+            val id = box.attach(Mesh(BuiltInMeshIds.CUBE))
+            val bounds = assertNotNull(box.calculateBounds())
+            assertEquals(Vec3f(1f, 0f, -1f), bounds.min)
+            assertEquals(Vec3f(3f, 2f, 1f), bounds.max)
 
-                box.setEnabled(false)
-                assertNull(context.meshes?.calculateBounds())
+            box.setEnabled(false)
+            assertNull(box.calculateBounds())
 
-                box.setEnabled(true)
-                box.detach(id)
-                assertNull(context.meshes?.calculateBounds())
-            }
-        } finally {
-            handle?.close()
+            box.setEnabled(true)
+            box.detach(id)
+            assertNull(box.calculateBounds())
         }
     }
 }

@@ -1,0 +1,182 @@
+package ru.hollowhorizon.hollowengine.common.scene
+
+import net.minecraft.resources.ResourceLocation
+import org.joml.Matrix4f
+import org.junit.jupiter.api.Test
+import ru.hollowhorizon.hollowengine.client.decals.decalsOrNull
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
+import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
+import ru.hollowhorizon.hollowengine.common.models.Mesh
+import ru.hollowhorizon.hollowengine.common.sounds.Sound
+import ru.hollowhorizon.hollowengine.common.utils.rl
+import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
+import java.util.UUID
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+class SceneSourceAndTemplateTest {
+    private val namespace = "test_sources"
+    private val stored = LinkedHashMap<ResourceLocation, ScenePrefab>()
+    private val prefabSource = object : PrefabSource {
+        override val namespace: String = this@SceneSourceAndTemplateTest.namespace
+        override fun list(): List<ResourceLocation> = stored.keys.toList()
+        override fun read(id: ResourceLocation): ScenePrefab? = stored[id]
+    }
+    private val descriptors = listOf(
+        ComponentDescriptor("test:src_mesh".rl, Mesh::class, Mesh.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
+        ComponentDescriptor("test:src_sound".rl, Sound::class, Sound.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
+        ComponentDescriptor("test:src_decal".rl, Decal::class, Decal.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
+        ComponentDescriptor("test:src_emitter".rl, VfxEmitterSpec::class, VfxEmitterSpec.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
+    )
+
+    @BeforeTest
+    fun setUp() {
+        descriptors.forEach(ComponentDescriptorRegistry::register)
+        ScenePrefabs.register(prefabSource)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        ScenePrefabs.unregister(namespace)
+        stored.clear()
+        descriptors.forEach { ComponentDescriptorRegistry.unregisterDescriptor(it.id) }
+    }
+
+    @Test
+    fun `prefab scene source mounts as imported nodes, saves only overrides, reloads live, and unpacks cleanly`() {
+        val barrelMeshId = UUID.nameUUIDFromBytes("barrel-mesh".toByteArray())
+        val turretId = "$namespace:turret".rl
+        stored[turretId] = capturePrefab { root ->
+            val barrel = root.create("barrel")
+            barrel.localTransform.translate(0f, 1f, 0f)
+            barrel.attach(Mesh(BuiltInMeshIds.CUBE), barrelMeshId)
+        }
+
+        val saved = Scene(SceneContext.SERVER).use { scene ->
+            val world = scene.create("world")
+            val turret = world.create("turret_1")
+            turret.setSceneSource(SceneSource.Prefab(turretId.toString()))
+
+            val barrel = assertNotNull(turret.importedChild(ScenePathSegment("barrel")))
+            assertNull(barrel.createdId)
+            assertEquals(BuiltInMeshIds.CUBE, (barrel.component(barrelMeshId) as Mesh).meshId)
+            assertEquals(1f, barrel.localTransform.translation.y)
+
+            // Add an instance override (extra component + authored child) on top of the imported barrel.
+            val soundId = barrel.attach(Sound(id = "hum"))
+            val laser = barrel.create("laser")
+
+            // Reloading after the prefab asset changes updates defaults and adds new children while preserving overrides.
+            stored[turretId] = capturePrefab { root ->
+                val updatedBarrel = root.create("barrel")
+                updatedBarrel.localTransform.translate(0f, 1f, 0f)
+                updatedBarrel.attach(Mesh(BuiltInMeshIds.SPHERE), barrelMeshId)
+                root.create("scope")
+            }
+            Scene.reloadAll(LogicalSide.SERVER)
+
+            assertSame(barrel, turret.importedChild(ScenePathSegment("barrel")))
+            assertEquals(BuiltInMeshIds.SPHERE, (barrel.component(barrelMeshId) as Mesh).meshId)
+            assertEquals("hum", (barrel.component(soundId) as Sound).id)
+            assertSame(laser, barrel.children.single())
+            assertNotNull(turret.importedChild(ScenePathSegment("scope")))
+
+            // Persisted data stores only the source link and overrides, not the prefab's own structure.
+            val tag = SceneTreeData.writeNode(turret, syncOnly = false)
+            assertTrue(tag.contains("source"))
+            assertFalse(tag.contains("children"))
+            assertEquals(1, tag.getList("overrides", 10).size)
+            tag
+        }
+
+        // Loading into a fresh scene restores the mounted prefab AND the instance overrides.
+        Scene(SceneContext.SERVER).use { replicaScene ->
+            val replica = replicaScene.create("turret_1")
+            SceneTreeData.apply(replica, saved, syncOnly = false)
+
+            assertEquals(SceneSource.Prefab(turretId.toString()), replica.sceneSource)
+            val barrel = assertNotNull(replica.importedChild(ScenePathSegment("barrel")))
+            assertNotNull(replica.importedChild(ScenePathSegment("scope")))
+            assertEquals(BuiltInMeshIds.SPHERE, (barrel.component(barrelMeshId) as Mesh).meshId)
+            assertEquals("hum", barrel.components.values.filterIsInstance<Sound>().single().id)
+            assertEquals("laser", barrel.children.single().name)
+
+            // Unpacking breaks the link and promotes imported nodes into independent authored objects.
+            replica.unpackSceneSource()
+            assertNull(replica.sceneSource)
+            assertNotNull(barrel.createdId)
+            assertSame(barrel, replicaScene.resolve(SceneAddress(assertNotNull(barrel.createdId))))
+        }
+    }
+
+    @Test
+    fun `recursive prefab sources stop cleanly without infinite recursion`() {
+        val loopA = "$namespace:loop_a".rl
+        val loopB = "$namespace:loop_b".rl
+        stored[loopA] = capturePrefab { root ->
+            root.create("child_b").setSceneSource(SceneSource.Prefab(loopB.toString()))
+        }
+        stored[loopB] = capturePrefab { root ->
+            root.create("child_a").setSceneSource(SceneSource.Prefab(loopA.toString()))
+        }
+
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("root")
+            root.setSceneSource(SceneSource.Prefab(loopA.toString()))
+            val childB = assertNotNull(root.importedChild(ScenePathSegment("child_b")))
+            val childA = assertNotNull(childB.importedChild(ScenePathSegment("child_a")))
+            // The recursive link back to loop_a is skipped cleanly.
+            assertNull(childA.importedChild(ScenePathSegment("child_b")))
+        }
+    }
+
+    @Test
+    fun `emitter isolates its child branch as an inactive template while staying active itself`() {
+        val context = ClientSceneContext()
+        Scene(context).use { scene ->
+            val emitter = scene.create("emitter")
+            val emitterId = emitter.attach(VfxEmitterSpec(id = "sparks"))
+            assertTrue(emitter.isActive)
+            assertTrue(emitter.isolatesChildren)
+            assertFalse(emitter.isTemplate)
+
+            val particle = emitter.create("particle")
+            particle.attach(Mesh(BuiltInMeshIds.PLANE))
+            particle.attach(Decal(id = "stamp"))
+            assertTrue(particle.isTemplate)
+            assertTrue(particle.enabledInHierarchy)
+            assertFalse(particle.isActive)
+            assertFalse(context.hasDraws)
+
+            val frame = RenderFrame(isPreview = true)
+            context.collect(frame, Matrix4f())
+            assertTrue(frame.decalsOrNull()?.draws.orEmpty().isEmpty())
+
+            // Disabling the emitter component releases template isolation on its children.
+            emitter.setComponentEnabled(emitterId, false)
+            assertFalse(emitter.isolatesChildren)
+            assertFalse(particle.isTemplate)
+            assertTrue(particle.isActive)
+            assertTrue(context.hasDraws)
+        }
+    }
+
+    private fun capturePrefab(build: (SceneObject) -> Unit): ScenePrefab =
+        Scene(SceneContext.SERVER_DATA).use { scene ->
+            val root = scene.create("prefab")
+            build(root)
+            ScenePrefab.capture(root)
+        }
+}

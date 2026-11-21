@@ -4,11 +4,14 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.ClientMeshExtrusion
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 
@@ -23,6 +26,7 @@ private const val MAX_THICKNESS = 1.0
 @Serializable
 @SerialName(TYPE_ID)
 @EditorName("hollowengine.gui.rig_editor.kind_mesh_extrusion")
+@Runtime(ClientMeshExtrusion::class, LogicalSide.CLIENT)
 data class MeshExtrusionSpec(
     @EditorHidden val id: String = "mesh_extrusion",
     @EditorName("hollowengine.gui.rig_editor.extrusion_thickness")

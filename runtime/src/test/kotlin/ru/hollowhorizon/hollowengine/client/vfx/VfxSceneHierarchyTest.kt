@@ -5,8 +5,8 @@ import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
-import ru.hollowhorizon.hollowengine.common.models.MeshShape
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
@@ -73,18 +73,18 @@ class VfxSceneHierarchyTest {
         instance.collect(draws, Matrix4f())
         assertEquals(owner.worldTransform.copyTo(Matrix4f()), draws.quads.single().batch.matrix)
         val (binding, mesh) = owner.components.entries.single()
-        assertEquals(MeshShape.PLANE, (mesh as Mesh).shape)
+        assertEquals(BuiltInMeshIds.PLANE, (mesh as Mesh).meshId)
         val edit = SceneEdit.Component(
             owner.address, binding, owner.editComponentData(binding, syncOnly = false),
-            SceneComponentData.encode(mesh.copy(source = MeshSource.Primitive(shape = MeshShape.CUBE)), enabled = true),
+            SceneComponentData.encode(mesh.copy(source = MeshSource.Procedural(BuiltInMeshIds.CUBE.toString())), enabled = true),
         )
         assertTrue(edit.applyTo(instance.sceneRoot))
         draws.clear()
         instance.collect(draws, Matrix4f())
         assertTrue(draws.quads.isEmpty())
-        assertEquals(MeshShape.CUBE, draws.meshes.single().geometry.shape)
+        assertEquals(BuiltInMeshIds.CUBE, draws.meshes.single().geometry.id)
         assertTrue(edit.inverse().applyTo(instance.sceneRoot))
-        assertEquals(MeshShape.PLANE, (owner.component(binding) as Mesh).shape)
+        assertEquals(BuiltInMeshIds.PLANE, (owner.component(binding) as Mesh).meshId)
 
         instance.update(0f)
         assertEquals(version, owner.worldVersion)

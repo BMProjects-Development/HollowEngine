@@ -9,8 +9,8 @@ import net.minecraft.nbt.TagParser
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
+import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
-import ru.hollowhorizon.hollowengine.common.models.MeshShape
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyVfxMigration
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
@@ -242,8 +242,8 @@ internal object VfxBranch {
     }
 
     private fun mesh(spec: VfxNodeSpec): Mesh? = when (spec) {
-        is VfxPlaneSpec -> Mesh(MeshShape.PLANE, texture = spec.material.texture)
-        is VfxMeshSpec -> spec.geometry.let { Mesh(it.shape, it.segments, it.caps, spec.material.texture) }
+        is VfxPlaneSpec -> Mesh(BuiltInMeshIds.PLANE, texture = spec.material.texture)
+        is VfxMeshSpec -> spec.geometry.let { Mesh(it.id, it.segments, it.caps, spec.material.texture) }
         else -> null
     }
 
@@ -259,18 +259,11 @@ internal object VfxBranch {
         val tint = source?.tint ?: VfxColorValue.WHITE
         val appearance = (source as? VfxParticleRendererSpec)?.particle ?: VfxAppearance()
         val align = (source as? VfxMeshSpec)?.alignToVelocity == true
-        return when (mesh.shape) {
-            MeshShape.PLANE -> ((source as? VfxPlaneSpec)
+        return when (mesh.meshId) {
+            BuiltInMeshIds.PLANE -> ((source as? VfxPlaneSpec)
                 ?: VfxPlaneSpec(facing = VfxFacing.NONE)).copy(material = material, tint = tint, particle = appearance)
 
-            MeshShape.CUBE -> VfxCubeSpec(
-                material = material,
-                tint = tint,
-                particle = appearance,
-                alignToVelocity = align
-            )
-
-            MeshShape.SPHERE -> VfxSphereSpec(
+            BuiltInMeshIds.SPHERE -> VfxSphereSpec(
                 material = material,
                 tint = tint,
                 particle = appearance,
@@ -278,13 +271,20 @@ internal object VfxBranch {
                 segments = mesh.segments
             )
 
-            MeshShape.CYLINDER -> VfxCylinderSpec(
+            BuiltInMeshIds.CYLINDER -> VfxCylinderSpec(
                 material = material,
                 tint = tint,
                 particle = appearance,
                 alignToVelocity = align,
                 segments = mesh.segments,
                 caps = mesh.caps
+            )
+
+            else -> VfxCubeSpec(
+                material = material,
+                tint = tint,
+                particle = appearance,
+                alignToVelocity = align
             )
         }
     }

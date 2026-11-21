@@ -11,7 +11,7 @@ import ru.hollowhorizon.hollowengine.common.models.RigBoneOrigin
 import ru.hollowhorizon.hollowengine.common.models.rigId
 import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
@@ -27,7 +27,7 @@ internal data class LegacyNodePlacement(
 }
 
 internal fun Any.hadLegacyPlacement(): Boolean = when (this) {
-    is ModelAttachmentSpec, is VfxComponent, is Decal, is UiPanelAttachmentSpec, is IkTargetSpec -> true
+    is ModelAttachmentSpec, is VfxComponent, is Decal, is UiPanel, is IkTargetSpec -> true
     else -> false
 }
 
