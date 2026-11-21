@@ -41,6 +41,10 @@ object PbrMaterials : ResourceManagerReloadListener {
     private val loaded = LinkedHashMap<ResourceLocation, PbrMaterial>()
     private val registered = LinkedHashMap<ResourceLocation, PbrMaterial>()
 
+    /** Incremented whenever loaded or registered materials change so cached mesh surfaces refresh. */
+    var revision: Int = 0
+        private set
+
     val ids: Set<ResourceLocation> get() = loaded.keys + registered.keys
 
     fun register(id: ResourceLocation, material: PbrMaterial) {
@@ -48,10 +52,11 @@ object PbrMaterials : ResourceManagerReloadListener {
         registered[key] = material.copyForInstance().apply {
             if (name.isEmpty()) name = key.toString()
         }
+        revision++
     }
 
     fun unregister(id: ResourceLocation) {
-        registered.remove(normalize(id))
+        if (registered.remove(normalize(id)) != null) revision++
     }
 
     operator fun get(id: ResourceLocation): PbrMaterial? {
@@ -87,6 +92,7 @@ object PbrMaterials : ResourceManagerReloadListener {
                     HollowEngine.LOGGER.warn("Could not read PBR material {}: {}", location, e.message)
                 }
             }
+        revision++
     }
 
     /** Accepts `pack:materials/gold.pbr`, `pack:gold.pbr`, `pack:materials/gold`, and `pack:gold`. */

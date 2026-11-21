@@ -1,0 +1,15 @@
+{
+  "default": "Default",
+  "model": "Model",
+  "model.name": "Material name",
+  "pbr": "PBR Asset",
+  "pbr.id": "Material file",
+  "inline": "Inline",
+  "inline.texture": "Texture",
+  "inline.normal": "Normal map",
+  "inline.specular": "Specular map",
+  "inline.color": "Color",
+  "inline.blend": "Blend",
+  "inline.double_sided": "Double sided",
+  "inline.emissive": "Emissive"
+}

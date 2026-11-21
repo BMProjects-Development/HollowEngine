@@ -1,0 +1,15 @@
+{
+  "default": "По умолчанию",
+  "model": "Модель",
+  "model.name": "Имя материала",
+  "pbr": "PBR-ассет",
+  "pbr.id": "Файл материала",
+  "inline": "Встроенный",
+  "inline.texture": "Текстура",
+  "inline.normal": "Карта нормалей",
+  "inline.specular": "Карта бликов",
+  "inline.color": "Цвет",
+  "inline.blend": "Смешивание",
+  "inline.double_sided": "Двусторонний",
+  "inline.emissive": "Свечение"
+}

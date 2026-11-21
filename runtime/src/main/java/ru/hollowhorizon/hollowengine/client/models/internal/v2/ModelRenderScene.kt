@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model as ModelSpec
 import ru.hollowhorizon.hollowengine.common.models.ItemSlotAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.models.ModelAttachmentSpec
@@ -72,9 +73,10 @@ internal class ModelRenderScene private constructor(
                 val bone = rig.bone(node.poseName)
                 definition.mesh?.primitives?.forEachIndexed { index, primitive ->
                     val materialName = bone?.material ?: primitive.material.name
+                    val material = if (materialName.isNotEmpty()) MaterialRef.Model(materialName) else MaterialRef.Default
                     list += assetMeshComponentId(index) to Mesh(
                         source = MeshSource.Asset(assetId, node.poseName, index),
-                        material = materialName,
+                        material = material,
                     )
                 }
                 val specs = bone?.attachments ?: defaultItemSlotsFor(node.poseName)

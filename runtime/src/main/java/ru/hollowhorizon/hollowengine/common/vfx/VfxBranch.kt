@@ -170,7 +170,7 @@ internal object VfxBranch {
                         val value = binding?.let { old?.component(it) as? Mesh }
                         components.putBinding(
                             binding ?: meshId,
-                            primitive.copy(color = value?.color ?: primitive.color),
+                            primitive.copy(material = value?.material ?: primitive.material),
                             binding == null || old?.componentEnabled(binding) == true,
                         )
                     } else if (primitive == null) components.remove(meshId.toString())
@@ -242,8 +242,8 @@ internal object VfxBranch {
     }
 
     private fun mesh(spec: VfxNodeSpec): Mesh? = when (spec) {
-        is VfxPlaneSpec -> Mesh(BuiltInMeshIds.PLANE, texture = spec.material.texture)
-        is VfxMeshSpec -> spec.geometry.let { Mesh(it.id, it.segments, it.caps, spec.material.texture) }
+        is VfxPlaneSpec -> Mesh(BuiltInMeshIds.PLANE)
+        is VfxMeshSpec -> spec.geometry.let { Mesh(it.id, it.segments, it.caps) }
         else -> null
     }
 
@@ -255,7 +255,7 @@ internal object VfxBranch {
     private fun surface(spec: VfxNodeSpec?, mesh: Mesh): VfxNodeSpec {
         if (!usesMesh(spec)) return checkNotNull(spec)
         val source = spec as? VfxSurfaceSpec
-        val material = (source?.material ?: VfxMaterialSpec()).copy(texture = mesh.texture)
+        val material = source?.material ?: VfxMaterialSpec()
         val tint = source?.tint ?: VfxColorValue.WHITE
         val appearance = (source as? VfxParticleRendererSpec)?.particle ?: VfxAppearance()
         val align = (source as? VfxMeshSpec)?.alignToVelocity == true

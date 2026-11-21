@@ -283,7 +283,7 @@ class ModelAttachment(
                         defaultMaterial = resolved,
                         poseNodes = ::scenePoseNodes,
                         meshId = assetMeshComponentId(index),
-                        resolveMaterial = runtimeMaterials::named,
+                        resolveMaterial = runtimeMaterials::resolveRef,
                     )
                 }
             }

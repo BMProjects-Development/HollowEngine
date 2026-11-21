@@ -15,6 +15,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.ItemSlotAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshExtrusionSpec
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
@@ -53,9 +55,11 @@ class ModelSceneComponentsTest {
     fun unregister() = descriptors.forEach { ComponentDescriptorRegistry.unregisterDescriptor(it.id) }
 
     @Test
-    fun `asset mesh components bind per primitive, swap materials from PbrMaterials, and isolate visibility`() {
+    fun `asset mesh components bind per primitive, resolve typed MaterialRef without collisions, and isolate visibility`() {
         val matId = "test:neon".rl
+        val collidingId = "minecraft:stone".rl
         PbrMaterials.register(matId, PbrMaterial(color = Color.fromHex("#00FF00"), emissive = true))
+        PbrMaterials.register(collidingId, PbrMaterial(color = Color.fromHex("#FF0000"), emissive = true))
         try {
             val baseA = PbrMaterial(name = "body")
             val baseB = PbrMaterial(name = "eyes")
@@ -78,6 +82,8 @@ class ModelSceneComponentsTest {
                 val mesh1 = assertIs<Mesh>(bone.component(id1))
                 assertEquals(MeshSource.Asset("", "head", 0), mesh0.source)
                 assertEquals(MeshSource.Asset("", "head", 1), mesh1.source)
+                assertEquals(MaterialRef.Model("body"), mesh0.material)
+                assertEquals(MaterialRef.Model("eyes"), mesh1.material)
                 assertFalse(context.hasDraws)
 
                 val versionBefore = model.appearanceVersion
@@ -89,11 +95,39 @@ class ModelSceneComponentsTest {
                 bone.setComponentEnabled(id0, true)
                 assertTrue(surfaces[0].isVisible)
 
-                bone.setComponent(id1, mesh1.copy(material = matId.toString()))
+                // Model-local slot "stone" must never accidentally match PbrMaterials["minecraft:stone"].
+                bone.setComponent(id1, mesh1.copy(material = MaterialRef.Model("stone")))
+                assertEquals("stone", surfaces[1].material.name)
+                assertFalse(surfaces[1].material.emissive)
+
+                // Explicit PBR asset ref resolves from PbrMaterials and refreshes when registry updates.
+                bone.setComponent(id1, mesh1.copy(material = MaterialRef.Pbr(matId.toString())))
                 assertEquals("body", surfaces[0].material.name)
                 assertEquals(matId.toString(), surfaces[1].material.name)
                 assertTrue(surfaces[1].material.emissive)
                 assertEquals(1f, surfaces[1].material.color.g, 0.01f)
+
+                PbrMaterials.register(matId, PbrMaterial(color = Color.fromHex("#0000FF"), emissive = false))
+                assertFalse(surfaces[1].material.emissive)
+                assertEquals(1f, surfaces[1].material.color.b, 0.01f)
+
+                // Inline material applies directly without creating a .pbr asset file.
+                bone.setComponent(
+                    id1,
+                    mesh1.copy(
+                        material = MaterialRef.Inline(
+                            texture = "test:textures/custom.png",
+                            color = Color(0.25f, 0.5f, 0.75f, 1f),
+                            blend = MaterialBlend.ADDITIVE,
+                            doubleSided = true,
+                            emissive = true,
+                        ),
+                    ),
+                )
+                assertEquals("test:textures/custom.png".rl, surfaces[1].material.texture)
+                assertEquals(PbrMaterial.Blend.ADDITIVE, surfaces[1].material.blend)
+                assertTrue(surfaces[1].material.doubleSided)
+                assertTrue(surfaces[1].material.emissive)
 
                 val modA = Any()
                 val modB = Any()
@@ -114,6 +148,7 @@ class ModelSceneComponentsTest {
             }
         } finally {
             PbrMaterials.unregister(matId)
+            PbrMaterials.unregister(collidingId)
         }
     }
 
