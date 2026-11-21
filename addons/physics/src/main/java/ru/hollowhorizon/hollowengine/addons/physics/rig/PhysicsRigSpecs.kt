@@ -8,7 +8,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidgets
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.models.RigAttachmentType
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
@@ -54,8 +54,8 @@ data class BodyCollision(
  */
 @Attach(SceneObject::class)
 @Serializable
-@SerialName(RigidBodyAttachmentSpec.TYPE_ID)
-data class RigidBodyAttachmentSpec(
+@SerialName(RigidBody.TYPE_ID)
+data class RigidBody(
     @EditorHidden val id: String = "body",
 
     @EditorWidget(EditorWidgets.COLLIDERS)
@@ -84,19 +84,19 @@ data class RigidBodyAttachmentSpec(
     val collision: BodyCollision = BodyCollision(),
 ) {
     /** The colliders of [bone] this body is made of: those it names, or every one when it names none. */
-    fun partsOn(bone: List<Any>): List<ColliderAttachmentSpec> =
-        bone.filterIsInstance<ColliderAttachmentSpec>().filter { colliders.isEmpty() || it.id in colliders }
+    fun partsOn(bone: List<Any>): List<Collider> =
+        bone.filterIsInstance<Collider>().filter { colliders.isEmpty() || it.id in colliders }
 
     companion object {
         const val TYPE_ID = "hollowengine:physics/rigid_body"
 
         val TYPE = RigAttachmentType(
             id = TYPE_ID,
-            specClass = RigidBodyAttachmentSpec::class,
-            rigId = RigidBodyAttachmentSpec::id,
+            specClass = RigidBody::class,
+            rigId = RigidBody::id,
             serializer = serializer(),
             titleKey = "hollowengine.gui.rig_editor.kind_rigid_body",
-            createDefault = { id -> RigidBodyAttachmentSpec(id = id) },
+            createDefault = { id -> RigidBody(id = id) },
         )
     }
 }
@@ -159,8 +159,8 @@ data class JointLimits(
  */
 @Attach(SceneObject::class)
 @Serializable
-@SerialName(JointAttachmentSpec.TYPE_ID)
-data class JointAttachmentSpec(
+@SerialName(Joint.TYPE_ID)
+data class Joint(
     @EditorHidden
     val id: String = "joint",
     @EditorBone
@@ -178,11 +178,11 @@ data class JointAttachmentSpec(
 
         val TYPE = RigAttachmentType(
             id = TYPE_ID,
-            specClass = JointAttachmentSpec::class,
-            rigId = JointAttachmentSpec::id,
+            specClass = Joint::class,
+            rigId = Joint::id,
             serializer = serializer(),
             titleKey = "hollowengine.gui.rig_editor.kind_joint",
-            createDefault = { id -> JointAttachmentSpec(id = id) },
+            createDefault = { id -> Joint(id = id) },
         )
     }
 }

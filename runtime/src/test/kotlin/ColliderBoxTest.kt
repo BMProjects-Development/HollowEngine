@@ -30,7 +30,7 @@ class ColliderBoxTest {
         }
         val model = Model(0, listOf(Scene(listOf(pivot))), emptySet())
         val rig = ModelRig(bones = mapOf("bone" to RigBone(attachments = listOf(
-            ColliderAttachmentSpec(size = Vec3f(1f, 1f, 1f))
+            Collider(size = Vec3f(1f, 1f, 1f))
         ))))
 
         val (width, height) = assertNotNull(fitEntityBox(model, rig, MutableMat4f()))
@@ -207,11 +207,11 @@ class ColliderBoxTest {
         assertNull(fitEntityBox(listOf(collider(pit))))
     }
 
-    private fun collider(box: ColliderBox) = EntityCollider("box", null, ColliderAttachmentSpec(), box)
+    private fun collider(box: ColliderBox) = EntityCollider("box", null, Collider(), box)
 
     @Test
     fun `world-aligned collider keeps its size whatever its bone turns to`() {
-        val spec = ColliderAttachmentSpec(alignment = ColliderAlignment.WORLD, size = Vec3f(1f, 2f, 1f))
+        val spec = Collider(alignment = ColliderAlignment.WORLD, size = Vec3f(1f, 2f, 1f))
         val bone: Mat4f = MutableMat4f().translate(0f, 1f, 0f).rotate(30f.deg, Vec3f.Z_AXIS)
 
         val box = spec.place(bone, MutableMat4f(), Vec3(10.0, 0.0, 0.0))

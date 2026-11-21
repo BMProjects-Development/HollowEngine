@@ -13,11 +13,13 @@ val VFX_VIEW_KEY = RenderViewKey<VfxView>("hollowengine:vfx_view")
 /** Collects bound VFX placements for a [RenderFrame]. */
 class VfxRenderBucket : RenderBucket {
     val bindings = ArrayList<VfxBoneBinding>()
+    private val keys = ArrayList<Any>()
 
     override val isEmpty: Boolean get() = bindings.isEmpty()
 
     fun submit(frame: RenderFrame, source: VfxBoneBinding): Matrix4f? {
         if (!frame.claim(source)) return null
+        keys += source
         if (!frame.isPreview) {
             bindings += source
             return source.placement
@@ -27,8 +29,19 @@ class VfxRenderBucket : RenderBucket {
         return placement
     }
 
+    override fun transferTo(target: RenderFrame) {
+        val dst = target.vfx()
+        for (i in bindings.indices) {
+            val key = keys[i]
+            if (!target.claim(key)) continue
+            dst.bindings += bindings[i]
+            dst.keys += key
+        }
+    }
+
     override fun clear() {
         bindings.clear()
+        keys.clear()
     }
 }
 

@@ -1,40 +1,33 @@
+import com.mojang.blaze3d.vertex.PoseStack
+import com.mojang.blaze3d.vertex.VertexConsumer
+import kotlinx.coroutines.flow.MutableStateFlow
 import ru.hollowhorizon.hollowengine.addons.physics.matrixOf
 import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.RagdollPlan
 import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.RagdollPose
 import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.RagdollStateSpec
-import ru.hollowhorizon.hollowengine.addons.physics.rig.JointAttachmentSpec
-import ru.hollowhorizon.hollowengine.addons.physics.rig.RigidBodyAttachmentSpec
-import ru.hollowhorizon.hollowengine.addons.physics.rig.RagdollRigGenerator
-import kotlinx.coroutines.flow.MutableStateFlow
-import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
-import ru.hollowhorizon.hollowengine.client.models.internal.Mesh
-import ru.hollowhorizon.hollowengine.client.models.internal.Model
-import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
-import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
-import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
-import ru.hollowhorizon.hollowengine.client.models.internal.Skin
-import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
+import ru.hollowhorizon.hollowengine.addons.physics.rig.*
+import ru.hollowhorizon.hollowengine.client.models.internal.*
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.RigGenerationSource
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
+import ru.hollowhorizon.hollowengine.client.render.DebugLines
+import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
 import ru.hollowhorizon.hollowengine.common.models.BoneMask
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.RigBone
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
-import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
-import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
-import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
-import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.utils.math.*
+import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 
 class RagdollSceneTests {
     @Test
@@ -84,13 +77,12 @@ class RagdollSceneTests {
         val arm = NodeDefinition(0, "arm", mutableListOf(hand), TrsTransformF())
         hand.parent = arm
         val model = Model(0, listOf(ModelScene(listOf(arm))), emptySet())
-        val collider = ColliderAttachmentSpec(id = "body", size = Vec3f(0.2f, 0.3f, 0.2f))
+        val collider = Collider(id = "body", size = Vec3f(0.2f, 0.3f, 0.2f))
         val rig = ModelRig(
             bones = mapOf(
-                "arm" to RigBone(attachments = listOf(collider, RigidBodyAttachmentSpec())),
+                "arm" to RigBone(attachments = listOf(collider, RigidBody())),
                 "hand" to RigBone(
-                    alias = "handAlias",
-                    attachments = listOf(collider, RigidBodyAttachmentSpec(), JointAttachmentSpec(parent = "arm"))
+                    alias = "handAlias", attachments = listOf(collider, RigidBody(), Joint(parent = "arm"))
                 ),
             )
         )
@@ -135,11 +127,7 @@ class RagdollSceneTests {
             material = PbrMaterial(),
         )
         val mesh = NodeDefinition(
-            1,
-            "mesh",
-            mutableListOf(),
-            TrsTransformF().translate(0f, 1f, 0f),
-            Mesh(listOf(primitive), floatArrayOf())
+            1, "mesh", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f), Mesh(listOf(primitive), floatArrayOf())
         )
         val bone = NodeDefinition(0, "arm", mutableListOf(mesh), TrsTransformF())
         mesh.parent = bone
@@ -148,19 +136,109 @@ class RagdollSceneTests {
             override val side = LogicalSide.SERVER
         })
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
-        val legacy = ModelAttachment(MutableStateFlow(model))
+        val legacy = mountModelFlow(MutableStateFlow(model))
 
         val sceneRig = RagdollRigGenerator.generate(RigGenerationSource(model, instance.poseNodes), ModelRig.EMPTY)
         assertEquals(
             RagdollRigGenerator.generate(
                 RigGenerationSource(
-                    model,
-                    legacy.poseTarget().poseNodesByIndex.values
+                    model, legacy.poseTarget().poseNodesByIndex.values
                 ), ModelRig.EMPTY
             ), sceneRig
         )
-        assertTrue(sceneRig.bone("arm")!!.attachments.any { it is RigidBodyAttachmentSpec })
+        assertTrue(sceneRig.bone("arm")!!.attachments.any { it is RigidBody })
         legacy.close()
         scene.close()
+    }
+
+    @Test
+    fun `ragdoll plan reads components directly from SceneObject without ModelRig`() {
+        val bodyDesc = ComponentDescriptor("test:ragdoll_body".rl, RigidBody::class, RigidBody.serializer())
+        val jointDesc = ComponentDescriptor("test:ragdoll_joint".rl, Joint::class, Joint.serializer())
+        val colDesc = ComponentDescriptor(
+            "test:ragdoll_col".rl,
+            Collider::class,
+            Collider.serializer()
+        )
+        val regBody = ComponentDescriptorRegistry.descriptorOrNull(RigidBody::class) == null
+        val regJoint = ComponentDescriptorRegistry.descriptorOrNull(Joint::class) == null
+        val regCol = ComponentDescriptorRegistry.descriptorOrNull(Collider::class) == null
+        if (regBody) ComponentDescriptorRegistry.register(bodyDesc)
+        if (regJoint) ComponentDescriptorRegistry.register(jointDesc)
+        if (regCol) ComponentDescriptorRegistry.register(colDesc)
+        try {
+            val hand = NodeDefinition(1, "hand", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
+            val arm = NodeDefinition(0, "arm", mutableListOf(hand), TrsTransformF())
+            hand.parent = arm
+            val model = Model(0, listOf(ModelScene(listOf(arm))), emptySet())
+            val scene = Scene(object : SceneContext {
+                override val side = LogicalSide.SERVER
+            })
+            val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
+            val armNode = instance.poseNodes.single { it.poseName == "arm" }
+            val handNode = instance.poseNodes.single { it.poseName == "hand" }
+            val collider = Collider(id = "part", size = Vec3f(0.2f, 0.4f, 0.2f))
+            armNode.attach(collider)
+            armNode.attach(RigidBody())
+            handNode.attach(collider)
+            handNode.attach(RigidBody())
+            handNode.attach(Joint(parent = "arm"))
+
+            val target = instance.poseTarget(ModelRig.EMPTY)
+            val plan = requireNotNull(RagdollPlan.build(target, RagdollStateSpec(), target.mask(BoneMask.full())))
+            assertEquals(listOf("arm", "hand"), plan.bones.map { it.name })
+            assertEquals(listOf(-1, 0), plan.bones.map { it.parent })
+            scene.close()
+        } finally {
+            if (regBody) ComponentDescriptorRegistry.unregisterDescriptor(bodyDesc.id)
+            if (regJoint) ComponentDescriptorRegistry.unregisterDescriptor(jointDesc.id)
+            if (regCol) ComponentDescriptorRegistry.unregisterDescriptor(colDesc.id)
+        }
+    }
+
+    @Test
+    fun `physics rig overlay draws joints and limits across SceneObject hierarchy`() {
+        val bodyDesc = ComponentDescriptor("test:overlay_body".rl, RigidBody::class, RigidBody.serializer())
+        val jointDesc = ComponentDescriptor("test:overlay_joint".rl, Joint::class, Joint.serializer())
+        val regBody = ComponentDescriptorRegistry.descriptorOrNull(RigidBody::class) == null
+        val regJoint = ComponentDescriptorRegistry.descriptorOrNull(Joint::class) == null
+        if (regBody) ComponentDescriptorRegistry.register(bodyDesc)
+        if (regJoint) ComponentDescriptorRegistry.register(jointDesc)
+        try {
+            Scene(object : SceneContext {
+                override val side = LogicalSide.CLIENT
+            }).use { scene ->
+                val root = scene.create("root")
+                val pelvis = root.create("pelvis").apply {
+                    attach(RigidBody())
+                }
+                val chest = pelvis.create("chest").apply {
+                    localTransform.translate(0f, 1.5f, 0f)
+                    attach(RigidBody())
+                    attach(Joint(limits = JointLimits(x = AxisLimit.of(45f))))
+                }
+                assertEquals(1.5f, chest.worldTransform.getTranslation().y)
+
+                val points = ArrayList<Vec3f>()
+                val consumer = object : VertexConsumer {
+                    override fun addVertex(x: Float, y: Float, z: Float): VertexConsumer = apply {
+                        points += Vec3f(x, y, z)
+                    }
+
+                    override fun setColor(red: Int, green: Int, blue: Int, alpha: Int): VertexConsumer = this
+                    override fun setUv(u: Float, v: Float): VertexConsumer = this
+                    override fun setUv1(u: Int, v: Int): VertexConsumer = this
+                    override fun setUv2(u: Int, v: Int): VertexConsumer = this
+                    override fun setNormal(normalX: Float, normalY: Float, normalZ: Float): VertexConsumer = this
+                }
+                PhysicsRigOverlay.draw(root, DebugLines.Batch(consumer, PoseStack().last()), selected = "chest")
+                assertTrue(points.size >= 4, "Joint line plus unlocked limit sector should be drawn")
+                assertTrue(points.any { it.distance(Vec3f(0f, 1.5f, 0f)) < 1e-4f })
+                assertTrue(points.any { it.distance(Vec3f.ZERO) < 1e-4f })
+            }
+        } finally {
+            if (regBody) ComponentDescriptorRegistry.unregisterDescriptor(bodyDesc.id)
+            if (regJoint) ComponentDescriptorRegistry.unregisterDescriptor(jointDesc.id)
+        }
     }
 }

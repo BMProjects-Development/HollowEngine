@@ -9,10 +9,14 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEva
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.EntityConditions
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.binding.ModelNodeEntry
+import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
+import ru.hollowhorizon.hollowengine.common.attachments.binding.sceneRoots
+import ru.hollowhorizon.hollowengine.common.attachments.components.Model as ModelSpec
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
+import java.util.UUID
 
 /**
  * One model of an entity as its colliders see it: the nodes as posed, the rig laid over them, and the models
@@ -53,7 +57,7 @@ internal fun ModelRig.withNestedColliders(
     fileRigOf: (String) -> ModelRig,
     visited: Set<String> = emptySet(),
 ): ModelRig {
-    val nested = allAttachments().mapNotNull { (_, spec) -> spec as? ModelAttachmentSpec }
+    val nested = allAttachments().mapNotNull { (_, spec) -> spec as? ModelSpec }
     if (nested.isEmpty()) return this
     val gathered = nested.flatMap { spec ->
         val modelName = spec.model
@@ -69,6 +73,7 @@ internal fun ModelRig.withNestedColliders(
  * there now, colliders of nested models gathered in; worked out again only when one of those changes.
  */
 internal class EntityRigs(private val fileRigOf: (String) -> ModelRig) {
+    private data class CacheKey(val owner: EntityRigs, val nodeId: UUID)
     private class Cached(val file: ModelRig, val own: ModelRig, val montages: List<Any>, val rig: ModelRig)
 
     fun of(entity: Entity, node: ModelNodeEntry): ModelRig {
@@ -79,13 +84,24 @@ internal class EntityRigs(private val fileRigOf: (String) -> ModelRig) {
         val moments = node.animations?.montages.orEmpty().mapNotNull { it.momentAt(gameTime, entity.level().isClientSide, conditions) }
         val key = montageKey(moments)
         val runtime = AttachmentRegistry.attachmentsOrNull(entity)?.runtime
-        runtime?.getOrNull<Cached>(this)?.takeIf { it.file === file && it.own === model.rig && it.montages == key }?.let { return it.rig }
+        val cacheKey = CacheKey(this, node.nodeId)
+        runtime?.getOrNull<Cached>(cacheKey)?.takeIf { it.file === file && it.own === model.rig && it.montages == key }?.let { return it.rig }
 
         val visited = setOfNotNull(model.model.takeIf(String::isNotBlank))
         val rig = file.overlay(model.rig).withMontages(moments).rig.withNestedColliders(fileRigOf, visited)
-        runtime?.remove(this)
-        runtime?.getOrPut(this) { Cached(file, model.rig, key, rig) }
+        runtime?.remove(cacheKey)
+        runtime?.getOrPut(cacheKey) { Cached(file, model.rig, key, rig) }
         return rig
+    }
+
+    /** Collects all collider specs across all mounted models and standalone `SceneObject`s on [entity]. */
+    fun allSpecs(entity: Entity): List<Pair<String?, Collider>> = buildList {
+        for (node in entity.modelNodes()) {
+            addAll(of(entity, node).colliders)
+        }
+        for (root in entity.sceneRoots()) {
+            addAll(root.collectSceneColliderSpecs(includeModelMounts = false))
+        }
     }
 }
 
@@ -115,7 +131,7 @@ internal class PosedModel(
     override val isActive: Boolean get() = instance.root.isActive
 
     override val nested: List<PosedModel> = rig.allAttachments().mapNotNull { (bone, spec) ->
-        val attachment = spec as? ModelAttachmentSpec ?: return@mapNotNull null
+        val attachment = spec as? ModelSpec ?: return@mapNotNull null
         if (attachment.model.isNotBlank() && attachment.model in visited) return@mapNotNull null
         val assets = assetsOf(attachment.model) ?: return@mapNotNull null
         val nextVisited = if (attachment.model.isBlank()) visited else visited + attachment.model

@@ -1,51 +1,85 @@
 package ru.hollowhorizon.hollowengine.client.models
 
-import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
-import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as AssetMesh
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.Json
+import org.joml.Matrix4f
+import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationData
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.interpolations.Interpolator
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.meshExtrusions
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.assetMeshComponentId
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.meshModifiers
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshesOrNull
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientMesh
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.scene.assetMeshComponentId
+import ru.hollowhorizon.hollowengine.client.scene.modelAnimatorComponent
+import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.client.ui.panels.uiPanels
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
-import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
-import ru.hollowhorizon.hollowengine.common.models.ItemSlotAttachmentSpec
-import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
-import ru.hollowhorizon.hollowengine.common.models.MaterialRef
-import ru.hollowhorizon.hollowengine.common.models.Mesh
-import ru.hollowhorizon.hollowengine.common.models.MeshExtrusionSpec
-import ru.hollowhorizon.hollowengine.common.models.MeshSource
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
-import ru.hollowhorizon.hollowengine.common.models.RigBone
-import ru.hollowhorizon.hollowengine.common.models.RigItemSlot
+import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNull
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import kotlin.test.*
+import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as AssetMesh
+import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
+import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
+import ru.hollowhorizon.hollowengine.common.attachments.components.Model as ModelSpec
 
 class ModelSceneComponentsTest {
+    private val testJson = Json { ignoreUnknownKeys = true }
     private val descriptors = listOf(
-        ComponentDescriptor("test:model_mesh".rl, Mesh::class, Mesh.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor("test:item_slot".rl, ItemSlotAttachmentSpec::class, ItemSlotAttachmentSpec.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor("test:ui_panel".rl, UiPanel::class, UiPanel.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor("test:mesh_extrusion".rl, MeshExtrusionSpec::class, MeshExtrusionSpec.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
+        ComponentDescriptor(
+            "test:model_mesh".rl,
+            Mesh::class,
+            Mesh.serializer(),
+            syncPolicy = ComponentSyncPolicy.SYNC
+        ),
+        ComponentDescriptor(
+            "test:item_slot".rl,
+            ItemSlot::class,
+            ItemSlot.serializer(),
+            syncPolicy = ComponentSyncPolicy.SYNC
+        ),
+        ComponentDescriptor(
+            "test:ui_panel".rl,
+            UiPanel::class,
+            UiPanel.serializer(),
+            syncPolicy = ComponentSyncPolicy.SYNC
+        ),
+        ComponentDescriptor(
+            "test:mesh_extrusion".rl,
+            MeshExtrusionSpec::class,
+            MeshExtrusionSpec.serializer(),
+            syncPolicy = ComponentSyncPolicy.SYNC
+        ),
+        ComponentDescriptor(
+            "test:animator".rl,
+            AnimatorComponent::class,
+            AnimatorComponent.serializer(),
+            syncPolicy = ComponentSyncPolicy.SYNC
+        ),
+        ComponentDescriptor(
+            "test:ik_chain".rl,
+            IkChain::class,
+            IkChain.serializer(),
+            syncPolicy = ComponentSyncPolicy.SYNC
+        ),
     )
 
     @BeforeTest
@@ -84,7 +118,8 @@ class ModelSceneComponentsTest {
                 assertEquals(MeshSource.Asset("", "head", 1), mesh1.source)
                 assertEquals(MaterialRef.Model("body"), mesh0.material)
                 assertEquals(MaterialRef.Model("eyes"), mesh1.material)
-                assertFalse(context.hasDraws)
+                assertTrue(context.hasDraws)
+                assertIs<Renderable>(bone.componentLifecycle(id0))
 
                 val versionBefore = model.appearanceVersion
                 bone.setComponentEnabled(id0, false)
@@ -139,12 +174,18 @@ class ModelSceneComponentsTest {
                 assertTrue(surfaces[0].setSuppressedBy(modB, false))
                 assertTrue(surfaces[0].isVisible)
 
-                val extra = bone.attach(Mesh(source = MeshSource.Asset()))
-                assertFalse(context.hasDraws)
-                bone.setComponent(extra, Mesh(BuiltInMeshIds.CUBE))
-                assertTrue(context.hasDraws)
-                bone.setComponent(extra, Mesh(source = MeshSource.Asset()))
-                assertFalse(context.hasDraws)
+                val frame = RenderFrame(isPreview = true)
+                context.collect(frame, Matrix4f())
+                assertFalse(frame.modelMeshesOrNull()?.isEmpty ?: true)
+
+                val empty = model.sceneRoot.create("empty")
+                val extra = empty.attach(Mesh(source = MeshSource.Asset()))
+                val extraRuntime = assertIs<ClientMesh>(empty.componentLifecycle(extra))
+                assertFalse(extraRuntime.hasDraws)
+                empty.setComponent(extra, Mesh(BuiltInMeshIds.CUBE))
+                assertTrue(extraRuntime.hasDraws)
+                empty.setComponent(extra, Mesh(source = MeshSource.Asset()))
+                assertFalse(extraRuntime.hasDraws)
             }
         } finally {
             PbrMaterials.unregister(matId)
@@ -160,14 +201,14 @@ class ModelSceneComponentsTest {
         renderModel(root).use { model ->
             val rightNode = checkNotNull(model.findNode("RightHandItem"))
             val leftNode = checkNotNull(model.findNode("LeftHandItem"))
-            val (rightId, rightSlot) = rightNode.components.entries.single { it.value is ItemSlotAttachmentSpec }
-            assertEquals(RigItemSlot.MAINHAND, (rightSlot as ItemSlotAttachmentSpec).slot)
+            val (rightId, rightSlot) = rightNode.components.entries.single { it.value is ItemSlot }
+            assertEquals(RigItemSlot.MAINHAND, (rightSlot as ItemSlot).slot)
             assertIs<Renderable>(rightNode.componentLifecycle(rightId))
-            assertEquals(RigItemSlot.OFFHAND, leftNode.components.values.filterIsInstance<ItemSlotAttachmentSpec>().single().slot)
+            assertEquals(RigItemSlot.OFFHAND, leftNode.components.values.filterIsInstance<ItemSlot>().single().slot)
 
             model.rig = ModelRig(bones = mapOf("RightHandItem" to RigBone(attachments = emptyList())))
-            assertTrue(rightNode.components.values.filterIsInstance<ItemSlotAttachmentSpec>().isEmpty())
-            assertEquals(RigItemSlot.OFFHAND, leftNode.components.values.filterIsInstance<ItemSlotAttachmentSpec>().single().slot)
+            assertTrue(rightNode.components.values.filterIsInstance<ItemSlot>().isEmpty())
+            assertEquals(RigItemSlot.OFFHAND, leftNode.components.values.filterIsInstance<ItemSlot>().single().slot)
         }
     }
 
@@ -185,7 +226,7 @@ class ModelSceneComponentsTest {
 
             val extrusionId = node.attach(MeshExtrusionSpec(id = "layer", thickness = 0.05f))
             val extrusionLifecycle = node.meshExtrusions().single()
-            assertSame(extrusionLifecycle, node.meshModifiers().single())
+            assertIs<Renderable>(extrusionLifecycle)
             node.setComponent(extrusionId, MeshExtrusionSpec(id = "layer", thickness = 0.1f))
             assertSame(extrusionLifecycle, node.meshExtrusions().single())
             assertEquals(0.1f, (node.component(extrusionId) as MeshExtrusionSpec).thickness)
@@ -195,6 +236,118 @@ class ModelSceneComponentsTest {
             val node = serverScene.create("server_holder")
             val panelId = node.attach(UiPanel(id = "hud"))
             assertNull(node.componentLifecycle(panelId))
+            val animId = node.attach(AnimatorComponent())
+            assertNull(node.componentLifecycle(animId))
+        }
+    }
+
+    @Test
+    fun `AnimatorComponent runs ModelAnimator natively on SceneObject and drives mounted models`() {
+        val animatorAssetId = "test:animators/lift.animator".rl
+        AnimatorAssets.register(
+            animatorAssetId,
+            Animator(
+                layers = listOf(
+                    ClipAnimationLayerSpec(id = "lift", animation = "lift", playMode = AnimationPlayMode.Loop),
+                ),
+            ),
+        )
+        try {
+            val translation = object : Interpolator<Vec3f> {
+                override val duration: Float = 1f
+                override fun compute(time: Float, context: BedrockContext): Vec3f = Vec3f(0f, 2f, 0f)
+            }
+            val clip = AnimationClip(
+                name = "lift",
+                nodes = mapOf(
+                    0 to AnimationData(
+                        translation = translation,
+                        rotation = null,
+                        scale = null,
+                        weights = null
+                    )
+                ),
+            )
+            val definition = NodeDefinition(0, "bone", mutableListOf(), TrsTransformF())
+            val asset = AssetModel(0, listOf(ModelScene(listOf(definition))), emptySet(), animations = listOf(clip))
+
+            Scene(ClientSceneContext()).use { scene ->
+                val owner = scene.create("actor")
+                val animId = owner.attach(AnimatorComponent(animator = animatorAssetId.toString()))
+                val animRuntime = checkNotNull(owner.modelAnimatorComponent())
+
+                mountModelFlow(MutableStateFlow(asset), root = owner.create("geometry")).use { mount ->
+                    animRuntime.advance(
+                        AnimatorEvaluationContext().apply { gameTime = 0.5f },
+                        frame = 1L,
+                        explicitMount = mount
+                    )
+                    assertEquals(2f, mount.findNode("bone")!!.localTransform.translation.y, 0.05f)
+
+                    owner.setComponent(animId, AnimatorComponent())
+                    assertSame(animRuntime, owner.modelAnimatorComponent())
+                    animRuntime.advance(
+                        AnimatorEvaluationContext().apply { gameTime = 1.0f },
+                        frame = 2L,
+                        explicitMount = mount
+                    )
+                    assertEquals(0f, mount.findNode("bone")!!.localTransform.translation.y, 0.05f)
+                }
+            }
+        } finally {
+            AnimatorAssets.unregister(animatorAssetId)
+        }
+    }
+
+    @Test
+    fun `legacy rig model discriminator decodes directly into unified Model component`() {
+        val legacyJson = """
+            {
+                "formatVersion": 1,
+                "attachments": [
+                    { "type": "hollowengine:rig/model", "id": "hat", "model": "pack:models/hat.gltf" }
+                ]
+            }
+        """.trimIndent()
+        val rig = testJson.decodeFromString(ModelRig.serializer(), legacyJson)
+        val model = assertIs<ModelSpec>(rig.attachments.single())
+        assertEquals("hat", model.id)
+        assertEquals("pack:models/hat.gltf", model.model)
+    }
+
+    @Test
+    fun `native SceneObject IK chain targets any SceneObject by SceneAddress without ModelRig entries`() {
+        val hand = NodeDefinition(2, "hand", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
+        val forearm = NodeDefinition(1, "forearm", mutableListOf(hand), TrsTransformF().translate(0f, 1f, 0f))
+        val shoulder = NodeDefinition(0, "shoulder", mutableListOf(forearm), TrsTransformF())
+        val goalNode = NodeDefinition(3, "goal", mutableListOf(), TrsTransformF().translate(1.5f, 0.5f, 0f))
+        val root = NodeDefinition(4, "root", mutableListOf(shoulder, goalNode), TrsTransformF())
+
+        renderModel(root).use { model ->
+            val handNode = checkNotNull(model.findNode("hand"))
+            val goal = checkNotNull(model.findNode("goal"))
+            val ikId = handNode.attach(IkChain(id = "arm_ik", bones = 2, target = goal.address))
+
+            model.sceneInstance.resetPose()
+            applyRigConstraintsToPose(model.scenePoseNodes.values, ModelRig.EMPTY, AnimatorEvaluationContext())
+            model.sceneInstance.applyAuthoredConstraints()
+
+            val reached = handNode.worldTransform.getTranslation()
+            assertEquals(1.5f, reached.x, 0.1f)
+            assertEquals(0.5f, reached.y, 0.1f)
+
+            // Any external SceneObject in the same scene can also serve as the IK target.
+            val external = model.sceneRoot.scene.create("external_target").apply {
+                localTransform.translate(-1.2f, 1.0f, 0f)
+            }
+            handNode.setComponent(ikId, IkChain(id = "arm_ik", bones = 2, target = external.address))
+            model.sceneInstance.resetPose()
+            applyRigConstraintsToPose(model.scenePoseNodes.values, ModelRig.EMPTY, AnimatorEvaluationContext())
+            model.sceneInstance.applyAuthoredConstraints()
+
+            val reachedExternal = handNode.worldTransform.getTranslation()
+            assertEquals(-1.2f, reachedExternal.x, 0.1f)
+            assertEquals(1.0f, reachedExternal.y, 0.1f)
         }
     }
 }

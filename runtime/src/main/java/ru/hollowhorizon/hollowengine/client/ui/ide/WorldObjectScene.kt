@@ -102,7 +102,8 @@ internal object WorldObjectScene {
     }
 
     private fun rowOf(entity: WorldObjectEntity): WorldObjectRow {
-        val model = entity.modelNodes().firstOrNull()?.model
+        val models = entity.modelNodes()
+        val model = models.firstOrNull { !it.model.isEmpty }?.model ?: models.firstOrNull()?.model
         val components = entity.sceneObjectOrNull?.components.orEmpty()
         val hasChildren = entity.sceneObjectOrNull?.children?.any { !it.isModelMount } == true
         val icon = if (model?.isEmpty == false) MODEL_ICON else

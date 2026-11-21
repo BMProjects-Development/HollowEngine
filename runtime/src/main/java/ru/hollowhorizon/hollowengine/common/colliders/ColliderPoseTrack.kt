@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.binding.ModelNodeEntry
 import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
+import ru.hollowhorizon.hollowengine.common.attachments.binding.sceneRoots
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.withMontages
@@ -18,19 +19,19 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneTransformParent
 import ru.hollowhorizon.hollowengine.common.scene.hasIdentityPose
 import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import java.util.UUID
 
 /** What a side poses a model's colliders from: the model's rig file, the animator it wears, and the model. */
 class ColliderPoseAssets(val rig: ModelRig, val animator: Animator?, val model: Model)
 
 /**
- * The skeleton of one entity's model and of the models hung on it, posed once a tick by the animator the
- * client draws with, and where its colliders were over the last ticks, newest first.
+ * The skeleton of one mounted model and of the models hung on it, posed once a tick by the animator
+ * the client draws with.
  */
 internal class ColliderPoseTrack(
     val assets: ColliderPoseAssets,
     /** What the entity hangs on its model, over the rig file; a track is made again when it changes. */
     val own: ModelRig,
-    private val historyTicks: Int,
     private val assetsOf: (String) -> ColliderPoseAssets?,
     private val logicalSide: LogicalSide,
     val owner: SceneObject? = null,
@@ -46,16 +47,11 @@ internal class ColliderPoseTrack(
     private val animator = ModelAnimator()
     private val context = AnimatorEvaluationContext()
     private var posedAt = Long.MIN_VALUE
+    private var latestRaw: List<EntityCollider> = emptyList()
 
-    val history = ArrayDeque<List<EntityCollider>>()
-
-    /** Everything the colliders cover this tick, or null when the entity has none. */
-    var bounds: AABB? = null
-        private set
-
-    fun advance(entity: Entity, node: ModelNodeEntry) {
+    fun poseRaw(entity: Entity, node: ModelNodeEntry): List<EntityCollider> {
         val now = entity.level().gameTime
-        if (posedAt == now) return
+        if (posedAt == now) return latestRaw
         posedAt = now
 
         val local = if (owner == null) AttachmentRegistry.attachmentsOrNull(entity)?.modelTransformOrNull else null
@@ -81,10 +77,9 @@ internal class ColliderPoseTrack(
         posed.applyRigConstraints(context)
         posed.updateMatrices()
 
-        val placed = applyOverrides(entity, posed.placeColliders(hostLinearMatrix(entity, 1f), hostPosition(entity, 1f)))
-        bounds = placed.map { it.volume.bounds }.reduceOrNull(AABB::minmax)
-        history.addFirst(placed)
-        while (history.size > historyTicks) history.removeLast()
+        return posed.placeColliders(hostLinearMatrix(entity, 1f), hostPosition(entity, 1f)).also {
+            latestRaw = it
+        }
     }
 
     private fun buildScene(rig: ModelRig): PosedScene {
@@ -125,41 +120,127 @@ internal class ColliderPoseTrack(
 }
 
 /**
- * A track per entity, kept in its runtime attachments: made from what [assetsOf] finds for the entity's
- * model and what the entity hangs on it, and made again when either changes, as after a reload or an edit.
+ * Tick-by-tick collider history for one entity across all of its mounted models and any standalone
+ * [Collider] components placed on non-mount [SceneObject]s.
+ */
+internal class EntityColliderTrack(
+    private val historyTicks: Int,
+    private val assetsOf: (model: String) -> ColliderPoseAssets?,
+    private val posedAnyway: (model: String) -> Boolean,
+    private val logicalSide: LogicalSide,
+) : AutoCloseable {
+    private val modelTracks = LinkedHashMap<UUID, ColliderPoseTrack>()
+    private var posedAt = Long.MIN_VALUE
+
+    val history = ArrayDeque<List<EntityCollider>>()
+
+    /** Everything the colliders cover this tick, or null when the entity has none. */
+    var bounds: AABB? = null
+        private set
+
+    fun syncModels(
+        entity: Entity,
+        nodes: List<ModelNodeEntry>,
+        rigOf: (Entity, ModelNodeEntry) -> ModelRig,
+    ): List<Pair<ModelNodeEntry, ColliderPoseTrack>> {
+        val active = ArrayList<Pair<ModelNodeEntry, ColliderPoseTrack>>(nodes.size)
+        val keepIds = HashSet<UUID>(nodes.size)
+        for (node in nodes) {
+            val need = rigOf(entity, node).hasColliders() || posedAnyway(node.model.model)
+            val assets = if (need) assetsOf(node.model.model) else null
+            if (assets == null) continue
+            keepIds += node.nodeId
+            val own = node.model.rig
+            var track = modelTracks[node.nodeId]
+            if (track == null || track.assets !== assets || track.own != own || track.owner !== node.owner) {
+                track?.close()
+                track = ColliderPoseTrack(
+                    assets, own, assetsOf, logicalSide, node.owner, node.model.model,
+                )
+                modelTracks[node.nodeId] = track
+            }
+            active += node to track
+        }
+        val iterator = modelTracks.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.key !in keepIds) {
+                entry.value.close()
+                iterator.remove()
+            }
+        }
+        return active
+    }
+
+    fun advance(
+        entity: Entity,
+        activeModels: List<Pair<ModelNodeEntry, ColliderPoseTrack>>,
+        hasDirectColliders: Boolean,
+    ) {
+        val now = entity.level().gameTime
+        if (posedAt == now && history.isNotEmpty()) return
+        posedAt = now
+
+        val combined = ArrayList<EntityCollider>()
+        for ((node, track) in activeModels) {
+            combined.addAll(track.poseRaw(entity, node))
+        }
+        if (hasDirectColliders) {
+            val host = hostLinearMatrix(entity, 1f)
+            val origin = hostPosition(entity, 1f)
+            for (root in entity.sceneRoots()) {
+                combined.addAll(root.placeSceneColliders(host, origin, includeModelMounts = false))
+            }
+        }
+
+        val placed = applyOverrides(entity, combined)
+        bounds = placed.map { it.volume.bounds }.reduceOrNull(AABB::minmax)
+        history.addFirst(placed)
+        while (history.size > historyTicks) history.removeLast()
+    }
+
+    override fun close() {
+        for (track in modelTracks.values) track.close()
+        modelTracks.clear()
+    }
+}
+
+/**
+ * An [EntityColliderTrack] per entity, kept in its runtime attachments and updated when its models,
+ * rigs, or standalone scene colliders change.
  */
 internal class ColliderPoseTracks(
     private val historyTicks: Int,
     private val assetsOf: (model: String) -> ColliderPoseAssets?,
+    private val rigOf: (entity: Entity, node: ModelNodeEntry) -> ModelRig,
     private val posedAnyway: (model: String) -> Boolean = { false },
 ) {
     /**
-     * The track of [entity], or null when nothing on its model needs posing. Only the tick poses it again,
-     * with [advance]: whatever asks during a tick sees the poses the last one ended with.
+     * The track of [entity], or null when nothing in its models or standalone scene objects needs posing.
+     * Only the tick poses it again with [advance]: callers asking mid-tick see the last recorded poses.
      */
-    fun track(entity: Entity, advance: Boolean = false): ColliderPoseTrack? {
-        val runtime = AttachmentRegistry.attachmentsOrNull(entity)?.runtime ?: return null
-        val node = entity.modelNodes().firstOrNull()
-        val needed = node != null && (EntityColliders.rig(entity)?.hasColliders() == true || posedAnyway(node.model.model))
-        val assets = node?.takeIf { needed }?.let { assetsOf(it.model.model) }
-        if (node == null || assets == null) {
-            runtime.remove(this)
+    fun track(entity: Entity, advance: Boolean = false): EntityColliderTrack? {
+        val nodes = entity.modelNodes()
+        val hasDirect = entity.sceneRoots().any { it.collectSceneColliderSpecs(includeModelMounts = false).isNotEmpty() }
+        val existingRuntime = AttachmentRegistry.attachmentsOrNull(entity)?.runtime
+        if (nodes.isEmpty() && !hasDirect) {
+            existingRuntime?.remove(this)
             return null
         }
 
-        val own = node.model.rig
-        var track = runtime.getOrNull<ColliderPoseTrack>(this)
-        if (track == null || track.assets !== assets || track.own != own || track.owner !== node.owner) {
-            runtime.remove(this)
-            track = runtime.getOrPut(this) {
-                ColliderPoseTrack(
-                    assets, own, historyTicks, assetsOf,
-                    if (entity.level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER,
-                    node.owner, node.model.model,
-                )
-            }
+        val runtime = AttachmentRegistry.attachments(entity).runtime
+        val track = runtime.getOrPut(this) {
+            val side = if (entity.level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER
+            EntityColliderTrack(historyTicks, assetsOf, posedAnyway, side)
         }
-        if (advance || track.history.isEmpty()) track.advance(entity, node)
+        val activeModels = track.syncModels(entity, nodes, rigOf)
+        if (activeModels.isEmpty() && !hasDirect) {
+            runtime.remove(this)
+            return null
+        }
+        if (advance || track.history.isEmpty()) {
+            track.advance(entity, activeModels, hasDirect)
+        }
         return track
     }
 }

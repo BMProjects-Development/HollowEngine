@@ -23,7 +23,6 @@ data class NodeMaterializedRecord(
     val hostEntity: Entity?,
 ) {
     val hostEntityUuid: UUID? get() = hostEntity?.uuid
-    val isEntityBound: Boolean get() = hostEntity != null
 }
 
 data class SnapshotComponentView(
@@ -39,10 +38,6 @@ data class ModelNodeEntry(
     internal val owner: SceneObject? = null,
     internal val binding: UUID? = null,
 )
-
-fun Snapshot.snapshotIdOrNull(): UUID? = when (this) {
-    is EntitySnapshot -> entity?.uuid
-}
 
 fun Snapshot.hostEntityUuidOrNull(): UUID? = (this as? EntitySnapshot)?.entity?.uuid
 
@@ -60,6 +55,18 @@ fun Snapshot.modelNodes(): List<ModelNodeEntry> {
     val animations = components.filterIsInstance<AnimationsComponent>().firstOrNull()
     val materials = components.filterIsInstance<MaterialsComponent>().firstOrNull()
     return listOf(ModelNodeEntry(ROOT_COMPONENT_ID, model, animations, materials))
+}
+
+/** All active root [SceneObject]s currently owned by this entity (world object scene and/or legacy model root). */
+fun Entity.sceneRoots(): List<SceneObject> {
+    val worldRoot = (this as? WorldObjectEntity)?.sceneObjectOrNull?.takeUnless { it.isRemoved }
+    val legacyRoot = AttachmentRegistry.attachmentsOrNull(this)?.modelNodeOrNull?.takeUnless { it.isRemoved }
+    return when {
+        worldRoot != null && legacyRoot != null && worldRoot !== legacyRoot -> listOf(worldRoot, legacyRoot)
+        worldRoot != null -> listOf(worldRoot)
+        legacyRoot != null -> listOf(legacyRoot)
+        else -> emptyList()
+    }
 }
 
 /** Resolves the stored model components on the world object's authored nodes. */

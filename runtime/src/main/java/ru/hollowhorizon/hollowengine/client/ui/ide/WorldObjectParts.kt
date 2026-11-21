@@ -7,10 +7,10 @@ import ru.hollowhorizon.hollowengine.client.editor.BoneGizmo
 import ru.hollowhorizon.hollowengine.client.editor.PartGizmo
 import ru.hollowhorizon.hollowengine.client.editor.WorldHistory
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.modelInstanceOrNull
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.rigComponentId
-import ru.hollowhorizon.hollowengine.client.scene.modelAttachmentOf
+import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
+import ru.hollowhorizon.hollowengine.client.scene.EntityModelMounts
+import ru.hollowhorizon.hollowengine.client.scene.modelMountOf
+import ru.hollowhorizon.hollowengine.client.scene.rigComponentId
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.Hint
@@ -61,14 +61,10 @@ internal object WorldObjectParts {
 
     fun of(entity: WorldObjectEntity): ObjectParts {
         val legacy = entity.modelNodes().firstOrNull { it.owner == null }
-        val instance = legacy?.let { entity.modelInstanceOrNull(it.nodeId, it.model.model)?.attachment }
+        val instance = legacy?.let { EntityModelMounts.mountOrNull(entity, it.nodeId, it.model.model) }
         val root = entity.sceneObjectOrNull
-        return PartsReader().read(legacy?.model, instance, root?.components.orEmpty(), root) { owner, binding, spec ->
-            owner.modelAttachmentOf(binding)
-                ?: entity.modelInstanceOrNull(
-                    UUID.nameUUIDFromBytes("${owner.address}/$binding".encodeToByteArray()),
-                    spec.model,
-                )?.attachment
+        return PartsReader().read(legacy?.model, instance, root?.components.orEmpty(), root) { owner, binding, _ ->
+            owner.modelMountOf(binding)
         }
     }
 
@@ -338,7 +334,7 @@ internal object WorldObjectParts {
         val drawn = drawnScope(entity, model, path.steps) ?: return null
         val editing = editing(ref, model.model)
         val bone = drawn.findNode(path.bone) ?: return null
-        return BoneGizmo(entity, drawn, bone, editing, path.encode())
+        return BoneGizmo(entity, bone, editing, path.encode())
     }
 
     fun selectedDecal(partialTick: Float): Pair<Decal, Mat4f>? {
@@ -368,11 +364,13 @@ internal object WorldObjectParts {
     }
 
     /** The drawn model a part belongs to, found through the models nested on the way. */
-    private fun drawnScope(entity: WorldObjectEntity, model: ModelNodeEntry, steps: List<NestStep>): ModelAttachment? {
-        var current = entity.modelInstanceOrNull(model)?.attachment ?: return null
+    private fun drawnScope(entity: WorldObjectEntity, model: ModelNodeEntry, steps: List<NestStep>): ClientModelMount? {
+        var current = model.owner?.let { owner -> model.binding?.let(owner::modelMountOf) }
+            ?: EntityModelMounts.mountOrNull(entity, model)
+            ?: return null
         steps.forEach { step ->
             val holder = if (step.bone == null) current.sceneRoot else current.findNode(step.bone) ?: return null
-            current = holder.modelAttachmentOf(rigComponentId(step.attachment)) ?: return null
+            current = holder.modelMountOf(rigComponentId(step.attachment)) ?: return null
         }
         return current
     }

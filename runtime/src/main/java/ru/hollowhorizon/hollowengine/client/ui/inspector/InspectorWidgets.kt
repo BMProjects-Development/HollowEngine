@@ -37,11 +37,6 @@ object InspectorWidgets {
             override fun Content(field: InspectorWidgetField) =
                 CollidersField(field.label, field.description, field.value, field.onChange)
         })
-        register(EditorWidgets.RIG_TARGETS, object : InspectorWidget {
-            @Composable
-            override fun Content(field: InspectorWidgetField) =
-                RigTargetField(field.label, field.description, field.value.jsonPrimitive.content) { field.onChange(JsonPrimitive(it)) }
-        })
         register(EditorWidgets.SOUND_SOURCE, object : InspectorWidget {
             @Composable
             override fun Content(field: InspectorWidgetField) = SoundSourceField(

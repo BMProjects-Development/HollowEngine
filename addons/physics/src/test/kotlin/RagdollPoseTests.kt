@@ -2,12 +2,12 @@ import ru.hollowhorizon.hollowengine.addons.physics.matrixOf
 import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.RagdollStateSpec
 import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.RagdollPlan
 import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.RagdollPose
-import ru.hollowhorizon.hollowengine.addons.physics.rig.JointAttachmentSpec
-import ru.hollowhorizon.hollowengine.addons.physics.rig.RigidBodyAttachmentSpec
+import ru.hollowhorizon.hollowengine.addons.physics.rig.Joint
+import ru.hollowhorizon.hollowengine.addons.physics.rig.RigidBody
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.models.BoneMask
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
@@ -163,11 +163,11 @@ class RagdollPoseTests {
         head.parent = helper
         helper.parent = chest
 
-        val collider = ColliderAttachmentSpec(id = "collider", size = Vec3f(0.2f, 0.2f, 0.2f))
+        val collider = Collider(id = "collider", size = Vec3f(0.2f, 0.2f, 0.2f))
         val rig = ModelRig(
             bones = mapOf(
-                "chest" to RigBone(attachments = listOf(collider, RigidBodyAttachmentSpec())),
-                "head" to RigBone(attachments = listOf(collider, RigidBodyAttachmentSpec(), JointAttachmentSpec(parent = "chest"))),
+                "chest" to RigBone(attachments = listOf(collider, RigidBody())),
+                "head" to RigBone(attachments = listOf(collider, RigidBody(), Joint(parent = "chest"))),
             ),
         )
         val target = PoseTarget(sceneModel(chest).poseTarget().poseNodesByIndex, emptyMap(), rig = rig)

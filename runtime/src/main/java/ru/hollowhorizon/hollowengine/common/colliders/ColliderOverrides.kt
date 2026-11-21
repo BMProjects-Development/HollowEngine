@@ -72,14 +72,18 @@ internal fun applyOverrides(entity: Entity, placed: List<EntityCollider>): List<
     }
 }
 
-/** The colliders [rig] gives [entity], as they are with what scripts changed about them. */
-internal fun effectiveSpecs(entity: Entity, rig: ModelRig): List<ColliderAttachmentSpec> {
+/** The colliders [specs] gives [entity], as they are with what scripts changed about them. */
+internal fun effectiveSpecs(entity: Entity, specs: List<Pair<String?, Collider>>): List<Collider> {
     val overrides = entity.collidersComponent?.overrides.orEmpty()
-    return rig.colliders.mapNotNull { (_, spec) ->
+    return specs.mapNotNull { (_, spec) ->
         val override = overrides[spec.id] ?: return@mapNotNull spec
         if (override.enabled == false) null else spec.copy(modes = override.applyTo(spec.modes))
     }
 }
+
+/** The colliders [rig] gives [entity], as they are with what scripts changed about them. */
+internal fun effectiveSpecs(entity: Entity, rig: ModelRig): List<Collider> =
+    effectiveSpecs(entity, rig.colliders)
 
 /** The collider [name] of this entity, to read and change from a script. */
 fun Entity.collider(name: String): ColliderHandle = ColliderHandle(this, name)
@@ -90,8 +94,8 @@ fun Entity.collider(name: String): ColliderHandle = ColliderHandle(this, name)
  * sends them to the clients.
  */
 class ColliderHandle internal constructor(val entity: Entity, val name: String) {
-    /** The collider as the rig has it, or null when the entity's rig has no collider of that name. */
-    val spec: ColliderAttachmentSpec? get() = EntityColliders.rig(entity)?.colliders?.firstOrNull { it.second.id == name }?.second
+    /** The collider as the rig or scene has it, or null when the entity has no collider of that name. */
+    val spec: Collider? get() = EntityColliders.specs(entity).firstOrNull { it.second.id == name }?.second
 
     val exists: Boolean get() = spec != null
 
@@ -148,7 +152,7 @@ class ColliderHandle internal constructor(val entity: Entity, val name: String) 
  * `DamageSource.colliderHit` see it like any other hit there, a scripted attack on a weak spot, say.
  */
 fun Entity.hurtCollider(name: String, source: DamageSource, amount: Float): Boolean {
-    val (bone, _) = EntityColliders.rig(this)?.colliders?.firstOrNull { it.second.id == name }
+    val (bone, _) = EntityColliders.specs(this).firstOrNull { it.second.id == name }
         ?: throw IllegalArgumentException("${this.name.string} has no collider named \"$name\"")
     val location = colliders.firstOrNull { it.name == name }?.volume?.center ?: boundingBox.center
     return hurt(ColliderDamageSource(source, ColliderHit(this, name, bone, location)), amount)

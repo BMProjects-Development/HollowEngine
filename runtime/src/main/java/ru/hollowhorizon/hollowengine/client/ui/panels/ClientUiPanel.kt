@@ -56,7 +56,8 @@ internal class ClientUiPanel(
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
         if (!active || !owner.isActive || !owner.modelVisible) return
-        if (!frame.claim(SceneComponentKey(owner, id))) return
+        val claimKey = SceneComponentKey(owner, id)
+        if (frame.isClaimed(claimKey)) return
         val hostEntity = owner.scene.context.capability(Entity::class)
         val shown = panel(hostEntity) ?: return
         val definition = shown.definition
@@ -80,7 +81,7 @@ internal class ClientUiPanel(
         frame.viewToPreview?.let { drawPlacement.mulLocal(it) }
         val brightness = if (spec.emissive) LightTexture.FULL_BRIGHT else light
         val texture = shown.texture
-        frame.submit(RenderPasses.SURFACE) {
+        frame.submit(RenderPasses.SURFACE, key = claimKey) {
             val pose = PoseStack()
             pose.mulPose(drawPlacement)
             val entry = pose.last()

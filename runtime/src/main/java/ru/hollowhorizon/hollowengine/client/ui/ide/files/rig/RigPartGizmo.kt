@@ -6,7 +6,7 @@ import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.editor.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.definition
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ModelViewerState
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.*
@@ -234,9 +234,9 @@ internal const val BONE_ORIGIN_PART = "#origin"
 /** The gizmo's view of [spec], which [selection] names, hanging on [holder]; null for a part the gizmo does not move. */
 internal fun gizmoFrame(selection: RigPartSelection, spec: Any, holder: Mat4f): RigGizmoFrame? =
     when (spec) {
-        is ColliderAttachmentSpec -> ColliderFrame(selection, spec, holder)
+        is Collider -> ColliderFrame(selection, spec, holder)
         else -> null
     }
 
 /** Whether the gizmo moves [spec], so selecting it in the preview makes sense. */
-internal fun hasGizmo(spec: Any): Boolean = spec is ColliderAttachmentSpec
+internal fun hasGizmo(spec: Any): Boolean = spec is Collider

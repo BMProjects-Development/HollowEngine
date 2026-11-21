@@ -102,15 +102,9 @@ private fun handleKey(document: RigEditing, state: RigEditorState, input: UiKeyI
     return session.key(state.gizmoTarget(), input.key, input.modifiers, state.pointerX, state.pointerY)
 }
 
-/** An IK target under the pointer wins, then a bone; a collider is picked only where there is neither. */
+/** A bone under the pointer wins; a collider is picked only where there is none. */
 private fun pick(document: RigEditing, state: RigEditorState, x: Float, y: Float) {
     val viewer = state.viewer
-    if (state.showSkeleton && state.gizmo.capture(viewer)) {
-        state.gizmo.ikTargetAt(previewIkTargets(document.rig, viewer.attachment.scenePoseNodes.values), x, y)?.let { target ->
-            state.select(target.bone, target.id)
-            return
-        }
-    }
     val bones = if (state.showSkeleton) viewer.bonesAt(x, y) else emptyList()
     if (bones.isNotEmpty()) {
         val index = bones.indexOfFirst { it.name == state.selected }
@@ -121,7 +115,7 @@ private fun pick(document: RigEditing, state: RigEditorState, x: Float, y: Float
     // A click on nothing lets go of what was picked, back to the model itself.
     if (!state.showColliders || !state.gizmo.capture(viewer)) return state.select(null)
     val (start, end) = state.gizmo.ray(x, y) ?: return state.select(null)
-    val hits = previewColliders(document.rig, viewer.attachment.scenePoseNodes.values).mapNotNull { collider ->
+    val hits = previewColliders(document.rig, viewer.mount.scenePoseNodes.values).mapNotNull { collider ->
             collider.volume.clip(start, end)?.let { collider to it.distanceToSqr(start) }
         }.sortedBy { it.second }.map { it.first }
     if (hits.isEmpty()) return state.select(null)

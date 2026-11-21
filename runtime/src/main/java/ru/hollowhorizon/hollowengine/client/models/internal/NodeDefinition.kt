@@ -12,6 +12,7 @@ open class NodeDefinition(
     val mesh: Mesh? = null,
     val skin: Skin? = null,
     val visible: Boolean = true,
+    val isAddedBone: Boolean = false,
 ) : ModelNodeSource {
     /** Runtime transform introduced by a loader, rather than an authored node. */
     var isSynthetic: Boolean = false

@@ -51,16 +51,7 @@ class ModelInstanceMaterials(model: Model) {
     fun resolveRef(ref: MaterialRef, base: PbrMaterial): PbrMaterial = when (ref) {
         MaterialRef.Default -> base
         is MaterialRef.Model -> if (ref.name.isBlank()) base else named(ref.name, base)
-        is MaterialRef.Pbr -> {
-            val template = ref.id.takeIf(String::isNotBlank)?.let(PbrMaterials::get) ?: return base
-            base.copyForInstance().apply {
-                name = ref.id
-                applyTemplate(this, template)
-            }
-        }
-        is MaterialRef.Inline -> base.copyForInstance().apply {
-            applyInline(this, ref)
-        }
+        is MaterialRef.Pbr, is MaterialRef.Inline -> resolveStandaloneMaterialRef(ref, base)
     }
 
     /**
@@ -90,44 +81,6 @@ class ModelInstanceMaterials(model: Model) {
         }
     }
 
-    private fun applyTemplate(material: PbrMaterial, template: PbrMaterial) {
-        if (template.texture != PbrMaterial.MISSING_TEXTURE) {
-            material.texture = template.texture
-            material.textureContent = template.textureContent
-        }
-        if (template.normalTexture != PbrMaterial.MISSING_NORMAL) {
-            material.normalTexture = template.normalTexture
-        }
-        if (template.specularTexture != PbrMaterial.MISSING_SPECULAR) {
-            material.specularTexture = template.specularTexture
-        }
-        material.color = Color(template.color)
-        material.doubleSided = template.doubleSided
-        material.blend = template.blend
-        material.emissive = template.emissive
-    }
-
-    private fun applyInline(material: PbrMaterial, inline: MaterialRef.Inline) {
-        inline.texture.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let {
-            material.texture = it
-            material.textureContent = null
-        }
-        inline.normal.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let {
-            material.normalTexture = it
-        }
-        inline.specular.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let {
-            material.specularTexture = it
-        }
-        material.color = Color(inline.color)
-        material.doubleSided = inline.doubleSided
-        material.blend = when (inline.blend) {
-            MaterialBlend.OPAQUE -> if (inline.color.a < 1f) PbrMaterial.Blend.BLEND else PbrMaterial.Blend.OPAQUE
-            MaterialBlend.BLEND -> PbrMaterial.Blend.BLEND
-            MaterialBlend.ADDITIVE -> PbrMaterial.Blend.ADDITIVE
-        }
-        material.emissive = inline.emissive
-    }
-
     private fun applyOverride(material: PbrMaterial, source: MaterialSource) {
         val resolved = MaterialSources.resolve(source) { apply(wearing) }
         resolved.texture?.let {
@@ -149,4 +102,56 @@ class ModelInstanceMaterials(model: Model) {
         blend = source.blend
         emissive = source.emissive
     }
+}
+
+internal fun resolveStandaloneMaterialRef(ref: MaterialRef, base: PbrMaterial): PbrMaterial = when (ref) {
+    MaterialRef.Default, is MaterialRef.Model -> base
+    is MaterialRef.Pbr -> {
+        val template = ref.id.takeIf(String::isNotBlank)?.let(PbrMaterials::get) ?: return base
+        base.copyForInstance().apply {
+            name = ref.id
+            applyPbrTemplate(this, template)
+        }
+    }
+    is MaterialRef.Inline -> base.copyForInstance().apply {
+        applyInlineMaterial(this, ref)
+    }
+}
+
+private fun applyPbrTemplate(material: PbrMaterial, template: PbrMaterial) {
+    if (template.texture != PbrMaterial.MISSING_TEXTURE) {
+        material.texture = template.texture
+        material.textureContent = template.textureContent
+    }
+    if (template.normalTexture != PbrMaterial.MISSING_NORMAL) {
+        material.normalTexture = template.normalTexture
+    }
+    if (template.specularTexture != PbrMaterial.MISSING_SPECULAR) {
+        material.specularTexture = template.specularTexture
+    }
+    material.color = Color(template.color)
+    material.doubleSided = template.doubleSided
+    material.blend = template.blend
+    material.emissive = template.emissive
+}
+
+private fun applyInlineMaterial(material: PbrMaterial, inline: MaterialRef.Inline) {
+    inline.texture.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let {
+        material.texture = it
+        material.textureContent = null
+    }
+    inline.normal.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let {
+        material.normalTexture = it
+    }
+    inline.specular.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let {
+        material.specularTexture = it
+    }
+    material.color = Color(inline.color)
+    material.doubleSided = inline.doubleSided
+    material.blend = when (inline.blend) {
+        MaterialBlend.OPAQUE -> if (inline.color.a < 1f) PbrMaterial.Blend.BLEND else PbrMaterial.Blend.OPAQUE
+        MaterialBlend.BLEND -> PbrMaterial.Blend.BLEND
+        MaterialBlend.ADDITIVE -> PbrMaterial.Blend.ADDITIVE
+    }
+    material.emissive = inline.emissive
 }

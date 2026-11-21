@@ -1,10 +1,10 @@
- import ru.hollowhorizon.hollowengine.addons.physics.rig.JointAttachmentSpec
+ import ru.hollowhorizon.hollowengine.addons.physics.rig.Joint
 import ru.hollowhorizon.hollowengine.addons.physics.rig.JointLimits
 import ru.hollowhorizon.hollowengine.addons.physics.rig.RagdollRigGenerator
-import ru.hollowhorizon.hollowengine.addons.physics.rig.RigidBodyAttachmentSpec
+import ru.hollowhorizon.hollowengine.addons.physics.rig.RigidBody
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.common.colliders.BoxShapeSpec
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.RigBone
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
@@ -51,7 +51,7 @@ class RagdollRigGeneratorTests {
     }
 
     private fun ModelRig.jointOf(bone: String): String? =
-        bone(bone)?.attachments?.filterIsInstance<JointAttachmentSpec>()?.singleOrNull()?.parent
+        bone(bone)?.attachments?.filterIsInstance<Joint>()?.singleOrNull()?.parent
 
     @Test
     fun `legs hung beside the body under a bare root are joined to the body`() {
@@ -69,17 +69,17 @@ class RagdollRigGeneratorTests {
 
         listOf("Body", "Head", "LeftLeg", "RightLeg").forEach { name ->
             val attachments = requireNotNull(rig.bone(name)).attachments
-            assertTrue(attachments.any { it is RigidBodyAttachmentSpec }, "$name has a body")
-            assertTrue(attachments.any { it is ColliderAttachmentSpec }, "$name has a collider to be made of")
+            assertTrue(attachments.any { it is RigidBody }, "$name has a body")
+            assertTrue(attachments.any { it is Collider }, "$name has a collider to be made of")
         }
-        val leg = requireNotNull(rig.bone("LeftLeg")).attachments.filterIsInstance<ColliderAttachmentSpec>().single()
+        val leg = requireNotNull(rig.bone("LeftLeg")).attachments.filterIsInstance<Collider>().single()
         assertEquals(BoxShapeSpec, leg.shape, "A single cube fills its box, so its collider is the box")
     }
 
     @Test
     fun `a body set up by hand keeps its joint`() {
-        val knee = JointAttachmentSpec(id = "joint", parent = "Body", limits = JointLimits.hinge(-130f, 0f))
-        val tuned = RigBone(attachments = listOf(RigidBodyAttachmentSpec(id = "body"), knee))
+        val knee = Joint(id = "joint", parent = "Body", limits = JointLimits.hinge(-130f, 0f))
+        val tuned = RigBone(attachments = listOf(RigidBody(id = "body"), knee))
         val rig = playerLike(ModelRig(bones = mapOf("LeftLeg" to tuned)))
 
         assertEquals(tuned, rig.bone("LeftLeg"))

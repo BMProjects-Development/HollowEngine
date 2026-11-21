@@ -2,15 +2,15 @@ package ru.hollowhorizon.hollowengine.common.attachments.components
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.api.Registerable
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
-import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.common.models.MontageLayerSpec
+import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 
 /**
- * The animations gameplay asked this entity to play.
+ * Legacy entity animation overrides (clips and montages). Scene nodes use [ru.hollowhorizon.hollowengine.common.models.AnimatorComponent].
  */
 @Registerable
 @Attach(Entity::class)

@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelM
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.*
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 
 /**
@@ -23,7 +24,7 @@ object ClientColliderTickPoses {
     private const val HISTORY_TICKS = 2
 
     private val assets = HashMap<String, ColliderPoseAssets>()
-    private val tracks = ColliderPoseTracks(HISTORY_TICKS, ::assetsOf)
+    private val tracks = ColliderPoseTracks(HISTORY_TICKS, ::assetsOf, ClientColliderPoses::rigOf)
 
     /** The entities whose colliders act on bodies, as of the last tick. */
     var physical: List<PosedHost> = emptyList()
@@ -37,23 +38,44 @@ object ClientColliderTickPoses {
         if (isPhysical(entity)) tracks.track(entity)?.history.orEmpty() else emptyList()
 
     /** The colliders of [entity] where the frame being drawn shows it. */
-    fun now(entity: Entity): List<EntityCollider> = at(entity, Minecraft.getInstance().timer.getGameTimeDeltaPartialTick(false))
+    fun now(entity: Entity): List<EntityCollider> =
+        at(entity, Minecraft.getInstance().timer.getGameTimeDeltaPartialTick(false))
 
     fun at(entity: Entity, partialTick: Float): List<EntityCollider> {
         val history = tracks.track(entity)?.history ?: return emptyList()
         val now = history.firstOrNull() ?: return emptyList()
-        val before = history.getOrNull(1)?.associateBy { it.bone to it.name } ?: return now
+        val previousList = history.getOrNull(1) ?: return now
+        val before = HashMap<Triple<String?, String, Int>, EntityCollider>(previousList.size)
+        val prevCounts = HashMap<Pair<String?, String>, Int>(previousList.size)
+        for (collider in previousList) {
+            val key = collider.bone to collider.name
+            val index = prevCounts[key] ?: 0
+            prevCounts[key] = index + 1
+            before[Triple(collider.bone, collider.name, index)] = collider
+        }
+        val nowCounts = HashMap<Pair<String?, String>, Int>(now.size)
         return now.map { collider ->
-            val previous = before[collider.bone to collider.name] ?: return@map collider
-            EntityCollider(collider.name, collider.bone, collider.spec, previous.volume.lerp(collider.volume, partialTick.toDouble()))
+            val key = collider.bone to collider.name
+            val index = nowCounts[key] ?: 0
+            nowCounts[key] = index + 1
+            val previous = before[Triple(collider.bone, collider.name, index)] ?: return@map collider
+            EntityCollider(
+                collider.name,
+                collider.bone,
+                collider.spec,
+                previous.volume.lerp(collider.volume, partialTick.toDouble())
+            )
         }
     }
 
     fun tick(level: ClientLevel?) {
-        val entities = level?.let { AttachmentRegistry.entitySnapshots(it).map { entry -> entry.first } }.orEmpty()
+        val entities = level?.let {
+            (AttachmentRegistry.entitySnapshots(it).map { entry -> entry.first } + WorldObjects.all(it)).distinct()
+        }.orEmpty()
         val posed = entities.filter { EntityColliders.hasTargets(it) { true } }
             .mapNotNull { entity -> tracks.track(entity, advance = true)?.let { entity to it } }
-        physical = posed.filter { (entity, _) -> isPhysical(entity) }.mapNotNull { (entity, track) -> PosedHost.of(entity, track.history) }
+        physical = posed.filter { (entity, _) -> isPhysical(entity) }
+            .mapNotNull { (entity, track) -> PosedHost.of(entity, track.history) }
         hosts = posed.mapNotNull { (entity, track) ->
             val now = track.history.firstOrNull()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             ColliderHost(entity, now.map { it.volume.bounds }.reduce(AABB::minmax))

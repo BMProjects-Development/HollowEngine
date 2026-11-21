@@ -21,9 +21,12 @@ import ru.hollowhorizon.hollowengine.common.models.ModelRig
 object ServerColliderPoses {
     const val HISTORY_TICKS = 10
 
+    private val rigs = EntityRigs { model -> ServerColliderAssets.of(model).rig }
+
     private val tracks = ColliderPoseTracks(
         HISTORY_TICKS,
         assetsOf = { model -> ServerColliderAssets.of(model).pose },
+        rigOf = { entity, node -> rigs.of(entity, node) },
         posedAnyway = { model -> ServerColliderAssets.of(model).runsOnServer },
     )
 
@@ -38,9 +41,10 @@ object ServerColliderPoses {
     fun recent(entity: Entity): List<List<EntityCollider>> =
         if (entity.level().isClientSide) emptyList() else tracks.track(entity)?.history.orEmpty()
 
-    private val rigs = EntityRigs { model -> ServerColliderAssets.of(model).rig }
+    /** All collider specs across [entity]'s models and standalone scene objects. */
+    fun specs(entity: Entity): List<Pair<String?, ColliderAttachmentSpec>> = rigs.allSpecs(entity)
 
-    /** The rig of [entity]'s model with what it hangs on it, the colliders of nested models gathered in. */
+    /** The rig of [entity]'s first model with what it hangs on it, the colliders of nested models gathered in. */
     fun rig(entity: Entity): ModelRig? {
         val node = entity.modelNodes().firstOrNull() ?: return null
         return rigs.of(entity, node)

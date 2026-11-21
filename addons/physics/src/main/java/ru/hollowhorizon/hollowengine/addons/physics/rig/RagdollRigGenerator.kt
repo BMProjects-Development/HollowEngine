@@ -6,7 +6,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rig.ColliderRigGener
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.RigGenerator
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.RigGenerationSource
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.boneAncestor
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.models.RigBone
@@ -44,19 +44,19 @@ object RagdollRigGenerator : RigGenerator {
         val bodies = corners.mapValues { (_, points) -> BoneBounds.around(points) }.filterValues { it.thinnestSide >= MIN_THICKNESS }
         if (bodies.isEmpty()) return current
         val parents = jointParents(bodies, BoneGeometry.bindGlobalsOf(nodes))
-        val takenNames = current.allAttachments().mapNotNullTo(HashSet()) { (_, spec) -> (spec as? ColliderAttachmentSpec)?.id }
+        val takenNames = current.allAttachments().mapNotNullTo(HashSet()) { (_, spec) -> (spec as? Collider)?.id }
 
         var rig = current
         bodies.keys.forEach { bone ->
             var holder = rig.bone(bone.poseName) ?: RigBone.EMPTY
             // A body already on the bone was set up by hand, its joint and limits with it, and is left as it is.
-            if (holder.attachments.any { it is RigidBodyAttachmentSpec }) return@forEach
-            if (holder.attachments.none { it is ColliderAttachmentSpec }) {
+            if (holder.attachments.any { it is RigidBody }) return@forEach
+            if (holder.attachments.none { it is Collider }) {
                 val name = ColliderRigGenerator.freeName(bone.poseName, takenNames).also(takenNames::add)
                 ColliderRigGenerator.fit(name, corners.getValue(bone))?.let { holder = holder.withAttachment(it) }
             }
-            holder = holder.withAttachment(RigidBodyAttachmentSpec(id = BODY_ID))
-            parents[bone]?.let { parent -> holder = holder.withAttachment(JointAttachmentSpec(id = JOINT_ID, parent = parent.poseName)) }
+            holder = holder.withAttachment(RigidBody(id = BODY_ID))
+            parents[bone]?.let { parent -> holder = holder.withAttachment(Joint(id = JOINT_ID, parent = parent.poseName)) }
             rig = rig.withBone(bone.poseName, holder)
         }
         return rig

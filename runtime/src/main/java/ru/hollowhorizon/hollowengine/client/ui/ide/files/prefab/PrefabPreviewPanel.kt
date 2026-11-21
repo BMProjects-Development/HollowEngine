@@ -17,13 +17,12 @@ import ru.hollowhorizon.hollowengine.client.decals.DecalGround
 import ru.hollowhorizon.hollowengine.client.decals.DecalRenderer
 import ru.hollowhorizon.hollowengine.client.decals.decalsOrNull
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderContext
 import ru.hollowhorizon.hollowengine.client.render.DebugLines
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.render.RenderPasses
 import ru.hollowhorizon.hollowengine.client.render.RenderView
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
-import ru.hollowhorizon.hollowengine.client.scene.poseModels
-import ru.hollowhorizon.hollowengine.client.scene.renderModels
+import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
@@ -119,7 +118,7 @@ private class PrefabPreviewState {
     fun render(root: SceneObject, rect: UiRect, stack: PoseStack) {
         if (root.isRemoved || root.scene.isClosed) return
         val context = root.scene.context as? ClientSceneContext ?: return
-        root.poseModels()
+        root.ensureModelsReady()
         context.vfx?.updatePreview(null, null)
 
         if (framedRoot !== root) {
@@ -143,17 +142,15 @@ private class PrefabPreviewState {
         panelToScene.set(sceneToPanel).invert()
 
         previewFrame.clear()
-        val renderContext = RenderContext(
-            stack = stack,
-            source = bufferSource,
-            light = LightTexture.FULL_BRIGHT,
-            overlay = OverlayTexture.NO_OVERLAY,
-            sceneFrame = previewFrame,
-        )
         try {
             drawFloorAndAxes(bufferSource, stack)
-            root.renderModels(renderContext)
             context.collect(previewFrame, sceneToPanel, LightTexture.FULL_BRIGHT)
+            val opaqueView = RenderView(
+                modelView = Matrix4f(RenderSystem.getModelViewMatrix()),
+                projection = Matrix4f(RenderSystem.getProjectionMatrix()),
+                isPreview = true,
+            )
+            previewFrame.execute(opaqueView) { it == RenderPasses.OPAQUE }
             bufferSource.endBatch()
 
             val decals = previewFrame.decalsOrNull()?.draws.orEmpty()
@@ -171,7 +168,8 @@ private class PrefabPreviewState {
             previewFrame.vfxOrNull()?.bindings?.forEach { binding ->
                 binding.instance.collect(effectFrame, binding.placement.mulLocal(panelToScene))
             }
-            if (!effectFrame.isEmpty || previewFrame.activePasses(isPreview = true).isNotEmpty()) {
+            val remainingPasses = previewFrame.activePasses(isPreview = true) { it.order > RenderPasses.OPAQUE.order }
+            if (!effectFrame.isEmpty || remainingPasses.isNotEmpty()) {
                 val modelView = RenderSystem.getModelViewStack()
                 modelView.pushMatrix()
                 modelView.mul(sceneToPanel)
@@ -187,7 +185,7 @@ private class PrefabPreviewState {
                             VFX_VIEW_KEY,
                             view
                         ),
-                    )
+                    ) { it.order > RenderPasses.OPAQUE.order }
                 } finally {
                     modelView.popMatrix()
                     RenderSystem.applyModelViewMatrix()

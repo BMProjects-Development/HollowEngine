@@ -2,9 +2,8 @@ package ru.hollowhorizon.hollowengine.common.scene.migration
 
 import kotlinx.serialization.Serializable
 import net.minecraft.nbt.CompoundTag
+import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.decals.Decal
-import ru.hollowhorizon.hollowengine.common.models.IkTargetSpec
-import ru.hollowhorizon.hollowengine.common.models.ModelAttachmentSpec
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.RigBone
 import ru.hollowhorizon.hollowengine.common.models.RigBoneOrigin
@@ -27,7 +26,7 @@ internal data class LegacyNodePlacement(
 }
 
 internal fun Any.hadLegacyPlacement(): Boolean = when (this) {
-    is ModelAttachmentSpec, is VfxComponent, is Decal, is UiPanel, is IkTargetSpec -> true
+    is Model, is VfxComponent, is Decal, is UiPanel -> true
     else -> false
 }
 

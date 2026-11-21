@@ -9,7 +9,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
  * A model as it came out of a loader: the node hierarchy, its materials and its animation clips.
  *
  * One instance is shared by every entity showing this model; what differs per entity lives in the
- * runtime nodes of a [ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment].
+ * runtime nodes of a [ru.hollowhorizon.hollowengine.client.scene.ClientModelMount].
  */
 data class Model(
     val scene: Int,

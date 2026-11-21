@@ -1,10 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.render
 
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
+import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.definition
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
-import ru.hollowhorizon.hollowengine.common.models.addedBones
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
@@ -25,26 +23,41 @@ class SkeletonBone(
 }
 
 /**
- * Lays bones out from the bind pose of the model, then follows the current pose: which child a bone reaches to
- * and where a bone without one ends are settled once at rest, so rotating a bone never makes its parent swap
- * the child it points at.
+ * Lays bones out from the bind pose across any [SceneObject] hierarchy (single models, multi-model
+ * assemblies, and nested models), then follows the current pose: which child a bone reaches to and
+ * where a bone without one ends are settled once at rest, so rotating a bone never makes its parent
+ * swap the child it points at.
  */
 object SkeletonLayout {
-    fun of(attachment: ModelAttachment): List<SkeletonBone> {
-        val bones = boneNodes(attachment)
+    fun of(root: SceneObject): List<SkeletonBone> {
         val layout = ArrayList<SkeletonBone>()
-        val rootRest = attachment.sceneRoot.worldTransform
-        attachment.nodes.forEach { root ->
-            trace(root, rootRest, parent = null, bones, layout)
-        }
+        collectFrom(root, layout)
         return layout
     }
 
-    private fun boneNodes(attachment: ModelAttachment): Set<Int>? {
-        val all = attachment.nodes.flatMap { it.walkPoseNodes() }
+    private fun collectFrom(node: SceneObject, into: MutableList<SkeletonBone>) {
+        if (node.isRemoved || !node.isActive) return
+        if (node.modelSource is NodeDefinition) {
+            val bones = boneNodes(listOf(node))
+            val parentRest = node.physicalParent?.worldTransform ?: Mat4f.IDENTITY
+            trace(node, parentRest, parent = null, bones, into)
+            return
+        }
+        val activeChildren = node.physicalChildren.filter { !it.isRemoved && it.isActive }
+        val poseRoots = activeChildren.filter { it.modelSource is NodeDefinition }
+        val extraChildren = activeChildren.filter { it.modelSource !is NodeDefinition }
+        if (poseRoots.isNotEmpty()) {
+            val bones = boneNodes(poseRoots)
+            val rootRest = node.worldTransform
+            poseRoots.forEach { trace(it, rootRest, parent = null, bones, into) }
+        }
+        extraChildren.forEach { collectFrom(it, into) }
+    }
+
+    private fun boneNodes(poseRoots: List<SceneObject>): Set<Int>? {
+        val all = poseRoots.flatMap { it.walkPoseNodes() }
         val joints = all.mapNotNull { it.definition.skin }.flatMap { it.jointsIds }.toSet()
-        val added = attachment.rig.addedBones.keys
-        if (joints.isNotEmpty()) return joints + all.filter { it.poseName in added }.map { it.poseIndex }
+        if (joints.isNotEmpty()) return joints + all.filter { it.definition.isAddedBone }.map { it.poseIndex }
 
         val withoutGeometry = all.filter { it.definition.mesh == null }.mapTo(HashSet()) { it.poseIndex }
         return withoutGeometry.ifEmpty { null }
@@ -60,10 +73,14 @@ object SkeletonLayout {
         bones: Set<Int>?,
         into: MutableList<SkeletonBone>,
     ) {
+        if (node.isRemoved || !node.isActive) return
         val rest = parentRest.mul(node.definition.baseTransform.matrixF, MutableMat4f())
-        val nodeChildren = node.poseChildren
+        val activeChildren = node.physicalChildren.filter { !it.isRemoved && it.isActive }
+        val nodeChildren = activeChildren.filter { it.modelSource is NodeDefinition }
+        val extraChildren = activeChildren.filter { it.modelSource !is NodeDefinition }
         if (bones != null && node.poseIndex !in bones) {
             nodeChildren.forEach { trace(it, rest, parent, bones, into) }
+            extraChildren.forEach { collectFrom(it, into) }
             return
         }
 
@@ -86,6 +103,7 @@ object SkeletonLayout {
 
         val restBone = (restTail - restHead).let { RestBone(it.directionOr(heading), it.length()) }
         nodeChildren.forEach { trace(it, rest, restBone, bones, into) }
+        extraChildren.forEach { collectFrom(it, into) }
     }
 
     /** Where [restPoint], held by this node in the bind pose, is now. */

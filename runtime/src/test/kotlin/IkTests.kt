@@ -6,7 +6,9 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Scene
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.*
+import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -88,14 +90,13 @@ class IkTests {
         val footTurn = nodes.getValue("foot").modelRotation()
 
         val goal = Vec3f(0.3f, -1.5f, 0.4f)
+        val step = hip.scene.create("step").apply { localTransform.translate(goal.x, goal.y, goal.z) }
         val rig = ModelRig(
             bones = mapOf(
-                "foot" to RigBone(attachments = listOf(IkChainSpec(id = "leg", target = "step", weight = AnimationExpression.ONE))),
-                "step" to RigBone(attachments = listOf(IkTargetSpec(id = "step"))),
+                "foot" to RigBone(attachments = listOf(IkChain(id = "leg", target = step.address, weight = AnimationExpression.ONE))),
             ),
         )
-        val step = renderModelNode(definition(3, "step", goal))
-        applyRigConstraintsToPose(hip.walkPoseNodes() + step, rig, AnimatorEvaluationContext())
+        applyRigConstraintsToPose(hip.walkPoseNodes(), rig, AnimatorEvaluationContext())
 
         assertClose(goal, nodes.getValue("foot").modelMatrix().getTranslation(), tolerance = 1e-3f)
         assertEquals(1f, abs(footTurn.dot(nodes.getValue("foot").modelRotation())), 1e-4f)
@@ -109,20 +110,20 @@ class IkTests {
                 "foot" to RigBone(origin = RigBoneOrigin("leg", offset = Vec3f(0f, -1f, 0f))),
                 "toe" to RigBone(
                     origin = RigBoneOrigin("foot", offset = Vec3f(0f, -0.5f, 0f)),
-                    attachments = listOf(IkChainSpec(id = "reach", bones = 2, target = "spot")),
+                    attachments = listOf(IkChain(id = "reach", bones = 2, target = SceneAddress.self("spot"))),
                 ),
                 "orphan" to RigBone(origin = RigBoneOrigin("missing")),
-                "spot" to RigBone(origin = RigBoneOrigin(offset = Vec3f(0.5f, -0.5f, 0f)), attachments = listOf(IkTargetSpec("spot"))),
+                "spot" to RigBone(origin = RigBoneOrigin(offset = Vec3f(0.5f, -0.5f, 0f))),
             ),
         )
 
-        val model = ModelAttachment(MutableStateFlow(Model(0, listOf(Scene(listOf(leg))), emptySet())))
+        val model = mountModelFlow(MutableStateFlow(Model(0, listOf(Scene(listOf(leg))), emptySet())))
         model.rig = rig
         val roots = model.nodes
         val names = roots.flatMap { it.walkPoseNodes() }.map { it.poseName }
         assertEquals(setOf("leg", "foot", "toe", "spot"), names.toSet())
 
-        model.applyRigConstraints(AnimatorEvaluationContext())
+        model.sceneInstance.applyRigConstraints(rig, AnimatorEvaluationContext())
         val toe = roots.flatMap { it.walkPoseNodes() }.single { it.poseName == "toe" }
         assertClose(Vec3f(0.5f, -0.5f, 0f), toe.modelMatrix().getTranslation(), tolerance = 1e-2f)
         model.close()
@@ -138,7 +139,7 @@ class IkTests {
                 hip.localTransform.markDirty()
             }
         }
-        val rig = ModelRig(bones = mapOf("foot" to RigBone(attachments = listOf(IkChainSpec(id = "leg", ground = true)))))
+        val rig = ModelRig(bones = mapOf("foot" to RigBone(attachments = listOf(IkChain(id = "leg", ground = true)))))
 
         val drawn = leg()
         applyRigConstraintsToPose(drawn.walkPoseNodes(), rig, AnimatorEvaluationContext(), RigGroundingState())
@@ -160,14 +161,13 @@ class IkTests {
             localTransform.translation.set(Vec3f(0f, -0.5f, 0f))
             localTransform.markDirty()
         }
+        val pole = hip.scene.create("front").apply { localTransform.translate(0f, -1f, 3f) }
         val rig = ModelRig(
             bones = mapOf(
-                "foot" to RigBone(attachments = listOf(IkChainSpec(id = "leg", ground = true, pole = "front"))),
-                "front" to RigBone(attachments = listOf(IkTargetSpec(id = "front"))),
+                "foot" to RigBone(attachments = listOf(IkChain(id = "leg", ground = true, pole = pole.address))),
             ),
         )
-        val pole = renderModelNode(definition(3, "front", Vec3f(0f, -1f, 3f)))
-        applyRigConstraintsToPose(hip.walkPoseNodes() + pole, rig, AnimatorEvaluationContext(), RigGroundingState())
+        applyRigConstraintsToPose(hip.walkPoseNodes(), rig, AnimatorEvaluationContext(), RigGroundingState())
 
         val nodes = hip.walkPoseNodes().associateBy { it.poseName }
         val placedFoot = nodes.getValue("foot").modelMatrix().getTranslation()

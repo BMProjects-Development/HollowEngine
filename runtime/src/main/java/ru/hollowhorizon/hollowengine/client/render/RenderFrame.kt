@@ -12,6 +12,9 @@ interface RenderBucket {
     fun clear()
 
     fun flush(pass: RenderPass, frame: RenderFrame, view: RenderView) = Unit
+
+    /** Transfers pending draws from this bucket into [target] when deferring non-executed passes. */
+    fun transferTo(target: RenderFrame) = Unit
 }
 
 /** Typed lookup key for a [RenderBucket] inside a [RenderFrame]. */
@@ -32,7 +35,7 @@ class RenderFrame(
     val isPreview: Boolean = false,
     val viewToPreview: Matrix4fc? = null,
 ) {
-    private class Command(val order: Int, val sequence: Int, val run: (RenderView) -> Unit)
+    private class Command(val order: Int, val sequence: Int, val key: Any?, val run: (RenderView) -> Unit)
 
     private val buckets = LinkedHashMap<RenderBucketKey<*>, RenderBucket>()
     private val commands = LinkedHashMap<RenderPass, ArrayList<Command>>()
@@ -45,6 +48,9 @@ class RenderFrame(
 
     /** Deduplicates submissions by [key] within the current frame; returns true only on the first call. */
     fun claim(key: Any): Boolean = claimed.add(key)
+
+    /** Whether [key] has already been claimed in this frame. */
+    fun isClaimed(key: Any): Boolean = key in claimed
 
     /** Returns the bucket for [key], creating it on first use. */
     @Suppress("UNCHECKED_CAST")
@@ -60,11 +66,12 @@ class RenderFrame(
      *
      * Submissions must target a pass strictly after any pass that has already started executing in this frame.
      */
-    fun submit(pass: RenderPass, order: Int = 0, command: (RenderView) -> Unit) {
+    fun submit(pass: RenderPass, order: Int = 0, key: Any? = null, command: (RenderView) -> Unit) {
         check(pass.order > executedThroughOrder) {
             "Cannot submit to render pass '${pass.id}' (order=${pass.order}) after passes up to order=$executedThroughOrder have executed"
         }
-        commands.getOrPut(pass) { ArrayList() }.add(Command(order, nextSequence++, command))
+        if (key != null && !claim(key)) return
+        commands.getOrPut(pass) { ArrayList() }.add(Command(order, nextSequence++, key, command))
     }
 
     /** Whether any non-empty bucket or command targets [pass]. */
@@ -129,7 +136,28 @@ class RenderFrame(
                 "Cannot absorb pass '${pass.id}' (order=${pass.order}) after passes up to order=$executedThroughOrder have executed"
             }
             val target = commands.getOrPut(pass) { ArrayList() }
-            for (command in list) target.add(Command(command.order, nextSequence++, command.run))
+            for (command in list) {
+                if (command.key != null && !claim(command.key)) continue
+                target.add(Command(command.order, nextSequence++, command.key, command.run))
+            }
+        }
+    }
+
+    /** Transfers all buckets and commands that have not yet executed in this frame into [target]. */
+    fun transferPendingTo(target: RenderFrame) {
+        for (bucket in buckets.values) {
+            if (bucket.isEmpty) continue
+            if (bucket.passes.isEmpty() || bucket.passes.all { it.order > executedThroughOrder }) {
+                bucket.transferTo(target)
+            }
+        }
+        for ((pass, list) in commands) {
+            if (list.isEmpty() || pass.order <= executedThroughOrder) continue
+            val dst = target.commands.getOrPut(pass) { ArrayList() }
+            for (command in list) {
+                if (command.key != null && !target.claim(command.key)) continue
+                dst.add(Command(command.order, target.nextSequence++, command.key, command.run))
+            }
         }
     }
 

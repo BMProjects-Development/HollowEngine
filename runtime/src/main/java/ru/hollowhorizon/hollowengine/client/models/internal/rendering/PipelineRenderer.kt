@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.models.internal.rendering
 import com.mojang.blaze3d.systems.RenderSystem
 import org.joml.Matrix3f
 import org.joml.Matrix4f
+import org.joml.Matrix4fc
 import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
@@ -113,11 +114,14 @@ class PipelineRenderer(private val primitive: Primitive) {
         if (instance.isVisible) deformer?.compute(instance)
     }
 
-    internal fun draw(context: RenderContext, instance: MeshSurface) {
-        if (instance.isVisible) context.renderVAO(instance)
-    }
-
-    private fun RenderContext.renderVAO(instance: MeshSurface) {
+    internal fun draw(
+        instance: MeshSurface,
+        sceneToView: Matrix4fc,
+        light: Int,
+        opacity: Float = 1f,
+        wireframe: Boolean = false,
+    ) {
+        if (!instance.isVisible) return
         val shader = RenderSystem.getShader() ?: return
         val nodeMatrix = instance.matrix.asMatrix4f()
 
@@ -131,13 +135,13 @@ class PipelineRenderer(private val primitive: Primitive) {
 
         indexBuffer?.bind()
 
-        val modelView = Matrix4f(RenderSystem.getModelViewMatrix()).mul(stack.last().pose())
+        val modelView = Matrix4f(RenderSystem.getModelViewMatrix()).mul(sceneToView)
         modelView.mul(nodeMatrix)
         shader.MODEL_VIEW_MATRIX?.set(modelView)
         shader.MODEL_VIEW_MATRIX?.upload()
 
         shader.getUniform("NormalMat")?.let {
-            val modelNormal = Matrix3f(stack.last().normal())
+            val modelNormal = normalMatrixOf(sceneToView)
                 .mul(normalMatrixOf(nodeMatrix))
             val normal = if (areShadersEnabled) {
                 normalMatrixOf(RenderSystem.getModelViewMatrix()).mul(modelNormal)

@@ -4,7 +4,9 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.addons.physics.rig.*
 import ru.hollowhorizon.hollowengine.addons.physics.rotatedInverse
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.componentsOfType
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 /**
@@ -243,23 +245,27 @@ class RagdollPlan(
 }
 
 /**
- * The body the rig puts on [node]. It is read from the rig itself, so the server, which builds no attachments
- * for the nodes it poses, plans the same skeleton the client does.
+ * The body the rig puts on [node], preferring live scene components before falling back to the [ModelRig]
+ * asset on the server (where rig attachments are not mounted as components).
  */
-private fun PoseTarget.bodyOf(node: SceneObject): RigidBodyAttachmentSpec? =
-    rig.bone(node.poseName)?.attachments?.firstNotNullOfOrNull { it as? RigidBodyAttachmentSpec }
+private fun PoseTarget.bodyOf(node: SceneObject): RigidBody? =
+    node.componentsOfType<RigidBody>().firstOrNull()
+        ?: rig.bone(node.poseName)?.attachments?.firstNotNullOfOrNull { it as? RigidBody }
 
-private fun PoseTarget.jointOf(node: SceneObject): JointAttachmentSpec? =
-    rig.bone(node.poseName)?.attachments?.firstNotNullOfOrNull { it as? JointAttachmentSpec }
+private fun PoseTarget.jointOf(node: SceneObject): Joint? =
+    node.componentsOfType<Joint>().firstOrNull()
+        ?: rig.bone(node.poseName)?.attachments?.firstNotNullOfOrNull { it as? Joint }
 
 /** What the body on [node] is made of: the colliders it takes from its bone. Null with no body, or none to make it of. */
 private fun PoseTarget.bodyShapeOf(node: SceneObject): RagdollShape? {
     val body = bodyOf(node) ?: return null
-    val parts = body.partsOn(rig.bone(node.poseName)?.attachments.orEmpty()).map(RagdollPart::of)
+    val direct = node.componentsOfType<Collider>()
+    val attachments = direct.ifEmpty { rig.bone(node.poseName)?.attachments.orEmpty() }
+    val parts = body.partsOn(attachments).map(RagdollPart::of)
     return parts.takeIf { it.isNotEmpty() }?.let(::RagdollShape)
 }
 
-private fun SceneObject.physicalParent(joint: JointAttachmentSpec?, byName: Map<String, SceneObject>, bodies: Set<SceneObject>): SceneObject? {
+private fun SceneObject.physicalParent(joint: Joint?, byName: Map<String, SceneObject>, bodies: Set<SceneObject>): SceneObject? {
     joint?.parent?.takeIf { it.isNotBlank() }?.let { named ->
         return byName[named]?.takeIf { it !== this }
     }

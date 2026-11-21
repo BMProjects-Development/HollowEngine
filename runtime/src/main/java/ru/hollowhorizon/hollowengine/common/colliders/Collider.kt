@@ -2,11 +2,15 @@ package ru.hollowhorizon.hollowengine.common.colliders
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.models.RigAttachmentType
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 private const val LANG = "hollowengine.gui.rig_editor.collider"
@@ -69,11 +73,14 @@ enum class ColliderContact {
 /**
  * A box on a bone, or on the model when it hangs on no bone.
  */
+@Registerable
+@Attach(SceneObject::class)
+@Syncable
 @Serializable
-@SerialName(ColliderAttachmentSpec.TYPE_ID)
+@SerialName(Collider.TYPE_ID)
 @EditorName("hollowengine.gui.rig_editor.kind_collider")
 @EditorIcon("hollowengine:textures/gui/icons/rig/colliders.svg")
-data class ColliderAttachmentSpec(
+data class Collider(
     @EditorName("$LANG.name")
     @EditorDescription("$LANG.name.hint")
     val id: String = "collider",
@@ -106,11 +113,11 @@ data class ColliderAttachmentSpec(
 
         val TYPE = RigAttachmentType(
             id = TYPE_ID,
-            specClass = ColliderAttachmentSpec::class,
-            rigId = ColliderAttachmentSpec::id,
+            specClass = Collider::class,
+            rigId = Collider::id,
             serializer = serializer(),
             titleKey = "hollowengine.gui.rig_editor.kind_collider",
-            createDefault = { id -> ColliderAttachmentSpec(id = id) },
+            createDefault = { id -> Collider(id = id) },
             allowedOnModel = true,
             namedAcrossRig = true,
             editorColor = 0xE05A5A,

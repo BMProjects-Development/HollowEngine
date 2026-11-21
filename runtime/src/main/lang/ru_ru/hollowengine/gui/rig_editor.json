@@ -78,7 +78,6 @@
   "rename_bone": "Переименовать",
   "bone_name_taken": "Такое имя уже занято или пустое.",
   "remove_bone": "Удалить кость",
-  "kind_ik_target": "Цель IK",
   "kind_ik_chain": "Цепочка IK",
   "ik.target_name": "Имя",
   "ik.target_name.hint": "По этому имени цель выбирают цепочки IK. Уникально в пределах рига.",

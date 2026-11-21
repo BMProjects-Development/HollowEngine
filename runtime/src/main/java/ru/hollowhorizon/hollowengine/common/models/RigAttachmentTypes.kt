@@ -12,7 +12,8 @@ import kotlinx.serialization.json.*
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.attachments.components.Model
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
@@ -69,11 +70,11 @@ object RigAttachmentTypes {
         register(
             RigAttachmentType(
                 id = "hollowengine:rig/item",
-                specClass = ItemSlotAttachmentSpec::class,
-                rigId = ItemSlotAttachmentSpec::id,
-                serializer = ItemSlotAttachmentSpec.serializer(),
+                specClass = ItemSlot::class,
+                rigId = ItemSlot::id,
+                serializer = ItemSlot.serializer(),
                 titleKey = "hollowengine.gui.rig_editor.kind_item",
-                createDefault = { id -> ItemSlotAttachmentSpec(id = id) },
+                createDefault = { id -> ItemSlot(id = id) },
                 editorColor = 0xE8C547,
             )
         )
@@ -92,16 +93,16 @@ object RigAttachmentTypes {
         register(
             RigAttachmentType(
                 id = "hollowengine:rig/model",
-                specClass = ModelAttachmentSpec::class,
-                rigId = ModelAttachmentSpec::id,
-                serializer = ModelAttachmentSpec.serializer(),
+                specClass = Model::class,
+                rigId = Model::id,
+                serializer = Model.serializer(),
                 titleKey = "hollowengine.gui.rig_editor.kind_model",
-                createDefault = { id -> ModelAttachmentSpec(id = id) },
+                createDefault = { id -> Model(model = "", id = id) },
                 editorColor = 0x6FBF8A,
                 allowedOnModel = true,
             )
         )
-        register(ColliderAttachmentSpec.TYPE)
+        register(Collider.TYPE)
         register(
             RigAttachmentType(
                 "hollowengine:rig/sound", Sound::class, Sound::id, Sound.serializer(),
@@ -115,8 +116,7 @@ object RigAttachmentTypes {
             allowedOnModel = true, editorColor = 0xC77DDB,
         ))
         register(UiPanel.TYPE)
-        register(IkTargetSpec.TYPE)
-        register(IkChainSpec.TYPE)
+        register(IkChain.TYPE)
         register(MeshExtrusionSpec.TYPE)
     }
 
@@ -169,7 +169,7 @@ internal object RigComponentSerializer : KSerializer<Any> {
     }
 
     private fun serializerFor(name: String) =
-        RigAttachmentTypes.all.firstOrNull { it.serializer.descriptor.serialName == name }?.serializer
+        RigAttachmentTypes.all.firstOrNull { it.serializer.descriptor.serialName == name || it.id == name }?.serializer
             ?: UnknownRigComponent.deserializerFor(name)
 
     @Suppress("UNCHECKED_CAST")

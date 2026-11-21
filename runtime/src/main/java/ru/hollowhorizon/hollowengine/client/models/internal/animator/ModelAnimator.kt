@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
 import ru.hollowhorizon.hollowengine.common.attachments.components.AnimationsComponent
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerSpec
@@ -59,11 +58,8 @@ class ModelAnimator {
     val isEmpty: Boolean get() = specLayers.isEmpty() && clientLayers.isEmpty()
 
     /**
-     * Poses [attachment]'s nodes for this frame.
+     * Poses [target]'s nodes for this frame.
      */
-    fun applyTo(attachment: ModelAttachment, context: AnimatorEvaluationContext) =
-        applyTo(attachment.poseTarget(), context)
-
     fun applyTo(target: PoseTarget, context: AnimatorEvaluationContext) {
         context.modelVariables = variables
         context.variableDefaults = target.molangDefaults

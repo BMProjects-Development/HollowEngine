@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.Animation
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationData
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.interpolations.Interpolator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
+import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.sounds.LowPassFilter
@@ -130,7 +131,7 @@ class MontageTests {
             bones = mapOf(
                 "hand" to RigBone(
                     attachments = listOf(
-                        IkChainSpec(
+                        IkChain(
                             id = "reach", weight = AnimationExpression("0.2")
                         )
                     )
@@ -141,7 +142,7 @@ class MontageTests {
             """
             {
               "duration": 2,
-              "attachments": [ { "bone": "hand", "spec": { "type": "hollowengine:rig/ik_target", "id": "cup" }, "windows": [ { "start": 0.5, "end": 1.5 } ] } ],
+              "attachments": [ { "bone": "hand", "spec": { "type": "hollowengine:rig/model", "id": "cup" }, "windows": [ { "start": 0.5, "end": 1.5 } ] } ],
               "tracks": [
                 { "bone": "hand", "attachment": "reach", "property": "weight",
                   "curves": [ { "keys": [ { "time": 0, "value": 1, "interpolation": "LINEAR" } ] } ] },
@@ -155,11 +156,11 @@ class MontageTests {
         val before = rig.withMontages(listOf(MontageMoment(montage, 0.25f, 0.5f)))
         assertNull(before.rig.bone("hand")!!.attachment("cup"))
         // The model's own chain eases toward the track by how much the montage counts: half way from 0.2 to 1.
-        assertEquals("0.6", (before.rig.bone("hand")!!.attachment("reach") as IkChainSpec).weight.source)
+        assertEquals("0.6", (before.rig.bone("hand")!!.attachment("reach") as IkChain).weight.source)
 
         val during = rig.withMontages(listOf(MontageMoment(montage, 1f, 0.5f)))
         // What the montage brought takes its track as it is, whatever the montage's weight.
-        val target = during.rig.bones.values.single { it.attachment("cup") is IkTargetSpec }
+        val target = during.rig.bones.values.single { it.attachment("cup") is Model }
         assertEquals("hand", target.origin!!.parent)
         assertEquals(Vec3f(0f, 1f, 0f), target.origin.offset)
         val loaded = MontageFormat.read(MontageFormat.write(montage))

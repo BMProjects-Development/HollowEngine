@@ -1,6 +1,8 @@
 {
   "animations": "Анимации",
   "animations.clips": "Клипы",
+  "animator": "Аниматор",
+  "animator.animator": "Ассет аниматора",
   "attack_target": "Атаковать цель",
   "attack_target.attackRange": "Дистанция атаки",
   "attack_target.chaseRange": "Дистанция преследования",

@@ -4,7 +4,8 @@ import net.minecraft.resources.ResourceLocation
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
+import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
+import ru.hollowhorizon.hollowengine.client.scene.mountModelAsset
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
 import ru.hollowhorizon.hollowengine.client.vfx.*
@@ -177,17 +178,17 @@ internal class VfxPrimitiveNode(private val spec: VfxSurfaceSpec, node: VfxNodeR
 class VfxModelNode(private val spec: VfxModelSpec, node: VfxNodeRuntime) :
     VfxRendererNode(node, VfxColorValue.WHITE, spec.particle) {
     /** Loaded the first time it is actually drawn. */
-    private var model: ModelAttachment? = null
+    private var model: ClientModelMount? = null
     private var loaded = false
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {
         val batch = batch(placement) ?: return
         if (!loaded) {
             loaded = true
-            model = spec.model.takeIf { it.isNotBlank() }?.let { ModelAttachment(it) }
+            model = spec.model.takeIf { it.isNotBlank() }?.let { mountModelAsset(it) }
         }
-        val attachment = model ?: return
-        into.models += VfxModelDraw(spec, attachment, batch)
+        val mounted = model ?: return
+        into.models += VfxModelDraw(spec, mounted, batch)
     }
 
     override fun close() {

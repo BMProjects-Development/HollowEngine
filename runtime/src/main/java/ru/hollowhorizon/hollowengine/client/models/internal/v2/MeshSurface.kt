@@ -5,7 +5,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.SkinPose
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderPipeline
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -95,11 +94,6 @@ class MeshSurface(
     fun skinMatrices(): Array<Mat4f> {
         val pose = skinPose ?: checkNotNull((owner.source as NodeDefinition).skin).pose().also { skinPose = it }
         return pose.compute(matrix, poseNodes())
-    }
-
-    /** Only a skinned or morphed primitive draws itself; the model draws its static ones together. */
-    fun collectCommands(pipeline: RenderPipeline) {
-        if (primitive.isDynamic) primitive.setupPipeline(pipeline, this)
     }
 
     private fun isMeshBindingEnabled(): Boolean {

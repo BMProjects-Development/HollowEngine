@@ -81,17 +81,17 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
     viewer.debugBackdrop = { lines -> lines.floor() }
     viewer.debugFill = { shapes ->
         if (rigState.showSkeleton) {
-            val colors = boneColors(viewer.attachment.rig, viewer.attachment.scenePoseNodes.values)
-            DebugSkeletonRenderer.fill(viewer.attachment, shapes, rigState.selected, colors::get)
+            val colors = boneColors(viewer.mount.sceneRoot, viewer.mount.rig)
+            DebugSkeletonRenderer.fill(viewer.mount.sceneRoot, shapes, rigState.selected, colors::get)
         }
     }
     viewer.decalOverlay = { key -> rigState.partSelection.picksDecal(key) }
     viewer.debugDraw = { lines ->
-        if (rigState.showSkeleton) lines.ikOverlay(viewer.attachment.rig, viewer.attachment.scenePoseNodes.values, rigState.partSelection)
+        if (rigState.showSkeleton) lines.ikOverlay(viewer.mount.sceneRoot, rigState.partSelection, viewer.mount.rig)
         if (rigState.showColliders) {
-            lines.colliders(previewColliders(viewer.attachment.rig, viewer.attachment.scenePoseNodes.values), rigState.partSelection)
-            lines.soundAreas(viewer.attachment.rig, viewer.nodes, rigState.partSelection)
-            lines.decalShapes(viewer.attachment.rig, viewer.nodes, rigState.partSelection)
+            lines.colliders(previewColliders(viewer.mount.rig, viewer.mount.scenePoseNodes.values), rigState.partSelection)
+            lines.soundAreas(viewer.mount.rig, viewer.nodes, rigState.partSelection)
+            lines.decalShapes(viewer.mount.rig, viewer.nodes, rigState.partSelection)
         }
     }
 
@@ -261,7 +261,7 @@ internal class MontageEditorState(val document: HollowIdeMontageDocument, privat
     }
 
     private fun rigStateFor(model: String): RigEditorState = RigEditorState(rigs, model).also { state ->
-        state.viewer.instance.animator.add(PreviewLayer())
+        state.viewer.animator.add(PreviewLayer())
         state.viewer.effectClock = { session.timeline.currentTime }
         state.viewer.playsSounds = true
         state.viewer.effectEmitting = { bone, id, seconds ->

@@ -8,21 +8,28 @@ import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.components.Model as ModelSpec
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.models.ModelAttachmentSpec
-import ru.hollowhorizon.hollowengine.common.models.IkChainSpec
-import ru.hollowhorizon.hollowengine.common.models.IkTargetSpec
+import ru.hollowhorizon.hollowengine.common.models.IkChain
+import ru.hollowhorizon.hollowengine.common.models.Mesh as MeshComponent
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.RigBone
 import ru.hollowhorizon.hollowengine.common.models.RigBoneOrigin
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.deg
+import ru.hollowhorizon.hollowengine.common.utils.rl
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.util.UUID
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.math.abs
 
@@ -36,10 +43,10 @@ class ColliderScenePoseTest {
         val innerNode = NodeDefinition(0, "blade", mutableListOf(), TrsTransformF().translate(0f, 0f, 1f))
         val outer = Model(0, listOf(ModelScene(listOf(outerNode))), emptySet())
         val inner = Model(0, listOf(ModelScene(listOf(innerNode))), emptySet())
-        val spec = ModelAttachmentSpec(id = "sword", model = "test:sword")
+        val spec = ModelSpec(model = "test:sword", id = "sword")
         val placement = RigBoneOrigin("hand", Vec3f(1f, 0f, 0f), Vec3f(0f, 45f, 0f), Vec3f(1.5f, 1.5f, 1.5f))
         val rig = ModelRig(bones = mapOf("sword" to RigBone(attachments = listOf(spec), origin = placement)))
-        val innerRig = ModelRig(bones = mapOf("blade" to RigBone(attachments = listOf(ColliderAttachmentSpec(id = "blade")))))
+        val innerRig = ModelRig(bones = mapOf("blade" to RigBone(attachments = listOf(Collider(id = "blade")))))
         val scene = Scene(object : SceneContext { override val side = LogicalSide.SERVER })
         val posed = PosedModel(outer, rig, scene.create("entity"), "model", { ColliderPoseAssets(innerRig, null, inner) })
 
@@ -71,15 +78,15 @@ class ColliderScenePoseTest {
         val model = Model(0, listOf(ModelScene(listOf(hip))), emptySet())
         val rig = ModelRig(
             bones = mapOf(
-                "foot" to RigBone(attachments = listOf(IkChainSpec(id = "leg", target = "step", stretch = 2f))),
-                "step" to RigBone(origin = RigBoneOrigin(offset = Vec3f(0f, -3f, 0f)), attachments = listOf(IkTargetSpec("step"))),
+                "foot" to RigBone(attachments = listOf(IkChain(id = "leg", target = SceneAddress.self("step"), stretch = 2f))),
+                "step" to RigBone(origin = RigBoneOrigin(offset = Vec3f(0f, -3f, 0f))),
             ),
         )
         val scene = Scene(object : SceneContext { override val side = LogicalSide.SERVER })
         val posed = PosedModel(model, rig, scene.create("entity"), "model", { null })
         val drawn = renderModel(hip).apply { this.rig = rig }
         posed.applyRigConstraints(AnimatorEvaluationContext())
-        drawn.applyRigConstraints(AnimatorEvaluationContext())
+        drawn.sceneInstance.applyRigConstraints(rig, AnimatorEvaluationContext())
 
         val sceneNodes = posed.poseNodes.associateBy { it.poseName }
         drawn.nodes.flatMap { it.walkPoseNodes() }.forEach { node ->
@@ -103,8 +110,8 @@ class ColliderScenePoseTest {
         val goal = Vec3f(0.3f, -1.5f, 0.4f)
         val rig = ModelRig(
             bones = mapOf(
-                "foot" to RigBone(attachments = listOf(ColliderAttachmentSpec(id = "foot"), IkChainSpec(id = "leg", target = "step"))),
-                "step" to RigBone(origin = RigBoneOrigin(offset = goal), attachments = listOf(IkTargetSpec("step"))),
+                "foot" to RigBone(attachments = listOf(Collider(id = "foot"), IkChain(id = "leg", target = SceneAddress.self("step")))),
+                "step" to RigBone(origin = RigBoneOrigin(offset = goal)),
             ),
         )
         val scene = Scene(object : SceneContext { override val side = LogicalSide.SERVER })
@@ -129,15 +136,15 @@ class ColliderScenePoseTest {
         }
         val outer = model("arm", Vec3f(1f, 1f, 0f))
         val inner = model("blade", Vec3f(0f, 0f, 1f))
-        val innerRig = ModelRig(bones = mapOf("blade" to RigBone(attachments = listOf(ColliderAttachmentSpec(id = "blade")))))
+        val innerRig = ModelRig(bones = mapOf("blade" to RigBone(attachments = listOf(Collider(id = "blade")))))
         val rig = ModelRig(bones = mapOf(
             "hand" to RigBone(
                 origin = RigBoneOrigin("arm", offset = Vec3f(1f, 0f, 0f)),
-                attachments = listOf(ColliderAttachmentSpec(id = "hand")),
+                attachments = listOf(Collider(id = "hand")),
             ),
             "sword" to RigBone(
                 origin = RigBoneOrigin("hand", offset = Vec3f(0f, 1f, 0f)),
-                attachments = listOf(ModelAttachmentSpec(id = "sword", model = "test:sword")),
+                attachments = listOf(ModelSpec(model = "test:sword", id = "sword")),
             ),
         ))
         val scene = Scene(object : SceneContext { override val side = LogicalSide.SERVER })
@@ -174,8 +181,8 @@ class ColliderScenePoseTest {
             bones = mapOf(
                 "hand" to RigBone(
                     attachments = listOf(
-                        ModelAttachmentSpec(id = "loop", model = "test:self"),
-                        ColliderAttachmentSpec(id = "self_col"),
+                        ModelSpec(model = "test:self", id = "loop"),
+                        Collider(id = "self_col"),
                     ),
                 ),
             ),
@@ -187,8 +194,8 @@ class ColliderScenePoseTest {
             bones = mapOf(
                 "hand" to RigBone(
                     attachments = listOf(
-                        ModelAttachmentSpec(id = "back", model = "test:a"),
-                        ColliderAttachmentSpec(id = "cb"),
+                        ModelSpec(model = "test:a", id = "back"),
+                        Collider(id = "cb"),
                     ),
                 ),
             ),
@@ -197,8 +204,8 @@ class ColliderScenePoseTest {
             bones = mapOf(
                 "hand" to RigBone(
                     attachments = listOf(
-                        ModelAttachmentSpec(id = "to_b", model = "test:b"),
-                        ColliderAttachmentSpec(id = "ca"),
+                        ModelSpec(model = "test:b", id = "to_b"),
+                        Collider(id = "ca"),
                     ),
                 ),
             ),
@@ -229,9 +236,9 @@ class ColliderScenePoseTest {
         val rigs = (0..9).associate { level ->
             val asset = "test:level_$level"
             val attachment = if (level < 9) {
-                ModelAttachmentSpec(id = "next_$level", model = "test:level_${level + 1}")
+                ModelSpec(model = "test:level_${level + 1}", id = "next_$level")
             } else {
-                ColliderAttachmentSpec(id = "deep_tip")
+                Collider(id = "deep_tip")
             }
             asset to ModelRig(bones = mapOf("hand" to RigBone(attachments = listOf(attachment))))
         }
@@ -255,6 +262,60 @@ class ColliderScenePoseTest {
             posed.close()
         } finally {
             scene.close()
+        }
+    }
+
+    @Test
+    fun `scene colliders place across multiple models and standalone scene objects`() {
+        val colliderDesc = ComponentDescriptor("test:col_pose_collider".rl, Collider::class, Collider.serializer())
+        val meshDesc = ComponentDescriptor("test:col_pose_mesh".rl, MeshComponent::class, MeshComponent.serializer())
+        val regCollider = ComponentDescriptorRegistry.descriptorOrNull(Collider::class) == null
+        val regMesh = ComponentDescriptorRegistry.descriptorOrNull(MeshComponent::class) == null
+        if (regCollider) ComponentDescriptorRegistry.register(colliderDesc)
+        if (regMesh) ComponentDescriptorRegistry.register(meshDesc)
+        try {
+            val armDef = NodeDefinition(0, "arm", mutableListOf(), TrsTransformF().translate(1f, 0f, 0f))
+            val hatDef = NodeDefinition(0, "hat", mutableListOf(), TrsTransformF().translate(0f, 2f, 0f))
+            val armAsset = Model(0, listOf(ModelScene(listOf(armDef))), emptySet())
+            val hatAsset = Model(0, listOf(ModelScene(listOf(hatDef))), emptySet())
+
+            Scene(ClientSceneContext()).use { scene ->
+                val root = scene.create("actor")
+                val mountOne = root.createModelMount("arm_mount", UUID.randomUUID(), UUID.randomUUID(), asset = "test:arm")
+                val mountTwo = root.createModelMount("hat_mount", UUID.randomUUID(), UUID.randomUUID(), asset = "test:hat")
+                mountOne.localTransform.translate(0f, 0f, 3f)
+                val first = mountModelFlow(MutableStateFlow(armAsset), root = mountOne).apply {
+                    rig = ModelRig(bones = mapOf("arm" to RigBone(attachments = listOf(Collider(id = "arm_col")))))
+                }
+                val second = mountModelFlow(MutableStateFlow(hatAsset), root = mountTwo).apply {
+                    rig = ModelRig(bones = mapOf("hat" to RigBone(attachments = listOf(Collider(id = "hat_col")))))
+                }
+                val shield = root.create("shield").apply {
+                    localTransform.translate(-2f, 1f, 0f)
+                    attach(Collider(id = "shield_col"))
+                }
+
+                val placed = root.placeSceneColliders(MutableMat4f(), Vec3.ZERO).associateBy { it.name }
+                assertEquals(setOf("arm_col", "hat_col", "shield_col"), placed.keys)
+                assertEquals(Vec3(1.0, 0.0, 3.0), placed.getValue("arm_col").volume.center)
+                assertEquals(Vec3(0.0, 2.0, 0.0), placed.getValue("hat_col").volume.center)
+                assertEquals(Vec3(-2.0, 1.0, 0.0), placed.getValue("shield_col").volume.center)
+
+                shield.setEnabled(false)
+                assertEquals(setOf("arm_col", "hat_col"), root.placeSceneColliders(MutableMat4f(), Vec3.ZERO).map { it.name }.toSet())
+
+                shield.setEnabled(true)
+                val directOnly = root.placeSceneColliders(MutableMat4f(), Vec3.ZERO, includeModelMounts = false)
+                assertEquals(listOf("shield_col"), directOnly.map { it.name })
+                assertEquals(listOf("shield_col"), root.collectSceneColliderSpecs(includeModelMounts = false).map { it.second.id })
+                assertEquals(setOf("arm_col", "hat_col", "shield_col"), root.collectSceneColliderSpecs().map { it.second.id }.toSet())
+
+                first.close()
+                second.close()
+            }
+        } finally {
+            if (regCollider) ComponentDescriptorRegistry.unregisterDescriptor(colliderDesc.id)
+            if (regMesh) ComponentDescriptorRegistry.unregisterDescriptor(meshDesc.id)
         }
     }
 }

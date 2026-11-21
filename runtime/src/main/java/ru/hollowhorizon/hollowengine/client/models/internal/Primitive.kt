@@ -1,10 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.models.internal
 
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.PipelineRenderer
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderPipeline
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.GeometryUtils
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 class Primitive(
@@ -51,15 +49,6 @@ class Primitive(
         if (tangents == null && positions != null && texCoords != null && normals != null) {
             tangents = GeometryUtils.recalculateTangents(indices, positions!!, texCoords!!, normals!!)
         }
-    }
-
-    fun setupPipeline(
-        pipeline: RenderPipeline,
-        instance: MeshSurface,
-    ) {
-        val renderer = standaloneRenderer()
-        if (isDynamic) pipeline.addSkinnable { renderer.deform(instance) }
-        pipeline.addVAORenderable { renderer.draw(this, instance) }
     }
 
     internal fun standaloneRenderer(): PipelineRenderer {

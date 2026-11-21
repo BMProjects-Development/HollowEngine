@@ -1,13 +1,13 @@
 import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.RagdollStateSpec
 import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.RagdollPlan
 import ru.hollowhorizon.hollowengine.addons.physics.collider.SphereColliderShape
-import ru.hollowhorizon.hollowengine.addons.physics.rig.JointAttachmentSpec
-import ru.hollowhorizon.hollowengine.addons.physics.rig.RigidBodyAttachmentSpec
+import ru.hollowhorizon.hollowengine.addons.physics.rig.Joint
+import ru.hollowhorizon.hollowengine.addons.physics.rig.RigidBody
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Skin
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.common.colliders.BoxShapeSpec
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeSpec
 import ru.hollowhorizon.hollowengine.common.models.BoneMask
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
@@ -95,7 +95,7 @@ class RagdollPlanTests {
         val target = rigged(
             hips,
             "hips" to body("hips", Vec3f(0.4f, 0.2f, 0.2f)),
-            "chest" to body("chest", Vec3f(0.3f, 0.3f, 0.3f), SphereColliderShape, JointAttachmentSpec(parent = "hips")),
+            "chest" to body("chest", Vec3f(0.3f, 0.3f, 0.3f), SphereColliderShape, Joint(parent = "hips")),
         )
 
         val plan = requireNotNull(RagdollPlan.build(target, RagdollStateSpec(), target.everyBone()))
@@ -129,12 +129,12 @@ class RagdollPlanTests {
 
         val armBone = RigBone(
             attachments = listOf(
-                ColliderAttachmentSpec(id = "sleeve", size = Vec3f(0.1f, 0.4f, 0.1f)),
-                ColliderAttachmentSpec(id = "shield", size = Vec3f(0.6f, 0.6f, 0.05f)),
-                RigidBodyAttachmentSpec(colliders = listOf("sleeve")),
+                Collider(id = "sleeve", size = Vec3f(0.1f, 0.4f, 0.1f)),
+                Collider(id = "shield", size = Vec3f(0.6f, 0.6f, 0.05f)),
+                RigidBody(colliders = listOf("sleeve")),
             ),
         )
-        val bareHand = RigBone(attachments = listOf(RigidBodyAttachmentSpec()))
+        val bareHand = RigBone(attachments = listOf(RigidBody()))
         val target = rigged(arm, "arm" to armBone, "hand" to bareHand)
 
         val plan = requireNotNull(RagdollPlan.build(target, RagdollStateSpec(), target.everyBone()))
@@ -149,15 +149,15 @@ class RagdollPlanTests {
         val arm = NodeDefinition(index = 1, name = "arm", children = mutableListOf(hand), transform = up(0.4f))
         hand.parent = arm
 
-        val bare = RigBone(attachments = listOf(RigidBodyAttachmentSpec()))
+        val bare = RigBone(attachments = listOf(RigidBody()))
         val target = rigged(arm, "arm" to bare, "hand" to bare)
 
         assertNull(RagdollPlan.build(target, RagdollStateSpec(), target.everyBone()), "The rig says what the bodies are, even when it says too little")
     }
 
     /** A collider of [size] and the body made of it, on one bone. */
-    private fun body(collider: String, size: Vec3f, shape: ColliderShapeSpec = BoxShapeSpec, joint: JointAttachmentSpec? = null) =
-        RigBone(attachments = listOfNotNull(ColliderAttachmentSpec(id = collider, size = size, shape = shape), RigidBodyAttachmentSpec(), joint))
+    private fun body(collider: String, size: Vec3f, shape: ColliderShapeSpec = BoxShapeSpec, joint: Joint? = null) =
+        RigBone(attachments = listOfNotNull(Collider(id = collider, size = size, shape = shape), RigidBody(), joint))
 
     private fun rigged(root: NodeDefinition, vararg bones: Pair<String, RigBone>) =
         PoseTarget(sceneModel(root).poseTarget().poseNodesByIndex, emptyMap(), rig = ModelRig(bones = mapOf(*bones)))

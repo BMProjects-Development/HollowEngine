@@ -4,7 +4,7 @@ import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
-import ru.hollowhorizon.hollowengine.common.models.ModelAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 
 /**
@@ -32,9 +32,9 @@ class NestedRigEditing(
     private val bone: String?,
     private val attachmentId: String,
 ) : RigEditing {
-    private fun ModelRig.spec(): ModelAttachmentSpec? = holder(bone).attachment(attachmentId) as? ModelAttachmentSpec
+    private fun ModelRig.spec(): Model? = holder(bone).attachment(attachmentId) as? Model
 
-    private val spec: ModelAttachmentSpec? get() = parent.rig.spec() ?: parent.occupied.spec()
+    private val spec: Model? get() = parent.rig.spec() ?: parent.occupied.spec()
 
     override val rig: ModelRig get() = spec?.rig ?: ModelRig.EMPTY
 

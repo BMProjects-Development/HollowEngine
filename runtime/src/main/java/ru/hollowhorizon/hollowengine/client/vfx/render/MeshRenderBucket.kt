@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 /** Collects instanced mesh draws shared by scene mesh components and VFX emitters in a [RenderFrame]. */
 class MeshRenderBucket : RenderBucket {
     val draws = ArrayList<MeshDraw>()
+    private val keys = ArrayList<Any?>()
 
     override val isEmpty: Boolean get() = draws.isEmpty()
 
@@ -14,11 +15,23 @@ class MeshRenderBucket : RenderBucket {
         if (!frame.claim(key)) return null
         val submitted = if (frame.viewToPreview == null) draw else SceneMeshDraw(draw.material, draw.geometry, draw.color)
         draws += submitted
+        keys += key
         return submitted
+    }
+
+    override fun transferTo(target: RenderFrame) {
+        val dst = target.meshes()
+        for (i in draws.indices) {
+            val key = keys[i]
+            if (key != null && !target.claim(key)) continue
+            dst.draws += draws[i]
+            dst.keys += key
+        }
     }
 
     override fun clear() {
         draws.clear()
+        keys.clear()
     }
 }
 

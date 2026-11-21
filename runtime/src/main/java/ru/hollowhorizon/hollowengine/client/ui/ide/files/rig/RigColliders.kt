@@ -58,7 +58,7 @@ internal fun DebugLines.Batch.colliders(colliders: List<EntityCollider>, selecte
  */
 internal class ColliderFrame(
     selection: RigPartSelection,
-    override val spec: ColliderAttachmentSpec,
+    override val spec: Collider,
     holder: Mat4f,
 ) : AttachmentFrame(selection) {
     private val holder = MutableMat4f(holder)
@@ -72,7 +72,7 @@ internal class ColliderFrame(
         scale = spec.size,
     )
 
-    override fun with(values: GizmoTransformValues): ColliderAttachmentSpec {
+    override fun with(values: GizmoTransformValues): Collider {
         val inverse = MutableMat4f(holder)
         if (!inverse.invert()) return spec
         val local = holderRotation.inverted() * values.rotation
@@ -83,7 +83,7 @@ internal class ColliderFrame(
         )
     }
 
-    override fun resting(mode: GizmoEditMode): ColliderAttachmentSpec? = when (mode) {
+    override fun resting(mode: GizmoEditMode): Collider? = when (mode) {
         GizmoEditMode.TRANSLATE -> spec.copy(offset = Vec3f.ZERO)
         GizmoEditMode.ROTATE -> spec.copy(rotation = Vec3f.ZERO).takeUnless { isWorldAligned }
         GizmoEditMode.SCALE -> spec.copy(size = Vec3f.ONES)

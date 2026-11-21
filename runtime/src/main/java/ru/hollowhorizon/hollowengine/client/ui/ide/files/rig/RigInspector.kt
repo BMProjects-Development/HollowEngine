@@ -14,8 +14,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.onPlaced
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
-import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
@@ -45,7 +44,7 @@ internal fun rigInspectorTarget(
         icon = attachment?.let(::componentIcon) ?: if (bone == null) ModelIcon else BoneIcon,
         subtitle = if (attachment == null) rigText(if (bone == null) "section_model" else "section_bone") else null,
     ) {
-        val info = state.viewer.attachment.rigModelInfo()
+        val info = state.viewer.mount.rigModelInfo()
         CompositionLocalProvider(LocalEditorBones provides bones, LocalRigModelInfo provides info) {
             key(bone) { HolderFields(document, bone, part, onSelectBone = state::select) }
         }
@@ -81,11 +80,8 @@ internal fun HolderFields(
             if (bone in model.meshBones) MeshMaterialFields(document, bone, current, model.materials)
         }
 
-        val targets = document.occupied.allAttachments().mapNotNull { (_, spec) -> (spec as? IkTargetSpec)?.id }
-        CompositionLocalProvider(LocalEditorRigTargets provides targets) {
-            current.attachments.forEachIndexed { index, attachment ->
-                key(index) { AttachmentSection(document, bone, current, index, attachment, attachment.rigId == selectedPart) }
-            }
+        current.attachments.forEachIndexed { index, attachment ->
+            key(index) { AttachmentSection(document, bone, current, index, attachment, attachment.rigId == selectedPart) }
         }
 
         AddAttachment(document, bone, current, kinds.availableOn(document.occupied.holder(bone)))
@@ -161,7 +157,7 @@ private fun AttachmentSection(
         if (type == null) {
             Hint(rigText("unknown_attachment"))
         } else {
-            val colliders = document.occupied.holder(bone).attachments.filterIsInstance<ColliderAttachmentSpec>().map { it.id }
+            val colliders = document.occupied.holder(bone).attachments.filterIsInstance<Collider>().map { it.id }
             val animation = LocalAttachmentAnimation.current
             animation?.Header(bone, attachment)
             CompositionLocalProvider(
@@ -170,9 +166,7 @@ private fun AttachmentSection(
             ) {
                 AttachmentFields(type, attachment, path) { changed ->
                     document.edit(mergeKey = path, label = UndoLabel("${UndoLabel.LANG}.rig.attachment", attachment.rigId)) { rig ->
-                        val placed = rig.withHolder(bone, rig.holder(bone).withAttachment(attachment.rigId, changed))
-                        if (attachment is IkTargetSpec && changed.rigId != attachment.rigId) placed.withIkTargetRenamed(attachment.rigId, changed.rigId)
-                        else placed
+                        rig.withHolder(bone, rig.holder(bone).withAttachment(attachment.rigId, changed))
                     }
                 }
             }

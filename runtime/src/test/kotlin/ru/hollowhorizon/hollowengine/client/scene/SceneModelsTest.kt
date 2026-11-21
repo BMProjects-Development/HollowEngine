@@ -1,9 +1,23 @@
 package ru.hollowhorizon.hollowengine.client.scene
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
+import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
+import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
+import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationData
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.interpolations.Interpolator
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
+import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
+import ru.hollowhorizon.hollowengine.common.models.Animator
+import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
+import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.RigBone
@@ -11,6 +25,7 @@ import ru.hollowhorizon.hollowengine.common.models.RigPose
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.test.AfterTest
@@ -55,34 +70,35 @@ class SceneModelsTest {
             val node = scene.create("prop")
             val id = node.attach(Model(model = ""))
 
-            val first = assertNotNull(node.modelAttachmentOf(id))
+            val first = assertNotNull(node.modelMountOf(id))
             val mount = first.sceneRoot
             assertSame(node, mount.physicalParent)
             val child = mount.create("marker")
 
             val updatedRig = ModelRig(bones = mapOf("root" to RigBone(pose = RigPose(position = Vec3f(0f, 1f, 0f)))))
             node.setComponent(id, Model(model = "", rig = updatedRig))
-            val afterRig = assertNotNull(node.modelAttachmentOf(id))
+            val afterRig = assertNotNull(node.modelMountOf(id))
             assertSame(first, afterRig)
             assertEquals(updatedRig, afterRig.rig)
             assertSame(child, mount.children.single())
 
             node.setEnabled(false)
-            assertNull(node.modelAttachmentOf(id))
+            assertFalse(mount.isActive)
             assertFalse(mount.isRemoved)
 
             node.setEnabled(true)
-            assertSame(first, node.modelAttachmentOf(id))
+            assertSame(first, node.modelMountOf(id))
 
             // Changing the model asset path unmounts the previous branch and mounts a fresh one.
             node.setComponent(id, Model(model = " "))
             assertTrue(mount.isRemoved)
-            val remounted = assertNotNull(node.modelAttachmentOf(id))
-            assertNotSame(first, remounted)
+            val remounted = assertNotNull(node.modelMountOf(id))
+            val remountedRoot = remounted.sceneRoot
+            assertNotSame(mount, remountedRoot)
 
             node.detach(id)
-            assertNull(node.modelAttachmentOf(id))
-            assertTrue(remounted.sceneRoot.isRemoved)
+            assertNull(node.modelMountOf(id))
+            assertTrue(remountedRoot.isRemoved)
         }
     }
 
@@ -93,7 +109,7 @@ class SceneModelsTest {
             val root = scene.create("root")
             root.setMountSource(SceneSource.Model("test:models/loop.gltf"))
             val id = root.attach(Model(model = "test:models/loop.gltf"))
-            assertNull(root.modelAttachmentOf(id))
+            assertNull(root.modelMountOf(id))
         }
     }
 
@@ -114,6 +130,80 @@ class SceneModelsTest {
             box.setEnabled(true)
             box.detach(id)
             assertNull(box.calculateBounds())
+        }
+    }
+
+    @Test
+    fun `ClientModelMount applies static rig pose on rig update without ModelPoseDriver`() {
+        val arm = NodeDefinition(0, "arm", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
+        val asset = AssetModel(0, listOf(ModelScene(listOf(arm))), emptySet())
+
+        mountModelFlow(MutableStateFlow(asset)).use { mount ->
+            mount.rig = ModelRig(
+                bones = mapOf("arm" to RigBone(pose = RigPose(position = Vec3f(1f, 2f, 3f)))),
+            )
+            val posed = assertNotNull(mount.findNode("arm"))
+            assertEquals(Vec3f(1f, 3f, 3f), Vec3f(posed.localTransform.translation))
+
+            mount.rig = ModelRig.EMPTY
+            assertEquals(Vec3f(0f, 1f, 0f), Vec3f(posed.localTransform.translation))
+        }
+    }
+
+    @Test
+    fun `ClientModelAnimator tracks separate drivers and advances multiple mounts in the same frame`() {
+        val animDesc = ComponentDescriptor("test:scene_models_animator".rl, AnimatorComponent::class, AnimatorComponent.serializer())
+        val regAnim = ComponentDescriptorRegistry.descriptorOrNull(AnimatorComponent::class) == null
+        if (regAnim) ComponentDescriptorRegistry.register(animDesc)
+        val animatorAssetId = "test:scene_models_multi_anim".rl
+        AnimatorAssets.register(
+            animatorAssetId,
+            Animator(
+                layers = listOf(
+                    ClipAnimationLayerSpec(id = "lift", animation = "lift", playMode = AnimationPlayMode.Loop),
+                ),
+            ),
+        )
+        try {
+            val translation = object : Interpolator<Vec3f> {
+                override val duration: Float = 1f
+                override fun compute(time: Float, context: BedrockContext): Vec3f = Vec3f(0f, 2f, 0f)
+            }
+            val clip = AnimationClip(
+                name = "lift",
+                nodes = mapOf(0 to AnimationData(translation = translation, rotation = null, scale = null, weights = null)),
+            )
+            val assetA = AssetModel(0, listOf(ModelScene(listOf(NodeDefinition(0, "bone_a", mutableListOf(), TrsTransformF())))), emptySet(), animations = listOf(clip))
+            val assetB = AssetModel(0, listOf(ModelScene(listOf(NodeDefinition(0, "bone_b", mutableListOf(), TrsTransformF())))), emptySet(), animations = listOf(clip))
+
+            Scene(ClientSceneContext()).use { scene ->
+                val actor = scene.create("actor")
+                actor.attach(AnimatorComponent(animator = animatorAssetId.toString()))
+                val firstComponentId = actor.attach(Model(model = ""))
+                val secondComponentId = actor.attach(Model(model = ""))
+                val animRuntime = assertNotNull(actor.modelAnimatorComponent())
+
+                val mount1 = assertNotNull(actor.modelMountOf(firstComponentId))
+                val mount2 = assertNotNull(actor.modelMountOf(secondComponentId))
+                assertNotSame(animRuntime.driverFor(mount1), animRuntime.driverFor(mount2))
+
+                animRuntime.advance(AnimatorEvaluationContext().apply { gameTime = 0.25f }, frame = 1L)
+                assertEquals(1L, animRuntime.driverFor(mount1).posedFrame)
+                assertEquals(1L, animRuntime.driverFor(mount2).posedFrame)
+
+                mountModelFlow(MutableStateFlow(assetA), root = actor.create("model_a")).use { flowA ->
+                    mountModelFlow(MutableStateFlow(assetB), root = actor.create("model_b")).use { flowB ->
+                        val context = AnimatorEvaluationContext().apply { gameTime = 0.5f }
+                        animRuntime.advance(context, frame = 2L, explicitMount = flowA)
+                        animRuntime.advance(context, frame = 2L, explicitMount = flowB)
+                        assertEquals(2f, flowA.findNode("bone_a")!!.localTransform.translation.y, 0.05f)
+                        assertEquals(2f, flowB.findNode("bone_b")!!.localTransform.translation.y, 0.05f)
+                    }
+                }
+            }
+        } finally {
+            AnimatorAssets.unregister(animatorAssetId)
+            if (regAnim) ComponentDescriptorRegistry.unregisterDescriptor(animDesc.id)
         }
     }
 }

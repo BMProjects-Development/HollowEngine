@@ -78,7 +78,6 @@
   "rename_bone": "Rename",
   "bone_name_taken": "That name is taken or empty.",
   "remove_bone": "Remove bone",
-  "kind_ik_target": "IK target",
   "kind_ik_chain": "IK chain",
   "ik.target_name": "Name",
   "ik.target_name.hint": "The name IK chains pick this target by. Unique across the rig.",

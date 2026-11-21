@@ -35,6 +35,8 @@ data class Model(
     val model: String = DEFAULT,
     @EditorHidden
     val rig: ModelRig = ModelRig.EMPTY,
+    @EditorHidden
+    val id: String = "model",
 ) {
     val isEmpty: Boolean get() = model.isBlank()
 

@@ -2,9 +2,9 @@ package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import kotlinx.serialization.json.Json
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.rigComponentId
-import ru.hollowhorizon.hollowengine.client.scene.modelAttachmentOf
+import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
+import ru.hollowhorizon.hollowengine.client.scene.modelMountOf
+import ru.hollowhorizon.hollowengine.client.scene.rigComponentId
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.RigModelInfo
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.rigText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.title
@@ -13,7 +13,6 @@ import ru.hollowhorizon.hollowengine.client.vfx.played
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.decals.Decal
-import ru.hollowhorizon.hollowengine.common.models.ModelAttachmentSpec
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.RigAttachmentTypes
 import ru.hollowhorizon.hollowengine.common.models.rigId
@@ -178,18 +177,18 @@ internal class PartsReader {
     private val models = HashMap<List<NestStep>, RigModelInfo>()
     private val scopedBones = HashMap<ModelScopeKey, List<String>>()
     private val scopedModels = HashMap<ModelScopeKey, RigModelInfo>()
-    private var modelAttachment: (SceneObject, UUID, Model) -> ModelAttachment? = { _, _, _ -> null }
+    private var modelMountResolver: (SceneObject, UUID, Model) -> ClientModelMount? = { _, _, _ -> null }
     private var loading = false
 
     fun read(
         model: Model?,
-        instance: ModelAttachment?,
+        instance: ClientModelMount?,
         components: Map<UUID, Any>,
         scene: SceneObject? = null,
-        resolveModelAttachment: (owner: SceneObject, binding: UUID, model: Model) -> ModelAttachment? = { _, _, _ -> null },
+        resolveModelMount: (owner: SceneObject, binding: UUID, model: Model) -> ClientModelMount? = { _, _, _ -> null },
     ): ObjectParts {
         worldRoot = scene
-        modelAttachment = resolveModelAttachment
+        modelMountResolver = resolveModelMount
         val roots = buildList {
             if (model != null) add(
                 PartNode(
@@ -226,10 +225,10 @@ internal class PartsReader {
         val children = when {
             value is Model && owner != null -> {
                 sceneModels[address to id] = value
-                val attachment = modelAttachment(owner, id, value)
+                val mount = modelMountResolver(owner, id, value)
                 val active = owner.isActive && owner.componentEnabled(id)
-                if (attachment == null && !active) emptyList()
-                else scope(attachment, value.rig, emptyList(), modelOwner = address, modelBinding = id)
+                if (mount == null && !active) emptyList()
+                else scope(mount, value.rig, emptyList(), modelOwner = address, modelBinding = id)
             }
 
             value is VfxComponent && value.timeline == null -> value.played()?.nodes.orEmpty()
@@ -262,7 +261,7 @@ internal class PartsReader {
      * this object gives it.
      */
     private fun scope(
-        model: ModelAttachment?,
+        model: ClientModelMount?,
         own: ModelRig,
         steps: List<NestStep>,
         modelOwner: SceneAddress? = null,
@@ -280,7 +279,7 @@ internal class PartsReader {
         val meshNodes = HashSet<String>()
         val extrusionNodes = HashSet<String>()
         val materials =
-            (model.materials.map { it.name } + rig.materials.keys).filter { it.isNotEmpty() }.distinct().sorted()
+            (model.modelMaterials.map { it.name } + rig.materials.keys).filter { it.isNotEmpty() }.distinct().sorted()
 
         fun bone(node: SceneObject): PartNode {
             val name = node.poseName
@@ -369,14 +368,10 @@ internal class PartsReader {
         modelOwner: SceneAddress? = null,
         modelBinding: UUID? = null,
     ): List<PartNode> = rig.holder(bone).attachments.mapNotNull { spec ->
-        if (native && spec.isSceneRigComponent()) return@mapNotNull null
+        if (native && ComponentDescriptorRegistry.descriptorOrNull(spec::class) != null) return@mapNotNull null
         val path = PartPath(steps, bone, spec.rigId, componentId = modelBinding, sceneAddress = modelOwner)
         attachmentNode(spec, path, holder, own.holder(bone).attachment(spec.rigId) == null, modelOwner, modelBinding)
     }
-
-    private fun Any.isSceneRigComponent() =
-        this is VfxComponent || this is Sound || this is Decal || this is ModelAttachmentSpec ||
-            ComponentDescriptorRegistry.descriptorOrNull(this::class) != null
 
     private fun attachmentNode(
         spec: Any,
@@ -387,8 +382,8 @@ internal class PartsReader {
         modelBinding: UUID? = null,
     ): PartNode {
         val children = when (spec) {
-            is ModelAttachmentSpec -> {
-                val nested = holder?.modelAttachmentOf(rigComponentId(spec.id))
+            is Model -> {
+                val nested = holder?.modelMountOf(rigComponentId(spec.id))
                 scope(nested, spec.rig, path.steps + NestStep(path.bone, spec.id), modelOwner, modelBinding)
             }
 
@@ -417,7 +412,7 @@ internal class PartsReader {
 }
 
 internal fun attachmentLabel(spec: Any): String = when (spec) {
-    is ModelAttachmentSpec -> fileName(spec.model) ?: spec.id
+    is Model -> fileName(spec.model) ?: spec.id
     is VfxComponent -> fileName(spec.effect)?.let { if (spec.ownEffect != null) "$it *" else it } ?: spec.id
     else -> "${RigAttachmentTypes.of(spec).title()} (${spec.rigId})"
 }
