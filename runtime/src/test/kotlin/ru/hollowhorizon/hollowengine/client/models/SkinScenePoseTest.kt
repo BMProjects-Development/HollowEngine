@@ -5,7 +5,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Mesh
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 import ru.hollowhorizon.hollowengine.client.models.internal.Skin
@@ -29,7 +29,7 @@ class SkinScenePoseTest {
     fun `mesh attachment follows scene matrix visibility and skin without copying the pose`() {
         val skin = Skin(listOf(1), arrayOf<Mat4f>(MutableMat4f()))
         val joint = NodeDefinition(1, "joint", mutableListOf(), TrsTransformF().translate(1f, 0f, 0f))
-        val mesh = NodeDefinition(2, "mesh", mutableListOf(), TrsTransformF().translate(0f, 2f, 0f), Mesh(listOf(Primitive(material = Material())), floatArrayOf()), skin)
+        val mesh = NodeDefinition(2, "mesh", mutableListOf(), TrsTransformF().translate(0f, 2f, 0f), Mesh(listOf(Primitive(material = PbrMaterial())), floatArrayOf()), skin)
         val root = NodeDefinition(0, "root", mutableListOf(joint, mesh), TrsTransformF())
         joint.parent = root
         mesh.parent = root

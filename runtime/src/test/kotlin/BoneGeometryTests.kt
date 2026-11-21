@@ -24,7 +24,7 @@ class BoneGeometryTests {
                 Vec4f(1f, 0f, 0f, 0f),
                 Vec4f(0.25f, 0.2f, 0f, 0f),
             ),
-            material = Material(),
+            material = PbrMaterial(),
         )
 
         val skin = Skin(listOf(5, 7), arrayOf(translation(-1f), translation(-2f)))
@@ -62,7 +62,7 @@ class BoneGeometryTests {
     fun `geometry with no skin belongs to the node it hangs on`() {
         val primitive = Primitive(
             positions = arrayOf(Vec3f(-0.2f, 0f, -0.2f), Vec3f(0.2f, 0.5f, 0.2f)),
-            material = Material(),
+            material = PbrMaterial(),
         )
         val node = NodeDefinition(
             index = 3,

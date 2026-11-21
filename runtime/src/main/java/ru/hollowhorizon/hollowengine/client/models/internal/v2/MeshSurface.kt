@@ -1,6 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.SkinPose
@@ -14,24 +14,24 @@ import java.util.*
 
 /**
  * Runtime binding of one imported [Primitive] to its owning [SceneObject], [Mesh] component binding,
- * and resolved [Material].
+ * and resolved [PbrMaterial].
  */
 class MeshSurface(
     val primitive: Primitive,
     val owner: SceneObject,
-    private val defaultMaterial: Material,
+    private val defaultMaterial: PbrMaterial,
     private val poseNodes: () -> Map<Int, SceneObject>,
     val meshId: UUID? = null,
-    private val resolveMaterial: (String, Material) -> Material = { _, fallback -> fallback },
+    private val resolveMaterial: (String, PbrMaterial) -> PbrMaterial = { _, fallback -> fallback },
 ) {
     private var stretchScale: Vec3f? = null
     private var stretchedMatrix: MutableMat4f? = null
     private var stretchedVersion = -1
     private var suppressedBy: MutableSet<Any>? = null
     private var cachedMaterialRevision = -1
-    private var cachedMaterial: Material = defaultMaterial
+    private var cachedMaterial: PbrMaterial = defaultMaterial
 
-    val material: Material
+    val material: PbrMaterial
         get() {
             val id = meshId ?: return defaultMaterial
             val revision = owner.branchRevision

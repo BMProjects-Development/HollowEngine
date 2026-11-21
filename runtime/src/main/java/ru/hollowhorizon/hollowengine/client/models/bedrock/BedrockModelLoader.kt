@@ -57,12 +57,12 @@ object BedrockModelLoader : ModelLoader {
     }
 
     private fun BedrockFile.Geometry.convertNodes(location: ResourceLocation, side: ModelSide): List<NodeDefinition> {
-        val material = Material(
+        val material = PbrMaterial(
             name = "texture",
             color = description.color,
             texture = location.withPath(location.path.removeSuffix("geo.json") + "png")
                 ?.takeIf { it.exists(side) } ?: description.texture.rl,
-            blend = if (description.textureTranslucent) Material.Blend.BLEND else Material.Blend.OPAQUE,
+            blend = if (description.textureTranslucent) PbrMaterial.Blend.BLEND else PbrMaterial.Blend.OPAQUE,
             doubleSided = true
         )
 
@@ -77,7 +77,7 @@ object BedrockModelLoader : ModelLoader {
     private fun convertNodeRecursive(
         bone: BedrockFile.Bone,
         parentPivot: Vec3f,
-        material: Material,
+        material: PbrMaterial,
         allBones: List<BedrockFile.Bone>,
     ): NodeDefinition {
         val transform = TrsTransformF()

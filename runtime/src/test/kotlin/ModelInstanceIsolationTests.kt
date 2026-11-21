@@ -53,7 +53,7 @@ import kotlin.test.assertTrue
 class ModelInstanceIsolationTests {
     @Test
     fun `moving the node carrying a model refreshes its render bounds before posing`() {
-        val material = Material()
+        val material = PbrMaterial()
         val mesh = Mesh(listOf(Primitive(positions = arrayOf(Vec3f.ZERO, Vec3f.ONES), material = material)), floatArrayOf())
         val bone = NodeDefinition(0, "bone", mutableListOf(), TrsTransformF().translate(2f, 0f, 0f), mesh)
         val model = Model(0, listOf(Scene(listOf(bone))), setOf(material))
@@ -73,7 +73,7 @@ class ModelInstanceIsolationTests {
 
     @Test
     fun `montage changes scene visibility and restores it after the layer ends`() {
-        val attachment = ModelAttachment(MutableStateFlow(modelWith(Material(), floatArrayOf())))
+        val attachment = ModelAttachment(MutableStateFlow(modelWith(PbrMaterial(), floatArrayOf())))
         val instance = ModelInstance(attachment)
         val node = attachment.sceneRoot.children.single()
         val key = "test:montages/scene_visibility"
@@ -100,7 +100,7 @@ class ModelInstanceIsolationTests {
     fun `settled rendered model follows an external parent transform`() {
         ObjectScene(ClientSceneContext()).use { scene ->
             val parent = scene.create("parent")
-            val attachment = ModelAttachment(MutableStateFlow(modelWith(Material(), floatArrayOf())), root = parent.create("model"))
+            val attachment = ModelAttachment(MutableStateFlow(modelWith(PbrMaterial(), floatArrayOf())), root = parent.create("model"))
             val instance = ModelInstance(attachment)
             instance.update(contextAt(0f), frame = 0L)
             val node = attachment.findNode("Root")!!
@@ -115,13 +115,13 @@ class ModelInstanceIsolationTests {
 
     @Test
     fun `removed model scene is not recreated by resource or rig updates`() {
-        val flow = MutableStateFlow(modelWith(Material(), floatArrayOf()))
+        val flow = MutableStateFlow(modelWith(PbrMaterial(), floatArrayOf()))
         val attachment = ModelAttachment(flow)
         val instance = ModelInstance(attachment)
         val root = attachment.sceneRoot
         instance.update(contextAt(0f), frame = 0L)
         root.remove()
-        flow.value = modelWith(Material(), floatArrayOf())
+        flow.value = modelWith(PbrMaterial(), floatArrayOf())
 
         instance.update(contextAt(1f), frame = 1L)
         attachment.ensureReady()
@@ -254,7 +254,7 @@ class ModelInstanceIsolationTests {
 
     @Test
     fun `material changes stay inside one model instance`() {
-        val sourceMaterial = Material(texture = "test:source".rl)
+        val sourceMaterial = PbrMaterial(texture = "test:source".rl)
         val model = modelWith(sourceMaterial, floatArrayOf())
         val first = ModelInstanceMaterials(model)
         val second = ModelInstanceMaterials(model)
@@ -269,7 +269,7 @@ class ModelInstanceIsolationTests {
     @Test
     fun `morph weights stay inside one runtime node`() {
         val sourceWeights = floatArrayOf(0.25f, 0.75f)
-        val definition = modelWith(Material(), sourceWeights).scenes.single().nodes.single()
+        val definition = modelWith(PbrMaterial(), sourceWeights).scenes.single().nodes.single()
         val first = renderModelNode(definition)
         val second = renderModelNode(definition)
         val pose = AnimationPose().apply {
@@ -362,8 +362,8 @@ class ModelInstanceIsolationTests {
 
     @Test
     fun `settled model rebuilds when its resource changes`() {
-        val original = modelWith(Material(), floatArrayOf())
-        val replacement = modelWith(Material(), floatArrayOf())
+        val original = modelWith(PbrMaterial(), floatArrayOf())
+        val replacement = modelWith(PbrMaterial(), floatArrayOf())
         val flow = MutableStateFlow(original)
         val attachment = ModelAttachment(flow)
         val instance = ModelInstance(attachment)
@@ -378,7 +378,7 @@ class ModelInstanceIsolationTests {
 
     private fun contextAt(ticks: Float) = AnimatorEvaluationContext().also { it.time = ticks }
 
-    private fun modelWith(material: Material, morphWeights: FloatArray): Model {
+    private fun modelWith(material: PbrMaterial, morphWeights: FloatArray): Model {
         val primitive = Primitive(
             material = material,
             morphTargets = List(morphWeights.size) { emptyMap() },

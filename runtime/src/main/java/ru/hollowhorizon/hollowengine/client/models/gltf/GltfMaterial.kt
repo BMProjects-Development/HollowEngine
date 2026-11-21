@@ -3,7 +3,7 @@ package ru.hollowhorizon.hollowengine.client.models.gltf
 import kotlinx.serialization.Serializable
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.common.utils.Color
 
 data class BakedUvTransform(val texCoord: Int, val transform: GltfTexture.TextureTransform)
@@ -50,8 +50,8 @@ data class GltfMaterial(
         return baked
     }
 
-    fun toMaterial(file: GltfFile, location: ResourceLocation, index: Int): Material {
-        val material = Material(name = name?.takeIf(String::isNotBlank) ?: "material_$index")
+    fun toMaterial(file: GltfFile, location: ResourceLocation, index: Int): PbrMaterial {
+        val material = PbrMaterial(name = name?.takeIf(String::isNotBlank) ?: "material_$index")
         val colorList = pbrMetallicRoughness.baseColorFactor
         material.color = Color(colorList[0], colorList[1], colorList[2], colorList[3])
 
@@ -63,7 +63,7 @@ data class GltfMaterial(
         if (normalTextureDeferred != null) material.normalTexture = normalTextureDeferred
         if (specularTextureDeferred != null) material.specularTexture = specularTextureDeferred
 
-        material.blend = if (this@GltfMaterial.alphaMode == "OPAQUE") Material.Blend.OPAQUE else Material.Blend.BLEND
+        material.blend = if (this@GltfMaterial.alphaMode == "OPAQUE") PbrMaterial.Blend.OPAQUE else PbrMaterial.Blend.BLEND
         material.doubleSided = this@GltfMaterial.doubleSided
         material.emissive = isEmissive
 

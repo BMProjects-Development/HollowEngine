@@ -1,7 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.client.models.renderModel
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Mesh
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
@@ -56,7 +56,7 @@ class SceneModelPoseTest {
                 name = "bone",
                 children = mutableListOf(),
                 transform = TrsTransformF().translate(1f, 0f, 0f),
-                mesh = Mesh(listOf(Primitive(material = Material(), weights = weights)), weights),
+                mesh = Mesh(listOf(Primitive(material = PbrMaterial(), weights = weights)), weights),
             )
             val rendered = renderModel(definition)
             val existing = rendered.nodes.single()

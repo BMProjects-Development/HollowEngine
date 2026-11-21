@@ -11,12 +11,12 @@ import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.io.IOException
 import java.util.Locale
-import ru.hollowhorizon.hollowengine.client.models.internal.Material as InternalMaterial
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 
-internal fun Material.convert(model: ResourceLocation, side: ModelSide): InternalMaterial {
-    var diffuse = InternalMaterial.MISSING_TEXTURE
-    var normal = InternalMaterial.MISSING_NORMAL
-    var specular = InternalMaterial.MISSING_SPECULAR
+internal fun Material.convert(model: ResourceLocation, side: ModelSide): PbrMaterial {
+    var diffuse = PbrMaterial.MISSING_TEXTURE
+    var normal = PbrMaterial.MISSING_NORMAL
+    var specular = PbrMaterial.MISSING_SPECULAR
     var emissive = false
     layeredTextures.values.forEach { layer ->
         if (layer.textures.size > 1) domError("layered texture compositing is unsupported", layer.element)
@@ -50,11 +50,11 @@ internal fun Material.convert(model: ResourceLocation, side: ModelSide): Interna
     val color = props("DiffuseColor", Vec3f.ONES)
     val factor = props("DiffuseFactor", 1f)
     val opacity = (1f - props("TransparencyFactor", 0f)).coerceIn(0f, 1f)
-    return InternalMaterial(
+    return PbrMaterial(
         name = name.substringAfter("::"), color = Color(color.x * factor, color.y * factor, color.z * factor, opacity),
         texture = diffuse, normalTexture = normal, specularTexture = specular,
         doubleSided = props("DoubleSided", false),
-        blend = if (opacity < 1f) InternalMaterial.Blend.BLEND else InternalMaterial.Blend.OPAQUE,
+        blend = if (opacity < 1f) PbrMaterial.Blend.BLEND else PbrMaterial.Blend.OPAQUE,
         emissive = emissive,
     )
 }

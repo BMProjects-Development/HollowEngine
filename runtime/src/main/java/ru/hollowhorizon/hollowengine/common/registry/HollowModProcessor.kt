@@ -19,6 +19,8 @@ import ru.hollowhorizon.hollowengine.common.events.registry.RegisterReloadListen
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
 import ru.hollowhorizon.hollowengine.common.registry.system.RegistryManager
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRuntimeRegistry
+import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.utils.JavaHacks
 import ru.hollowhorizon.hollowengine.common.utils.Side
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
@@ -125,6 +127,10 @@ object HollowModProcessor {
                     },
                 )
             )
+        }
+        registerClassHandler<Runtime> { type, annotation ->
+            if (annotation.side == LogicalSide.CLIENT && !isPhysicalClient) return@registerClassHandler
+            ComponentRuntimeRegistry.registerAnnotated(type, annotation, handles)
         }
         registerMethodHandler<Init> { method, _ ->
             if (method.isStatic()) {

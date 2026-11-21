@@ -9,7 +9,7 @@ import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL15
 import org.lwjgl.opengl.GL21
 import org.lwjgl.system.MemoryUtil
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 
 /** Reads the same uploaded texels the material samples, including Minecraft's normalized downloaded skins. */
 internal object MaterialTexelMasks {
@@ -30,8 +30,8 @@ internal object MaterialTexelMasks {
         revision++
     }
 
-    fun texture(material: Material): Texture? {
-        if (material.texture == Material.MISSING_TEXTURE) {
+    fun texture(material: PbrMaterial): Texture? {
+        if (material.texture == PbrMaterial.MISSING_TEXTURE) {
             val content = material.textureContent ?: return null
             if (content.animated) return null
             return Texture(content, content.textureId())

@@ -3,7 +3,7 @@ package ru.hollowhorizon.hollowengine.client.models.internal.rendering
 import com.mojang.blaze3d.systems.RenderSystem
 import org.joml.Matrix3f
 import org.joml.Matrix4f
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.packedLight
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.utils.InstancingEntityInfo
@@ -12,7 +12,7 @@ import ru.hollowhorizon.hollowengine.client.utils.instancingEntityInfo
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 
 /** What one instanced call draws: a part of a model's geometry in one material. */
-data class StaticBatchKey(val part: StaticPart, val material: Material)
+data class StaticBatchKey(val part: StaticPart, val material: PbrMaterial)
 
 /**
  * One instance of a [StaticPart], captured while its model was drawn.
@@ -22,7 +22,7 @@ data class StaticBatchKey(val part: StaticPart, val material: Material)
  */
 class StaticInstance(
     val part: StaticPart,
-    val material: Material,
+    val material: PbrMaterial,
     val modelView: Matrix4f,
     val modelNormal: Matrix3f,
     val viewNormal: Matrix3f,
@@ -119,7 +119,7 @@ class StaticSubmissions(geometry: StaticGeometry) {
     internal var appearanceVersion = Int.MIN_VALUE
 }
 
-internal class KeptSlots(var material: Material, slotCount: Int) {
+internal class KeptSlots(var material: PbrMaterial, slotCount: Int) {
     val drawn = BooleanArray(slotCount)
     val matrices = FloatArray(slotCount * StaticInstance.MATRIX_FLOATS)
     var poseVersion = Int.MIN_VALUE
@@ -161,7 +161,7 @@ fun RenderContext.submitStatic(
     kept.poseVersion = poseVersion
     kept.appearanceVersion = appearanceVersion
 
-    val materials = ArrayList<Material>(1)
+    val materials = ArrayList<PbrMaterial>(1)
     geometry.parts.forEachIndexed { index, part ->
         materials.clear()
         part.slots.forEach { slot ->
@@ -185,7 +185,7 @@ fun RenderContext.submitStatic(
 }
 
 /** Brings [slots] up to date: which slots of [part] draw in [material], and their matrices after a new pose. */
-private fun fillSlots(part: StaticPart, meshes: Array<MeshSurface?>, material: Material, slots: KeptSlots, poseVersion: Int) {
+private fun fillSlots(part: StaticPart, meshes: Array<MeshSurface?>, material: PbrMaterial, slots: KeptSlots, poseVersion: Int) {
     var changed = slots.poseVersion != poseVersion
     part.slots.forEach { slot ->
         val shown = meshes[slot.index]?.let { it.isVisible && it.material == material } == true

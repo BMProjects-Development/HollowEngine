@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.common.models.MeshExtrusionSpec
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import java.util.UUID
 import kotlin.math.abs
 
 /**
@@ -16,6 +17,7 @@ import kotlin.math.abs
  */
 internal class ClientMeshExtrusion(
     val owner: SceneObject,
+    val id: UUID,
     private var spec: MeshExtrusionSpec,
 ) : ComponentLifecycle, MeshModifier {
     private var layers: List<Layer> = emptyList()

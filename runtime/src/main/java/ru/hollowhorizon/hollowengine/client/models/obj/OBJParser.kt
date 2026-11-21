@@ -1,7 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.models.obj
 
 import net.minecraft.resources.ResourceLocation
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSpace
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene
@@ -193,11 +193,11 @@ class OBJModel(
     fun toInternalModel(): Model {
         val materials = materials.values.associate {
             it to
-                    Material(
+                    PbrMaterial(
                         color = Color(it.r, it.g, it.b, it.a),
-                        texture = it.texture ?: Material.MISSING_TEXTURE,
-                        normalTexture = it.normalTexture ?: Material.MISSING_NORMAL,
-                        specularTexture = it.specularTexture ?: Material.MISSING_SPECULAR,
+                        texture = it.texture ?: PbrMaterial.MISSING_TEXTURE,
+                        normalTexture = it.normalTexture ?: PbrMaterial.MISSING_NORMAL,
+                        specularTexture = it.specularTexture ?: PbrMaterial.MISSING_SPECULAR,
                     )
         }
         val nodes = ModelSpace.place(

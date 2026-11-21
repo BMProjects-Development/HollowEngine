@@ -20,7 +20,7 @@ interface SceneContext {
         if (!runsLifecycles) null
         else (value as? ComponentLifecycle)
             ?: (value as? ComponentBehavior)?.bind(owner, id)
-            ?: createAnnotatedRuntime(owner, id, value)
+            ?: ComponentRuntimeRegistry.create(owner, id, value)
     fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) = Unit
     fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) = Unit
     fun onSceneSourceChanged(owner: SceneObject, previous: SceneSource?, next: SceneSource?) = Unit

@@ -28,7 +28,6 @@ import ru.hollowhorizon.hollowengine.common.events.registry.RegisterKeyBindingsE
 import ru.hollowhorizon.hollowengine.common.events.registry.RegisterReloadListenersEvent
 import ru.hollowhorizon.hollowengine.common.events.registry.RegisterResourcePacksEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
-import ru.hollowhorizon.hollowengine.common.models.MaterialRegistry
 import ru.hollowhorizon.hollowengine.common.registry.ModEntities
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
@@ -55,7 +54,6 @@ object HollowCoreClient {
         event.register(UiFontResources)
         event.register(ResourceManagerReloadListener {
             ScenePrefabs.reloadSandbox()
-            MaterialRegistry.reloadSandbox()
             Scene.reloadAll(LogicalSide.CLIENT)
         })
     }

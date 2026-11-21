@@ -14,12 +14,12 @@ import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.rl
 
 /**
- * How a surface of a model is drawn.
+ * Standard PBR surface material used by imported models and `.pbr` material assets.
  *
  * The name is how everything else addresses it: `.hemeta` renames it, and the materials of an entity
  * are keyed by it. Models that name nothing get `material_0`, `material_1`, and so on.
  */
-data class Material(
+data class PbrMaterial(
     var name: String = "",
     var color: Color = Color(1f, 1f, 1f, 1f),
     var texture: ResourceLocation = MISSING_TEXTURE,
@@ -34,12 +34,14 @@ data class Material(
 
     override val isTranslucent: Boolean get() = blend != Blend.OPAQUE
 
-    internal fun forDraw(opacity: Float, wireframe: Boolean): Material {
+    fun copyForInstance(): PbrMaterial = copy(color = Color(color))
+
+    internal fun forDraw(opacity: Float, wireframe: Boolean): PbrMaterial {
         val material = withOpacity(opacity)
         return if (wireframe) material.copy(texture = MISSING_TEXTURE, textureContent = null) else material
     }
 
-    private fun withOpacity(opacity: Float): Material = if (opacity >= 1f) this else copy(
+    private fun withOpacity(opacity: Float): PbrMaterial = if (opacity >= 1f) this else copy(
         color = Color(color.rgb, color.a * opacity),
         blend = if (blend == Blend.OPAQUE) Blend.BLEND else blend,
         doubleSided = true,

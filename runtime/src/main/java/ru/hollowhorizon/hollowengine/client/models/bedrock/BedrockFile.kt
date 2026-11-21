@@ -10,7 +10,7 @@ import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonContentPolymorphicSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.SnakeAsUpperCaseSerializer
@@ -31,7 +31,7 @@ class BedrockFile(
     @Serializable
     data class Description(
         val identifier: String,
-        val texture: String = Material.MISSING_TEXTURE.toString(),
+        val texture: String = PbrMaterial.MISSING_TEXTURE.toString(),
         val color: @Serializable(ColorSerializer::class) Color = Color(1f, 1f, 1f, 1f),
         @SerialName("texture_width") val textureWidth: Int,
         @SerialName("texture_height") val textureHeight: Int,

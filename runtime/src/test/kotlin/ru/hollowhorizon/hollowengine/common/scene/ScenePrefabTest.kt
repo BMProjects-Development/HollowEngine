@@ -31,7 +31,7 @@ class ScenePrefabTest {
         override fun bind(owner: ComponentOwner, id: UUID): ComponentLifecycle {
             val context = owner.scene.context as Context
             return object : ComponentLifecycle {
-                override fun attach() {
+                override fun attach(owner: ComponentOwner, id: UUID) {
                     check(!context.rejectBehavior) { "Rejected behavior" }
                     context.events.add("attach")
                 }
