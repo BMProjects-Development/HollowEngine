@@ -125,8 +125,11 @@ sealed interface MeshSource {
 @Attach(SceneObject::class)
 data class Mesh(
     val source: MeshSource = MeshSource.Procedural(),
-    @EditorName("hollowengine.gui.scene_mesh.texture") @EditorAsset("png") val texture: String = WHITE_TEXTURE,
-    @EditorName("hollowengine.gui.scene_mesh.color") val color: Color = Color.WHITE,
+    @EditorName("hollowengine.gui.scene_mesh.texture")
+    @EditorAsset("png")
+    val texture: String = WHITE_TEXTURE,
+    @EditorName("hollowengine.gui.scene_mesh.color")
+    val color: Color = Color.WHITE,
     val material: String = "",
 ) : Bounded, Renderable {
     constructor(
