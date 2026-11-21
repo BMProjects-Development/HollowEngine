@@ -16,124 +16,139 @@ import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import java.util.*
 
 /**
  * Client-side runtime lifecycle for [AnimatorComponent] on a [SceneObject].
  *
- * Owns a [ModelPoseDriver] and registers itself with [SceneAnimators] while active so mounted
- * models under [owner] update directly without centralized loops in `WorldObjectComponents`.
+ * May live anywhere in a [Scene]; owns a single [ModelPoseDriver] and drives the single
+ * [ClientModelMount] targeted by `spec.target` (or on [owner] when `target` is null).
  */
 internal class ClientModelAnimator(
     val owner: SceneObject,
     val id: UUID,
     private var spec: AnimatorComponent,
 ) : ComponentLifecycle {
-    private val mountDrivers = IdentityHashMap<ClientModelMount, ModelPoseDriver>()
+    val driver: ModelPoseDriver = ModelPoseDriver()
 
+    private var boundMount: ClientModelMount? = null
     private var active = false
     private var fallbackController: Animator? = null
 
-    fun driverFor(mount: ClientModelMount): ModelPoseDriver = mountDrivers.getOrPut(mount) { ModelPoseDriver() }
-
     override fun activate() {
         active = true
-        syncAll()
         SceneAnimators.register(this)
+        bindMount(resolveTargetMount())
     }
 
     override fun change(value: Any) {
         val next = value as? AnimatorComponent ?: return
+        val targetChanged = spec.target != next.target
         spec = next
-        if (active) syncAll()
+        if (!active) return
+        if (targetChanged) fallbackController = null
+        val mount = resolveTargetMount()
+        bindMount(mount)
+        if (mount != null) configureDriver(fallbackController ?: HollowModelManager.animatorOf(mount.location))
     }
 
     override fun suspend() {
         active = false
+        fallbackController = null
         SceneAnimators.unregister(this)
-        for (driver in mountDrivers.values) {
-            driver.animator.configure(null, null)
-            driver.reset()
-        }
+        bindMount(null)
     }
 
     override fun remove() {
         active = false
         fallbackController = null
         SceneAnimators.unregister(this)
-        for (driver in mountDrivers.values) {
-            driver.animator.configure(null, null)
-            driver.reset()
-        }
-        mountDrivers.clear()
+        bindMount(null)
     }
 
-    /** Configures [mount]'s driver using [spec.animator] if set, falling back to [fallback] (e.g. model `.hemeta`). */
+    /** Configures [driver] for [mount] using [spec.animator] if set, falling back to [fallback] (e.g. model `.hemeta`). */
     fun sync(mount: ClientModelMount, fallback: Animator? = HollowModelManager.animatorOf(mount.location)) {
         fallbackController = fallback
         if (!active) return
-        configureDriver(driverFor(mount), fallback)
+        bindMount(mount)
+        configureDriver(fallback)
     }
 
-    /** Configures every tracked driver using [spec.animator] if set, falling back to [fallback] or each mount's asset animator. */
-    fun sync(fallback: Animator?) {
-        fallbackController = fallback
-        if (!active) return
-        syncAll()
+    /** Resolves the single target [ClientModelMount] addressed by [spec.target], or on [owner] when null. */
+    internal fun resolveTargetMount(): ClientModelMount? {
+        if (owner.isRemoved || !owner.isActive || owner.scene.isClosed) return null
+        val targetAddress = spec.target
+        val targetNode = when {
+            targetAddress == null -> owner
+            targetAddress.instanceId == SceneAddress.SELF -> {
+                val anchor = findEnclosingModelMount(owner)?.sceneRoot ?: owner
+                if (targetAddress.importedPath.isEmpty()) anchor
+                else anchor.createdId?.let { owner.scene.resolve(SceneAddress(it, targetAddress.importedPath)) }
+            }
+
+            else -> owner.scene.resolve(targetAddress)
+        } ?: return null
+
+        if (targetNode.isRemoved || !targetNode.isActive) return null
+        ClientModelMount.ofRoot(targetNode)?.takeIf { it.isMounted }?.let { return it }
+        targetNode.firstActiveModelMount()?.let { return it }
+        return if (targetAddress != null) findEnclosingModelMount(targetNode)?.takeIf { it.isMounted } else null
     }
 
-    private fun syncAll() {
-        pruneMountedDrivers()
-        for ((mount, driver) in mountDrivers) {
-            configureDriver(driver, fallbackController ?: HollowModelManager.animatorOf(mount.location))
+    internal fun isDriving(mount: ClientModelMount): Boolean = active && boundMount === mount && mount.isMounted
+
+    internal fun detachFromMount(mount: ClientModelMount) {
+        if (boundMount !== mount) return
+        fallbackController = null
+        boundMount = null
+        driver.animator.configure(null, null)
+        driver.reset()
+    }
+
+    private fun bindMount(mount: ClientModelMount?) {
+        val current = boundMount
+        if (current === mount && (mount == null || mount.isMounted)) return
+        if (current != null) {
+            SceneAnimators.unbind(this, current)
+            driver.animator.configure(null, null)
+            driver.reset()
+        }
+        boundMount = mount
+        if (active && mount != null) {
+            SceneAnimators.bind(this, mount)
+            configureDriver(fallbackController ?: HollowModelManager.animatorOf(mount.location))
         }
     }
 
-    private fun configureDriver(driver: ModelPoseDriver, fallback: Animator?) {
+    private fun configureDriver(fallback: Animator?) {
         val explicit =
             spec.animator.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let(AnimatorAssets::get)
         driver.animator.configure(explicit ?: fallback, null)
     }
 
-    private fun pruneMountedDrivers() {
-        mountDrivers.entries.removeIf { (mount, driver) ->
-            val stale = !mount.isMounted
-            if (stale) driver.reset()
-            stale
-        }
-    }
-
-    /** Advances all mounted [ClientModelMount]s on [owner] (or [explicitMount] when called directly). */
+    /** Advances the targeted [ClientModelMount] using [context]. */
     fun advance(
         context: AnimatorEvaluationContext,
         frame: Long = TickHandler.renderFrame,
-        explicitMount: ClientModelMount? = null,
     ) {
         if (!active || owner.isRemoved || !owner.isActive) return
-        pruneMountedDrivers()
-        if (explicitMount != null) {
-            val driver = driverFor(explicitMount)
-            configureDriver(driver, HollowModelManager.animatorOf(explicitMount.location))
-            driver.update(explicitMount, context, frame)
-            return
-        }
-        for (binding in owner.components.keys.toList()) {
-            if (!owner.componentEnabled(binding)) continue
-            val mount = owner.modelMountOf(binding) ?: continue
-            val driver = driverFor(mount)
-            configureDriver(driver, HollowModelManager.animatorOf(mount.location))
-            driver.update(mount, context, frame)
-        }
+        val mount = resolveTargetMount()
+        bindMount(mount)
+        if (mount == null) return
+        configureDriver(fallbackController ?: HollowModelManager.animatorOf(mount.location))
+        driver.update(mount, context, frame)
     }
 }
 
 /**
- * Self-contained update loop for active [ClientModelAnimator] components in world scenes.
+ * Self-contained update loop and target-mount index for active [ClientModelAnimator] components in world scenes.
  */
 @ClientOnly
 internal object SceneAnimators {
     private val active = Collections.newSetFromMap(IdentityHashMap<ClientModelAnimator, Boolean>())
+    private val byMount = IdentityHashMap<ClientModelMount, ClientModelAnimator>()
     private val evaluation = AnimatorEvaluationContext()
 
     fun register(animator: ClientModelAnimator) {
@@ -142,9 +157,41 @@ internal object SceneAnimators {
 
     fun unregister(animator: ClientModelAnimator) {
         active.remove(animator)
+        byMount.entries.removeIf { it.value === animator }
     }
 
-    @SubscribeEvent(10)
+    internal fun bind(animator: ClientModelAnimator, mount: ClientModelMount) {
+        val previous = byMount[mount]
+        if (previous != null && previous !== animator) {
+            previous.detachFromMount(mount)
+        }
+        byMount[mount] = animator
+    }
+
+    internal fun unbind(animator: ClientModelAnimator, mount: ClientModelMount) {
+        byMount.remove(mount, animator)
+    }
+
+    /** Finds the active [ClientModelAnimator] targeting [mount], regardless of where in the hierarchy it lives. */
+    fun animatorFor(mount: ClientModelMount): ClientModelAnimator? {
+        byMount[mount]?.let { current ->
+            if (current.isDriving(mount)) return current
+            byMount.remove(mount, current)
+        }
+        val root = mount.sceneRoot
+        if (root.isRemoved || root.scene.isClosed) return null
+        val scene = root.scene
+        for (candidate in active.toList()) {
+            if (candidate.owner.isRemoved || !candidate.owner.isActive || candidate.owner.scene !== scene) continue
+            if (candidate.resolveTargetMount() === mount) {
+                candidate.sync(mount)
+                return candidate
+            }
+        }
+        return null
+    }
+
+    @SubscribeEvent(15)
     fun onUpdateAnimators(event: RenderLevelStageEvent) {
         if (event.stage != RenderStage.AFTER_SKY || active.isEmpty()) return
         val level = Minecraft.getInstance().level ?: return
@@ -156,7 +203,7 @@ internal object SceneAnimators {
             val host = component.owner.scene.context.capability(Entity::class)
             if (host != null && host.level() !== level) continue
             fillAnimationVariables(evaluation, host, partialTick, level.gameTime)
-            if (host != null) evaluation.modelToWorld = resolveNodeWorldTransform(host, partialTick)
+            evaluation.modelToWorld = host?.let { resolveNodeWorldTransform(it, partialTick) }
             component.advance(evaluation, frame)
         }
     }

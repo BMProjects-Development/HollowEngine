@@ -3,6 +3,8 @@
   "animations.clips": "Клипы",
   "animator": "Аниматор",
   "animator.animator": "Ассет аниматора",
+  "animator.target": "Цель",
+  "animator.target.hint": "Объект сцены с моделью для анимации; если не задано, анимирует модель на этом объекте.",
   "attack_target": "Атаковать цель",
   "attack_target.attackRange": "Дистанция атаки",
   "attack_target.chaseRange": "Дистанция преследования",

@@ -12,7 +12,6 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.AABB
-import org.joml.Matrix4d
 import org.joml.Matrix4f
 import org.joml.Quaternionf
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
@@ -24,23 +23,20 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.InstanceBa
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MODEL_RENDER_PARAMS_KEY
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelRenderParams
 import ru.hollowhorizon.hollowengine.client.scene.*
-import ru.hollowhorizon.hollowengine.client.sounds.sounds
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
 import ru.hollowhorizon.hollowengine.client.vfx.vfx
+import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.binding.NodeRuntimeState
-import ru.hollowhorizon.hollowengine.common.attachments.binding.sceneRoots
 import ru.hollowhorizon.hollowengine.common.attachments.components.AnimationsComponent
 import ru.hollowhorizon.hollowengine.common.attachments.components.MaterialsComponent
-import ru.hollowhorizon.hollowengine.common.colliders.hostPosition
 import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
 import ru.hollowhorizon.hollowengine.common.colliders.hostScale
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
-import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderEntityEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
-import ru.hollowhorizon.hollowengine.common.events.client.render.RenderPlayerEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.StandardPlayerAnimatorPreset
@@ -72,14 +68,9 @@ object RenderManager {
     private var frameNanosOf = Long.MIN_VALUE
 
     private val modelCullingBounds = IdentityHashMap<Entity, AABB>()
-    private val componentPlacement = Matrix4d()
-    private val componentRotation = Quaternionf()
     private val modelOrigin = MutableVec3f()
     private val frustumCullingDisabledHosts = Collections.newSetFromMap(IdentityHashMap<Entity, Boolean>())
-    private val collectedWorldContexts = Collections.newSetFromMap(IdentityHashMap<ClientSceneContext, Boolean>())
     private val entityFrame = RenderFrame(isPreview = false)
-
-    internal fun wasCollectedInWorldPass(context: ClientSceneContext): Boolean = context in collectedWorldContexts
 
     fun onInitialize() {
         HollowModelManager.initialize()
@@ -106,12 +97,10 @@ object RenderManager {
         isLevelStage = event.stage != RenderStage.AFTER_LEVEL
     }
 
-    @SubscribeEvent(10)
-    fun onDrawWorldObjectComponents(event: RenderLevelStageEvent) {
-        when (event.stage) {
-            RenderStage.AFTER_SKY -> WorldObjectComponents.update(event)
-            RenderStage.AFTER_WEATHER -> WorldObjectComponents.collect(event)
-            else -> Unit
+    @SubscribeEvent(5)
+    fun onUpdateWorldObjectComponents(event: RenderLevelStageEvent) {
+        if (event.stage == RenderStage.AFTER_SKY) {
+            WorldObjectComponents.update(event)
         }
     }
 
@@ -137,11 +126,9 @@ object RenderManager {
 
         modelCullingBounds.clear()
         frustumCullingDisabledHosts.clear()
-        collectedWorldContexts.clear()
         val level = Minecraft.getInstance().level ?: return
         val partialTick = event.partialTick
         val frustum = event.frustum
-        val updateAudio = !isShadowPass && !WorldCameraPreviewRenderer.isRendering
 
         NodeRuntimeState.service(level).forEachModelNodeRecord { record, node ->
             val host = record.hostEntity ?: return@forEachModelNodeRecord
@@ -150,9 +137,9 @@ object RenderManager {
             if (clientContext != null && clientContext.hostEntity == null) clientContext.hostEntity = host
 
             val driverEntry = EntityModelMounts.driverFor(host, node)
-            val sceneAnimator = mount.sceneRoot.parent?.modelAnimatorComponent()
+            val sceneAnimator = SceneAnimators.animatorFor(mount)
             val driver =
-                if (sceneAnimator != null && node.animations == null) sceneAnimator.driverFor(mount) else driverEntry.driver
+                if (sceneAnimator != null && node.animations == null) sceneAnimator.driver else driverEntry.driver
             syncModelConfig(mount, driverEntry, sceneAnimator, node.animations, node.materials, node.model.rig)
 
             val worldTransform = resolveNodeWorldTransform(host, partialTick)
@@ -165,21 +152,6 @@ object RenderManager {
                 frustum != null && lastWorldBounds != null && !frustum.isVisible(lastWorldBounds.inflate(POSE_MARGIN))
             if (!hidden && posesThisFrame(driver, host, culled)) {
                 driver.update(mount, animationContext(host, partialTick, worldTransform))
-            }
-
-            if (node.owner == null && clientContext != null) {
-                val sounds = if (updateAudio) clientContext.sounds else null
-                val vfx = clientContext.vfx
-                if (sounds?.hasActive == true || vfx?.hasDraws == true) {
-                    val position = hostPosition(host, partialTick)
-                    val rotation = hostRotation(host, partialTick)
-                    val scale = hostScale(host, partialTick)
-                    componentPlacement.translation(position.x, position.y, position.z)
-                        .rotate(componentRotation.set(rotation.x, rotation.y, rotation.z, rotation.w))
-                        .scale(scale.x.toDouble(), scale.y.toDouble(), scale.z.toDouble())
-                    sounds?.updateSpatial(componentPlacement, host, node.nodeId.toString(), TickHandler.renderFrame)
-                    vfx?.updateWorld(componentPlacement, event.camera.position, driver.effectAnimation)
-                }
             }
 
             if (!culled) {
@@ -195,17 +167,16 @@ object RenderManager {
             modelCullingBounds.merge(host, worldBounds) { current, added -> current.minmax(added) }
         }
 
-        for (entity in WorldObjects.all(level)) {
-            val root = entity.sceneObjectOrNull ?: continue
-            if (root.isRemoved) continue
+        AttachmentRegistry.forEachSceneRoot(level) { entity, root ->
             root.ensureModelsReady()
             val context = root.scene.context as? ClientSceneContext
             if (context != null && context.hostEntity == null) context.hostEntity = entity
-            if (context?.vfx?.hasDraws == true) {
+            val localBounds = root.calculateBounds()
+            if (context?.vfx?.hasDraws == true || (context?.hasDraws == true && localBounds == null)) {
                 frustumCullingDisabledHosts.add(entity)
-                continue
+                return@forEachSceneRoot
             }
-            val localBounds = root.calculateBounds() ?: continue
+            if (localBounds == null) return@forEachSceneRoot
             val worldBounds = buildNodeRenderBounds(localBounds, resolveNodeWorldTransform(entity, partialTick))
             modelCullingBounds.merge(entity, worldBounds) { current, added -> current.minmax(added) }
         }
@@ -226,7 +197,7 @@ object RenderManager {
             driverEntry.driver.animator.configure(fallback, animations)
         }
         val activeDriver =
-            if (sceneAnimator != null && animations == null) sceneAnimator.driverFor(mount) else driverEntry.driver
+            if (sceneAnimator != null && animations == null) sceneAnimator.driver else driverEntry.driver
         activeDriver.syncOverlayRig(mount, rig)
         if (driverEntry.appliedMaterials != materials) {
             driverEntry.appliedMaterials = materials
@@ -277,11 +248,6 @@ object RenderManager {
         renderHostedNodes(event.entity, event.partialTicks, event.poseStack, event.buffer, event.packedLight)
     }
 
-    @SubscribeEvent
-    fun onRenderPlayerNodes(event: RenderPlayerEvent) {
-        renderHostedNodes(event.player, event.partialTicks, event.poseStack, event.buffer, event.packedLight)
-    }
-
     private fun renderHostedNodes(
         entity: Entity,
         partialTick: Float,
@@ -294,17 +260,15 @@ object RenderManager {
         val allowInstancing = isWorldPass && shouldAllowInstancingInCurrentPass()
         val worldTransform = resolveNodeWorldTransform(entity, partialTick)
 
-        val collectedContexts = IdentityHashMap<ClientSceneContext, Int>()
-
         materialization.forEachModelNodeOf(entity) { _, node ->
             val mount = EntityModelMounts.resolveMount(entity, node) ?: return@forEachModelNodeOf
             val context = mount.sceneRoot.scene.context as? ClientSceneContext ?: return@forEachModelNodeOf
             if (context.hostEntity == null) context.hostEntity = entity
 
             val driverEntry = EntityModelMounts.driverFor(entity, node)
-            val sceneAnimator = mount.sceneRoot.parent?.modelAnimatorComponent()
+            val sceneAnimator = SceneAnimators.animatorFor(mount)
             val driver =
-                if (sceneAnimator != null && node.animations == null) sceneAnimator.driverFor(mount) else driverEntry.driver
+                if (sceneAnimator != null && node.animations == null) sceneAnimator.driver else driverEntry.driver
             syncModelConfig(mount, driverEntry, sceneAnimator, node.animations, node.materials, node.model.rig)
 
             val thinned = isWorldPass && context.vfx?.hasDraws != true
@@ -313,23 +277,13 @@ object RenderManager {
             }
         }
 
-        val roots = entity.sceneRoots()
-        for (root in roots) {
-            root.ensureModelsReady()
-            val context = root.scene.context as? ClientSceneContext ?: continue
-            if (context.hostEntity == null) context.hostEntity = entity
-            if (!context.hasDraws) continue
-
-            val light = if (isWorldPass) {
-                root.worldTransform.getTranslation(modelOrigin)
-                worldTransform.matrixF.transform(modelOrigin, 1f, modelOrigin)
-                lightAt(level, entity, modelOrigin, packedLight)
-            } else packedLight
-            collectedContexts.putIfAbsent(context, light)
-        }
-
-        val showSkeleton = DebugSkeletonRenderer.isEnabled && roots.isNotEmpty()
-        if (collectedContexts.isEmpty() && !showSkeleton) return
+        val root = entity.sceneObjectOrNull ?: return
+        root.ensureModelsReady()
+        val context = root.scene.context as? ClientSceneContext
+        if (context != null && context.hostEntity == null) context.hostEntity = entity
+        val drawnContext = context?.takeIf { it.hasDraws }
+        val showSkeleton = DebugSkeletonRenderer.isEnabled
+        if (drawnContext == null && !showSkeleton) return
 
         val hostRotation = hostRotation(entity, partialTick)
         val hostScale = hostScale(entity, partialTick)
@@ -341,7 +295,12 @@ object RenderManager {
         poseStack.mulPose(Quaternionf(hostRotation.x, hostRotation.y, hostRotation.z, hostRotation.w))
         poseStack.scale(hostScale.x, hostScale.y, hostScale.z)
 
-        if (collectedContexts.isNotEmpty()) {
+        if (drawnContext != null) {
+            val light = if (isWorldPass) {
+                root.worldTransform.getTranslation(modelOrigin)
+                worldTransform.matrixF.transform(modelOrigin, 1f, modelOrigin)
+                lightAt(level, entity, modelOrigin, packedLight)
+            } else packedLight
             val overlay = (entity as? LivingEntity)?.let { LivingEntityRenderer.getOverlayCoords(it, 0f) }
                 ?: OverlayTexture.NO_OVERLAY
             val opacity = WorldCameraPreviewRenderer.entityOpacity(entity, partialTick)
@@ -349,9 +308,7 @@ object RenderManager {
 
             entityFrame.clear()
             try {
-                for ((context, light) in collectedContexts) {
-                    context.collect(entityFrame, sceneToView, light)
-                }
+                drawnContext.collect(entityFrame, sceneToView, light)
                 val view = RenderView(
                     modelView = Matrix4f(RenderSystem.getModelViewMatrix()),
                     projection = Matrix4f(RenderSystem.getProjectionMatrix()),
@@ -369,9 +326,6 @@ object RenderManager {
                 entityFrame.execute(view) { it == RenderPasses.OPAQUE }
                 if (isWorldPass && !isShadowPass) {
                     entityFrame.transferPendingTo(RenderFrames.world)
-                    if (!WorldCameraPreviewRenderer.isRendering) {
-                        collectedWorldContexts.addAll(collectedContexts.keys)
-                    }
                 } else if (!isWorldPass) {
                     entityFrame.execute(view) { it.order > RenderPasses.OPAQUE.order }
                 }
@@ -381,7 +335,7 @@ object RenderManager {
         }
 
         if (showSkeleton) {
-            for (root in roots) DebugSkeletonRenderer.render(root, poseStack, bufferSource)
+            DebugSkeletonRenderer.render(root, poseStack, bufferSource)
         }
         poseStack.popPose()
     }

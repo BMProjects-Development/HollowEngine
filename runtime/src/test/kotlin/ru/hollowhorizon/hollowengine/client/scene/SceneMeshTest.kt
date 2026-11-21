@@ -156,7 +156,6 @@ class SceneMeshTest {
         val toPanel = Matrix4f().translation(2f, 0f, 0f)
         val frame = RenderFrame(isPreview = true, viewToPreview = Matrix4f(toPanel).invert())
         context.collect(frame, toPanel, 71)
-        context.collect(frame, toPanel, 71)
         return frame.meshesOrNull()?.draws.orEmpty().filterIsInstance<SceneMeshDraw>()
     }
 }

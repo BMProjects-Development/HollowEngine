@@ -5,9 +5,9 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.binding.ModelNodeEntry
 import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
-import ru.hollowhorizon.hollowengine.common.attachments.binding.sceneRoots
 import ru.hollowhorizon.hollowengine.common.colliders.*
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 
@@ -20,12 +20,11 @@ object ClientColliderPoses {
     private val rigs = EntityRigs { model -> RigAssets.of(ResourceLocation.tryParse(model)) }
 
     fun of(entity: Entity): List<EntityCollider> {
-        val roots = entity.sceneRoots()
-        if (roots.isEmpty()) return emptyList()
+        val root = entity.sceneObjectOrNull ?: return emptyList()
         val partialTick = Minecraft.getInstance().timer.getGameTimeDeltaPartialTick(false)
         val host = hostLinearMatrix(entity, partialTick)
         val origin = hostPosition(entity, partialTick)
-        val placed = roots.flatMap { it.placeSceneColliders(host, origin) }
+        val placed = root.placeSceneColliders(host, origin)
         if (placed.isEmpty()) return emptyList()
         return applyOverrides(entity, placed)
     }

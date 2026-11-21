@@ -3,6 +3,8 @@
   "animations.clips": "Clips",
   "animator": "Animator",
   "animator.animator": "Animator asset",
+  "animator.target": "Target",
+  "animator.target.hint": "Scene object holding the model to animate; empty animates the model on this object.",
   "attack_target": "Attack target",
   "attack_target.attackRange": "Attack range",
   "attack_target.chaseRange": "Chase range",

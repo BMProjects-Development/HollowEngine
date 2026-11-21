@@ -35,22 +35,15 @@ class RenderFrame(
     val isPreview: Boolean = false,
     val viewToPreview: Matrix4fc? = null,
 ) {
-    private class Command(val order: Int, val sequence: Int, val key: Any?, val run: (RenderView) -> Unit)
+    private class Command(val order: Int, val sequence: Int, val run: (RenderView) -> Unit)
 
     private val buckets = LinkedHashMap<RenderBucketKey<*>, RenderBucket>()
     private val commands = LinkedHashMap<RenderPass, ArrayList<Command>>()
-    private val claimed = HashSet<Any>()
     private var nextSequence = 0
     private var executedThroughOrder = Int.MIN_VALUE
 
     val isEmpty: Boolean
         get() = buckets.values.all(RenderBucket::isEmpty) && commands.values.all(List<Command>::isEmpty)
-
-    /** Deduplicates submissions by [key] within the current frame; returns true only on the first call. */
-    fun claim(key: Any): Boolean = claimed.add(key)
-
-    /** Whether [key] has already been claimed in this frame. */
-    fun isClaimed(key: Any): Boolean = key in claimed
 
     /** Returns the bucket for [key], creating it on first use. */
     @Suppress("UNCHECKED_CAST")
@@ -66,12 +59,11 @@ class RenderFrame(
      *
      * Submissions must target a pass strictly after any pass that has already started executing in this frame.
      */
-    fun submit(pass: RenderPass, order: Int = 0, key: Any? = null, command: (RenderView) -> Unit) {
+    fun submit(pass: RenderPass, order: Int = 0, command: (RenderView) -> Unit) {
         check(pass.order > executedThroughOrder) {
             "Cannot submit to render pass '${pass.id}' (order=${pass.order}) after passes up to order=$executedThroughOrder have executed"
         }
-        if (key != null && !claim(key)) return
-        commands.getOrPut(pass) { ArrayList() }.add(Command(order, nextSequence++, key, command))
+        commands.getOrPut(pass) { ArrayList() }.add(Command(order, nextSequence++, command))
     }
 
     /** Whether any non-empty bucket or command targets [pass]. */
@@ -137,8 +129,7 @@ class RenderFrame(
             }
             val target = commands.getOrPut(pass) { ArrayList() }
             for (command in list) {
-                if (command.key != null && !claim(command.key)) continue
-                target.add(Command(command.order, nextSequence++, command.key, command.run))
+                target.add(Command(command.order, nextSequence++, command.run))
             }
         }
     }
@@ -155,8 +146,7 @@ class RenderFrame(
             if (list.isEmpty() || pass.order <= executedThroughOrder) continue
             val dst = target.commands.getOrPut(pass) { ArrayList() }
             for (command in list) {
-                if (command.key != null && !target.claim(command.key)) continue
-                dst.add(Command(command.order, target.nextSequence++, command.key, command.run))
+                dst.add(Command(command.order, target.nextSequence++, command.run))
             }
         }
     }
@@ -164,7 +154,6 @@ class RenderFrame(
     fun clear() {
         buckets.values.forEach(RenderBucket::clear)
         commands.values.forEach(ArrayList<Command>::clear)
-        claimed.clear()
         nextSequence = 0
         executedThroughOrder = Int.MIN_VALUE
     }

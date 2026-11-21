@@ -10,7 +10,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshes
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
-import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
 import ru.hollowhorizon.hollowengine.client.scene.findEnclosingModelMount
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
 import ru.hollowhorizon.hollowengine.client.vfx.render.SceneMeshDraw
@@ -167,9 +166,7 @@ internal class ClientMesh(
         if (VfxBranch.drawsMesh(owner, id)) return
         val geometry = spec.geometry ?: return
         val (materialSpec, drawColor) = resolveProceduralMaterial(spec.material)
-        val draw =
-            frame.meshes().submit(frame, SceneComponentKey(owner, id), SceneMeshDraw(materialSpec, geometry, drawColor))
-                ?: return
+        val draw = frame.meshes().submit(frame, SceneMeshDraw(materialSpec, geometry, drawColor))
         owner.worldTransform.copyTo(draw.matrix).mulLocal(sceneToView)
         draw.light = light
         frame.viewToPreview?.let { draw.matrix.mulLocal(it) }
@@ -183,8 +180,6 @@ internal class ClientMesh(
         light: Int,
     ) {
         val surface = surface() ?: return
-        val claimKey = SceneComponentKey(owner, id)
-        if (!frame.claim(claimKey)) return
 
         val mount = cachedMount
         if (mount != null) {

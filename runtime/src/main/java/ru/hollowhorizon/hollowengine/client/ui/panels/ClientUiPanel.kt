@@ -13,13 +13,16 @@ import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
 import ru.hollowhorizon.hollowengine.client.render.RenderPasses
-import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
+import ru.hollowhorizon.hollowengine.common.scene.Bounded
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.ui.UiDefinitionRegistry
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
+import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
+import ru.hollowhorizon.hollowengine.common.utils.math.BoundsBuilder
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.UUID
 
 /**
@@ -29,7 +32,7 @@ internal class ClientUiPanel(
     val owner: SceneObject,
     val id: UUID,
     private var spec: UiPanel,
-) : ComponentLifecycle, Renderable {
+) : ComponentLifecycle, Renderable, Bounded {
     private var panel: UiPanelInstance? = null
     private var active = false
 
@@ -54,10 +57,16 @@ internal class ClientUiPanel(
         drop()
     }
 
+    override fun includeBounds(owner: SceneObject, builder: BoundsBuilder) {
+        if (!active || !owner.modelVisible || spec.panel.isBlank()) return
+        val halfW = spec.width * 0.5f
+        val halfH = (panel?.definition?.let { spec.width * it.height / it.width } ?: spec.width) * 0.5f
+        if (halfW <= 0f || halfH <= 0f) return
+        builder.include(Bounds3f(Vec3f(-halfW, -halfH, -0.05f), Vec3f(halfW, halfH, 0.05f)), owner.worldTransform)
+    }
+
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
         if (!active || !owner.isActive || !owner.modelVisible) return
-        val claimKey = SceneComponentKey(owner, id)
-        if (frame.isClaimed(claimKey)) return
         val hostEntity = owner.scene.context.capability(Entity::class)
         val shown = panel(hostEntity) ?: return
         val definition = shown.definition
@@ -81,7 +90,7 @@ internal class ClientUiPanel(
         frame.viewToPreview?.let { drawPlacement.mulLocal(it) }
         val brightness = if (spec.emissive) LightTexture.FULL_BRIGHT else light
         val texture = shown.texture
-        frame.submit(RenderPasses.SURFACE, key = claimKey) {
+        frame.submit(RenderPasses.SURFACE) {
             val pose = PoseStack()
             pose.mulPose(drawPlacement)
             val entry = pose.last()

@@ -6,14 +6,17 @@ import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelAnimator
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 
 /**
- * Binds a `.animator` asset to a [SceneObject], driving animation playback on mounted models of that node.
+ * Binds a `.animator` asset to a [SceneObject], driving animation playback on one target model
+ * referenced by [target] (or on its own [SceneObject] when [target] is null).
  */
 @Registerable
 @Attach(SceneObject::class)
@@ -25,4 +28,6 @@ import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 data class AnimatorComponent(
     @EditorAsset("animator")
     val animator: String = "",
+    @EditorDescription("hollowengine.component.hollowengine.animator.target.hint")
+    val target: SceneAddress? = null,
 )

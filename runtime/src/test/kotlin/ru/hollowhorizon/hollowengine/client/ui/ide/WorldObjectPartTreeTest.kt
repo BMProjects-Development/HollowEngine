@@ -115,7 +115,6 @@ class WorldObjectPartTreeTest {
                 system.updatePreview(0.25f, null)
                 val firstFrame = RenderFrame(isPreview = true)
                 context.collect(firstFrame, Matrix4f())
-                context.collect(firstFrame, Matrix4f())
                 val first = firstFrame.vfxOrNull()!!.bindings.single()
                 assertEquals(0.25f, first.instance.time, 0.001f)
                 assertEquals(2f, first.placement.m30())

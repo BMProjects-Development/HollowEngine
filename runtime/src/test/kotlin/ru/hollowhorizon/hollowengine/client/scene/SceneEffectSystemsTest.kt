@@ -109,7 +109,6 @@ class SceneEffectSystemsTest {
         val frame = RenderFrame(isPreview = true)
         val view = Matrix4f().translation(offset, 0f, 0f)
         context.collect(frame, view, 77)
-        context.collect(frame, view, 77)
         return frame.decalsOrNull()?.draws.orEmpty()
     }
 

@@ -95,7 +95,7 @@ internal object EntityModelMounts {
             state.runtime.remove(key)
         }
         return state.runtime.getOrPut(key) {
-            val root = state.modelNode.createModelMount(
+            val root = state.sceneObject.createModelMount(
                 "geometry",
                 modelMountId(nodeId, model),
                 modelMountId(ROOT_COMPONENT_ID, model),

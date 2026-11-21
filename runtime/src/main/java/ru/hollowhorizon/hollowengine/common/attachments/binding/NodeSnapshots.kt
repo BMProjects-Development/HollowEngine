@@ -3,13 +3,13 @@ package ru.hollowhorizon.hollowengine.common.attachments.binding
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.AnimationsComponent
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.MaterialsComponent
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.Snapshot
-import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyEntityModelMigration
@@ -57,25 +57,12 @@ fun Snapshot.modelNodes(): List<ModelNodeEntry> {
     return listOf(ModelNodeEntry(ROOT_COMPONENT_ID, model, animations, materials))
 }
 
-/** All active root [SceneObject]s currently owned by this entity (world object scene and/or legacy model root). */
-fun Entity.sceneRoots(): List<SceneObject> {
-    val worldRoot = (this as? WorldObjectEntity)?.sceneObjectOrNull?.takeUnless { it.isRemoved }
-    val legacyRoot = AttachmentRegistry.attachmentsOrNull(this)?.modelNodeOrNull?.takeUnless { it.isRemoved }
-    return when {
-        worldRoot != null && legacyRoot != null && worldRoot !== legacyRoot -> listOf(worldRoot, legacyRoot)
-        worldRoot != null -> listOf(worldRoot)
-        legacyRoot != null -> listOf(legacyRoot)
-        else -> emptyList()
-    }
-}
-
-/** Resolves the stored model components on the world object's authored nodes. */
+/** Resolves the stored model components on the entity's scene nodes. */
 internal fun Entity.modelNodes(
     snapshot: Snapshot? = AttachmentRegistry.entitySnapshot(level(), uuid),
     includeDisabled: Boolean = false,
 ): List<ModelNodeEntry> {
-    val root = if (this is WorldObjectEntity) sceneObjectOrNull
-    else AttachmentRegistry.attachmentsOrNull(this)?.modelNodeOrNull
+    val root = sceneObjectOrNull
 
     val legacy = LegacyEntityModelMigration.modelNodes(snapshot)
     if (root == null) return legacy

@@ -30,6 +30,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.binding.*
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.Snapshot
@@ -561,11 +562,10 @@ object TransformGizmoEditor {
     private fun worldBoundsOf(entity: Entity?, nodeId: UUID, model: Model?, partialTick: Float): AABB? {
         val host = entity ?: return null
         val name = model?.model ?: return null
+        val root = host.sceneObjectOrNull ?: return null
         val mountId = modelMountId(nodeId, name)
-        val bounds = host.sceneRoots().firstNotNullOfOrNull { root ->
-            root.ensureModelsReady()
-            (findMountNode(root, mountId) ?: root).calculateBounds()
-        } ?: return null
+        root.ensureModelsReady()
+        val bounds = (findMountNode(root, mountId) ?: root).calculateBounds() ?: return null
         return buildNodeRenderBounds(bounds, resolveNodeWorldTransform(host, partialTick))
     }
 
