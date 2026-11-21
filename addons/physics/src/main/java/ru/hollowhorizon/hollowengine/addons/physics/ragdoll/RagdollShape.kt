@@ -3,7 +3,7 @@ package ru.hollowhorizon.hollowengine.addons.physics.ragdoll
 import ru.hollowhorizon.hollowengine.addons.physics.collider.CapsuleColliderShape
 import ru.hollowhorizon.hollowengine.addons.physics.rotated
 import ru.hollowhorizon.hollowengine.addons.physics.rotationFromYTo
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeSpec
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -22,7 +22,7 @@ class RagdollPart(
 
     companion object {
         /** The piece a collider is: its shape in its box, wherever the collider puts that box on the bone. */
-        fun of(collider: ColliderAttachmentSpec) = RagdollPart(
+        fun of(collider: Collider) = RagdollPart(
             shape = collider.shape,
             center = collider.offset,
             rotation = collider.orientation,

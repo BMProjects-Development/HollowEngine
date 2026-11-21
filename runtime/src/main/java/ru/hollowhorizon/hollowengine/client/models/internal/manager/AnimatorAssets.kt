@@ -18,6 +18,10 @@ object AnimatorAssets {
         assets[id] = animator
     }
 
+    fun unregister(id: ResourceLocation) {
+        assets.remove(id)
+    }
+
     fun get(id: ResourceLocation?): Animator? = assets[id]
 
     /**

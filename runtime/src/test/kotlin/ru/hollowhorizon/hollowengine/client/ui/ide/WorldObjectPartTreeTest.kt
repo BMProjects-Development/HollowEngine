@@ -9,7 +9,7 @@ import org.junit.jupiter.api.BeforeAll
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelAssetScene
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
+import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.client.models.renderModel
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
@@ -213,7 +213,7 @@ class WorldObjectPartTreeTest {
                 val model1Id = worldRoot.attach(model1)
                 val mount1 = worldRoot.createModelMount("model1", model1Id)
                 val asset1 = AssetModel(0, listOf(ModelAssetScene(listOf(NodeDefinition(0, "hand", mutableListOf(), TrsTransformF())))), emptySet())
-                val attachment1 = ModelAttachment(MutableStateFlow(asset1), location = null, root = mount1)
+                val attachment1 = mountModelFlow(MutableStateFlow(asset1), location = null, root = mount1)
                 attachment1.rig = model1.rig
                 val handBone = mount1.children.single()
 
@@ -222,7 +222,7 @@ class WorldObjectPartTreeTest {
                 val model2Id = handBone.attach(model2)
                 val mount2 = handBone.createModelMount("model2", model2Id)
                 val asset2 = AssetModel(0, listOf(ModelAssetScene(listOf(NodeDefinition(0, "blade", mutableListOf(), TrsTransformF())))), emptySet())
-                val attachment2 = ModelAttachment(MutableStateFlow(asset2), location = null, root = mount2)
+                val attachment2 = mountModelFlow(MutableStateFlow(asset2), location = null, root = mount2)
                 attachment2.rig = model2.rig
                 val bladeBone = mount2.children.single()
 

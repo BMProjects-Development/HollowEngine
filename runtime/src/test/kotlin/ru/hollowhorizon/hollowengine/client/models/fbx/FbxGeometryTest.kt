@@ -7,7 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
+import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.scene.Scene
@@ -42,14 +42,14 @@ class FbxGeometryTest {
         assertEquals(2, assertNotNull(model.nodePaths.node(second)).index)
         assertEquals(first, model.nodePaths.path(model.nodePaths.node(first)!!))
         assertNull(model.nodePaths.node(listOf(ScenePathSegment("Node_3"))))
-        val instance = ModelAttachment(MutableStateFlow(model))
+        val instance = mountModelFlow(MutableStateFlow(model))
         val scene = Scene(object : SceneContext {
             override val side = LogicalSide.SERVER
         })
         val parent = scene.create("owner")
         val sceneModel = ModelSceneInstance.create(parent, "model", model)
         try {
-            instance.endPose()
+            instance.sceneInstance.applyAuthoredConstraints()
             assertEquals(-1f, assertNotNull(instance.findNode(first)).worldTransform.getTranslation().x, 0.0001f)
             assertEquals(-1f, assertNotNull(instance.findNode(second)).worldTransform.getTranslation().x, 0.0001f)
             val body = assertNotNull(sceneModel.node(listOf(ScenePathSegment("Body"))))
@@ -66,14 +66,14 @@ class FbxGeometryTest {
             val pose = AnimationPose().apply { bone(translation.index).translation = Vec3f(2f, 0f, 0f) }
             sceneModel.resetPose()
             sceneModel.applyPose(pose, LayerBlendMode.Override, 1f)
-            instance.beginPose()
+            instance.sceneInstance.resetPose()
             applyAnimationPose(
                 pose,
                 instance.poseTarget().poseNodesByIndex,
                 LayerBlendMode.Override,
                 1f
             )
-            instance.endPose()
+            instance.sceneInstance.applyAuthoredConstraints()
             assertEquals(-3f, sceneHand.worldTransform.getTranslation().x, 0.0001f)
             assertEquals(
                 assertNotNull(instance.findNode(first)).worldTransform.getTranslation().x,

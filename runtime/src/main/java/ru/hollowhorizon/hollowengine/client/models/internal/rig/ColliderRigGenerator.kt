@@ -3,7 +3,7 @@ package ru.hollowhorizon.hollowengine.client.models.internal.rig
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
 import ru.hollowhorizon.hollowengine.common.colliders.BoxShapeSpec
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeSpec
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -48,11 +48,11 @@ object ColliderRigGenerator : RigGenerator {
         geometry: Map<Int, Bounds3f>,
         current: ModelRig,
     ): ModelRig {
-        val taken = current.allAttachments().mapNotNullTo(HashSet()) { (_, spec) -> (spec as? ColliderAttachmentSpec)?.id }
+        val taken = current.allAttachments().mapNotNullTo(HashSet()) { (_, spec) -> (spec as? Collider)?.id }
         var rig = current
         BoneGeometry.cornersPerBone(nodes, geometry).forEach { (bone, corners) ->
             val existing = rig.bone(bone.poseName) ?: RigBone.EMPTY
-            if (existing.attachments.any { it is ColliderAttachmentSpec }) return@forEach
+            if (existing.attachments.any { it is Collider }) return@forEach
             val collider = fit(freeName(bone.poseName, taken), corners) ?: return@forEach
             taken += collider.id
             rig = rig.withBone(bone.poseName, existing.withAttachment(collider))
@@ -61,12 +61,12 @@ object ColliderRigGenerator : RigGenerator {
     }
 
     /** A collider named [id] around [corners], in the shape that fits them best; null for geometry too small to aim at. */
-    fun fit(id: String, corners: List<Vec3f>): ColliderAttachmentSpec? {
+    fun fit(id: String, corners: List<Vec3f>): Collider? {
         if (corners.isEmpty()) return null
         val box = BoneBounds.around(corners)
         if (box.largestSide < MIN_SIZE) return null
         val size = box.size
-        return ColliderAttachmentSpec(
+        return Collider(
             id = id,
             offset = box.center,
             size = Vec3f(size.x.coerceAtLeast(MIN_SIZE), size.y.coerceAtLeast(MIN_SIZE), size.z.coerceAtLeast(MIN_SIZE)),

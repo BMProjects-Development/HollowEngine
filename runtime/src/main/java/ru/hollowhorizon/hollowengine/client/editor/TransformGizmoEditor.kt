@@ -1,7 +1,5 @@
 package ru.hollowhorizon.hollowengine.client.editor
 
-import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
-
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,27 +13,27 @@ import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.modelInstanceOrNull
 import ru.hollowhorizon.hollowengine.client.render.ResolvedNodeTransform
 import ru.hollowhorizon.hollowengine.client.render.buildNodeRenderBounds
 import ru.hollowhorizon.hollowengine.client.render.resolveNodeTransform
 import ru.hollowhorizon.hollowengine.client.render.worldToLocalPose
+import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectParts
 import ru.hollowhorizon.hollowengine.client.ui.ide.hollowIdeModifierMask
 import ru.hollowhorizon.hollowengine.client.ui.ide.hollowIdeWorldPoint
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiShadow
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
+import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.binding.*
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
-import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.Snapshot
+import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
@@ -44,6 +42,9 @@ import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
+import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
 import ru.hollowhorizon.hollowengine.common.utils.isProduction
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -560,8 +561,21 @@ object TransformGizmoEditor {
     private fun worldBoundsOf(entity: Entity?, nodeId: UUID, model: Model?, partialTick: Float): AABB? {
         val host = entity ?: return null
         val name = model?.model ?: return null
-        val bounds = host.modelInstanceOrNull(nodeId, name)?.attachment?.calculateBounds() ?: return null
+        val mountId = modelMountId(nodeId, name)
+        val bounds = host.sceneRoots().firstNotNullOfOrNull { root ->
+            root.ensureModelsReady()
+            (findMountNode(root, mountId) ?: root).calculateBounds()
+        } ?: return null
         return buildNodeRenderBounds(bounds, resolveNodeWorldTransform(host, partialTick))
+    }
+
+    private fun findMountNode(node: SceneObject, mountId: UUID): SceneObject? {
+        if (node.isRemoved || !node.isActive) return null
+        if (node.isModelMount && node.createdId == mountId) return node
+        for (child in node.physicalChildren) {
+            findMountNode(child, mountId)?.let { return it }
+        }
+        return null
     }
 
     /**
@@ -591,12 +605,12 @@ object TransformGizmoEditor {
             val snapshot = service.snapshot(record.snapshotId) ?: return@forEach
             val hostEntityUuid = snapshot.hostEntityUuidOrNull() ?: record.hostEntityUuid
             val host = record.hostEntity
-            val pose = if (host == null) snapshot.modelPose else AttachmentRegistry.attachmentsOrNull(host)?.modelTransformOrNull
+            val pose =
+                if (host == null) snapshot.modelPose else AttachmentRegistry.attachmentsOrNull(host)?.modelTransformOrNull
             val claimedNodes = hashSetOf<UUID>()
 
             snapshot.modelNodes().forEach modelNode@{ modelNode ->
-                val resolved =
-                    resolveNodeTransform(level, hostEntityUuid, pose, partialTick) ?: return@modelNode
+                val resolved = resolveNodeTransform(level, hostEntityUuid, pose, partialTick) ?: return@modelNode
                 val entryId = GizmoEntryId(record.snapshotId, modelNode.nodeId)
                 val entry = entries.getOrPut(entryId) { GizmoEntry(entryId) }
                 val target = resolveTarget(modelNode.model)
@@ -681,7 +695,8 @@ object TransformGizmoEditor {
         val snapshot = NodeRuntimeState.service(level).snapshot(entry.snapshotId) ?: return
         val nodeSnapshot = snapshot.nodeByIdOrNull(entry.nodeId) ?: return
         val host = entry.entityId?.let(level::getEntity)
-        val pose = if (host == null) snapshot.modelPose else AttachmentRegistry.attachmentsOrNull(host)?.modelTransformOrNull
+        val pose =
+            if (host == null) snapshot.modelPose else AttachmentRegistry.attachmentsOrNull(host)?.modelTransformOrNull
         val model = nodeSnapshot.components.filterIsInstance<Model>().firstOrNull()
         val target = resolveTarget(model)
         val hostEntityUuid = snapshot.hostEntityUuidOrNull() ?: entry.hostEntityUuid

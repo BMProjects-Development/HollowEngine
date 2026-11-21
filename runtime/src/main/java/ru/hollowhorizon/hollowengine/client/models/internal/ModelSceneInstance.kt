@@ -172,7 +172,7 @@ class ModelSceneInstance private constructor(
                     }
                     holder.importModelChild(ScenePathSegment(name))
                 }
-                val definition = NodeDefinition(index++, name, mutableListOf(), origin.localTransform())
+                val definition = NodeDefinition(index++, name, mutableListOf(), origin.localTransform(), isAddedBone = true)
                 definition.parent = parent?.source as? NodeDefinition
                 node.setModelSource(definition)
                 if (node.importedRestTransform == null) node.localTransform.set(definition.baseTransform)

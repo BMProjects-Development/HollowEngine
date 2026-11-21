@@ -1,10 +1,9 @@
 package ru.hollowhorizon.hollowengine.client.vfx.render
 
 import com.mojang.blaze3d.pipeline.RenderTarget
-import com.mojang.blaze3d.vertex.PoseStack
+import com.mojang.blaze3d.systems.RenderSystem
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.LightTexture
-import net.minecraft.client.renderer.texture.OverlayTexture
 import net.minecraft.util.Mth
 import org.joml.Matrix4f
 import org.joml.Quaternionf
@@ -12,9 +11,12 @@ import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
 import ru.hollowhorizon.hollowengine.client.decals.DecalRenderer
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.InstanceBatchManager
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderContext
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MODEL_RENDER_PARAMS_KEY
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelRenderParams
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.RenderPasses
+import ru.hollowhorizon.hollowengine.client.render.RenderView
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
 import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
 
@@ -109,58 +111,63 @@ object VfxFrameRenderer {
         VfxQuadRenderer.render(list.quads, view)
     }
 
+    private val vfxModelFrame = RenderFrame(isPreview = false)
+    private val particleMatrix = Matrix4f()
+    private val particleSpin = Quaternionf()
+
     fun renderModels(draws: List<VfxModelDraw>) {
         if (draws.isEmpty()) return
         val source = Minecraft.getInstance().renderBuffers().bufferSource()
-        val stack = PoseStack()
+        val view = RenderView(
+            modelView = Matrix4f(RenderSystem.getModelViewMatrix()),
+            projection = Matrix4f(RenderSystem.getProjectionMatrix()),
+        ).with(MODEL_RENDER_PARAMS_KEY, ModelRenderParams(allowInstancing = true))
 
         draws.forEach { draw ->
-            val attachment = draw.model
-            attachment.ensureReady()
-            attachment.beginPose()
-            attachment.endPose()
+            val mount = draw.model
+            mount.ensureReady()
+            mount.sceneInstance.resetPose()
+            mount.sceneInstance.applyAuthoredConstraints()
+            mount.markPosed()
+            val context = mount.sceneRoot.scene.context as? ClientSceneContext ?: return@forEach
 
             val batch = draw.batch
             val particles = batch.particles
             for (slot in 0 until particles.count) {
-                stack.pushPose()
-                stack.mulPose(batch.matrix)
-                stack.translate(
+                particleMatrix.set(batch.matrix).translate(
                     particles.positionX[slot] + batch.offset.x,
                     particles.positionY[slot] + batch.offset.y,
                     particles.positionZ[slot] + batch.offset.z,
                 )
                 if (draw.spec.alignToVelocity) {
-                    stack.mulPose(
-                        VfxBillboards.facing(particles.velocityX[slot], particles.velocityY[slot], particles.velocityZ[slot])
+                    particleMatrix.rotate(
+                        VfxBillboards.facing(
+                            particles.velocityX[slot],
+                            particles.velocityY[slot],
+                            particles.velocityZ[slot]
+                        )
                     )
                 }
                 val look = batch.look
                 val spin = batch.lookOf(slot) + VfxParticleLook.ROTATION
                 val size = batch.lookOf(slot) + VfxParticleLook.SIZE
-                stack.mulPose(
-                    Quaternionf().rotateZYX(
+                particleMatrix.rotate(
+                    particleSpin.identity().rotateZYX(
                         (look[spin + 2] + batch.spin.z) * Mth.DEG_TO_RAD,
                         (look[spin + 1] + batch.spin.y) * Mth.DEG_TO_RAD,
                         (look[spin] + batch.spin.x) * Mth.DEG_TO_RAD,
                     )
                 )
-                stack.scale(
+                particleMatrix.scale(
                     look[size] * batch.sizeScale.x,
                     look[size + 1] * batch.sizeScale.y,
                     look[size + 2] * batch.sizeScale.z,
                 )
-
-                attachment.pipeline.render(
-                    RenderContext(
-                        stack = stack,
-                        source = source,
-                        light = if (draw.spec.emissive) LightTexture.FULL_BRIGHT else particles.light[slot],
-                        overlay = OverlayTexture.NO_OVERLAY,
-                        allowInstancing = true,
-                    )
-                )
-                stack.popPose()
+                val light = if (draw.spec.emissive) LightTexture.FULL_BRIGHT else particles.light[slot]
+                vfxModelFrame.clear()
+                context.collect(vfxModelFrame, particleMatrix, light)
+                vfxModelFrame.execute(view) { it == RenderPasses.OPAQUE }
+                vfxModelFrame.clear()
             }
         }
 

@@ -1,6 +1,8 @@
 {
   "animations": "Animations",
   "animations.clips": "Clips",
+  "animator": "Animator",
+  "animator.animator": "Animator asset",
   "attack_target": "Attack target",
   "attack_target.attackRange": "Attack range",
   "attack_target.chaseRange": "Chase range",

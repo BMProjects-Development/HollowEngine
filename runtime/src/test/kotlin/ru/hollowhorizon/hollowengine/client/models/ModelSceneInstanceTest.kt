@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstrain
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -295,8 +296,8 @@ class ModelSceneInstanceTest {
         val goal = Vec3f(0.3f, -1.5f, 0.4f)
         val rig = ModelRig(
             bones = mapOf(
-                "foot" to RigBone(attachments = listOf(IkChainSpec(id = "leg", target = "step"))),
-                "step" to RigBone(origin = RigBoneOrigin(offset = goal), attachments = listOf(IkTargetSpec("step"))),
+                "foot" to RigBone(attachments = listOf(IkChain(id = "leg", target = SceneAddress.self("step")))),
+                "step" to RigBone(origin = RigBoneOrigin(offset = goal)),
             ),
         )
         instance.setRigBones(rig)

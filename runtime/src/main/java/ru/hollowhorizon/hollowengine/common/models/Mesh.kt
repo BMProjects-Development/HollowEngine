@@ -3,31 +3,19 @@ package ru.hollowhorizon.hollowengine.common.models
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import net.minecraft.resources.ResourceLocation
-import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
-import ru.hollowhorizon.hollowengine.client.render.RenderFrame
-import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
-import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
-import ru.hollowhorizon.hollowengine.client.vfx.render.SceneMeshDraw
-import ru.hollowhorizon.hollowengine.client.vfx.render.meshes
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientMesh
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Bounded
-import ru.hollowhorizon.hollowengine.common.scene.Renderable
+import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
-import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import ru.hollowhorizon.hollowengine.common.vfx.VfxBlend
-import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
-import ru.hollowhorizon.hollowengine.common.vfx.VfxLighting
-import ru.hollowhorizon.hollowengine.common.vfx.VfxMaterialSpec
-import java.util.*
 
 /** Standard procedural mesh IDs shipped with HollowEngine. */
 object BuiltInMeshIds {
@@ -113,7 +101,7 @@ sealed interface MeshSource {
 }
 
 /**
- * Geometry component on a [SceneObject], covering both registered procedural meshes and imported model primitives.
+ * Unified geometry component on a [SceneObject], covering both registered procedural meshes and imported model primitives.
  */
 @Registerable
 @Syncable
@@ -122,11 +110,12 @@ sealed interface MeshSource {
 @EditorName("hollowengine.gui.scene_mesh.name")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_cube.svg")
 @Attach(SceneObject::class)
+@Runtime(ClientMesh::class, LogicalSide.CLIENT)
 data class Mesh(
     val source: MeshSource = MeshSource.Procedural(),
     @EditorName("hollowengine.gui.scene_mesh.material")
     val material: MaterialRef = MaterialRef.Default,
-) : Bounded, Renderable {
+) : Bounded {
     constructor(
         meshId: ResourceLocation,
         segments: Int = 24,
@@ -142,68 +131,8 @@ data class Mesh(
     internal val geometry: MeshGeometry?
         get() = proceduralSource?.let { ProceduralMeshRegistry.normalize(it.id, it.segments, it.caps) }
 
-    override val hasDraws: Boolean get() = geometry != null
-
     override fun localBounds(): Bounds3f? =
         proceduralSource?.let { ProceduralMeshRegistry.localBounds(it.id, it.segments, it.caps) }
-
-    override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
-        if (!owner.modelVisible || VfxBranch.drawsMesh(owner, id)) return
-        val geometry = this.geometry ?: return
-        val (spec, drawColor) = resolveProceduralMaterial()
-        val draw =
-            frame.meshes().submit(frame, SceneComponentKey(owner, id), SceneMeshDraw(spec, geometry, drawColor))
-                ?: return
-        owner.worldTransform.copyTo(draw.matrix).mulLocal(sceneToView)
-        draw.light = light
-        frame.viewToPreview?.let { draw.matrix.mulLocal(it) }
-    }
-
-    private fun resolveProceduralMaterial(): Pair<VfxMaterialSpec, Color> = when (val ref = material) {
-        MaterialRef.Default, is MaterialRef.Model -> VfxMaterialSpec(
-            texture = WHITE_TEXTURE,
-            blend = VfxBlend.OPAQUE,
-            lighting = VfxLighting.WORLD,
-            cull = true,
-            depthWrite = true,
-        ) to Color.WHITE
-
-        is MaterialRef.Pbr -> {
-            val pbr = ref.id.takeIf(String::isNotBlank)?.let(PbrMaterials::get)
-            val resolvedTexture = pbr?.texture?.takeIf { it != PbrMaterial.MISSING_TEXTURE }?.toString()
-                ?: WHITE_TEXTURE
-            val resolvedColor = pbr?.color ?: Color.WHITE
-            val blend = when (pbr?.blend) {
-                PbrMaterial.Blend.ADDITIVE -> VfxBlend.ADDITIVE
-                PbrMaterial.Blend.BLEND -> VfxBlend.BLEND
-                PbrMaterial.Blend.OPAQUE, null -> if (resolvedColor.a < 1f) VfxBlend.BLEND else VfxBlend.OPAQUE
-            }
-            VfxMaterialSpec(
-                texture = resolvedTexture,
-                blend = blend,
-                lighting = if (pbr?.emissive == true) VfxLighting.UNLIT else VfxLighting.WORLD,
-                cull = !(pbr?.doubleSided ?: false),
-                depthWrite = blend == VfxBlend.OPAQUE,
-            ) to resolvedColor
-        }
-
-        is MaterialRef.Inline -> {
-            val resolvedTexture = ref.texture.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.toString()
-                ?: WHITE_TEXTURE
-            val blend = when (ref.blend) {
-                MaterialBlend.ADDITIVE -> VfxBlend.ADDITIVE
-                MaterialBlend.BLEND -> VfxBlend.BLEND
-                MaterialBlend.OPAQUE -> if (ref.color.a < 1f) VfxBlend.BLEND else VfxBlend.OPAQUE
-            }
-            VfxMaterialSpec(
-                texture = resolvedTexture,
-                blend = blend,
-                lighting = if (ref.emissive) VfxLighting.UNLIT else VfxLighting.WORLD,
-                cull = !ref.doubleSided,
-                depthWrite = blend == VfxBlend.OPAQUE,
-            ) to ref.color
-        }
-    }
 
     companion object {
         const val WHITE_TEXTURE = "hollowengine:textures/particle/white.png"

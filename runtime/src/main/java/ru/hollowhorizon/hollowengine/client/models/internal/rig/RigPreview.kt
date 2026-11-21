@@ -3,8 +3,8 @@ package ru.hollowhorizon.hollowengine.client.models.internal.rig
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
 import ru.hollowhorizon.hollowengine.client.render.DebugLines
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 
@@ -30,10 +30,10 @@ fun interface RigPreviewFactory {
 }
 
 /**
- * Draws what an addon has hung on a model's bones. [selected] is the bone the editor is looking at.
+ * Draws what an addon has hung on a [SceneObject] hierarchy. [selected] is the bone or node the editor is looking at.
  */
 fun interface RigOverlay {
-    fun draw(model: ModelAttachment, lines: DebugLines.Batch, selected: String?)
+    fun draw(root: SceneObject, lines: DebugLines.Batch, selected: String?)
 }
 
 object RigOverlays {

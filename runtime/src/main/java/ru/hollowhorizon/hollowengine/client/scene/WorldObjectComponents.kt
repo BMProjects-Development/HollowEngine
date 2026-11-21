@@ -48,7 +48,7 @@ internal object WorldObjectComponents {
         val view = event.poseStack.last().pose()
         for (entity in WorldObjects.all(level)) {
             val context = entity.sceneObjectOrNull?.scene?.context as? ClientSceneContext ?: continue
-            if (!context.hasDraws) continue
+            if (!context.hasDraws || RenderManager.wasCollectedInWorldPass(context)) continue
             val pose = entity.pose(event.partialTick)
             val position = pose.position
             placement.translation(

@@ -4,7 +4,7 @@ import org.joml.Matrix4f
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
+import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
 import ru.hollowhorizon.hollowengine.client.vfx.VfxParticles
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxRibbonDraw.Companion.STRIDE
@@ -96,7 +96,7 @@ class VfxMeshDraw(
 /** One model renderer's worth of model instances. */
 class VfxModelDraw(
     val spec: VfxModelSpec,
-    val model: ModelAttachment,
+    val model: ClientModelMount,
     val batch: VfxParticleBatch,
 )
 

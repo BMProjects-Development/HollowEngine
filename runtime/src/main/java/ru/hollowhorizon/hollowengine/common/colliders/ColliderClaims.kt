@@ -32,7 +32,7 @@ class ColliderClaimPacket(
 }
 
 /** A collider a player says it aimed at, once the server agrees it could have. */
-internal class ColliderClaim(val hit: ColliderHit, val spec: ColliderAttachmentSpec, val gameTime: Long)
+internal class ColliderClaim(val hit: ColliderHit, val spec: Collider, val gameTime: Long)
 
 /**
  * What players claim to have aimed at. A claim holds only if the collider was within reach and near the

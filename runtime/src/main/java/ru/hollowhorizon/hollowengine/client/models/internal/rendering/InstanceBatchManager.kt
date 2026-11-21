@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.models.internal.rendering
 import com.mojang.blaze3d.systems.RenderSystem
 import org.joml.Matrix3f
 import org.joml.Matrix4f
+import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.packedLight
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
@@ -125,16 +126,22 @@ internal class KeptSlots(var material: PbrMaterial, slotCount: Int) {
     var poseVersion = Int.MIN_VALUE
 }
 
-fun RenderContext.submitStatic(
+fun submitStatic(
     geometry: StaticGeometry,
     meshes: Array<MeshSurface?>,
     kept: StaticSubmissions,
     poseVersion: Int,
     appearanceVersion: Int,
+    sceneToView: Matrix4fc,
+    light: Int,
+    overlay: Int,
+    opacity: Float,
+    wireframe: Boolean,
+    allowInstancing: Boolean,
 ) {
     val renderModelView = RenderSystem.getModelViewMatrix()
-    val modelView = Matrix4f(renderModelView).mul(stack.last().pose())
-    val modelNormal = Matrix3f(stack.last().normal())
+    val modelView = Matrix4f(renderModelView).mul(sceneToView)
+    val modelNormal = normalMatrixOf(sceneToView)
     val viewNormal = normalMatrixOf(renderModelView)
     val entityInfo = instancingEntityInfo
     val batching = allowInstancing && InstanceBatchManager.canBatch()

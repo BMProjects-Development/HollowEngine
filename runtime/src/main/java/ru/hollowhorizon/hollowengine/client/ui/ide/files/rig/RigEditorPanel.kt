@@ -43,7 +43,7 @@ internal fun RigEditorPanel(file: HollowIdeOpenFile) {
     var preview by remember(document) { mutableStateOf<RigPreview?>(null) }
 
     LaunchedEffect(document.revision) {
-        viewer.attachment.rig = document.rig
+        viewer.mount.rig = document.rig
         file.updateDirty(document.isModified)
         if (!document.isModified) return@LaunchedEffect
         delay(AutoSaveDelayMillis.milliseconds)
@@ -63,21 +63,21 @@ internal fun RigEditorPanel(file: HollowIdeOpenFile) {
 
     viewer.debugFill = { shapes ->
         if (state.showSkeleton) {
-            val colors = boneColors(document.rig, viewer.attachment.scenePoseNodes.values)
-            DebugSkeletonRenderer.fill(viewer.attachment, shapes, state.selected, colors::get)
+            val colors = boneColors(viewer.mount.sceneRoot, document.rig)
+            DebugSkeletonRenderer.fill(viewer.mount.sceneRoot, shapes, state.selected, colors::get)
         }
     }
     viewer.debugBackdrop = { lines -> lines.floor() }
     viewer.decalOverlay = { key -> state.partSelection.picksDecal(key) }
     viewer.debugDraw = { lines ->
         if (state.showSkeleton) {
-            lines.ikOverlay(document.rig, viewer.attachment.scenePoseNodes.values, state.partSelection)
+            lines.ikOverlay(viewer.mount.sceneRoot, state.partSelection, document.rig)
         }
         if (state.showColliders) {
-            lines.colliders(previewColliders(document.rig, viewer.attachment.scenePoseNodes.values), state.partSelection)
+            lines.colliders(previewColliders(document.rig, viewer.mount.scenePoseNodes.values), state.partSelection)
             lines.soundAreas(document.rig, viewer.nodes, state.partSelection)
             lines.decalShapes(document.rig, viewer.nodes, state.partSelection)
-            RigOverlays.all.forEach { it.draw(viewer.attachment, lines, state.selected) }
+            RigOverlays.all.forEach { it.draw(viewer.mount.sceneRoot, lines, state.selected) }
             preview?.draw(lines)
         }
     }
@@ -152,9 +152,9 @@ private fun GenerateButton(document: HollowIdeRigDocument, viewer: ModelViewerSt
         anchorBounds = anchor,
         items = generators.map { entry ->
             UiDropdownItem(entry.titleKey.lang, mark = UiMenuParts.icon(entry.icon)) {
-                viewer.attachment.ensureReady()
-                val attachment = viewer.attachment
-                val source = RigGenerationSource(attachment.model, attachment.scenePoseNodes.values)
+                viewer.mount.ensureReady()
+                val mount = viewer.mount
+                val source = RigGenerationSource(mount.model, mount.scenePoseNodes.values)
                 document.edit(label = UndoLabel(entry.titleKey)) { entry.generator.generate(source, it) }
             }
         },
@@ -270,13 +270,13 @@ internal class RigEditorState(private val document: RigEditing, modelId: String)
 
 private fun RigPreview?.toggled(viewer: ModelViewerState): RigPreview? {
     if (this != null) {
-        viewer.instance.animator.remove(RigPreviewLayer.ID)
+        viewer.animator.remove(RigPreviewLayer.ID)
         close()
         return null
     }
 
     val started = RigPreviews.create() ?: return null
-    viewer.instance.animator.add(RigPreviewLayer(started))
+    viewer.animator.add(RigPreviewLayer(started))
     return started
 }
 

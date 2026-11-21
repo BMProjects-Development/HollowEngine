@@ -3,6 +3,7 @@ import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.Tag
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.attachments.components.Model as ModelSpec
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyNodePlacement
 import ru.hollowhorizon.hollowengine.common.utils.bytebuf.ByteBufFormat
@@ -47,7 +48,7 @@ class ModelRigOverlayTests {
 
     private val asset = ModelRig(
         bones = mapOf(
-            "Hand" to RigBone(alias = "right_hand", attachments = listOf(ItemSlotAttachmentSpec("item"), VfxComponent("glow", effect = "a:vfx/glow.vfx"))),
+            "Hand" to RigBone(alias = "right_hand", attachments = listOf(ItemSlot("item"), VfxComponent("glow", effect = "a:vfx/glow.vfx"))),
             "Head" to RigBone(hidden = true),
         ),
         attachments = listOf(VfxComponent("aura", effect = "a:vfx/aura.vfx")),
@@ -62,13 +63,13 @@ class ModelRigOverlayTests {
     fun `an attachment with a taken id replaces the file's in its place, a new one goes last`() {
         val instance = ModelRig(
             bones = mapOf(
-                "Hand" to RigBone(attachments = listOf(VfxComponent("glow", effect = "b:vfx/fire.vfx"), ModelAttachmentSpec("sword", model = "b:models/sword.glb"))),
+                "Hand" to RigBone(attachments = listOf(VfxComponent("glow", effect = "b:vfx/fire.vfx"), ModelSpec(model = "b:models/sword.glb", id = "sword"))),
             ),
         )
         val hand = asset.overlay(instance).bone("Hand")!!
         assertEquals(listOf("item", "glow", "sword"), hand.attachments.map { it.rigId })
         assertEquals("b:vfx/fire.vfx", (hand.attachments[1] as VfxComponent).effect)
-        assertEquals(RigItemSlot.MAINHAND, (hand.attachments[0] as ItemSlotAttachmentSpec).slot)
+        assertEquals(RigItemSlot.MAINHAND, (hand.attachments[0] as ItemSlot).slot)
         assertEquals("right_hand", hand.alias)
     }
 
@@ -76,7 +77,7 @@ class ModelRigOverlayTests {
     fun `bones and model attachments the entity adds join those of the file`() {
         val instance = ModelRig(
             bones = mapOf("Tail" to RigBone(hidden = true), "Head" to RigBone(alias = "skull")),
-            attachments = listOf(ModelAttachmentSpec("lamp", model = "b:models/lamp.glb")),
+            attachments = listOf(ModelSpec(model = "b:models/lamp.glb", id = "lamp")),
         )
         val merged = asset.overlay(instance)
         assertEquals(setOf("Hand", "Head", "Tail"), merged.bones.keys)

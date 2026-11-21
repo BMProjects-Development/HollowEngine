@@ -21,13 +21,19 @@ import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderContext
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstance
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MODEL_RENDER_PARAMS_KEY
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelRenderParams
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.isNodeVisible
 import ru.hollowhorizon.hollowengine.client.render.*
+import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.scene.ModelPoseDriver
+import ru.hollowhorizon.hollowengine.client.scene.mountModelAsset
+import ru.hollowhorizon.hollowengine.client.sounds.sounds
+import ru.hollowhorizon.hollowengine.client.vfx.vfx
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
@@ -60,10 +66,11 @@ class ModelViewerState(model: String) : OrbitCamera {
     var model: String by mutableStateOf(model)
         private set
 
-    var instance: ModelInstance by mutableStateOf(loadInstance(model))
+    var mount: ClientModelMount by mutableStateOf(loadModel(model))
         private set
 
-    val attachment: ModelAttachment get() = instance.attachment
+    internal val poseDriver = ModelPoseDriver()
+    val animator: ModelAnimator get() = poseDriver.animator
 
     override var yaw by mutableStateOf(0f)
     override var pitch by mutableStateOf(0f)
@@ -103,7 +110,7 @@ class ModelViewerState(model: String) : OrbitCamera {
     var debugDraw: ((DebugLines.Batch) -> Unit)? = null
     private var lastRect = UiRect.Zero
 
-    val modelFlow: StateFlow<Model> get() = attachment.flow
+    val modelFlow: StateFlow<Model> get() = mount.flow
 
     /** One wheel notch; the scale springs to where it sends it. */
     fun zoomBy(scrollY: Float) = zoomSpring.scroll(scrollY)
@@ -113,27 +120,27 @@ class ModelViewerState(model: String) : OrbitCamera {
     /** The model's runtime node hierarchy (roots), for inspection UIs. */
     val nodes: List<SceneObject>
         get() {
-            attachment.ensureReady()
-            return attachment.nodes
+            mount.ensureReady()
+            return mount.nodes
         }
 
     /** Snapshot of the loaded animations (empty while the model is still streaming in). */
     val animations: List<AnimationClip>
         get() {
-            attachment.ensureReady()
-            return attachment.animations.toList()
+            mount.ensureReady()
+            return mount.animations.toList()
         }
 
     val triangles: Int
         get() {
-            attachment.ensureReady()
-            return attachment.triangles
+            mount.ensureReady()
+            return mount.triangles
         }
 
     val shapekeys: Int
         get() {
-            attachment.ensureReady()
-            return attachment.shapekeys
+            mount.ensureReady()
+            return mount.shapekeys
         }
 
     val currentAnimation: AnimationClip? get() = animations.getOrNull(selectedAnimation)
@@ -142,7 +149,7 @@ class ModelViewerState(model: String) : OrbitCamera {
         get() {
             val animation = currentAnimation ?: return 0f
             if (animation.duration <= 0f) return 0f
-            return ((instance.animator.layerTime(previewLayerId(animation.name)) ?: 0f) / animation.duration).coerceIn(
+            return ((animator.layerTime(previewLayerId(animation.name)) ?: 0f) / animation.duration).coerceIn(
                 0f, 1f
             )
         }
@@ -164,7 +171,7 @@ class ModelViewerState(model: String) : OrbitCamera {
 
     /** Centers the model and zooms it to fill [share] of the panel; false while it has no geometry to measure. */
     fun frame(share: Float = FRAME_SHARE): Boolean {
-        val bounds = attachment.calculateBounds() ?: return false
+        val bounds = mount.calculateBounds() ?: return false
         val size = bounds.span
         if (size <= 0f) return false
         focus(bounds.center)
@@ -214,7 +221,7 @@ class ModelViewerState(model: String) : OrbitCamera {
         val head = MutableVec3f()
         val tail = MutableVec3f()
 
-        return SkeletonLayout.of(attachment).mapNotNull { bone ->
+        return SkeletonLayout.of(mount.sceneRoot).mapNotNull { bone ->
             matrix.transform(bone.head, 1f, head)
             matrix.transform(bone.tail, 1f, tail)
             val distance = distanceToSegment(x, y, head, tail)
@@ -312,8 +319,10 @@ class ModelViewerState(model: String) : OrbitCamera {
         animations.indices.forEach { index ->
             animationContext.variables[animationWeightVariables[index]] = animationWeights[animations[index].name] ?: 0f
         }
-        instance.update(animationContext)
-        attachment.updatePreviewSystems(playsSounds, effectClock?.invoke(), effectEmitting)
+        poseDriver.update(mount, animationContext)
+        val sceneContext = mount.sceneRoot.scene.context as? ClientSceneContext
+        sceneContext?.sounds?.updateAudition(playsSounds)
+        sceneContext?.vfx?.updatePreview(effectClock?.invoke(), effectEmitting)
 
         GL33.glDepthFunc(GL33.GL_LEQUAL)
 
@@ -328,8 +337,8 @@ class ModelViewerState(model: String) : OrbitCamera {
         stack.mulPose(Quaternionf().rotateY((yaw + PREVIEW_FRONT_YAW) * Mth.DEG_TO_RAD))
         stack.translate(-pivot.x, -pivot.y, -pivot.z)
 
-        val attachment = attachment
-        val bounds = if (showBoundingBox) attachment.calculateBounds() else null
+        val current = mount
+        val bounds = if (showBoundingBox) current.calculateBounds() else null
 
         if (showWireframe) GL33.glPolygonMode(GL33.GL_FRONT_AND_BACK, GL33.GL_LINE)
         RenderSystem.setShaderLights(CUSTOM_IMGUI_LIGHT_0, CUSTOM_IMGUI_LIGHT_1)
@@ -338,16 +347,14 @@ class ModelViewerState(model: String) : OrbitCamera {
         val modelToPanel = stack.last().pose()
         panelToModel.set(modelToPanel).invert()
         previewFrame.clear()
-        val context = RenderContext(
-            stack,
-            bufferSource,
-            LightTexture.FULL_BRIGHT,
-            OverlayTexture.NO_OVERLAY,
-            wireframe = showWireframe,
-            sceneFrame = previewFrame,
-        )
         try {
-            attachment.pipeline.render(context)
+            sceneContext?.collect(previewFrame, modelToPanel, LightTexture.FULL_BRIGHT)
+            val opaqueView = RenderView(
+                modelView = Matrix4f(RenderSystem.getModelViewMatrix()),
+                projection = Matrix4f(RenderSystem.getProjectionMatrix()),
+                isPreview = true,
+            ).with(MODEL_RENDER_PARAMS_KEY, ModelRenderParams(wireframe = showWireframe))
+            previewFrame.execute(opaqueView) { it == RenderPasses.OPAQUE }
             bufferSource.endBatch()
             val decals = previewFrame.decalsOrNull()?.draws.orEmpty()
             drawDecals(decals + decals.filter { draw -> draw.key?.let { decalOverlay?.invoke(it) } == true }
@@ -422,7 +429,8 @@ class ModelViewerState(model: String) : OrbitCamera {
         previewFrame.vfxOrNull()?.bindings?.forEach { binding ->
             binding.instance.collect(effectFrame, binding.placement.mulLocal(panelToModel))
         }
-        if (effectFrame.isEmpty && previewFrame.activePasses(isPreview = true).isEmpty()) return
+        val remainingPasses = previewFrame.activePasses(isPreview = true) { it.order > RenderPasses.OPAQUE.order }
+        if (effectFrame.isEmpty && remainingPasses.isEmpty()) return
 
         val modelView = RenderSystem.getModelViewStack()
         modelView.pushMatrix()
@@ -436,7 +444,7 @@ class ModelViewerState(model: String) : OrbitCamera {
             if (!effectFrame.isEmpty) VfxFrameRenderer.renderInPanel(effectFrame, view)
             previewFrame.execute(
                 RenderView(mv, proj, time, isPreview = true, viewToLocal = panelToModel).with(VFX_VIEW_KEY, view),
-            )
+            ) { it.order > RenderPasses.OPAQUE.order }
         } finally {
             modelView.popMatrix()
             RenderSystem.applyModelViewMatrix()
@@ -451,7 +459,7 @@ class ModelViewerState(model: String) : OrbitCamera {
         configuredAnimationNames = names
         animationWeightVariables = names.indices.map(::previewWeightVariable)
         animationContext.variables.clear()
-        instance.animator.configure(
+        animator.configure(
             model = null, animations = AnimationsComponent(
                 clips = names.mapIndexed { index, animation ->
                     ClipAnimationLayerSpec(
@@ -466,13 +474,12 @@ class ModelViewerState(model: String) : OrbitCamera {
         )
     }
 
-    private fun loadInstance(model: String): ModelInstance = ModelInstance(
-        try {
+    private fun loadModel(model: String): ClientModelMount = try {
         require(model.isValidRL()) { "Invalid model id: $model" }
-        ModelAttachment(model)
+        mountModelAsset(model)
     } catch (_: Exception) {
-        ModelAttachment(ModelLoader.FALLBACK_MODEL)
-    })
+        mountModelAsset(ModelLoader.FALLBACK_MODEL)
+    }
 
     companion object {
         private const val PREVIEW_FRONT_YAW = 180f
@@ -495,8 +502,8 @@ private const val ModelGridSpacing = 36f
 private val ModelGridColor = UiColor(0.62f, 0.7f, 0.85f, 0.14f)
 
 /**
- * A 3D model preview: renders [state]'s [ModelAttachment] through the raw-GL
- * canvas primitive ([drawBehind] + `drawGl`).
+ * A 3D model preview: renders [state]'s [ClientModelMount] through the unified [RenderFrame]
+ * inside a raw-GL canvas primitive ([drawBehind] + `drawGl`).
  */
 @Composable
 fun Model(
@@ -520,7 +527,10 @@ fun Model(
                 state.offsetX += event.deltaX / scale
                 state.offsetY += event.deltaY / scale
             } else {
-                state.orbitTo((state.yaw + event.deltaX / 3f) % 360f, (state.pitch + event.deltaY / 3f).coerceIn(-90f, 90f))
+                state.orbitTo(
+                    (state.yaw + event.deltaX / 3f) % 360f,
+                    (state.pitch + event.deltaY / 3f).coerceIn(-90f, 90f)
+                )
             }
             event.consume()
         }.onScroll { event ->

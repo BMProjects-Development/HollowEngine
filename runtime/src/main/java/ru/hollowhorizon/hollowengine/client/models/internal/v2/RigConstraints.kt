@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
@@ -16,7 +17,8 @@ fun applyRigConstraintsToPose(
     grounding: RigGroundingState? = null,
     scaleMeshes: ((SceneObject, Vec3f) -> Unit)? = null,
 ) {
-    val chains = rig.ikChains()
+    val sceneChains = collectSceneIkChains(pose)
+    val chains = sceneChains.ifEmpty { rig.ikChains() }
     if (chains.isEmpty()) return
     val nodes = HashMap<String, SceneObject>()
     pose.forEach { nodes.putIfAbsent(it.poseName, it) }
@@ -24,12 +26,21 @@ fun applyRigConstraintsToPose(
         if (factor != 1f || scaleMeshes != null) stretchBranches(links, factor, scaleMeshes)
     }
     val grounded = chains.filter { it.second.ground }
-    val planted = if (grounding != null && grounded.isNotEmpty()) plantFeet(grounded, nodes, rig, context, grounding) else emptyMap()
+    val planted = if (grounding != null && grounded.isNotEmpty()) plantFeet(grounded, nodes, context, grounding) else emptyMap()
 
     chains.forEach { (bone, chain) ->
         val end = nodes[bone] ?: return@forEach
-        if (!chain.ground) solveChain(chain, end, nodes, rig, context, goal = null, steps = false, stretch)
-        else planted[groundKey(bone, chain)]?.let { solveChain(chain, end, nodes, rig, context, it.goal, steps = it.raised, stretch) }
+        if (!chain.ground) solveChain(chain, end, context, goal = null, steps = false, stretch)
+        else planted[groundKey(bone, chain)]?.let { solveChain(chain, end, context, it.goal, steps = it.raised, stretch) }
+    }
+}
+
+private fun collectSceneIkChains(pose: Collection<SceneObject>): List<Pair<String, IkChain>> = buildList {
+    for (node in pose) {
+        if (!node.isActive) continue
+        for ((id, component) in node.components) {
+            if (component is IkChain && node.componentEnabled(id)) add(node.poseName to component)
+        }
     }
 }
 
@@ -40,24 +51,56 @@ fun SceneObject.restModelMatrix(): Mat4f {
 }
 
 /** The bones a chain hung on [end] bends, from its root down to [end] itself. */
-fun IkChainSpec.links(end: SceneObject): List<SceneObject> {
+fun IkChain.links(end: SceneObject): List<SceneObject> {
     val links = mutableListOf(end)
     while (links.size <= bones) links += links.last().poseParent ?: break
     return links.asReversed()
 }
 
-/** Where the target named [id] stands in model space, turned as it is turned; null when the rig has none. */
-fun ModelRig.ikTargetMatrix(id: String, nodes: (String) -> SceneObject?): Mat4f? {
-    if (id.isBlank()) return null
-    val (bone, _) = ikTarget(id) ?: return null
-    return if (bone == null) Mat4f.IDENTITY else nodes(bone)?.modelMatrix()
+/**
+ * Resolves any scene node addressed by [address] into the model space of [reference].
+ */
+fun resolveIkNodeMatrix(address: SceneAddress?, reference: SceneObject): Mat4f? {
+    if (address == null) return null
+    var top = reference
+    while (true) top = top.poseParent ?: break
+    val modelRoot = top.parent
+    val target = if (address.instanceId == SceneAddress.SELF) {
+        modelRoot?.let { root ->
+            if (address.importedPath.isEmpty()) root
+            else root.createdId?.let { root.scene.resolve(SceneAddress(it, address.importedPath)) }
+        }
+    } else {
+        reference.scene.resolve(address)
+    } ?: return null
+    if (target === modelRoot) return Mat4f.IDENTITY
+
+    val chain = ArrayList<SceneObject>()
+    var current: SceneObject? = target
+    while (current != null && current !== modelRoot) {
+        chain += current
+        current = current.parent
+    }
+    if (current === modelRoot) {
+        val result = MutableMat4f()
+        for (index in chain.lastIndex downTo 0) {
+            result.mul(chain[index].localTransform.matrixF)
+        }
+        return result
+    }
+
+    if (modelRoot == null) return target.worldTransform
+    val inverseRoot = MutableMat4f()
+    return if (modelRoot.worldTransform.invert(inverseRoot)) {
+        inverseRoot.mul(target.worldTransform)
+    } else {
+        target.worldTransform
+    }
 }
 
 private fun solveChain(
-    chain: IkChainSpec,
+    chain: IkChain,
     end: SceneObject,
-    nodes: Map<String, SceneObject>,
-    rig: ModelRig,
     context: AnimatorEvaluationContext,
     goal: Vec3f?,
     steps: Boolean,
@@ -73,14 +116,14 @@ private fun solveChain(
     }
 
     val joints = links.map { it.modelMatrix().getTranslation() }
-    val target = rig.ikTargetMatrix(chain.target, nodes::get)
+    val target = resolveIkNodeMatrix(chain.target, end)
     val reached = goal ?: target?.getTranslation() ?: joints.last()
     if (reached.distance(joints.last()) < UNMOVED && (chain.end != IkEndRotation.TARGET || target == null)) {
         if (chain.stretch > 1f) stretchGeometry(links, 1f)
         return
     }
 
-    val pole = rig.ikTargetMatrix(chain.pole, nodes::get)?.getTranslation()
+    val pole = resolveIkNodeMatrix(chain.pole, end)?.getTranslation()
     val bendAxis = IkSolver.rotate(Vec3f.X_AXIS, links.first().modelRotation())
     val reach = restReach(links)
     var solution = IkSolver.solve(joints, reached, pole, bendAxis, chain.stretch, reach)

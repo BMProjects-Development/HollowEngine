@@ -2,9 +2,7 @@ package ru.hollowhorizon.hollowengine.addons.physics.rig
 
 import ru.hollowhorizon.hollowengine.addons.physics.rotated
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.RigOverlay
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.client.render.DebugLines
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.componentsOfType
@@ -14,35 +12,56 @@ import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
 /**
- * Joints, that rig holds and its bodies together with, where they are on the model now.
+ * Joints that hold a [SceneObject] rig's physics bodies together, drawn at their live transforms.
  */
 object PhysicsRigOverlay : RigOverlay {
     const val ID = "hollowengine:physics/bodies"
 
-    override fun draw(model: ModelAttachment, lines: DebugLines.Batch, selected: String?) {
-        val bones = model.nodes.flatMap { it.walkPoseNodes() }
-        val bodies = bones.filter { it.componentsOfType<RigidBodyAttachmentSpec>().isNotEmpty() }
+    override fun draw(root: SceneObject, lines: DebugLines.Batch, selected: String?) {
+        val nodes = collectActiveNodes(root)
+        val bodies = nodes.filter { it.componentsOfType<RigidBody>().isNotEmpty() }
         if (bodies.isEmpty()) return
 
-        val byName = bodies.associateBy { it.poseName }
+        val bodySet = bodies.toSet()
+        val byName = HashMap<String, SceneObject>(bodies.size * 2)
+        for (body in bodies) {
+            if (body.modelSource != null) byName.putIfAbsent(body.poseName, body)
+            byName.putIfAbsent(body.name, body)
+        }
         val position = MutableVec3f()
         val rotation = MutableQuatF()
 
         bodies.forEach { node ->
             node.worldTransform.decompose(position, rotation, null)
 
-            node.componentsOfType<JointAttachmentSpec>().firstOrNull()?.let { joint ->
-                val parent = byName[joint.parent] ?: node.bodyAncestor(bodies.toSet()) ?: return@let
+            node.componentsOfType<Joint>().firstOrNull()?.let { joint ->
+                val parent = joint.parent.takeIf(String::isNotBlank)?.let(byName::get)
+                    ?: node.bodyAncestor(bodySet)
+                    ?: return@let
                 lines.line(node.origin(), parent.origin(), JOINT_COLOR)
 
-                if (node.poseName == selected) drawLimits(lines, node, joint.limits, QuatF(rotation))
+                val isSelected = selected != null &&
+                    ((node.modelSource != null && node.poseName == selected) || node.name == selected)
+                if (isSelected) drawLimits(lines, node, joint.limits, QuatF(rotation))
             }
         }
     }
 
+    private fun collectActiveNodes(root: SceneObject): List<SceneObject> {
+        val collected = ArrayList<SceneObject>()
+        fun visit(node: SceneObject) {
+            if (node.isRemoved || !node.isActive) return
+            collected += node
+            for (child in node.children) visit(child)
+        }
+        visit(root)
+        return collected
+    }
+
     private fun drawLimits(lines: DebugLines.Batch, node: SceneObject, limits: JointLimits, rotation: QuatF) {
         val origin = node.origin()
-        val radius = node.poseChildren.firstOrNull()?.let { (it.origin() - origin).length() * LIMIT_REACH }
+        val nextChild = node.poseChildren.firstOrNull() ?: node.children.firstOrNull()
+        val radius = nextChild?.let { (it.origin() - origin).length() * LIMIT_REACH }
             ?.takeIf { it > MIN_LIMIT_RADIUS } ?: DEFAULT_LIMIT_RADIUS
 
         AXES.forEachIndexed { index, axis ->
@@ -64,10 +83,10 @@ object PhysicsRigOverlay : RigOverlay {
     private fun SceneObject.origin(): Vec3f = MutableVec3f().also { worldTransform.transform(Vec3f.ZERO, 1f, it) }
 
     private fun SceneObject.bodyAncestor(bodies: Set<SceneObject>): SceneObject? {
-        var current = poseParent
+        var current = parent
         while (current != null) {
             if (current in bodies) return current
-            current = current.poseParent
+            current = current.parent
         }
         return null
     }

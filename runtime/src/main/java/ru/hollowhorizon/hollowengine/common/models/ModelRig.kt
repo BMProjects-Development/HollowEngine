@@ -6,9 +6,7 @@ import kotlinx.serialization.*
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientItemSlot
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
@@ -142,30 +140,9 @@ data class RigBone(
 @SerialName("hollowengine:rig/item")
 @EditorName("hollowengine.gui.rig_editor.kind_item")
 @Runtime(ClientItemSlot::class, LogicalSide.CLIENT)
-data class ItemSlotAttachmentSpec(
+data class ItemSlot(
     @EditorHidden val id: String = "item",
     val slot: RigItemSlot = RigItemSlot.MAINHAND,
-)
-
-/**
- * Another model hung on a bone, or on the model itself: a sword in a hand, a lamp on a post. It brings its
- * own rig file and can be dressed further with [rig], so models nest as deep as needed.
- */
-@Serializable
-@SerialName("hollowengine:rig/model")
-@EditorName("hollowengine.gui.rig_editor.kind_model")
-@EditorIcon("hollowengine:textures/gui/icons/files/model.svg")
-data class ModelAttachmentSpec(
-    @EditorHidden val id: String = "model",
-    @EditorName("hollowengine.gui.rig_editor.kind_model") @EditorAsset(
-        "gltf",
-        "glb",
-        "geo.json",
-        "fbx",
-        "obj",
-        "bbmodel"
-    ) val model: String = "",
-    @EditorHidden val rig: ModelRig = ModelRig.EMPTY,
 )
 
 @Serializable

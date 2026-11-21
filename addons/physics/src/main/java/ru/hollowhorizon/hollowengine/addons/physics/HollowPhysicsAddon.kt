@@ -42,13 +42,13 @@ class HollowPhysicsAddon : HollowAddonEntrypoint {
             RagdollState(spec as RagdollStateSpec)
         }.closeWith(scope)
 
-        RigAttachmentTypes.register(RigidBodyAttachmentSpec.TYPE).closeWith(scope)
+        RigAttachmentTypes.register(RigidBody.TYPE).closeWith(scope)
         registerComponent(
-            ComponentDescriptor(RigidBodyAttachmentSpec.TYPE_ID.rl, RigidBodyAttachmentSpec::class, RigidBodyAttachmentSpec.serializer())
+            ComponentDescriptor(RigidBody.TYPE_ID.rl, RigidBody::class, RigidBody.serializer())
         ).closeWith(scope)
-        RigAttachmentTypes.register(JointAttachmentSpec.TYPE).closeWith(scope)
+        RigAttachmentTypes.register(Joint.TYPE).closeWith(scope)
         registerComponent(
-            ComponentDescriptor(JointAttachmentSpec.TYPE_ID.rl, JointAttachmentSpec::class, JointAttachmentSpec.serializer())
+            ComponentDescriptor(Joint.TYPE_ID.rl, Joint::class, Joint.serializer())
         ).closeWith(scope)
 
         PhysicsColliderShapes.TYPES.forEach { type ->

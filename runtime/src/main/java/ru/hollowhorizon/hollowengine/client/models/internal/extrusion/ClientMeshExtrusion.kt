@@ -1,41 +1,48 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.extrusion
 
 import com.mojang.blaze3d.systems.RenderSystem
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderContext
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderPipeline
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshModifier
+import org.joml.Matrix4fc
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshes
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.meshSurfaces
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
+import ru.hollowhorizon.hollowengine.client.scene.findEnclosingModelMount
 import ru.hollowhorizon.hollowengine.common.models.MeshExtrusionSpec
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
+import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import java.util.UUID
+import java.util.*
 import kotlin.math.abs
 
 /**
- * Client-side lifecycle for a [MeshExtrusionSpec] component on a [SceneObject], extruding the owning node's
- * [MeshSurface]s and applying spec updates through [change].
+ * Client-side lifecycle and [Renderable] for a [MeshExtrusionSpec] component on a [SceneObject].
+ *
+ * Suppresses the owning node's extrudable [MeshSurface]s once built and submits the extruded geometry
+ * directly into [ModelMeshBucket] inside [RenderFrame].
  */
 internal class ClientMeshExtrusion(
     val owner: SceneObject,
     val id: UUID,
     private var spec: MeshExtrusionSpec,
-) : ComponentLifecycle, MeshModifier {
+) : ComponentLifecycle, Renderable {
     private var layers: List<Layer> = emptyList()
-    private var onAppearanceChanged: (() -> Unit)? = null
     private var active = false
 
-    override val order: Int get() = 100
-
-    override val boundsMargin: Float
+    val boundsMargin: Float
         get() = if (active) abs(spec.thickness) * ExtrusionMesh.MITER_LIMIT else 0f
+
+    override val hasDraws: Boolean get() = active
 
     override fun activate() {
         active = true
+        notifyMountAppearance()
     }
 
     override fun change(value: Any) {
         val next = value as? MeshExtrusionSpec ?: return
         spec = next
+        notifyMountAppearance()
     }
 
     override fun suspend() {
@@ -47,36 +54,35 @@ internal class ClientMeshExtrusion(
         active = false
         releaseAll()
         layers = emptyList()
-        onAppearanceChanged = null
     }
 
-    override fun bind(
-        surfaces: List<MeshSurface>,
-        poseNodes: () -> Map<Int, SceneObject>,
-        onAppearanceChanged: () -> Unit,
-    ) {
-        val extrudable = surfaces.filter { it.primitive.supportsExtrusion }
-        val same = layers.size == extrudable.size && layers.indices.all { layers[it].source === extrudable[it] }
-        this.onAppearanceChanged = onAppearanceChanged
-        if (same) return
-        releaseAll()
-        layers = extrudable.map { Layer(it, poseNodes) }
-    }
+    override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
+        if (!active || !owner.isActive || !owner.modelVisible) return
+        val claimKey = SceneComponentKey(owner, id)
+        if (!frame.claim(claimKey)) return
 
-    override fun collectCommands(pipeline: RenderPipeline) {
-        if (layers.isEmpty()) return
-        pipeline.requireImmediateMeshes()
-        pipeline.addPreparation {
-            if (active && owner.modelVisible) layers.forEach(Layer::prepare)
+        syncLayers()
+        val current = layers
+        if (current.isEmpty()) return
+
+        val bucket = frame.modelMeshes()
+        bucket.addPreparation {
+            if (active && owner.modelVisible) current.forEach(Layer::prepare)
         }
-        if (layers.any { it.source.primitive.isDynamic }) {
-            pipeline.addSkinnable {
-                if (active && owner.modelVisible) layers.forEach(Layer::deform)
+        for (layer in current) {
+            bucket.submitLazyStandalone(sceneToView, light) {
+                if (active && owner.modelVisible) layer.mesh else null
             }
         }
-        pipeline.addVAORenderable {
-            if (active && owner.modelVisible) layers.forEach { it.draw(this) }
-        }
+    }
+
+    private fun syncLayers() {
+        val extrudable = owner.meshSurfaces().filter { it.primitive.supportsExtrusion }
+        if (layers.size == extrudable.size && layers.indices.all { layers[it].source === extrudable[it] }) return
+        releaseAll()
+        val mount = findEnclosingModelMount(owner)
+        val poseNodes: () -> Map<Int, SceneObject> = mount?.let { it::scenePoseNodes } ?: ::emptyMap
+        layers = extrudable.map { Layer(it, poseNodes) }
     }
 
     private fun releaseAll() {
@@ -86,12 +92,17 @@ internal class ClientMeshExtrusion(
         else RenderSystem.recordRenderCall { current.forEach(Layer::release) }
     }
 
+    private fun notifyMountAppearance() {
+        findEnclosingModelMount(owner)?.appearanceChanged()
+    }
+
     private inner class Layer(
         val source: MeshSurface,
         private val poseNodes: () -> Map<Int, SceneObject>,
     ) {
         private var prepared: Key? = null
-        private var mesh: MeshSurface? = null
+        var mesh: MeshSurface? = null
+            private set
 
         fun prepare() {
             val texture = if (spec.thickness != 0f) MaterialTexelMasks.texture(source.material) else null
@@ -121,16 +132,6 @@ internal class ClientMeshExtrusion(
             replaceSource(primitive != null)
         }
 
-        fun deform() {
-            val mesh = mesh ?: return
-            mesh.primitive.standaloneRenderer().deform(mesh)
-        }
-
-        fun draw(context: RenderContext) {
-            val mesh = mesh ?: return
-            mesh.primitive.standaloneRenderer().draw(context, mesh)
-        }
-
         fun release() {
             mesh?.primitive?.destroy()
             mesh = null
@@ -140,7 +141,7 @@ internal class ClientMeshExtrusion(
 
         private fun replaceSource(replaced: Boolean) {
             if (source.setSuppressedBy(this@ClientMeshExtrusion, replaced)) {
-                onAppearanceChanged?.invoke()
+                notifyMountAppearance()
             }
         }
     }
@@ -150,3 +151,6 @@ internal class ClientMeshExtrusion(
 
 internal fun SceneObject.meshExtrusions(): List<ClientMeshExtrusion> =
     components.keys.mapNotNull { id -> if (componentEnabled(id)) componentLifecycle(id) as? ClientMeshExtrusion else null }
+
+internal fun SceneObject.meshExtrusionBoundsMargin(): Float =
+    meshExtrusions().maxOfOrNull(ClientMeshExtrusion::boundsMargin) ?: 0f

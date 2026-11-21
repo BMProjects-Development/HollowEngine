@@ -8,7 +8,7 @@ import ru.hollowhorizon.hollowengine.addons.physics.world.PhysicsWorld
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.models.BoneMask
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.RigBone
@@ -27,12 +27,12 @@ class RagdollFromRigTests {
     private fun offset(x: Float = 0f, y: Float = 0f) = TrsTransformF().apply { translate(Vec3f(x, y, 0f)) }
 
     /** A box collider of [size] around [center] on a bone, the body made of it, and a joint to [parent]. */
-    private fun body(collider: String, size: Vec3f, center: Vec3f = Vec3f.ZERO, parent: String? = null, joint: JointAttachmentSpec? = null) =
+    private fun body(collider: String, size: Vec3f, center: Vec3f = Vec3f.ZERO, parent: String? = null, joint: Joint? = null) =
         RigBone(
             attachments = listOfNotNull(
-                ColliderAttachmentSpec(id = collider, offset = center, size = size),
-                RigidBodyAttachmentSpec(),
-                joint ?: parent?.let { JointAttachmentSpec(parent = it) },
+                Collider(id = collider, offset = center, size = size),
+                RigidBody(),
+                joint ?: parent?.let { Joint(parent = it) },
             ),
         )
 
@@ -121,7 +121,7 @@ class RagdollFromRigTests {
         val rig = ModelRig(
             bones = mapOf(
                 "thigh" to body("thigh", leg),
-                "shin" to body("shin", leg, joint = JointAttachmentSpec(parent = "thigh", limits = JointLimits.hinge(min = -120f, max = 0f))),
+                "shin" to body("shin", leg, joint = Joint(parent = "thigh", limits = JointLimits.hinge(min = -120f, max = 0f))),
             ),
         )
         val target = PoseTarget(sceneModel(thigh).poseTarget().poseNodesByIndex, emptyMap(), rig = rig)

@@ -9,7 +9,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.hostYawDegrees
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
-import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.scene.Scene
@@ -21,17 +20,17 @@ import kotlin.math.sqrt
 class EntityCollider(
     val name: String,
     val bone: String?,
-    val spec: ColliderAttachmentSpec,
+    val spec: Collider,
     val volume: ColliderVolume,
 )
 
-internal val ModelRig.colliders: List<Pair<String?, ColliderAttachmentSpec>>
-    get() = allAttachments().mapNotNull { (bone, spec) -> (spec as? ColliderAttachmentSpec)?.let { bone to it } }
+internal val ModelRig.colliders: List<Pair<String?, Collider>>
+    get() = allAttachments().mapNotNull { (bone, spec) -> (spec as? Collider)?.let { bone to it } }
 
 fun ModelRig.hasColliders(modes: (ColliderModes) -> Boolean = { true }): Boolean =
-    attachments.any { it is ColliderAttachmentSpec && modes(it.modes) } || bones.values.any { bone ->
+    attachments.any { it is Collider && modes(it.modes) } || bones.values.any { bone ->
         bone.attachments.any {
-            it is ColliderAttachmentSpec && modes(it.modes)
+            it is Collider && modes(it.modes)
         }
     }
 
@@ -61,11 +60,79 @@ internal fun ModelRig.placeCollidersOnPose(
     }
 }
 
+/**
+ * Places every enabled [Collider] in this active [SceneObject] branch onto the world
+ * around [origin]. [toEntity] transforms scene space to linear world space around [origin].
+ *
+ * When [includeModelMounts] is false, subtrees under mounted models (`isModelMount`) are skipped so
+ * tick-based collider tracks can combine posed models with standalone `SceneObject` colliders without
+ * duplicating mounted models.
+ */
+internal fun SceneObject.placeSceneColliders(
+    toEntity: Mat4f,
+    origin: Vec3,
+    alignedScaleMatrix: Mat4f = toEntity,
+    includeModelMounts: Boolean = true,
+): List<EntityCollider> {
+    if (isRemoved || !isActive) return emptyList()
+    if (!includeModelMounts && isModelMount) return emptyList()
+    val placed = ArrayList<EntityCollider>()
+    fun visit(node: SceneObject, modelScale: Mat4f) {
+        if (node.isRemoved || !node.isActive) return
+        if (!includeModelMounts && node.isModelMount) return
+        val nextModelScale = if (node.isModelMount && modelScale === toEntity) {
+            toEntity.mul(node.worldTransform, MutableMat4f())
+        } else {
+            modelScale
+        }
+        val canHoldColliders = node.modelSource == null || node.acceptsPose
+        if (canHoldColliders) {
+            var holder: Mat4f? = null
+            val boneName = if (node.modelSource != null) node.poseName else null
+            for ((id, component) in node.components) {
+                if (component !is Collider || !node.componentEnabled(id)) continue
+                val transform = holder ?: toEntity.mul(node.worldTransform, MutableMat4f()).also { holder = it }
+                val alignedScale = if (node.modelSource == null && modelScale === toEntity) transform else nextModelScale
+                placed += EntityCollider(component.id, boneName, component, component.place(transform, alignedScale, origin))
+            }
+        }
+        for (child in node.physicalChildren) visit(child, nextModelScale)
+    }
+    visit(this, alignedScaleMatrix)
+    return placed
+}
+
+/**
+ * Collects every enabled [Collider] in this active [SceneObject] branch.
+ */
+internal fun SceneObject.collectSceneColliderSpecs(
+    includeModelMounts: Boolean = true,
+): List<Pair<String?, Collider>> {
+    if (isRemoved || !isActive) return emptyList()
+    if (!includeModelMounts && isModelMount) return emptyList()
+    val specs = ArrayList<Pair<String?, Collider>>()
+    fun visit(node: SceneObject) {
+        if (node.isRemoved || !node.isActive) return
+        if (!includeModelMounts && node.isModelMount) return
+        if (node.modelSource == null || node.acceptsPose) {
+            val boneName = if (node.modelSource != null) node.poseName else null
+            for ((id, component) in node.components) {
+                if (component is Collider && node.componentEnabled(id)) {
+                    specs += boneName to component
+                }
+            }
+        }
+        for (child in node.physicalChildren) visit(child)
+    }
+    visit(this)
+    return specs
+}
+
 /** Where [holder] carries this collider to: its shape inside its box, which keeps only where its center goes when world-aligned. */
-internal fun ColliderAttachmentSpec.place(holder: Mat4f, toEntity: Mat4f, origin: Vec3): ColliderVolume =
+internal fun Collider.place(holder: Mat4f, toEntity: Mat4f, origin: Vec3): ColliderVolume =
     ColliderShapeFactories.place(shape, frame(holder, toEntity, origin))
 
-private fun ColliderAttachmentSpec.frame(holder: Mat4f, toEntity: Mat4f, origin: Vec3): ColliderBox {
+private fun Collider.frame(holder: Mat4f, toEntity: Mat4f, origin: Vec3): ColliderBox {
     if (alignment == ColliderAlignment.ORIENTED) return ColliderBox.of(
         holder.mul(localMatrix(), MutableMat4f()),
         origin

@@ -23,5 +23,5 @@ dependencies {
     }
 
     val serializationVersion = rootProject.property("serializationVersion") as String
-    add("testRuntimeOnly", "org.jetbrains.kotlinx:kotlinx-serialization-core:$serializationVersion")
+    add("testImplementation", "org.jetbrains.kotlinx:kotlinx-serialization-core:$serializationVersion")
 }

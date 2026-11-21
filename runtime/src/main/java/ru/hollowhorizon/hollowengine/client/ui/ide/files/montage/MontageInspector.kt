@@ -60,7 +60,7 @@ internal fun montageInspectorTarget(
         CompositionLocalProvider(
             LocalEditorBones provides bones,
             LocalAttachmentAnimation provides MontageAttachmentAnimation(state),
-            LocalRigModelInfo provides rigState.viewer.attachment.rigModelInfo(),
+            LocalRigModelInfo provides rigState.viewer.mount.rigModelInfo(),
         ) {
             if (bone == null) MontageFields(document, state.preview) else BoneFields(state, bone)
             key(bone) {

@@ -10,7 +10,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.ModelSpace
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
+import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -47,8 +47,8 @@ class ModelNodePathsTest {
         val literalPath = listOf(body, ScenePathSegment("hand (2)"))
         val clientModel =
             BlockBenchModelLoader.convert(BlockBenchModel.parse(source), "test:model.bbmodel".rl, ModelSide.CLIENT)
-        val first = ModelAttachment(MutableStateFlow(model))
-        val second = ModelAttachment(MutableStateFlow(model))
+        val first = mountModelFlow(MutableStateFlow(model))
+        val second = mountModelFlow(MutableStateFlow(model))
         try {
             val firstHand = first.findNode(firstPath)!!
             val secondHand = first.findNode(secondPath)!!

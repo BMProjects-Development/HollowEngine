@@ -11,7 +11,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.BoneGeometry
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.ColliderRigGenerator
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.RigGenerationSource
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelAttachment
+import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.scene.Scene
@@ -35,7 +35,7 @@ class SceneRigGeneratorTest {
         val model = Model(0, listOf(ModelScene(listOf(bone))), emptySet())
         val scene = Scene(object : SceneContext { override val side = LogicalSide.SERVER })
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
-        val legacy = ModelAttachment(MutableStateFlow(model))
+        val legacy = mountModelFlow(MutableStateFlow(model))
 
         val sceneRig = ColliderRigGenerator.generate(RigGenerationSource(model, instance.poseNodes), ModelRig.EMPTY)
         val legacyRig = ColliderRigGenerator.generate(RigGenerationSource(model, legacy.poseTarget().poseNodesByIndex.values), ModelRig.EMPTY)

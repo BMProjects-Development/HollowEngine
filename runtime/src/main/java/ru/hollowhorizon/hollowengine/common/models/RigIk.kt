@@ -2,39 +2,21 @@ package ru.hollowhorizon.hollowengine.common.models
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 
 private const val LANG = "hollowengine.gui.rig_editor.ik"
 
+@Registerable
+@Attach(SceneObject::class)
+@Syncable
 @Serializable
-@SerialName(IkTargetSpec.TYPE_ID)
-data class IkTargetSpec(
-    @EditorName("$LANG.target_name")
-    @EditorDescription("$LANG.target_name.hint")
-    val id: String = "target",
-) {
-    /** A target builds nothing on the drawn model. */
-    companion object {
-        const val TYPE_ID = "hollowengine:rig/ik_target"
-
-        val TYPE = RigAttachmentType(
-            id = TYPE_ID,
-            specClass = IkTargetSpec::class,
-            rigId = IkTargetSpec::id,
-            serializer = serializer(),
-            titleKey = "hollowengine.gui.rig_editor.kind_ik_target",
-            createDefault = { id -> IkTargetSpec(id = id) },
-            allowedOnModel = true,
-            namedAcrossRig = true,
-            editorColor = 0xB57CFF,
-        )
-    }
-}
-
-@Serializable
-@SerialName(IkChainSpec.TYPE_ID)
-data class IkChainSpec(
+@SerialName(IkChain.TYPE_ID)
+data class IkChain(
     @EditorHidden
     val id: String = "ik",
     @EditorName("$LANG.bones")
@@ -44,12 +26,10 @@ data class IkChainSpec(
     val bones: Int = 2,
     @EditorName("$LANG.target")
     @EditorDescription("$LANG.target.hint")
-    @EditorWidget(EditorWidgets.RIG_TARGETS)
-    val target: String = "",
+    val target: SceneAddress? = null,
     @EditorName("$LANG.pole")
     @EditorDescription("$LANG.pole.hint")
-    @EditorWidget(EditorWidgets.RIG_TARGETS)
-    val pole: String = "",
+    val pole: SceneAddress? = null,
     @EditorName("$LANG.ground")
     @EditorDescription("$LANG.ground.hint")
     @EditorNotAnimated
@@ -82,11 +62,11 @@ data class IkChainSpec(
 
         val TYPE = RigAttachmentType(
             id = TYPE_ID,
-            specClass = IkChainSpec::class,
-            rigId = IkChainSpec::id,
+            specClass = IkChain::class,
+            rigId = IkChain::id,
             serializer = serializer(),
             titleKey = "hollowengine.gui.rig_editor.kind_ik_chain",
-            createDefault = { id -> IkChainSpec(id = id) },
+            createDefault = { id -> IkChain(id = id) },
             editorColor = 0x4FD1FF,
         )
     }
@@ -109,18 +89,5 @@ enum class IkEndRotation {
 }
 
 /** Every IK chain of the rig with the bone it hangs on, in the order they are solved. */
-fun ModelRig.ikChains(): List<Pair<String, IkChainSpec>> =
-    bones.flatMap { (name, bone) -> bone.attachments.filterIsInstance<IkChainSpec>().map { name to it } }
-
-/** The target named [id], with the bone it hangs on, null for the model itself. */
-fun ModelRig.ikTarget(id: String): Pair<String?, IkTargetSpec>? =
-    allAttachments().firstNotNullOfOrNull { (bone, spec) -> (spec as? IkTargetSpec)?.takeIf { it.id == id }?.let { bone to it } }
-
-/** This rig with the IK target [from] called [to] in every chain that reaches for it or bends toward it. */
-fun ModelRig.withIkTargetRenamed(from: String, to: String): ModelRig {
-    fun RigBone.renamed() = copy(attachments = attachments.map { spec ->
-        if (spec !is IkChainSpec) return@map spec
-        spec.copy(target = if (spec.target == from) to else spec.target, pole = if (spec.pole == from) to else spec.pole)
-    })
-    return copy(bones = bones.mapValues { (_, bone) -> bone.renamed() })
-}
+fun ModelRig.ikChains(): List<Pair<String, IkChain>> =
+    bones.flatMap { (name, bone) -> bone.attachments.filterIsInstance<IkChain>().map { name to it } }

@@ -83,7 +83,15 @@ data class ScenePathSegment(val name: String, val occurrence: Int = 1) {
 data class SceneAddress(
     val instanceId: @Serializable(ForUuid::class) UUID,
     val importedPath: List<ScenePathSegment> = emptyList(),
-)
+) {
+    companion object {
+        /** Sentinel [instanceId] for an address relative to the owning model root (used in reusable rig assets). */
+        val SELF: UUID = UUID(0L, 0L)
+
+        fun self(vararg path: String): SceneAddress =
+            SceneAddress(SELF, path.map(::ScenePathSegment))
+    }
+}
 
 /**
  * An in-memory hierarchy confined to its host's thread. Closing it removes children before owner components.

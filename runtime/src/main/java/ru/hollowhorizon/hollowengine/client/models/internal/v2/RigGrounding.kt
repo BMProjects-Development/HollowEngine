@@ -6,9 +6,8 @@ import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
-import ru.hollowhorizon.hollowengine.common.models.IkChainSpec
+import ru.hollowhorizon.hollowengine.common.models.IkChain
 import ru.hollowhorizon.hollowengine.common.models.IkSolver
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.models.modelMatrix
 import ru.hollowhorizon.hollowengine.common.utils.math.*
@@ -77,7 +76,7 @@ internal class PlantedGoal(val goal: Vec3f, val raised: Boolean)
 private const val RAISED_BY_GROUND = 0.01f
 
 /** The key a chain's eased ground is kept under. */
-internal fun groundKey(bone: String, chain: IkChainSpec): String = "$bone/${chain.id}"
+internal fun groundKey(bone: String, chain: IkChain): String = "$bone/${chain.id}"
 
 /**
  * Where the chains of [grounded] put their goal on the ground under it, by [groundKey], and lowers the pelvis
@@ -85,9 +84,8 @@ internal fun groundKey(bone: String, chain: IkChainSpec): String = "$bone/${chai
  * the feet stay where they stand and the legs bend.
  */
 internal fun plantFeet(
-    grounded: List<Pair<String, IkChainSpec>>,
+    grounded: List<Pair<String, IkChain>>,
     nodes: Map<String, SceneObject>,
-    rig: ModelRig,
     context: AnimatorEvaluationContext,
     state: RigGroundingState,
 ): Map<String, PlantedGoal> {
@@ -100,7 +98,7 @@ internal fun plantFeet(
         val links = chain.links(end)
         if (links.size < 2 || links.any { !it.acceptsPose }) return@forEach
 
-        val goal = rig.ikTargetMatrix(chain.target, nodes::get)?.getTranslation() ?: end.modelMatrix().getTranslation()
+        val goal = resolveIkNodeMatrix(chain.target, end)?.getTranslation() ?: end.modelMatrix().getTranslation()
         val reach = links.map { it.modelMatrix().getTranslation() }.zipWithNext { a, b -> a.distance(b) }.sum()
         val rest = end.restModelMatrix().getTranslation().y
         val footing = ground.footing(groundKey(bone, chain), goal, rest, reach, state, context.deltaTime, chain.blend)
@@ -125,7 +123,7 @@ internal fun plantFeet(
     return goals
 }
 
-/** One leg standing under a pelvis: how far its foot moves, how long it is, whether it stands firm, and its [IkChainSpec.blend]. */
+/** One leg standing under a pelvis: how far its foot moves, how long it is, whether it stands firm, and its [IkChain.blend]. */
 private class Leg(val shift: Float, val reach: Float, val firm: Boolean, val blend: Float)
 
 /** The prefix a pelvis's eased share of its drop is kept under, apart from the chains' ground. */
