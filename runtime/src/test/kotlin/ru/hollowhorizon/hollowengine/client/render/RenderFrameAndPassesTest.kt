@@ -55,8 +55,6 @@ class RenderFrameAndPassesTest {
 
         val frame = RenderFrame(isPreview = false)
         assertTrue(frame.isEmpty)
-        assertTrue(frame.claim("item-1"))
-        assertFalse(frame.claim("item-1"))
 
         frame.bucket(key).items += "meshA"
         frame.submit(RenderPasses.POST) { log += "post:${it[extraKey]}" }
@@ -86,7 +84,6 @@ class RenderFrameAndPassesTest {
 
         frame.clear()
         assertTrue(frame.isEmpty)
-        assertTrue(frame.claim("item-1"))
     }
 
     @Test

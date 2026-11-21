@@ -77,8 +77,9 @@ object EntityStateSync {
         val components = syncableOf(entity)
         val data = dataOf(entity, owner = player === entity)
         val attachments = AttachmentRegistry.attachmentsOrNull(entity)
-        if (attachments?.observeModelSceneChange() == true) markDirty(entity)
-        val scene = attachments?.modelSceneData(syncOnly = true)
+        val syncScene = attachments?.usesAttachmentSceneSync == true
+        if (syncScene && attachments.observeModelSceneChange()) markDirty(entity)
+        val scene = if (syncScene) attachments.modelSceneData(syncOnly = true) else null
         if (components.isEmpty() && data.isEmpty && scene == null) return
 
         EntityStateSyncPacket(
@@ -108,7 +109,7 @@ object EntityStateSync {
         val attachments = AttachmentRegistry.attachmentsOrNull(entity) ?: return
         val components = syncableOf(entity)
         val batch = batchOf(components, AttachmentRegistry.lastSyncedComponents(entity))
-        val scene = attachments.takeModelSceneChange()
+        val scene = if (attachments.usesAttachmentSceneSync) attachments.takeModelSceneChange() else null
 
         val tracked = dataOf(entity, owner = false)
         val trackedBatch = dataBatchOf(tracked, AttachmentRegistry.lastSyncedData(entity))
@@ -166,8 +167,13 @@ object EntityStateSync {
         AttachmentRegistry.setSyncVersion(entity, packet.version)
 
         val attachments = AttachmentRegistry.attachments(entity)
-        if (packet.full || packet.modelScene != null) attachments.applyModelScene(packet.modelScene, syncOnly = true)
-        if (packet.modelScene == null && packet.changed.modelPose != null) attachments.setModelPose(packet.changed.modelPose)
+        val syncScene = attachments.usesAttachmentSceneSync
+        if (syncScene && (packet.full || packet.modelScene != null)) {
+            attachments.applyModelScene(packet.modelScene, syncOnly = true)
+        }
+        if (syncScene && packet.modelScene == null && packet.changed.modelPose != null) {
+            attachments.setModelPose(packet.changed.modelPose)
+        }
         val components = AttachmentRegistry.componentsById(entity)
         if (packet.full) {
             components.clear()

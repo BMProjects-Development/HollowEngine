@@ -272,24 +272,23 @@ class ModelSceneComponentsTest {
             val asset = AssetModel(0, listOf(ModelScene(listOf(definition))), emptySet(), animations = listOf(clip))
 
             Scene(ClientSceneContext()).use { scene ->
-                val owner = scene.create("actor")
-                val animId = owner.attach(AnimatorComponent(animator = animatorAssetId.toString()))
-                val animRuntime = checkNotNull(owner.modelAnimatorComponent())
+                val actor = scene.create("actor")
+                val geometry = scene.create("geometry")
+                mountModelFlow(MutableStateFlow(asset), root = geometry).use { mount ->
+                    val animId = actor.attach(AnimatorComponent(animator = animatorAssetId.toString(), target = geometry.address))
+                    val animRuntime = checkNotNull(actor.modelAnimatorComponent())
 
-                mountModelFlow(MutableStateFlow(asset), root = owner.create("geometry")).use { mount ->
                     animRuntime.advance(
                         AnimatorEvaluationContext().apply { gameTime = 0.5f },
                         frame = 1L,
-                        explicitMount = mount
                     )
                     assertEquals(2f, mount.findNode("bone")!!.localTransform.translation.y, 0.05f)
 
-                    owner.setComponent(animId, AnimatorComponent())
-                    assertSame(animRuntime, owner.modelAnimatorComponent())
+                    actor.setComponent(animId, AnimatorComponent(target = geometry.address))
+                    assertSame(animRuntime, actor.modelAnimatorComponent())
                     animRuntime.advance(
                         AnimatorEvaluationContext().apply { gameTime = 1.0f },
                         frame = 2L,
-                        explicitMount = mount
                     )
                     assertEquals(0f, mount.findNode("bone")!!.localTransform.translation.y, 0.05f)
                 }

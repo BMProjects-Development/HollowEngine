@@ -12,7 +12,6 @@ import org.joml.Matrix4fc
 import org.joml.Quaternionf
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.RenderPasses
-import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.common.models.ItemSlot
 import ru.hollowhorizon.hollowengine.common.models.RigItemSlot
@@ -54,13 +53,11 @@ internal class ClientItemSlot(
         val holder = owner.scene.context.capability(LivingEntity::class) ?: return
         val stack = holder.getItemBySlot(spec.slot.vanilla())
         if (stack.isEmpty) return
-        val claimKey = SceneComponentKey(owner, id)
-        if (frame.isClaimed(claimKey)) return
 
         val slot = spec.slot.vanilla()
         val placement = Matrix4f(sceneToView).mul(owner.worldTransform.asMatrix4f())
         frame.viewToPreview?.let { placement.mulLocal(it) }
-        frame.submit(RenderPasses.SURFACE, key = claimKey) {
+        frame.submit(RenderPasses.SURFACE) {
             val pose = PoseStack()
             pose.mulPose(placement)
             pose.mulPose(Quaternionf().rotateX(-90 * Mth.DEG_TO_RAD))

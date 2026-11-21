@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.attachments.binding.ROOT_COMPONENT_ID
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
@@ -45,66 +46,82 @@ class HollowAttachments internal constructor(entity: Entity) {
     private var dataStore: NbtDataStore? = null
     private var nodeManager: EntityNodeManager? = null
     private var runtimeState: RuntimeAttachments? = null
-    private var modelRoot: SceneObject? = null
-    private var observedModelScene = 0
-    private var modelScenePending = false
+    private var sceneRoot: SceneObject? = null
+    private var observedSceneRevision = 0
+    private var scenePending = false
 
-    internal val modelNodeOrNull: SceneObject? get() = modelRoot?.takeUnless { it.isRemoved }
+    /** The entity's root [SceneObject], or null if it has not been created or has been removed. */
+    val sceneObjectOrNull: SceneObject? get() = sceneRoot?.takeUnless { it.isRemoved }
 
-    internal val modelTransformOrNull: TrsTransformF?
-        get() = modelNodeOrNull?.localTransform
-
-    /** The node that places the entity's model relative to the Minecraft entity. */
-    val modelNode: SceneObject
+    /** The entity's root [SceneObject], created on first use. */
+    val sceneObject: SceneObject
         get() {
-            modelNodeOrNull?.let { return it }
+            sceneObjectOrNull?.let { return it }
+            if (entity is WorldObjectEntity) {
+                check(!entity.isRemoved) { "Cannot create a scene for a removed world object" }
+            }
             val context = SceneContext.forSide(
                 if (entity.level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER,
                 hostEntity = entity,
             )
-            return Scene(context).create("model", ROOT_COMPONENT_ID).also {
-                modelRoot = it
-                observedModelScene = it.scene.revision
+            val created = if (entity is WorldObjectEntity) {
+                Scene(context).create("object", id = entity.uuid)
+            } else {
+                Scene(context).create("model", ROOT_COMPONENT_ID)
+            }
+            return created.also {
+                sceneRoot = it
+                observedSceneRevision = it.scene.revision
             }
         }
+
+    internal val usesAttachmentSceneSync: Boolean get() = entity !is WorldObjectEntity
+
+    internal val modelNodeOrNull: SceneObject? get() = sceneObjectOrNull
+
+    internal val modelTransformOrNull: TrsTransformF?
+        get() = sceneObjectOrNull?.localTransform
+
+    /** The node that places the entity's model relative to the Minecraft entity. */
+    val modelNode: SceneObject get() = sceneObject
 
     internal fun setModelPose(pose: TrsTransformF?) {
         val current = modelTransformOrNull
         if (pose == null || pose.hasIdentityPose()) {
             if (current != null && !current.hasIdentityPose()) current.setIdentity()
         } else if (!pose.hasSamePoseAs(current)) {
-            pose.copyValidatedPoseTo(modelNode.localTransform)
+            pose.copyValidatedPoseTo(sceneObject.localTransform)
         }
     }
 
     /** Called also before building a batch, since scripts can change the scene directly. */
     internal fun observeModelSceneChange(): Boolean {
-        val version = modelNodeOrNull?.scene?.revision ?: 0
-        if (version != observedModelScene) {
-            observedModelScene = version
-            modelScenePending = true
+        val version = sceneObjectOrNull?.scene?.revision ?: 0
+        if (version != observedSceneRevision) {
+            observedSceneRevision = version
+            scenePending = true
         }
-        return modelScenePending
+        return scenePending
     }
 
     internal fun takeModelSceneChange(): CompoundTag? {
         if (!observeModelSceneChange()) return null
         val data = modelSceneData(syncOnly = true) ?: CompoundTag()
-        modelScenePending = false
+        scenePending = false
         return data
     }
 
-    internal fun modelSceneData(syncOnly: Boolean): CompoundTag? = modelNodeOrNull?.let {
+    internal fun modelSceneData(syncOnly: Boolean): CompoundTag? = sceneObjectOrNull?.let {
         SceneTreeData.writeNode(it, syncOnly)
     }
 
     internal fun applyModelScene(data: CompoundTag?, syncOnly: Boolean) {
-        if (data == null && modelNodeOrNull == null) return
-        val root = modelNode
+        if (data == null && sceneObjectOrNull == null) return
+        val root = sceneObject
         if (data == null || data.isEmpty) {
             root.localTransform.setIdentity()
             root.setEnabled(true)
-            root.rename("model")
+            root.rename(if (entity is WorldObjectEntity) "object" else "model")
         }
         SceneTreeData.apply(root, data ?: CompoundTag(), syncOnly)
     }
@@ -131,15 +148,23 @@ class HollowAttachments internal constructor(entity: Entity) {
         runtimeState?.pruneInvalid()
     }
 
+    internal fun closeScene() {
+        val root = sceneRoot ?: return
+        sceneRoot = null
+        try {
+            root.scene.close()
+        } catch (exception: Exception) {
+            HollowEngine.LOGGER.error("Could not close scene for entity {} ({})", entity.id, entity.uuid, exception)
+        }
+    }
+
     internal fun closeRuntime() {
         val previous = runtimeState
         runtimeState = null
         try {
             previous?.close()
         } finally {
-            val scene = modelRoot?.scene
-            modelRoot = null
-            scene?.close()
+            closeScene()
         }
     }
 
@@ -221,5 +246,11 @@ class HollowAttachments internal constructor(entity: Entity) {
         }
 }
 
+/** The entity's root [SceneObject], created on first access. */
+val Entity.sceneObject: SceneObject get() = AttachmentRegistry.attachments(this).sceneObject
+
+/** The entity's root [SceneObject], or null when it has not been created or has been removed. */
+val Entity.sceneObjectOrNull: SceneObject? get() = AttachmentRegistry.attachmentsOrNull(this)?.sceneObjectOrNull
+
 /** The model's local pose lives on this node. Entity position still comes from Minecraft. */
-val Entity.modelNode: SceneObject get() = AttachmentRegistry.attachments(this).modelNode
+val Entity.modelNode: SceneObject get() = sceneObject

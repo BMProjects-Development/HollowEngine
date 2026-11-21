@@ -5,9 +5,9 @@ import net.minecraft.world.phys.AABB
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.binding.ModelNodeEntry
 import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
-import ru.hollowhorizon.hollowengine.common.attachments.binding.sceneRoots
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.withMontages
@@ -188,7 +188,7 @@ internal class EntityColliderTrack(
         if (hasDirectColliders) {
             val host = hostLinearMatrix(entity, 1f)
             val origin = hostPosition(entity, 1f)
-            for (root in entity.sceneRoots()) {
+            entity.sceneObjectOrNull?.let { root ->
                 combined.addAll(root.placeSceneColliders(host, origin, includeModelMounts = false))
             }
         }
@@ -221,7 +221,7 @@ internal class ColliderPoseTracks(
      */
     fun track(entity: Entity, advance: Boolean = false): EntityColliderTrack? {
         val nodes = entity.modelNodes()
-        val hasDirect = entity.sceneRoots().any { it.collectSceneColliderSpecs(includeModelMounts = false).isNotEmpty() }
+        val hasDirect = entity.sceneObjectOrNull?.collectSceneColliderSpecs(includeModelMounts = false)?.isNotEmpty() == true
         val existingRuntime = AttachmentRegistry.attachmentsOrNull(entity)?.runtime
         if (nodes.isEmpty() && !hasDirect) {
             existingRuntime?.remove(this)

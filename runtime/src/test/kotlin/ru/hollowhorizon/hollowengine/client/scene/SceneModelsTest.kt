@@ -151,7 +151,7 @@ class SceneModelsTest {
     }
 
     @Test
-    fun `ClientModelAnimator tracks separate drivers and advances multiple mounts in the same frame`() {
+    fun `ClientModelAnimator drives one targeted model anywhere in hierarchy and resets cleanly when retargeted`() {
         val animDesc = ComponentDescriptor("test:scene_models_animator".rl, AnimatorComponent::class, AnimatorComponent.serializer())
         val regAnim = ComponentDescriptorRegistry.descriptorOrNull(AnimatorComponent::class) == null
         if (regAnim) ComponentDescriptorRegistry.register(animDesc)
@@ -177,29 +177,50 @@ class SceneModelsTest {
             val assetB = AssetModel(0, listOf(ModelScene(listOf(NodeDefinition(0, "bone_b", mutableListOf(), TrsTransformF())))), emptySet(), animations = listOf(clip))
 
             Scene(ClientSceneContext()).use { scene ->
-                val actor = scene.create("actor")
-                actor.attach(AnimatorComponent(animator = animatorAssetId.toString()))
-                val firstComponentId = actor.attach(Model(model = ""))
-                val secondComponentId = actor.attach(Model(model = ""))
-                val animRuntime = assertNotNull(actor.modelAnimatorComponent())
+                val ownNode = scene.create("own_node")
+                ownNode.attach(Model(model = ""))
+                val ownAnimatorId = ownNode.attach(AnimatorComponent(animator = animatorAssetId.toString()))
+                val ownMount = assertNotNull(ownNode.firstActiveModelMount())
+                val ownRuntime = assertNotNull(ownNode.modelAnimatorComponent())
 
-                val mount1 = assertNotNull(actor.modelMountOf(firstComponentId))
-                val mount2 = assertNotNull(actor.modelMountOf(secondComponentId))
-                assertNotSame(animRuntime.driverFor(mount1), animRuntime.driverFor(mount2))
+                assertSame(ownRuntime, SceneAnimators.animatorFor(ownMount))
+                ownRuntime.advance(AnimatorEvaluationContext().apply { gameTime = 0.25f }, frame = 1L)
+                assertEquals(1L, ownRuntime.driver.posedFrame)
 
-                animRuntime.advance(AnimatorEvaluationContext().apply { gameTime = 0.25f }, frame = 1L)
-                assertEquals(1L, animRuntime.driverFor(mount1).posedFrame)
-                assertEquals(1L, animRuntime.driverFor(mount2).posedFrame)
+                val rootA = scene.create("node_a")
+                val rootB = scene.create("node_b")
+                val sibling = scene.create("controller")
+                mountModelFlow(MutableStateFlow(assetA), root = rootA).use { flowA ->
+                    mountModelFlow(MutableStateFlow(assetB), root = rootB).use { flowB ->
+                        val animId = sibling.attach(
+                            AnimatorComponent(animator = animatorAssetId.toString(), target = rootA.address),
+                        )
+                        val animRuntime = assertNotNull(sibling.modelAnimatorComponent())
 
-                mountModelFlow(MutableStateFlow(assetA), root = actor.create("model_a")).use { flowA ->
-                    mountModelFlow(MutableStateFlow(assetB), root = actor.create("model_b")).use { flowB ->
+                        assertSame(animRuntime, SceneAnimators.animatorFor(flowA))
+                        assertNull(SceneAnimators.animatorFor(flowB))
+
                         val context = AnimatorEvaluationContext().apply { gameTime = 0.5f }
-                        animRuntime.advance(context, frame = 2L, explicitMount = flowA)
-                        animRuntime.advance(context, frame = 2L, explicitMount = flowB)
+                        animRuntime.advance(context, frame = 2L)
+                        assertEquals(2L, animRuntime.driver.posedFrame)
                         assertEquals(2f, flowA.findNode("bone_a")!!.localTransform.translation.y, 0.05f)
+
+                        // Retargeting switches the bound mount, unbinds the previous one, and resets the driver.
+                        sibling.setComponent(
+                            animId,
+                            AnimatorComponent(animator = animatorAssetId.toString(), target = rootB.address),
+                        )
+                        assertNull(SceneAnimators.animatorFor(flowA))
+                        assertSame(animRuntime, SceneAnimators.animatorFor(flowB))
+                        assertEquals(Long.MIN_VALUE, animRuntime.driver.posedFrame)
+
+                        animRuntime.advance(context, frame = 3L)
+                        assertEquals(3L, animRuntime.driver.posedFrame)
                         assertEquals(2f, flowB.findNode("bone_b")!!.localTransform.translation.y, 0.05f)
                     }
                 }
+                ownNode.detach(ownAnimatorId)
+                assertNull(SceneAnimators.animatorFor(ownMount))
             }
         } finally {
             AnimatorAssets.unregister(animatorAssetId)

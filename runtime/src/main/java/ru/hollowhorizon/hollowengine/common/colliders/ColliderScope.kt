@@ -8,9 +8,9 @@ import ru.hollowhorizon.hollowengine.client.models.internal.createModelRoot
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.EntityConditions
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.binding.ModelNodeEntry
 import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
-import ru.hollowhorizon.hollowengine.common.attachments.binding.sceneRoots
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model as ModelSpec
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -99,7 +99,7 @@ internal class EntityRigs(private val fileRigOf: (String) -> ModelRig) {
         for (node in entity.modelNodes()) {
             addAll(of(entity, node).colliders)
         }
-        for (root in entity.sceneRoots()) {
+        entity.sceneObjectOrNull?.let { root ->
             addAll(root.collectSceneColliderSpecs(includeModelMounts = false))
         }
     }

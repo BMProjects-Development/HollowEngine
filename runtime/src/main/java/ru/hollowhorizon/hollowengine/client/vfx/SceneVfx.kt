@@ -130,7 +130,7 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
         val playing = binding ?: return
         val spec = playableValue() ?: return
         if (native != (spec.timeline != null) || spec.effect != asset || spec.ownEffect != own) return
-        val placement = frame.vfx().submit(frame, playing) ?: return
+        val placement = frame.vfx().submit(frame, playing)
         node.worldTransform.copyTo(placement).mulLocal(sceneToView)
     }
 

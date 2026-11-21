@@ -17,16 +17,12 @@ import net.minecraft.world.phys.Vec3
 import org.joml.Quaternionf
 import org.joml.Vector3d
 import org.joml.Vector3f
-import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.bodyComponent
 import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
-import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.registry.ModEntities
-import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
 import java.util.Optional
 import java.util.UUID
 import kotlin.collections.ArrayDeque
@@ -66,22 +62,14 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     private var parentChangedTick = -1
 
     private var shownName: String? = null
-    private var objectRoot: SceneObject? = null
     private var syncedSceneRevision = 0
     private val sceneSyncGuard = SceneSyncGuard()
 
-    val sceneObjectOrNull: SceneObject? get() = objectRoot
+    val sceneObjectOrNull: SceneObject?
+        get() = AttachmentRegistry.attachmentsOrNull(this)?.sceneObjectOrNull
 
     val sceneObject: SceneObject
-        get() {
-            objectRoot?.let { return it }
-            check(!isRemoved) { "Cannot create a scene for a removed world object" }
-            val context = SceneContext.forSide(
-                if (level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER,
-                hostEntity = this,
-            )
-            return Scene(context).create("object", id = uuid).also { objectRoot = it }
-        }
+        get() = AttachmentRegistry.attachments(this).sceneObject
 
     init {
         noPhysics = true
@@ -210,7 +198,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         followParent()
         if (parent != null) updateWorldCache()
         if (!level().isClientSide) {
-            val root = objectRoot
+            val root = sceneObjectOrNull
             if (root != null && root.scene.revision != syncedSceneRevision) {
                 val synced = SceneTreeData.writeNode(root, syncOnly = true)
                 synced.putInt(SYNC_REVISION_KEY, root.scene.revision)
@@ -331,7 +319,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
     internal fun applySceneState(data: CompoundTag) {
         val cleaned = if (data.contains(SYNC_REVISION_KEY)) data.copy().apply { remove(SYNC_REVISION_KEY) } else data
-        if (!cleaned.isEmpty || objectRoot != null) SceneTreeData.apply(sceneObject, cleaned, syncOnly = true)
+        if (!cleaned.isEmpty || sceneObjectOrNull != null) SceneTreeData.apply(sceneObject, cleaned, syncOnly = true)
         onComponentsChanged()
     }
 
@@ -343,7 +331,12 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
     override fun setLevelCallback(callback: EntityInLevelCallback) {
         super.setLevelCallback(callback)
-        if (callback === EntityInLevelCallback.NULL) WorldObjects.remove(this) else WorldObjects.add(this)
+        if (callback === EntityInLevelCallback.NULL) {
+            WorldObjects.remove(this)
+        } else {
+            AttachmentRegistry.attachmentsOrNull(this)
+            WorldObjects.add(this)
+        }
     }
 
     override fun defineSynchedData(builder: SynchedEntityData.Builder) {
@@ -381,7 +374,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         shown = localData()
         shownBefore = shown
         val components = data.getCompound(SCENE_COMPONENTS_KEY)
-        if (!components.isEmpty || objectRoot != null) SceneTreeData.apply(sceneObject, components, syncOnly = false)
+        if (!components.isEmpty || sceneObjectOrNull != null) SceneTreeData.apply(sceneObject, components, syncOnly = false)
     }
 
     override fun addAdditionalSaveData(tag: CompoundTag) {
@@ -392,7 +385,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         data.put("Scale", entityData.get(SCALE).let { newFloatList(it.x, it.y, it.z) })
         data.put("WorldRotation", entityData.get(WORLD_ROTATION).let { newFloatList(it.x, it.y, it.z, it.w) })
         data.put("WorldScale", entityData.get(WORLD_SCALE).let { newFloatList(it.x, it.y, it.z) })
-        objectRoot?.let { root ->
+        sceneObjectOrNull?.let { root ->
             data.put(SCENE_COMPONENTS_KEY, SceneTreeData.writeNode(root, syncOnly = false))
         }
         tag.put(SAVE_KEY, data)
@@ -406,13 +399,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     }
 
     internal fun closeScene() {
-        val root = objectRoot ?: return
-        objectRoot = null
-        try {
-            root.scene.close()
-        } catch (exception: Exception) {
-            HollowEngine.LOGGER.error("Could not close scene for world object {}", uuid, exception)
-        }
+        AttachmentRegistry.attachmentsOrNull(this)?.closeScene()
     }
 
     private fun CompoundTag.readVector(key: String): Vector3f? {

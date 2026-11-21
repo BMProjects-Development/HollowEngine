@@ -515,6 +515,14 @@ internal fun findEnclosingModelMount(node: SceneObject): ClientModelMount? {
 internal fun SceneObject.modelMountOf(id: UUID): ClientModelMount? =
     (componentLifecycle(id) as? ClientModelMount)?.takeIf { it.isMounted }
 
+internal fun SceneObject.firstActiveModelMount(): ClientModelMount? {
+    for (id in components.keys) {
+        if (!componentEnabled(id)) continue
+        modelMountOf(id)?.let { return it }
+    }
+    return null
+}
+
 /** Ensures every active [ClientModelMount] in this branch has synced its latest loaded asset. */
 internal fun SceneObject.ensureModelsReady() {
     if (!isActive) return

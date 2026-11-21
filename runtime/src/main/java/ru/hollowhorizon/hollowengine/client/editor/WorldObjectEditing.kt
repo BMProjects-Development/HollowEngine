@@ -20,7 +20,6 @@ import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.attachments.binding.sceneRoots
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.entities.objects.*
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
@@ -231,12 +230,11 @@ object WorldObjectEditing {
      */
     fun bounds(target: WorldObjectEntity, partialTick: Float): AABB {
         val placement = resolveNodeWorldTransform(target, partialTick)
-        val bounds = target.sceneRoots()
-            .mapNotNull { root ->
-                root.ensureModelsReady()
-                root.calculateBounds()?.let { buildNodeRenderBounds(it, placement) }
-            }
-            .reduceOrNull(AABB::minmax)
+        val root = target.sceneObjectOrNull
+        val bounds = root?.let {
+            it.ensureModelsReady()
+            it.calculateBounds()?.let { local -> buildNodeRenderBounds(local, placement) }
+        }
         if (bounds == null) {
             val position = target.pose(partialTick).position
             return target.boundingBox.move(position.x - target.x, position.y - target.y, position.z - target.z)

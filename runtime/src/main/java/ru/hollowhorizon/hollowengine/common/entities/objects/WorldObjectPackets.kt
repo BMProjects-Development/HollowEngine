@@ -21,6 +21,7 @@ import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.editor.WorldHistory
 import ru.hollowhorizon.hollowengine.client.editor.WorldObjectEditing
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
 import ru.hollowhorizon.hollowengine.common.attachments.editor.canEditEntities
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.models.ServerSceneModels
@@ -93,8 +94,7 @@ class EditWorldScenePacket(
         if (player !is ServerPlayer || !player.canEditEntities()) return
         val entity = player.level().getEntity(entityId) ?: return
         if (entity.isRemoved || entity.uuid != entityUuid) return
-        val root =
-            if (entity is WorldObjectEntity) entity.sceneObject else AttachmentRegistry.attachments(entity).modelNode
+        val root = entity.sceneObject
         if (runCatching {
                 ServerSceneModels.prepare(entity, root, edit.target)
                 if (edit is SceneEdit.Move) ServerSceneModels.prepare(entity, root, edit.after)
@@ -154,8 +154,7 @@ class WorldSceneEditRejectedPacket(
         val entity = player.level().getEntity(entityId) ?: return
         if (entity.uuid != entityUuid || entity.isRemoved) return
         if (entity is WorldObjectEntity && !entity.rejectSceneEdit(sequence, serverRevision)) return
-        val root =
-            if (entity is WorldObjectEntity) entity.sceneObject else AttachmentRegistry.attachments(entity).modelNode
+        val root = entity.sceneObject
         rejected?.let { edit -> runCatching { edit.inverse().applyTo(root, syncOnly = true) } }
         if (entity is WorldObjectEntity) entity.applySceneState(state)
         else AttachmentRegistry.attachments(entity).applyModelScene(state, syncOnly = true)

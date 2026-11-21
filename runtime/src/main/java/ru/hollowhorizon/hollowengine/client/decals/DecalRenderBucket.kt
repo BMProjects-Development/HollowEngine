@@ -7,35 +7,19 @@ import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 /** Collects decal draws for a [RenderFrame]. */
 class DecalRenderBucket : RenderBucket {
     val draws = ArrayList<DecalDraw>()
-    private val keys = ArrayList<Any?>()
 
     override val isEmpty: Boolean get() = draws.isEmpty()
 
     fun add(draw: DecalDraw) {
         draws += draw
-        keys += null
-    }
-
-    fun submit(frame: RenderFrame, key: Any, build: (isPreview: Boolean) -> DecalDraw) {
-        if (frame.claim(key)) {
-            draws += build(frame.isPreview)
-            keys += key
-        }
     }
 
     override fun transferTo(target: RenderFrame) {
-        val dst = target.decals()
-        for (i in draws.indices) {
-            val key = keys[i]
-            if (key != null && !target.claim(key)) continue
-            dst.draws += draws[i]
-            dst.keys += key
-        }
+        target.decals().draws.addAll(draws)
     }
 
     override fun clear() {
         draws.clear()
-        keys.clear()
     }
 }
 
