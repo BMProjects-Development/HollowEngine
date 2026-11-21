@@ -6,8 +6,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
-import ru.hollowhorizon.hollowengine.common.models.MeshShape
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
 import ru.hollowhorizon.hollowengine.common.utils.lazyOnClient
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
@@ -120,11 +120,11 @@ class UpdatableAndBoundsTest {
                 val root = scene.create("root")
                 val boxA = root.create("a")
                 boxA.localTransform.translate(2f, 1f, 0f).scale(2f)
-                val meshA = boxA.attach(Mesh(MeshShape.CUBE))
+                val meshA = boxA.attach(Mesh(BuiltInMeshIds.CUBE))
 
                 val boxB = root.create("b")
                 boxB.localTransform.translate(-3f, 0f, 0f)
-                boxB.attach(Mesh(MeshShape.CUBE))
+                boxB.attach(Mesh(BuiltInMeshIds.CUBE))
 
                 val combined = root.calculateBounds()
                 assertEquals(Bounds3f(Vec3f(-3.5f, -0.5f, -1f), Vec3f(3f, 2f, 1f)), combined)

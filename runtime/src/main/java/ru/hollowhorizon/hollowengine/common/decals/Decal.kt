@@ -2,12 +2,21 @@ package ru.hollowhorizon.hollowengine.common.decals
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import ru.hollowhorizon.hollowengine.common.attachments.editor.*
+import org.joml.Matrix4f
+import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
+import ru.hollowhorizon.hollowengine.client.decals.decals
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
+import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
+import ru.hollowhorizon.hollowengine.common.attachments.editor.*
+import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import java.util.UUID
 
 /** How a decal casts its picture onto what is under it. */
 @Serializable
@@ -83,8 +92,20 @@ data class Decal(
     val emissive: Boolean = false,
     @EditorHidden
     val id: String = "decal",
-) {
+) : Renderable {
     val isVideo: Boolean get() = VideoExtensions.any { texture.endsWith(it, ignoreCase = true) }
+
+    override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
+        if (!owner.modelVisible) return
+        frame.decals().submit(frame, SceneComponentKey(owner, id)) { isPreview ->
+            val placement = owner.worldTransform.copyTo(Matrix4f()).mulLocal(sceneToView)
+            val key = if (isPreview) {
+                val bone = if (owner.modelSource != null) owner.poseName else ""
+                "$bone/${this.id}"
+            } else null
+            DecalDraw(this, placement, light, key = key)
+        }
+    }
 
     companion object {
         const val TYPE_ID = "hollowengine:rig/decal"

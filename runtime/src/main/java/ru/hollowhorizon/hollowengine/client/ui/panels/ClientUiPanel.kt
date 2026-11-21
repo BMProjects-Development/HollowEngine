@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.panels
 
+import com.mojang.blaze3d.vertex.PoseStack
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.LightTexture
 import net.minecraft.client.renderer.RenderType
@@ -7,31 +8,38 @@ import net.minecraft.client.renderer.texture.OverlayTexture
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import org.joml.Matrix4f
+import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderContext
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
+import ru.hollowhorizon.hollowengine.client.render.RenderPasses
+import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
+import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.ui.UiDefinitionRegistry
-import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
+import java.util.UUID
 
 /**
- * Client-side lifecycle and quad renderer for a [UiPanelAttachmentSpec] component on a [SceneObject].
+ * Client-side lifecycle and [Renderable] for a [UiPanel] component on a [SceneObject].
  */
 internal class ClientUiPanel(
     val owner: SceneObject,
-    private var spec: UiPanelAttachmentSpec,
-) : ComponentLifecycle {
+    private var spec: UiPanel,
+) : ComponentLifecycle, Renderable {
     private var panel: UiPanelInstance? = null
     private var active = false
+
+    override val hasDraws: Boolean get() = active && spec.panel.isNotBlank()
 
     override fun activate() {
         active = true
     }
 
     override fun change(value: Any) {
-        val next = value as? UiPanelAttachmentSpec ?: return
+        val next = value as? UiPanel ?: return
         spec = next
     }
 
@@ -45,43 +53,55 @@ internal class ClientUiPanel(
         drop()
     }
 
-    fun render(context: RenderContext, carrier: () -> Entity?) {
-        if (!active || !owner.modelVisible) return
-        val shown = panel(carrier) ?: return
+    override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
+        if (!active || !owner.isActive || !owner.modelVisible) return
+        if (!frame.claim(SceneComponentKey(owner, id))) return
+        val hostEntity = owner.scene.context.capability(Entity::class)
+        val shown = panel(hostEntity) ?: return
         val definition = shown.definition
         val width = spec.width
         val height = width * definition.height / definition.width
-        val placement = Matrix4f(context.stack.last().pose())
+        val placement = Matrix4f(sceneToView)
             .mul(owner.worldTransform.asMatrix4f())
             .scale(width, height, 1f)
 
         shown.seenFrame = TickHandler.renderFrame
         shown.reach = spec.reach
         shown.interactive = spec.interactive
-        if (RenderManager.isWorldPass && !RenderManager.isShadowPass && carrier() != null) {
+        if (!frame.isPreview && RenderManager.isWorldPass && !RenderManager.isShadowPass && hostEntity != null) {
             val camera = Minecraft.getInstance().gameRenderer.mainCamera.position
-            shown.worldPlacement = Matrix4f().translation(camera.x.toFloat(), camera.y.toFloat(), camera.z.toFloat())
+            shown.worldPlacement = Matrix4f()
+                .translation(camera.x.toFloat(), camera.y.toFloat(), camera.z.toFloat())
                 .mul(placement)
         }
 
-        val brightness = if (spec.emissive) LightTexture.FULL_BRIGHT else context.light
-        val pose = context.stack.last().copy()
-        pose.pose().set(placement)
-        val buffer = context.source.getBuffer(RenderType.entitySolid(shown.texture))
-        fun corner(x: Float, y: Float, u: Float, v: Float) {
-            buffer.addVertex(pose, x, y, 0f).setColor(-1).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY)
-                .setLight(brightness).setNormal(pose, 0f, 0f, 1f)
+        val drawPlacement = Matrix4f(placement)
+        frame.viewToPreview?.let { drawPlacement.mulLocal(it) }
+        val brightness = if (spec.emissive) LightTexture.FULL_BRIGHT else light
+        val texture = shown.texture
+        frame.submit(RenderPasses.SURFACE) {
+            val pose = PoseStack()
+            pose.mulPose(drawPlacement)
+            val entry = pose.last()
+            val renderType = RenderType.entitySolid(texture)
+            val buffers = Minecraft.getInstance().renderBuffers().bufferSource()
+            val buffer = buffers.getBuffer(renderType)
+            fun corner(x: Float, y: Float, u: Float, v: Float) {
+                buffer.addVertex(entry, x, y, 0f).setColor(-1).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY)
+                    .setLight(brightness).setNormal(entry, 0f, 0f, 1f)
+            }
+            corner(-0.5f, -0.5f, 0f, 0f)
+            corner(0.5f, -0.5f, 1f, 0f)
+            corner(0.5f, 0.5f, 1f, 1f)
+            corner(-0.5f, 0.5f, 0f, 1f)
+            buffers.endBatch(renderType)
         }
-        corner(-0.5f, -0.5f, 0f, 0f)
-        corner(0.5f, -0.5f, 1f, 0f)
-        corner(0.5f, 0.5f, 1f, 1f)
-        corner(-0.5f, 0.5f, 0f, 1f)
     }
 
-    private fun panel(carrier: () -> Entity?): UiPanelInstance? {
+    private fun panel(hostEntity: Entity?): UiPanelInstance? {
         val id = ResourceLocation.tryParse(spec.panel) ?: return drop()
         val definition = UiDefinitionRegistry.panel(id) ?: return drop()
-        val entity = carrier() ?: Minecraft.getInstance().player ?: return drop()
+        val entity = hostEntity ?: Minecraft.getInstance().player ?: return drop()
         val current = panel
         if (current != null && current.definition === definition && current.entity === entity) return current
         drop()

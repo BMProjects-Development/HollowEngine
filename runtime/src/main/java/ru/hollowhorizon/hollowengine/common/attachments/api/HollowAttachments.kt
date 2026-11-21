@@ -58,7 +58,10 @@ class HollowAttachments internal constructor(entity: Entity) {
     val modelNode: SceneObject
         get() {
             modelNodeOrNull?.let { return it }
-            val context = SceneContext.forSide(if (entity.level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER)
+            val context = SceneContext.forSide(
+                if (entity.level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER,
+                hostEntity = entity,
+            )
             return Scene(context).create("model", ROOT_COMPONENT_ID).also {
                 modelRoot = it
                 observedModelScene = it.scene.revision

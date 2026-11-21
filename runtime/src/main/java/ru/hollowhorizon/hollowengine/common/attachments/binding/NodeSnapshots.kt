@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.Snapshot
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyEntityModelMigration
 import java.util.*
 
@@ -80,7 +81,7 @@ internal fun Entity.modelNodes(
             if (node.isModelMount) return
             for ((id, component) in node.components) {
                 if (component !is Model || (!includeDisabled && !node.componentEnabled(id))) continue
-                if (node.hasModelMountCycle(component.model)) continue
+                if (node.hasSourceCycle(SceneSource.Model(component.model))) continue
                 val key = UUID.nameUUIDFromBytes("${node.address}/$id".encodeToByteArray())
                 add(ModelNodeEntry(key, component, animations, materials, node, id))
             }

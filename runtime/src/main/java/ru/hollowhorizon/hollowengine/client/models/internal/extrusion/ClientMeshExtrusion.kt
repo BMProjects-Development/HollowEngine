@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.models.internal.extrusion
 import com.mojang.blaze3d.systems.RenderSystem
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderContext
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderPipeline
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshModifier
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.common.models.MeshExtrusionSpec
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
@@ -16,12 +17,14 @@ import kotlin.math.abs
 internal class ClientMeshExtrusion(
     val owner: SceneObject,
     private var spec: MeshExtrusionSpec,
-) : ComponentLifecycle {
+) : ComponentLifecycle, MeshModifier {
     private var layers: List<Layer> = emptyList()
     private var onAppearanceChanged: (() -> Unit)? = null
     private var active = false
 
-    val boundsMargin: Float
+    override val order: Int get() = 100
+
+    override val boundsMargin: Float
         get() = if (active) abs(spec.thickness) * ExtrusionMesh.MITER_LIMIT else 0f
 
     override fun activate() {
@@ -45,8 +48,12 @@ internal class ClientMeshExtrusion(
         onAppearanceChanged = null
     }
 
-    fun bind(meshes: List<MeshSurface>, poseNodes: () -> Map<Int, SceneObject>, onAppearanceChanged: () -> Unit) {
-        val extrudable = meshes.filter { it.primitive.supportsExtrusion }
+    override fun bind(
+        surfaces: List<MeshSurface>,
+        poseNodes: () -> Map<Int, SceneObject>,
+        onAppearanceChanged: () -> Unit,
+    ) {
+        val extrudable = surfaces.filter { it.primitive.supportsExtrusion }
         val same = layers.size == extrudable.size && layers.indices.all { layers[it].source === extrudable[it] }
         this.onAppearanceChanged = onAppearanceChanged
         if (same) return
@@ -54,7 +61,7 @@ internal class ClientMeshExtrusion(
         layers = extrudable.map { Layer(it, poseNodes) }
     }
 
-    fun collectCommands(pipeline: RenderPipeline) {
+    override fun collectCommands(pipeline: RenderPipeline) {
         if (layers.isEmpty()) return
         pipeline.requireImmediateMeshes()
         pipeline.addPreparation {
@@ -130,9 +137,9 @@ internal class ClientMeshExtrusion(
         }
 
         private fun replaceSource(replaced: Boolean) {
-            if (source.replaced == replaced) return
-            source.replaced = replaced
-            onAppearanceChanged?.invoke()
+            if (source.setSuppressedBy(this@ClientMeshExtrusion, replaced)) {
+                onAppearanceChanged?.invoke()
+            }
         }
     }
 
@@ -141,10 +148,3 @@ internal class ClientMeshExtrusion(
 
 internal fun SceneObject.meshExtrusions(): List<ClientMeshExtrusion> =
     components.keys.mapNotNull { id -> if (componentEnabled(id)) componentLifecycle(id) as? ClientMeshExtrusion else null }
-
-internal fun SceneObject.meshExtrusionMargin(): Float =
-    components.entries.firstNotNullOfOrNull { (id, value) ->
-        if (!componentEnabled(id)) return@firstNotNullOfOrNull null
-        (componentLifecycle(id) as? ClientMeshExtrusion)?.boundsMargin
-            ?: (value as? MeshExtrusionSpec)?.let { abs(it.thickness) * ExtrusionMesh.MITER_LIMIT }
-    } ?: 0f

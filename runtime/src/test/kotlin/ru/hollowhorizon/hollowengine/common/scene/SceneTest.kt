@@ -103,7 +103,7 @@ class SceneTest {
         assertEquals(ScenePathSegment("right", 2), duplicate.address.importedPath.single())
         assertSame(duplicate, scene.resolve(duplicate.address))
         assertFailsWith<IllegalArgumentException> { left.rename("  ") }
-        assertFailsWith<IllegalArgumentException> { scene.create("other", character.createdId) }
+        assertFailsWith<IllegalArgumentException> { scene.create("other", checkNotNull(character.createdId)) }
         val oldAddress = left.address
         left.rename("renamed/hand")
         assertNull(scene.resolve(oldAddress))

@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.TemplateChildrenOwner
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
@@ -170,7 +171,7 @@ data class VfxEmitterSpec(
     val subEmission: VfxSubEmission? = null,
     /** The longest step the simulation may take for this emitter, in seconds. */
     val maxStep: Float = DEFAULT_MAX_STEP,
-) : VfxNodeSpec() {
+) : VfxNodeSpec(), TemplateChildrenOwner {
     override fun withCommon(
         id: String,
         name: String,

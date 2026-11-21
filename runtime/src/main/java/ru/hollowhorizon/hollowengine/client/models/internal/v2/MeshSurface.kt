@@ -5,36 +5,40 @@ import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.SkinPose
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderPipeline
-import ru.hollowhorizon.hollowengine.common.models.MaterialOverride
 import ru.hollowhorizon.hollowengine.common.models.Mesh
-import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import java.util.*
 
 /**
- * Runtime binding of one imported [Primitive] to its owning [SceneObject] and resolved [Material].
+ * Runtime binding of one imported [Primitive] to its owning [SceneObject], [Mesh] component binding,
+ * and resolved [Material].
  */
 class MeshSurface(
     val primitive: Primitive,
     val owner: SceneObject,
     private val defaultMaterial: Material,
     private val poseNodes: () -> Map<Int, SceneObject>,
+    val meshId: UUID? = null,
     private val resolveMaterial: (String, Material) -> Material = { _, fallback -> fallback },
 ) {
     private var stretchScale: Vec3f? = null
     private var stretchedMatrix: MutableMat4f? = null
     private var stretchedVersion = -1
+    private var suppressedBy: MutableSet<Any>? = null
     private var cachedMaterialRevision = -1
     private var cachedMaterial: Material = defaultMaterial
 
     val material: Material
         get() {
+            val id = meshId ?: return defaultMaterial
             val revision = owner.branchRevision
             if (cachedMaterialRevision != revision) {
-                val override = owner.activeMaterialOverride()
-                cachedMaterial = if (override != null) resolveMaterial(override, defaultMaterial) else defaultMaterial
+                val configured = (owner.component(id) as? Mesh)?.material?.takeIf(String::isNotBlank)
+                cachedMaterial =
+                    if (configured != null) resolveMaterial(configured, defaultMaterial) else defaultMaterial
                 cachedMaterialRevision = revision
             }
             return cachedMaterial
@@ -54,10 +58,28 @@ class MeshSurface(
         }
 
     val morphWeights: FloatArray get() = owner.morphWeights
-    internal var replaced = false
-    val isVisible: Boolean get() = owner.isActive && owner.modelVisible && !replaced && owner.isAssetMeshEnabled()
+
+    val isVisible: Boolean
+        get() = owner.isActive && owner.modelVisible && suppressedBy.isNullOrEmpty() && isMeshBindingEnabled()
 
     private var skinPose: SkinPose? = null
+
+    /**
+     * Marks or unmarks this surface as superseded by [modifier] (supporting stacked geometry modifiers
+     * without clobbering each other's visibility state).
+     */
+    internal fun setSuppressedBy(modifier: Any, suppressed: Boolean): Boolean {
+        val current = suppressedBy
+        val wasSuppressed = !current.isNullOrEmpty()
+        if (suppressed) {
+            val set = current ?: LinkedHashSet<Any>().also { suppressedBy = it }
+            set.add(modifier)
+        } else if (current != null) {
+            current.remove(modifier)
+            if (current.isEmpty()) suppressedBy = null
+        }
+        return wasSuppressed != !suppressedBy.isNullOrEmpty()
+    }
 
     internal fun setStretchScale(scale: Vec3f?) {
         val normalized = scale?.takeUnless { it.x == 1f && it.y == 1f && it.z == 1f }
@@ -75,22 +97,9 @@ class MeshSurface(
     fun collectCommands(pipeline: RenderPipeline) {
         if (primitive.isDynamic) primitive.setupPipeline(pipeline, this)
     }
-}
 
-private fun SceneObject.isAssetMeshEnabled(): Boolean {
-    for ((id, component) in components) {
-        if (component is Mesh && component.source is MeshSource.Asset) {
-            return componentEnabled(id)
-        }
+    private fun isMeshBindingEnabled(): Boolean {
+        val id = meshId ?: return true
+        return owner.component(id) == null || owner.componentEnabled(id)
     }
-    return true
-}
-
-private fun SceneObject.activeMaterialOverride(): String? {
-    for ((id, component) in components) {
-        if (component is MaterialOverride && componentEnabled(id) && component.material.isNotBlank()) {
-            return component.material
-        }
-    }
-    return null
 }

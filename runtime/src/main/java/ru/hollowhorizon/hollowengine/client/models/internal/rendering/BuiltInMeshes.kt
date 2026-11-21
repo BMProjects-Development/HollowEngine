@@ -1,41 +1,59 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.rendering
 
-import ru.hollowhorizon.hollowengine.common.models.Mesh
+import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
-import ru.hollowhorizon.hollowengine.common.models.MeshShape
+import ru.hollowhorizon.hollowengine.common.models.ProceduralMeshRegistry
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * A built-in mesh on the CPU, one block across: [FLOATS] floats per vertex (position, normal,
+ * A procedural mesh on the CPU, one block across: [FLOATS] floats per vertex (position, normal,
  * texture coordinate) and counter-clockwise triangles seen from outside.
  */
-internal class BuiltInMeshData(val vertices: FloatArray, val indices: IntArray) {
+class BuiltInMeshData(val vertices: FloatArray, val indices: IntArray) {
     companion object {
         const val FLOATS = 8
     }
 }
 
-/** Built-in meshes are shared by scene objects and particle batches. */
-internal object BuiltInMeshes {
+/** Extensible registry and cache of procedural meshes shared by scene objects and particle batches. */
+object BuiltInMeshes {
+    private val builders = LinkedHashMap<ResourceLocation, (MeshGeometry) -> BuiltInMeshData>()
     private val built = HashMap<MeshGeometry, BuiltInMeshData>()
+
+    init {
+        register(BuiltInMeshIds.PLANE) { plane() }
+        register(BuiltInMeshIds.CUBE) { cube() }
+        register(BuiltInMeshIds.SPHERE) { sphere(it.segments) }
+        register(BuiltInMeshIds.CYLINDER) { cylinder(it.segments, it.caps) }
+    }
+
+    @Synchronized
+    fun register(id: ResourceLocation, builder: (MeshGeometry) -> BuiltInMeshData) {
+        builders[id] = builder
+        built.keys.removeIf { it.id == id }
+    }
+
+    @Synchronized
+    fun unregister(id: ResourceLocation) {
+        builders.remove(id)
+        built.keys.removeIf { it.id == id }
+    }
 
     @Synchronized
     fun of(geometry: MeshGeometry): BuiltInMeshData = built.getOrPut(geometry) {
-        when (geometry.shape) {
-            MeshShape.PLANE -> plane()
-            MeshShape.CUBE -> cube()
-            MeshShape.SPHERE -> sphere(geometry.segments)
-            MeshShape.CYLINDER -> cylinder(geometry.segments, geometry.caps)
-        }
+        val builder = builders[geometry.id] ?: builders.getValue(BuiltInMeshIds.CUBE)
+        builder(geometry)
     }
 
-    /** Axis-aligned local bounds of any unit built-in primitive before node scaling. */
-    fun localBounds(shape: MeshShape): Bounds3f = Mesh.localBounds(shape)
+    /** Axis-aligned local bounds of any registered procedural mesh before node scaling. */
+    fun localBounds(id: ResourceLocation, segments: Int = 24, caps: Boolean = true): Bounds3f =
+        ProceduralMeshRegistry.localBounds(id, segments, caps)
 
-    private class Builder {
+    class Builder {
         val vertices = ArrayList<Float>()
         val indices = ArrayList<Int>()
         var count = 0
@@ -121,44 +139,45 @@ internal object BuiltInMeshes {
 
     private fun cylinder(segments: Int, caps: Boolean): BuiltInMeshData {
         val builder = Builder()
-        for (slice in 0..segments) {
-            val theta = TAU * slice / segments
-            val nx = cos(theta)
-            val nz = sin(theta)
-            val u = slice.toFloat() / segments
-            builder.vertex(nx * 0.5f, 0.5f, nz * 0.5f, nx, 0f, nz, u, 0f)
-            builder.vertex(nx * 0.5f, -0.5f, nz * 0.5f, nx, 0f, nz, u, 1f)
+        for (row in 0..1) {
+            val y = if (row == 0) -0.5f else 0.5f
+            val v = if (row == 0) 1f else 0f
+            for (slice in 0..segments) {
+                val theta = TAU * slice / segments
+                val nx = cos(theta)
+                val nz = sin(theta)
+                builder.vertex(nx * 0.5f, y, nz * 0.5f, nx, 0f, nz, slice.toFloat() / segments, v)
+            }
         }
+        val stride = segments + 1
         for (slice in 0 until segments) {
-            val top = slice * 2
-            val bottom = top + 1
-            builder.triangle(top, top + 2, bottom)
-            builder.triangle(top + 2, bottom + 2, bottom)
+            val bottom = slice
+            val top = stride + slice
+            builder.triangle(bottom, top, bottom + 1)
+            builder.triangle(bottom + 1, top, top + 1)
         }
         if (caps) {
-            cap(builder, segments, 0.5f)
-            cap(builder, segments, -0.5f)
+            cap(builder, segments, y = 0.5f, ny = 1f)
+            cap(builder, segments, y = -0.5f, ny = -1f)
         }
         return builder.build()
     }
 
-    private fun cap(builder: Builder, segments: Int, y: Float) {
-        val up = if (y > 0f) 1f else -1f
-        val center = builder.vertex(0f, y, 0f, 0f, up, 0f, 0.5f, 0.5f)
-        val first = builder.count
+    private fun cap(builder: Builder, segments: Int, y: Float, ny: Float) {
+        val center = builder.vertex(0f, y, 0f, 0f, ny, 0f, 0.5f, 0.5f)
+        val start = builder.count
         for (slice in 0..segments) {
             val theta = TAU * slice / segments
-            builder.vertex(
-                cos(theta) * 0.5f, y, sin(theta) * 0.5f,
-                0f, up, 0f,
-                0.5f + cos(theta) * 0.5f, 0.5f + sin(theta) * 0.5f,
-            )
+            val cx = cos(theta)
+            val cz = sin(theta)
+            builder.vertex(cx * 0.5f, y, cz * 0.5f, 0f, ny, 0f, 0.5f + cx * 0.5f, 0.5f + cz * 0.5f)
         }
         for (slice in 0 until segments) {
-            val current = first + slice
-            if (up > 0f) builder.triangle(center, current + 1, current) else builder.triangle(center, current, current + 1)
+            val a = start + slice
+            val b = a + 1
+            if (ny > 0f) builder.triangle(center, b, a) else builder.triangle(center, a, b)
         }
     }
 
-    private val TAU = (PI * 2.0).toFloat()
+    private const val TAU = (PI * 2.0).toFloat()
 }

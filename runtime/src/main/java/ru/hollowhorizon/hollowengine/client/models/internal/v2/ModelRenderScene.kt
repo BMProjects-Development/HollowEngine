@@ -7,7 +7,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model as ModelSpec
 import ru.hollowhorizon.hollowengine.common.models.ItemSlotAttachmentSpec
-import ru.hollowhorizon.hollowengine.common.models.MaterialOverride
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.models.ModelAttachmentSpec
@@ -16,6 +15,7 @@ import ru.hollowhorizon.hollowengine.common.models.RigItemSlot
 import ru.hollowhorizon.hollowengine.common.models.rigId
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
 import ru.hollowhorizon.hollowengine.common.scene.accepts
 import java.nio.charset.StandardCharsets
@@ -69,12 +69,13 @@ internal class ModelRenderScene private constructor(
             instance.poseNodesByIndex.values.asSequence().map { node ->
                 val list = ArrayList<Pair<UUID, Any>>()
                 val definition = node.source as NodeDefinition
-                if (definition.mesh != null) {
-                    list += ASSET_MESH_COMPONENT_ID to Mesh(source = MeshSource.Asset(assetId))
-                }
                 val bone = rig.bone(node.poseName)
-                bone?.material?.let { materialName ->
-                    list += MATERIAL_OVERRIDE_COMPONENT_ID to MaterialOverride(material = materialName)
+                definition.mesh?.primitives?.forEachIndexed { index, primitive ->
+                    val materialName = bone?.material ?: primitive.material.name
+                    list += assetMeshComponentId(index) to Mesh(
+                        source = MeshSource.Asset(assetId, node.poseName, index),
+                        material = materialName,
+                    )
                 }
                 val specs = bone?.attachments ?: defaultItemSlotsFor(node.poseName)
                 for (spec in specs) {
@@ -118,9 +119,6 @@ internal class ModelRenderScene private constructor(
     }
 
     companion object {
-        private val ASSET_MESH_COMPONENT_ID = UUID.nameUUIDFromBytes("hollowengine:asset_mesh".toByteArray(StandardCharsets.UTF_8))
-        private val MATERIAL_OVERRIDE_COMPONENT_ID = UUID.nameUUIDFromBytes("hollowengine:material_override".toByteArray(StandardCharsets.UTF_8))
-
         fun create(
             model: Model,
             root: SceneObject?,
@@ -130,7 +128,7 @@ internal class ModelRenderScene private constructor(
             val scene = if (root == null) Scene(ClientSceneContext()) else null
             try {
                 val mount = root ?: checkNotNull(scene).create("model").also {
-                    if (asset != null) it.modelMountAsset = asset
+                    if (!asset.isNullOrBlank()) it.setMountSource(SceneSource.Model(asset))
                 }
                 val context = if (collectSceneSystems) mount.scene.context as? ClientSceneContext else null
                 return ModelRenderScene(scene, ModelSceneInstance.mount(mount, model), context)
@@ -147,3 +145,6 @@ internal class ModelRenderScene private constructor(
 }
 
 internal fun rigComponentId(rigId: String): UUID = UUID.nameUUIDFromBytes(rigId.toByteArray(StandardCharsets.UTF_8))
+
+internal fun assetMeshComponentId(primitiveIndex: Int): UUID =
+    UUID.nameUUIDFromBytes("hollowengine:asset_mesh/$primitiveIndex".toByteArray(StandardCharsets.UTF_8))

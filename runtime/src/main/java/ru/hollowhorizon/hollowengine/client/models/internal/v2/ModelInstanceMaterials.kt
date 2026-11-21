@@ -4,6 +4,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Material
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.allMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSources
+import ru.hollowhorizon.hollowengine.common.models.MaterialAsset
+import ru.hollowhorizon.hollowengine.common.models.MaterialRegistry
 import ru.hollowhorizon.hollowengine.common.models.MaterialSource
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.*
@@ -48,7 +50,9 @@ class ModelInstanceMaterials(model: Model) {
         val made = base.copyForInstance().also { it.name = name }
         added[name] = base to made
         names[name] = made
-        wearing[name]?.let { applyOverride(made, it) }
+        val override = wearing[name]
+        if (override != null) applyOverride(made, override)
+        else MaterialRegistry.get(name)?.let { applyAsset(made, it) }
         made
     }
 
@@ -58,13 +62,24 @@ class ModelInstanceMaterials(model: Model) {
     fun apply(overrides: Map<String, MaterialSource>) {
         wearing = overrides
         instancesBySource.forEach { (source, instance) -> instance.restoreFrom(source) }
-        added.values.forEach { (base, made) -> made.restoreFrom(base) }
+        added.forEach { (name, pair) ->
+            val (base, made) = pair
+            made.restoreFrom(base)
+            if (name !in overrides) MaterialRegistry.get(name)?.let { applyAsset(made, it) }
+        }
         if (overrides.isEmpty()) return
 
         overrides.forEach { (name, source) ->
             val material = names[name] ?: return@forEach
             applyOverride(material, source)
         }
+    }
+
+    private fun applyAsset(material: Material, asset: MaterialAsset) {
+        asset.toMaterialSource()?.let { applyOverride(material, it) }
+            ?: asset.color?.let { hex -> Color.fromHexOrNull(hex)?.let { material.color = it } }
+        if (asset.doubleSided) material.doubleSided = true
+        if (asset.emissive) material.emissive = true
     }
 
     private fun applyOverride(material: Material, source: MaterialSource) {

@@ -5,7 +5,6 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
-import ru.hollowhorizon.hollowengine.client.decals.SceneDecals
 import ru.hollowhorizon.hollowengine.client.decals.decalsOrNull
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.renderModel
@@ -36,37 +35,35 @@ import kotlin.test.assertTrue
 class SceneEffectSystemsTest {
     @Test
     fun `decal rendering reads current data from a prefab on a plain node and an imported bone`() {
-        ClientSceneContext.registerSystem(Decal::class, ::SceneDecals).use {
-            val standalone = ClientSceneContext()
-            Scene(standalone).use { scene ->
-                val empty = scene.create("empty")
-                val value = Decal(width = 2f)
-                val id = empty.attach(value)
-                val prefab = ScenePrefab.capture(empty)
-                assertEquals(2f, collect(standalone, 0f).single().spec.width)
+        val standalone = ClientSceneContext()
+        Scene(standalone).use { scene ->
+            val empty = scene.create("empty")
+            val value = Decal(width = 2f)
+            val id = empty.attach(value)
+            val prefab = ScenePrefab.capture(empty)
+            assertEquals(2f, collect(standalone, 0f).single().spec.width)
 
-                renderModel(NodeDefinition(0, "hand", mutableListOf(), TrsTransformF().translate(3f, 0f, 0f))).use { model ->
-                    val bone = model.sceneRoot.children.single()
-                    val context = model.sceneRoot.scene.context as ClientSceneContext
-                    model.rig = ModelRig(bones = mapOf("hand" to RigBone(attachments = listOf(Decal(id = "rig")))))
-                    assertTrue(bone.components.values.any { it is Decal })
-                    prefab.applyTo(bone)
-                    bone.setComponent(id, value.copy(width = 4f))
+            renderModel(NodeDefinition(0, "hand", mutableListOf(), TrsTransformF().translate(3f, 0f, 0f))).use { model ->
+                val bone = model.sceneRoot.children.single()
+                val context = model.sceneRoot.scene.context as ClientSceneContext
+                model.rig = ModelRig(bones = mapOf("hand" to RigBone(attachments = listOf(Decal(id = "rig")))))
+                assertTrue(bone.components.values.any { it is Decal })
+                prefab.applyTo(bone)
+                bone.setComponent(id, value.copy(width = 4f))
 
-                    val first = collect(context, 0f).single { it.spec.id == value.id }
-                    val second = collect(context, 5f).single { it.spec.id == value.id }
-                    assertEquals(4f, first.spec.width)
-                    assertEquals(3f, first.placement.m30())
-                    assertEquals(8f, second.placement.m30())
-                    assertEquals(77, second.light)
-                    assertEquals("hand/${value.id}", second.key)
+                val first = collect(context, 0f).single { it.spec.id == value.id }
+                val second = collect(context, 5f).single { it.spec.id == value.id }
+                assertEquals(4f, first.spec.width)
+                assertEquals(3f, first.placement.m30())
+                assertEquals(8f, second.placement.m30())
+                assertEquals(77, second.light)
+                assertEquals("hand/${value.id}", second.key)
 
-                    bone.setEnabled(false)
-                    assertTrue(collect(context, 0f).isEmpty())
-                    bone.setEnabled(true)
-                    bone.detach(id)
-                    assertEquals("rig", collect(context, 0f).single().spec.id)
-                }
+                bone.setEnabled(false)
+                assertTrue(collect(context, 0f).isEmpty())
+                bone.setEnabled(true)
+                bone.detach(id)
+                assertEquals("rig", collect(context, 0f).single().spec.id)
             }
         }
     }

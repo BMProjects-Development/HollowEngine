@@ -8,8 +8,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.models.Mesh
+import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
-import ru.hollowhorizon.hollowengine.common.models.MeshShape
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -126,7 +126,7 @@ data class VfxCubeSpec(
     override val alignToVelocity: Boolean = false,
     override val particle: VfxAppearance = VfxAppearance(),
 ) : VfxMeshSpec() {
-    override val geometry get() = MeshGeometry.of(MeshShape.CUBE)
+    override val geometry get() = MeshGeometry.of(BuiltInMeshIds.CUBE)
 
     override fun withCommon(
         id: String,
@@ -161,7 +161,7 @@ data class VfxSphereSpec(
     val segments: Int = 24,
     override val particle: VfxAppearance = VfxAppearance(),
 ) : VfxMeshSpec() {
-    override val geometry get() = MeshGeometry.of(MeshShape.SPHERE, segments)
+    override val geometry get() = MeshGeometry.of(BuiltInMeshIds.SPHERE, segments)
 
     override fun withCommon(
         id: String,
@@ -197,7 +197,7 @@ data class VfxCylinderSpec(
     val caps: Boolean = true,
     override val particle: VfxAppearance = VfxAppearance(),
 ) : VfxMeshSpec() {
-    override val geometry get() = MeshGeometry.of(MeshShape.CYLINDER, segments, caps)
+    override val geometry get() = MeshGeometry.of(BuiltInMeshIds.CYLINDER, segments, caps)
 
     override fun withCommon(
         id: String,

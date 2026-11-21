@@ -6,6 +6,9 @@ import ru.hollowhorizon.hollowengine.common.addons.HollowAddonManager
 import ru.hollowhorizon.hollowengine.common.addons.project.HollowProject.root
 import ru.hollowhorizon.hollowengine.common.coroutines.ServerRuntimeState
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.MaterialRegistry
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
@@ -41,7 +44,10 @@ object HollowProject {
         val scriptsAffected = previous.id != properties.id || previous.version != properties.version ||
             previous.dependsOn != properties.dependsOn
         if (scriptsAffected) ScriptRegistry.reloadSandbox()
-        if (previous.id != properties.id) ScenePrefabs.reloadSandbox()
+        if (previous.id != properties.id) {
+            ScenePrefabs.reloadSandbox()
+            MaterialRegistry.reloadSandbox()
+        }
     }
 
     /** Every regular file under the project folder [directory], with its path relative to [root]. */
@@ -58,8 +64,10 @@ object HollowProject {
     fun reloadGame() {
         ScriptRegistry.reloadSandbox()
         ScenePrefabs.reloadSandbox()
+        MaterialRegistry.reloadSandbox()
         ServerRuntimeState.servers().forEach { server ->
             server.execute {
+                Scene.reloadAll(LogicalSide.SERVER)
                 server.packRepository.reload()
                 server.reloadResources(server.packRepository.selectedIds).exceptionally { error ->
                     HollowEngine.LOGGER.error("Failed to reload datapacks after the project changed", error)

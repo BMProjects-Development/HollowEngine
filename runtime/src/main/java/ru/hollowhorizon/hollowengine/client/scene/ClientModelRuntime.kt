@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.scene.Bounded
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.utils.math.BoundsBuilder
 import java.util.UUID
 
@@ -115,7 +116,7 @@ internal class ClientModelMount(
             mounted = null
             closeSafely(existing)
         }
-        if (owner.hasModelMountCycle(spec.model)) {
+        if (owner.hasSourceCycle(SceneSource.Model(spec.model))) {
             HollowEngine.LOGGER.warn("Skipping recursive model '{}'", spec.model)
             return
         }

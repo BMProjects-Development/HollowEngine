@@ -9,8 +9,8 @@ import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMeshData
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMeshes
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
+import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
-import ru.hollowhorizon.hollowengine.common.models.MeshShape
 import ru.hollowhorizon.hollowengine.common.registry.ModShaders
 import java.nio.FloatBuffer
 import java.util.*
@@ -149,7 +149,7 @@ object VfxQuadRenderer {
     private fun ensureBuffers() {
         if (quadBuffer != null) return
         RenderSystem.glBindVertexArray(0)
-        val plane = BuiltInMeshes.of(MeshGeometry.of(MeshShape.PLANE))
+        val plane = BuiltInMeshes.of(MeshGeometry.of(BuiltInMeshIds.PLANE))
 
         quadBuffer = VboWrapper.createArrayBuffer().apply {
             val corners = BufferUtils.createFloatBuffer(plane.vertices.size)
