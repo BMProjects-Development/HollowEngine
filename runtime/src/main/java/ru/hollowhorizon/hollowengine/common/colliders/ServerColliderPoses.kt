@@ -42,7 +42,7 @@ object ServerColliderPoses {
         if (entity.level().isClientSide) emptyList() else tracks.track(entity)?.history.orEmpty()
 
     /** All collider specs across [entity]'s models and standalone scene objects. */
-    fun specs(entity: Entity): List<Pair<String?, ColliderAttachmentSpec>> = rigs.allSpecs(entity)
+    fun specs(entity: Entity): List<Pair<String?, Collider>> = rigs.allSpecs(entity)
 
     /** The rig of [entity]'s first model with what it hangs on it, the colliders of nested models gathered in. */
     fun rig(entity: Entity): ModelRig? {
