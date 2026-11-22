@@ -1,17 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.scene
 
-import net.minecraft.client.Minecraft
-import net.minecraft.world.entity.Entity
-import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.composeAnimator
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
-import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
-import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
-import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
-import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.models.MontageComponent
 import ru.hollowhorizon.hollowengine.common.models.MontageLayerSpec
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
@@ -21,16 +12,15 @@ import java.util.*
 /**
  * Client-side runtime lifecycle for [MontageComponent] on a [SceneObject].
  *
- * Contributes its [MontageLayerSpec]s to the resolved target [ClientModelMount]'s animator (if any),
- * or drives the target mount directly via [driver] when no [ClientModelAnimator] owns it.
+ * Contributes its [MontageLayerSpec]s as a [PosePriorities.MONTAGE] stage in the resolved target
+ * [ClientModelMount]'s [PosePipeline], whether an explicit [ClientModelAnimator] is present or not.
  */
 internal class ClientModelMontage(
     val owner: SceneObject,
     val id: UUID,
     private var spec: MontageComponent,
 ) : ComponentLifecycle {
-    val driver: ModelPoseDriver = ModelPoseDriver()
-
+    private val montageAnimator = ModelAnimator()
     private var boundMount: ClientModelMount? = null
     private var active = false
 
@@ -48,7 +38,8 @@ internal class ClientModelMontage(
         if (!active) return
         val mount = resolveTargetMount()
         bindMount(mount)
-        mount?.let { SceneAnimators.animatorFor(it)?.refresh() }
+        montageAnimator.configureLayers(spec.montages)
+        mount?.posePipeline?.markDirty()
     }
 
     override fun suspend() {
@@ -76,41 +67,26 @@ internal class ClientModelMontage(
         if (previous === mount && (mount == null || mount.isMounted)) return
         if (previous != null) {
             SceneMontages.unbind(this, previous)
-            driver.animator.configure(null)
-            driver.reset()
-            SceneAnimators.animatorFor(previous)?.refresh()
+            previous.posePipeline.unregister(this)
         }
         boundMount = mount
         if (active && mount != null) {
             SceneMontages.bind(this, mount)
-            SceneAnimators.animatorFor(mount)?.refresh()
+            montageAnimator.configureLayers(spec.montages)
+            mount.posePipeline.register(this, montageAnimator.asContributor(PosePriorities.MONTAGE))
+        } else {
+            montageAnimator.configureLayers(emptyList())
         }
-    }
-
-    /** Advances the targeted [ClientModelMount] when no [ClientModelAnimator] is driving it. */
-    fun advance(
-        context: AnimatorEvaluationContext,
-        frame: Long = TickHandler.renderFrame,
-    ) {
-        if (!active || owner.isRemoved || !owner.isActive || spec.montages.isEmpty()) return
-        val mount = resolveTargetMount()
-        bindMount(mount)
-        if (mount == null || SceneAnimators.animatorFor(mount) != null) return
-        val layers = SceneMontages.layersFor(mount)
-        if (layers.isEmpty()) return
-        driver.animator.configure(composeAnimator(HollowModelManager.animatorOf(mount.location), layers))
-        driver.update(mount, context, frame)
     }
 }
 
 /**
- * Tracks active [ClientModelMontage] components and exposes active montage layers per [ClientModelMount].
+ * Tracks active [ClientModelMontage] components and binds montage pipeline stages per [ClientModelMount].
  */
 @ClientOnly
 internal object SceneMontages {
     private val active = Collections.newSetFromMap(IdentityHashMap<ClientModelMontage, Boolean>())
     private val byMount = IdentityHashMap<ClientModelMount, LinkedHashSet<ClientModelMontage>>()
-    private val evaluation = AnimatorEvaluationContext()
 
     fun register(montage: ClientModelMontage) {
         active.add(montage)
@@ -136,11 +112,11 @@ internal object SceneMontages {
         if (set.isEmpty()) byMount.remove(mount)
     }
 
-    /** Returns all active [MontageLayerSpec]s targeting [mount] from anywhere in the hierarchy. */
-    fun layersFor(mount: ClientModelMount): List<MontageLayerSpec> {
-        if (active.isEmpty()) return emptyList()
+    /** Ensures every active [ClientModelMontage] targeting [mount] is registered in [mount]'s [PosePipeline]. */
+    fun syncMount(mount: ClientModelMount) {
+        if (active.isEmpty()) return
         val root = mount.sceneRoot
-        if (root.isRemoved || root.scene.isClosed) return emptyList()
+        if (root.isRemoved || root.scene.isClosed) return
         val scene = root.scene
         for (candidate in active.toList()) {
             if (candidate.owner.isRemoved || !candidate.owner.isActive || candidate.owner.scene !== scene) continue
@@ -148,6 +124,12 @@ internal object SceneMontages {
                 candidate.bindResolved(mount)
             }
         }
+    }
+
+    /** Returns all active [MontageLayerSpec]s targeting [mount] from anywhere in the hierarchy. */
+    fun layersFor(mount: ClientModelMount): List<MontageLayerSpec> {
+        if (active.isEmpty()) return emptyList()
+        syncMount(mount)
         val bound = byMount[mount] ?: return emptyList()
         val result = ArrayList<MontageLayerSpec>()
         val iterator = bound.iterator()
@@ -161,25 +143,6 @@ internal object SceneMontages {
         }
         if (bound.isEmpty()) byMount.remove(mount)
         return result
-    }
-
-    @SubscribeEvent(14)
-    fun onUpdateMontages(event: RenderLevelStageEvent) {
-        if (event.stage != RenderStage.AFTER_SKY || active.isEmpty()) return
-        val level = Minecraft.getInstance().level ?: return
-        val frame = TickHandler.renderFrame
-        val partialTick = event.partialTick
-        val driven = Collections.newSetFromMap(IdentityHashMap<ClientModelMount, Boolean>())
-        for (component in active.toList()) {
-            if (component.owner.isRemoved || !component.owner.isActive || component.montages.isEmpty()) continue
-            val host = component.owner.scene.context.capability(Entity::class)
-            if (host != null && host.level() !== level) continue
-            val mount = component.resolveTargetMount() ?: continue
-            if (SceneAnimators.animatorFor(mount) != null || !driven.add(mount)) continue
-            fillAnimationVariables(evaluation, host, partialTick, level.gameTime)
-            evaluation.modelToWorld = host?.let { resolveNodeWorldTransform(it, partialTick) }
-            component.advance(evaluation, frame)
-        }
     }
 }
 

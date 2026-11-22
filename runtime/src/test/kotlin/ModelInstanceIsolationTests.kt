@@ -277,16 +277,16 @@ class ModelInstanceIsolationTests {
 
     @Test
     fun `material changes stay inside one model instance`() {
-        val sourceMaterial = PbrMaterial(texture = "test:source".rl)
+        val sourceMaterial = PbrMaterial(texture = ModelTexture.of("test:source".rl))
         val model = modelWith(sourceMaterial, floatArrayOf())
         val first = ModelInstanceMaterials(model)
         val second = ModelInstanceMaterials(model)
 
-        first.values.single().texture = "test:replacement".rl
+        first.values.single().texture = ModelTexture.of("test:replacement".rl)
 
         assertNotSame(sourceMaterial, first.values.single())
-        assertEquals("test:source".rl, sourceMaterial.texture)
-        assertEquals("test:source".rl, second.values.single().texture)
+        assertEquals(ModelTexture.of("test:source".rl), sourceMaterial.texture)
+        assertEquals(ModelTexture.of("test:source".rl), second.values.single().texture)
     }
 
     @Test

@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.io.IOException
 import java.util.Locale
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 
 internal fun Material.convert(model: ResourceLocation, side: ModelSide): PbrMaterial {
@@ -52,7 +53,7 @@ internal fun Material.convert(model: ResourceLocation, side: ModelSide): PbrMate
     val opacity = (1f - props("TransparencyFactor", 0f)).coerceIn(0f, 1f)
     return PbrMaterial(
         name = name.substringAfter("::"), color = Color(color.x * factor, color.y * factor, color.z * factor, opacity),
-        texture = diffuse, normalTexture = normal, specularTexture = specular,
+        texture = ModelTexture.of(diffuse), normalTexture = normal, specularTexture = specular,
         doubleSided = props("DoubleSided", false),
         blend = if (opacity < 1f) PbrMaterial.Blend.BLEND else PbrMaterial.Blend.OPAQUE,
         emissive = emissive,

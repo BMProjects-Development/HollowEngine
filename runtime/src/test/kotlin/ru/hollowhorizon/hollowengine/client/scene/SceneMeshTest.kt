@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.scene
 
 import org.joml.Matrix4f
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
@@ -129,7 +130,7 @@ class SceneMeshTest {
         PbrMaterials.register(
             matId,
             PbrMaterial(
-                texture = "test:textures/gold.png".rl,
+                texture = ModelTexture.of("test:textures/gold.png".rl),
                 color = Color.fromHex("#FFAA00"),
                 doubleSided = true,
                 emissive = true,

@@ -60,8 +60,10 @@ object BedrockModelLoader : ModelLoader {
         val material = PbrMaterial(
             name = "texture",
             color = description.color,
-            texture = location.withPath(location.path.removeSuffix("geo.json") + "png")
-                ?.takeIf { it.exists(side) } ?: description.texture.rl,
+            texture = ModelTexture.of(
+                location.withPath(location.path.removeSuffix("geo.json") + "png")
+                    ?.takeIf { it.exists(side) } ?: description.texture.rl,
+            ),
             blend = if (description.textureTranslucent) PbrMaterial.Blend.BLEND else PbrMaterial.Blend.OPAQUE,
             doubleSided = true
         )

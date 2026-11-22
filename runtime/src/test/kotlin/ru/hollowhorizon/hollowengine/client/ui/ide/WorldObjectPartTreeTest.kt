@@ -27,6 +27,7 @@ import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.RigBone
 import ru.hollowhorizon.hollowengine.common.scene.ComponentActivity
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -306,5 +307,51 @@ class WorldObjectPartTreeTest {
         assertTrue(actionsFor("data/test", directory = true).isEmpty())
         assertTrue(actionsFor("scripts", directory = true).isEmpty())
         assertTrue(actionsFor("prefabs/sample.prefab", directory = false).isEmpty())
+    }
+
+    @Test
+    fun `PartsReader walks arbitrary SceneObject hierarchies including root and nested SceneSource models`() {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("root")
+            root.setSceneSource(SceneSource.Model("test:models/root.gltf"))
+            val rootAsset = AssetModel(
+                0,
+                listOf(ModelAssetScene(listOf(NodeDefinition(0, "spine", mutableListOf(), TrsTransformF())))),
+                emptySet(),
+            )
+            val rootMount = mountModelFlow(MutableStateFlow(rootAsset), location = null, root = root)
+
+            val prop = root.create("prop")
+            prop.setSceneSource(SceneSource.Model("test:models/prop.gltf"))
+            val propAsset = AssetModel(
+                0,
+                listOf(ModelAssetScene(listOf(NodeDefinition(0, "barrel", mutableListOf(), TrsTransformF())))),
+                emptySet(),
+            )
+            val propMount = mountModelFlow(MutableStateFlow(propAsset), location = null, root = prop)
+            val soundId = prop.attach(Sound(source = "minecraft:block.bell.use"))
+
+            val parts = PartsReader().read(root) { owner, binding ->
+                when {
+                    binding != null -> null
+                    owner === root -> rootMount
+                    owner === prop -> propMount
+                    else -> null
+                }
+            }
+
+            val spineBone = root.children.single { it.name == "spine" }
+            val barrelBone = prop.children.single { it.name == "barrel" }
+            assertEquals(setOf("spine", "prop"), parts.roots.map { it.label }.toSet())
+            val propRow = parts.roots.single { it.path.sceneAddress == prop.address }
+            assertEquals(PartKind.SCENE_NODE, propRow.kind)
+            assertEquals(setOf("barrel", componentLabel(Sound(source = "minecraft:block.bell.use"))), propRow.children.map { it.label }.toSet())
+            assertNotNull(parts.find(PartPath(sceneAddress = spineBone.address)))
+            assertNotNull(parts.find(PartPath(sceneAddress = barrelBone.address)))
+            assertNotNull(parts.find(PartPath(componentId = soundId, sceneAddress = prop.address)))
+
+            propMount.close()
+            rootMount.close()
+        }
     }
 }

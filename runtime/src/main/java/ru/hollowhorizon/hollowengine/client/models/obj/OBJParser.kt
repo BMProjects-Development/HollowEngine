@@ -1,9 +1,10 @@
 package ru.hollowhorizon.hollowengine.client.models.obj
 
 import net.minecraft.resources.ResourceLocation
-import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSpace
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
 import ru.hollowhorizon.hollowengine.client.utils.stream
@@ -195,7 +196,7 @@ class OBJModel(
             it to
                     PbrMaterial(
                         color = Color(it.r, it.g, it.b, it.a),
-                        texture = it.texture ?: PbrMaterial.MISSING_TEXTURE,
+                        texture = it.texture?.let(ModelTexture::of) ?: ModelTexture.MISSING,
                         normalTexture = it.normalTexture ?: PbrMaterial.MISSING_NORMAL,
                         specularTexture = it.specularTexture ?: PbrMaterial.MISSING_SPECULAR,
                     )

@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.allMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSources
@@ -9,7 +10,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.MaterialSource
-import ru.hollowhorizon.hollowengine.common.models.TexturePresets
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.*
 
@@ -84,10 +84,7 @@ class ModelInstanceMaterials(model: Model) {
 
     private fun applyOverride(material: PbrMaterial, source: MaterialSource) {
         val resolved = MaterialSources.resolve(source) { apply(wearing) }
-        resolved.texture?.let {
-            material.texture = it
-            material.textureContent = null
-        }
+        resolved.texture?.let { material.texture = ModelTexture.of(it) }
         resolved.normal?.let { material.normalTexture = it }
         resolved.specular?.let { material.specularTexture = it }
         resolved.color?.let { hex -> Color.fromHexOrNull(hex)?.let { material.color = it } }
@@ -96,8 +93,6 @@ class ModelInstanceMaterials(model: Model) {
     private fun PbrMaterial.restoreFrom(source: PbrMaterial) {
         color = Color(source.color)
         texture = source.texture
-        textureContent = source.textureContent
-        texturePreset = source.texturePreset
         normalTexture = source.normalTexture
         specularTexture = source.specularTexture
         doubleSided = source.doubleSided
@@ -121,14 +116,8 @@ internal fun resolveStandaloneMaterialRef(ref: MaterialRef, base: PbrMaterial): 
 }
 
 private fun applyPbrTemplate(material: PbrMaterial, template: PbrMaterial) {
-    if (template.texturePreset != null) {
-        material.texturePreset = template.texturePreset
-        material.texture = PbrMaterial.MISSING_TEXTURE
-        material.textureContent = null
-    } else if (template.texture != PbrMaterial.MISSING_TEXTURE) {
-        material.texturePreset = null
+    if (template.texture != ModelTexture.MISSING) {
         material.texture = template.texture
-        material.textureContent = template.textureContent
     }
     if (template.normalTexture != PbrMaterial.MISSING_NORMAL) {
         material.normalTexture = template.normalTexture
@@ -143,18 +132,7 @@ private fun applyPbrTemplate(material: PbrMaterial, template: PbrMaterial) {
 }
 
 private fun applyInlineMaterial(material: PbrMaterial, inline: MaterialRef.Inline) {
-    val trimmedTexture = inline.texture.trim()
-    if (TexturePresets.isPreset(trimmedTexture)) {
-        material.texturePreset = trimmedTexture
-        material.texture = PbrMaterial.MISSING_TEXTURE
-        material.textureContent = null
-    } else {
-        trimmedTexture.takeIf(String::isNotEmpty)?.let(ResourceLocation::tryParse)?.let {
-            material.texturePreset = null
-            material.texture = it
-            material.textureContent = null
-        }
-    }
+    ModelTexture.parse(inline.texture)?.let { material.texture = it }
     inline.normal.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let {
         material.normalTexture = it
     }

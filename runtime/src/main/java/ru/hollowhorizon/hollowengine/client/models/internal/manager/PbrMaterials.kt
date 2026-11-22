@@ -8,6 +8,7 @@ import net.minecraft.server.packs.resources.ResourceManagerReloadListener
 import net.peanuuutz.tomlkt.Toml
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.ReloadListener
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.models.TexturePresets
@@ -121,17 +122,20 @@ object PbrMaterials : ResourceManagerReloadListener {
         } ?: PbrMaterial.Blend.OPAQUE
 
         val trimmedTexture = texture?.trim()?.takeIf(String::isNotEmpty)
-        val preset = trimmedTexture?.takeIf(TexturePresets::isPreset)
+        val resolvedTexture = when {
+            trimmedTexture == null -> ModelTexture.MISSING
+            TexturePresets.isPreset(trimmedTexture) -> ModelTexture.Preset(trimmedTexture)
+            else -> parseLocation(trimmedTexture, "texture", name)?.let(ModelTexture::of) ?: ModelTexture.MISSING
+        }
         return PbrMaterial(
             name = name,
             color = resolvedColor,
-            texture = if (preset != null) PbrMaterial.MISSING_TEXTURE else parseLocation(trimmedTexture, "texture", name) ?: PbrMaterial.MISSING_TEXTURE,
+            texture = resolvedTexture,
             normalTexture = parseLocation(normal, "normal", name) ?: PbrMaterial.MISSING_NORMAL,
             specularTexture = parseLocation(specular, "specular", name) ?: PbrMaterial.MISSING_SPECULAR,
             doubleSided = doubleSided,
             blend = resolvedBlend,
             emissive = emissive,
-            texturePreset = preset,
         )
     }
 

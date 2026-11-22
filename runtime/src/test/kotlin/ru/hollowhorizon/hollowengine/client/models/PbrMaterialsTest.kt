@@ -7,6 +7,7 @@ import net.minecraft.server.packs.PathPackResources
 import net.minecraft.server.packs.repository.PackSource
 import net.minecraft.server.packs.resources.MultiPackResourceManager
 import net.minecraft.server.packs.resources.ResourceManager
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -46,7 +47,7 @@ class PbrMaterialsTest {
         )
 
         assertEquals("pack:materials/gold.pbr", full.name)
-        assertEquals("pack:textures/gold.png".rl, full.texture)
+        assertEquals(ModelTexture.of("pack:textures/gold.png".rl), full.texture)
         assertEquals("pack:textures/gold_n.png".rl, full.normalTexture)
         assertEquals("pack:textures/gold_s.png".rl, full.specularTexture)
         assertEquals(0x80 / 255f, full.color.a, 0.01f)
@@ -59,7 +60,7 @@ class PbrMaterialsTest {
         assertTrue(full.isTranslucent)
 
         val minimal = PbrMaterials.parse("texture = \"minecraft:textures/block/stone.png\"")
-        assertEquals("minecraft:textures/block/stone.png".rl, minimal.texture)
+        assertEquals(ModelTexture.of("minecraft:textures/block/stone.png".rl), minimal.texture)
         assertEquals(PbrMaterial.MISSING_NORMAL, minimal.normalTexture)
         assertEquals(PbrMaterial.MISSING_SPECULAR, minimal.specularTexture)
         assertEquals(PbrMaterial.Blend.OPAQUE, minimal.blend)
@@ -99,7 +100,7 @@ class PbrMaterialsTest {
             }
 
             val gold = assertNotNull(PbrMaterials["pack:materials/gold.pbr"])
-            assertEquals("pack:textures/gold.png".rl, gold.texture)
+            assertEquals(ModelTexture.of("pack:textures/gold.png".rl), gold.texture)
             assertTrue(gold.doubleSided)
             assertEquals(gold, PbrMaterials["pack:gold.pbr"])
             assertEquals(gold, PbrMaterials["pack:materials/gold"])

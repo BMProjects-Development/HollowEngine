@@ -48,44 +48,44 @@ class ModelMaterialTests {
 
     @Test
     fun `an override dresses one instance and not the model`() {
-        val source = PbrMaterial(name = "skin", texture = "test:original".rl)
+        val source = PbrMaterial(name = "skin", texture = ModelTexture.of("test:original".rl))
         val model = modelWith(listOf(source))
         val dressed = ModelInstanceMaterials(model)
         val untouched = ModelInstanceMaterials(model)
 
         dressed.apply(mapOf("skin" to MaterialSource.Texture(texture = "test:replacement".rl)))
 
-        assertEquals("test:replacement".rl, dressed.byName.getValue("skin").texture)
-        assertEquals("test:original".rl, untouched.byName.getValue("skin").texture)
-        assertEquals("test:original".rl, source.texture)
+        assertEquals(ModelTexture.of("test:replacement".rl), dressed.byName.getValue("skin").texture)
+        assertEquals(ModelTexture.of("test:original".rl), untouched.byName.getValue("skin").texture)
+        assertEquals(ModelTexture.of("test:original".rl), source.texture)
     }
 
     /** Applying is a full statement of the looks, so dropping a name undoes it. */
     @Test
     fun `a dropped override goes back to the model's own texture`() {
-        val model = modelWith(listOf(PbrMaterial(name = "skin", texture = "test:original".rl)))
+        val model = modelWith(listOf(PbrMaterial(name = "skin", texture = ModelTexture.of("test:original".rl))))
         val materials = ModelInstanceMaterials(model)
         materials.apply(mapOf("skin" to MaterialSource.Texture(texture = "test:replacement".rl)))
 
         materials.apply(emptyMap())
 
-        assertEquals("test:original".rl, materials.byName.getValue("skin").texture)
+        assertEquals(ModelTexture.of("test:original".rl), materials.byName.getValue("skin").texture)
     }
 
     @Test
     fun `an override for a name the model does not have is ignored`() {
-        val model = modelWith(listOf(PbrMaterial(name = "skin", texture = "test:original".rl)))
+        val model = modelWith(listOf(PbrMaterial(name = "skin", texture = ModelTexture.of("test:original".rl))))
         val materials = ModelInstanceMaterials(model)
 
         materials.apply(mapOf("cape" to MaterialSource.Texture(texture = "test:cape".rl)))
 
         assertNull(materials.byName["cape"])
-        assertEquals("test:original".rl, materials.byName.getValue("skin").texture)
-        assertTrue(materials.values.none { it.texture == "test:cape".rl })
+        assertEquals(ModelTexture.of("test:original".rl), materials.byName.getValue("skin").texture)
+        assertTrue(materials.values.none { it.texture == ModelTexture.of("test:cape".rl) })
     }
 
     @Test
-    fun `texture presets parse local and named player skin, cape, and elytra and bind through PBR and inline refs`() {
+    fun `texture presets parse local and named player skin, cape, and elytra and bind through ModelTexture`() {
         assertEquals(PlayerTexturePreset(PlayerSkinPart.SKIN, null), TexturePresets.parse("#skin"))
         assertEquals(PlayerTexturePreset(PlayerSkinPart.SKIN, "Notch"), TexturePresets.parse("#skin:Notch"))
         assertEquals(PlayerTexturePreset(PlayerSkinPart.CAPE, "Alex"), TexturePresets.parse(" #CAPE:Alex "))
@@ -94,11 +94,15 @@ class ModelMaterialTests {
         assertNull(TexturePresets.parse("#unknown:Notch"))
 
         val parsed = PbrMaterials.parse("""texture = "#skin:Notch"""", name = "test:player_skin")
-        assertEquals("#skin:Notch", parsed.texturePreset)
-        assertEquals(PbrMaterial.MISSING_TEXTURE, parsed.texture)
+        assertEquals(ModelTexture.Preset("#skin:Notch"), parsed.texture)
+        assertEquals("#skin:Notch", parsed.texture.reference)
 
         val inline = resolveStandaloneMaterialRef(MaterialRef.Inline(texture = "#skin"), PbrMaterial(name = "base"))
-        assertEquals("#skin", inline.texturePreset)
+        assertEquals(ModelTexture.Preset("#skin"), inline.texture)
+
+        assertEquals(ModelTexture.Resource("test:foo".rl), ModelTexture.parse("test:foo"))
+        assertEquals(ModelTexture.MISSING, ModelTexture.of(PbrMaterial.MISSING_TEXTURE))
+        assertEquals(ModelTexture.MISSING, parsed.forDraw(1f, wireframe = true).texture)
     }
 
     private fun modelWith(declared: List<PbrMaterial>, onPrimitives: List<PbrMaterial> = declared): Model {

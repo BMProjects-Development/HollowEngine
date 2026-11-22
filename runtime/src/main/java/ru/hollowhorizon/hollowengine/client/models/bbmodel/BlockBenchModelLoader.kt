@@ -68,7 +68,7 @@ private class BlockBenchConversion(
                 else -> PbrMaterial.Blend.OPAQUE
             },
             emissive = texture.renderMode == "emissive",
-            textureContent = content,
+            texture = content ?: ModelTexture.MISSING,
         )
     }
     private val untextured = PbrMaterial(name = "untextured", doubleSided = true)
@@ -112,7 +112,7 @@ private class BlockBenchConversion(
             materials = (textureMaterials + untextured).toSet(),
             animations = animations,
             constraints = BBConstraints.convert(nodes),
-            textureContents = textureMaterials.mapNotNull { it.textureContent },
+            textureContents = textureMaterials.map { it.texture }.filterIsInstance<BBTextureContent>(),
             molangDefaults = defaults,
         )
     }

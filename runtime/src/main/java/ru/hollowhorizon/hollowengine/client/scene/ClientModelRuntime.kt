@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePipeline
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
@@ -65,7 +66,10 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
 
     private var cachedSubmissionsGeometry: StaticGeometry? = null
     private var cachedSubmissions: StaticSubmissions? = null
-    private var defaultDriver: ModelPoseDriver? = null
+    internal val posePipeline: PosePipeline = PosePipeline()
+    private var ownPoseDriver: ModelPoseDriver? = null
+    internal val poseDriver: ModelPoseDriver
+        get() = ownPoseDriver ?: ModelPoseDriver(pipeline = posePipeline).also { ownPoseDriver = it }
 
     internal var materials: ModelInstanceMaterials = ModelInstanceMaterials(AssetModel.EMPTY)
         private set
@@ -206,9 +210,6 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
         rebuild(flow.value)
     }
 
-    internal fun defaultPoseDriver(): ModelPoseDriver =
-        defaultDriver ?: ModelPoseDriver().also { defaultDriver = it }
-
     internal fun detachPreservingChildren() {
         unmountCurrent(preserveChildren = true)
     }
@@ -310,8 +311,9 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
         val previousComponents = importedComponents
         mountedRoot = null
         instance = null
-        defaultDriver?.reset()
-        defaultDriver = null
+        ownPoseDriver?.reset()
+        ownPoseDriver = null
+        posePipeline.clear()
         try {
             clearObservers()
         } finally {
