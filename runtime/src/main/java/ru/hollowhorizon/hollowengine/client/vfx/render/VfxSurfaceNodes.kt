@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.vfx.render
 
 import net.minecraft.resources.ResourceLocation
 import org.joml.Matrix4f
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
@@ -152,9 +153,7 @@ internal class VfxPrimitiveNode(private val spec: VfxSurfaceSpec, node: VfxNodeR
 
             is MaterialRef.Pbr -> {
                 val pbr = ref.id.takeIf(String::isNotBlank)?.let(PbrMaterials::get)
-                val texture = pbr?.texturePreset
-                    ?: pbr?.texture?.takeIf { it != PbrMaterial.MISSING_TEXTURE }?.toString()
-                    ?: spec.material.texture
+                val texture = pbr?.texture?.takeIf { it != ModelTexture.MISSING }?.reference ?: spec.material.texture
                 material = spec.material.copy(texture = texture)
                 tint = pbr?.color ?: Color.WHITE
             }

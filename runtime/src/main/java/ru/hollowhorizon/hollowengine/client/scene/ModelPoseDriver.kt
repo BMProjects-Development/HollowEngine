@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.client.scene
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePipeline
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.RigGroundingState
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.setMeshStretchScale
@@ -20,7 +22,12 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
  */
 internal class ModelPoseDriver(
     val animator: ModelAnimator = ModelAnimator(),
+    val pipeline: PosePipeline = PosePipeline(),
 ) {
+    init {
+        pipeline.register(animator, animator.asContributor(PosePriorities.ANIMATOR))
+    }
+
     private val grounding = RigGroundingState()
     private val shownBones = LinkedHashMap<SceneObject, Boolean>()
 
@@ -34,6 +41,7 @@ internal class ModelPoseDriver(
     private var settledModel: AssetModel? = null
     private var settledSceneRevision = 0
     private var settledParentRevision = 0
+    private var settledPipelineRevision = Int.MIN_VALUE
 
     internal var posedFrame: Long = Long.MIN_VALUE
         private set
@@ -91,7 +99,7 @@ internal class ModelPoseDriver(
         for (node in mount.scenePoseNodes.values) node.setMeshStretchScale(null)
         mount.sceneInstance.resetPose()
 
-        animator.applyTo(mount.poseTarget(), context)
+        pipeline.evaluate(mount.poseTarget(), context)
         layMontages(mount, context)
         if (readsEffectAnim) effectAnimation = context
         mount.sceneInstance.applyRigPose(mount.rig)
@@ -100,26 +108,34 @@ internal class ModelPoseDriver(
         mount.markPosed()
 
         val hasEffects = clientContext?.vfx?.hasDraws == true
-        val still = animator.isEmpty && !hasEffects && mount.rig.ikChains().isEmpty() && !hasNativeIkChains(mount)
+        val still = pipeline.isEmpty && !hasEffects && mount.rig.ikChains().isEmpty() && !hasNativeIkChains(mount)
         settledRig = if (still) mount.rig else null
         settledModel = mount.model
         settledSceneRevision = root.branchRevision
         settledParentRevision = parentRevision
+        settledPipelineRevision = pipeline.revision
     }
 
     fun reset() {
         shownBones.clear()
+        pipeline.resetTiming()
         montageKey = emptyList()
         pendingRig = null
         settledRig = null
         settledModel = null
+        settledPipelineRevision = Int.MIN_VALUE
         posedFrame = Long.MIN_VALUE
         posePeriod = Long.MIN_VALUE
         effectAnimation = null
     }
 
     private fun isSettled(mount: ClientModelMount): Boolean =
-        settledRig != null && pendingRig == null && animator.isEmpty && settledRig === mount.rig && settledModel === mount.flow.value
+        settledRig != null &&
+            pendingRig == null &&
+            pipeline.isEmpty &&
+            settledPipelineRevision == pipeline.revision &&
+            settledRig === mount.rig &&
+            settledModel === mount.flow.value
 
     private fun hasNativeIkChains(mount: ClientModelMount): Boolean = mount.scenePoseNodes.values.any { node ->
         node.isActive && node.components.any { (id, c) -> c is IkChain && node.componentEnabled(id) }

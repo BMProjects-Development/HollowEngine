@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
 import net.minecraft.resources.ResourceLocation
 import org.joml.Matrix4fc
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.meshExtrusionBoundsMargin
@@ -212,9 +213,7 @@ internal class ClientMesh(
 
         is MaterialRef.Pbr -> {
             val pbr = ref.id.takeIf(String::isNotBlank)?.let(PbrMaterials::get)
-            val resolvedTexture = pbr?.texturePreset
-                ?: pbr?.texture?.takeIf { it != PbrMaterial.MISSING_TEXTURE }?.toString()
-                ?: Mesh.WHITE_TEXTURE
+            val resolvedTexture = pbr?.texture?.takeIf { it != ModelTexture.MISSING }?.reference ?: Mesh.WHITE_TEXTURE
             val resolvedColor = pbr?.color ?: Color.WHITE
             val blend = when (pbr?.blend) {
                 PbrMaterial.Blend.ADDITIVE -> VfxBlend.ADDITIVE

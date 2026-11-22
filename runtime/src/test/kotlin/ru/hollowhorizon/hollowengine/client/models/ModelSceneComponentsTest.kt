@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
@@ -159,7 +160,7 @@ class ModelSceneComponentsTest {
                         ),
                     ),
                 )
-                assertEquals("test:textures/custom.png".rl, surfaces[1].material.texture)
+                assertEquals(ModelTexture.of("test:textures/custom.png".rl), surfaces[1].material.texture)
                 assertEquals(PbrMaterial.Blend.ADDITIVE, surfaces[1].material.blend)
                 assertTrue(surfaces[1].material.doubleSided)
                 assertTrue(surfaces[1].material.emissive)

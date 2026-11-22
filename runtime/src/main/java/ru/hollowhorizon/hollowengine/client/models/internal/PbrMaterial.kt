@@ -1,12 +1,10 @@
 package ru.hollowhorizon.hollowengine.client.models.internal
 
 import com.mojang.blaze3d.systems.RenderSystem
-import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.ShaderInstance
 import net.minecraft.resources.ResourceLocation
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.HollowEngine.MODID
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSources
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MaterialBindContext
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderMaterial
 import ru.hollowhorizon.hollowengine.client.utils.areShadersEnabled
@@ -23,14 +21,12 @@ import ru.hollowhorizon.hollowengine.common.utils.rl
 data class PbrMaterial(
     var name: String = "",
     var color: Color = Color(1f, 1f, 1f, 1f),
-    var texture: ResourceLocation = MISSING_TEXTURE,
+    var texture: ModelTexture = ModelTexture.MISSING,
     var normalTexture: ResourceLocation = MISSING_NORMAL,
     var specularTexture: ResourceLocation = MISSING_SPECULAR,
     var doubleSided: Boolean = false,
     var blend: Blend = Blend.OPAQUE,
     var emissive: Boolean = false,
-    var textureContent: ModelTexture? = null,
-    var texturePreset: String? = null,
 ) : RenderMaterial {
     enum class Blend { OPAQUE, BLEND, ADDITIVE }
 
@@ -40,7 +36,7 @@ data class PbrMaterial(
 
     internal fun forDraw(opacity: Float, wireframe: Boolean): PbrMaterial {
         val material = withOpacity(opacity)
-        return if (wireframe) material.copy(texture = MISSING_TEXTURE, textureContent = null, texturePreset = null) else material
+        return if (wireframe) material.copy(texture = ModelTexture.MISSING) else material
     }
 
     private fun withOpacity(opacity: Float): PbrMaterial = if (opacity >= 1f) this else copy(
@@ -61,10 +57,7 @@ data class PbrMaterial(
         }
 
         RenderSystem.activeTexture(COLOR_MAP_INDEX)
-        val presetTexture = texturePreset?.let { MaterialSources.resolveTexture(it) }
-        val resolvedTexture = presetTexture ?: texture
-        val content = textureContent.takeIf { presetTexture == null && resolvedTexture == MISSING_TEXTURE }
-        RenderSystem.bindTexture(content?.textureId() ?: Minecraft.getInstance().textureManager.getTexture(resolvedTexture).id)
+        RenderSystem.bindTexture(texture.textureId())
 
         if (doubleSided) RenderSystem.disableCull() else RenderSystem.enableCull()
 

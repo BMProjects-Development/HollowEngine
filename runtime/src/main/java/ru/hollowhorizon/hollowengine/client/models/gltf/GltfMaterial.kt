@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.models.gltf
 import kotlinx.serialization.Serializable
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.common.utils.Color
 
@@ -59,7 +60,7 @@ data class GltfMaterial(
         val normalTextureDeferred = this@GltfMaterial.normalTexture?.getTexture(file, location)
         val specularTextureDeferred = pbrMetallicRoughness.metallicRoughnessTexture?.getTexture(file, location)
 
-        if (baseColorTextureDeferred != null) material.texture = baseColorTextureDeferred
+        if (baseColorTextureDeferred != null) material.texture = ModelTexture.of(baseColorTextureDeferred)
         if (normalTextureDeferred != null) material.normalTexture = normalTextureDeferred
         if (specularTextureDeferred != null) material.specularTexture = specularTextureDeferred
 

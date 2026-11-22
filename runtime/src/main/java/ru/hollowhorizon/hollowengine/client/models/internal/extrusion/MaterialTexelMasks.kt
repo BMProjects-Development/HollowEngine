@@ -9,6 +9,7 @@ import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL15
 import org.lwjgl.opengl.GL21
 import org.lwjgl.system.MemoryUtil
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 
 /** Reads the same uploaded texels the material samples, including Minecraft's normalized downloaded skins. */
@@ -31,14 +32,16 @@ internal object MaterialTexelMasks {
     }
 
     fun texture(material: PbrMaterial): Texture? {
-        if (material.texture == PbrMaterial.MISSING_TEXTURE) {
-            val content = material.textureContent ?: return null
-            if (content.animated) return null
-            return Texture(content, content.textureId())
+        val tex = material.texture
+        if (tex == ModelTexture.MISSING || tex.animated) return null
+        val rl = tex.resourceLocation()
+        if (rl != null) {
+            if (rl == PbrMaterial.MISSING_TEXTURE) return null
+            val mcTexture = Minecraft.getInstance().textureManager.getTexture(rl)
+            if (mcTexture === MissingTextureAtlasSprite.getTexture() || mcTexture is Tickable) return null
+            return Texture(mcTexture, mcTexture.id)
         }
-        val texture = Minecraft.getInstance().textureManager.getTexture(material.texture)
-        if (texture === MissingTextureAtlasSprite.getTexture() || texture is Tickable) return null
-        return Texture(texture, texture.id)
+        return Texture(tex, tex.textureId())
     }
 
     fun get(texture: Texture): TexelMask? {

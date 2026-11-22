@@ -26,7 +26,6 @@ import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.scene.SceneModelRef
-import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
@@ -52,11 +51,9 @@ internal object WorldObjectParts {
 
     fun of(entity: WorldObjectEntity): ObjectParts {
         val root = entity.sceneObjectOrNull
-        val rootSource = root?.sceneSource as? SceneSource.Model
-        val rootModel = rootSource?.let { Model(it.location) }
-        val rootMount = if (rootSource != null) ClientModelMount.ofRoot(root) else null
-        return PartsReader().read(rootModel, rootMount, root?.components.orEmpty(), root) { owner, binding, _ ->
-            owner.modelMountOf(binding)
+        return PartsReader().read(root) { owner, binding ->
+            if (binding != null) owner.modelMountOf(binding)
+            else ClientModelMount.ofRoot(owner)?.takeIf { it.isMounted }
         }
     }
 

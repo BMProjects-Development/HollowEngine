@@ -5,7 +5,8 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.composeAnimator
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
@@ -23,19 +24,23 @@ import java.util.*
 /**
  * Client-side runtime lifecycle for [AnimatorComponent] on a [SceneObject].
  *
- * May live anywhere in a [Scene]; owns a single [ModelPoseDriver] and drives the single
- * [ClientModelMount] targeted by `spec.target` (or on [owner] when `target` is null).
+ * May live anywhere in a [Scene]; contributes base animator and per-entity layer stages into the target
+ * [ClientModelMount]'s [PosePipeline] (`spec.target` or [owner] when `target` is null).
  */
 internal class ClientModelAnimator(
     val owner: SceneObject,
     val id: UUID,
     private var spec: AnimatorComponent,
 ) : ComponentLifecycle {
-    val driver: ModelPoseDriver = ModelPoseDriver()
+    private val baseAnimator = ModelAnimator()
+    private val extraLayersAnimator = ModelAnimator()
+    private val detachedDriver = ModelPoseDriver()
 
     private var boundMount: ClientModelMount? = null
     private var active = false
     private var fallbackController: Animator? = null
+
+    val driver: ModelPoseDriver get() = boundMount?.poseDriver ?: detachedDriver
 
     override fun activate() {
         active = true
@@ -51,7 +56,7 @@ internal class ClientModelAnimator(
         if (targetChanged) fallbackController = null
         val mount = resolveTargetMount()
         bindMount(mount)
-        if (mount != null) configureDriver(mount, fallbackController ?: HollowModelManager.animatorOf(mount.location))
+        if (mount != null) configurePipeline(mount, fallbackController ?: HollowModelManager.animatorOf(mount.location))
     }
 
     override fun suspend() {
@@ -68,19 +73,12 @@ internal class ClientModelAnimator(
         bindMount(null)
     }
 
-    /** Configures [driver] for [mount] using [spec.animator] if set, falling back to [fallback] (e.g. model `.hemeta`). */
+    /** Configures animation stages for [mount] using [spec.animator] if set, falling back to [fallback] (e.g. model `.hemeta`). */
     fun sync(mount: ClientModelMount, fallback: Animator? = HollowModelManager.animatorOf(mount.location)) {
         fallbackController = fallback
         if (!active) return
         bindMount(mount)
-        configureDriver(mount, fallback)
-    }
-
-    /** Re-applies the composed animator (including any active [MontageComponent] layers targeting [boundMount]). */
-    internal fun refresh() {
-        val mount = boundMount ?: return
-        if (!active || !mount.isMounted) return
-        configureDriver(mount, fallbackController ?: HollowModelManager.animatorOf(mount.location))
+        configurePipeline(mount, fallback)
     }
 
     /** Resolves the single target [ClientModelMount] addressed by [spec.target], or on [owner] when null. */
@@ -91,9 +89,9 @@ internal class ClientModelAnimator(
     internal fun detachFromMount(mount: ClientModelMount) {
         if (boundMount !== mount) return
         fallbackController = null
+        unbindPipeline(mount)
         boundMount = null
-        driver.animator.configure(null)
-        driver.reset()
+        detachedDriver.reset()
     }
 
     private fun bindMount(mount: ClientModelMount?) {
@@ -101,27 +99,40 @@ internal class ClientModelAnimator(
         if (current === mount && (mount == null || mount.isMounted)) return
         if (current != null) {
             SceneAnimators.unbind(this, current)
-            driver.animator.configure(null)
-            driver.reset()
+            unbindPipeline(current)
         }
         boundMount = mount
         if (active && mount != null) {
             SceneAnimators.bind(this, mount)
-            configureDriver(mount, fallbackController ?: HollowModelManager.animatorOf(mount.location))
+            mount.poseDriver.animator.configure(null)
+            mount.poseDriver.reset()
+            mount.posePipeline.register(baseAnimator, baseAnimator.asContributor(PosePriorities.ANIMATOR))
+            mount.posePipeline.register(extraLayersAnimator, extraLayersAnimator.asContributor(PosePriorities.EXTRA_LAYERS))
+            configurePipeline(mount, fallbackController ?: HollowModelManager.animatorOf(mount.location))
+        } else {
+            baseAnimator.configure(null)
+            extraLayersAnimator.configureLayers(emptyList())
+            detachedDriver.reset()
         }
     }
 
-    private fun configureDriver(mount: ClientModelMount, fallback: Animator?) {
+    private fun unbindPipeline(mount: ClientModelMount) {
+        mount.posePipeline.unregister(baseAnimator)
+        mount.posePipeline.unregister(extraLayersAnimator)
+        mount.poseDriver.reset()
+        baseAnimator.configure(null)
+        extraLayersAnimator.configureLayers(emptyList())
+    }
+
+    private fun configurePipeline(mount: ClientModelMount, fallback: Animator?) {
         val explicit =
             spec.animator.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let(AnimatorAssets::get)
-        val extraLayers = buildList {
-            addAll(spec.layers)
-            addAll(SceneMontages.layersFor(mount))
-        }
-        driver.animator.configure(composeAnimator(explicit ?: fallback, extraLayers))
+        baseAnimator.configure(explicit ?: fallback)
+        extraLayersAnimator.configureLayers(spec.layers)
+        mount.posePipeline.markDirty()
     }
 
-    /** Advances the targeted [ClientModelMount] using [context]. */
+    /** Advances the targeted [ClientModelMount]'s full [PosePipeline] using [context]. */
     fun advance(
         context: AnimatorEvaluationContext,
         frame: Long = TickHandler.renderFrame,
@@ -130,9 +141,10 @@ internal class ClientModelAnimator(
         val mount = resolveTargetMount()
         bindMount(mount)
         if (mount == null) return
-        configureDriver(mount, fallbackController ?: HollowModelManager.animatorOf(mount.location))
-        driver.syncOverlayRig(mount, mount.rig)
-        driver.update(mount, context, frame)
+        SceneMontages.syncMount(mount)
+        configurePipeline(mount, fallbackController ?: HollowModelManager.animatorOf(mount.location))
+        mount.poseDriver.syncOverlayRig(mount, mount.rig)
+        mount.poseDriver.update(mount, context, frame)
     }
 }
 

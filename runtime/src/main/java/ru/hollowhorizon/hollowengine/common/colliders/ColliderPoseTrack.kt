@@ -46,10 +46,19 @@ internal class ColliderPoseTrack(
 
     /** Which attachments the montages hung on the model as it was last built; see [MontageRig.key]. */
     private var montageKey: List<Any> = emptyList()
-    private val animator = ModelAnimator()
+    private val pipeline = PosePipeline()
+    private val baseAnimator = ModelAnimator()
+    private val extraLayersAnimator = ModelAnimator()
+    private val montageAnimator = ModelAnimator()
     private val context = AnimatorEvaluationContext()
     private var posedAt = Long.MIN_VALUE
     private var latestRaw: List<EntityCollider> = emptyList()
+
+    init {
+        pipeline.register(baseAnimator, baseAnimator.asContributor(PosePriorities.ANIMATOR))
+        pipeline.register(extraLayersAnimator, extraLayersAnimator.asContributor(PosePriorities.EXTRA_LAYERS))
+        pipeline.register(montageAnimator, montageAnimator.asContributor(PosePriorities.MONTAGE))
+    }
 
     fun poseRaw(entity: Entity, node: SceneModelRef): List<EntityCollider> {
         val now = entity.level().gameTime
@@ -61,13 +70,12 @@ internal class ColliderPoseTrack(
         posed.resetPose()
         val root = entity.sceneObjectOrNull
         val targetNode = node.owner
-        val extraLayers = if (root != null) {
-            root.activeAnimatorLayersFor(targetNode) + root.activeMontageLayersFor(targetNode)
-        } else emptyList()
-        animator.configure(composeAnimator(assets.animator, extraLayers))
+        baseAnimator.configure(assets.animator)
+        extraLayersAnimator.configureLayers(root?.activeAnimatorLayersFor(targetNode).orEmpty())
+        montageAnimator.configureLayers(root?.activeMontageLayersFor(targetNode).orEmpty())
         fillAnimationVariables(context, entity, 1f)
         context.modelToWorld = resolveNodeWorldTransform(entity, 1f)
-        animator.applyTo(current.target, context)
+        pipeline.evaluate(current.target, context)
         val laid = rig.withMontages(context.montages)
         if (laid.key != montageKey) {
             val replacement = buildScene(laid.rig)
@@ -76,7 +84,7 @@ internal class ColliderPoseTrack(
             current = replacement
             montageKey = laid.key
             previous.close()
-            animator.applyTo(current.target, context)
+            pipeline.evaluate(current.target, context)
         } else {
             posed.rig = laid.rig
         }

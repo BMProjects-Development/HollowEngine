@@ -4,37 +4,34 @@ import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerSpec
 
 /**
- * Composes [extraLayers] on top of [base]; layers with matching ids replace those in [base].
- */
-fun composeAnimator(base: Animator?, extraLayers: List<AnimatorLayerSpec>): Animator? {
-    if (extraLayers.isEmpty()) return base
-    val merged = LinkedHashMap<String, AnimatorLayerSpec>()
-    base?.layers?.forEach { merged[it.id] = it }
-    extraLayers.forEach { merged[it.id] = it }
-    return Animator(layers = merged.values.toList(), layout = base?.layout.orEmpty())
-}
-
-/**
- * Animator for one model instance: a stack of layers, blended in priority order.
+ * Animator for one layer stack: reconciles [AnimatorLayerSpec]s by id and contributes them to a pose frame.
  */
 class ModelAnimator {
     private val specLayers = LinkedHashMap<String, SpecLayer>()
     private val clientLayers = LinkedHashMap<String, AnimationLayer>()
     private var model: Animator? = null
+    private var configuredLayers: List<AnimatorLayerSpec> = emptyList()
     private var lastTicks: Float = Float.NaN
     private val variables = HashMap<String, Float>()
 
     /**
-     * Sets the layers this animator runs. Layers are reconciled by id, so playback survives an
+     * Sets the layers this animator runs from [model]. Layers are reconciled by id, so playback survives an
      * update that leaves a layer's spec alone.
      */
     fun configure(model: Animator?) {
         if (this.model == model) return
         this.model = model
-        model?.layers?.let(AnimatorExpressionEvaluator::prepare)
+        configureLayers(model?.layers.orEmpty())
+    }
 
-        val specs = LinkedHashMap<String, AnimatorLayerSpec>()
-        model?.layers?.forEach { specs[it.id] = it }
+    /** Configures an explicit list of [AnimatorLayerSpec]s directly, reconciling active runtime layers by id. */
+    fun configureLayers(layers: List<AnimatorLayerSpec>) {
+        if (configuredLayers == layers && specLayers.size == layers.size) return
+        configuredLayers = layers
+        if (layers.isNotEmpty()) AnimatorExpressionEvaluator.prepare(layers)
+
+        val specs = LinkedHashMap<String, AnimatorLayerSpec>(layers.size)
+        layers.forEach { specs[it.id] = it }
         val rebuilt = LinkedHashMap<String, SpecLayer>(specs.size)
         specs.values.forEach { spec ->
             val existing = specLayers[spec.id]?.takeIf { it.reconfigure(spec) }
@@ -58,15 +55,26 @@ class ModelAnimator {
 
     val isEmpty: Boolean get() = specLayers.isEmpty() && clientLayers.isEmpty()
 
+    /** Exposes this animator as an extensible stage in a [PosePipeline]. */
+    fun asContributor(priority: Int): PoseContributor =
+        poseContributor(priority, isActive = { !isEmpty }) { target, context ->
+            applyTo(target, context, prepareContext = false)
+        }
+
     /**
      * Poses [target]'s nodes for this frame.
+     *
+     * Pass [prepareContext] = false when invoked as part of a shared [PosePipeline] frame that already
+     * initialized variables, delta time, and active montages.
      */
-    fun applyTo(target: PoseTarget, context: AnimatorEvaluationContext) {
-        context.modelVariables = variables
-        context.variableDefaults = target.molangDefaults
-        context.temporaries.clear()
-        context.deltaTime = deltaSeconds(context.time)
-        context.montages.clear()
+    fun applyTo(target: PoseTarget, context: AnimatorEvaluationContext, prepareContext: Boolean = true) {
+        if (prepareContext) {
+            context.modelVariables = variables
+            context.variableDefaults = target.molangDefaults
+            context.temporaries.clear()
+            context.deltaTime = deltaSeconds(context.time)
+            context.montages.clear()
+        }
         if (isEmpty) return
 
         val layers = (specLayers.values + clientLayers.values).sortedBy { it.priority }
@@ -85,9 +93,6 @@ class ModelAnimator {
         clientLayers.values.removeIf(AnimationLayer::finished)
     }
 
-    /**
-     * Seconds since the last frame, from the tick clock.
-     */
     private fun deltaSeconds(nowTicks: Float): Float {
         val previous = lastTicks
         lastTicks = nowTicks

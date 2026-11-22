@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.PoseStack
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.LevelRenderer
 import net.minecraft.client.renderer.MultiBufferSource
+import net.minecraft.client.renderer.culling.Frustum
 import net.minecraft.client.renderer.entity.LivingEntityRenderer
 import net.minecraft.client.renderer.texture.OverlayTexture
 import net.minecraft.core.BlockPos
@@ -16,7 +17,6 @@ import org.joml.Matrix4f
 import org.joml.Quaternionf
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.composeAnimator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
@@ -36,8 +36,8 @@ import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderEntityEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.StandardPlayerAnimatorPreset
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -127,23 +127,7 @@ object RenderManager {
             if (context != null && context.hostEntity == null) context.hostEntity = entity
             val worldTransform = resolveNodeWorldTransform(entity, partialTick)
             val carriesVfx = context?.vfx?.hasDraws == true
-            val culled = !carriesVfx
-
-            for (mount in root.activeModelMounts()) {
-                if (SceneAnimators.animatorFor(mount) != null) continue
-                val driver = mount.defaultPoseDriver()
-                val fallback = HollowModelManager.animatorOf(mount.location)
-                driver.animator.configure(composeAnimator(fallback, SceneMontages.layersFor(mount)))
-                driver.syncOverlayRig(mount, mount.rig)
-
-                val lastBounds = if (culled && driver.hasPose) mount.calculateBounds() else null
-                val lastWorldBounds = lastBounds?.let { buildNodeRenderBounds(it, worldTransform) }
-                val hidden =
-                    frustum != null && lastWorldBounds != null && !frustum.isVisible(lastWorldBounds.inflate(POSE_MARGIN))
-                if (!hidden && posesThisFrame(driver, entity, culled)) {
-                    driver.update(mount, animationContext(entity, partialTick, worldTransform))
-                }
-            }
+            poseSceneMounts(entity, root, partialTick, worldTransform, frustum, culled = !carriesVfx)
 
             val localBounds = root.calculateBounds()
             if (carriesVfx || (context?.hasDraws == true && localBounds == null)) {
@@ -153,6 +137,34 @@ object RenderManager {
             if (localBounds == null) return@forEachSceneRoot
             val worldBounds = buildNodeRenderBounds(localBounds, worldTransform)
             modelCullingBounds.merge(entity, worldBounds) { current, added -> current.minmax(added) }
+        }
+    }
+
+    private fun poseSceneMounts(
+        entity: Entity,
+        root: SceneObject,
+        partialTick: Float,
+        worldTransform: TrsTransformF,
+        frustum: Frustum?,
+        culled: Boolean,
+    ) {
+        val frame = TickHandler.renderFrame
+        for (mount in root.activeModelMounts()) {
+            SceneMontages.syncMount(mount)
+            val driver = mount.poseDriver
+            if (SceneAnimators.animatorFor(mount) == null) {
+                driver.animator.configure(HollowModelManager.animatorOf(mount.location))
+            }
+            driver.syncOverlayRig(mount, mount.rig)
+            if (driver.posedFrame == frame) continue
+
+            val lastBounds = if (frustum != null && culled && driver.hasPose) mount.calculateBounds() else null
+            val lastWorldBounds = lastBounds?.let { buildNodeRenderBounds(it, worldTransform) }
+            val hidden =
+                frustum != null && lastWorldBounds != null && !frustum.isVisible(lastWorldBounds.inflate(POSE_MARGIN))
+            if (!hidden && posesThisFrame(driver, entity, culled)) {
+                driver.update(mount, animationContext(entity, partialTick, worldTransform), frame)
+            }
         }
     }
 
@@ -215,16 +227,7 @@ object RenderManager {
         if (context != null && context.hostEntity == null) context.hostEntity = entity
 
         val thinned = isWorldPass && context?.vfx?.hasDraws != true
-        for (mount in root.activeModelMounts()) {
-            if (SceneAnimators.animatorFor(mount) != null) continue
-            val driver = mount.defaultPoseDriver()
-            val fallback = HollowModelManager.animatorOf(mount.location)
-            driver.animator.configure(composeAnimator(fallback, SceneMontages.layersFor(mount)))
-            driver.syncOverlayRig(mount, mount.rig)
-            if (posesThisFrame(driver, entity, thinned)) {
-                driver.update(mount, animationContext(entity, partialTick, worldTransform))
-            }
-        }
+        poseSceneMounts(entity, root, partialTick, worldTransform, frustum = null, culled = thinned)
 
         val drawnContext = context?.takeIf { it.hasDraws }
         val showSkeleton = DebugSkeletonRenderer.isEnabled

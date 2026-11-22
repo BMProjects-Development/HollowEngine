@@ -18,6 +18,7 @@ import ru.hollowhorizon.hollowengine.common.models.RigAttachmentTypes
 import ru.hollowhorizon.hollowengine.common.models.rigId
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.scene.resolveEditTarget
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
@@ -168,7 +169,7 @@ internal object PartIcons {
     const val INVISIBLE = "hollowengine:textures/gui/icons/invisible.svg"
 }
 
-/** Builds the hierarchy from scene nodes and expands legacy rig bindings while their editors still use them. */
+/** Builds the hierarchy uniformly from an arbitrary [SceneObject] subtree and its active model mounts. */
 internal class PartsReader {
     private val sceneComponents = LinkedHashMap<SceneAddress, Map<UUID, Any>>()
     private val sceneModels = HashMap<Pair<SceneAddress?, UUID>, Model>()
@@ -177,8 +178,33 @@ internal class PartsReader {
     private val models = HashMap<List<NestStep>, RigModelInfo>()
     private val scopedBones = HashMap<ModelScopeKey, List<String>>()
     private val scopedModels = HashMap<ModelScopeKey, RigModelInfo>()
-    private var modelMountResolver: (SceneObject, UUID, Model) -> ClientModelMount? = { _, _, _ -> null }
+    private var modelMountResolver: (SceneObject, UUID?, Model?) -> ClientModelMount? = { _, _, _ -> null }
     private var loading = false
+
+    fun read(
+        scene: SceneObject?,
+        resolveModelMount: (owner: SceneObject, binding: UUID?) -> ClientModelMount? = { owner, binding ->
+            if (binding != null) owner.modelMountOf(binding)
+            else ClientModelMount.ofRoot(owner)?.takeIf { it.isMounted }
+        },
+    ): ObjectParts {
+        worldRoot = scene
+        modelMountResolver = { owner, binding, _ -> resolveModelMount(owner, binding) }
+        val components = scene?.components.orEmpty()
+        val roots = if (scene == null) emptyList() else nodeContents(scene, address = null)
+        return ObjectParts(
+            model = null,
+            components = components,
+            roots = roots,
+            bones = bones,
+            models = models,
+            loading = loading,
+            sceneComponents = sceneComponents,
+            scopedBones = scopedBones,
+            scopedModels = scopedModels,
+            sceneModels = sceneModels,
+        )
+    }
 
     fun read(
         model: Model?,
@@ -188,7 +214,10 @@ internal class PartsReader {
         resolveModelMount: (owner: SceneObject, binding: UUID, model: Model) -> ClientModelMount? = { _, _, _ -> null },
     ): ObjectParts {
         worldRoot = scene
-        modelMountResolver = resolveModelMount
+        modelMountResolver = { owner, binding, spec ->
+            if (binding != null && spec != null) resolveModelMount(owner, binding, spec)
+            else ClientModelMount.ofRoot(owner)?.takeIf { it.isMounted }
+        }
         val roots = buildList {
             if (model != null) add(
                 PartNode(
@@ -199,8 +228,11 @@ internal class PartsReader {
                     scope(instance, model.rig, emptyList()),
                 )
             )
-            addAll(componentRows(components, owner = scene))
-            scene?.children?.mapNotNullTo(this, ::sceneNode)
+            if (scene != null) {
+                addAll(nodeContents(scene, address = null, includeSource = model == null))
+            } else {
+                addAll(componentRows(components, owner = null))
+            }
         }
         return ObjectParts(
             model,
@@ -214,6 +246,21 @@ internal class PartsReader {
             scopedModels,
             sceneModels
         )
+    }
+
+    private fun nodeContents(
+        node: SceneObject,
+        address: SceneAddress?,
+        includeSource: Boolean = true,
+    ): List<PartNode> = buildList {
+        if (includeSource && node.sceneSource is SceneSource.Model) {
+            val mount = modelMountResolver(node, null, null)
+            addAll(scope(mount, ModelRig.EMPTY, emptyList(), modelOwner = address, modelBinding = null))
+        }
+        val components = node.components
+        if (address != null && components.isNotEmpty()) sceneComponents[address] = components
+        addAll(componentRows(components, address, node))
+        node.children.mapNotNullTo(this, ::sceneNode)
     }
 
     private fun componentRows(
@@ -246,13 +293,14 @@ internal class PartsReader {
     }
 
     private fun sceneNode(node: SceneObject): PartNode? {
-        if (node.isModelMount) return null
+        if (node.isModelMount || node.modelSource != null) return null
         val address = node.address
-        val components = node.components
-        if (components.isNotEmpty()) sceneComponents[address] = components
         return PartNode(
-            PartPath(sceneAddress = address), node.name, PartIcons.BONE, PartKind.SCENE_NODE,
-            componentRows(components, address, node) + node.children.mapNotNull(::sceneNode),
+            path = PartPath(sceneAddress = address),
+            label = node.name,
+            icon = if (node.sceneSource is SceneSource.Model) PartIcons.MODEL else PartIcons.BONE,
+            kind = PartKind.SCENE_NODE,
+            children = nodeContents(node, address),
         )
     }
 
@@ -312,7 +360,13 @@ internal class PartsReader {
                             modelBinding
                         )
                     )
-                    if (address != null) addAll(componentRows(node.components, address, node))
+                    if (address != null) {
+                        if (node.sceneSource is SceneSource.Model) {
+                            val nestedMount = modelMountResolver(node, null, null)
+                            addAll(scope(nestedMount, ModelRig.EMPTY, emptyList(), modelOwner = address, modelBinding = null))
+                        }
+                        addAll(componentRows(node.components, address, node))
+                    }
                     for (child in node.physicalChildren) {
                         if (child.modelSource != null) add(bone(child))
                         else if (address != null && child.createdId != null) sceneNode(child)?.let(::add)

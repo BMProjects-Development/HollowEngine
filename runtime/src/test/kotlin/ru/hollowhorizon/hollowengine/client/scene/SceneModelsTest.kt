@@ -6,7 +6,10 @@ import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationData
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.interpolations.Interpolator
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.poseContributor
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
@@ -325,6 +328,76 @@ class SceneModelsTest {
             assertNull(ClientModelMount.ofRoot(root))
             assertFalse(second.isMounted)
             assertNull(root.sceneSource)
+        }
+    }
+
+    @Test
+    fun `PosePipeline executes contributors in priority order and wakes settled drivers`() {
+        val translation = object : Interpolator<Vec3f> {
+            override val duration: Float = 1f
+            override fun compute(time: Float, context: BedrockContext): Vec3f = Vec3f(1f, 0f, 0f)
+        }
+        val clip = AnimationClip(
+            name = "step",
+            nodes = mapOf(0 to AnimationData(translation = translation, rotation = null, scale = null, weights = null)),
+        )
+        val asset = AssetModel(
+            0,
+            listOf(ModelScene(listOf(NodeDefinition(0, "bone", mutableListOf(), TrsTransformF())))),
+            emptySet(),
+            animations = listOf(clip),
+        )
+        val animDesc = ComponentDescriptor(
+            "test:pipeline_animator".rl,
+            AnimatorComponent::class,
+            AnimatorComponent.serializer(),
+        )
+        val regAnim = ComponentDescriptorRegistry.descriptorOrNull(AnimatorComponent::class) == null
+        if (regAnim) ComponentDescriptorRegistry.register(animDesc)
+        try {
+            Scene(ClientSceneContext()).use { scene ->
+                val node = scene.create("actor")
+                mountModelFlow(MutableStateFlow(asset), root = node).use { mount ->
+                    // Initially empty pipeline settles at rest.
+                    mount.poseDriver.update(mount, AnimatorEvaluationContext().apply { gameTime = 0f }, frame = 1L)
+                    assertEquals(0f, mount.findNode("bone")!!.localTransform.translation.x, 0.01f)
+
+                    // Registering a procedural contributor wakes the settled driver and preserves ascending priority order.
+                    val calls = mutableListOf<Int>()
+                    mount.posePipeline.register(
+                        "custom_post",
+                        poseContributor(PosePriorities.PROCEDURAL + 50) { target, _ ->
+                            calls += 2
+                            val pose = AnimationPose().apply { bone(0).translation = Vec3f(4f, 0f, 0f) }
+                            target.apply(pose, LayerBlendMode.Override, 1f)
+                        },
+                    )
+                    mount.posePipeline.register(
+                        "custom_pre",
+                        poseContributor(PosePriorities.PROCEDURAL) { target, _ ->
+                            calls += 1
+                            val pose = AnimationPose().apply { bone(0).translation = Vec3f(2f, 0f, 0f) }
+                            target.apply(pose, LayerBlendMode.Override, 1f)
+                        },
+                    )
+                    node.attach(
+                        AnimatorComponent(
+                            layers = listOf(ClipAnimationLayerSpec(id = "walk", animation = "step", playMode = AnimationPlayMode.Loop))
+                        )
+                    )
+
+                    mount.poseDriver.update(mount, AnimatorEvaluationContext().apply { gameTime = 0.5f }, frame = 2L)
+                    assertEquals(listOf(1, 2), calls)
+                    assertEquals(4f, mount.findNode("bone")!!.localTransform.translation.x, 0.01f)
+
+                    mount.posePipeline.unregister("custom_post")
+                    mount.poseDriver.update(mount, AnimatorEvaluationContext().apply { gameTime = 1.0f }, frame = 3L)
+                    assertEquals(listOf(1, 2, 1), calls)
+                    assertEquals(2f, mount.findNode("bone")!!.localTransform.translation.x, 0.01f)
+                }
+            }
+        } finally {
+            if (regAnim) ComponentDescriptorRegistry.unregisterDescriptor(animDesc.id)
         }
     }
 }
