@@ -8,14 +8,20 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.*
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
+import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
+import ru.hollowhorizon.hollowengine.common.models.MontageComponent
 import ru.hollowhorizon.hollowengine.common.models.ServerModelAnimationMetadata
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.firstModelLocation
+import java.util.*
 import kotlin.math.ceil
 
 @HollowPacketHandler(HollowPacketHandler.Direction.TO_SERVER)
@@ -44,12 +50,14 @@ fun onNpcAnimationServerTick(event: TickEvent.Server) {
 }
 
 object NpcAnimationRuntime {
+    internal val ENTITY_ANIMATOR_ID: UUID = UUID.nameUUIDFromBytes("hollowengine:entity_animator".encodeToByteArray())
+
     /** Clips already reported missing, so a script playing one in a loop warns once. */
     private val reportedMissing = HashSet<Pair<String, String>>()
 
-    /** The model [entity] shows, when a component says which one. */
+    /** The model [entity] shows, when its scene carries one. */
     fun modelOf(entity: Entity): String? =
-        AttachmentRegistry.componentsById(entity).values.filterIsInstance<Model>().firstOrNull()?.model
+        entity.sceneObjectOrNull?.firstModelLocation()
 
     /** The clip names of [entity]'s model, or null when the entity has no model the server can read. */
     fun animationNames(entity: Entity): Set<String>? =
@@ -69,18 +77,15 @@ object NpcAnimationRuntime {
         fadeIn: Float = DEFAULT_FADE_DURATION,
         fadeOut: Float = DEFAULT_FADE_DURATION,
     ) {
-        val animationsId = ComponentDescriptorRegistry.idFor(AnimationsComponent::class) ?: return
-        val components = AttachmentRegistry.componentsById(entity)
-        val current = components[animationsId] as? AnimationsComponent ?: AnimationsComponent()
-        val withoutOld = from?.let { current.fadeOutClip(entity.level().gameTime, it, duration) } ?: current
-        val model = components.values.filterIsInstance<Model>().firstOrNull()?.model
+        val model = modelOf(entity)
         if (to != null && model != null) warnIfMissing(model, to)
         val gameTime = entity.level().gameTime
-        val updated = to
-            ?.takeIf(String::isNotBlank)
-            ?.let { animation ->
+        val createIfMissing = !to.isNullOrBlank()
+        editAnimator(entity, createIfMissing = createIfMissing) { current ->
+            val withoutOld = from?.let { current.fadeOutClip(gameTime, it, duration) } ?: current
+            to?.takeIf(String::isNotBlank)?.let { animation ->
                 val id = "npc:$animation"
-                withoutOld.withClip(
+                withoutOld.withLayer(
                     ClipAnimationLayerSpec(
                         id = id,
                         animation = animation,
@@ -93,8 +98,7 @@ object NpcAnimationRuntime {
                     )
                 )
             } ?: withoutOld
-
-        components[animationsId] = updated
+        }
     }
 
     /** A clip the model lacks plays as nothing at all; say so, with the names that would have worked. */
@@ -108,22 +112,14 @@ object NpcAnimationRuntime {
     }
 
     fun removeLayer(entity: Entity, layerId: String) {
-        val animationsId = ComponentDescriptorRegistry.idFor(AnimationsComponent::class) ?: return
-        val components = AttachmentRegistry.componentsById(entity)
-        val current = components[animationsId] as? AnimationsComponent ?: return
-        val updated = current.withoutLayer(layerId)
-        if (updated == current) return
-
-        components[animationsId] = updated
+        editAnimator(entity, createIfMissing = false) { it.withoutLayer(layerId) }
     }
 
     fun clear(entity: Entity) {
-        val animationsId = ComponentDescriptorRegistry.idFor(AnimationsComponent::class) ?: return
-        val components = AttachmentRegistry.componentsById(entity)
-        val current = components[animationsId] as? AnimationsComponent ?: return
-        if (current.clips.isEmpty()) return
-
-        components[animationsId] = AnimationsComponent()
+        editAnimator(entity, createIfMissing = false) { current ->
+            val kept = current.layers.filterNot { it is ClipAnimationLayerSpec }
+            if (kept.size == current.layers.size) current else current.copy(layers = kept)
+        }
     }
 
     fun tick(server: MinecraftServer) {
@@ -131,48 +127,92 @@ object NpcAnimationRuntime {
     }
 
     private fun removeExpiredLayers(level: ServerLevel) {
-        val animationsId = ComponentDescriptorRegistry.idFor(AnimationsComponent::class) ?: return
         val now = level.gameTime
-        AttachmentRegistry.entitySnapshots(level).forEach { (entity, snapshot) ->
-            val animations = snapshot.components.filterIsInstance<AnimationsComponent>().firstOrNull() ?: return@forEach
-            val updated = animations.copy(
-                clips = animations.clips.filterNot { clip -> clip.removeAtGameTime?.let { it <= now } == true },
-                montages = animations.montages.filterNot { montage -> montage.removeAtGameTime?.let { it <= now } == true },
-            )
-            if (updated == animations) return@forEach
-
-            AttachmentRegistry.componentsById(entity)[animationsId] = updated
+        AttachmentRegistry.forEachSceneRoot(level) { _, root ->
+            pruneExpiredInBranch(root, now)
         }
+    }
+
+    private fun pruneExpiredInBranch(node: SceneObject, now: Long) {
+        if (node.isRemoved) return
+        for ((id, component) in node.components.entries.toList()) {
+            when (component) {
+                is AnimatorComponent -> {
+                    val remaining = component.layers.filterNot { layer ->
+                        layer is ClipAnimationLayerSpec && layer.removeAtGameTime?.let { it <= now } == true
+                    }
+                    if (remaining.size != component.layers.size) {
+                        node.setComponent(id, component.copy(layers = remaining))
+                    }
+                }
+
+                is MontageComponent -> {
+                    val remaining = component.montages.filterNot { montage ->
+                        montage.removeAtGameTime?.let { it <= now } == true
+                    }
+                    if (remaining.size != component.montages.size) {
+                        node.setComponent(id, component.copy(montages = remaining))
+                    }
+                }
+            }
+        }
+        for (child in node.children.toList()) pruneExpiredInBranch(child, now)
+    }
+
+    private fun editAnimator(
+        entity: Entity,
+        createIfMissing: Boolean,
+        change: (AnimatorComponent) -> AnimatorComponent,
+    ) {
+        val root = if (createIfMissing) entity.sceneObject else entity.sceneObjectOrNull ?: return
+        val rootAddress = root.address
+        val existing = root.components.entries.firstOrNull { (_, value) ->
+            value is AnimatorComponent && (value.target == null || value.target == rootAddress)
+        }
+        if (existing != null) {
+            val current = existing.value as AnimatorComponent
+            val updated = change(current)
+            if (updated != current) root.setComponent(existing.key, updated)
+            return
+        }
+        if (!createIfMissing) return
+        val default = AnimatorComponent()
+        val updated = change(default)
+        if (updated != default) root.attach(updated, id = ENTITY_ANIMATOR_ID)
     }
 
     /**
      * Where a repeating clip that is already playing started, so playing it again carries on instead of
      * jumping back to the first frame. A one-shot always starts over.
      */
-    private fun AnimationsComponent.continuedStart(id: String, playMode: AnimationPlayMode): Long? {
+    private fun AnimatorComponent.continuedStart(id: String, playMode: AnimationPlayMode): Long? {
         if (playMode == AnimationPlayMode.Once) return null
-        return clips.firstOrNull { it.id == id && it.playMode == playMode && it.stopAtGameTime == null }?.startGameTime
+        return layers.filterIsInstance<ClipAnimationLayerSpec>()
+            .firstOrNull { it.id == id && it.playMode == playMode && it.stopAtGameTime == null }
+            ?.startGameTime
     }
 
-    private fun AnimationsComponent.fadeOutClip(
+    private fun AnimatorComponent.fadeOutClip(
         gameTime: Long,
         animation: String,
         duration: Float,
-    ): AnimationsComponent {
+    ): AnimatorComponent {
         if (duration <= 0f) return withoutClip(animation)
         val removeAt = gameTime + duration.toDouble().secondsToTicksCeil()
         var changed = false
-        val updatedClips = clips.map { clip ->
-            if (clip.animation != animation || clip.stopAtGameTime != null) return@map clip
+        val updatedLayers = layers.map { layer ->
+            if (layer !is ClipAnimationLayerSpec || layer.animation != animation || layer.stopAtGameTime != null) {
+                return@map layer
+            }
             changed = true
-            clip.copy(
+            layer.copy(
                 fadeOut = duration,
                 stopAtGameTime = gameTime,
                 removeOnEnd = false,
                 removeAtGameTime = removeAt,
             )
         }
-        return if (changed) copy(clips = updatedClips) else this
+        return if (changed) copy(layers = updatedLayers) else this
     }
 
     private fun completionGameTime(

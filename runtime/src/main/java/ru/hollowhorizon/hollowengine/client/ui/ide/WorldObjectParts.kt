@@ -2,14 +2,13 @@ package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
-import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.client.editor.BoneGizmo
 import ru.hollowhorizon.hollowengine.client.editor.PartGizmo
 import ru.hollowhorizon.hollowengine.client.editor.WorldHistory
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
-import ru.hollowhorizon.hollowengine.client.scene.EntityModelMounts
 import ru.hollowhorizon.hollowengine.client.scene.modelMountOf
+import ru.hollowhorizon.hollowengine.client.scene.resolveClientMount
 import ru.hollowhorizon.hollowengine.client.scene.rigComponentId
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
@@ -21,18 +20,14 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.binding.ModelNodeEntry
-import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
-import ru.hollowhorizon.hollowengine.common.attachments.binding.modelOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
-import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
-import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
-import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
+import ru.hollowhorizon.hollowengine.common.scene.SceneModelRef
+import ru.hollowhorizon.hollowengine.common.scene.SceneSource
+import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
@@ -48,22 +43,19 @@ import java.util.*
 internal object WorldObjectParts {
     private const val SOURCE = "world-object-parts"
     private const val ROW = '\u001D'
-    private const val MAX_SESSIONS = 32
 
     var selected by mutableStateOf<PartRef?>(null)
         private set
-
-    /** The rig sessions of the objects edited lately, so each keeps its undo history while another is worked on. */
-    private val sessions = LinkedHashMap<Int, EntityRigEditing>()
 
     /** Which sections of an effect node are open, shared by every effect in the scene. */
     private val effectInspector by lazy { VfxInspectorState() }
 
     fun of(entity: WorldObjectEntity): ObjectParts {
-        val legacy = entity.modelNodes().firstOrNull { it.owner == null }
-        val instance = legacy?.let { EntityModelMounts.mountOrNull(entity, it.nodeId, it.model.model) }
         val root = entity.sceneObjectOrNull
-        return PartsReader().read(legacy?.model, instance, root?.components.orEmpty(), root) { owner, binding, _ ->
+        val rootSource = root?.sceneSource as? SceneSource.Model
+        val rootModel = rootSource?.let { Model(it.location) }
+        val rootMount = if (rootSource != null) ClientModelMount.ofRoot(root) else null
+        return PartsReader().read(rootModel, rootMount, root?.components.orEmpty(), root) { owner, binding, _ ->
             owner.modelMountOf(binding)
         }
     }
@@ -117,7 +109,7 @@ internal object WorldObjectParts {
         } else if (ref.path.sceneAddress != null && !ref.path.isRigPart) {
             WorldSceneComponentEditor.nodeTarget(ref) ?: return
         } else {
-            val editing = editing(ref, parts.modelFor(ref.path) ?: return)
+            val editing = editing(ref, parts.modelFor(ref.path) ?: return) ?: return
             if (ref.path.effectNode != null) effectTarget(ref, effectEditing(ref, editing) ?: return)
             else target(editing, ref, parts.find(ref.path) ?: return, parts)
         }
@@ -128,31 +120,6 @@ internal object WorldObjectParts {
     fun clear() {
         selected = null
         InspectorSelection.release(SOURCE)
-    }
-
-    init {
-        EntityStateSync.onReceived(::received)
-    }
-
-    /** Sends what the last frames changed; an edit waits for the tick when another went out a moment ago. */
-    @SubscribeEvent
-    fun onClientTick(event: TickEvent.Client) {
-        sessions.values.forEach(EntityRigEditing::flush)
-    }
-
-    /**
-     * What the server just sent for [entity]. Only answers from the server are compared with the edits sent,
-     * never the local copy, which already holds the latest edit and would hide the answers still on the way.
-     */
-    private fun received(entity: Entity) {
-        val session = sessions[entity.id] ?: return
-        val model = AttachmentRegistry.entitySnapshot(entity.level(), entity.uuid)?.modelOrNull()
-        if (model != null) {
-            session.accept(model)
-            return
-        }
-        sessions.remove(entity.id)?.forget()
-        if (selected?.entityId == entity.id) clear()
     }
 
     /** What a right click on a part offers. */
@@ -168,7 +135,7 @@ internal object WorldObjectParts {
             }
         }
         if (ref.path.sceneAddress != null && !ref.path.isRigPart) return WorldSceneComponentEditor.nodeMenu(ref)
-        val editing = editing(ref, parts.modelFor(ref.path) ?: return emptyList())
+        val editing = editing(ref, parts.modelFor(ref.path) ?: return emptyList()) ?: return emptyList()
         val path = ref.path
         return when (node.kind) {
             PartKind.MODEL, PartKind.BONE -> listOfNotNull(
@@ -210,9 +177,7 @@ internal object WorldObjectParts {
                 val name = path.material ?: return emptyList()
                 listOf(
                     UiDropdownItem(
-                        rigText("material_reset"),
-                        mark = UiMenuParts.icon(PartIcons.REMOVE),
-                        enabled = !node.inherited
+                        rigText("material_reset"), mark = UiMenuParts.icon(PartIcons.REMOVE), enabled = !node.inherited
                     ) {
                         editing.edit { rig -> rig.copy(materials = rig.materials - name) }
                     },
@@ -306,7 +271,7 @@ internal object WorldObjectParts {
             clear()
             return true
         }
-        val editing = editing(ref, objectParts.modelFor(ref.path) ?: return false)
+        val editing = editing(ref, objectParts.modelFor(ref.path) ?: return false) ?: return false
         if (ref.path.effectNode != null) {
             val effect = effectEditing(ref, editing) ?: return false
             return handleVfxNodeKey(effect, EffectNodes(ref), key, modifiers, repeat = false)
@@ -331,8 +296,8 @@ internal object WorldObjectParts {
         if (path.bone == null) return null
         val entity = Minecraft.getInstance().level?.getEntity(ref.entityId) as? WorldObjectEntity ?: return null
         val model = matchingModel(entity, path) ?: return null
-        val drawn = drawnScope(entity, model, path.steps) ?: return null
-        val editing = editing(ref, model.model)
+        val drawn = drawnScope(model, path.steps) ?: return null
+        val editing = editing(ref, Model(model.model, model.rig)) ?: return null
         val bone = drawn.findNode(path.bone) ?: return null
         return BoneGizmo(entity, bone, editing, path.encode())
     }
@@ -353,7 +318,7 @@ internal object WorldObjectParts {
             return decal to world
         }
         val model = matchingModel(entity, path) ?: return null
-        val drawn = drawnScope(entity, model, path.steps) ?: return null
+        val drawn = drawnScope(model, path.steps) ?: return null
         val holder = drawn.rig.holder(path.bone)
         val spec = if (path.attachment != null) holder.attachment(path.attachment) as? Decal
         else holder.attachments.firstOrNull { it is Decal } as? Decal
@@ -364,10 +329,8 @@ internal object WorldObjectParts {
     }
 
     /** The drawn model a part belongs to, found through the models nested on the way. */
-    private fun drawnScope(entity: WorldObjectEntity, model: ModelNodeEntry, steps: List<NestStep>): ClientModelMount? {
-        var current = model.owner?.let { owner -> model.binding?.let(owner::modelMountOf) }
-            ?: EntityModelMounts.mountOrNull(entity, model)
-            ?: return null
+    private fun drawnScope(model: SceneModelRef, steps: List<NestStep>): ClientModelMount? {
+        var current = model.resolveClientMount() ?: return null
         steps.forEach { step ->
             val holder = if (step.bone == null) current.sceneRoot else current.findNode(step.bone) ?: return null
             current = holder.modelMountOf(rigComponentId(step.attachment)) ?: return null
@@ -379,24 +342,22 @@ internal object WorldObjectParts {
         entity: WorldObjectEntity,
         path: PartPath,
         includeDisabled: Boolean = false,
-    ): ModelNodeEntry? {
-        val entries = entity.modelNodes(includeDisabled = includeDisabled)
-        if (path.componentId == null || !path.isRigPart) return entries.firstOrNull { it.owner == null }
+    ): SceneModelRef? {
+        val entries = entity.sceneModels(includeDisabled = includeDisabled)
+        if (path.componentId == null || !path.isRigPart) return entries.firstOrNull { it.binding == null }
             ?: entries.firstOrNull()
         val root = entity.sceneObjectOrNull
         return entries.firstOrNull { entry ->
-            entry.binding == path.componentId && (path.sceneAddress == null && entry.owner === root || entry.owner?.address == path.sceneAddress)
+            entry.binding == path.componentId && (path.sceneAddress == null && entry.owner === root || entry.owner.address == path.sceneAddress)
         }
     }
 
     /** The rig the part belongs to, reached through every model nested on the way. */
-    fun editing(ref: PartRef, model: Model): RigEditing {
-        val entity = Minecraft.getInstance().level?.getEntity(ref.entityId) as? WorldObjectEntity
-        val binding =
-            entity?.takeIf { it.uuid == ref.uuid }?.let { matchingModel(it, ref.path, includeDisabled = true) }
-        val root =
-            if (entity != null && binding != null) WorldSceneComponentEditor.rigEditing(entity, binding) else null
-        return ref.path.steps.fold(root ?: session(ref.entityId, model)) { outer, step ->
+    fun editing(ref: PartRef, model: Model): RigEditing? {
+        val entity = Minecraft.getInstance().level?.getEntity(ref.entityId) as? WorldObjectEntity ?: return null
+        val binding = entity.takeIf { it.uuid == ref.uuid }?.let { matchingModel(it, ref.path, includeDisabled = true) }
+        val root = binding?.let { WorldSceneComponentEditor.rigEditing(entity, it) } ?: return null
+        return ref.path.steps.fold(root) { outer, step ->
             NestedRigEditing(
                 outer, step.bone, step.attachment
             )
@@ -408,17 +369,6 @@ internal object WorldObjectParts {
         val id = ref.path.attachment ?: return null
         if (editing.occupied.holder(ref.path.bone).attachment(id) !is VfxComponent) return null
         return AttachedVfxEditing(editing, ref.path.bone, id)
-    }
-
-    private fun session(entityId: Int, model: Model): EntityRigEditing {
-        sessions.remove(entityId)?.let { existing ->
-            sessions[entityId] = existing
-            return existing
-        }
-        val created = EntityRigEditing(entityId, model)
-        sessions[entityId] = created
-        while (sessions.size > MAX_SESSIONS) sessions.remove(sessions.keys.first())?.forget()
-        return created
     }
 
     private fun target(editing: RigEditing, ref: PartRef, node: PartNode, parts: ObjectParts) = InspectorTarget(

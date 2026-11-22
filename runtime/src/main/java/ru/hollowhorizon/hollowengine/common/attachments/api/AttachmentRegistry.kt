@@ -21,14 +21,13 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSync
 import ru.hollowhorizon.hollowengine.common.attachments.components.NoAi
 import ru.hollowhorizon.hollowengine.common.attachments.components.NoAiRuntime
 import ru.hollowhorizon.hollowengine.common.attachments.components.ai.AIComponentSystems
-import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
-import ru.hollowhorizon.hollowengine.common.entities.objects.migrateStandaloneRig
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySerialization
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.data.Sync
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyEntityComponentsMigration
 import java.util.*
 
 private data class LevelEntityState(
@@ -101,7 +100,9 @@ object AttachmentRegistry {
             val components = state.components.readOnly
             NoAiRuntime.apply(entity, components.containsKey(noAiId))
             AIComponentSystems.tickEntity(entity, components)
-            if (!level.isClientSide && state.usesAttachmentSceneSync && state.observeModelSceneChange()) {
+            if (level.isClientSide) {
+                state.tickSceneSyncGuard()
+            } else if (state.observeModelSceneChange()) {
                 EntityStateSync.markDirty(entity)
             }
         }
@@ -212,9 +213,7 @@ object AttachmentRegistry {
             root.putInt(VERSION_NBT, CURRENT_VERSION)
 
             state.components.snapshot(entity)?.let { root.put(COMPONENTS_NBT, EntitySerialization.serializeToNbt(it)) }
-            if (state.usesAttachmentSceneSync) {
-                state.modelSceneData(syncOnly = false)?.let { root.put(MODEL_SCENE_NBT, it) }
-            }
+            state.modelSceneData(syncOnly = false)?.let { root.put(MODEL_SCENE_NBT, it) }
 
             state.dataOrNull?.takeUnless { it.isEmpty() }?.let {
                     root.put(DATA_NBT, it.save())
@@ -265,15 +264,13 @@ object AttachmentRegistry {
         if (components == null && data == null && nodes == null && modelScene == null) return
 
         val state = state(entity)
-        if (modelScene != null && (state.usesAttachmentSceneSync || state.sceneObjectOrNull == null)) {
+        if (modelScene != null) {
             state.applyModelScene(modelScene, syncOnly = false)
         }
         components?.let {
             val saved = EntitySerialization.deserializeFromNbt(it)
             if (modelScene == null) state.setModelPose(saved.modelPose)
-            state.components.replaceAll(
-                if (entity is WorldObjectEntity) entity.migrateStandaloneRig(saved.components, state.modelTransformOrNull) else saved.components,
-            )
+            state.components.replaceAll(LegacyEntityComponentsMigration.migrate(entity, state, saved.components))
         }
         data?.let {
             state.data.load(it)

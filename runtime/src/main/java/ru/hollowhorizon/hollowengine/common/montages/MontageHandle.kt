@@ -6,15 +6,15 @@ import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.EntityConditions
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.AnimationsComponent
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.withMontage
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.models.Montage
 import ru.hollowhorizon.hollowengine.common.models.MontageAssets
+import ru.hollowhorizon.hollowengine.common.models.MontageComponent
 import ru.hollowhorizon.hollowengine.common.models.MontageLayerSpec
+import java.util.*
 import kotlin.math.ceil
 
 /**
@@ -108,9 +108,9 @@ class MontageHandle internal constructor(
     }
 
     private fun edit(change: (MontageLayerSpec) -> MontageLayerSpec) {
-        MontagePlayback.edit(entity) { animations ->
-            val playing = animations.montages.firstOrNull(::isThis) ?: return@edit animations
-            animations.withMontage(change(playing).also { layer = it })
+        MontagePlayback.edit(entity, createIfMissing = false) { component ->
+            val playing = component.montages.firstOrNull(::isThis) ?: return@edit component
+            component.withMontage(change(playing).also { layer = it })
         }
     }
 
@@ -123,7 +123,7 @@ class MontageHandle internal constructor(
     }
 
     private fun isStillOn(): Boolean =
-        MontagePlayback.animationsOf(entity)?.montages?.any { isThis(it) && it.stopAtGameTime == null } == true
+        MontagePlayback.montagesOf(entity)?.montages?.any { isThis(it) && it.stopAtGameTime == null } == true
 
     internal companion object {
         const val TICKS_PER_SECOND = 20f
@@ -170,10 +170,10 @@ object MontagePlayback {
         if (handles.isNotEmpty()) return handles.forEach { it.stop(fadeOut) }
 
         val now = entity.level().gameTime
-        edit(entity) { animations ->
-            val layer = animations.montages.firstOrNull { it.id == layerId(montage) && it.stopAtGameTime == null }
-                ?: return@edit animations
-            animations.withMontage(
+        edit(entity, createIfMissing = false) { component ->
+            val layer = component.montages.firstOrNull { it.id == layerId(montage) && it.stopAtGameTime == null }
+                ?: return@edit component
+            component.withMontage(
                 layer.copy(
                     fadeOut = fadeOut,
                     stopAtGameTime = now,
@@ -183,17 +183,35 @@ object MontagePlayback {
         }
     }
 
-    internal fun animationsOf(entity: Entity): AnimationsComponent? {
-        val id = ComponentDescriptorRegistry.idFor(AnimationsComponent::class) ?: return null
-        return AttachmentRegistry.componentsById(entity)[id] as? AnimationsComponent
+    internal val ENTITY_MONTAGE_ID: UUID = UUID.nameUUIDFromBytes("hollowengine:entity_montage".encodeToByteArray())
+
+    internal fun montagesOf(entity: Entity): MontageComponent? {
+        val root = entity.sceneObjectOrNull ?: return null
+        val rootAddress = root.address
+        return root.components.values.filterIsInstance<MontageComponent>()
+            .firstOrNull { it.target == null || it.target == rootAddress }
     }
 
-    internal fun edit(entity: Entity, change: (AnimationsComponent) -> AnimationsComponent) {
-        val id = ComponentDescriptorRegistry.idFor(AnimationsComponent::class) ?: return
-        val components = AttachmentRegistry.componentsById(entity)
-        val current = components[id] as? AnimationsComponent ?: AnimationsComponent()
-        val updated = change(current)
-        if (updated != current) components[id] = updated
+    internal fun edit(
+        entity: Entity,
+        createIfMissing: Boolean = true,
+        change: (MontageComponent) -> MontageComponent,
+    ) {
+        val root = if (createIfMissing) entity.sceneObject else entity.sceneObjectOrNull ?: return
+        val rootAddress = root.address
+        val existing = root.components.entries.firstOrNull { (_, value) ->
+            value is MontageComponent && (value.target == null || value.target == rootAddress)
+        }
+        if (existing != null) {
+            val current = existing.value as MontageComponent
+            val updated = change(current)
+            if (updated != current) root.setComponent(existing.key, updated)
+            return
+        }
+        if (!createIfMissing) return
+        val default = MontageComponent()
+        val updated = change(default)
+        if (updated != default) root.attach(updated, id = ENTITY_MONTAGE_ID)
     }
 
     internal fun tick(server: MinecraftServer) {

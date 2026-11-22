@@ -18,6 +18,7 @@ import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
+import ru.hollowhorizon.hollowengine.common.models.TexturePresets
 import ru.hollowhorizon.hollowengine.common.scene.Bounded
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
@@ -211,8 +212,9 @@ internal class ClientMesh(
 
         is MaterialRef.Pbr -> {
             val pbr = ref.id.takeIf(String::isNotBlank)?.let(PbrMaterials::get)
-            val resolvedTexture =
-                pbr?.texture?.takeIf { it != PbrMaterial.MISSING_TEXTURE }?.toString() ?: Mesh.WHITE_TEXTURE
+            val resolvedTexture = pbr?.texturePreset
+                ?: pbr?.texture?.takeIf { it != PbrMaterial.MISSING_TEXTURE }?.toString()
+                ?: Mesh.WHITE_TEXTURE
             val resolvedColor = pbr?.color ?: Color.WHITE
             val blend = when (pbr?.blend) {
                 PbrMaterial.Blend.ADDITIVE -> VfxBlend.ADDITIVE
@@ -229,8 +231,12 @@ internal class ClientMesh(
         }
 
         is MaterialRef.Inline -> {
-            val resolvedTexture = ref.texture.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.toString()
-                ?: Mesh.WHITE_TEXTURE
+            val trimmed = ref.texture.trim()
+            val resolvedTexture = when {
+                TexturePresets.isPreset(trimmed) -> trimmed
+                else -> trimmed.takeIf(String::isNotEmpty)?.let(ResourceLocation::tryParse)?.toString()
+                    ?: Mesh.WHITE_TEXTURE
+            }
             val blend = when (ref.blend) {
                 MaterialBlend.ADDITIVE -> VfxBlend.ADDITIVE
                 MaterialBlend.BLEND -> VfxBlend.BLEND

@@ -10,7 +10,6 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.level.Level
 import ru.hollowhorizon.hollowengine.client.ui.entity.EntityEditorClient
-import ru.hollowhorizon.hollowengine.common.attachments.api.set
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.attachments.editor.canEditEntities
 import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
@@ -19,6 +18,7 @@ import ru.hollowhorizon.hollowengine.common.events.entity.player.PlayerInteractE
 import ru.hollowhorizon.hollowengine.common.objects.items.CreativeTab
 import ru.hollowhorizon.hollowengine.common.registry.ModItems
 import ru.hollowhorizon.hollowengine.common.registry.ModTabs
+import ru.hollowhorizon.hollowengine.common.scene.setModel
 import net.minecraft.network.chat.Component as ChatComponent
 
 class NpcTool : Item(Properties().stacksTo(1)), CreativeTab {
@@ -50,7 +50,7 @@ class NpcTool : Item(Properties().stacksTo(1)), CreativeTab {
             val pos = context.clickedPos.relative(context.clickedFace)
             val npc = NpcEntity(level)
             npc.moveTo(pos.x + 0.5, pos.y.toDouble(), pos.z + 0.5, player.yRot + 180f, 0f)
-            npc set Model()
+            npc.setModel(Model.DEFAULT)
             level.addFreshEntity(npc)
         }
         return InteractionResult.sidedSuccess(level.isClientSide)

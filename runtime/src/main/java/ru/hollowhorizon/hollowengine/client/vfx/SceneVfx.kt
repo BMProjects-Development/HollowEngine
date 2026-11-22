@@ -1,23 +1,30 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
 import net.minecraft.client.Minecraft
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec3
-import org.joml.Matrix4d
-import org.joml.Matrix4dc
-import org.joml.Matrix4f
-import org.joml.Matrix4fc
+import org.joml.*
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
-import ru.hollowhorizon.hollowengine.client.render.RenderManager
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
 import ru.hollowhorizon.hollowengine.client.scene.SceneDrawSystem
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
+import ru.hollowhorizon.hollowengine.common.colliders.hostPosition
+import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
+import ru.hollowhorizon.hollowengine.common.colliders.hostScale
+import ru.hollowhorizon.hollowengine.common.events.ClientOnly
+import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
+import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
+import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.scene.ComponentActivity
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEffect
+import java.util.*
 
 internal val ClientSceneContext.vfx: SceneVfx?
     get() = systemFor(VfxComponent::class) as? SceneVfx
@@ -30,17 +37,26 @@ internal class SceneVfx : SceneDrawSystem {
     override val hasDraws: Boolean get() = active.isNotEmpty()
     val needsAnimationVariables: Boolean get() = active.any { it.needsAnimationVariables }
 
+    internal fun scene(): Scene? = active.firstOrNull()?.scene
+
     override fun onStateChanged(binding: SceneComponentKey, state: ComponentActivity) {
         when (state) {
-            ComponentActivity.ACTIVE -> active.add(effects.getOrPut(binding) { VfxBoundEffect(binding) })
+            ComponentActivity.ACTIVE -> {
+                val wasEmpty = active.isEmpty()
+                active.add(effects.getOrPut(binding) { VfxBoundEffect(binding) })
+                if (wasEmpty && active.isNotEmpty()) ActiveSceneVfx.register(this)
+            }
+
             ComponentActivity.SUSPENDED -> effects[binding]?.let {
                 active.remove(it)
                 it.pause()
+                if (active.isEmpty()) ActiveSceneVfx.unregister(this)
             }
 
             ComponentActivity.REMOVED -> effects.remove(binding)?.let {
                 active.remove(it)
                 it.close()
+                if (active.isEmpty()) ActiveSceneVfx.unregister(this)
             }
         }
     }
@@ -58,7 +74,56 @@ internal class SceneVfx : SceneDrawSystem {
     }
 }
 
+/** Self-contained update loop for all active world [SceneVfx] systems. */
+@ClientOnly
+internal object ActiveSceneVfx {
+    private val systems = Collections.newSetFromMap(IdentityHashMap<SceneVfx, Boolean>())
+    private val sceneToWorld = Matrix4d()
+    private val rotation = Quaternionf()
+    private val animation = AnimatorEvaluationContext()
+
+    val activeCount: Int get() = systems.size
+
+    fun register(vfx: SceneVfx) {
+        systems.add(vfx)
+    }
+
+    fun unregister(vfx: SceneVfx) {
+        systems.remove(vfx)
+    }
+
+    @SubscribeEvent(5)
+    fun onUpdateVfx(event: RenderLevelStageEvent) {
+        if (event.stage != RenderStage.AFTER_SKY || systems.isEmpty()) return
+        val level = Minecraft.getInstance().level ?: return
+        for (vfx in systems.toList()) {
+            if (!vfx.hasDraws) {
+                systems.remove(vfx)
+                continue
+            }
+            val scene = vfx.scene() ?: continue
+            if (scene.isClosed) {
+                systems.remove(vfx)
+                continue
+            }
+            val host = scene.context.capability(Entity::class) ?: continue
+            if (host.level() !== level || host.isRemoved) continue
+            val position = hostPosition(host, event.partialTick)
+            val hostRot = hostRotation(host, event.partialTick)
+            val scale = hostScale(host, event.partialTick)
+            sceneToWorld.translation(position.x, position.y, position.z)
+                .rotate(rotation.set(hostRot.x, hostRot.y, hostRot.z, hostRot.w))
+                .scale(scale.x.toDouble(), scale.y.toDouble(), scale.z.toDouble())
+            val variables = if (vfx.needsAnimationVariables) {
+                animation.also { fillAnimationVariables(it, host, event.partialTick) }
+            } else null
+            vfx.updateWorld(sceneToWorld, event.camera.position, variables)
+        }
+    }
+}
+
 private class VfxBoundEffect(private val key: SceneComponentKey) {
+    val scene: Scene get() = key.owner.scene
     private val node get() = key.owner
     private val value get() = key.value as? VfxComponent
     private var asset = ""
@@ -194,9 +259,7 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
         val asset = spec.effect
         val own = spec.ownEffect
         val nextNative = spec.timeline != null
-        if (nextNative == native && asset == this.asset && own == this.own &&
-            (!native || authoredRevision == node.branchRevision)
-        ) return
+        if (nextNative == native && asset == this.asset && own == this.own && (!native || authoredRevision == node.branchRevision)) return
         val playing = binding?.instance
         val keeps = playing != null && nextNative == native && if (native) {
             playing.adoptScenePlacement(node)

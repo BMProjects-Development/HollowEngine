@@ -7,7 +7,6 @@ import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.ui.panels.ClientUiPanel
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.models.RigAttachmentType
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
@@ -22,12 +21,10 @@ private const val LANG = "hollowengine.gui.ui_panel"
 @Syncable
 @Attach(SceneObject::class)
 @Serializable
-@SerialName("hollowengine:rig/ui_panel")
+@SerialName(UiPanel.TYPE_ID)
 @EditorName("hollowengine.gui.rig_editor.kind_ui_panel")
 @Runtime(ClientUiPanel::class, LogicalSide.CLIENT)
 data class UiPanel(
-    @EditorHidden
-    val id: String = "panel",
     @EditorName("$LANG.panel")
     @EditorDescription("$LANG.panel.hint")
     @EditorNotAnimated
@@ -45,10 +42,6 @@ data class UiPanel(
     val emissive: Boolean = true,
 ) {
     companion object {
-        val TYPE = RigAttachmentType(
-            "hollowengine:rig/ui_panel", UiPanel::class, UiPanel::id, serializer(),
-            "hollowengine.gui.rig_editor.kind_ui_panel", { UiPanel(id = it) },
-            allowedOnModel = true, editorColor = 0x5FB3E6,
-        )
+        const val TYPE_ID = "hollowengine:rig/ui_panel"
     }
 }

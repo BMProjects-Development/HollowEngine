@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.api.VideoApi
 import ru.hollowhorizon.hollowengine.api.VideoPlaybackOptions
 import ru.hollowhorizon.hollowengine.api.VideoPlayer
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSources
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
@@ -35,7 +36,7 @@ internal object DecalTextures {
     fun of(spec: Decal): Int? {
         if (spec.texture.isBlank()) return missing()
         if (spec.isVideo) return if (spec.texture in broken) missing() else video(spec.texture)
-        val location = ResourceLocation.tryParse(spec.texture) ?: return missing()
+        val location = MaterialSources.resolveTexture(spec.texture) ?: return missing()
         return Minecraft.getInstance().textureManager.getTexture(location).id
     }
 

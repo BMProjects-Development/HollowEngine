@@ -1,8 +1,14 @@
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.internal.*
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstanceMaterials
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.resolveStandaloneMaterialRef
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.MaterialSource
 import ru.hollowhorizon.hollowengine.common.models.ModelMetadata
+import ru.hollowhorizon.hollowengine.common.models.PlayerSkinPart
+import ru.hollowhorizon.hollowengine.common.models.PlayerTexturePreset
+import ru.hollowhorizon.hollowengine.common.models.TexturePresets
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.test.assertEquals
@@ -76,6 +82,23 @@ class ModelMaterialTests {
         assertNull(materials.byName["cape"])
         assertEquals("test:original".rl, materials.byName.getValue("skin").texture)
         assertTrue(materials.values.none { it.texture == "test:cape".rl })
+    }
+
+    @Test
+    fun `texture presets parse local and named player skin, cape, and elytra and bind through PBR and inline refs`() {
+        assertEquals(PlayerTexturePreset(PlayerSkinPart.SKIN, null), TexturePresets.parse("#skin"))
+        assertEquals(PlayerTexturePreset(PlayerSkinPart.SKIN, "Notch"), TexturePresets.parse("#skin:Notch"))
+        assertEquals(PlayerTexturePreset(PlayerSkinPart.CAPE, "Alex"), TexturePresets.parse(" #CAPE:Alex "))
+        assertEquals(PlayerTexturePreset(PlayerSkinPart.ELYTRA, null), TexturePresets.parse("#elytra"))
+        assertNull(TexturePresets.parse("minecraft:textures/entity/player/wide/steve.png"))
+        assertNull(TexturePresets.parse("#unknown:Notch"))
+
+        val parsed = PbrMaterials.parse("""texture = "#skin:Notch"""", name = "test:player_skin")
+        assertEquals("#skin:Notch", parsed.texturePreset)
+        assertEquals(PbrMaterial.MISSING_TEXTURE, parsed.texture)
+
+        val inline = resolveStandaloneMaterialRef(MaterialRef.Inline(texture = "#skin"), PbrMaterial(name = "base"))
+        assertEquals("#skin", inline.texturePreset)
     }
 
     private fun modelWith(declared: List<PbrMaterial>, onPrimitives: List<PbrMaterial> = declared): Model {

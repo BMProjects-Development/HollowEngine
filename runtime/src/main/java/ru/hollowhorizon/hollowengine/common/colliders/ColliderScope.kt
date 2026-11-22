@@ -9,11 +9,11 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEva
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.EntityConditions
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
-import ru.hollowhorizon.hollowengine.common.attachments.binding.ModelNodeEntry
-import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model as ModelSpec
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneModelRef
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import java.util.UUID
@@ -76,27 +76,28 @@ internal class EntityRigs(private val fileRigOf: (String) -> ModelRig) {
     private data class CacheKey(val owner: EntityRigs, val nodeId: UUID)
     private class Cached(val file: ModelRig, val own: ModelRig, val montages: List<Any>, val rig: ModelRig)
 
-    fun of(entity: Entity, node: ModelNodeEntry): ModelRig {
-        val model = node.model
-        val file = fileRigOf(model.model)
+    fun of(entity: Entity, node: SceneModelRef): ModelRig {
+        val file = fileRigOf(node.model)
         val gameTime = entity.level().gameTime
         val conditions = EntityConditions(entity)
-        val moments = node.animations?.montages.orEmpty().mapNotNull { it.momentAt(gameTime, entity.level().isClientSide, conditions) }
+        val root = entity.sceneObjectOrNull
+        val montages = if (root != null) root.activeMontageLayersFor(node.owner) else emptyList()
+        val moments = montages.mapNotNull { it.momentAt(gameTime, entity.level().isClientSide, conditions) }
         val key = montageKey(moments)
         val runtime = AttachmentRegistry.attachmentsOrNull(entity)?.runtime
-        val cacheKey = CacheKey(this, node.nodeId)
-        runtime?.getOrNull<Cached>(cacheKey)?.takeIf { it.file === file && it.own === model.rig && it.montages == key }?.let { return it.rig }
+        val cacheKey = CacheKey(this, node.id)
+        runtime?.getOrNull<Cached>(cacheKey)?.takeIf { it.file === file && it.own === node.rig && it.montages == key }?.let { return it.rig }
 
-        val visited = setOfNotNull(model.model.takeIf(String::isNotBlank))
-        val rig = file.overlay(model.rig).withMontages(moments).rig.withNestedColliders(fileRigOf, visited)
+        val visited = setOfNotNull(node.model.takeIf(String::isNotBlank))
+        val rig = file.overlay(node.rig).withMontages(moments).rig.withNestedColliders(fileRigOf, visited)
         runtime?.remove(cacheKey)
-        runtime?.getOrPut(cacheKey) { Cached(file, model.rig, key, rig) }
+        runtime?.getOrPut(cacheKey) { Cached(file, node.rig, key, rig) }
         return rig
     }
 
     /** Collects all collider specs across all mounted models and standalone `SceneObject`s on [entity]. */
     fun allSpecs(entity: Entity): List<Pair<String?, Collider>> = buildList {
-        for (node in entity.modelNodes()) {
+        for (node in entity.sceneModels()) {
             addAll(of(entity, node).colliders)
         }
         entity.sceneObjectOrNull?.let { root ->

@@ -4,6 +4,12 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeTypes
+import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerTypes
+import ru.hollowhorizon.hollowengine.common.models.AnimatorStateTypes
+import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
+import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
+import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeTypes
 import ru.hollowhorizon.hollowengine.common.registry.system.MutableRegistry
 import ru.hollowhorizon.hollowengine.common.registry.system.RegistryManager
 import ru.hollowhorizon.hollowengine.common.registry.system.RegistryState
@@ -104,5 +110,11 @@ object ComponentDescriptorRegistry :
                 )
             }
         }
+        AnimatorLayerTypes.registerInto(this)
+        AnimatorStateTypes.registerInto(this)
+        ColliderShapeTypes.registerInto(this)
+        VfxNodeTypes.registerInto(this)
+        VfxModuleTypes.registerInto(this)
+        SoundFilterTypes.registerInto(this)
     }
 }

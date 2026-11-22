@@ -71,11 +71,12 @@ object RigAttachmentTypes {
             RigAttachmentType(
                 id = "hollowengine:rig/item",
                 specClass = ItemSlot::class,
-                rigId = ItemSlot::id,
+                rigId = { "item" },
                 serializer = ItemSlot.serializer(),
                 titleKey = "hollowengine.gui.rig_editor.kind_item",
-                createDefault = { id -> ItemSlot(id = id) },
+                createDefault = { ItemSlot() },
                 editorColor = 0xE8C547,
+                uniqueOnHolder = true,
             )
         )
         register(
@@ -102,7 +103,19 @@ object RigAttachmentTypes {
                 allowedOnModel = true,
             )
         )
-        register(Collider.TYPE)
+        register(
+            RigAttachmentType(
+                id = Collider.TYPE_ID,
+                specClass = Collider::class,
+                rigId = Collider::id,
+                serializer = Collider.serializer(),
+                titleKey = "hollowengine.gui.rig_editor.kind_collider",
+                createDefault = { id -> Collider(id = id) },
+                allowedOnModel = true,
+                namedAcrossRig = true,
+                editorColor = 0xE05A5A,
+            )
+        )
         register(
             RigAttachmentType(
                 "hollowengine:rig/sound", Sound::class, Sound::id, Sound.serializer(),
@@ -115,9 +128,37 @@ object RigAttachmentTypes {
             "hollowengine.gui.rig_editor.kind_decal", { Decal(id = it) },
             allowedOnModel = true, editorColor = 0xC77DDB,
         ))
-        register(UiPanel.TYPE)
-        register(IkChain.TYPE)
-        register(MeshExtrusionSpec.TYPE)
+        register(
+            RigAttachmentType(
+                UiPanel.TYPE_ID, UiPanel::class, { "panel" }, UiPanel.serializer(),
+                "hollowengine.gui.rig_editor.kind_ui_panel", { UiPanel() },
+                allowedOnModel = true, editorColor = 0x5FB3E6, uniqueOnHolder = true,
+            )
+        )
+        register(
+            RigAttachmentType(
+                id = IkChain.TYPE_ID,
+                specClass = IkChain::class,
+                rigId = IkChain::id,
+                serializer = IkChain.serializer(),
+                titleKey = "hollowengine.gui.rig_editor.kind_ik_chain",
+                createDefault = { id -> IkChain(id = id) },
+                editorColor = 0x4FD1FF,
+            )
+        )
+        register(
+            RigAttachmentType(
+                id = MeshExtrusionSpec.TYPE_ID,
+                specClass = MeshExtrusionSpec::class,
+                rigId = { "mesh_extrusion" },
+                serializer = MeshExtrusionSpec.serializer(),
+                titleKey = "hollowengine.gui.rig_editor.kind_mesh_extrusion",
+                createDefault = { MeshExtrusionSpec() },
+                editorColor = 0x60B6C9,
+                requiresMesh = true,
+                uniqueOnHolder = true,
+            )
+        )
     }
 
     fun register(type: RigAttachmentType<*>): ExtensionHandle = point.register(type.key, type)
@@ -125,6 +166,8 @@ object RigAttachmentTypes {
     val all: List<RigAttachmentType<*>> get() = point.extensions
 
     fun of(spec: Any): RigAttachmentType<*>? = typesByClass[spec::class]
+
+    fun of(type: KClass<*>): RigAttachmentType<*>? = typesByClass[type]
 
 }
 

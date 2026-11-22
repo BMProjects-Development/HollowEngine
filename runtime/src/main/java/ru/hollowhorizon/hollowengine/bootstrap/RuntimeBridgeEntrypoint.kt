@@ -102,9 +102,8 @@ import ru.hollowhorizon.hollowengine.client.vfx.render.VfxWorldRenderer
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonRuntimeEnvironment
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.MaterialsComponent
 import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerArms
-import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerArmsComponent
+import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerSkinComponent
 import ru.hollowhorizon.hollowengine.common.colliders.*
 import ru.hollowhorizon.hollowengine.common.compat.util.recipeManagerProtected
 import ru.hollowhorizon.hollowengine.common.config.Config
@@ -976,23 +975,21 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun customizePlayerSkin(player: AbstractClientPlayer, vanilla: PlayerSkin): PlayerSkin? {
         val components = AttachmentRegistry.componentsById(player)
-        val materialsId = ComponentDescriptorRegistry.idFor(MaterialsComponent::class)
-        val materials = materialsId?.let { components[it] as? MaterialsComponent }
-        val armsId = ComponentDescriptorRegistry.idFor(PlayerArmsComponent::class)
-        val arms = armsId?.let { (components[it] as? PlayerArmsComponent)?.arms }
+        val skinId = ComponentDescriptorRegistry.idFor(PlayerSkinComponent::class) ?: return null
+        val appearance = components[skinId] as? PlayerSkinComponent ?: return null
 
-        val skinSource = materials?.materials?.get(MaterialsComponent.SKIN)
-        val skin = skinSource?.let(MaterialSources::resolve)
-        val cape = materials?.materials?.get(MaterialsComponent.CAPE)?.let(MaterialSources::resolve)
-        val elytra = materials?.materials?.get(MaterialsComponent.ELYTRA)?.let(MaterialSources::resolve)
+        val skin = MaterialSources.resolveTexture(appearance.skin)
+        val cape = MaterialSources.resolveTexture(appearance.cape)
+        val elytra = MaterialSources.resolveTexture(appearance.elytra)
+        val arms = appearance.arms ?: MaterialSources.armsOfTexture(appearance.skin)
         if (skin == null && cape == null && elytra == null && arms == null) return null
 
         return PlayerSkin(
-            skin?.texture ?: vanilla.texture(),
+            skin ?: vanilla.texture(),
             vanilla.textureUrl(),
-            cape?.texture ?: vanilla.capeTexture(),
-            elytra?.texture ?: vanilla.elytraTexture(),
-            when (arms ?: skinSource?.let(MaterialSources::armsOf)) {
+            cape ?: vanilla.capeTexture(),
+            elytra ?: vanilla.elytraTexture(),
+            when (arms) {
                 PlayerArms.SLIM -> PlayerSkin.Model.SLIM
                 PlayerArms.WIDE -> PlayerSkin.Model.WIDE
                 null -> vanilla.model()

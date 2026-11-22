@@ -117,7 +117,7 @@ class BlockBenchMolangTests {
                             animation = fixture.clip.name, playMode = AnimationPlayMode.Loop
                         )
                     )
-                ), null
+                )
             )
         }
 
@@ -153,7 +153,7 @@ class BlockBenchMolangTests {
     fun `animator conditions can read variables written by an imported clip`() {
         val fixture = fixture("v.result = q.health + 3; v.result", "0", "0")
         val animator = ModelAnimator().apply {
-            configure(Animator(layers = listOf(ClipAnimationLayerSpec(animation = fixture.clip.name))), null)
+            configure(Animator(layers = listOf(ClipAnimationLayerSpec(animation = fixture.clip.name))))
         }
         val context = context()
         animator.applyTo(fixture.target, context)

@@ -9,11 +9,10 @@ import ru.hollowhorizon.hollowengine.client.decals.decalsOrNull
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.renderModel
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
-import ru.hollowhorizon.hollowengine.client.sounds.ManagedSound
-import ru.hollowhorizon.hollowengine.client.sounds.SceneSounds
-import ru.hollowhorizon.hollowengine.client.sounds.SoundEmitter
-import ru.hollowhorizon.hollowengine.client.sounds.SoundEmitterState
-import ru.hollowhorizon.hollowengine.client.sounds.sounds
+import ru.hollowhorizon.hollowengine.client.sounds.*
+import ru.hollowhorizon.hollowengine.client.vfx.ActiveSceneVfx
+import ru.hollowhorizon.hollowengine.client.vfx.SceneVfx
+import ru.hollowhorizon.hollowengine.client.vfx.vfx
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.decals.Decal
@@ -26,11 +25,8 @@ import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
 import ru.hollowhorizon.hollowengine.common.sounds.SoundSource
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
+import kotlin.test.*
 
 class SceneEffectSystemsTest {
     @Test
@@ -43,7 +39,14 @@ class SceneEffectSystemsTest {
             val prefab = ScenePrefab.capture(empty)
             assertEquals(2f, collect(standalone, 0f).single().spec.width)
 
-            renderModel(NodeDefinition(0, "hand", mutableListOf(), TrsTransformF().translate(3f, 0f, 0f))).use { model ->
+            renderModel(
+                NodeDefinition(
+                    0,
+                    "hand",
+                    mutableListOf(),
+                    TrsTransformF().translate(3f, 0f, 0f)
+                )
+            ).use { model ->
                 val bone = model.sceneRoot.children.single()
                 val context = model.sceneRoot.scene.context as ClientSceneContext
                 model.rig = ModelRig(bones = mapOf("hand" to RigBone(attachments = listOf(Decal(id = "rig")))))
@@ -71,24 +74,60 @@ class SceneEffectSystemsTest {
     @Test
     fun `sound data can change while the same scene system keeps the binding active`() {
         ClientSceneContext.registerSystem(Sound::class, ::SceneSounds).use {
+            val before = ActiveSceneSounds.activeCount
             val context = ClientSceneContext()
             Scene(context).use { scene ->
                 val node = scene.create("sound")
                 val value = Sound()
                 assertNull(context.sounds)
+                assertEquals(before, ActiveSceneSounds.activeCount)
                 val id = node.attach(value)
                 val system = checkNotNull(context.sounds)
                 assertTrue(system.hasActive)
+                assertEquals(before + 1, ActiveSceneSounds.activeCount)
                 node.setComponent(id, value.copy(playback = value.playback.copy(volume = 0.25f)))
                 assertSame(system, context.sounds)
                 assertTrue(system.hasActive)
+                assertEquals(before + 1, ActiveSceneSounds.activeCount)
                 node.setEnabled(false)
                 assertFalse(system.hasActive)
+                assertEquals(before, ActiveSceneSounds.activeCount)
                 node.setEnabled(true)
                 assertTrue(system.hasActive)
+                assertEquals(before + 1, ActiveSceneSounds.activeCount)
                 node.detach(id)
                 assertFalse(system.hasActive)
+                assertEquals(before, ActiveSceneSounds.activeCount)
             }
+            assertEquals(before, ActiveSceneSounds.activeCount)
+        }
+    }
+
+    @Test
+    fun `vfx system registers itself while active and unregisters on suspend or close`() {
+        ClientSceneContext.registerSystem(VfxComponent::class, ::SceneVfx).use {
+            val before = ActiveSceneVfx.activeCount
+            val context = ClientSceneContext()
+            Scene(context).use { scene ->
+                val node = scene.create("vfx")
+                assertEquals(before, ActiveSceneVfx.activeCount)
+                val id = node.attach(VfxComponent())
+                val system = checkNotNull(context.vfx)
+                assertTrue(system.hasDraws)
+                assertEquals(before + 1, ActiveSceneVfx.activeCount)
+                node.setEnabled(false)
+                assertFalse(system.hasDraws)
+                assertEquals(before, ActiveSceneVfx.activeCount)
+                node.setEnabled(true)
+                assertTrue(system.hasDraws)
+                assertEquals(before + 1, ActiveSceneVfx.activeCount)
+                node.detach(id)
+                assertFalse(system.hasDraws)
+                assertEquals(before, ActiveSceneVfx.activeCount)
+                node.attach(VfxComponent())
+                assertEquals(before + 1, ActiveSceneVfx.activeCount)
+            }
+            assertEquals(before, ActiveSceneVfx.activeCount)
         }
     }
 
@@ -116,6 +155,7 @@ class SceneEffectSystemsTest {
         private val descriptors = listOf(
             ComponentDescriptor("test:scene_decal".rl, Decal::class, Decal.serializer()),
             ComponentDescriptor("test:audio_system".rl, Sound::class, Sound.serializer()),
+            ComponentDescriptor("test:vfx_system".rl, VfxComponent::class, VfxComponent.serializer()),
         )
 
         @JvmStatic

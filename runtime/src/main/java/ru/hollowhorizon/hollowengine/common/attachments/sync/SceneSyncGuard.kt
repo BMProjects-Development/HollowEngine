@@ -1,4 +1,4 @@
-package ru.hollowhorizon.hollowengine.common.entities.objects
+package ru.hollowhorizon.hollowengine.common.attachments.sync
 
 import net.minecraft.nbt.CompoundTag
 

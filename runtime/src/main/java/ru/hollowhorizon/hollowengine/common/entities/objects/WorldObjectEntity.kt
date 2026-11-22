@@ -62,8 +62,6 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     private var parentChangedTick = -1
 
     private var shownName: String? = null
-    private var syncedSceneRevision = 0
-    private val sceneSyncGuard = SceneSyncGuard()
 
     val sceneObjectOrNull: SceneObject?
         get() = AttachmentRegistry.attachmentsOrNull(this)?.sceneObjectOrNull
@@ -190,22 +188,10 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
     override fun tick() {
         shownBefore = shown
-        if (level().isClientSide) {
-            ease()
-            sceneSyncGuard.tick()?.let(::applySceneState)
-        }
+        if (level().isClientSide) ease()
         drift()
         followParent()
         if (parent != null) updateWorldCache()
-        if (!level().isClientSide) {
-            val root = sceneObjectOrNull
-            if (root != null && root.scene.revision != syncedSceneRevision) {
-                val synced = SceneTreeData.writeNode(root, syncOnly = true)
-                synced.putInt(SYNC_REVISION_KEY, root.scene.revision)
-                entityData.set(SCENE_COMPONENTS, synced)
-                syncedSceneRevision = root.scene.revision
-            }
-        }
         firstTick = false
     }
 
@@ -275,10 +261,6 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     override fun onSyncedDataUpdated(accessor: EntityDataAccessor<*>) {
         super.onSyncedDataUpdated(accessor)
         when (accessor) {
-            SCENE_COMPONENTS -> if (level().isClientSide) {
-                receiveSyncedSceneState(entityData.get(SCENE_COMPONENTS))
-            }
-
             OFFSET, ROTATION, SCALE -> when {
                 !level().isClientSide || snapping || firstTick || tickCount == parentChangedTick -> {
                     shown = localData()
@@ -303,26 +285,6 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         }
     }
 
-    internal fun nextSceneEditSequence(): Int = sceneSyncGuard.nextSequence()
-
-    internal fun acknowledgeSceneEdit(sequence: Int, serverRevision: Int) {
-        sceneSyncGuard.acknowledge(sequence, serverRevision)?.let(::applySceneState)
-    }
-
-    internal fun rejectSceneEdit(sequence: Int, serverRevision: Int): Boolean =
-        sceneSyncGuard.reject(sequence, serverRevision)
-
-    private fun receiveSyncedSceneState(data: CompoundTag) {
-        val revision = data.getInt(SYNC_REVISION_KEY)
-        sceneSyncGuard.receiveSync(data, revision)?.let(::applySceneState)
-    }
-
-    internal fun applySceneState(data: CompoundTag) {
-        val cleaned = if (data.contains(SYNC_REVISION_KEY)) data.copy().apply { remove(SYNC_REVISION_KEY) } else data
-        if (!cleaned.isEmpty || sceneObjectOrNull != null) SceneTreeData.apply(sceneObject, cleaned, syncOnly = true)
-        onComponentsChanged()
-    }
-
     /** The components changed, and with them what the scene window shows for this object. */
     fun onComponentsChanged() {
         AttachmentRegistry.attachmentsOrNull(this)?.pruneInvalidRuntime()
@@ -341,7 +303,6 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
     override fun defineSynchedData(builder: SynchedEntityData.Builder) {
         builder.define(PARENT, Optional.empty())
-        builder.define(SCENE_COMPONENTS, CompoundTag())
         builder.define(OFFSET, Vector3f())
         builder.define(ROTATION, Quaternionf())
         builder.define(SCALE, Vector3f(1f))
@@ -373,8 +334,10 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         data.readVector("WorldScale")?.let { entityData.set(WORLD_SCALE, it) }
         shown = localData()
         shownBefore = shown
-        val components = data.getCompound(SCENE_COMPONENTS_KEY)
-        if (!components.isEmpty || sceneObjectOrNull != null) SceneTreeData.apply(sceneObject, components, syncOnly = false)
+        if (data.contains(LEGACY_SCENE_COMPONENTS_KEY, Tag.TAG_COMPOUND.toInt())) {
+            val legacyComponents = data.getCompound(LEGACY_SCENE_COMPONENTS_KEY)
+            if (!legacyComponents.isEmpty) SceneTreeData.apply(sceneObject, legacyComponents, syncOnly = false)
+        }
     }
 
     override fun addAdditionalSaveData(tag: CompoundTag) {
@@ -385,9 +348,6 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         data.put("Scale", entityData.get(SCALE).let { newFloatList(it.x, it.y, it.z) })
         data.put("WorldRotation", entityData.get(WORLD_ROTATION).let { newFloatList(it.x, it.y, it.z, it.w) })
         data.put("WorldScale", entityData.get(WORLD_SCALE).let { newFloatList(it.x, it.y, it.z) })
-        sceneObjectOrNull?.let { root ->
-            data.put(SCENE_COMPONENTS_KEY, SceneTreeData.writeNode(root, syncOnly = false))
-        }
         tag.put(SAVE_KEY, data)
         if (!level().isClientSide) WorldObjectFavorites.refresh(this)
     }
@@ -416,7 +376,6 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         getList(key, Tag.TAG_FLOAT.toInt()).takeIf { it.size == size }
 
     companion object {
-        private val SCENE_COMPONENTS = SynchedEntityData.defineId(WorldObjectEntity::class.java, EntityDataSerializers.COMPOUND_TAG)
         private val PARENT: EntityDataAccessor<Optional<UUID>> =
             SynchedEntityData.defineId(WorldObjectEntity::class.java, EntityDataSerializers.OPTIONAL_UUID)
         private val OFFSET: EntityDataAccessor<Vector3f> =
@@ -431,8 +390,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
             SynchedEntityData.defineId(WorldObjectEntity::class.java, EntityDataSerializers.VECTOR3)
 
         private const val SAVE_KEY = "HollowObject"
-        private const val SCENE_COMPONENTS_KEY = "SceneComponents"
-        private const val SYNC_REVISION_KEY = "_syncRevision"
+        private const val LEGACY_SCENE_COMPONENTS_KEY = "SceneComponents"
 
         /** How deep a hierarchy is followed; deeper parents are treated as missing. */
         private const val MAX_DEPTH = 64

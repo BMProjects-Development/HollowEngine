@@ -5,6 +5,7 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.composeAnimator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
@@ -16,7 +17,6 @@ import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import java.util.*
 
@@ -51,7 +51,7 @@ internal class ClientModelAnimator(
         if (targetChanged) fallbackController = null
         val mount = resolveTargetMount()
         bindMount(mount)
-        if (mount != null) configureDriver(fallbackController ?: HollowModelManager.animatorOf(mount.location))
+        if (mount != null) configureDriver(mount, fallbackController ?: HollowModelManager.animatorOf(mount.location))
     }
 
     override fun suspend() {
@@ -73,29 +73,18 @@ internal class ClientModelAnimator(
         fallbackController = fallback
         if (!active) return
         bindMount(mount)
-        configureDriver(fallback)
+        configureDriver(mount, fallback)
+    }
+
+    /** Re-applies the composed animator (including any active [MontageComponent] layers targeting [boundMount]). */
+    internal fun refresh() {
+        val mount = boundMount ?: return
+        if (!active || !mount.isMounted) return
+        configureDriver(mount, fallbackController ?: HollowModelManager.animatorOf(mount.location))
     }
 
     /** Resolves the single target [ClientModelMount] addressed by [spec.target], or on [owner] when null. */
-    internal fun resolveTargetMount(): ClientModelMount? {
-        if (owner.isRemoved || !owner.isActive || owner.scene.isClosed) return null
-        val targetAddress = spec.target
-        val targetNode = when {
-            targetAddress == null -> owner
-            targetAddress.instanceId == SceneAddress.SELF -> {
-                val anchor = findEnclosingModelMount(owner)?.sceneRoot ?: owner
-                if (targetAddress.importedPath.isEmpty()) anchor
-                else anchor.createdId?.let { owner.scene.resolve(SceneAddress(it, targetAddress.importedPath)) }
-            }
-
-            else -> owner.scene.resolve(targetAddress)
-        } ?: return null
-
-        if (targetNode.isRemoved || !targetNode.isActive) return null
-        ClientModelMount.ofRoot(targetNode)?.takeIf { it.isMounted }?.let { return it }
-        targetNode.firstActiveModelMount()?.let { return it }
-        return if (targetAddress != null) findEnclosingModelMount(targetNode)?.takeIf { it.isMounted } else null
-    }
+    internal fun resolveTargetMount(): ClientModelMount? = resolveTargetModelMount(owner, spec.target)
 
     internal fun isDriving(mount: ClientModelMount): Boolean = active && boundMount === mount && mount.isMounted
 
@@ -103,7 +92,7 @@ internal class ClientModelAnimator(
         if (boundMount !== mount) return
         fallbackController = null
         boundMount = null
-        driver.animator.configure(null, null)
+        driver.animator.configure(null)
         driver.reset()
     }
 
@@ -112,20 +101,24 @@ internal class ClientModelAnimator(
         if (current === mount && (mount == null || mount.isMounted)) return
         if (current != null) {
             SceneAnimators.unbind(this, current)
-            driver.animator.configure(null, null)
+            driver.animator.configure(null)
             driver.reset()
         }
         boundMount = mount
         if (active && mount != null) {
             SceneAnimators.bind(this, mount)
-            configureDriver(fallbackController ?: HollowModelManager.animatorOf(mount.location))
+            configureDriver(mount, fallbackController ?: HollowModelManager.animatorOf(mount.location))
         }
     }
 
-    private fun configureDriver(fallback: Animator?) {
+    private fun configureDriver(mount: ClientModelMount, fallback: Animator?) {
         val explicit =
             spec.animator.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let(AnimatorAssets::get)
-        driver.animator.configure(explicit ?: fallback, null)
+        val extraLayers = buildList {
+            addAll(spec.layers)
+            addAll(SceneMontages.layersFor(mount))
+        }
+        driver.animator.configure(composeAnimator(explicit ?: fallback, extraLayers))
     }
 
     /** Advances the targeted [ClientModelMount] using [context]. */
@@ -137,7 +130,8 @@ internal class ClientModelAnimator(
         val mount = resolveTargetMount()
         bindMount(mount)
         if (mount == null) return
-        configureDriver(fallbackController ?: HollowModelManager.animatorOf(mount.location))
+        configureDriver(mount, fallbackController ?: HollowModelManager.animatorOf(mount.location))
+        driver.syncOverlayRig(mount, mount.rig)
         driver.update(mount, context, frame)
     }
 }

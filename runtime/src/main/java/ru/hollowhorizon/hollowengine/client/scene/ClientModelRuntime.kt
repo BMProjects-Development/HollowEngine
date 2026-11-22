@@ -18,7 +18,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstanceMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.meshSurfaces
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
-import ru.hollowhorizon.hollowengine.common.attachments.binding.modelMountId
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -66,6 +65,7 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
 
     private var cachedSubmissionsGeometry: StaticGeometry? = null
     private var cachedSubmissions: StaticSubmissions? = null
+    private var defaultDriver: ModelPoseDriver? = null
 
     internal var materials: ModelInstanceMaterials = ModelInstanceMaterials(AssetModel.EMPTY)
         private set
@@ -157,7 +157,7 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
         active = true
         if (owner == null) return
         if (!isMounted) {
-            owner.scene.defer(::mountFromComponent)
+            owner.scene.defer(::mountFromSpec)
         }
     }
 
@@ -175,7 +175,7 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
             if (host.scene.isClosed) unmountCurrent()
             else host.scene.defer(::unmountCurrent)
         }
-        if (active && !removed) host.scene.defer(::mountFromComponent)
+        if (active && !removed) host.scene.defer(::mountFromSpec)
     }
 
     override fun suspend() {
@@ -198,6 +198,19 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
         if (root.isRemoved) return
         val current = flow.value
         if (builtFor !== current) rebuild(current)
+    }
+
+    internal fun reloadAsset() {
+        val root = mountedRoot ?: return
+        if (root.isRemoved) return
+        rebuild(flow.value)
+    }
+
+    internal fun defaultPoseDriver(): ModelPoseDriver =
+        defaultDriver ?: ModelPoseDriver().also { defaultDriver = it }
+
+    internal fun detachPreservingChildren() {
+        unmountCurrent(preserveChildren = true)
     }
 
     fun poseTarget(): PoseTarget = sceneInstance.poseTarget(rig)
@@ -255,7 +268,7 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
         }
     }
 
-    private fun mountFromComponent() {
+    private fun mountFromSpec() {
         val host = owner ?: return
         val binding = componentId ?: return
         val currentSpec = spec ?: return
@@ -291,11 +304,14 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
         rebuild(flow.value)
     }
 
-    private fun unmountCurrent() {
+    private fun unmountCurrent(preserveChildren: Boolean = false) {
         val root = mountedRoot
         val currentInstance = instance
+        val previousComponents = importedComponents
         mountedRoot = null
         instance = null
+        defaultDriver?.reset()
+        defaultDriver = null
         try {
             clearObservers()
         } finally {
@@ -307,9 +323,16 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
             builtFor = null
             cachedSubmissionsGeometry = null
             cachedSubmissions = null
-            if (currentInstance != null && root != null && !root.isRemoved && !root.scene.isClosed) {
-                currentInstance.close()
-                if (owner != null && !root.isRemoved) root.remove()
+            if (!preserveChildren && currentInstance != null && root != null && !root.isRemoved && !root.scene.isClosed) {
+                if (owner != null && root.isModelMount || ownedScene != null) {
+                    currentInstance.close()
+                    if (owner != null && root.isModelMount && !root.isRemoved) root.remove()
+                } else {
+                    for ((node, ids) in previousComponents) {
+                        if (!node.isRemoved) ids.forEach(node::removeDefaultComponent)
+                    }
+                    currentInstance.clearImported()
+                }
             }
         }
     }
@@ -320,7 +343,8 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
         if (root.isRemoved) return
         val nextRig = authoredRig ?: RigAssets.of(location)
         if (currentInstance.model !== nextModel) {
-            SceneTreeData.retainMountForReload(root)
+            if (root.isModelMount) SceneTreeData.retainMountForReload(root)
+            else SceneTreeData.retainSourceOverrides(root)
             currentInstance.reload(nextModel)
                 .forEach { HollowEngine.LOGGER.warn("Model reload removed scene node {}", it) }
         }
@@ -383,7 +407,14 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
             }
         }
         importedComponents = retained
-        if (ready) SceneTreeData.activateMount(root, syncOnly = true)
+        if (ready) {
+            if (root.isModelMount) {
+                SceneTreeData.activateMount(root, syncOnly = true)
+            } else {
+                root.sourceReady = true
+                SceneTreeData.applyDeferredOverrides(root, syncOnly = true)
+            }
+        }
     }
 
     private fun respecComponents(rig: ModelRig) {
@@ -425,8 +456,8 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
     }
 
     private fun defaultItemSlotsFor(boneName: String): List<Any> = when (boneName) {
-        "RightHandItem" -> listOf(ItemSlot(id = "item", slot = RigItemSlot.MAINHAND))
-        "LeftHandItem" -> listOf(ItemSlot(id = "item", slot = RigItemSlot.OFFHAND))
+        "RightHandItem" -> listOf(ItemSlot(slot = RigItemSlot.MAINHAND))
+        "LeftHandItem" -> listOf(ItemSlot(slot = RigItemSlot.OFFHAND))
         else -> emptyList()
     }
 
@@ -477,6 +508,12 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
         }
 
         internal fun ofRoot(root: SceneObject): ClientModelMount? = mountsByRoot[root]
+
+        /** Mounts a [SceneSource.Model] asset directly onto [owner] without creating a sub-mount wrapper. */
+        internal fun mountOnSource(owner: SceneObject, asset: String): ClientModelMount {
+            val (resolvedFlow, resolvedLocation) = resolveModelFlow(asset)
+            return ClientModelMount(resolvedFlow, location = resolvedLocation, root = owner)
+        }
     }
 }
 
@@ -523,9 +560,51 @@ internal fun SceneObject.firstActiveModelMount(): ClientModelMount? {
     return null
 }
 
+/**
+ * Resolves the single active [ClientModelMount] targeted by [targetAddress] from [owner]
+ * (or on [owner] itself when [targetAddress] is null).
+ */
+internal fun resolveTargetModelMount(owner: SceneObject, targetAddress: SceneAddress?): ClientModelMount? {
+    if (owner.isRemoved || !owner.isActive || owner.scene.isClosed) return null
+    val targetNode = when {
+        targetAddress == null -> owner
+        targetAddress.instanceId == SceneAddress.SELF -> {
+            val anchor = findEnclosingModelMount(owner)?.sceneRoot ?: owner
+            if (targetAddress.importedPath.isEmpty()) anchor
+            else anchor.createdId?.let { owner.scene.resolve(SceneAddress(it, targetAddress.importedPath)) }
+        }
+
+        else -> owner.scene.resolve(targetAddress)
+    } ?: return null
+
+    if (targetNode.isRemoved || !targetNode.isActive) return null
+    ClientModelMount.ofRoot(targetNode)?.takeIf { it.isMounted }?.let { return it }
+    targetNode.firstActiveModelMount()?.let { return it }
+    targetNode.physicalChildren.firstNotNullOfOrNull { child ->
+        if (child.isModelMount) ClientModelMount.ofRoot(child)?.takeIf { it.isMounted } else null
+    }?.let { return it }
+    return if (targetAddress != null) findEnclosingModelMount(targetNode)?.takeIf { it.isMounted } else null
+}
+
+/** Resolves the mounted [ClientModelMount] backing this [SceneModelRef], if mounted. */
+internal fun SceneModelRef.resolveClientMount(): ClientModelMount? =
+    if (binding != null) owner.modelMountOf(binding)
+    else ClientModelMount.ofRoot(owner)?.takeIf { it.isMounted }
+
+/** Collects every active [ClientModelMount] in this branch (both direct [SceneSource.Model] and [Model] components). */
+internal fun SceneObject.activeModelMounts(): List<ClientModelMount> = buildList {
+    fun visit(node: SceneObject) {
+        if (node.isRemoved || !node.isActive) return
+        ClientModelMount.ofRoot(node)?.takeIf { it.isMounted }?.let(::add)
+        for (child in node.physicalChildren) visit(child)
+    }
+    visit(this@activeModelMounts)
+}
+
 /** Ensures every active [ClientModelMount] in this branch has synced its latest loaded asset. */
 internal fun SceneObject.ensureModelsReady() {
     if (!isActive) return
+    ClientModelMount.ofRoot(this)?.takeIf { it.isMounted }?.ensureReady()
     for (id in components.keys.toList()) {
         if (!componentEnabled(id)) continue
         modelMountOf(id)?.ensureReady()

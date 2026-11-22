@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.MaterialSource
+import ru.hollowhorizon.hollowengine.common.models.TexturePresets
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.*
 
@@ -96,6 +97,7 @@ class ModelInstanceMaterials(model: Model) {
         color = Color(source.color)
         texture = source.texture
         textureContent = source.textureContent
+        texturePreset = source.texturePreset
         normalTexture = source.normalTexture
         specularTexture = source.specularTexture
         doubleSided = source.doubleSided
@@ -119,7 +121,12 @@ internal fun resolveStandaloneMaterialRef(ref: MaterialRef, base: PbrMaterial): 
 }
 
 private fun applyPbrTemplate(material: PbrMaterial, template: PbrMaterial) {
-    if (template.texture != PbrMaterial.MISSING_TEXTURE) {
+    if (template.texturePreset != null) {
+        material.texturePreset = template.texturePreset
+        material.texture = PbrMaterial.MISSING_TEXTURE
+        material.textureContent = null
+    } else if (template.texture != PbrMaterial.MISSING_TEXTURE) {
+        material.texturePreset = null
         material.texture = template.texture
         material.textureContent = template.textureContent
     }
@@ -136,9 +143,17 @@ private fun applyPbrTemplate(material: PbrMaterial, template: PbrMaterial) {
 }
 
 private fun applyInlineMaterial(material: PbrMaterial, inline: MaterialRef.Inline) {
-    inline.texture.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let {
-        material.texture = it
+    val trimmedTexture = inline.texture.trim()
+    if (TexturePresets.isPreset(trimmedTexture)) {
+        material.texturePreset = trimmedTexture
+        material.texture = PbrMaterial.MISSING_TEXTURE
         material.textureContent = null
+    } else {
+        trimmedTexture.takeIf(String::isNotEmpty)?.let(ResourceLocation::tryParse)?.let {
+            material.texturePreset = null
+            material.texture = it
+            material.textureContent = null
+        }
     }
     inline.normal.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let {
         material.normalTexture = it

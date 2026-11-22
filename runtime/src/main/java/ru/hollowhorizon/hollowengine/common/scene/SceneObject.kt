@@ -335,7 +335,7 @@ class SceneObject internal constructor(
         markBranchChanged()
         if (previous is SceneSource.Model && scene.context.runsLifecycles) {
             scene.defer {
-                if (!isRemoved && !scene.isClosed) scene.context.onSceneSourceChanged(this, previous, null)
+                if (!isRemoved && !scene.isClosed) scene.context.onSceneSourceUnpacked(this, previous)
             }
         }
     }
@@ -648,8 +648,12 @@ class SceneObject internal constructor(
 
     internal fun removeInternal(failures: SceneFailures) {
         if (isRemoved) return
+        val activeModelSource = sceneSource?.takeIf { it is SceneSource.Model && !isModelMount && scene.context.runsLifecycles }
         ownChildren?.toList()?.asReversed()?.forEach { it.removeInternal(failures) }
         componentState?.finish(failures)
+        if (activeModelSource != null) {
+            failures.capture { scene.context.onSceneSourceChanged(this, activeModelSource, null) }
+        }
         failures.capture { observer?.onRemoved() }
         observer = null
         isRemoved = true

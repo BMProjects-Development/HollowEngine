@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.attachments.binding.ROOT_COMPONENT_ID
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
+import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneSyncGuard
 import ru.hollowhorizon.hollowengine.common.coroutines.EntityScope
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.data.Sync
@@ -49,6 +50,7 @@ class HollowAttachments internal constructor(entity: Entity) {
     private var sceneRoot: SceneObject? = null
     private var observedSceneRevision = 0
     private var scenePending = false
+    private var sceneSyncGuard: SceneSyncGuard? = null
 
     /** The entity's root [SceneObject], or null if it has not been created or has been removed. */
     val sceneObjectOrNull: SceneObject? get() = sceneRoot?.takeUnless { it.isRemoved }
@@ -75,7 +77,7 @@ class HollowAttachments internal constructor(entity: Entity) {
             }
         }
 
-    internal val usesAttachmentSceneSync: Boolean get() = entity !is WorldObjectEntity
+    internal val sceneRevision: Int get() = sceneObjectOrNull?.scene?.revision ?: 0
 
     internal val modelNodeOrNull: SceneObject? get() = sceneObjectOrNull
 
@@ -124,6 +126,36 @@ class HollowAttachments internal constructor(entity: Entity) {
             root.rename(if (entity is WorldObjectEntity) "object" else "model")
         }
         SceneTreeData.apply(root, data ?: CompoundTag(), syncOnly)
+    }
+
+    internal fun nextSceneEditSequence(): Int =
+        (sceneSyncGuard ?: SceneSyncGuard().also { sceneSyncGuard = it }).nextSequence()
+
+    internal fun acknowledgeSceneEdit(sequence: Int, serverRevision: Int) {
+        sceneSyncGuard?.acknowledge(sequence, serverRevision)?.let(::applySyncedScene)
+    }
+
+    internal fun rejectSceneEdit(sequence: Int, serverRevision: Int): Boolean =
+        sceneSyncGuard?.reject(sequence, serverRevision) ?: true
+
+    internal fun receiveSyncedScene(data: CompoundTag?, revision: Int) {
+        if (data == null && sceneObjectOrNull == null) return
+        val guard = sceneSyncGuard
+        val payload = if (guard != null) {
+            guard.receiveSync(data ?: CompoundTag(), revision) ?: return
+        } else {
+            data
+        }
+        applySyncedScene(payload)
+    }
+
+    internal fun tickSceneSyncGuard() {
+        sceneSyncGuard?.tick()?.let(::applySyncedScene)
+    }
+
+    internal fun applySyncedScene(data: CompoundTag?) {
+        applyModelScene(data, syncOnly = true)
+        (entity as? WorldObjectEntity)?.onComponentsChanged()
     }
 
     internal fun snapshot(): EntitySnapshot? = components.snapshot(entity, modelTransformOrNull)

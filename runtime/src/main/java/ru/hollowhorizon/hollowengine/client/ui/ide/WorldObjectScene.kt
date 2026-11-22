@@ -12,13 +12,13 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiKeyInput
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectFavorite
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
+import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 import ru.hollowhorizon.hollowengine.common.utils.PlayerPermissions
 import java.util.*
 
@@ -102,8 +102,8 @@ internal object WorldObjectScene {
     }
 
     private fun rowOf(entity: WorldObjectEntity): WorldObjectRow {
-        val models = entity.modelNodes()
-        val model = models.firstOrNull { !it.model.isEmpty }?.model ?: models.firstOrNull()?.model
+        val models = entity.sceneModels()
+        val model = models.firstOrNull { !it.isEmpty } ?: models.firstOrNull()
         val components = entity.sceneObjectOrNull?.components.orEmpty()
         val hasChildren = entity.sceneObjectOrNull?.children?.any { !it.isModelMount } == true
         val icon = if (model?.isEmpty == false) MODEL_ICON else

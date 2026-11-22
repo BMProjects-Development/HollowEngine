@@ -59,16 +59,6 @@ data class IkChain(
         const val TYPE_ID = "hollowengine:rig/ik_chain"
 
         const val MAX_BONES = 8
-
-        val TYPE = RigAttachmentType(
-            id = TYPE_ID,
-            specClass = IkChain::class,
-            rigId = IkChain::id,
-            serializer = serializer(),
-            titleKey = "hollowengine.gui.rig_editor.kind_ik_chain",
-            createDefault = { id -> IkChain(id = id) },
-            editorColor = 0x4FD1FF,
-        )
     }
 }
 

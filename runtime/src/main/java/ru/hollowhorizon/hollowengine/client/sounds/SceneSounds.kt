@@ -1,17 +1,31 @@
 package ru.hollowhorizon.hollowengine.client.sounds
 
+import net.minecraft.client.Minecraft
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4d
 import org.joml.Matrix4dc
 import org.joml.Matrix4f
+import org.joml.Quaternionf
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
+import ru.hollowhorizon.hollowengine.client.render.RenderManager
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
 import ru.hollowhorizon.hollowengine.client.scene.SceneComponentSystem
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
+import ru.hollowhorizon.hollowengine.common.colliders.hostPosition
+import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
+import ru.hollowhorizon.hollowengine.common.colliders.hostScale
+import ru.hollowhorizon.hollowengine.common.events.ClientOnly
+import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
+import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
+import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.scene.ComponentActivity
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.sounds.*
+import java.util.*
 
 internal val ClientSceneContext.sounds: SceneSounds?
     get() = systemFor(Sound::class) as? SceneSounds
@@ -24,17 +38,26 @@ internal class SceneSounds : SceneComponentSystem {
 
     val hasActive: Boolean get() = active.isNotEmpty()
 
+    internal fun scene(): Scene? = active.firstOrNull()?.key?.owner?.scene
+
     override fun onStateChanged(binding: SceneComponentKey, state: ComponentActivity) {
         when (state) {
-            ComponentActivity.ACTIVE -> active.add(voices.getOrPut(binding) { Voice(binding) })
+            ComponentActivity.ACTIVE -> {
+                val wasEmpty = active.isEmpty()
+                active.add(voices.getOrPut(binding) { Voice(binding) })
+                if (wasEmpty && active.isNotEmpty()) ActiveSceneSounds.register(this)
+            }
+
             ComponentActivity.SUSPENDED -> voices[binding]?.let {
                 active.remove(it)
                 it.pause()
+                if (active.isEmpty()) ActiveSceneSounds.unregister(this)
             }
 
             ComponentActivity.REMOVED -> voices.remove(binding)?.let {
                 active.remove(it)
                 it.close()
+                if (active.isEmpty()) ActiveSceneSounds.unregister(this)
             }
         }
     }
@@ -170,5 +193,52 @@ internal class SceneSounds : SceneComponentSystem {
 
     private companion object {
         const val AUDITION_TIMEOUT = 250_000_000L
+    }
+}
+
+/** Self-contained update loop for all active world [SceneSounds] systems. */
+@ClientOnly
+internal object ActiveSceneSounds {
+    private val systems = Collections.newSetFromMap(IdentityHashMap<SceneSounds, Boolean>())
+    private val sceneToWorld = Matrix4d()
+    private val rotation = Quaternionf()
+
+    val activeCount: Int get() = systems.size
+
+    fun register(sounds: SceneSounds) {
+        systems.add(sounds)
+    }
+
+    fun unregister(sounds: SceneSounds) {
+        systems.remove(sounds)
+    }
+
+    @SubscribeEvent(5)
+    fun onUpdateSounds(event: RenderLevelStageEvent) {
+        if (event.stage != RenderStage.AFTER_SKY || systems.isEmpty()) return
+        if (RenderManager.isShadowPass || WorldCameraPreviewRenderer.isRendering) return
+        val level = Minecraft.getInstance().level ?: return
+        val frame = TickHandler.renderFrame
+        for (sounds in systems.toList()) {
+            if (!sounds.hasActive) {
+                systems.remove(sounds)
+                continue
+            }
+            val scene = sounds.scene() ?: continue
+            if (scene.isClosed) {
+                systems.remove(sounds)
+                continue
+            }
+            val host = scene.context.capability(Entity::class) ?: continue
+            if (host.level() !== level) continue
+            val root = scene.children.firstOrNull()
+            val position = hostPosition(host, event.partialTick)
+            val hostRot = hostRotation(host, event.partialTick)
+            val scale = hostScale(host, event.partialTick)
+            sceneToWorld.translation(position.x, position.y, position.z)
+                .rotate(rotation.set(hostRot.x, hostRot.y, hostRot.z, hostRot.w))
+                .scale(scale.x.toDouble(), scale.y.toDouble(), scale.z.toDouble())
+            sounds.updateSpatial(sceneToWorld, host, (root?.createdId ?: host.uuid).toString(), frame)
+        }
     }
 }

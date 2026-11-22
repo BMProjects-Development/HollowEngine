@@ -23,12 +23,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class AnimatorRuntimeTests {
-    private val animationsId = "hollowengine:animations".rl
+    private val animatorId = "hollowengine:animator".rl
     private val hideVanillaModelId = "hollowengine:hide_vanilla_entity_model".rl
 
     @AfterEach
     fun cleanup() {
-        ComponentDescriptorRegistry.unregisterDescriptor(animationsId)
+        ComponentDescriptorRegistry.unregisterDescriptor(animatorId)
         ComponentDescriptorRegistry.unregisterDescriptor(hideVanillaModelId)
     }
 
@@ -119,8 +119,8 @@ class AnimatorRuntimeTests {
         val playing = clip(id = "npc:wave", animation = "wave", playMode = AnimationPlayMode.Loop)
             .copy(startGameTime = start)
         val target = PoseTarget(emptyMap(), mapOf("wave" to waveAnimation()))
-        val everyFrame = ModelAnimator().apply { configure(null, AnimationsComponent(clips = listOf(playing))) }
-        val lateJoiner = ModelAnimator().apply { configure(null, AnimationsComponent(clips = listOf(playing))) }
+        val everyFrame = ModelAnimator().apply { configure(Animator(layers = listOf(playing))) }
+        val lateJoiner = ModelAnimator().apply { configure(Animator(layers = listOf(playing))) }
 
         // Thirty ticks at sixty frames a second.
         repeat(91) { frame -> everyFrame.applyTo(target, clockAt(start, frame / 3f)) }
@@ -136,7 +136,7 @@ class AnimatorRuntimeTests {
         val playing = clip(id = "npc:wave", animation = "wave", playMode = AnimationPlayMode.Loop)
             .copy(startGameTime = 100L)
         val target = PoseTarget(emptyMap(), mapOf("wave" to waveAnimation()))
-        val animator = ModelAnimator().apply { configure(null, AnimationsComponent(clips = listOf(playing))) }
+        val animator = ModelAnimator().apply { configure(Animator(layers = listOf(playing))) }
 
         animator.applyTo(target, clockAt(90L, 0f))
         assertEquals(0f, animator.layerTime(playing.id)!!, 0.0001f)
@@ -150,14 +150,14 @@ class AnimatorRuntimeTests {
         val first = clip(id = "npc:wave", animation = "wave", playMode = AnimationPlayMode.Loop)
             .copy(startGameTime = 0L)
         val target = PoseTarget(emptyMap(), mapOf("wave" to waveAnimation()))
-        val animator = ModelAnimator().apply { configure(null, AnimationsComponent(clips = listOf(first))) }
+        val animator = ModelAnimator().apply { configure(Animator(layers = listOf(first))) }
         animator.applyTo(target, clockAt(0L, 10f))
 
-        animator.configure(null, AnimationsComponent(clips = listOf(first.copy(fadeOut = 0.5f))))
+        animator.configure(Animator(layers = listOf(first.copy(fadeOut = 0.5f))))
         animator.applyTo(target, clockAt(0L, 10f))
         assertEquals(0.5f, animator.layerTime(first.id)!!, 0.0001f)
 
-        animator.configure(null, AnimationsComponent(clips = listOf(first.copy(startGameTime = 10L))))
+        animator.configure(Animator(layers = listOf(first.copy(startGameTime = 10L))))
         animator.applyTo(target, clockAt(0L, 10f))
         assertEquals(0f, animator.layerTime(first.id)!!, 0.0001f)
     }
@@ -174,7 +174,7 @@ class AnimatorRuntimeTests {
             fadeOut = 0.5f,
             removeOnEnd = false,
         )
-        val animator = ModelAnimator().apply { configure(null, AnimationsComponent(clips = listOf(stopping))) }
+        val animator = ModelAnimator().apply { configure(Animator(layers = listOf(stopping))) }
 
         node.resetPose()
         animator.applyTo(target, clockAt(start + 10, 5f))
@@ -188,23 +188,23 @@ class AnimatorRuntimeTests {
         val replacement = clip(id = "manual:idle", animation = "walk", priority = 2)
         val attack = clip(id = "manual:attack", animation = "attack")
 
-        val animations = AnimationsComponent()
-            .withClip(first)
-            .withClip(attack)
-            .withClip(replacement)
+        val animator = AnimatorComponent()
+            .withLayer(first)
+            .withLayer(attack)
+            .withLayer(replacement)
             .withoutClip("attack")
 
-        assertEquals(listOf(replacement), animations.clips)
+        assertEquals(listOf<AnimatorLayerSpec>(replacement), animator.layers)
     }
 
     @Test
-    fun `animations component roundtrips through snapshot serializers`() {
-        registerAnimationsDescriptor()
+    fun `animator component roundtrips through snapshot serializers`() {
+        registerAnimatorDescriptor()
         registerHideVanillaModelDescriptor()
         val snapshot = EntitySnapshot(
             components = listOf(
-                AnimationsComponent(
-                    clips = listOf(
+                AnimatorComponent(
+                    layers = listOf(
                         clip(
                             id = "manual:wave",
                             animation = "wave",
@@ -289,8 +289,7 @@ class AnimatorRuntimeTests {
         val node = testNode()
         val animator = ModelAnimator()
         animator.configure(
-            model = null,
-            AnimationsComponent(clips = listOf(clip(id = "manual:wave", animation = "wave").copy(fadeIn = 1f)))
+            Animator(layers = listOf(clip(id = "manual:wave", animation = "wave").copy(fadeIn = 1f)))
         )
 
         animator.step(node, seconds = 0.5f)
@@ -303,13 +302,12 @@ class AnimatorRuntimeTests {
         val node = testNode()
         val animator = ModelAnimator()
         val layer = clip(id = "manual:wave", animation = "wave", playMode = AnimationPlayMode.Loop)
-        animator.configure(model = null, animations = AnimationsComponent(clips = listOf(layer)))
+        animator.configure(Animator(layers = listOf(layer)))
         animator.step(node, seconds = 0.5f)
 
         animator.configure(
-            model = null,
-            AnimationsComponent(
-                clips = listOf(
+            Animator(
+                layers = listOf(
                     layer.copy(
                         weight = AnimationExpression("0.5"),
                         priority = 2,
@@ -333,12 +331,11 @@ class AnimatorRuntimeTests {
             states = listOf(ClipStateSpec(id = "wave", animation = "wave")),
             entryState = "wave",
         )
-        animator.configure(model = Animator(layers = listOf(layer)), animations = null)
+        animator.configure(Animator(layers = listOf(layer)))
         animator.step(node, seconds = 0.5f)
 
         animator.configure(
-            model = Animator(layers = listOf(layer.copy(weight = AnimationExpression("0.5")))),
-            animations = null,
+            Animator(layers = listOf(layer.copy(weight = AnimationExpression("0.5")))),
         )
 
         assertEquals(0.5f, animator.layerTime(layer.id)!!, 0.0001f)
@@ -353,8 +350,7 @@ class AnimatorRuntimeTests {
         val node = testNode()
         val animator = ModelAnimator()
         animator.configure(
-            model = null,
-            AnimationsComponent(clips = listOf(clip(id = "manual:wave", animation = "wave").copy(fadeOut = 0.5f)))
+            Animator(layers = listOf(clip(id = "manual:wave", animation = "wave").copy(fadeOut = 0.5f)))
         )
 
         animator.step(node, seconds = 0.75f)
@@ -371,7 +367,7 @@ class AnimatorRuntimeTests {
         val node = testNode()
         val animator = ModelAnimator()
         val playing = clip(id = "npc:wave", animation = "wave", playMode = AnimationPlayMode.Loop)
-        animator.configure(model = null, animations = AnimationsComponent(clips = listOf(playing)))
+        animator.configure(Animator(layers = listOf(playing)))
         animator.step(node, seconds = 0.5f)
 
         val stopping = playing.copy(
@@ -379,7 +375,7 @@ class AnimatorRuntimeTests {
             stopAtGameTime = clockTicks.toLong(),
             removeOnEnd = false,
         )
-        animator.configure(model = null, animations = AnimationsComponent(clips = listOf(stopping)))
+        animator.configure(Animator(layers = listOf(stopping)))
 
         animator.step(node, seconds = 0f)
         assertEquals(1f, node.localTransform.translation.x, 0.0001f)
@@ -579,13 +575,13 @@ class AnimatorRuntimeTests {
             duration = 1f,
         )
 
-    private fun registerAnimationsDescriptor() {
-        if (ComponentDescriptorRegistry.descriptorOrNull(animationsId) != null) return
+    private fun registerAnimatorDescriptor() {
+        if (ComponentDescriptorRegistry.descriptorOrNull(animatorId) != null) return
         ComponentDescriptorRegistry.register(
             ComponentDescriptor(
-                id = animationsId,
-                value = AnimationsComponent::class,
-                serializer = AnimationsComponent.serializer(),
+                id = animatorId,
+                value = AnimatorComponent::class,
+                serializer = AnimatorComponent.serializer(),
             )
         )
     }

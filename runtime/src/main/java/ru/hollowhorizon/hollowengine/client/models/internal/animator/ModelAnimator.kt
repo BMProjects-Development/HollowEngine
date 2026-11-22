@@ -1,8 +1,18 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
-import ru.hollowhorizon.hollowengine.common.attachments.components.AnimationsComponent
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerSpec
+
+/**
+ * Composes [extraLayers] on top of [base]; layers with matching ids replace those in [base].
+ */
+fun composeAnimator(base: Animator?, extraLayers: List<AnimatorLayerSpec>): Animator? {
+    if (extraLayers.isEmpty()) return base
+    val merged = LinkedHashMap<String, AnimatorLayerSpec>()
+    base?.layers?.forEach { merged[it.id] = it }
+    extraLayers.forEach { merged[it.id] = it }
+    return Animator(layers = merged.values.toList(), layout = base?.layout.orEmpty())
+}
 
 /**
  * Animator for one model instance: a stack of layers, blended in priority order.
@@ -11,29 +21,20 @@ class ModelAnimator {
     private val specLayers = LinkedHashMap<String, SpecLayer>()
     private val clientLayers = LinkedHashMap<String, AnimationLayer>()
     private var model: Animator? = null
-    private var animations: AnimationsComponent? = null
     private var lastTicks: Float = Float.NaN
     private val variables = HashMap<String, Float>()
 
     /**
-     * Sets the layers this animator runs.
-     *
-     * [model] is the animator the model wears, [animations] is what gameplay asked this entity to play;
-     * the clips go on top, and one with the same id replaces a layer of the model's. Layers are reconciled
-     * by id, so playback survives an update that leaves a layer's spec alone.
+     * Sets the layers this animator runs. Layers are reconciled by id, so playback survives an
+     * update that leaves a layer's spec alone.
      */
-    fun configure(model: Animator?, animations: AnimationsComponent?) {
-        if (this.model == model && this.animations == animations) return
+    fun configure(model: Animator?) {
+        if (this.model == model) return
         this.model = model
-        this.animations = animations
         model?.layers?.let(AnimatorExpressionEvaluator::prepare)
-        animations?.clips?.let(AnimatorExpressionEvaluator::prepare)
-        animations?.montages?.let(AnimatorExpressionEvaluator::prepare)
 
         val specs = LinkedHashMap<String, AnimatorLayerSpec>()
         model?.layers?.forEach { specs[it.id] = it }
-        animations?.clips?.forEach { specs[it.id] = it }
-        animations?.montages?.forEach { specs[it.id] = it }
         val rebuilt = LinkedHashMap<String, SpecLayer>(specs.size)
         specs.values.forEach { spec ->
             val existing = specLayers[spec.id]?.takeIf { it.reconfigure(spec) }

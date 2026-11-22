@@ -1,83 +1,53 @@
 package ru.hollowhorizon.hollowengine.common.scripting.story.functions.entities
 
 import net.minecraft.world.entity.Entity
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.MaterialsComponent
-import ru.hollowhorizon.hollowengine.common.attachments.components.with
-import ru.hollowhorizon.hollowengine.common.attachments.components.without
-import ru.hollowhorizon.hollowengine.common.models.MaterialSource
-import ru.hollowhorizon.hollowengine.common.models.PlayerSkinPart
-import ru.hollowhorizon.hollowengine.common.utils.rl
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
+import ru.hollowhorizon.hollowengine.common.models.Mesh
+import ru.hollowhorizon.hollowengine.common.models.TexturePresets
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 
-/**
- * What an entity wears, by material name.
- *
- * ```kotlin
- * npc.materials["skin"] = texture("mypack:textures/entity/guard.png")
- * player.materials["cape"] = cape("Notch")
- * npc.materials.reset("skin")
- * ```
- *
- * The names are the model's own, as its file or its `.hemeta` gives them. `skin` and `cape` mean the same
- * on a player without a model, so one line dresses either.
- */
-val Entity.materials: EntityMaterials get() = EntityMaterials(this)
+/** Returns a dynamic player skin texture preset (`#skin` for local player, or `#skin:<player>`). */
+fun skin(player: String? = null): String = TexturePresets.skin(player)
 
-@JvmInline
-value class EntityMaterials(private val entity: Entity) {
-    val names: Set<String> get() = component()?.materials?.keys ?: emptySet()
+/** Returns a dynamic player cape texture preset (`#cape` for local player, or `#cape:<player>`). */
+fun cape(player: String? = null): String = TexturePresets.cape(player)
 
-    operator fun get(name: String): MaterialSource? = component()?.materials?.get(name)
+/** Returns a dynamic player elytra texture preset (`#elytra` for local player, or `#elytra:<player>`). */
+fun elytra(player: String? = null): String = TexturePresets.elytra(player)
 
-    operator fun set(name: String, source: MaterialSource) {
-        update { it.with(name, source) }
+/** Replaces [Mesh.material] on active [Mesh] components in this branch (optionally filtered by model slot [slot]). */
+fun SceneObject.setMaterial(material: MaterialRef, slot: String? = null) {
+    if (isRemoved) return
+    for ((id, component) in components) {
+        if (component !is Mesh) continue
+        if (slot != null && (component.material as? MaterialRef.Model)?.name != slot) continue
+        if (component.material != material) setComponent(id, component.copy(material = material))
     }
-
-    /** Gives the material back the look the model was authored with. */
-    fun reset(name: String) {
-        update { it.without(name) }
-    }
-
-    /** Undresses the entity completely: every material back to the model's own. */
-    fun clear() {
-        update { MaterialsComponent() }
-    }
-
-    private fun component(): MaterialsComponent? {
-        val id = ComponentDescriptorRegistry.idFor(MaterialsComponent::class) ?: return null
-        return AttachmentRegistry.componentsById(entity)[id] as? MaterialsComponent
-    }
-
-    private fun update(change: (MaterialsComponent) -> MaterialsComponent) {
-        val id = ComponentDescriptorRegistry.idFor(MaterialsComponent::class) ?: return
-        val components = AttachmentRegistry.componentsById(entity)
-        val current = components[id] as? MaterialsComponent ?: MaterialsComponent()
-        val updated = change(current)
-        if (updated == current) return
-
-        components[id] = updated
-    }
+    for (child in physicalChildren) child.setMaterial(material, slot)
 }
 
-/** A texture out of a resource pack. */
-fun texture(
-    texture: String,
-    normal: String? = null,
-    specular: String? = null,
-    color: String? = null,
-): MaterialSource = MaterialSource.Texture(
-    texture = texture.rl,
-    normal = normal?.rl,
-    specular = specular?.rl,
-    color = color,
-)
+/** Replaces [Mesh.material] on active [Mesh] components inside this entity's scene hierarchy. */
+fun Entity.setMaterial(material: MaterialRef, slot: String? = null) {
+    sceneObjectOrNull?.setMaterial(material, slot)
+}
 
-/** The skin of a player, by nickname or uuid. */
-fun skin(player: String): MaterialSource = MaterialSource.Player(player, PlayerSkinPart.SKIN)
+/** Restores overridden [Mesh.material] values in this branch back to their default materials. */
+fun SceneObject.resetMaterials(slot: String? = null) {
+    if (isRemoved) return
+    for ((id, component) in components) {
+        if (component !is Mesh) continue
+        val defaultMesh = defaultComponents?.get(id) as? Mesh
+        val targetMaterial = defaultMesh?.material ?: MaterialRef.Default
+        if (slot != null && (defaultMesh?.material as? MaterialRef.Model)?.name != slot &&
+            (component.material as? MaterialRef.Model)?.name != slot
+        ) continue
+        if (component.material != targetMaterial) setComponent(id, component.copy(material = targetMaterial))
+    }
+    for (child in physicalChildren) child.resetMaterials(slot)
+}
 
-/** The cape of a player, by nickname or uuid. */
-fun cape(player: String): MaterialSource = MaterialSource.Player(player, PlayerSkinPart.CAPE)
-
-/** The elytra texture of a player, by nickname or uuid. */
-fun elytra(player: String): MaterialSource = MaterialSource.Player(player, PlayerSkinPart.ELYTRA)
+/** Restores overridden [Mesh.material] values inside this entity's scene hierarchy. */
+fun Entity.resetMaterials(slot: String? = null) {
+    sceneObjectOrNull?.resetMaterials(slot)
+}

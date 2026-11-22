@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
+import ru.hollowhorizon.hollowengine.common.models.TexturePresets
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.MutableColor
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -151,15 +152,20 @@ internal class VfxPrimitiveNode(private val spec: VfxSurfaceSpec, node: VfxNodeR
 
             is MaterialRef.Pbr -> {
                 val pbr = ref.id.takeIf(String::isNotBlank)?.let(PbrMaterials::get)
-                val texture = pbr?.texture?.takeIf { it != PbrMaterial.MISSING_TEXTURE }?.toString()
+                val texture = pbr?.texturePreset
+                    ?: pbr?.texture?.takeIf { it != PbrMaterial.MISSING_TEXTURE }?.toString()
                     ?: spec.material.texture
                 material = spec.material.copy(texture = texture)
                 tint = pbr?.color ?: Color.WHITE
             }
 
             is MaterialRef.Inline -> {
-                val texture = ref.texture.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.toString()
-                    ?: spec.material.texture
+                val trimmed = ref.texture.trim()
+                val texture = when {
+                    TexturePresets.isPreset(trimmed) -> trimmed
+                    else -> trimmed.takeIf(String::isNotEmpty)?.let(ResourceLocation::tryParse)?.toString()
+                        ?: spec.material.texture
+                }
                 material = spec.material.copy(texture = texture)
                 tint = ref.color
             }

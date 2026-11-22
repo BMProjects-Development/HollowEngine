@@ -3,13 +3,12 @@ package ru.hollowhorizon.hollowengine.common.colliders
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.Level
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
 import ru.hollowhorizon.hollowengine.common.colliders.ServerColliderPoses.HISTORY_TICKS
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
-import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
+import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 
 /**
  * Where the colliders of every entity are on the server, tick by tick.
@@ -46,7 +45,7 @@ object ServerColliderPoses {
 
     /** The rig of [entity]'s first model with what it hangs on it, the colliders of nested models gathered in. */
     fun rig(entity: Entity): ModelRig? {
-        val node = entity.modelNodes().firstOrNull() ?: return null
+        val node = entity.sceneModels().firstOrNull() ?: return null
         return rigs.of(entity, node)
     }
 
@@ -73,7 +72,8 @@ object ServerColliderPoses {
 @SubscribeEvent
 fun onColliderServerTick(event: TickEvent.Server) {
     event.server.allLevels.forEach { level ->
-        val entities = (AttachmentRegistry.entitySnapshots(level).map { it.first } + WorldObjects.all(level)).distinct()
+        val entities = ArrayList<Entity>()
+        AttachmentRegistry.forEachSceneRoot(level) { entity, _ -> entities += entity }
         ServerColliderPoses.tick(level, entities)
         ColliderPathObstacles.update(level, entities)
     }

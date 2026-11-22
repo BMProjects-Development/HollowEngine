@@ -11,6 +11,7 @@ import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyEntityComponentsMigration
 import ru.hollowhorizon.hollowengine.common.utils.bytebuf.ByteBufFormat
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.yaml.YamlFormat
@@ -19,7 +20,7 @@ object EntitySerialization {
     private val LOGGER: Logger = LogManager.getLogger(EntitySerialization::class.java)
     private val legacy = SerializersModule {
         polymorphic(Any::class) { subclass(LegacyModelPose::class, LegacyModelPose.serializer()) }
-    }
+    } + LegacyEntityComponentsMigration.serializersModule
 
     fun serializersModule() = ComponentDescriptorRegistry.serializersModule()
     fun nbtFormat() = NBTFormat(serializersModule())

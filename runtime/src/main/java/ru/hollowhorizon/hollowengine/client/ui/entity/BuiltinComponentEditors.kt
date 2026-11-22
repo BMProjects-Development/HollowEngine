@@ -4,9 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
 import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
@@ -16,12 +13,14 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.*
 import ru.hollowhorizon.hollowengine.common.colliders.fitEntityBox
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
+import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
-import ru.hollowhorizon.hollowengine.common.models.PlayerSkinPart
+import ru.hollowhorizon.hollowengine.common.scene.firstModelLocation
 import ru.hollowhorizon.hollowengine.common.utils.isValidRL
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -38,8 +37,7 @@ internal object BuiltinComponentEditors {
         registered = true
 
         ComponentEditors.register("hollowengine:model".rl) { scope -> ModelExtras(scope) }
-        ComponentEditors.register("hollowengine:materials".rl) { scope -> MaterialsExtras(scope) }
-        ComponentEditors.register("hollowengine:animations".rl) { scope -> AnimationsExtras(scope) }
+        ComponentEditors.register("hollowengine:animator".rl) { scope -> AnimatorExtras(scope) }
         ComponentEditors.register("hollowengine:entity/body".rl) { scope -> BodyExtras(scope) }
         ComponentEditors.register("hollowengine:editor/attributes".rl, replacesFields = true) { scope ->
             EntityAttributesEditor(scope)
@@ -77,7 +75,9 @@ private fun ModelExtras(scope: ComponentEditorScope) {
 private fun BodyExtras(scope: ComponentEditorScope) {
     val session = LocalEntityEditorSession.current ?: return
     val body = scope.component as? BodyComponent ?: return
-    val modelPath = session.entries.firstNotNullOfOrNull { (it.value as? Model)?.model } ?: return
+    val modelPath = session.entity?.sceneObjectOrNull?.firstModelLocation()
+        ?: session.entries.firstNotNullOfOrNull { (it.value as? Model)?.model }
+        ?: return
     val location = remember(modelPath) { ResourceLocation.tryParse(modelPath) } ?: return
     val model by remember(location) { HollowModelManager.getOrCreate(location) }.collectAsState()
     val pose = session.entity?.let { AttachmentRegistry.attachmentsOrNull(it)?.modelTransformOrNull }
@@ -94,44 +94,13 @@ private fun BodyExtras(scope: ComponentEditorScope) {
 
 private fun formatSize(value: Float): String = "%.2f".format(Locale.ROOT, value)
 
-@Composable
-private fun MaterialsExtras(scope: ComponentEditorScope) {
-    val materials = (scope.component as? MaterialsComponent)?.materials.orEmpty()
-    val missing = listOf(
-        MaterialsComponent.SKIN to PlayerSkinPart.SKIN,
-        MaterialsComponent.CAPE to PlayerSkinPart.CAPE,
-        MaterialsComponent.ELYTRA to PlayerSkinPart.ELYTRA,
-    ).filter { it.first !in materials }
-
-    if (missing.isEmpty()) return
-
-    Text(EntityEditorComponentLang.quickMaterials, tags = listOf("insp-label"))
-    PillFlow {
-        missing.forEach { (name, part) ->
-            Pill(name, active = false) {
-                val body = scope.json["materials"]?.jsonObject ?: JsonObject(emptyMap())
-                val source = ComponentJson.withDiscriminator(
-                    JsonObject(
-                        mapOf(
-                            "player" to JsonPrimitive(Minecraft.getInstance().player?.gameProfile?.name.orEmpty()),
-                            "part" to JsonPrimitive(part.name),
-                        ),
-                    ),
-                    "hollowengine:material/player",
-                )
-                scope.set("materials", body.withField(name, source))
-            }
-        }
-    }
-}
-
 /**
- * The clips the entity's own model offers, as switches.
+ * The clips the entity's own model offers, as switches on an [AnimatorComponent].
  */
 @Composable
-private fun AnimationsExtras(scope: ComponentEditorScope) {
+private fun AnimatorExtras(scope: ComponentEditorScope) {
     val session = LocalEntityEditorSession.current ?: return
-    val component = scope.component as? AnimationsComponent ?: return
+    val component = scope.component as? AnimatorComponent ?: return
     val modelPath = session.entries.firstNotNullOfOrNull { (it.value as? Model)?.model } ?: return
     val location = remember(modelPath) { ResourceLocation.tryParse(modelPath) } ?: return
     val model by remember(location) { HollowModelManager.getOrCreate(location) }.collectAsState()
@@ -142,12 +111,12 @@ private fun AnimationsExtras(scope: ComponentEditorScope) {
     Text(EntityEditorComponentLang.playAnimation, tags = listOf("insp-label"))
     PillFlow {
         names.forEach { name ->
-            val playing = component.clips.any { it.animation == name }
+            val playing = component.layers.any { it is ClipAnimationLayerSpec && it.animation == name }
             Pill(name, playing) {
                 val next = if (playing) {
                     component.withoutClip(name)
                 } else {
-                    component.withClip(
+                    component.withLayer(
                         ClipAnimationLayerSpec(
                             animation = name,
                             playMode = AnimationPlayMode.Loop,
@@ -166,7 +135,6 @@ internal object EntityEditorComponentLang {
 
     val editAnimator: String get() = ComponentLabels.translate(ROOT + "edit_animator")
     val noAnimator: String get() = ComponentLabels.translate(ROOT + "no_animator")
-    val quickMaterials: String get() = ComponentLabels.translate(ROOT + "quick_materials")
     val playAnimation: String get() = ComponentLabels.translate(ROOT + "play_animation")
     val fitBody: String get() = ComponentLabels.translate("hollowengine.component.hollowengine.entity.body.fit")
     val fitBodyHint: String get() = ComponentLabels.translate("hollowengine.component.hollowengine.entity.body.fit.hint")

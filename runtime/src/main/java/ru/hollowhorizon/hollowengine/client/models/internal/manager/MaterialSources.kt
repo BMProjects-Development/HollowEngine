@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerArms
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.models.MaterialSource
 import ru.hollowhorizon.hollowengine.common.models.PlayerSkinPart
+import ru.hollowhorizon.hollowengine.common.models.TexturePresets
 import java.util.*
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -51,6 +52,30 @@ object MaterialSources {
         }
     }
 
+    /**
+     * Resolves either a `#skin`/`#cape`/`#elytra` preset or a standard resource location string.
+     */
+    fun resolveTexture(raw: String?, onLoaded: () -> Unit = {}): ResourceLocation? {
+        val trimmed = raw?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        val preset = TexturePresets.parse(trimmed) ?: return ResourceLocation.tryParse(trimmed)
+        val skin = if (preset.player == null) localPlayerSkin(onLoaded) else skinOf(preset.player, onLoaded)
+        return when (preset.part) {
+            PlayerSkinPart.SKIN -> skin.texture()
+            PlayerSkinPart.CAPE -> skin.capeTexture()
+            PlayerSkinPart.ELYTRA -> skin.elytraTexture()
+        }
+    }
+
+    /** The arm shape implied by a `#skin` preset, or null for regular textures. */
+    fun armsOfTexture(raw: String?): PlayerArms? {
+        val preset = TexturePresets.parse(raw) ?: return null
+        val skin = if (preset.player == null) localPlayerSkin {} else skinOf(preset.player) {}
+        return when (skin.model()) {
+            PlayerSkin.Model.SLIM -> PlayerArms.SLIM
+            PlayerSkin.Model.WIDE -> PlayerArms.WIDE
+        }
+    }
+
     /** The arm shape [source] implies, for a skin that came off a real player, and null otherwise. */
     fun armsOf(source: MaterialSource): PlayerArms? = when (source) {
         is MaterialSource.Texture -> null
@@ -58,6 +83,15 @@ object MaterialSources {
             PlayerSkin.Model.SLIM -> PlayerArms.SLIM
             PlayerSkin.Model.WIDE -> PlayerArms.WIDE
         }
+    }
+
+    private fun localPlayerSkin(onLoaded: () -> Unit): PlayerSkin {
+        val minecraft = Minecraft.getInstance()
+        minecraft.player?.skin?.let { return it }
+        val profile = minecraft.gameProfile
+        val loading = minecraft.skinManager.getOrLoad(profile)
+        if (!loading.isDone) loading.thenRun { RenderSystem.recordRenderCall(onLoaded) }
+        return loading.getNow(null) ?: DefaultPlayerSkin.get(profile)
     }
 
     /**

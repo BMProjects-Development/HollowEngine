@@ -77,9 +77,9 @@ object EntityStateSync {
         val components = syncableOf(entity)
         val data = dataOf(entity, owner = player === entity)
         val attachments = AttachmentRegistry.attachmentsOrNull(entity)
-        val syncScene = attachments?.usesAttachmentSceneSync == true
-        if (syncScene && attachments.observeModelSceneChange()) markDirty(entity)
-        val scene = if (syncScene) attachments.modelSceneData(syncOnly = true) else null
+        if (attachments != null && attachments.observeModelSceneChange()) markDirty(entity)
+        val scene = attachments?.modelSceneData(syncOnly = true)
+        val sceneRevision = if (scene != null) attachments.sceneRevision else 0
         if (components.isEmpty() && data.isEmpty && scene == null) return
 
         EntityStateSyncPacket(
@@ -89,6 +89,7 @@ object EntityStateSync {
             changed = EntitySnapshot(components.values.toList()),
             dataChanged = data,
             modelScene = scene,
+            modelSceneRevision = sceneRevision,
         ).send(player)
     }
 
@@ -109,7 +110,8 @@ object EntityStateSync {
         val attachments = AttachmentRegistry.attachmentsOrNull(entity) ?: return
         val components = syncableOf(entity)
         val batch = batchOf(components, AttachmentRegistry.lastSyncedComponents(entity))
-        val scene = if (attachments.usesAttachmentSceneSync) attachments.takeModelSceneChange() else null
+        val scene = attachments.takeModelSceneChange()
+        val sceneRevision = if (scene != null) attachments.sceneRevision else 0
 
         val tracked = dataOf(entity, owner = false)
         val trackedBatch = dataBatchOf(tracked, AttachmentRegistry.lastSyncedData(entity))
@@ -135,6 +137,7 @@ object EntityStateSync {
                 dataChanged = trackedBatch.changed,
                 dataRemoved = trackedBatch.removed,
                 modelScene = scene,
+                modelSceneRevision = sceneRevision,
             ).sendTrackingEntity(entity)
         }
 
@@ -147,6 +150,7 @@ object EntityStateSync {
             dataChanged = merged(trackedBatch.changed, ownedBatch.changed),
             dataRemoved = trackedBatch.removed + ownedBatch.removed,
             modelScene = scene,
+            modelSceneRevision = sceneRevision,
         ).send(owner)
     }
 
@@ -167,11 +171,10 @@ object EntityStateSync {
         AttachmentRegistry.setSyncVersion(entity, packet.version)
 
         val attachments = AttachmentRegistry.attachments(entity)
-        val syncScene = attachments.usesAttachmentSceneSync
-        if (syncScene && (packet.full || packet.modelScene != null)) {
-            attachments.applyModelScene(packet.modelScene, syncOnly = true)
+        if (packet.full || packet.modelScene != null) {
+            attachments.receiveSyncedScene(packet.modelScene, packet.modelSceneRevision)
         }
-        if (syncScene && packet.modelScene == null && packet.changed.modelPose != null) {
+        if (packet.modelScene == null && packet.changed.modelPose != null) {
             attachments.setModelPose(packet.changed.modelPose)
         }
         val components = AttachmentRegistry.componentsById(entity)

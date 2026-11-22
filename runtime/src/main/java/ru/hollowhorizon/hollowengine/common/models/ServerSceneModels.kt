@@ -4,42 +4,39 @@ import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
-import ru.hollowhorizon.hollowengine.common.attachments.binding.ModelNodeEntry
-import ru.hollowhorizon.hollowengine.common.attachments.binding.ROOT_COMPONENT_ID
-import ru.hollowhorizon.hollowengine.common.attachments.binding.modelMountId
-import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
 import ru.hollowhorizon.hollowengine.common.colliders.ServerColliderAssets
 import ru.hollowhorizon.hollowengine.common.decals.Decal
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.SceneSource
-import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
-import ru.hollowhorizon.hollowengine.common.scene.accepts
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
 import java.util.*
 
 /** Resolves an authored bone target without allocating client render resources. */
 internal object ServerSceneModels {
-    fun prepare(entity: Entity, root: SceneObject, target: SceneAddress) {
+    fun prepare(root: SceneObject, target: SceneAddress) {
         val attempted = HashSet<UUID>()
         while (true) {
             val existing = root.scene.resolve(target)
             val currentMount =
                 existing?.let { generateSequence(it) { node -> node.parent }.firstOrNull(SceneObject::isModelMount) }
             if (existing != null && currentMount == null) return
-            val entries = entity.modelNodes(includeDisabled = true)
-            val entry = entries.firstOrNull {
-                val mountId = modelMountId(it.nodeId, it.model.model)
-                mountId == (currentMount?.createdId ?: target.instanceId) || SceneTreeData.hasMountTarget(
-                    it.owner ?: root, modelMountId(it.binding ?: ROOT_COMPONENT_ID, it.model.model), target.instanceId,
-                )
+            val entries = root.sceneModels(includeDisabled = true)
+            val entry = entries.firstOrNull { candidate ->
+                val binding = candidate.binding
+                if (binding == null) {
+                    candidate.owner.createdId == target.instanceId && !candidate.owner.sourceReady
+                } else {
+                    val mountId = modelMountId(candidate.id, candidate.model)
+                    mountId == (currentMount?.createdId ?: target.instanceId) || SceneTreeData.hasMountTarget(
+                        candidate.owner, modelMountId(binding, candidate.model), target.instanceId,
+                    )
+                }
             }
             if (entry != null) {
-                if (existing != null) return
-                val mountId = modelMountId(entry.nodeId, entry.model.model)
-                if (!attempted.add(mountId) || !mountEntry(root, entry)) return
-                if (root.scene.resolve(target) != null || mountId == target.instanceId) return
+                if (existing != null && entry.binding != null) return
+                val attemptKey = if (entry.binding != null) modelMountId(entry.id, entry.model) else entry.id
+                if (!attempted.add(attemptKey) || !mountEntry(entry)) return
+                if (root.scene.resolve(target) != null || attemptKey == target.instanceId) return
                 continue
             }
             if (currentMount != null) {
@@ -47,18 +44,20 @@ internal object ServerSceneModels {
                 return
             }
             val nextParent = entries.firstOrNull { candidate ->
-                val owner = candidate.owner ?: root
-                val id = modelMountId(candidate.nodeId, candidate.model.model)
-                val mountKey = modelMountId(candidate.binding ?: ROOT_COMPONENT_ID, candidate.model.model).toString()
+                val binding = candidate.binding ?: return@firstOrNull false
+                val owner = candidate.owner
+                val id = modelMountId(candidate.id, candidate.model)
+                val mountKey = modelMountId(binding, candidate.model).toString()
                 id !in attempted && owner.scene.resolve(SceneAddress(id)) == null && owner.mounts?.contains(mountKey) == true
             } ?: return
-            if (!attempted.add(modelMountId(nextParent.nodeId, nextParent.model.model)) || !mountEntry(root, nextParent)) return
+            if (!attempted.add(modelMountId(nextParent.id, nextParent.model)) || !mountEntry(nextParent)) return
         }
     }
 
     fun pruneStaleMounts(entity: Entity, root: SceneObject) {
-        val valid = entity.modelNodes(includeDisabled = true).mapTo(HashSet()) { entry ->
-            (entry.owner ?: root) to modelMountId(entry.binding ?: ROOT_COMPONENT_ID, entry.model.model)
+        val valid = root.sceneModels(includeDisabled = true).mapNotNullTo(HashSet()) { entry ->
+            val binding = entry.binding ?: return@mapNotNullTo null
+            entry.owner to modelMountId(binding, entry.model)
         }
 
         fun walk(node: SceneObject) {
@@ -85,23 +84,42 @@ internal object ServerSceneModels {
         walk(root)
     }
 
-    private fun mountEntry(root: SceneObject, entry: ModelNodeEntry): Boolean {
-        val owner = entry.owner ?: root
-        val spec = entry.model
-        if (owner.hasSourceCycle(SceneSource.Model(spec.model))) {
-            HollowEngine.LOGGER.warn("Skipping recursive model mount '{}' under '{}'", spec.model, owner.name)
+    private fun mountEntry(entry: SceneModelRef): Boolean {
+        val owner = entry.owner
+        val binding = entry.binding
+        if (binding == null) {
+            if (owner.physicalParent?.hasSourceCycle(SceneSource.Model(entry.model)) == true) {
+                HollowEngine.LOGGER.warn("Skipping recursive model source '{}' under '{}'", entry.model, owner.name)
+                return false
+            }
+            val asset =
+                if (entry.isEmpty) Model.EMPTY else ServerModelAnimationMetadata.model(entry.model) ?: return false
+            val instance = ModelSceneInstance.mount(owner, asset)
+            val rig = ServerColliderAssets.of(entry.model).rig
+            instance.setRigBones(rig)
+            bind(owner, rig.attachments)
+            for (bone in instance.poseNodes) {
+                if (!bone.isSynthetic) bind(bone, rig.bone(bone.poseName)?.attachments.orEmpty())
+            }
+            owner.sourceReady = true
+            SceneTreeData.applyDeferredOverrides(owner, syncOnly = false)
+            return true
+        }
+
+        if (owner.hasSourceCycle(SceneSource.Model(entry.model))) {
+            HollowEngine.LOGGER.warn("Skipping recursive model mount '{}' under '{}'", entry.model, owner.name)
             return false
         }
-        val id = modelMountId(entry.nodeId, spec.model)
+        val id = modelMountId(entry.id, entry.model)
         owner.scene.resolve(SceneAddress(id))?.let { stale ->
             SceneTreeData.retainMountForReload(stale)
             stale.remove()
         }
-        val asset = if (spec.isEmpty) Model.EMPTY else ServerModelAnimationMetadata.model(spec.model) ?: return false
-        val mount = owner.createModelMount("geometry", id, modelMountId(entry.binding ?: ROOT_COMPONENT_ID, spec.model), asset = spec.model)
+        val asset = if (entry.isEmpty) Model.EMPTY else ServerModelAnimationMetadata.model(entry.model) ?: return false
+        val mount = owner.createModelMount("geometry", id, modelMountId(binding, entry.model), asset = entry.model)
         try {
             val instance = ModelSceneInstance.mount(mount, asset)
-            val rig = ServerColliderAssets.of(spec.model).rig.overlay(spec.rig)
+            val rig = ServerColliderAssets.of(entry.model).rig.overlay(entry.rig)
             instance.setRigBones(rig)
             bind(mount, rig.attachments)
             for (bone in instance.poseNodes) {
