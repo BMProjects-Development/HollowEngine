@@ -216,25 +216,25 @@ class ModelSceneComponentsTest {
     fun `Runtime annotated components bind client lifecycles on client only and update in place`() {
         Scene(ClientSceneContext()).use { scene ->
             val node = scene.create("holder")
-            val panelId = node.attach(UiPanel(id = "hud", width = 1f, reach = 5f))
+            val panelId = node.attach(UiPanel(width = 1f, reach = 5f))
             val panelLifecycle = node.uiPanels().single()
             assertIs<Renderable>(panelLifecycle)
 
-            node.setComponent(panelId, UiPanel(id = "hud", width = 2f, reach = 8f))
+            node.setComponent(panelId, UiPanel(width = 2f, reach = 8f))
             assertSame(panelLifecycle, node.uiPanels().single())
             assertEquals(2f, (node.component(panelId) as UiPanel).width)
 
-            val extrusionId = node.attach(MeshExtrusionSpec(id = "layer", thickness = 0.05f))
+            val extrusionId = node.attach(MeshExtrusionSpec(thickness = 0.05f))
             val extrusionLifecycle = node.meshExtrusions().single()
             assertIs<Renderable>(extrusionLifecycle)
-            node.setComponent(extrusionId, MeshExtrusionSpec(id = "layer", thickness = 0.1f))
+            node.setComponent(extrusionId, MeshExtrusionSpec(thickness = 0.1f))
             assertSame(extrusionLifecycle, node.meshExtrusions().single())
             assertEquals(0.1f, (node.component(extrusionId) as MeshExtrusionSpec).thickness)
         }
 
         Scene(SceneContext.SERVER).use { serverScene ->
             val node = serverScene.create("server_holder")
-            val panelId = node.attach(UiPanel(id = "hud"))
+            val panelId = node.attach(UiPanel())
             assertNull(node.componentLifecycle(panelId))
             val animId = node.attach(AnimatorComponent())
             assertNull(node.componentLifecycle(animId))

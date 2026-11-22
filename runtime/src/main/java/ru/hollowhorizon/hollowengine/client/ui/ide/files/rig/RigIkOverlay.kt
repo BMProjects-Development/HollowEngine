@@ -127,7 +127,7 @@ internal fun boneColors(root: SceneObject, fallbackRig: ModelRig = ModelRig.EMPT
             bone.attachments.firstNotNullOfOrNull { RigAttachmentTypes.of(it)?.editorColor }?.let { colors[name] = it }
         }
     }
-    val chainColor = IkChain.TYPE.editorColor ?: return colors
+    val chainColor = RigAttachmentTypes.of(IkChain::class)?.editorColor ?: return colors
     for (node in activeNodes) {
         for ((id, component) in node.components) {
             if (component is IkChain && node.componentEnabled(id)) {

@@ -6,10 +6,10 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
-import ru.hollowhorizon.hollowengine.common.attachments.binding.ModelNodeEntry
-import ru.hollowhorizon.hollowengine.common.attachments.binding.modelNodes
 import ru.hollowhorizon.hollowengine.common.colliders.*
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
+import ru.hollowhorizon.hollowengine.common.scene.SceneModelRef
+import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 
 /**
  * The colliders of an entity on this client: on the pose the renderer last gave its scene hierarchy
@@ -45,7 +45,7 @@ object ClientColliderPoses {
     fun specs(entity: Entity): List<Pair<String?, Collider>> = rigs.allSpecs(entity)
 
     /** The rig of [entity]'s first model with nested colliders gathered in. */
-    fun rig(entity: Entity): ModelRig? = entity.modelNodes().firstOrNull()?.let { rigs.of(entity, it) }
+    fun rig(entity: Entity): ModelRig? = entity.sceneModels().firstOrNull()?.let { rigs.of(entity, it) }
 
-    internal fun rigOf(entity: Entity, node: ModelNodeEntry): ModelRig = rigs.of(entity, node)
+    internal fun rigOf(entity: Entity, node: SceneModelRef): ModelRig = rigs.of(entity, node)
 }

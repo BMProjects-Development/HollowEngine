@@ -15,12 +15,12 @@ import ru.hollowhorizon.hollowengine.client.scene.ModelPoseDriver
 import ru.hollowhorizon.hollowengine.client.scene.modelMountOf
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.client.scene.rigComponentId
-import ru.hollowhorizon.hollowengine.common.attachments.components.AnimationsComponent
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model as ModelSpec
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
+import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.models.Mesh as MeshComponent
@@ -361,8 +361,8 @@ class ModelInstanceIsolationTests {
         val mount = mountModelFlow(MutableStateFlow(model))
         val driver = ModelPoseDriver()
         driver.animator.configure(
-            model = null, animations = AnimationsComponent(
-                clips = listOf(
+            Animator(
+                layers = listOf(
                     ClipAnimationLayerSpec(
                         id = "clock",
                         animation = animation.name,

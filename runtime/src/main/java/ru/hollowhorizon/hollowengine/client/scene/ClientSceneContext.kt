@@ -11,6 +11,8 @@ import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneSource
+import java.util.IdentityHashMap
 import java.util.UUID
 import kotlin.reflect.KClass
 
@@ -39,6 +41,7 @@ class ClientSceneContext(
     private var systems: MutableMap<KClass<*>, SceneComponentSystem>? = null
     private var drawSystems: MutableList<SceneDrawSystem>? = null
     private var renderables: LinkedHashMap<SceneComponentKey, Renderable>? = null
+    private var sourceMounts: IdentityHashMap<SceneObject, ClientModelMount>? = null
 
     val hasDraws: Boolean
         get() = drawSystems?.any { it.hasDraws } == true || renderables?.values?.any { it.hasDraws } == true
@@ -92,6 +95,32 @@ class ClientSceneContext(
             renderables?.remove(key)
         }
         systems?.get(value::class)?.onValueChanged(key, value)
+    }
+
+    override fun onSceneSourceChanged(owner: SceneObject, previous: SceneSource?, next: SceneSource?) {
+        if (next is SceneSource.Model) {
+            if (previous == next) {
+                val existing = sourceMounts?.get(owner)
+                if (existing != null && existing.isMounted) {
+                    existing.reloadAsset()
+                    return
+                }
+            }
+            sourceMounts?.remove(owner)?.close()
+            if (owner.isRemoved || owner.scene.isClosed) return
+            if (owner.physicalParent?.hasSourceCycle(next) == true) return
+            val mount = ClientModelMount.mountOnSource(owner, next.location)
+            val map = sourceMounts ?: IdentityHashMap<SceneObject, ClientModelMount>().also { sourceMounts = it }
+            map[owner] = mount
+        } else if (previous is SceneSource.Model) {
+            sourceMounts?.remove(owner)?.close()
+        }
+    }
+
+    override fun onSceneSourceUnpacked(owner: SceneObject, previous: SceneSource) {
+        if (previous is SceneSource.Model) {
+            sourceMounts?.remove(owner)?.detachPreservingChildren()
+        }
     }
 
     /** Returns the system initialized for [type] in this scene, if any binding has activated it. */

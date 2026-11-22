@@ -24,6 +24,7 @@ interface SceneContext {
     fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) = Unit
     fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) = Unit
     fun onSceneSourceChanged(owner: SceneObject, previous: SceneSource?, next: SceneSource?) = Unit
+    fun onSceneSourceUnpacked(owner: SceneObject, previous: SceneSource) = Unit
 
     companion object {
         /** Live server context with component behavior lifecycles enabled. */

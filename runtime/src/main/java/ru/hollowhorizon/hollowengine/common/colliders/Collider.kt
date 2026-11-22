@@ -110,18 +110,6 @@ data class Collider(
     companion object {
         const val TYPE_ID = "hollowengine:rig/collider"
         const val DEFAULT_SIZE = 0.25f
-
-        val TYPE = RigAttachmentType(
-            id = TYPE_ID,
-            specClass = Collider::class,
-            rigId = Collider::id,
-            serializer = serializer(),
-            titleKey = "hollowengine.gui.rig_editor.kind_collider",
-            createDefault = { id -> Collider(id = id) },
-            allowedOnModel = true,
-            namedAcrossRig = true,
-            editorColor = 0xE05A5A,
-        )
     }
 }
 

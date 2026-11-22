@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.ReloadListener
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
+import ru.hollowhorizon.hollowengine.common.models.TexturePresets
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.Side
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -119,15 +120,18 @@ object PbrMaterials : ResourceManagerReloadListener {
             }
         } ?: PbrMaterial.Blend.OPAQUE
 
+        val trimmedTexture = texture?.trim()?.takeIf(String::isNotEmpty)
+        val preset = trimmedTexture?.takeIf(TexturePresets::isPreset)
         return PbrMaterial(
             name = name,
             color = resolvedColor,
-            texture = parseLocation(texture, "texture", name) ?: PbrMaterial.MISSING_TEXTURE,
+            texture = if (preset != null) PbrMaterial.MISSING_TEXTURE else parseLocation(trimmedTexture, "texture", name) ?: PbrMaterial.MISSING_TEXTURE,
             normalTexture = parseLocation(normal, "normal", name) ?: PbrMaterial.MISSING_NORMAL,
             specularTexture = parseLocation(specular, "specular", name) ?: PbrMaterial.MISSING_SPECULAR,
             doubleSided = doubleSided,
             blend = resolvedBlend,
             emissive = emissive,
+            texturePreset = preset,
         )
     }
 

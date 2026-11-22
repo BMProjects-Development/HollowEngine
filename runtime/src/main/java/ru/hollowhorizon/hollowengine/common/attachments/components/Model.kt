@@ -2,7 +2,6 @@ package ru.hollowhorizon.hollowengine.common.attachments.components
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
@@ -17,13 +16,13 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 
 /**
- * References an imported model asset (and optional rig overrides) mounted onto a [SceneObject] or [Entity].
+ * References an imported model asset (and optional legacy rig overrides) mounted onto a [SceneObject].
  *
- * On a [SceneObject], the client mounts the imported bone hierarchy under the owning node without
+ * The client mounts the imported bone hierarchy under the owning node without
  * serializing the imported bones themselves.
  */
 @Registerable
-@Attach(Entity::class, SceneObject::class)
+@Attach(SceneObject::class)
 @Syncable
 @Serializable
 @EditorIcon("hollowengine:textures/gui/icons/file_model.svg")

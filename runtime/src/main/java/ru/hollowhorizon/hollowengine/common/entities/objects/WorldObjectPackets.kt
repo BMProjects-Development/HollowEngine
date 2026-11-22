@@ -96,19 +96,16 @@ class EditWorldScenePacket(
         if (entity.isRemoved || entity.uuid != entityUuid) return
         val root = entity.sceneObject
         if (runCatching {
-                ServerSceneModels.prepare(entity, root, edit.target)
-                if (edit is SceneEdit.Move) ServerSceneModels.prepare(entity, root, edit.after)
+                ServerSceneModels.prepare(root, edit.target)
+                if (edit is SceneEdit.Move) ServerSceneModels.prepare(root, edit.after)
                 val applied = WorldSceneUndo.apply(player, entityUuid, root, edit, operation, restore)
                 if (applied) ServerSceneModels.pruneStaleMounts(entity, root)
                 applied
             }.getOrDefault(false)) {
-            if (entity is WorldObjectEntity) {
-                entity.onComponentsChanged()
-                if (sequence > 0) {
-                    WorldSceneEditAckPacket(entityId, entityUuid, sequence, root.scene.revision).send(player)
-                }
-            } else {
-                EntityStateSync.markDirty(entity)
+            EntityStateSync.markDirty(entity)
+            if (entity is WorldObjectEntity) entity.onComponentsChanged()
+            if (sequence > 0) {
+                WorldSceneEditAckPacket(entityId, entityUuid, sequence, root.scene.revision).send(player)
             }
         } else {
             WorldSceneEditRejectedPacket(
@@ -133,9 +130,9 @@ class WorldSceneEditAckPacket(
     val serverRevision: Int,
 ) : HollowPacket {
     override fun handle(player: Player) {
-        val entity = player.level().getEntity(entityId) as? WorldObjectEntity ?: return
+        val entity = player.level().getEntity(entityId) ?: return
         if (entity.uuid != entityUuid || entity.isRemoved) return
-        entity.acknowledgeSceneEdit(sequence, serverRevision)
+        AttachmentRegistry.attachments(entity).acknowledgeSceneEdit(sequence, serverRevision)
     }
 }
 
@@ -153,11 +150,11 @@ class WorldSceneEditRejectedPacket(
     override fun handle(player: Player) {
         val entity = player.level().getEntity(entityId) ?: return
         if (entity.uuid != entityUuid || entity.isRemoved) return
-        if (entity is WorldObjectEntity && !entity.rejectSceneEdit(sequence, serverRevision)) return
+        val attachments = AttachmentRegistry.attachments(entity)
+        if (!attachments.rejectSceneEdit(sequence, serverRevision)) return
         val root = entity.sceneObject
         rejected?.let { edit -> runCatching { edit.inverse().applyTo(root, syncOnly = true) } }
-        if (entity is WorldObjectEntity) entity.applySceneState(state)
-        else AttachmentRegistry.attachments(entity).applyModelScene(state, syncOnly = true)
+        attachments.applySyncedScene(state)
         WorldHistory.forget(entityId)
         WorldObjectEditing.sceneEditRejected()
     }

@@ -48,7 +48,7 @@ class ModelRigOverlayTests {
 
     private val asset = ModelRig(
         bones = mapOf(
-            "Hand" to RigBone(alias = "right_hand", attachments = listOf(ItemSlot("item"), VfxComponent("glow", effect = "a:vfx/glow.vfx"))),
+            "Hand" to RigBone(alias = "right_hand", attachments = listOf(ItemSlot(), VfxComponent("glow", effect = "a:vfx/glow.vfx"))),
             "Head" to RigBone(hidden = true),
         ),
         attachments = listOf(VfxComponent("aura", effect = "a:vfx/aura.vfx")),

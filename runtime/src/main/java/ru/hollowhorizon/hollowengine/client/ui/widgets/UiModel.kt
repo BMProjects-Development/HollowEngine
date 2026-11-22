@@ -46,9 +46,9 @@ import ru.hollowhorizon.hollowengine.client.vfx.render.VfxView
 import ru.hollowhorizon.hollowengine.client.vfx.render.meshesOrNull
 import ru.hollowhorizon.hollowengine.client.vfx.render.ofCamera
 import ru.hollowhorizon.hollowengine.client.vfx.vfxOrNull
-import ru.hollowhorizon.hollowengine.common.attachments.components.AnimationsComponent
 import ru.hollowhorizon.hollowengine.common.models.AnimationExpression
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
+import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -460,8 +460,8 @@ class ModelViewerState(model: String) : OrbitCamera {
         animationWeightVariables = names.indices.map(::previewWeightVariable)
         animationContext.variables.clear()
         animator.configure(
-            model = null, animations = AnimationsComponent(
-                clips = names.mapIndexed { index, animation ->
+            Animator(
+                layers = names.mapIndexed { index, animation ->
                     ClipAnimationLayerSpec(
                         id = previewLayerId(animation),
                         animation = animation,

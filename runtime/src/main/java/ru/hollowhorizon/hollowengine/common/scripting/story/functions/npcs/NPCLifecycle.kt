@@ -4,7 +4,6 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec2
 import net.minecraft.world.phys.Vec3
-import ru.hollowhorizon.hollowengine.common.attachments.api.set
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.attachments.components.NameplateMode
 import ru.hollowhorizon.hollowengine.common.attachments.api.modelNode
@@ -15,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.entities.setNameplate
 import ru.hollowhorizon.hollowengine.common.npcs.inventory.NpcInventory
 import ru.hollowhorizon.hollowengine.common.npcs.registry.ServerNpcs
 import ru.hollowhorizon.hollowengine.common.npcs.registry.npcs
+import ru.hollowhorizon.hollowengine.common.scene.setModel
 import ru.hollowhorizon.hollowengine.common.utils.currentServer
 import ru.hollowhorizon.hollowengine.common.utils.isValidRL
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -80,7 +80,7 @@ fun npc(
         yHeadRot = rotation.x
         yBodyRot = rotation.x
 
-        set(Model(model))
+        setModel(model)
         modelNode.localTransform.set(transform)
 
         if (attributes.isNotEmpty()) {
@@ -110,7 +110,7 @@ fun ServerLevel.npc(
 /** An NPC at [pos] set up by [builder], not yet in the world: [ServerNpcs.spawn] adds it. */
 fun ServerLevel.buildNpc(pos: Vec3, builder: NpcEntity.() -> Unit = {}): NpcEntity = NpcEntity(this).apply {
     moveTo(pos.x, pos.y, pos.z, 0f, 0f)
-    set(Model())
+    setModel(Model.DEFAULT)
     modelNode.localTransform.setIdentity()
     setNameplate("NPC")
 

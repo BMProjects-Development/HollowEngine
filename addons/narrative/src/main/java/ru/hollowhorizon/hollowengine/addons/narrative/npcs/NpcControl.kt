@@ -6,7 +6,6 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.addons.narrative.story.SimpleAction
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryException
-import ru.hollowhorizon.hollowengine.common.attachments.api.set
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
@@ -17,6 +16,7 @@ import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import ru.hollowhorizon.hollowengine.common.entities.setNameplate
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.MoveOptions
 import ru.hollowhorizon.hollowengine.common.npcs.registry.npcs
+import ru.hollowhorizon.hollowengine.common.scene.setModel
 import ru.hollowhorizon.hollowengine.common.scripting.story.functions.npcs.despawn
 import ru.hollowhorizon.hollowengine.common.time.sec
 import ru.hollowhorizon.hollowengine.common.utils.currentServer
@@ -30,7 +30,7 @@ suspend fun ServerLevel.spawnNpc(
     name: String = "",
     @EditorModel(Model.DEFAULT) @EditorAsset("gltf", "glb", "geo.json", "fbx", "obj", "bbmodel") model: String = "",
 ): NpcEntity = npc(pos, id) {
-    if (model.isNotEmpty()) set(Model(model))
+    if (model.isNotEmpty()) setModel(model)
     if (name.isNotEmpty()) setNameplate(name)
 }
 

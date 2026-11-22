@@ -9,7 +9,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.findEntityByUuid
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.Snapshot
-import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
 import ru.hollowhorizon.hollowengine.common.network.sendTrackingEntityAndSelf
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.*
@@ -25,28 +24,6 @@ class NodeRuntimeService(
         get() = AttachmentRegistry.entitySnapshots(level).map { (entity, snapshot) ->
             NodeMaterializedRecord(entity.uuid, snapshot, entity)
         }
-
-    fun forEachModelNodeRecord(action: (NodeMaterializedRecord, ModelNodeEntry) -> Unit) {
-        val seen = HashSet<UUID>()
-        for (record in records) {
-            val entity = record.hostEntity ?: continue
-            seen.add(record.snapshotId)
-            entity.modelNodes(record.snapshot).forEach { node -> action(record, node) }
-        }
-        for (entity in WorldObjects.all(level)) {
-            if (entity.uuid !in seen) forEachModelNodeOf(entity, action)
-        }
-    }
-
-    /**
-     * The model nodes of a single entity. The renderer draws one entity at a time, and walking every
-     * record for each of them made that pass quadratic in the number of models in the level.
-     */
-    fun forEachModelNodeOf(entity: Entity, action: (NodeMaterializedRecord, ModelNodeEntry) -> Unit) {
-        val snapshot = AttachmentRegistry.entitySnapshot(level, entity.uuid) ?: EntitySnapshot()
-        val record = NodeMaterializedRecord(entity.uuid, snapshot, entity)
-        entity.modelNodes(snapshot).forEach { node -> action(record, node) }
-    }
 
     fun snapshot(id: UUID): Snapshot? {
         val snapshot = AttachmentRegistry.entitySnapshot(level, id) ?: return null
@@ -72,7 +49,7 @@ class NodeRuntimeService(
         if (nodeId != null && nodeId != ROOT_COMPONENT_ID) return false
         val entity = level.findEntityByUuid(id) ?: return false
         val attachments = AttachmentRegistry.attachmentsOrNull(entity) ?: return false
-        if (attachments.snapshot()?.modelOrNull() == null) return false
+        if (attachments.sceneObjectOrNull == null) return false
         attachments.setModelPose(pose)
         return true
     }

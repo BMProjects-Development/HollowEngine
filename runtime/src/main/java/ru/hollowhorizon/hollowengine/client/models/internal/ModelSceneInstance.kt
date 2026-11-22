@@ -237,6 +237,13 @@ class ModelSceneInstance private constructor(
         applyAnimationPose(pose, poses, blendMode, weight, reference)
     }
 
+    /** Removes all imported model and rig nodes below [root] while leaving [root] and its authored children intact. */
+    fun clearImported() {
+        if (root.isRemoved) return
+        setRigBones(ModelRig.EMPTY)
+        reload(Model.EMPTY)
+    }
+
     override fun close() = root.remove()
 
     companion object {

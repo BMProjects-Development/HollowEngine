@@ -29,8 +29,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.binding.NodeRuntimeState
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.HideVanillaEntityModelComponent
-import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
+import ru.hollowhorizon.hollowengine.common.scene.setModel
 import ru.hollowhorizon.hollowengine.common.commands.arguments.ScriptPathArgument
 import ru.hollowhorizon.hollowengine.common.coroutines.runtimeContext
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
@@ -701,14 +701,13 @@ private fun attachNodeModel(
     modelName: String,
     extraComponents: List<Any> = emptyList(),
 ): UUID {
-    val snapshotId = host.uuid
-    val service = NodeRuntimeState.service(host.level())
-    val snapshot = EntitySnapshot(
-        components = listOf(Model(modelName)) + extraComponents
-    ).withEntity(host)
-    service.materialize(snapshot)
-
-    return snapshotId
+    host.setModel(modelName)
+    if (extraComponents.isNotEmpty()) {
+        val service = NodeRuntimeState.service(host.level())
+        val snapshot = EntitySnapshot(components = extraComponents).withEntity(host)
+        service.materialize(snapshot)
+    }
+    return host.uuid
 }
 
 

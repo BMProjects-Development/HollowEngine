@@ -2,9 +2,7 @@ package ru.hollowhorizon.hollowengine.client.scene
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
-import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
-import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationData
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.interpolations.Interpolator
@@ -13,31 +11,17 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAsse
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
-import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
-import ru.hollowhorizon.hollowengine.common.models.Animator
-import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
-import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
-import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
-import ru.hollowhorizon.hollowengine.common.models.Mesh
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
-import ru.hollowhorizon.hollowengine.common.models.RigBone
-import ru.hollowhorizon.hollowengine.common.models.RigPose
+import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
+import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNotSame
-import kotlin.test.assertNull
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import kotlin.test.*
+import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
+import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 
 class SceneModelsTest {
     private val modelDescriptor = ComponentDescriptor("test:scene_models_model".rl, Model::class, Model.serializer())
@@ -152,7 +136,11 @@ class SceneModelsTest {
 
     @Test
     fun `ClientModelAnimator drives one targeted model anywhere in hierarchy and resets cleanly when retargeted`() {
-        val animDesc = ComponentDescriptor("test:scene_models_animator".rl, AnimatorComponent::class, AnimatorComponent.serializer())
+        val animDesc = ComponentDescriptor(
+            "test:scene_models_animator".rl,
+            AnimatorComponent::class,
+            AnimatorComponent.serializer()
+        )
         val regAnim = ComponentDescriptorRegistry.descriptorOrNull(AnimatorComponent::class) == null
         if (regAnim) ComponentDescriptorRegistry.register(animDesc)
         val animatorAssetId = "test:scene_models_multi_anim".rl
@@ -171,10 +159,27 @@ class SceneModelsTest {
             }
             val clip = AnimationClip(
                 name = "lift",
-                nodes = mapOf(0 to AnimationData(translation = translation, rotation = null, scale = null, weights = null)),
+                nodes = mapOf(
+                    0 to AnimationData(
+                        translation = translation,
+                        rotation = null,
+                        scale = null,
+                        weights = null
+                    )
+                ),
             )
-            val assetA = AssetModel(0, listOf(ModelScene(listOf(NodeDefinition(0, "bone_a", mutableListOf(), TrsTransformF())))), emptySet(), animations = listOf(clip))
-            val assetB = AssetModel(0, listOf(ModelScene(listOf(NodeDefinition(0, "bone_b", mutableListOf(), TrsTransformF())))), emptySet(), animations = listOf(clip))
+            val assetA = AssetModel(
+                0,
+                listOf(ModelScene(listOf(NodeDefinition(0, "bone_a", mutableListOf(), TrsTransformF())))),
+                emptySet(),
+                animations = listOf(clip)
+            )
+            val assetB = AssetModel(
+                0,
+                listOf(ModelScene(listOf(NodeDefinition(0, "bone_b", mutableListOf(), TrsTransformF())))),
+                emptySet(),
+                animations = listOf(clip)
+            )
 
             Scene(ClientSceneContext()).use { scene ->
                 val ownNode = scene.create("own_node")
@@ -225,6 +230,101 @@ class SceneModelsTest {
         } finally {
             AnimatorAssets.unregister(animatorAssetId)
             if (regAnim) ComponentDescriptorRegistry.unregisterDescriptor(animDesc.id)
+        }
+    }
+
+    @Test
+    fun `AnimatorComponent layers and MontageComponent compose cleanly on any targeted model`() {
+        val animDesc = ComponentDescriptor(
+            "test:scene_models_animator_layers".rl,
+            AnimatorComponent::class,
+            AnimatorComponent.serializer()
+        )
+        val montageDesc =
+            ComponentDescriptor("test:scene_models_montage".rl, MontageComponent::class, MontageComponent.serializer())
+        val regAnim = ComponentDescriptorRegistry.descriptorOrNull(AnimatorComponent::class) == null
+        val regMontage = ComponentDescriptorRegistry.descriptorOrNull(MontageComponent::class) == null
+        if (regAnim) ComponentDescriptorRegistry.register(animDesc)
+        if (regMontage) ComponentDescriptorRegistry.register(montageDesc)
+        try {
+            val translation = object : Interpolator<Vec3f> {
+                override val duration: Float = 1f
+                override fun compute(time: Float, context: BedrockContext): Vec3f = Vec3f(0f, 3f, 0f)
+            }
+            val clip = AnimationClip(
+                name = "jump",
+                nodes = mapOf(
+                    0 to AnimationData(
+                        translation = translation,
+                        rotation = null,
+                        scale = null,
+                        weights = null
+                    )
+                ),
+            )
+            val asset = AssetModel(
+                0,
+                listOf(ModelScene(listOf(NodeDefinition(0, "bone", mutableListOf(), TrsTransformF())))),
+                emptySet(),
+                animations = listOf(clip)
+            )
+
+            Scene(ClientSceneContext()).use { scene ->
+                val modelNode = scene.create("model_node")
+                val controllerNode = scene.create("controller_node")
+                val montageNode = scene.create("montage_node")
+                mountModelFlow(MutableStateFlow(asset), root = modelNode).use { mount ->
+                    val clipLayer =
+                        ClipAnimationLayerSpec(id = "npc:jump", animation = "jump", playMode = AnimationPlayMode.Loop)
+                    controllerNode.attach(AnimatorComponent(target = modelNode.address, layers = listOf(clipLayer)))
+                    val animRuntime = assertNotNull(controllerNode.modelAnimatorComponent())
+
+                    val montageLayer = MontageLayerSpec(id = "montage:test", montage = "test:montages/none")
+                    val montageId = montageNode.attach(
+                        MontageComponent(
+                            montages = listOf(montageLayer),
+                            target = modelNode.address
+                        )
+                    )
+                    assertEquals(listOf(montageLayer), SceneMontages.layersFor(mount))
+
+                    animRuntime.advance(AnimatorEvaluationContext().apply { gameTime = 0.5f }, frame = 1L)
+                    assertEquals(3f, mount.findNode("bone")!!.localTransform.translation.y, 0.05f)
+
+                    montageNode.detach(montageId)
+                    assertTrue(SceneMontages.layersFor(mount).isEmpty())
+                }
+            }
+        } finally {
+            if (regMontage) ComponentDescriptorRegistry.unregisterDescriptor(montageDesc.id)
+            if (regAnim) ComponentDescriptorRegistry.unregisterDescriptor(animDesc.id)
+        }
+    }
+
+    @Test
+    fun `SceneSource Model mounts directly on ClientSceneContext and cleans up on clear or close`() {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("actor")
+            root.setSceneSource(SceneSource.Model(""))
+            val mount = assertNotNull(ClientModelMount.ofRoot(root))
+            assertTrue(mount.isMounted)
+            assertEquals(listOf(mount), root.activeModelMounts())
+            assertEquals(1, root.sceneModels().size)
+            assertEquals("", root.sceneModels().single().model)
+            assertSame(mount, root.sceneModels().single().resolveClientMount())
+
+            root.setSceneSource(null)
+            assertNull(ClientModelMount.ofRoot(root))
+            assertFalse(mount.isMounted)
+            assertTrue(root.sceneModels().isEmpty())
+
+            root.setSceneSource(SceneSource.Model(""))
+            val second = assertNotNull(ClientModelMount.ofRoot(root))
+            assertTrue(second.isMounted)
+            root.unpackSceneSource()
+            assertNull(ClientModelMount.ofRoot(root))
+            assertFalse(second.isMounted)
+            assertNull(root.sceneSource)
         }
     }
 }

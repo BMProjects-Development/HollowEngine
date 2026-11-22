@@ -1,4 +1,4 @@
-package ru.hollowhorizon.hollowengine.common.entities.objects
+package ru.hollowhorizon.hollowengine.common.attachments.sync
 
 import net.minecraft.nbt.CompoundTag
 import kotlin.test.Test
@@ -21,14 +21,11 @@ class SceneSyncGuardTest {
         assertTrue(guard.inFlight)
         assertNull(guard.receiveSync(snapshot1, revision = 1))
 
-        // Ack for seq2 arrives before server's tick sends snapshot2: deferred snapshot1 must NOT revert local p2.
         assertNull(guard.acknowledge(seq2, serverRevision = 2))
         assertFalse(guard.inFlight)
 
-        // Late snapshot from rev 1 is still ignored once rev 2 is acknowledged.
         assertNull(guard.receiveSync(snapshot1, revision = 1))
 
-        // Snapshot at rev 2 and subsequent external server edits apply cleanly.
         val snapshot2 = tag("p2")
         assertEquals(snapshot2, guard.receiveSync(snapshot2, revision = 2))
         val snapshot3 = tag("p3")
@@ -56,7 +53,6 @@ class SceneSyncGuardTest {
         assertTrue(guard.reject(seq1, serverRevision = 5))
         assertFalse(guard.inFlight)
 
-        // User starts a new edit before the trailing rejection for seq2 arrives.
         val seq3 = guard.nextSequence()
         assertTrue(guard.inFlight)
 

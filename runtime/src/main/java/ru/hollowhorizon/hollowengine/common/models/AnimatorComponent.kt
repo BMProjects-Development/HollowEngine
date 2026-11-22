@@ -30,4 +30,33 @@ data class AnimatorComponent(
     val animator: String = "",
     @EditorDescription("hollowengine.component.hollowengine.animator.target.hint")
     val target: SceneAddress? = null,
-)
+    val layers: List<AnimatorLayerSpec> = emptyList(),
+) {
+    fun withLayer(layer: AnimatorLayerSpec): AnimatorComponent =
+        copy(layers = layers.filterNot { it.id == layer.id } + layer)
+
+    fun withoutLayer(layerId: String): AnimatorComponent =
+        copy(layers = layers.filterNot { it.id == layerId })
+
+    fun withoutClip(animation: String): AnimatorComponent =
+        copy(layers = layers.filterNot { it is ClipAnimationLayerSpec && it.animation == animation })
+}
+
+/** Collects extra [AnimatorLayerSpec]s from active [AnimatorComponent]s in this branch targeting [target]. */
+internal fun SceneObject.activeAnimatorLayersFor(target: SceneObject): List<AnimatorLayerSpec> {
+    val result = ArrayList<AnimatorLayerSpec>()
+    fun visit(node: SceneObject) {
+        if (!node.isActive) return
+        for ((id, component) in node.components) {
+            if (component !is AnimatorComponent || !node.componentEnabled(id) || component.layers.isEmpty()) continue
+            val matches = when (val address = component.target) {
+                null -> node === target
+                else -> node.scene.resolve(address) === target
+            }
+            if (matches) result.addAll(component.layers)
+        }
+        for (child in node.physicalChildren) visit(child)
+    }
+    visit(this)
+    return result
+}

@@ -141,7 +141,6 @@ data class RigBone(
 @EditorName("hollowengine.gui.rig_editor.kind_item")
 @Runtime(ClientItemSlot::class, LogicalSide.CLIENT)
 data class ItemSlot(
-    @EditorHidden val id: String = "item",
     val slot: RigItemSlot = RigItemSlot.MAINHAND,
 )
 

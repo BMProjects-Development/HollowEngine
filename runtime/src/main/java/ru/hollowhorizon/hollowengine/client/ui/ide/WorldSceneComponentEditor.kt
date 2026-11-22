@@ -23,7 +23,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.client.vfx.played
-import ru.hollowhorizon.hollowengine.common.attachments.binding.ModelNodeEntry
+import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
@@ -313,8 +313,8 @@ internal object WorldSceneComponentEditor {
         }
     }
 
-    fun rigEditing(entity: WorldObjectEntity, binding: ModelNodeEntry): RigEditing? {
-        val owner = binding.owner ?: return null
+    fun rigEditing(entity: WorldObjectEntity, binding: SceneModelRef): RigEditing? {
+        val owner = binding.owner
         val id = binding.binding ?: return null
         fun model() = owner.component(id) as? Model
         return object : RigEditing {
@@ -364,7 +364,7 @@ internal object WorldSceneComponentEditor {
             if (!runCatching { change.applyTo(root, syncOnly = true) }.getOrDefault(false)) return false
             entity.onComponentsChanged()
             editRevision++
-            val sequence = entity.nextSceneEditSequence()
+            val sequence = AttachmentRegistry.attachments(entity).nextSceneEditSequence()
             EditWorldScenePacket(entity.id, entity.uuid, change, operation, restore, sequence).send()
             return true
         }
