@@ -105,7 +105,7 @@ internal object LegacyEntityComponentsMigration {
         if (existing.isNotEmpty()) return
         val root = state.sceneObject
         if (model.rig == ModelRig.EMPTY) {
-            root.setSceneSource(model.model.takeIf(String::isNotBlank)?.let(SceneSource::Model))
+            root.setSceneSource(model.model.takeIf(String::isNotBlank)?.let(::SceneSource))
         } else {
             root.attach(model, ROOT_MODEL_COMPONENT_ID)
         }

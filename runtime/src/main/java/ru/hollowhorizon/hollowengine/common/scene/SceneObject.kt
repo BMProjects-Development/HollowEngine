@@ -2,7 +2,7 @@ package ru.hollowhorizon.hollowengine.common.scene
 
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
-import ru.hollowhorizon.hollowengine.HollowEngine
+import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.models.ModelNodeSource
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
@@ -25,25 +25,36 @@ class SceneObject internal constructor(
     var createdId: UUID? = createdId
         private set
     internal val isModelMount: Boolean get() = modelMountKey != null
-    var sceneSource: SceneSource? = sceneSource
-        private set
 
     fun hasSourceCycle(source: SceneSource): Boolean {
-        if (source.location.isBlank()) return false
+        val parsed = ScenePrefabs.parse(source.location) ?: return false
         var current: SceneObject? = this
         while (current != null) {
-            if (current.sceneSource == source) return true
+            if (parsed in current.resolvedDependencies ||
+                current.sceneSource?.location?.let(ScenePrefabs::parse) == parsed
+            ) return true
             current = current.physicalParent
         }
         return false
     }
 
+    internal data class DefaultComponent(val value: Any, val enabled: Boolean)
+
+    var sceneSource: SceneSource? = sceneSource
+        private set
+    internal var resolvedDependencies: Set<ResourceLocation> = emptySet()
+
     internal var mounts: CompoundTag? = null
     internal var unresolvedOverrides: ListTag? = null
+    internal var pendingSourceOps: List<PrefabOp>? = null
+    internal var customSourceReloader: (() -> Unit)? = null
+    internal var deferredSyncOnly = false
     internal var sourceReady = false
     internal var sourceImportedChildren: MutableSet<SceneObject>? = null
     internal var sourceDefaultComponents: MutableSet<UUID>? = null
-    internal var defaultComponents: MutableMap<UUID, Any>? = null
+    internal var sourceManagedSources = false
+    internal var hasMountedModel = false
+    internal var defaultComponents: MutableMap<UUID, DefaultComponent>? = null
     internal var removedDefaults: MutableSet<UUID>? = null
     internal var physicalParent: SceneObject? = physicalParent
         private set
@@ -84,6 +95,8 @@ class SceneObject internal constructor(
         private set
     private var occurrence: Int = occurrence
     val importedOccurrence: Int? get() = if (createdId == null) occurrence else null
+    internal var defaultEnabled: Boolean = true
+        private set
     var enabled: Boolean = true
         private set
     override var isRemoved: Boolean = false
@@ -97,6 +110,8 @@ class SceneObject internal constructor(
     override val isActive: Boolean get() = !isRemoved && !scene.isClosed && effectiveActive
 
     private var modelState: ModelState? = null
+    internal var defaultRestTransform: TrsTransformF? = null
+        private set
     internal var importedRestTransform: TrsTransformF? = null
         private set
     val modelSource: ModelNodeSource? get() = modelState?.source
@@ -104,7 +119,7 @@ class SceneObject internal constructor(
     val poseIndex: Int get() = source.index
     val poseName: String get() = source.name ?: "Node_$poseIndex"
     val poseParent: SceneObject? get() = physicalParent?.takeIf { it.modelState != null }
-    val restTransform: TrsTransformF get() = importedRestTransform ?: source.restTransform
+    val restTransform: TrsTransformF get() = importedRestTransform ?: defaultRestTransform ?: source.restTransform
     val acceptsPose: Boolean
         get() {
             val state = modelState ?: return false
@@ -125,7 +140,18 @@ class SceneObject internal constructor(
         checkAttached()
         require(source.restTransform !== localTransform) { "The rest transform must not alias the scene object's pose" }
         modelState = ModelState(source, weights)
-        importedRestTransform?.let(localTransform::set)
+        (importedRestTransform ?: defaultRestTransform)?.let(localTransform::set)
+    }
+
+    internal fun setDefaultRestTransform(transform: TrsTransformF?) {
+        checkAttached()
+        require(createdId == null && !isSynthetic) { "Default rest overrides require an imported scene object" }
+        defaultRestTransform = transform?.let { TrsTransformF().set(it) }
+        if (importedRestTransform == null) {
+            val effective = defaultRestTransform ?: modelSource?.restTransform
+            if (effective != null) localTransform.set(effective) else localTransform.setIdentity()
+        }
+        markBranchChanged()
     }
 
     /** Overrides the rest pose of an imported node in this instance. */
@@ -133,7 +159,8 @@ class SceneObject internal constructor(
         checkAttached()
         require(createdId == null && !isSynthetic) { "Rest overrides require an imported scene object" }
         importedRestTransform = transform?.let { TrsTransformF().set(it) }
-        (importedRestTransform ?: modelSource?.restTransform)?.let(localTransform::set)
+        val effective = importedRestTransform ?: defaultRestTransform ?: modelSource?.restTransform
+        if (effective != null) localTransform.set(effective) else localTransform.setIdentity()
         markBranchChanged()
     }
 
@@ -266,7 +293,7 @@ class SceneObject internal constructor(
             name,
             id,
             modelMountKey = key,
-            sceneSource = asset?.takeIf(String::isNotBlank)?.let(SceneSource::Model),
+            sceneSource = asset?.takeIf(String::isNotBlank)?.let(::SceneSource),
         ).also(::addChild)
     }
 
@@ -274,29 +301,22 @@ class SceneObject internal constructor(
         sceneSource = source
     }
 
-    /** Links or clears an external [SceneSource] on this node, mounting imported contents without baking them into saves. */
+    /** Links or clears an external [SceneSource] (`.prefab` or model asset) on this node. */
     fun setSceneSource(source: SceneSource?) = scene.mutate {
         checkAttached()
         require(!isSynthetic && !isModelMount) { "Cannot assign a scene source to an internal mount or synthetic node" }
-        val previous = sceneSource
-        if (previous == source) return@mutate
-        if (previous is SceneSource.Prefab) clearPrefabSourceContents()
+        if (sceneSource == source) return@mutate
+        val failures = SceneFailures()
+        clearPrefabSourceContents(failures)
+        failures.throwIfAny()
         sceneSource = source
+        resolvedDependencies = emptySet()
         sourceReady = false
         markBranchChanged()
-        if (scene.context.runsLifecycles) {
-            if (previous is SceneSource.Model || source is SceneSource.Model) {
-                scene.defer {
-                    if (!isRemoved && !scene.isClosed && sceneSource == source) {
-                        scene.context.onSceneSourceChanged(this, previous, source)
-                    }
-                }
-            }
-            if (source is SceneSource.Prefab) {
-                scene.defer {
-                    if (!isRemoved && !scene.isClosed && sceneSource == source) {
-                        mountPrefabSource(source)
-                    }
+        if (source != null && scene.context.runsLifecycles) {
+            scene.defer {
+                if (!isRemoved && !scene.isClosed && sceneSource == source) {
+                    mountSceneSource()
                 }
             }
         }
@@ -305,59 +325,116 @@ class SceneObject internal constructor(
     /** Reloads the currently linked [sceneSource] from disk/registry while retaining local overrides. */
     fun reloadSceneSource() {
         checkAttached()
-        val current = sceneSource ?: return
-        when (current) {
-            is SceneSource.Prefab -> {
-                if (sourceReady) SceneTreeData.retainSourceOverrides(this)
-                mountPrefabSource(current)
-            }
-
-            is SceneSource.Model -> {
-                if (scene.context.runsLifecycles) {
-                    scene.context.onSceneSourceChanged(this, current, current)
-                }
-            }
+        if (sceneSource == null) return
+        customSourceReloader?.let { reloader ->
+            reloader()
+            return
+        }
+        if (sourceReady) SceneTreeData.retainSourceOverrides(this)
+        if (scene.context.runsLifecycles) {
+            mountSceneSource()
         }
     }
 
     /** Breaks the link to [sceneSource], promoting all imported children and default components into regular authored data. */
     fun unpackSceneSource() = scene.mutate {
         checkAttached()
-        val previous = sceneSource ?: return@mutate
+        if (sceneSource == null) return@mutate
         sceneSource = null
+        resolvedDependencies = emptySet()
         sourceReady = false
         sourceImportedChildren = null
         sourceDefaultComponents = null
+        sourceManagedSources = false
         unresolvedOverrides = null
+        pendingSourceOps = null
+        customSourceReloader = null
         defaultComponents = null
         removedDefaults = null
         promoteImportedDescendants()
         markBranchChanged()
-        if (previous is SceneSource.Model && scene.context.runsLifecycles) {
-            scene.defer {
-                if (!isRemoved && !scene.isClosed) scene.context.onSceneSourceUnpacked(this, previous)
-            }
+    }
+
+    private fun mountSceneSource() {
+        if (isRemoved || scene.isClosed) return
+        val current = sceneSource ?: return
+        val targetId = ScenePrefabs.parse(current.location) ?: return
+        val evaluated = ScenePrefabs.evaluate(targetId, collectAncestorDependencies(), scene.context.side) ?: return
+        PrefabEvaluator.mount(this, evaluated)
+    }
+
+    private fun collectAncestorDependencies(): Set<ResourceLocation> {
+        val ancestors = LinkedHashSet<ResourceLocation>()
+        var current = physicalParent
+        while (current != null) {
+            current.sceneSource?.location?.let(ScenePrefabs::parse)?.let(ancestors::add)
+            ancestors.addAll(current.resolvedDependencies)
+            current = current.physicalParent
+        }
+        return ancestors
+    }
+
+    internal fun enclosingSourceRoot(): SceneObject {
+        var current: SceneObject = this
+        while (true) {
+            if (current.sceneSource != null || current.isModelMount || current.hasMountedModel) return current
+            val parent = current.physicalParent ?: return current
+            current = parent
         }
     }
 
-    private fun mountPrefabSource(source: SceneSource.Prefab) {
-        if (physicalParent?.hasSourceCycle(source) == true) {
-            HollowEngine.LOGGER.warn("Skipping recursive prefab source '{}'", source.location)
-            return
+    internal fun enclosingSourceReady(): Boolean {
+        var current: SceneObject? = this
+        while (current != null) {
+            if (current.sceneSource != null || current.isModelMount || current.hasMountedModel) return current.sourceReady
+            current = current.physicalParent
         }
-        val prefab = ScenePrefabs.get(source.location) ?: return
-        prefab.mountInto(this)
+        return false
     }
 
-    private fun clearPrefabSourceContents() {
-        val failures = SceneFailures()
+    internal fun resolveRelative(path: List<ScenePathSegment>): SceneObject? {
+        var current: SceneObject = this
+        for (segment in path) {
+            current = current.importedChild(segment)
+                ?: current.children.firstOrNull {
+                    !it.isModelMount && it.createdId != null && it.name == segment.name && segment.occurrence == 1
+                }
+                ?: return null
+        }
+        return current
+    }
+
+    fun resolveAddress(address: SceneAddress): SceneObject? =
+        if (address.instanceId == SceneAddress.SELF) enclosingSourceRoot().resolveRelative(address.importedPath)
+        else scene.resolve(address)
+
+    private fun clearPrefabSourceContents(failures: SceneFailures) {
         sourceImportedChildren?.toList()?.forEach { child ->
             if (!child.isRemoved) child.removeInternal(failures)
         }
         sourceImportedChildren = null
-        sourceDefaultComponents?.toList()?.forEach(::removeDefaultComponent)
+        sourceDefaultComponents?.toList()?.forEach { oldId ->
+            removeDefaultComponentInMutation(oldId, failures)
+        }
         sourceDefaultComponents = null
-        failures.throwIfAny()
+    }
+
+    private fun removeDefaultComponentInMutation(id: UUID, failures: SceneFailures) {
+        val previousDefault = defaultComponents?.remove(id)
+        if (defaultComponents?.isEmpty() == true) defaultComponents = null
+        removedDefaults?.let { removed ->
+            if (removed.remove(id) && removed.isEmpty()) removedDefaults = null
+        }
+        if (previousDefault != null && component(id) == previousDefault.value && componentEnabled(id) == previousDefault.enabled) {
+            componentState?.removeInMutation(id, failures)
+        }
+    }
+
+    internal fun setDefaultEnabled(value: Boolean) {
+        val previous = defaultEnabled
+        if (previous == value) return
+        defaultEnabled = value
+        if (enabled == previous) setEnabled(value)
     }
 
     private fun promoteImportedDescendants() {
@@ -370,15 +447,19 @@ class SceneObject internal constructor(
                 child.createdId = id
                 child.name = targetName
                 child.occurrence = 1
-                child.importedRestTransform?.let {
+                (child.importedRestTransform ?: child.defaultRestTransform)?.let {
                     child.localTransform.set(it)
-                    child.importedRestTransform = null
                 }
+                child.importedRestTransform = null
+                child.defaultRestTransform = null
+                child.defaultEnabled = true
                 child.defaultComponents = null
                 child.removedDefaults = null
                 child.sourceImportedChildren = null
                 child.sourceDefaultComponents = null
+                child.sourceManagedSources = false
                 child.unresolvedOverrides = null
+                child.pendingSourceOps = null
                 scene.registerAuthored(child, id)
                 logicalOwner()?.childIndex?.promote(oldSegment, child)
             }
@@ -498,23 +579,35 @@ class SceneObject internal constructor(
         return true
     }
 
-    internal fun isUnchangedDefault(id: UUID, value: Any): Boolean =
-        defaultComponents?.get(id) == value && componentEnabled(id)
+    internal fun defaultComponentEntry(id: UUID): DefaultComponent? = defaultComponents?.get(id)
 
-    internal fun setDefaultComponent(id: UUID, value: Any) {
-        val defaults = defaultComponents ?: LinkedHashMap<UUID, Any>().also { defaultComponents = it }
+    internal fun isUnchangedDefault(id: UUID, value: Any): Boolean {
+        val default = defaultComponents?.get(id) ?: return false
+        return default.value == value && componentEnabled(id) == default.enabled
+    }
+
+    internal fun setDefaultComponent(id: UUID, value: Any, enabled: Boolean = true) {
+        val defaults = defaultComponents ?: LinkedHashMap<UUID, DefaultComponent>().also { defaultComponents = it }
         val baseline = if (value is Updatable<*>) value.trySnapshot() else value
-        val previousDefault = defaults.put(id, baseline)
+        val nextDefault = DefaultComponent(baseline, enabled)
+        val previousDefault = defaults.put(id, nextDefault)
         if (removedDefaults?.contains(id) == true) return
         val current = component(id)
+        val currentEnabled = current != null && componentEnabled(id)
         if (current == null) {
-            if (previousDefault == null) attach(if (value is Updatable<*>) value.trySnapshot() else value, id)
-        } else if (previousDefault != null && current == previousDefault && current != value) {
-            val fresh = if (value is Updatable<*>) value.trySnapshot() else value
-            if (current::class == value::class) setComponent(id, fresh)
-            else {
-                detachInternal(id, recordDefaultRemoval = false)
-                attach(fresh, id)
+            if (previousDefault == null) {
+                attach(if (value is Updatable<*>) value.trySnapshot() else value, id, enabled)
+            }
+        } else if (previousDefault != null && current == previousDefault.value && currentEnabled == previousDefault.enabled) {
+            if (current != value || currentEnabled != enabled) {
+                val fresh = if (value is Updatable<*>) value.trySnapshot() else value
+                if (current::class == value::class) {
+                    if (current != fresh) setComponent(id, fresh)
+                    if (currentEnabled != enabled) setComponentEnabled(id, enabled)
+                } else {
+                    detachInternal(id, recordDefaultRemoval = false)
+                    attach(fresh, id, enabled)
+                }
             }
         }
     }
@@ -525,7 +618,7 @@ class SceneObject internal constructor(
         removedDefaults?.let { removed ->
             if (removed.remove(id) && removed.isEmpty()) removedDefaults = null
         }
-        if (previousDefault != null && component(id) == previousDefault) {
+        if (previousDefault != null && component(id) == previousDefault.value && componentEnabled(id) == previousDefault.enabled) {
             detachInternal(id, recordDefaultRemoval = false)
         }
     }
@@ -648,12 +741,8 @@ class SceneObject internal constructor(
 
     internal fun removeInternal(failures: SceneFailures) {
         if (isRemoved) return
-        val activeModelSource = sceneSource?.takeIf { it is SceneSource.Model && !isModelMount && scene.context.runsLifecycles }
         ownChildren?.toList()?.asReversed()?.forEach { it.removeInternal(failures) }
         componentState?.finish(failures)
-        if (activeModelSource != null) {
-            failures.capture { scene.context.onSceneSourceChanged(this, activeModelSource, null) }
-        }
         failures.capture { observer?.onRemoved() }
         observer = null
         isRemoved = true

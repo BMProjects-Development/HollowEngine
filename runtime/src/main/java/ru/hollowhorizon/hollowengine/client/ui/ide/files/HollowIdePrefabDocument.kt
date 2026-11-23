@@ -2,28 +2,28 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import ru.hollowhorizon.hollowengine.client.history.SceneEditStep
-import ru.hollowhorizon.hollowengine.client.history.UndoHistory
-import ru.hollowhorizon.hollowengine.client.history.UndoLabel
-import ru.hollowhorizon.hollowengine.client.history.UndoOwner
+import ru.hollowhorizon.hollowengine.client.history.*
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
-import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
-import ru.hollowhorizon.hollowengine.common.scene.applyTo
-import ru.hollowhorizon.hollowengine.common.scene.withResult
+import ru.hollowhorizon.hollowengine.common.scene.*
 import java.io.ByteArrayOutputStream
+import java.util.*
 
 internal class HollowIdePrefabDocument(bytes: ByteArray) : HollowIdeFileDocument, UndoOwner {
     private var scene = Scene(ClientSceneContext())
     var root = scene.create("prefab")
         private set
+    var prefab: ScenePrefab = ScenePrefab.empty()
+        private set
+    var diagnostics by mutableStateOf<List<PrefabDiagnostic>>(emptyList())
+        private set
     var error: String? = null
         private set
     private var original = bytes.copyOf()
+    private var reloadingBase = false
 
     override val history = UndoHistory()
     var revision by mutableIntStateOf(0)
@@ -33,12 +33,68 @@ internal class HollowIdePrefabDocument(bytes: ByteArray) : HollowIdeFileDocument
     override val isModified: Boolean get() = !history.isAtSaved
 
     init {
+        root.customSourceReloader = ::reloadFromBase
         load(bytes)
     }
 
     fun edit(edit: SceneEdit, mergeKey: String? = null): Boolean {
-        if (edit == edit.inverse() || !apply(edit)) return false
-        history.record(SceneEditStep(this, UndoLabel.EDIT, edit.withResult(root, syncOnly = false), ::apply), mergeKey)
+        if (readOnly || edit == edit.inverse()) return false
+        val targetNode = root.resolveEditTarget(edit.target) ?: return false
+        if (isInsideModelMount(targetNode)) return false
+        if (edit is SceneEdit.Move) {
+            val destination = root.resolveEditTarget(edit.after) ?: return false
+            if (isInsideModelMount(destination)) return false
+        }
+        val previousPrefab = prefab
+        val precomputed = PrefabOpEditor.applySceneEdit(previousPrefab, root, edit)
+        val structuralBefore =
+            edit is SceneEdit.Rename || edit is SceneEdit.Move || (edit is SceneEdit.Branch && edit.after == null)
+        if (!apply(edit)) return false
+        val recorded = edit.withResult(root, syncOnly = false)
+        val nextPrefab = if (structuralBefore || recorded == edit) precomputed
+        else PrefabOpEditor.applySceneEdit(previousPrefab, root, recorded)
+        prefab = nextPrefab
+        refreshDiagnostics()
+        history.record(
+            PrefabEditStep(
+                SceneEditStep(this, UndoLabel.EDIT, recorded, ::apply),
+                previousPrefab,
+                nextPrefab,
+            ),
+            mergeKey,
+        )
+        return true
+    }
+
+    fun setBase(base: String?): Boolean = applyPrefabTransform { it.withBase(base) }
+
+    fun resetPoseToBase(node: SceneObject): Boolean {
+        val path = PrefabOpEditor.relativePath(root, node)
+        return applyPrefabTransform { PrefabOpEditor.resetPose(it, path) }
+    }
+
+    fun resetEnabledToBase(node: SceneObject): Boolean {
+        val path = PrefabOpEditor.relativePath(root, node)
+        return applyPrefabTransform { PrefabOpEditor.resetEnabled(it, path) }
+    }
+
+    fun resetComponentToBase(node: SceneObject, id: UUID): Boolean {
+        val path = PrefabOpEditor.relativePath(root, node)
+        return applyPrefabTransform { PrefabOpEditor.resetComponent(it, path, id) }
+    }
+
+    fun rebindBrokenOp(opIndex: Int, newPath: List<ScenePathSegment>): Boolean =
+        applyPrefabTransform { PrefabOpEditor.rebindOp(it, opIndex, newPath) }
+
+    fun removeBrokenOp(opIndex: Int): Boolean = applyPrefabTransform { PrefabOpEditor.removeOp(it, opIndex) }
+
+    private inline fun applyPrefabTransform(transform: (ScenePrefab) -> ScenePrefab): Boolean {
+        if (readOnly) return false
+        val previous = prefab
+        val next = transform(previous)
+        if (next == previous) return false
+        rebuildFromPrefab(next)
+        history.record(SnapshotStep(this, UndoLabel.EDIT, previous, { prefab }, ::rebuildFromPrefab), null)
         return true
     }
 
@@ -48,14 +104,91 @@ internal class HollowIdePrefabDocument(bytes: ByteArray) : HollowIdeFileDocument
         return true
     }
 
-    override fun encode(): ByteArray =
-        if (readOnly) original.copyOf() else ScenePrefab.capture(root).bytes()
+    private fun rebuildFromPrefab(target: ScenePrefab) {
+        prefab = target
+        root.setSceneSource(null)
+        for (child in root.children.toList()) {
+            if (!child.isRemoved && !child.isModelMount) child.remove()
+        }
+        for (id in root.components.keys.toList()) {
+            root.detach(id)
+        }
+        root.removedDefaults = null
+        root.localTransform.setIdentity()
+        root.setEnabled(true)
+        diagnostics = PrefabEvaluator.mountForEditing(root, target)
+        revision++
+    }
+
+    private fun reloadFromBase() {
+        if (reloadingBase || readOnly || root.isRemoved || root.scene.isClosed) return
+        if (prefab.base.isNullOrBlank()) return
+        reloadingBase = true
+        try {
+            clearAuthoredOverrides(root, isRoot = true)
+            diagnostics = PrefabEvaluator.mountForEditing(root, prefab)
+            revision++
+        } finally {
+            reloadingBase = false
+        }
+    }
+
+    private fun clearAuthoredOverrides(node: SceneObject, isRoot: Boolean) {
+        for (child in node.children.toList()) {
+            if (child.isModelMount) continue
+            if (child.createdId != null) {
+                if (!child.isRemoved) child.remove()
+            } else {
+                clearAuthoredOverrides(child, isRoot = false)
+            }
+        }
+        node.removedDefaults = null
+        for ((id, current) in node.components.toMap()) {
+            val baseline = node.defaultComponentEntry(id)
+            if (baseline == null) {
+                node.detachInternal(id, recordDefaultRemoval = false)
+            } else if (current != baseline.value || node.componentEnabled(id) != baseline.enabled) {
+                val restored = if (baseline.value is Updatable<*>) baseline.value.trySnapshot() else baseline.value
+                if (current::class == restored::class) {
+                    if (current != restored) node.setComponent(id, restored)
+                    if (node.componentEnabled(id) != baseline.enabled) node.setComponentEnabled(id, baseline.enabled)
+                } else {
+                    node.detachInternal(id, recordDefaultRemoval = false)
+                    node.attach(restored, id, baseline.enabled)
+                }
+            }
+        }
+        for ((id, baseline) in node.defaultComponents.orEmpty().toMap()) {
+            if (node.component(id) == null) {
+                val restored = if (baseline.value is Updatable<*>) baseline.value.trySnapshot() else baseline.value
+                node.attach(restored, id, baseline.enabled)
+            }
+        }
+        if (isRoot) {
+            node.localTransform.setIdentity()
+            node.setEnabled(true)
+        } else {
+            if (node.importedRestTransform != null) node.setImportedRestTransform(null)
+            node.setEnabled(node.defaultEnabled)
+        }
+    }
+
+    private fun isInsideModelMount(node: SceneObject): Boolean =
+        generateSequence(node) { it.physicalParent }.any { it.isModelMount }
+
+    private fun refreshDiagnostics() {
+        diagnostics = ScenePrefabs.evaluate(prefab, "<editor>", emptySet(), root.scene.context.side).diagnostics
+    }
+
+    override fun encode(): ByteArray = if (readOnly) original.copyOf()
+    else prefab.withOps(PrefabOpEditor.normalizeInternalAddresses(root, prefab.ops)).bytes()
 
     override fun reload(bytes: ByteArray) {
         if (bytes.contentEquals(encode())) return
         scene.close()
         scene = Scene(ClientSceneContext())
         root = scene.create("prefab")
+        root.customSourceReloader = ::reloadFromBase
         original = bytes.copyOf()
         history.clear()
         load(bytes)
@@ -65,15 +198,51 @@ internal class HollowIdePrefabDocument(bytes: ByteArray) : HollowIdeFileDocument
     override fun markSaved() {
         history.breakMerge()
         history.markSaved()
+        ScenePrefabs.notifyCatalogChanged()
         Scene.reloadAll(LogicalSide.CLIENT)
     }
 
     override fun close() = scene.close()
 
     private fun load(bytes: ByteArray) {
+        prefab = ScenePrefab.empty()
+        diagnostics = emptyList()
         error = runCatching {
-            if (bytes.isNotEmpty()) ScenePrefab.read(bytes.inputStream()).applyTo(root, syncOnly = false, preserveIds = true)
+            if (bytes.isNotEmpty()) {
+                val loaded = ScenePrefab.read(bytes.inputStream())
+                prefab = loaded
+                diagnostics = PrefabEvaluator.mountForEditing(root, loaded)
+            }
         }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
+    }
+
+    private inner class PrefabEditStep(
+        private val sceneStep: SceneEditStep,
+        private val before: ScenePrefab,
+        private val after: ScenePrefab,
+    ) : UndoStep {
+        override val label: UndoLabel get() = sceneStep.label
+        override val isEmpty: Boolean get() = sceneStep.isEmpty && before == after
+
+        override fun undo(): Boolean {
+            prefab = before
+            val undone = sceneStep.undo()
+            refreshDiagnostics()
+            return undone
+        }
+
+        override fun redo(): Boolean {
+            prefab = after
+            val redone = sceneStep.redo()
+            refreshDiagnostics()
+            return redone
+        }
+
+        override fun merge(next: UndoStep): UndoStep? {
+            if (next !is PrefabEditStep) return null
+            val merged = sceneStep.merge(next.sceneStep) as? SceneEditStep ?: return null
+            return PrefabEditStep(merged, before, next.after)
+        }
     }
 }
 

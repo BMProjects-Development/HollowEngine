@@ -81,19 +81,32 @@ class ModelSceneInstance private constructor(
         if (replacement === model) return emptyList()
         val paths = replacement.nodePaths
         val definitions = replacement.scenes.getOrNull(replacement.scene)?.nodes.orEmpty()
+        fun relativePathOf(node: SceneObject): List<ScenePathSegment> {
+            val segments = ArrayList<ScenePathSegment>()
+            var current: SceneObject? = node
+            while (current != null && current !== root) {
+                if (!current.isSynthetic) {
+                    segments += ScenePathSegment(current.name, current.importedOccurrence ?: 1)
+                }
+                current = current.physicalParent
+            }
+            return segments.asReversed()
+        }
         val existing = imported.values.filterNot { it.isSynthetic || it.isRemoved }
-            .associateBy { it.address.importedPath }
+            .associateBy(::relativePathOf)
         val indices = HashSet<Int>()
 
         fun validate(definition: NodeDefinition, logicalPath: List<ScenePathSegment>) {
             require(indices.add(definition.index)) { "Duplicate model node index: ${definition.index}" }
             val path = if (definition.isSynthetic) logicalPath else {
                 val segment = checkNotNull(paths.segment(definition))
+                val nextPath = logicalPath + segment
                 val holder = if (logicalPath.isEmpty()) root else existing[logicalPath]
-                require(holder?.children?.none { it.createdId != null && it.name == segment.name } != false) {
+                val expectedExisting = existing[nextPath]
+                require(holder?.children?.none { it !== expectedExisting && it.createdId != null && it.name == segment.name } != false) {
                     "Imported node conflicts with created child: ${segment.name}"
                 }
-                logicalPath + segment
+                nextPath
             }
             definition.children.forEach { validate(it, path) }
         }
@@ -113,11 +126,20 @@ class ModelSceneInstance private constructor(
                 holder.importSynthetic(definition.name?.takeUnless(String::isBlank) ?: "Node_${definition.index}")
             } else {
                 val retained = remaining.remove(path)
-                if (retained == null) holder.importModelChild(checkNotNull(paths.segment(definition)))
-                else retained.also { failures.capture { it.moveWithinLogicalParent(holder) } }
+                if (retained == null) {
+                    val segment = checkNotNull(paths.segment(definition))
+                    holder.importedChild(segment)?.takeIf { it !in next.values && it.modelSource == null }
+                        ?: holder.importModelChild(segment)
+                } else if (retained.createdId == null) {
+                    retained.also { failures.capture { it.moveWithinLogicalParent(holder) } }
+                } else {
+                    retained
+                }
             }
             node.setModelSource(definition, definition.mesh?.primitives?.firstOrNull()?.weights)
-            if (node.importedRestTransform == null) node.localTransform.set(definition.baseTransform)
+            if (node.importedRestTransform == null && node.defaultRestTransform == null) {
+                node.localTransform.set(definition.baseTransform)
+            }
             next[definition.index] = node
             var geometry = definition.mesh != null
             definition.children.forEach { child ->
@@ -240,11 +262,15 @@ class ModelSceneInstance private constructor(
     /** Removes all imported model and rig nodes below [root] while leaving [root] and its authored children intact. */
     fun clearImported() {
         if (root.isRemoved) return
+        root.hasMountedModel = false
         setRigBones(ModelRig.EMPTY)
         reload(Model.EMPTY)
     }
 
-    override fun close() = root.remove()
+    override fun close() {
+        if (!root.isRemoved) root.hasMountedModel = false
+        root.remove()
+    }
 
     companion object {
         /** Constructs an independent instance below [parent], rolling back if the asset is invalid. */
@@ -253,8 +279,10 @@ class ModelSceneInstance private constructor(
 
         internal fun mount(root: SceneObject, model: Model): ModelSceneInstance {
             try {
+                root.hasMountedModel = true
                 return ModelSceneInstance(root).also { it.reload(model) }
             } catch (exception: Exception) {
+                root.hasMountedModel = false
                 try {
                     root.remove()
                 } catch (cleanup: Exception) {

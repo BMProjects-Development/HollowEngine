@@ -67,7 +67,7 @@ class SceneSourceAndTemplateTest {
         val saved = Scene(SceneContext.SERVER).use { scene ->
             val world = scene.create("world")
             val turret = world.create("turret_1")
-            turret.setSceneSource(SceneSource.Prefab(turretId.toString()))
+            turret.setSceneSource(SceneSource(turretId.toString()))
 
             val barrel = assertNotNull(turret.importedChild(ScenePathSegment("barrel")))
             assertNull(barrel.createdId)
@@ -106,7 +106,7 @@ class SceneSourceAndTemplateTest {
             val replica = replicaScene.create("turret_1")
             SceneTreeData.apply(replica, saved, syncOnly = false)
 
-            assertEquals(SceneSource.Prefab(turretId.toString()), replica.sceneSource)
+            assertEquals(SceneSource(turretId.toString()), replica.sceneSource)
             val barrel = assertNotNull(replica.importedChild(ScenePathSegment("barrel")))
             assertNotNull(replica.importedChild(ScenePathSegment("scope")))
             assertEquals(BuiltInMeshIds.SPHERE, (barrel.component(barrelMeshId) as Mesh).meshId)
@@ -126,15 +126,15 @@ class SceneSourceAndTemplateTest {
         val loopA = "$namespace:loop_a".rl
         val loopB = "$namespace:loop_b".rl
         stored[loopA] = capturePrefab { root ->
-            root.create("child_b").setSceneSource(SceneSource.Prefab(loopB.toString()))
+            root.create("child_b").setSceneSource(SceneSource(loopB.toString()))
         }
         stored[loopB] = capturePrefab { root ->
-            root.create("child_a").setSceneSource(SceneSource.Prefab(loopA.toString()))
+            root.create("child_a").setSceneSource(SceneSource(loopA.toString()))
         }
 
         Scene(SceneContext.SERVER).use { scene ->
             val root = scene.create("root")
-            root.setSceneSource(SceneSource.Prefab(loopA.toString()))
+            root.setSceneSource(SceneSource(loopA.toString()))
             val childB = assertNotNull(root.importedChild(ScenePathSegment("child_b")))
             val childA = assertNotNull(childB.importedChild(ScenePathSegment("child_a")))
             // The recursive link back to loop_a is skipped cleanly.

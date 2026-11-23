@@ -1,3 +1,6 @@
 {
-  "npc_tool": "Developer Tool"
+  "npc_tool": "Developer Tool",
+  "prefab_spawn_egg": "Prefab",
+  "prefab_spawn_egg.named": "Prefab: %s",
+  "prefab_spawn_egg.empty": "No prefab assigned"
 }

@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import kotlinx.serialization.KSerializer
-
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
@@ -30,7 +29,7 @@ internal object SceneComponentData {
     ) {
         if (owner is SceneObject) {
             owner.applyRemovedDefaults(removedDefaults) { id ->
-                !syncOnly || owner.defaultComponents?.get(id)?.let(::synced) != false
+                !syncOnly || owner.defaultComponents?.get(id)?.value?.let(::synced) != false
             }
         }
         for (key in tag.allKeys) {
@@ -46,9 +45,9 @@ internal object SceneComponentData {
         }
         if (owner is SceneObject) {
             val removed = owner.removedDefaults.orEmpty()
-            for ((id, defaultValue) in owner.defaultComponents.orEmpty()) {
-                if (id !in removed && !tag.contains(id.toString()) && (!syncOnly || synced(defaultValue))) {
-                    put(owner, id, Value(defaultValue, true))
+            for ((id, defaultEntry) in owner.defaultComponents.orEmpty()) {
+                if (id !in removed && !tag.contains(id.toString()) && (!syncOnly || synced(defaultEntry.value))) {
+                    put(owner, id, Value(defaultEntry.value, defaultEntry.enabled))
                 }
             }
         }

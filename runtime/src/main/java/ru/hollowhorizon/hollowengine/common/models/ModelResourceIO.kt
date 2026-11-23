@@ -10,6 +10,11 @@ object ModelResourceIO {
     fun exists(location: ResourceLocation): Boolean =
         folderPath(location)?.let(Files::isRegularFile) == true || classpathExists(location)
 
+    fun lastModifiedMillis(location: ResourceLocation): Long =
+        folderPath(location)?.takeIf(Files::isRegularFile)?.let {
+            runCatching { Files.getLastModifiedTime(it).toMillis() }.getOrDefault(-1L)
+        } ?: -1L
+
     fun open(location: ResourceLocation): InputStream =
         folderPath(location)
             ?.takeIf(Files::isRegularFile)

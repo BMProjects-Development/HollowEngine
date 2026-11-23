@@ -58,6 +58,14 @@ sealed interface SceneEdit {
     ) : SceneEdit {
         override fun inverse() = copy(before = after, after = before)
     }
+
+    @Serializable
+    @SerialName("source")
+    data class Source(
+        override val target: SceneAddress, val before: SceneSource?, val after: SceneSource?,
+    ) : SceneEdit {
+        override fun inverse() = copy(before = after, after = before)
+    }
 }
 
 /**
@@ -86,6 +94,10 @@ fun SceneEdit.applyTo(root: SceneObject, syncOnly: Boolean = false): Boolean {
             }
         }
         is SceneEdit.Branch -> applyBranch(node, syncOnly)
+        is SceneEdit.Source -> if (node.isSynthetic || node.isModelMount || node.sceneSource != before) false else {
+            node.setSceneSource(after)
+            true
+        }
     }
 }
 

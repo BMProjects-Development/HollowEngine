@@ -65,14 +65,7 @@ fun resolveIkNodeMatrix(address: SceneAddress?, reference: SceneObject): Mat4f? 
     var top = reference
     while (true) top = top.poseParent ?: break
     val modelRoot = top.parent
-    val target = if (address.instanceId == SceneAddress.SELF) {
-        modelRoot?.let { root ->
-            if (address.importedPath.isEmpty()) root
-            else root.createdId?.let { root.scene.resolve(SceneAddress(it, address.importedPath)) }
-        }
-    } else {
-        reference.scene.resolve(address)
-    } ?: return null
+    val target = reference.resolveAddress(address) ?: return null
     if (target === modelRoot) return Mat4f.IDENTITY
 
     val chain = ArrayList<SceneObject>()

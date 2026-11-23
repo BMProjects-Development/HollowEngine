@@ -35,6 +35,7 @@ public class NeoForgeClientEvents {
         modBus.addListener(NeoForgeClientEvents::registerRenderers);
         modBus.addListener(NeoForgeClientEvents::registerKeyMappings);
         modBus.addListener(NeoForgeClientEvents::registerReloadListeners);
+        modBus.addListener(NeoForgeClientEvents::registerItemColors);
 
     }
 
@@ -58,6 +59,10 @@ public class NeoForgeClientEvents {
 
     private static void registerKeyMappings(RegisterKeyMappingsEvent event) {
         events.onRegisterKeybindings(event::register);
+    }
+
+    private static void registerItemColors(RegisterColorHandlersEvent.Item event) {
+        events.onRegisterItemColors(event::register);
     }
 
     private static void onRenderTooltips(ItemTooltipEvent event) {

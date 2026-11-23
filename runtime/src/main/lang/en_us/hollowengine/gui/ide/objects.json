@@ -22,6 +22,11 @@
   "edit_conflict": "The edit was rejected. The scene has been refreshed from the server.",
   "prefab_read_failed": "Could not open the prefab: %s",
   "prefab_spawn_failed": "The server could not place this prefab. Check the component types and permissions.",
+  "prefab_base": "Base (model or prefab)",
+  "prefab_base_placeholder": "Model or parent prefab...",
+  "prefab_base_clear": "Clear base",
+  "prefab_diagnostics": "Warnings (%s)",
+  "prefab_remove_broken_op": "Remove broken operation",
   "new_prefab": "New Prefab",
   "delete": "Delete"
 }

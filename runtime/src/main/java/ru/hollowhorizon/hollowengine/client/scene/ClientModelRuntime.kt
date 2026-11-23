@@ -21,11 +21,12 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.meshSurfaces
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.models.assetMeshComponentId as commonAssetMeshComponentId
+import ru.hollowhorizon.hollowengine.common.models.rigComponentId as commonRigComponentId
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import java.nio.charset.StandardCharsets
 import java.util.*
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 
@@ -41,6 +42,8 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
     private val owner: SceneObject?
     private val componentId: UUID?
     private var spec: Model?
+    private val bindsDefaultComponents: Boolean
+    private var reloadingFromArmature = false
 
     private var ownedScene: Scene? = null
     private var mountedRoot: SceneObject? = null
@@ -135,6 +138,7 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
         this.owner = owner
         this.componentId = id
         this.spec = spec
+        this.bindsDefaultComponents = true
     }
 
     /** Direct standalone/test mount constructor backed by an explicit [flow] and optional [root]. */
@@ -142,10 +146,12 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
         flow: StateFlow<AssetModel>,
         location: ResourceLocation? = null,
         root: SceneObject? = null,
+        bindsDefaultComponents: Boolean = true,
     ) {
         this.owner = null
         this.componentId = null
         this.spec = null
+        this.bindsDefaultComponents = bindsDefaultComponents
         this.active = true
         val targetRoot = if (root != null) {
             root
@@ -279,7 +285,7 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
             return
         }
         unmountCurrent()
-        if (host.hasSourceCycle(SceneSource.Model(currentSpec.model))) {
+        if (host.hasSourceCycle(SceneSource(currentSpec.model))) {
             HollowEngine.LOGGER.warn("Skipping recursive model '{}'", currentSpec.model)
             return
         }
@@ -329,11 +335,13 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
                 if (owner != null && root.isModelMount || ownedScene != null) {
                     currentInstance.close()
                     if (owner != null && root.isModelMount && !root.isRemoved) root.remove()
-                } else {
+                } else if (bindsDefaultComponents) {
                     for ((node, ids) in previousComponents) {
                         if (!node.isRemoved) ids.forEach(node::removeDefaultComponent)
                     }
                     currentInstance.clearImported()
+                } else {
+                    root.hasMountedModel = false
                 }
             }
         }
@@ -343,10 +351,27 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
         val root = mountedRoot ?: return
         val currentInstance = instance ?: return
         if (root.isRemoved) return
-        val nextRig = authoredRig ?: RigAssets.of(location)
+        val assetLocation = location
+        if (!bindsDefaultComponents &&
+            !reloadingFromArmature &&
+            nextModel !== AssetModel.EMPTY &&
+            assetLocation != null &&
+            root.sceneSource != null &&
+            (!root.sourceReady || ModelPrefabImporter.isCachedModelStale(assetLocation, nextModel))
+        ) {
+            ModelPrefabImporter.invalidate(assetLocation)
+            reloadingFromArmature = true
+            try {
+                root.reloadSceneSource()
+            } finally {
+                reloadingFromArmature = false
+            }
+            return
+        }
+        val nextRig = authoredRig ?: RigAssets.of(assetLocation)
         if (currentInstance.model !== nextModel) {
             if (root.isModelMount) SceneTreeData.retainMountForReload(root)
-            else SceneTreeData.retainSourceOverrides(root)
+            else if (bindsDefaultComponents) SceneTreeData.retainSourceOverrides(root)
             currentInstance.reload(nextModel)
                 .forEach { HollowEngine.LOGGER.warn("Model reload removed scene node {}", it) }
         }
@@ -373,7 +398,9 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
         }
         observers = builtObservers
         buildVersion++
-        bindComponents(root, currentInstance, nextRig, ready = location == null || nextModel !== AssetModel.EMPTY)
+        if (bindsDefaultComponents) {
+            bindComponents(root, currentInstance, nextRig, ready = assetLocation == null || nextModel !== AssetModel.EMPTY)
+        }
         dress()
         currentInstance.resetPose()
         currentInstance.applyRigPose(nextRig)
@@ -390,8 +417,9 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
     }
 
     private fun bindComponents(root: SceneObject, currentInstance: ModelSceneInstance, rig: ModelRig, ready: Boolean) {
+        val assetId = location?.toString().orEmpty()
         val retained = buildMap<SceneObject, Set<UUID>> {
-            for ((node, entries) in componentEntries(root, currentInstance, rig)) {
+            for ((node, entries) in collectModelDefaultComponents(root, currentInstance, assetId, rig)) {
                 if (entries.isEmpty()) continue
                 val ids = LinkedHashSet<UUID>()
                 for ((id, component) in entries) {
@@ -411,10 +439,12 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
         importedComponents = retained
         if (ready) {
             if (root.isModelMount) {
-                SceneTreeData.activateMount(root, syncOnly = true)
-            } else {
+                SceneTreeData.activateMount(root, syncOnly = root.deferredSyncOnly)
+                root.deferredSyncOnly = false
+            } else if (!root.sourceReady) {
                 root.sourceReady = true
-                SceneTreeData.applyDeferredOverrides(root, syncOnly = true)
+                SceneTreeData.applyDeferredOverrides(root, root.deferredSyncOnly)
+                root.deferredSyncOnly = false
             }
         }
     }
@@ -422,45 +452,14 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
     private fun respecComponents(rig: ModelRig) {
         val root = mountedRoot ?: return
         val currentInstance = instance ?: return
-        for ((node, entries) in componentEntries(root, currentInstance, rig)) {
+        val assetId = location?.toString().orEmpty()
+        for ((node, entries) in collectModelDefaultComponents(root, currentInstance, assetId, rig)) {
             if (node.isRemoved) continue
             for ((id, component) in entries) {
                 if (!node.accepts(component)) continue
                 node.setDefaultComponent(id, component)
             }
         }
-    }
-
-    private fun componentEntries(
-        root: SceneObject,
-        currentInstance: ModelSceneInstance,
-        rig: ModelRig,
-    ): Sequence<Pair<SceneObject, List<Pair<UUID, Any>>>> {
-        val assetId = location?.toString().orEmpty()
-        return sequenceOf(root to rig.attachments.map { rigComponentId(it.rigId) to it }) + currentInstance.poseNodesByIndex.values.asSequence()
-            .map { node ->
-                val list = ArrayList<Pair<UUID, Any>>()
-                val definition = node.source as NodeDefinition
-                val bone = rig.bone(node.poseName)
-                definition.mesh?.primitives?.forEachIndexed { index, primitive ->
-                    val materialName = bone?.material ?: primitive.material.name
-                    val material =
-                        if (materialName.isNotEmpty()) MaterialRef.Model(materialName) else MaterialRef.Default
-                    list += assetMeshComponentId(index) to Mesh(
-                        source = MeshSource.Asset(assetId, node.poseName, index),
-                        material = material,
-                    )
-                }
-                val specs = bone?.attachments ?: defaultItemSlotsFor(node.poseName)
-                for (spec in specs) list += rigComponentId(spec.rigId) to spec
-                node to list
-            }
-    }
-
-    private fun defaultItemSlotsFor(boneName: String): List<Any> = when (boneName) {
-        "RightHandItem" -> listOf(ItemSlot(slot = RigItemSlot.MAINHAND))
-        "LeftHandItem" -> listOf(ItemSlot(slot = RigItemSlot.OFFHAND))
-        else -> emptyList()
     }
 
     private fun dress() {
@@ -511,11 +510,107 @@ class ClientModelMount : ComponentLifecycle, AutoCloseable {
 
         internal fun ofRoot(root: SceneObject): ClientModelMount? = mountsByRoot[root]
 
-        /** Mounts a [SceneSource.Model] asset directly onto [owner] without creating a sub-mount wrapper. */
-        internal fun mountOnSource(owner: SceneObject, asset: String): ClientModelMount {
+        /** Mounts a [ModelArmature] onto an already prefab-populated [owner] without owning default components. */
+        internal fun mountArmature(owner: SceneObject, asset: String): ClientModelMount {
             val (resolvedFlow, resolvedLocation) = resolveModelFlow(asset)
-            return ClientModelMount(resolvedFlow, location = resolvedLocation, root = owner)
+            return ClientModelMount(resolvedFlow, location = resolvedLocation, root = owner, bindsDefaultComponents = false)
         }
+
+        internal fun ensureClientImporterHooks() {
+            if (ModelPrefabImporter.clientModelProvider == null) {
+                ModelPrefabImporter.clientModelProvider = { location ->
+                    testModelFlowResolver?.invoke(location.toString())?.value?.takeIf { it !== AssetModel.EMPTY }
+                        ?: runCatching { HollowModelManager.getLoadedOrNull(location) }.getOrNull()
+                }
+            }
+            if (ModelPrefabImporter.clientPendingCheck == null) {
+                ModelPrefabImporter.clientPendingCheck = { location ->
+                    testModelFlowResolver?.invoke(location.toString())?.value === AssetModel.EMPTY
+                }
+            }
+            if (ModelPrefabImporter.clientAsyncModelAvailable == null) {
+                ModelPrefabImporter.clientAsyncModelAvailable = { location ->
+                    testModelFlowResolver?.invoke(location.toString()) != null ||
+                        ModelResourceIO.exists(location) ||
+                        runCatching { HollowModelManager.hasResource(location) }.getOrDefault(false)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Client-side `@Runtime` lifecycle bound to [ModelArmature]: drives animation, skinning, materials,
+ * and async client model reload sync without owning the prefab's node tree or default components.
+ */
+class ClientModelArmature(
+    private val owner: SceneObject,
+    @Suppress("unused")
+    private val id: UUID,
+    private var spec: ModelArmature,
+) : ComponentLifecycle, ArmatureLifecycle {
+    internal var mount: ClientModelMount? = null
+        private set
+    private var active = false
+    private var removed = false
+
+    override fun activate() {
+        active = true
+        if (!removed && mount == null && !owner.isRemoved && !owner.scene.isClosed) {
+            owner.scene.defer(::mountArmature)
+        }
+    }
+
+    override fun change(value: Any) {
+        val next = value as? ModelArmature ?: return
+        if (next.model == spec.model) return
+        spec = next
+        if (!owner.isRemoved && !owner.scene.isClosed) {
+            owner.scene.defer(::remountArmature)
+        }
+    }
+
+    override fun suspend() {
+        active = false
+    }
+
+    override fun remove() {
+        active = false
+        removed = true
+        val current = mount
+        mount = null
+        if (current != null) {
+            if (owner.scene.isClosed) {
+                current.close()
+            } else {
+                owner.scene.defer { current.close() }
+            }
+        } else if (!owner.isRemoved) {
+            owner.hasMountedModel = false
+        }
+    }
+
+    override fun syncArmatureAfterPrefabReload() {
+        if (!active || removed || owner.isRemoved || owner.scene.isClosed) return
+        val current = mount
+        if (current != null && current.isMounted) {
+            current.reloadAsset()
+        } else {
+            owner.scene.defer(::mountArmature)
+        }
+    }
+
+    private fun mountArmature() {
+        if (!active || removed || owner.isRemoved || owner.scene.isClosed || mount != null) return
+        ClientModelMount.ensureClientImporterHooks()
+        mount = ClientModelMount.mountArmature(owner, spec.model)
+    }
+
+    private fun remountArmature() {
+        val current = mount
+        mount = null
+        current?.close()
+        mountArmature()
     }
 }
 
@@ -533,8 +628,16 @@ fun mountModelFlow(
     root: SceneObject? = null,
 ): ClientModelMount = ClientModelMount(flow, location = location, root = root)
 
+internal var testModelFlowResolver: ((String) -> StateFlow<AssetModel>?)? = null
+
 private fun resolveModelFlow(model: String): Pair<StateFlow<AssetModel>, ResourceLocation?> {
     if (model.isBlank()) return MutableStateFlow(AssetModel.EMPTY) to null
+    testModelFlowResolver?.invoke(model)?.let { flow ->
+        return flow to ResourceLocation.tryParse(model)
+    }
+    ModelPrefabImporter.testModelResolver?.invoke(model)?.let { resolved ->
+        return MutableStateFlow(resolved) to ResourceLocation.tryParse(model)
+    }
     val location = ResourceLocation.tryParse(model) ?: run {
         HollowEngine.LOGGER.warn("Model path '{}' is not a valid resource location, using the fallback", model)
         ModelLoader.FALLBACK_MODEL
@@ -551,8 +654,11 @@ internal fun findEnclosingModelMount(node: SceneObject): ClientModelMount? {
     return null
 }
 
-internal fun SceneObject.modelMountOf(id: UUID): ClientModelMount? =
-    (componentLifecycle(id) as? ClientModelMount)?.takeIf { it.isMounted }
+internal fun SceneObject.modelMountOf(id: UUID): ClientModelMount? = when (val lifecycle = componentLifecycle(id)) {
+    is ClientModelMount -> lifecycle.takeIf { it.isMounted }
+    is ClientModelArmature -> lifecycle.mount?.takeIf { it.isMounted }
+    else -> null
+}
 
 internal fun SceneObject.firstActiveModelMount(): ClientModelMount? {
     for (id in components.keys) {
@@ -568,16 +674,7 @@ internal fun SceneObject.firstActiveModelMount(): ClientModelMount? {
  */
 internal fun resolveTargetModelMount(owner: SceneObject, targetAddress: SceneAddress?): ClientModelMount? {
     if (owner.isRemoved || !owner.isActive || owner.scene.isClosed) return null
-    val targetNode = when {
-        targetAddress == null -> owner
-        targetAddress.instanceId == SceneAddress.SELF -> {
-            val anchor = findEnclosingModelMount(owner)?.sceneRoot ?: owner
-            if (targetAddress.importedPath.isEmpty()) anchor
-            else anchor.createdId?.let { owner.scene.resolve(SceneAddress(it, targetAddress.importedPath)) }
-        }
-
-        else -> owner.scene.resolve(targetAddress)
-    } ?: return null
+    val targetNode = if (targetAddress == null) owner else owner.resolveAddress(targetAddress) ?: return null
 
     if (targetNode.isRemoved || !targetNode.isActive) return null
     ClientModelMount.ofRoot(targetNode)?.takeIf { it.isMounted }?.let { return it }
@@ -593,7 +690,7 @@ internal fun SceneModelRef.resolveClientMount(): ClientModelMount? =
     if (binding != null) owner.modelMountOf(binding)
     else ClientModelMount.ofRoot(owner)?.takeIf { it.isMounted }
 
-/** Collects every active [ClientModelMount] in this branch (both direct [SceneSource.Model] and [Model] components). */
+/** Collects every active [ClientModelMount] in this branch ([ModelArmature] and legacy [Model] components). */
 internal fun SceneObject.activeModelMounts(): List<ClientModelMount> = buildList {
     fun visit(node: SceneObject) {
         if (node.isRemoved || !node.isActive) return
@@ -614,10 +711,9 @@ internal fun SceneObject.ensureModelsReady() {
     for (child in physicalChildren.toList()) child.ensureModelsReady()
 }
 
-internal fun rigComponentId(rigId: String): UUID = UUID.nameUUIDFromBytes(rigId.toByteArray(StandardCharsets.UTF_8))
+internal fun rigComponentId(rigId: String): UUID = commonRigComponentId(rigId)
 
-internal fun assetMeshComponentId(primitiveIndex: Int): UUID =
-    UUID.nameUUIDFromBytes("hollowengine:asset_mesh:$primitiveIndex".toByteArray(StandardCharsets.UTF_8))
+internal fun assetMeshComponentId(primitiveIndex: Int): UUID = commonAssetMeshComponentId(primitiveIndex)
 
 private fun canUpdateRig(current: ModelRig, next: ModelRig): Boolean {
     if (current.bones.keys != next.bones.keys) return false

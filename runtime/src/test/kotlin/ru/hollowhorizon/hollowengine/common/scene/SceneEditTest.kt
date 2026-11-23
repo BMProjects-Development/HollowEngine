@@ -531,22 +531,22 @@ class SceneEditTest {
         Scene(context).use { scene ->
             val root = scene.create("root")
             val blankMount = root.createModelMount("blank", asset = "")
-            assertFalse(blankMount.hasSourceCycle(SceneSource.Model("")))
+            assertFalse(blankMount.hasSourceCycle(SceneSource("")))
 
             val mountA = root.createModelMount("a", asset = "test:a")
             val boneA = mountA.importChild("hand")
             val mountB = boneA.createModelMount("b", asset = "test:b")
             val boneB = mountB.importChild("tip")
-            assertTrue(boneB.hasSourceCycle(SceneSource.Model("test:a")))
-            assertTrue(boneB.hasSourceCycle(SceneSource.Model("test:b")))
-            assertFalse(boneB.hasSourceCycle(SceneSource.Model("test:c")))
+            assertTrue(boneB.hasSourceCycle(SceneSource("test:a")))
+            assertTrue(boneB.hasSourceCycle(SceneSource("test:b")))
+            assertFalse(boneB.hasSourceCycle(SceneSource("test:c")))
 
             var current = root
             repeat(10) { depth ->
                 current = current.createModelMount("m$depth", asset = "test:m$depth").importChild("node")
             }
-            assertFalse(current.hasSourceCycle(SceneSource.Model("test:m10")))
-            assertTrue(current.hasSourceCycle(SceneSource.Model("test:m0")))
+            assertFalse(current.hasSourceCycle(SceneSource("test:m10")))
+            assertTrue(current.hasSourceCycle(SceneSource("test:m0")))
         }
     }
 

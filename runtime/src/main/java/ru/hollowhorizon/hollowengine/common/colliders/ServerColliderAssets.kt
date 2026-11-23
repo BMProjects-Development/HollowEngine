@@ -45,6 +45,7 @@ object ServerColliderAssets : ResourceManagerReloadListener {
     override fun onResourceManagerReload(resourceManager: ResourceManager) {
         cache.clear()
         ServerModelAnimationMetadata.clearCache()
+        ModelPrefabImporter.invalidate()
     }
 
     private fun load(model: String): Assets {

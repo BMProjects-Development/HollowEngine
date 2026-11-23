@@ -186,15 +186,18 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     }
 
     fun remove(id: UUID): Boolean = owner.scene.mutate {
+        val failures = SceneFailures()
+        removeInMutation(id, failures).also { failures.throwIfAny() }
+    }
+
+    internal fun removeInMutation(id: UUID, failures: SceneFailures): Boolean {
         checkAttached()
         val wasIsolated = isolatesChildren
-        val entry = entries.remove(id) ?: return@mutate false
+        val entry = entries.remove(id) ?: return false
         changed()
-        val failures = SceneFailures()
         entry.finish(owner, id, failures)
         updateTemplateIsolation(wasIsolated, failures)
-        failures.throwIfAny()
-        true
+        return true
     }
 
     fun refresh(failures: SceneFailures, active: Boolean) {

@@ -178,7 +178,7 @@ class ScenePrefabTest {
             val snbtBytes = ByteArrayOutputStream().also { prefab.write(it) }.toByteArray()
             assertFalse(ScenePrefab.isBinaryNbt(snbtBytes))
             val text = snbtBytes.decodeToString()
-            assertTrue("contents:" in text)
+            assertTrue("ops:" in text)
             assertTrue("hello" in text)
 
             val tag = NBTFormat.serialize(ScenePrefab.serializer(), prefab)
@@ -198,6 +198,40 @@ class ScenePrefabTest {
                 assertEquals(Label("hello"), fromBinary.component(binding))
                 assertEquals(listOf("child"), fromBinary.children.map { it.name })
             }
+        }
+    }
+
+    @Test
+    fun `legacy contents snbt prefab still reads into explicit ops`() {
+        val labelId = UUID.nameUUIDFromBytes("legacy-label".encodeToByteArray())
+        val childId = UUID.nameUUIDFromBytes("legacy-child".encodeToByteArray())
+        val legacySnbt = """
+            {
+              contents: {
+                components: {
+                  "$labelId": {
+                    data: { text: "from-legacy" },
+                    enabled: 1b,
+                    type: "test:prefab_label"
+                  }
+                },
+                children: [
+                  {
+                    id: [I; ${childId.mostSignificantBits.ushr(32).toInt()}, ${childId.mostSignificantBits.toInt()}, ${childId.leastSignificantBits.ushr(32).toInt()}, ${childId.leastSignificantBits.toInt()}],
+                    name: "legacy_child",
+                    enabled: 1b,
+                    components: {}
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val prefab = ScenePrefab.read(legacySnbt.byteInputStream())
+        Scene(Context()).use { scene ->
+            val target = scene.create("target")
+            prefab.applyTo(target)
+            assertEquals(Label("from-legacy"), target.component(labelId))
+            assertEquals(listOf("legacy_child"), target.children.map { it.name })
         }
     }
 

@@ -48,8 +48,8 @@ internal object VfxBranch {
         if (!ScenePrefab.isBinaryNbt(bytes)) {
             val text = bytes.decodeToString().removePrefix("\uFEFF")
             val snbt = if (text.isBlank()) null else runCatching { TagParser.parseTag(text) }.getOrNull()
-            if (snbt != null && snbt.contains("contents", Tag.TAG_COMPOUND.toInt())) {
-                return NBTFormat.deserialize(ScenePrefab.serializer(), snbt)
+            if (snbt != null && (snbt.contains("ops") || snbt.contains("contents"))) {
+                return ScenePrefab.readTag(snbt)
             }
             return LegacyVfxMigration.readLegacyPrefab(bytes, text)
         }
