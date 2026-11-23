@@ -15,7 +15,6 @@ import ru.hollowhorizon.hollowengine.common.entities.objects.migrateStandaloneRi
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.montages.MontagePlayback
 import ru.hollowhorizon.hollowengine.common.npcs.NpcAnimationRuntime
-import ru.hollowhorizon.hollowengine.common.scene.ROOT_MODEL_COMPONENT_ID
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 
@@ -46,6 +45,7 @@ internal data class LegacyPlayerArmsComponent(
 internal object LegacyEntityComponentsMigration {
     val serializersModule: SerializersModule = SerializersModule {
         polymorphic(Any::class) {
+            subclass(Model::class, Model.serializer())
             subclass(LegacyAnimationsComponent::class, LegacyAnimationsComponent.serializer())
             subclass(LegacyMaterialsComponent::class, LegacyMaterialsComponent.serializer())
             subclass(LegacyPlayerArmsComponent::class, LegacyPlayerArmsComponent.serializer())
@@ -104,11 +104,8 @@ internal object LegacyEntityComponentsMigration {
         val existing = state.sceneObjectOrNull?.sceneModels(includeDisabled = true).orEmpty()
         if (existing.isNotEmpty()) return
         val root = state.sceneObject
-        if (model.rig == ModelRig.EMPTY) {
-            root.setSceneSource(model.model.takeIf(String::isNotBlank)?.let(::SceneSource))
-        } else {
-            root.attach(model, ROOT_MODEL_COMPONENT_ID)
-        }
+        model.model.takeIf(String::isNotBlank)?.let { root.setSceneSource(SceneSource(it)) }
+        if (model.rig != ModelRig.EMPTY) migrateRigOntoScene(root, model.rig)
     }
 
     private fun migrateAnimations(state: HollowAttachments, legacy: LegacyAnimationsComponent) {

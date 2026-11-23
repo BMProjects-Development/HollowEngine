@@ -39,11 +39,9 @@ internal class HollowIdePrefabDocument(bytes: ByteArray) : HollowIdeFileDocument
 
     fun edit(edit: SceneEdit, mergeKey: String? = null): Boolean {
         if (readOnly || edit == edit.inverse()) return false
-        val targetNode = root.resolveEditTarget(edit.target) ?: return false
-        if (isInsideModelMount(targetNode)) return false
+        root.resolveEditTarget(edit.target) ?: return false
         if (edit is SceneEdit.Move) {
-            val destination = root.resolveEditTarget(edit.after) ?: return false
-            if (isInsideModelMount(destination)) return false
+            root.resolveEditTarget(edit.after) ?: return false
         }
         val previousPrefab = prefab
         val precomputed = PrefabOpEditor.applySceneEdit(previousPrefab, root, edit)
@@ -108,7 +106,7 @@ internal class HollowIdePrefabDocument(bytes: ByteArray) : HollowIdeFileDocument
         prefab = target
         root.setSceneSource(null)
         for (child in root.children.toList()) {
-            if (!child.isRemoved && !child.isModelMount) child.remove()
+            if (!child.isRemoved) child.remove()
         }
         for (id in root.components.keys.toList()) {
             root.detach(id)
@@ -135,7 +133,6 @@ internal class HollowIdePrefabDocument(bytes: ByteArray) : HollowIdeFileDocument
 
     private fun clearAuthoredOverrides(node: SceneObject, isRoot: Boolean) {
         for (child in node.children.toList()) {
-            if (child.isModelMount) continue
             if (child.createdId != null) {
                 if (!child.isRemoved) child.remove()
             } else {
@@ -172,9 +169,6 @@ internal class HollowIdePrefabDocument(bytes: ByteArray) : HollowIdeFileDocument
             node.setEnabled(node.defaultEnabled)
         }
     }
-
-    private fun isInsideModelMount(node: SceneObject): Boolean =
-        generateSequence(node) { it.physicalParent }.any { it.isModelMount }
 
     private fun refreshDiagnostics() {
         diagnostics = ScenePrefabs.evaluate(prefab, "<editor>", emptySet(), root.scene.context.side).diagnostics

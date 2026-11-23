@@ -32,15 +32,13 @@ class ColliderPoseAssets(val rig: ModelRig, val animator: Animator?, val model: 
  */
 internal class ColliderPoseTrack(
     val assets: ColliderPoseAssets,
-    /** What the entity hangs on its model, over the rig file; a track is made again when it changes. */
-    val own: ModelRig,
     private val assetsOf: (String) -> ColliderPoseAssets?,
     private val logicalSide: LogicalSide,
     val owner: SceneObject? = null,
     private val modelName: String = "",
 ) : AutoCloseable {
     /** The rig before montages; what they hang on it and animate is laid over it tick by tick. */
-    private val rig = assets.rig.overlay(own)
+    private val rig = assets.rig
     private var current = buildScene(rig)
     private val posed: PosedModel get() = current.posed
 
@@ -165,12 +163,11 @@ internal class EntityColliderTrack(
             val assets = if (need) assetsOf(node.model) else null
             if (assets == null) continue
             keepIds += node.id
-            val own = node.rig
             var track = modelTracks[node.id]
-            if (track == null || track.assets !== assets || track.own != own || track.owner !== node.owner) {
+            if (track == null || track.assets !== assets || track.owner !== node.owner) {
                 track?.close()
                 track = ColliderPoseTrack(
-                    assets, own, assetsOf, logicalSide, node.owner, node.model,
+                    assets, assetsOf, logicalSide, node.owner, node.model,
                 )
                 modelTracks[node.id] = track
             }
@@ -204,7 +201,7 @@ internal class EntityColliderTrack(
             val host = hostLinearMatrix(entity, 1f)
             val origin = hostPosition(entity, 1f)
             entity.sceneObjectOrNull?.let { root ->
-                combined.addAll(root.placeSceneColliders(host, origin, includeModelMounts = false))
+                combined.addAll(root.placeSceneColliders(host, origin, includeModelRigs = false))
             }
         }
 
@@ -236,7 +233,7 @@ internal class ColliderPoseTracks(
      */
     fun track(entity: Entity, advance: Boolean = false): EntityColliderTrack? {
         val nodes = entity.sceneModels()
-        val hasDirect = entity.sceneObjectOrNull?.collectSceneColliderSpecs(includeModelMounts = false)?.isNotEmpty() == true
+        val hasDirect = entity.sceneObjectOrNull?.collectSceneColliderSpecs(includeModelRigs = false)?.isNotEmpty() == true
         val existingRuntime = AttachmentRegistry.attachmentsOrNull(entity)?.runtime
         if (nodes.isEmpty() && !hasDirect) {
             existingRuntime?.remove(this)

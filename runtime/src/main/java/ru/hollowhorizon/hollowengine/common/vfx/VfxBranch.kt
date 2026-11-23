@@ -68,13 +68,12 @@ internal object VfxBranch {
         root.components.values.firstNotNullOfOrNull { (it as? VfxComponent)?.takeIf { value -> value.timeline != null } }
 
     fun children(root: SceneObject): List<SceneObject> =
-        root.children.filterNot { it.isModelMount || clock(it) != null }
+        root.children.filterNot { clock(it) != null }
 
     fun drawsMesh(node: SceneObject, binding: UUID): Boolean {
         var parent = node.parent
         while (parent != null) {
             if (clock(parent) != null) return usesMesh(settings(node)) && meshBinding(node) == binding
-            if (parent.isModelMount) break
             parent = parent.parent
         }
         return false
@@ -130,7 +129,7 @@ internal object VfxBranch {
         val previous = HashMap<String, SceneObject>()
         fun index(owner: SceneObject) {
             for (child in owner.children) {
-                if (child.isModelMount || clock(child) != null) continue
+                if (clock(child) != null) continue
                 previous.putIfAbsent(alias(child), child)
                 index(child)
             }
@@ -140,7 +139,7 @@ internal object VfxBranch {
         val ids = HashSet<UUID>()
         fun children(owner: SceneObject?, specs: List<VfxNodeSpec>): ListTag {
             val nested =
-                owner?.children.orEmpty().filter { !it.isModelMount && clock(it) != null && it.createdId != null }
+                owner?.children.orEmpty().filter { clock(it) != null && it.createdId != null }
             val names = nested.mapTo(HashSet()) { it.name }
             return ListTag().apply {
                 for (child in nested) {
@@ -210,7 +209,6 @@ internal object VfxBranch {
                             )
                         )
                         put("components", components)
-                        old?.mounts?.let { put("mounts", it.copy()) }
                         old?.unresolvedOverrides?.let { put("overrides", it.copy()) }
                         val children = children(old, spec.children)
                         if (children.isNotEmpty()) put("children", children)
@@ -234,7 +232,6 @@ internal object VfxBranch {
         )
         SceneTreeData.apply(root, CompoundTag().apply {
             put("components", components)
-            root.mounts?.let { put("mounts", it.copy()) }
             root.unresolvedOverrides?.let { put("overrides", it.copy()) }
             val children = children(root, effect.nodes)
             if (children.isNotEmpty()) put("children", children)

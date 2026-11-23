@@ -27,17 +27,20 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.MaterialTexelMasks
 import ru.hollowhorizon.hollowengine.client.models.internal.renameMaterials
 import ru.hollowhorizon.hollowengine.client.models.obj.ObjModelLoader
+import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.textures.GlTexture
 import ru.hollowhorizon.hollowengine.client.utils.stream
 import ru.hollowhorizon.hollowengine.common.coroutines.scopeAsync
 import ru.hollowhorizon.hollowengine.common.events.ClientEvent
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.ModelMetadata
-import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
@@ -130,13 +133,23 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
             return
         }
 
-        val swap = ModelReloadCoordinator.resolveSwap(flow.value, update, Model.EMPTY)
+        val previous = flow.value
+        val swap = ModelReloadCoordinator.resolveSwap(previous, update, Model.EMPTY)
         flow.value = swap.next
         swap.retired?.let(::destroyLater)
+        if (swap.next !== previous) {
+            notifyModelPublished(location)
+        }
 
         if (!update.exists && location !in catalog.locations) {
             models.remove(location, flow)
         }
+    }
+
+    internal fun notifyModelPublished(location: ResourceLocation) {
+        ModelPrefabImporter.invalidate(location)
+        Scene.reloadDependentSources(LogicalSide.CLIENT, location)
+        ClientModelMount.syncLocation(location)
     }
 
     private suspend fun prepareModelUpdate(

@@ -34,7 +34,7 @@ internal class WorldSceneUndo {
         val visible = edit.before ?: return false
         val parent = root.resolveEditTarget(edit.target) ?: return false
         val child = parent.scene.resolve(SceneAddress(edit.id))?.takeIf { it.parent === parent } ?: return false
-        if (child.isModelMount || child.editBranchData(syncOnly = true) != visible) return false
+        if (child.editBranchData(syncOnly = true) != visible) return false
         val full = child.editBranchData(syncOnly = false)
         try {
             child.remove()

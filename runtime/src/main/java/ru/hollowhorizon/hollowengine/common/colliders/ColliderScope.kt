@@ -74,7 +74,7 @@ internal fun ModelRig.withNestedColliders(
  */
 internal class EntityRigs(private val fileRigOf: (String) -> ModelRig) {
     private data class CacheKey(val owner: EntityRigs, val nodeId: UUID)
-    private class Cached(val file: ModelRig, val own: ModelRig, val montages: List<Any>, val rig: ModelRig)
+    private class Cached(val file: ModelRig, val montages: List<Any>, val rig: ModelRig)
 
     fun of(entity: Entity, node: SceneModelRef): ModelRig {
         val file = fileRigOf(node.model)
@@ -86,12 +86,12 @@ internal class EntityRigs(private val fileRigOf: (String) -> ModelRig) {
         val key = montageKey(moments)
         val runtime = AttachmentRegistry.attachmentsOrNull(entity)?.runtime
         val cacheKey = CacheKey(this, node.id)
-        runtime?.getOrNull<Cached>(cacheKey)?.takeIf { it.file === file && it.own === node.rig && it.montages == key }?.let { return it.rig }
+        runtime?.getOrNull<Cached>(cacheKey)?.takeIf { it.file === file && it.montages == key }?.let { return it.rig }
 
         val visited = setOfNotNull(node.model.takeIf(String::isNotBlank))
-        val rig = file.overlay(node.rig).withMontages(moments).rig.withNestedColliders(fileRigOf, visited)
+        val rig = file.withMontages(moments).rig.withNestedColliders(fileRigOf, visited)
         runtime?.remove(cacheKey)
-        runtime?.getOrPut(cacheKey) { Cached(file, node.rig, key, rig) }
+        runtime?.getOrPut(cacheKey) { Cached(file, key, rig) }
         return rig
     }
 
@@ -101,7 +101,7 @@ internal class EntityRigs(private val fileRigOf: (String) -> ModelRig) {
             addAll(of(entity, node).colliders)
         }
         entity.sceneObjectOrNull?.let { root ->
-            addAll(root.collectSceneColliderSpecs(includeModelMounts = false))
+            addAll(root.collectSceneColliderSpecs(includeModelRigs = false))
         }
     }
 }

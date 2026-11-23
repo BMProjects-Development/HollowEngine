@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -119,27 +120,15 @@ object ModelPrefabImporter {
             }
             val segment = paths.segment(definition) ?: return
             val nodePath = parentPath + segment
-            val poseName = definition.name ?: "Node_${definition.index}"
             ops += PrefabOp.AddNode(
                 parent = parentPath,
                 name = segment.name,
                 pose = SceneTreeData.writePose(definition.baseTransform),
                 enabled = definition.visible,
             )
-            definition.mesh?.primitives?.forEachIndexed { index, primitive ->
-                val materialName = primitive.material.name
-                val material = if (materialName.isNotEmpty()) MaterialRef.Model(materialName) else MaterialRef.Default
-                encodeComponent(
-                    Mesh(source = MeshSource.Asset(assetId, poseName, index), material = material),
-                    enabled = true,
-                )?.let { tag ->
-                    ops += PrefabOp.SetComponent(nodePath, assetMeshComponentId(index), tag)
-                }
-            }
-            for (slot in defaultItemSlotsFor(poseName)) {
-                val itemSlot = slot as? ItemSlot ?: continue
-                encodeComponent(itemSlot, enabled = true)?.let { tag ->
-                    ops += PrefabOp.SetComponent(nodePath, rigComponentId(itemSlot.rigId), tag)
+            for ((componentId, component) in defaultComponentsFor(assetId, definition)) {
+                encodeComponent(component, enabled = true)?.let { tag ->
+                    ops += PrefabOp.SetComponent(nodePath, componentId, tag)
                 }
             }
             for (child in definition.children) visit(child, nodePath)
@@ -148,6 +137,75 @@ object ModelPrefabImporter {
         val rootNodes = model.scenes.getOrNull(model.scene)?.nodes.orEmpty()
         for (node in rootNodes) visit(node, emptyList())
         return ScenePrefab.of(base = null, ops = ops)
+    }
+
+    /**
+     * Binds default `Mesh` and `ItemSlot` components onto direct/in-memory mounted pose nodes (used by raw `mountModelFlow`).
+     */
+    internal fun bindDirectModelComponents(
+        root: SceneObject,
+        location: ResourceLocation?,
+        model: Model,
+        previous: Map<SceneObject, Set<UUID>>,
+    ): Map<SceneObject, Set<UUID>> {
+        if (model === Model.EMPTY) {
+            cleanStaleDirectComponents(previous, emptyMap())
+            return emptyMap()
+        }
+        val assetId = location?.toString().orEmpty()
+        val retained = LinkedHashMap<SceneObject, Set<UUID>>()
+        fun visit(node: SceneObject) {
+            if (node.isRemoved) return
+            val definition = node.modelSource as? NodeDefinition
+            if (definition != null && !definition.isAddedBone) {
+                val ids = LinkedHashSet<UUID>()
+                for ((id, component) in defaultComponentsFor(assetId, definition)) {
+                    if (!node.accepts(component)) continue
+                    node.setDefaultComponent(id, component)
+                    ids += id
+                }
+                if (ids.isNotEmpty()) retained[node] = ids
+            }
+            for (child in node.physicalChildren) {
+                if (child.createdId == null) visit(child)
+            }
+        }
+        for (child in root.physicalChildren) {
+            if (child.createdId == null) visit(child)
+        }
+        cleanStaleDirectComponents(previous, retained)
+        return retained
+    }
+
+    private fun cleanStaleDirectComponents(
+        previous: Map<SceneObject, Set<UUID>>,
+        retained: Map<SceneObject, Set<UUID>>,
+    ) {
+        for ((node, oldIds) in previous) {
+            if (node.isRemoved) continue
+            val keep = retained[node].orEmpty()
+            for (id in oldIds) {
+                if (id !in keep) node.removeDefaultComponent(id)
+            }
+        }
+    }
+
+    private fun defaultComponentsFor(assetId: String, definition: NodeDefinition): List<Pair<UUID, Any>> = buildList {
+        val poseName = definition.name ?: "Node_${definition.index}"
+        definition.mesh?.primitives?.forEachIndexed { index, primitive ->
+            val materialName = primitive.material.name
+            val material = if (materialName.isNotEmpty()) MaterialRef.Model(materialName) else MaterialRef.Default
+            add(
+                assetMeshComponentId(index) to Mesh(
+                    source = MeshSource.Asset(assetId, poseName, index),
+                    material = material,
+                ),
+            )
+        }
+        for (slot in defaultItemSlotsFor(poseName)) {
+            val itemSlot = slot as? ItemSlot ?: continue
+            add(rigComponentId(itemSlot.rigId) to itemSlot)
+        }
     }
 
     private fun encodeComponent(value: Any, enabled: Boolean) =

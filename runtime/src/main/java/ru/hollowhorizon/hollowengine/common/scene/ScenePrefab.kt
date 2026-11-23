@@ -28,28 +28,26 @@ import java.util.UUID
 class ScenePrefab private constructor(
     val base: String? = null,
     val ops: List<PrefabOp> = emptyList(),
-    val mounts: CompoundTag? = null,
     @Transient
     internal val pending: Boolean = false,
 ) {
     fun withBase(base: String?): ScenePrefab =
-        ScenePrefab(base?.takeIf(String::isNotBlank), ops, mounts, pending)
+        ScenePrefab(base?.takeIf(String::isNotBlank), ops, pending)
 
     fun withOps(ops: List<PrefabOp>): ScenePrefab =
-        ScenePrefab(base, ops.toList(), mounts, pending)
+        ScenePrefab(base, ops.toList(), pending)
 
     fun withOp(op: PrefabOp): ScenePrefab =
-        ScenePrefab(base, ops + op, mounts, pending)
+        ScenePrefab(base, ops + op, pending)
 
     fun withoutOp(index: Int): ScenePrefab =
         if (index !in ops.indices) this
-        else ScenePrefab(base, ops.filterIndexed { i, _ -> i != index }, mounts, pending)
+        else ScenePrefab(base, ops.filterIndexed { i, _ -> i != index }, pending)
 
     fun write(output: OutputStream) {
         val tag = NBTFormat.serialize(serializer(), this)
         if (tag is CompoundTag) {
             if (base == null) tag.remove("base")
-            if (mounts == null) tag.remove("mounts")
         }
         val text = SnbtPrinterTagVisitor("  ", 0, ArrayList()).visit(tag) + "\n"
         output.write(text.toByteArray(Charsets.UTF_8))
@@ -78,7 +76,6 @@ class ScenePrefab private constructor(
         val previousSource = owner.sceneSource
         val previousSyncOnly = owner.deferredSyncOnly
         val previousDeferredOverrides = owner.unresolvedOverrides?.copy()
-        val previousMounts = owner.mounts?.copy()
         if (base != null && owner.sceneSource?.location != base) {
             owner.deferredSyncOnly = syncOnly
             owner.setSceneSource(SceneSource(base))
@@ -92,9 +89,7 @@ class ScenePrefab private constructor(
                 preserveIds = preserveIds,
                 remapSelf = shouldRemapSelf,
             ).applyOps(owner, ops)
-            mounts?.takeUnless { it.isEmpty }?.let { applyMounts(owner, it, syncOnly, preserveIds) }
         } catch (failure: Exception) {
-            owner.mounts = previousMounts
             if (base != null && owner.sceneSource != previousSource) {
                 owner.unresolvedOverrides = previousDeferredOverrides
                 owner.deferredSyncOnly = previousSyncOnly
@@ -140,19 +135,7 @@ class ScenePrefab private constructor(
             val baseLocation = owner.sceneSource?.location
             val ops = ArrayList<PrefabOp>()
             captureNode(owner, emptyList(), isRoot = true, ops)
-            val mounts = captureMounts(owner)
-            return ScenePrefab(baseLocation, PrefabOpEditor.normalizeInternalAddresses(owner, ops), mounts)
-        }
-
-        private fun captureMounts(owner: SceneObject): CompoundTag? {
-            val mounts = owner.mounts?.copy() ?: CompoundTag()
-            for (child in owner.children) {
-                val mountKey = child.modelMountKey ?: continue
-                if (child.sourceReady) {
-                    mounts.put(mountKey.toString(), SceneTreeData.write(child, syncOnly = false))
-                }
-            }
-            return mounts.takeUnless { it.isEmpty }
+            return ScenePrefab(baseLocation, PrefabOpEditor.normalizeInternalAddresses(owner, ops))
         }
 
         internal fun insert(parent: SceneObject, id: UUID, data: CompoundTag, syncOnly: Boolean) {
@@ -229,18 +212,9 @@ class ScenePrefab private constructor(
                         ops += PrefabOp.SetComponent(path, id, encoded)
                     }
                 }
-                if (node.sceneSource != null && !isRoot) {
-                    // Imported overrides under a child MountPrefab stay as relative ops targeting `path + ...`.
-                    for (child in node.children) {
-                        if (child.isModelMount) continue
-                        val childPath = path + segmentOf(child)
-                        captureNode(child, childPath, isRoot = false, ops)
-                    }
-                } else {
-                    for (child in node.children) {
-                        if (child.isModelMount) continue
-                        captureNode(child, path + segmentOf(child), isRoot = false, ops)
-                    }
+                for (child in node.children) {
+                    val childPath = path + segmentOf(child)
+                    captureNode(child, childPath, isRoot = false, ops)
                 }
                 return
             }
@@ -262,7 +236,6 @@ class ScenePrefab private constructor(
                 }
             }
             for (child in node.children) {
-                if (child.isModelMount) continue
                 captureNode(child, path + segmentOf(child), isRoot = false, ops)
             }
         }
@@ -277,8 +250,7 @@ class ScenePrefab private constructor(
             val rootSource = legacyBases.firstOrNull() ?: SceneTreeData.readSource(contents)
             val ops = ArrayList<PrefabOp>()
             collectOpsFromTag(emptyList(), contents, ops, includePlacement = false)
-            val mounts = (contents.get("mounts") as? CompoundTag)?.takeUnless { it.isEmpty }?.copy()
-            return ScenePrefab(rootSource?.location, ops, mounts)
+            return ScenePrefab(rootSource?.location, ops)
         }
 
         private fun collectOpsFromTag(
@@ -389,7 +361,6 @@ class ScenePrefab private constructor(
             val rollback = ArrayDeque<() -> Unit>()
             val pendingComponentWrites = ArrayList<Triple<SceneObject, UUID, SceneComponentData.Value>>()
             val pendingActivations = ArrayList<SceneObject>()
-            val pendingSources = ArrayList<Pair<SceneObject, SceneSource>>()
 
             fun lookupTarget(path: List<ScenePathSegment>): SceneObject? {
                 nodesByPath[path]?.let { return it }
@@ -421,7 +392,7 @@ class ScenePrefab private constructor(
                             if (existing != null) {
                                 require(existing.parent === parentNode) { "Prefab object $targetId has another parent" }
                             }
-                            require(parentNode.children.none { it !== existing && !it.isModelMount && it.name == name }) {
+                            require(parentNode.children.none { it !== existing && it.name == name }) {
                                 "Prefab name '$name' conflicts with an existing child"
                             }
                             val node = existing ?: parentNode.create(name, targetId).also { created ->
@@ -446,7 +417,17 @@ class ScenePrefab private constructor(
                                 }
                             }
                             if (isMount) {
-                                pendingSources += node to SceneSource(op.prefab)
+                                val nextSource = SceneSource(op.prefab)
+                                if (node.sceneSource != nextSource) {
+                                    val prevSource = node.sceneSource
+                                    val prevSyncOnly = node.deferredSyncOnly
+                                    rollback.addFirst {
+                                        node.deferredSyncOnly = prevSyncOnly
+                                        node.setSceneSource(prevSource)
+                                    }
+                                    node.deferredSyncOnly = syncOnly
+                                    node.setSceneSource(nextSource)
+                                }
                             }
                             nodesByPath[fullPath] = node
                         }
@@ -548,16 +529,6 @@ class ScenePrefab private constructor(
                     }
                     SceneComponentData.put(node, id, value)
                 }
-                for ((node, source) in pendingSources) {
-                    val prevSource = node.sceneSource
-                    val prevSyncOnly = node.deferredSyncOnly
-                    rollback.addFirst {
-                        node.deferredSyncOnly = prevSyncOnly
-                        node.setSceneSource(prevSource)
-                    }
-                    node.deferredSyncOnly = syncOnly
-                    node.setSceneSource(source)
-                }
                 for (node in pendingActivations) {
                     rollback.addFirst { node.setEnabled(false) }
                     node.setEnabled(true)
@@ -576,56 +547,5 @@ class ScenePrefab private constructor(
 
         private fun instanceId(sourceId: UUID): UUID =
             UUID.nameUUIDFromBytes("$prefix/$sourceId".encodeToByteArray())
-    }
-
-    private fun applyMounts(
-        owner: SceneObject,
-        sourceMounts: CompoundTag,
-        syncOnly: Boolean,
-        preserveIds: Boolean,
-    ) {
-        var modifiedPending = false
-        for (keyStr in sourceMounts.allKeys) {
-            val key = runCatching { UUID.fromString(keyStr) }.getOrNull() ?: continue
-            val rawMount = sourceMounts.getCompound(keyStr)
-            val mountAnchor = SceneAddress(UUID.nameUUIDFromBytes("${owner.address}/$key".encodeToByteArray()))
-            val existingMount = owner.children.firstOrNull { it.modelMountKey == key }
-            if (existingMount != null && existingMount.sourceReady) {
-                val mountOps = ArrayList<PrefabOp>()
-                collectOpsFromTag(emptyList(), rawMount, mountOps, includePlacement = false)
-                Application(
-                    anchor = mountAnchor,
-                    scene = owner.scene,
-                    syncOnly = syncOnly,
-                    preserveIds = preserveIds,
-                    remapSelf = false,
-                ).applyOps(existingMount, mountOps)
-            } else {
-                val remapped = if (preserveIds) rawMount.copy() else remapMountTag(rawMount, mountAnchor.instanceId.toString())
-                val targetMounts = owner.mounts ?: CompoundTag().also { owner.mounts = it }
-                targetMounts.put(keyStr, remapped)
-                modifiedPending = true
-            }
-        }
-        if (modifiedPending) owner.markBranchChanged()
-    }
-
-    private fun remapMountTag(nodeTag: CompoundTag, idSeed: String): CompoundTag {
-        val copy = nodeTag.copy()
-        remapMountEntries(copy.getList("children", Tag.TAG_COMPOUND.toInt()), idSeed)
-        remapMountEntries(copy.getList("overrides", Tag.TAG_COMPOUND.toInt()), idSeed)
-        return copy
-    }
-
-    private fun remapMountEntries(entries: ListTag, idSeed: String) {
-        for (i in 0 until entries.size) {
-            val entry = entries.getCompound(i)
-            if (entry.hasUUID("id")) {
-                val origId = entry.getUUID("id")
-                entry.putUUID("id", UUID.nameUUIDFromBytes("$idSeed/$origId".encodeToByteArray()))
-            }
-            remapMountEntries(entry.getList("children", Tag.TAG_COMPOUND.toInt()), idSeed)
-            remapMountEntries(entry.getList("overrides", Tag.TAG_COMPOUND.toInt()), idSeed)
-        }
     }
 }

@@ -10,20 +10,20 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimat
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstanceMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.isNodeVisible
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
+import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.ModelPoseDriver
-import ru.hollowhorizon.hollowengine.client.scene.modelMountOf
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
-import ru.hollowhorizon.hollowengine.client.scene.rigComponentId
+import ru.hollowhorizon.hollowengine.client.scene.testModelFlowResolver
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
-import ru.hollowhorizon.hollowengine.common.attachments.components.Model as ModelSpec
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.models.Mesh as MeshComponent
+import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.Montage
 import ru.hollowhorizon.hollowengine.common.models.MontageAssets
@@ -34,6 +34,7 @@ import ru.hollowhorizon.hollowengine.common.models.RigBone
 import ru.hollowhorizon.hollowengine.common.models.RigBoneOrigin
 import ru.hollowhorizon.hollowengine.common.models.RigPose
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
+import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.scene.Scene as ObjectScene
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
@@ -181,9 +182,10 @@ class ModelInstanceIsolationTests {
 
     @Test
     fun `nested model scene survives parent asset and rig rebuilds`() {
-        val modelDescriptor = ComponentDescriptor("test:nested_model".rl, ModelSpec::class, ModelSpec.serializer())
-        val registeredHere = ComponentDescriptorRegistry.descriptorOrNull(ModelSpec::class) == null
-        if (registeredHere) ComponentDescriptorRegistry.register(modelDescriptor)
+        val swordAsset = Model(0, listOf(Scene(listOf(NodeDefinition(0, "blade", mutableListOf(), TrsTransformF())))), emptySet())
+        val swordLoc = "test:models/sword_nested.gltf"
+        testModelFlowResolver = { loc -> if (loc == swordLoc) MutableStateFlow(swordAsset) else null }
+        ModelPrefabImporter.invalidate()
         try {
             fun model(offset: Float): Model {
                 val hand = NodeDefinition(1, "hand", mutableListOf(), TrsTransformF())
@@ -195,24 +197,22 @@ class ModelInstanceIsolationTests {
             }
             val flow = MutableStateFlow(model(1f))
             val attachment = mountModelFlow(flow)
-            val sword = ModelSpec(model = "", id = "sword")
-            val rig = ModelRig(bones = mapOf("hand" to RigBone(attachments = listOf(sword))))
-            attachment.rig = rig
             val hand = attachment.findNode("hand")!!
-            val swordId = rigComponentId(sword.id)
-            val first = hand.modelMountOf(swordId)!!
-            val nestedRoot = first.sceneRoot
+            val nestedRoot = hand.create("sword").apply {
+                setSceneSource(SceneSource(swordLoc))
+            }
+            val first = ClientModelMount.ofRoot(nestedRoot)!!
             assertSame(hand, nestedRoot.physicalParent)
             first.transform.translate(0f, 1f, 0f)
             val addition = nestedRoot.create("added")
             val moved = RigPose(position = Vec3f(0f, 2f, 0f))
-            attachment.rig = rig.withBone("hand", RigBone(attachments = listOf(sword), pose = moved))
+            attachment.rig = ModelRig(bones = mapOf("hand" to RigBone(pose = moved)))
             attachment.sceneInstance.resetPose()
             attachment.sceneInstance.applyRigPose(attachment.rig)
             attachment.sceneInstance.applyAuthoredConstraints()
 
             assertSame(hand, attachment.findNode("hand"))
-            assertSame(first, hand.modelMountOf(swordId))
+            assertSame(first, ClientModelMount.ofRoot(nestedRoot))
             assertEquals(3f, nestedRoot.worldTransform.getTranslation().y)
             assertSame(nestedRoot.worldTransform, first.globalMatrix)
 
@@ -220,21 +220,22 @@ class ModelInstanceIsolationTests {
 
             attachment.ensureReady()
 
-            val afterReload = attachment.findNode("hand")!!.modelMountOf(swordId)!!
+            val afterReload = ClientModelMount.ofRoot(attachment.findNode("hand")!!.children.single { it === nestedRoot })!!
             assertSame(first, afterReload)
             assertSame(nestedRoot, afterReload.sceneRoot)
-            assertSame(addition, nestedRoot.children.single())
+            assertTrue(addition in nestedRoot.children)
 
-            attachment.rig = rig.copy(bones = rig.bones + ("extra" to RigBone(origin = RigBoneOrigin("hand"))))
-            val afterRigChange = attachment.findNode("hand")!!.modelMountOf(swordId)!!
+            attachment.rig = attachment.rig.copy(bones = attachment.rig.bones + ("extra" to RigBone(origin = RigBoneOrigin("hand"))))
+            val afterRigChange = ClientModelMount.ofRoot(attachment.findNode("hand")!!.children.single { it === nestedRoot })!!
             assertSame(first, afterRigChange)
-            assertSame(addition, nestedRoot.children.single())
+            assertTrue(addition in nestedRoot.children)
             attachment.findNode("hand")!!.remove()
             assertTrue(nestedRoot.isRemoved)
             assertNull(attachment.findNode("hand"))
             attachment.close()
         } finally {
-            if (registeredHere) ComponentDescriptorRegistry.unregisterDescriptor(modelDescriptor.id)
+            testModelFlowResolver = null
+            ModelPrefabImporter.invalidate()
         }
     }
 

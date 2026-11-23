@@ -24,7 +24,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
 import ru.hollowhorizon.hollowengine.common.attachments.editor.canEditEntities
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
-import ru.hollowhorizon.hollowengine.common.models.ServerSceneModels
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
@@ -96,11 +95,7 @@ class EditWorldScenePacket(
         if (entity.isRemoved || entity.uuid != entityUuid) return
         val root = entity.sceneObject
         if (runCatching {
-                ServerSceneModels.prepare(root, edit.target)
-                if (edit is SceneEdit.Move) ServerSceneModels.prepare(root, edit.after)
-                val applied = WorldSceneUndo.apply(player, entityUuid, root, edit, operation, restore)
-                if (applied) ServerSceneModels.pruneStaleMounts(entity, root)
-                applied
+                WorldSceneUndo.apply(player, entityUuid, root, edit, operation, restore)
             }.getOrDefault(false)) {
             EntityStateSync.markDirty(entity)
             if (entity is WorldObjectEntity) entity.onComponentsChanged()

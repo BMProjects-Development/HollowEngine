@@ -23,7 +23,6 @@ import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.sounds.*
 import ru.hollowhorizon.hollowengine.common.utils.PlayerPermissions
@@ -88,9 +87,9 @@ internal object GameViewportDrop {
     private fun prefabFor(path: String, face: Direction): ScenePrefab {
         SceneAssetDrop.read(path)?.let { return it }
         val asset = projectPathReference(path)
+        if (HollowModelManager.supports(asset)) return ScenePrefab.of(base = asset)
         return worldObjectPrefab {
             when {
-                HollowModelManager.supports(asset) -> attach(Model(asset))
                 AudioFileExtensions.any { asset.endsWith(it, ignoreCase = true) } -> attach(
                     Sound(
                         id = "sound", source = asset,

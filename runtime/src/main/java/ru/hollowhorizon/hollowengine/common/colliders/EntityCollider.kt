@@ -9,8 +9,9 @@ import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.hostYawDegrees
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
+import ru.hollowhorizon.hollowengine.common.models.hasModelArmature
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.utils.math.*
@@ -64,7 +65,7 @@ internal fun ModelRig.placeCollidersOnPose(
  * Places every enabled [Collider] in this active [SceneObject] branch onto the world
  * around [origin]. [toEntity] transforms scene space to linear world space around [origin].
  *
- * When [includeModelMounts] is false, subtrees under mounted models (`isModelMount`) are skipped so
+ * When [includeModelRigs] is false, colliders overlaid from mounted model rigs are skipped so
  * tick-based collider tracks can combine posed models with standalone `SceneObject` colliders without
  * duplicating mounted models.
  */
@@ -72,15 +73,13 @@ internal fun SceneObject.placeSceneColliders(
     toEntity: Mat4f,
     origin: Vec3,
     alignedScaleMatrix: Mat4f = toEntity,
-    includeModelMounts: Boolean = true,
+    includeModelRigs: Boolean = true,
 ): List<EntityCollider> {
     if (isRemoved || !isActive) return emptyList()
-    if (!includeModelMounts && isModelMount) return emptyList()
     val placed = ArrayList<EntityCollider>()
     fun visit(node: SceneObject, modelScale: Mat4f) {
         if (node.isRemoved || !node.isActive) return
-        if (!includeModelMounts && node.isModelMount) return
-        val nextModelScale = if (node.isModelMount && modelScale === toEntity) {
+        val nextModelScale = if ((node.hasMountedModel || node.hasModelArmature()) && modelScale === toEntity) {
             toEntity.mul(node.worldTransform, MutableMat4f())
         } else {
             modelScale
@@ -91,8 +90,9 @@ internal fun SceneObject.placeSceneColliders(
             val boneName = if (node.modelSource != null) node.poseName else null
             for ((id, component) in node.components) {
                 if (component !is Collider || !node.componentEnabled(id)) continue
+                if (!includeModelRigs && id in node.rigOverlayComponentIds.orEmpty()) continue
                 val transform = holder ?: toEntity.mul(node.worldTransform, MutableMat4f()).also { holder = it }
-                val alignedScale = if (node.modelSource == null && modelScale === toEntity) transform else nextModelScale
+                val alignedScale = if (node.modelSource == null) transform else nextModelScale
                 placed += EntityCollider(component.id, boneName, component, component.place(transform, alignedScale, origin))
             }
         }
@@ -106,18 +106,17 @@ internal fun SceneObject.placeSceneColliders(
  * Collects every enabled [Collider] in this active [SceneObject] branch.
  */
 internal fun SceneObject.collectSceneColliderSpecs(
-    includeModelMounts: Boolean = true,
+    includeModelRigs: Boolean = true,
 ): List<Pair<String?, Collider>> {
     if (isRemoved || !isActive) return emptyList()
-    if (!includeModelMounts && isModelMount) return emptyList()
     val specs = ArrayList<Pair<String?, Collider>>()
     fun visit(node: SceneObject) {
         if (node.isRemoved || !node.isActive) return
-        if (!includeModelMounts && node.isModelMount) return
         if (node.modelSource == null || node.acceptsPose) {
             val boneName = if (node.modelSource != null) node.poseName else null
             for ((id, component) in node.components) {
                 if (component is Collider && node.componentEnabled(id)) {
+                    if (!includeModelRigs && id in node.rigOverlayComponentIds.orEmpty()) continue
                     specs += boneName to component
                 }
             }

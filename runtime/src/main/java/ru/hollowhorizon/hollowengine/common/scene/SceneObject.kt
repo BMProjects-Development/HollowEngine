@@ -19,12 +19,13 @@ class SceneObject internal constructor(
     createdId: UUID?,
     occurrence: Int,
     internal val isSynthetic: Boolean = false,
-    internal val modelMountKey: UUID? = null,
     sceneSource: SceneSource? = null,
 ) : ComponentOwner {
     var createdId: UUID? = createdId
         private set
-    internal val isModelMount: Boolean get() = modelMountKey != null
+
+    internal fun dependsOn(dependency: ResourceLocation): Boolean =
+        dependency in resolvedDependencies || sceneSource?.location?.let(ScenePrefabs::parse) == dependency
 
     fun hasSourceCycle(source: SceneSource): Boolean {
         val parsed = ScenePrefabs.parse(source.location) ?: return false
@@ -44,7 +45,6 @@ class SceneObject internal constructor(
         private set
     internal var resolvedDependencies: Set<ResourceLocation> = emptySet()
 
-    internal var mounts: CompoundTag? = null
     internal var unresolvedOverrides: ListTag? = null
     internal var pendingSourceOps: List<PrefabOp>? = null
     internal var customSourceReloader: (() -> Unit)? = null
@@ -54,6 +54,7 @@ class SceneObject internal constructor(
     internal var sourceDefaultComponents: MutableSet<UUID>? = null
     internal var sourceManagedSources = false
     internal var hasMountedModel = false
+    internal var rigOverlayComponentIds: Set<UUID>? = null
     internal var defaultComponents: MutableMap<UUID, DefaultComponent>? = null
     internal var removedDefaults: MutableSet<UUID>? = null
     internal var physicalParent: SceneObject? = physicalParent
@@ -281,22 +282,6 @@ class SceneObject internal constructor(
         scene.createObject(this, name, id).also(::addChild)
     }
 
-    internal fun createModelMount(
-        name: String,
-        id: UUID = UUID.randomUUID(),
-        key: UUID = id,
-        asset: String? = null,
-    ): SceneObject = scene.mutate {
-        checkAttached()
-        scene.createObject(
-            this,
-            name,
-            id,
-            modelMountKey = key,
-            sceneSource = asset?.takeIf(String::isNotBlank)?.let(::SceneSource),
-        ).also(::addChild)
-    }
-
     internal fun setMountSource(source: SceneSource?) {
         sceneSource = source
     }
@@ -304,7 +289,7 @@ class SceneObject internal constructor(
     /** Links or clears an external [SceneSource] (`.prefab` or model asset) on this node. */
     fun setSceneSource(source: SceneSource?) = scene.mutate {
         checkAttached()
-        require(!isSynthetic && !isModelMount) { "Cannot assign a scene source to an internal mount or synthetic node" }
+        require(!isSynthetic) { "Cannot assign a scene source to a synthetic node" }
         if (sceneSource == source) return@mutate
         val failures = SceneFailures()
         clearPrefabSourceContents(failures)
@@ -377,7 +362,7 @@ class SceneObject internal constructor(
     internal fun enclosingSourceRoot(): SceneObject {
         var current: SceneObject = this
         while (true) {
-            if (current.sceneSource != null || current.isModelMount || current.hasMountedModel) return current
+            if (current.sceneSource != null || current.hasMountedModel) return current
             val parent = current.physicalParent ?: return current
             current = parent
         }
@@ -386,7 +371,7 @@ class SceneObject internal constructor(
     internal fun enclosingSourceReady(): Boolean {
         var current: SceneObject? = this
         while (current != null) {
-            if (current.sceneSource != null || current.isModelMount || current.hasMountedModel) return current.sourceReady
+            if (current.sceneSource != null || current.hasMountedModel) return current.sourceReady
             current = current.physicalParent
         }
         return false
@@ -397,7 +382,7 @@ class SceneObject internal constructor(
         for (segment in path) {
             current = current.importedChild(segment)
                 ?: current.children.firstOrNull {
-                    !it.isModelMount && it.createdId != null && it.name == segment.name && segment.occurrence == 1
+                    it.createdId != null && it.name == segment.name && segment.occurrence == 1
                 }
                 ?: return null
         }
@@ -439,7 +424,7 @@ class SceneObject internal constructor(
 
     private fun promoteImportedDescendants() {
         for (child in physicalChildren.toList()) {
-            if (child.isSynthetic || child.isModelMount) continue
+            if (child.isSynthetic) continue
             if (child.createdId == null) {
                 val id = UUID.randomUUID()
                 val oldSegment = ScenePathSegment(child.name, child.occurrence)
@@ -468,7 +453,7 @@ class SceneObject internal constructor(
     }
 
     private fun uniqueAuthoredName(preferred: String): String {
-        val existing = children.filter { it.createdId != null && !it.isModelMount }.mapTo(HashSet()) { it.name }
+        val existing = children.filter { it.createdId != null }.mapTo(HashSet()) { it.name }
         if (preferred !in existing) return preferred
         var index = 2
         while ("$preferred ($index)" in existing) index++
@@ -479,7 +464,7 @@ class SceneObject internal constructor(
         checkAttached()
         require(name.isNotBlank()) { "Scene object name cannot be blank" }
         val siblings = children
-        require(siblings.none { it.createdId != null && !it.isModelMount && it.name == name }) { "Duplicate sibling name: $name" }
+        require(siblings.none { it.createdId != null && it.name == name }) { "Duplicate sibling name: $name" }
         val occurrence =
             (siblings.asSequence().filter { it.createdId == null && it.name == name }.maxOfOrNull { it.occurrence }
                 ?: 0) + 1
@@ -538,7 +523,7 @@ class SceneObject internal constructor(
         var changed = false
         for (index in children.indices) {
             val child = children[index]
-            if (child.createdId == null || child.isModelMount) continue
+            if (child.createdId == null) continue
             val expected = ordered[next++]
             if (child !== expected) {
                 children[index] = expected
@@ -785,12 +770,12 @@ class SceneObject internal constructor(
 
         fun add(child: SceneObject) {
             if (child.createdId == null) imported[ScenePathSegment(child.name, child.occurrence)] = child
-            else if (!child.isModelMount) createdNames.add(child.name)
+            else createdNames.add(child.name)
         }
 
         fun remove(child: SceneObject) {
             if (child.createdId == null) imported.remove(ScenePathSegment(child.name, child.occurrence))
-            else if (!child.isModelMount) createdNames.remove(child.name)
+            else createdNames.remove(child.name)
         }
 
         fun promote(oldSegment: ScenePathSegment, child: SceneObject) {

@@ -13,7 +13,6 @@ import ru.hollowhorizon.hollowengine.client.editor.WorldObjectEditing
 import ru.hollowhorizon.hollowengine.client.history.SceneEditStep
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.RigEditing
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.rigText
@@ -26,10 +25,8 @@ import ru.hollowhorizon.hollowengine.client.vfx.played
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
-import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.entities.objects.EditWorldScenePacket
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.RigAttachmentTypes
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -243,7 +240,7 @@ internal object WorldSceneComponentEditor {
         val entity = entity(ref) ?: return emptyList()
         val node = owner(entity, ref.path) ?: return emptyList()
         val items = addMenu(entity, node) + sceneNodeActivityItem(node) { apply(entity, it) }
-        if (node.createdId == null || node.isModelMount) return items
+        if (node.createdId == null) return items
         return items + UiDropdownItem(
             "${WorldObjectEditing.LANG}.remove_node".lang, mark = UiMenuParts.icon(PartIcons.REMOVE)
         ) {
@@ -269,9 +266,9 @@ internal object WorldSceneComponentEditor {
         val entity = entity(ref) ?: return null
         if (destination != null && (destination.uuid != ref.uuid || destination.path.componentId != null || destination.path.sceneAddress == null)) return null
         val node = owner(entity, ref.path) ?: return null
-        if (node.createdId == null || node.isModelMount) return null
+        if (node.createdId == null) return null
         val parent = if (destination == null) entity.sceneObject else owner(entity, destination.path) ?: return null
-        if (generateSequence(parent) { it.parent }.any { it === node } || parent.children.any { !it.isModelMount && it.name == node.name }) return null
+        if (generateSequence(parent) { it.parent }.any { it === node } || parent.children.any { it.name == node.name }) return null
         return Triple(entity, node, parent)
     }
 
@@ -309,23 +306,6 @@ internal object WorldSceneComponentEditor {
             ) {
                 val current = spec() ?: return
                 rewrite(entity, owner, id, current.copy(ownEffect = change(effect)), mergeKey, label, recorded)
-            }
-        }
-    }
-
-    fun rigEditing(entity: WorldObjectEntity, binding: SceneModelRef): RigEditing? {
-        val owner = binding.owner
-        val id = binding.binding ?: return null
-        fun model() = owner.component(id) as? Model
-        return object : RigEditing {
-            override val history get() = WorldHistory.history
-            override val rig get() = model()?.rig ?: ModelRig.EMPTY
-            override val occupied get() = RigAssets.of(ResourceLocation.tryParse(model()?.model.orEmpty())).overlay(rig)
-            override fun beginGesture() = history.begin()
-            override fun endGesture() = history.commit()
-            override fun edit(mergeKey: String?, label: UndoLabel?, change: (ModelRig) -> ModelRig) {
-                val current = model() ?: return
-                rewrite(entity, owner, id, current.copy(rig = change(current.rig)), mergeKey, label)
             }
         }
     }
