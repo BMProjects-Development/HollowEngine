@@ -434,6 +434,53 @@ class PrefabInheritanceTest {
     }
 
     @Test
+    fun `recovery only changes an operation belonging to the open layer`() {
+        val baseId = "$namespace:invalid_base".rl
+        val missing = listOf(ScenePathSegment("missing"))
+        val op = PrefabOp.SetComponent(missing, UUID.randomUUID(), encodeComponent(StyledNote("old")))
+        stored[baseId] = ScenePrefab.of(ops = listOf(op))
+        val child = ScenePrefab.of(baseId.toString(), listOf(op))
+        val bytes = ByteArrayOutputStream().also(child::write).toByteArray()
+        HollowIdePrefabDocument(bytes).use { doc ->
+            val inherited = doc.diagnostics.single { it.prefabId == baseId.toString() }
+            val local = doc.diagnostics.single(doc::ownsBrokenOp)
+            assertFalse(doc.removeBrokenOp(inherited))
+            assertFalse(doc.rebindBrokenOp(inherited, emptyList()))
+            assertTrue(doc.removeBrokenOp(local))
+            assertFalse(doc.removeBrokenOp(local))
+            assertEquals(listOf(op), stored.getValue(baseId).ops)
+            assertTrue(doc.history.undo())
+            assertEquals(listOf(op), doc.prefab.ops)
+        }
+    }
+
+    @Test
+    fun `integrated client and server cache different skeletons at the same location`() {
+        val client = buildModel(NodeDefinition(0, "cape", mutableListOf(), TrsTransformF()))
+        val server = buildModel(NodeDefinition(0, "collider", mutableListOf(), TrsTransformF()))
+        val previous = ModelPrefabImporter.clientModelProvider
+        val pending = ModelPrefabImporter.clientPendingCheck
+        try {
+            ModelPrefabImporter.testModelResolver = { server }
+            ModelPrefabImporter.clientModelProvider = { client }
+            ModelPrefabImporter.clientPendingCheck = null
+            for (firstSide in LogicalSide.entries) {
+                val id = "$namespace:models/${firstSide.name.lowercase()}.glb".rl
+                ModelPrefabImporter.getOrImport(id, firstSide)
+                fun load(side: LogicalSide) = assertNotNull(ModelPrefabImporter.getOrImport(id, side))
+                val authoritative = load(LogicalSide.SERVER)
+                assertEquals("collider", authoritative.ops.filterIsInstance<PrefabOp.AddNode>().single().name)
+                assertEquals("cape", load(LogicalSide.CLIENT).ops.filterIsInstance<PrefabOp.AddNode>().single().name)
+                ModelPrefabImporter.invalidate(LogicalSide.CLIENT)
+                assertSame(authoritative, load(LogicalSide.SERVER))
+            }
+        } finally {
+            ModelPrefabImporter.clientModelProvider = previous
+            ModelPrefabImporter.clientPendingCheck = pending
+        }
+    }
+
+    @Test
     fun `HollowIdePrefabDocument tracks explicit ops base diagnostics resets undo redo and SELF normalization`() {
         val baseId = "$namespace:doc_base".rl
         val noteId = UUID.nameUUIDFromBytes("doc-note".toByteArray())
@@ -460,7 +507,7 @@ class PrefabInheritanceTest {
             assertEquals(PrefabDiagnosticKind.MISSING_TARGET_NODE, doc.diagnostics.single().kind)
 
             // Rebind broken op to BaseBone and test undo/redo.
-            assertTrue(doc.rebindBrokenOp(0, listOf(ScenePathSegment("BaseBone"))))
+            assertTrue(doc.rebindBrokenOp(doc.diagnostics.single(), listOf(ScenePathSegment("BaseBone"))))
             assertTrue(doc.diagnostics.isEmpty())
             assertEquals(StyledNote("broken"), doc.root.importedChild(ScenePathSegment("BaseBone"))!!.component(noteId))
 

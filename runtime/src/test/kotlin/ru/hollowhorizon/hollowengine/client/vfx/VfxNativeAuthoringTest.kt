@@ -1,23 +1,33 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
 import net.minecraft.nbt.NbtIo
+import net.minecraft.server.packs.resources.ResourceManager
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
+import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
+import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.toReadablePath
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
+import ru.hollowhorizon.hollowengine.common.scene.PrefabOp
+import ru.hollowhorizon.hollowengine.common.scene.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
+import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
 import ru.hollowhorizon.hollowengine.common.scene.applyTo
 import ru.hollowhorizon.hollowengine.common.scene.editComponentData
@@ -27,6 +37,7 @@ import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
+import java.nio.file.Files
 import java.util.UUID
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -50,6 +61,70 @@ class VfxNativeAuthoringTest {
 
     @AfterTest
     fun unregister() = descriptors.forEach { ComponentDescriptorRegistry.unregisterDescriptor(it.id) }
+
+    @Test
+    fun `dropping an effect links the source while an explicitly pasted copy stays independent`() {
+        val directory = DirectoryManager.HOLLOW_ENGINE.resolve("assets/test/vfx")
+        val path = Files.createTempFile(Files.createDirectories(directory), "source_", ".vfx")
+        val variant = Files.createTempFile(directory, "variant_", ".vfx")
+        val nestedPath = Files.createTempFile(directory, "nested_", ".vfx")
+        val nestedId = assertNotNull(SceneAssetDrop.effectReference(nestedPath.toReadablePath()))
+        val file = HollowIdeFileDrag(path.toReadablePath())
+        val location = assertNotNull(SceneAssetDrop.effectReference(file.path))
+        try {
+            assertNull(SceneAssetDrop.effectReference("assets/effect.vfx"))
+            assertNull(SceneAssetDrop.effectReference("assets//effect.vfx"))
+            Files.write(path, legacy())
+            Files.write(nestedPath, legacy())
+
+            Scene(ClientSceneContext()).use { scene ->
+                val root = scene.create("world")
+                val edit = assertNotNull(SceneAssetDrop.mountInsertion(file, root))
+                assertTrue(edit.applyTo(root, syncOnly = true))
+                val linked = assertNotNull(scene.resolve(SceneAddress(edit.id)))
+                assertEquals(location.toString(), linked.sceneSource?.location)
+                val copied = assertNotNull(SceneAssetDrop.copyInsertion(file, root))
+                assertTrue(copied.applyTo(root, syncOnly = true))
+                val independent = assertNotNull(scene.resolve(SceneAddress(copied.id)))
+                assertNull(independent.sceneSource)
+                val nested = ScenePathSegment("nested", 1)
+                val emitter = ScenePathSegment(linked.children.single().name, 1)
+                val variantPrefab = ScenePrefab.of(base = location.toString(), ops = listOf(
+                    PrefabOp.MountPrefab(name = nested.name, prefab = nestedId.toString()),
+                    PrefabOp.SetEnabled(listOf(nested, emitter), false),
+                ))
+                Files.newOutputStream(variant).use(variantPrefab::write)
+                val variantEdit = assertNotNull(SceneAssetDrop.copyInsertion(HollowIdeFileDrag(variant.toReadablePath()), root))
+                assertTrue(variantEdit.applyTo(root, syncOnly = true))
+                val variantCopy = assertNotNull(scene.resolve(SceneAddress(variantEdit.id)))
+                assertNull(variantCopy.sceneSource)
+                assertFalse(assertNotNull(variantCopy.resolveRelative(listOf(nested, emitter))).enabled)
+                val saved = PrefabOpEditor.applySceneEdit(ScenePrefab.empty(), root, variantEdit)
+                val bytes = ByteArrayOutputStream().also(saved::write).toByteArray()
+                val reopened = scene.create("reopened")
+                ScenePrefab.read(bytes.inputStream()).applyTo(reopened)
+                assertFalse(assertNotNull(reopened.children.single().resolveRelative(listOf(nested, emitter))).enabled)
+                val instance = VfxInstance(linked, "linked", VfxEnvironment.EMPTY)
+                assertTrue(instance.adoptScenePlacement(linked))
+                val local = linked.create("local")
+                val updated = VfxBranch.import(VfxEffect(nodes = listOf(VfxPlaneSpec(id = "replacement", name = "updated"))))
+                Files.newOutputStream(path).use(updated::write)
+                ScenePrefabs.reloadEffect(location, LogicalSide.CLIENT, ResourceManager.Empty.INSTANCE)
+                assertTrue(linked.children.any { it.name == "updated" })
+                assertTrue(local in linked.children)
+                assertFalse(independent.children.any { it.name == "updated" })
+                assertNotNull(VfxBranch.project(independent).node("emitter"))
+                assertNotNull(VfxBranch.project(variantCopy).node("emitter"))
+                instance.close()
+            }
+        } finally {
+            Files.deleteIfExists(nestedPath)
+            ScenePrefabs.reloadEffect(nestedId, LogicalSide.CLIENT, ResourceManager.Empty.INSTANCE)
+            Files.deleteIfExists(variant)
+            Files.deleteIfExists(path)
+            ScenePrefabs.reloadEffect(location, LogicalSide.CLIENT, ResourceManager.Empty.INSTANCE)
+        }
+    }
 
     @Test
     fun `legacy file is edited and reopened as a scene with curves on their owners`() {

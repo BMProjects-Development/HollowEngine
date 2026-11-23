@@ -26,8 +26,12 @@ object ModelPrefabImporter {
         val prefab: ScenePrefab,
     )
 
-    private val cache = ConcurrentHashMap<ResourceLocation, CachedPrefab>()
-    private val generation = AtomicInteger(0)
+    private class SideCache {
+        val entries = ConcurrentHashMap<ResourceLocation, CachedPrefab>()
+        val generation = AtomicInteger()
+    }
+
+    private val caches = LogicalSide.entries.associateWith { SideCache() }
 
     internal var testModelResolver: ((String) -> Model?)? = null
     internal var clientModelProvider: ((ResourceLocation) -> Model?)? = null
@@ -42,16 +46,25 @@ object ModelPrefabImporter {
     }
 
     fun invalidate() {
-        generation.incrementAndGet()
-        cache.clear()
+        LogicalSide.entries.forEach(::invalidate)
+    }
+
+    fun invalidate(side: LogicalSide) {
+        val cache = caches.getValue(side)
+        cache.generation.incrementAndGet()
+        cache.entries.clear()
     }
 
     fun invalidate(location: ResourceLocation) {
-        cache.remove(location)
+        LogicalSide.entries.forEach { invalidate(location, it) }
+    }
+
+    fun invalidate(location: ResourceLocation, side: LogicalSide) {
+        caches.getValue(side).entries.remove(location)
     }
 
     internal fun isCachedModelStale(location: ResourceLocation, current: Model?): Boolean {
-        val cached = cache[location] ?: return false
+        val cached = caches.getValue(LogicalSide.CLIENT).entries[location] ?: return false
         return cached.modelIdentity !== current
     }
 
@@ -59,13 +72,15 @@ object ModelPrefabImporter {
         if (!isModelAsset(location)) return null
         ensureArmatureDescriptor()
 
+        val sideCache = caches.getValue(side)
+        val cache = sideCache.entries
         val key = location.toString()
         if (side == LogicalSide.CLIENT && clientPendingCheck?.invoke(location) == true) {
             cache.remove(location)
             return pendingPlaceholder(key)
         }
 
-        val currentGen = generation.get()
+        val currentGen = sideCache.generation.get()
         val mtime = ModelResourceIO.lastModifiedMillis(location)
         val cached = cache[location]
         if (cached != null && cached.generation == currentGen && (mtime < 0L || cached.lastModifiedMillis == mtime)) {

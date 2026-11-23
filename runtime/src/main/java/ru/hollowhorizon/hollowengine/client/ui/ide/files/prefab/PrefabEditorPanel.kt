@@ -72,6 +72,10 @@ private class PrefabEditorState(
     private fun dropAsset(id: String, file: HollowIdeFileDrag): Boolean {
         val node = rows[id]?.takeIf { it.component == null }?.owner ?: return false
         val edit = SceneAssetDrop.mountInsertion(file, node) ?: return false
+        return insert(node, edit)
+    }
+
+    private fun insert(node: SceneObject, edit: SceneEdit.Branch): Boolean {
         if (!document.edit(edit)) return false
         expanded.add(node.address.toString())
         selected = SceneAddress(edit.id).toString()
@@ -189,18 +193,18 @@ private class PrefabEditorState(
                         diagnostics.forEachIndexed { index, diagnostic ->
                             Row(id = "$rootId/diag-$index", tags = listOf("insp-input-row")) {
                                 Text(
-                                    diagnostic.message,
+                                    if (diagnostic.prefabId == "<editor>") diagnostic.message else "${diagnostic.prefabId}: ${diagnostic.message}",
                                     tags = listOf("insp-hint", "warning"),
                                     modifier = Modifier.size(0.px, UiLength.Fit).grow(1f),
                                 )
-                                if (diagnostic.opIndex >= 0) {
+                                if (document.ownsBrokenOp(diagnostic)) {
                                     InspectorIconButton(
                                         InspectorIcons.REMOVE,
                                         "hollowengine.gui.ide.objects.prefab_remove_broken_op".lang,
                                         id = "$rootId/diag-$index-remove",
                                         tags = listOf("insp-pick-button"),
                                     ) {
-                                        document.removeBrokenOp(diagnostic.opIndex)
+                                        document.removeBrokenOp(diagnostic)
                                     }
                                 }
                             }
@@ -218,6 +222,7 @@ private class PrefabEditorState(
         val node = row.owner
         return buildList {
             if (row.component == null) {
+                SceneAssetDrop.pasteCopyItem(node) { insert(node, it) }?.let(::add)
                 add(
                     UiDropdownItem(
                         "hollowengine.gui.ide.objects.add_node".lang,

@@ -117,7 +117,7 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
         profiler: ProfilerFiller,
     ) {
         MaterialTexelMasks.invalidate()
-        ModelPrefabImporter.invalidate()
+        ModelPrefabImporter.invalidate(LogicalSide.CLIENT)
         prepared.forEach { (location, update) ->
             publish(location, models.computeIfAbsent(location) { MutableStateFlow(Model.EMPTY) }, update)
         }
@@ -147,7 +147,7 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
     }
 
     internal fun notifyModelPublished(location: ResourceLocation) {
-        ModelPrefabImporter.invalidate(location)
+        ModelPrefabImporter.invalidate(location, LogicalSide.CLIENT)
         Scene.reloadDependentSources(LogicalSide.CLIENT, location)
         ClientModelMount.syncLocation(location)
     }

@@ -6,6 +6,9 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
+import ru.hollowhorizon.hollowengine.common.models.ModelResourceIO
+import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
+import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 import ru.hollowhorizon.hollowengine.common.scripting.source.SandboxScriptSource
 import java.io.File
 import java.nio.file.Files
@@ -79,7 +82,11 @@ class AddonPrefabSource(
         val entryName = entries[id.path] ?: return null
         return JarFile(archive).use { jar ->
             val entry = jar.getJarEntry(entryName) ?: return@use null
-            if (entry.size == 0L) ScenePrefab.empty() else jar.getInputStream(entry).use(ScenePrefab::read)
+            when {
+                entryName.endsWith(VfxFormat.EXTENSION) -> jar.getInputStream(entry).use { VfxBranch.read(it.readBytes()) }
+                entry.size == 0L -> ScenePrefab.empty()
+                else -> jar.getInputStream(entry).use(ScenePrefab::read)
+            }
         }
     }
 
@@ -92,6 +99,11 @@ class AddonPrefabSource(
         )
         jar.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
             val name = entry.name
+            if (name.startsWith("assets/$namespace/") && name.endsWith(VfxFormat.EXTENSION)) {
+                val path = name.removePrefix("assets/$namespace/")
+                if (ResourceLocation.tryBuild(namespace, path) != null) prioritized[path] = -1 to name
+                return@forEach
+            }
             if (!name.endsWith(ScenePrefab.EXTENSION, ignoreCase = true)) return@forEach
             val match = prefixes.firstOrNull { (prefix, _) -> name.startsWith(prefix) } ?: return@forEach
             val path = name.removePrefix(match.first).dropLast(ScenePrefab.EXTENSION.length)
@@ -115,8 +127,11 @@ object ScenePrefabs {
 
     private val lock = Any()
     private val sources = LinkedHashMap<String, PrefabSource>()
-    private var serverResourcePrefabs: Map<ResourceLocation, ScenePrefab> = emptyMap()
-    private var clientResourcePrefabs: Map<ResourceLocation, ScenePrefab> = emptyMap()
+    private var serverResourcePrefabs = LinkedHashMap<ResourceLocation, ScenePrefab>()
+    private var clientResourcePrefabs = LinkedHashMap<ResourceLocation, ScenePrefab>()
+
+    private fun resourcePrefabs(side: LogicalSide) =
+        if (side == LogicalSide.CLIENT) clientResourcePrefabs else serverResourcePrefabs
     private var syncedServerCatalog: Set<ResourceLocation> = emptySet()
     private val catalogListeners = CopyOnWriteArrayList<() -> Unit>()
 
@@ -198,6 +213,12 @@ object ScenePrefabs {
             }
         }
 
+        for ((id, resource) in manager.listResources(VfxFormat.RESOURCE_FOLDER) { it.path.endsWith(VfxFormat.EXTENSION) }) {
+            runCatching { resource.open().use { VfxBranch.read(it.readBytes()) } }
+                .onSuccess { loaded[id] = it }
+                .onFailure { HollowEngine.LOGGER.warn("Could not read effect {}", id, it) }
+        }
+
         synchronized(lock) {
             when (side) {
                 LogicalSide.SERVER -> serverResourcePrefabs = loaded
@@ -206,6 +227,29 @@ object ScenePrefabs {
         }
         notifyCatalogChanged()
     }
+
+    internal fun clientEffects(): Set<ResourceLocation> = synchronized(lock) {
+        clientResourcePrefabs.keys.filterTo(LinkedHashSet()) { it.path.endsWith(VfxFormat.EXTENSION) }
+    }
+
+    /** Re-read the effective resource after a project save, on the thread owning this side. */
+    internal fun reloadEffect(id: ResourceLocation, side: LogicalSide, manager: ResourceManager) {
+        val updated = runCatching {
+            manager.getResource(id).orElse(null)?.open()?.use { VfxBranch.read(it.readBytes()) } ?: readEffect(id)
+        }.getOrElse {
+            HollowEngine.LOGGER.warn("Could not reload effect {}", id, it)
+            return
+        }
+        synchronized(lock) {
+            val entries = resourcePrefabs(side)
+            if (updated == null) entries.remove(id) else entries[id] = updated
+        }
+        Scene.reloadDependentSources(side, id)
+    }
+
+    private fun readEffect(id: ResourceLocation): ScenePrefab? =
+        if (ModelResourceIO.exists(id)) ModelResourceIO.open(id).use { VfxBranch.read(it.readBytes()) }
+        else source(id.namespace)?.read(id)
 
     fun updateSyncedCatalog(ids: Collection<ResourceLocation>) {
         synchronized(lock) {
@@ -225,8 +269,8 @@ object ScenePrefabs {
 
     internal fun clearResourcePrefabs() {
         synchronized(lock) {
-            serverResourcePrefabs = emptyMap()
-            clientResourcePrefabs = emptyMap()
+            serverResourcePrefabs = LinkedHashMap()
+            clientResourcePrefabs = LinkedHashMap()
             syncedServerCatalog = emptySet()
         }
         notifyCatalogChanged()
@@ -239,7 +283,7 @@ object ScenePrefabs {
     fun parse(raw: String): ResourceLocation? {
         val trimmed = raw.trim().replace('\\', '/').trimStart('/')
         if (trimmed.isEmpty()) return null
-        if (ModelPrefabImporter.isModelPath(trimmed)) {
+        if (ModelPrefabImporter.isModelPath(trimmed) || trimmed.endsWith(VfxFormat.EXTENSION) && ':' in trimmed) {
             return ResourceLocation.tryParse(trimmed)
         }
         val withoutExtension = if (trimmed.endsWith(ScenePrefab.EXTENSION, ignoreCase = true)) {
@@ -291,6 +335,17 @@ object ScenePrefabs {
     }
 
     fun get(id: ResourceLocation, side: LogicalSide = LogicalSide.SERVER): ScenePrefab? {
+        if (id.path.endsWith(VfxFormat.EXTENSION)) {
+            val entries = synchronized(lock) {
+                val current = resourcePrefabs(side)
+                current[id]?.let { return it }
+                current
+            }
+            val effect = runCatching { readEffect(id) }.onFailure {
+                HollowEngine.LOGGER.warn("Could not read effect {}", id, it)
+            }.getOrNull()
+            return effect?.let { synchronized(lock) { entries.getOrPut(id) { effect } } }
+        }
         if (ModelPrefabImporter.isModelAsset(id)) {
             return ModelPrefabImporter.getOrImport(id, side)
         }

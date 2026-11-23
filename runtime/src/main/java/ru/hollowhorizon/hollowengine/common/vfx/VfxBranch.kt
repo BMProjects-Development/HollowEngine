@@ -48,7 +48,7 @@ internal object VfxBranch {
         if (!ScenePrefab.isBinaryNbt(bytes)) {
             val text = bytes.decodeToString().removePrefix("\uFEFF")
             val snbt = if (text.isBlank()) null else runCatching { TagParser.parseTag(text) }.getOrNull()
-            if (snbt != null && (snbt.contains("ops") || snbt.contains("contents"))) {
+            if (snbt != null && (snbt.contains("ops") || snbt.contains("contents") || snbt.contains("base"))) {
                 return ScenePrefab.readTag(snbt)
             }
             return LegacyVfxMigration.readLegacyPrefab(bytes, text)
@@ -79,7 +79,7 @@ internal object VfxBranch {
         return false
     }
 
-    fun alias(node: SceneObject): String = settings(node)?.id ?: node.createdId.toString()
+    fun alias(node: SceneObject): String = settings(node)?.id ?: node.createdId?.toString() ?: node.address.toString()
 
     fun meshBinding(node: SceneObject): UUID? = node.components.entries.firstOrNull { it.value is Mesh }?.key
 
@@ -98,7 +98,7 @@ internal object VfxBranch {
         fun visit(node: SceneObject): VfxNodeSpec {
             val settings = settingsBinding(node)
             val spec = settings?.let { node.component(it) as? VfxNodeSpec }
-            val id = spec?.id ?: node.createdId.toString()
+            val id = spec?.id ?: node.createdId?.toString() ?: node.address.toString()
             for (value in node.components.values) {
                 if (value !is VfxCurves) continue
                 for (track in value.tracks) {

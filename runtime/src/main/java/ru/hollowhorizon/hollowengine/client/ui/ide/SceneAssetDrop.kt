@@ -1,8 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
+import net.minecraft.client.Minecraft
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
+import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -25,7 +30,34 @@ internal object SceneAssetDrop {
             ?.toString()
 
         isModelFile(file.path) -> projectPathReference(file.path)
-        else -> null
+        else -> effectReference(file.path)?.toString()
+    }
+
+    fun effectReference(path: String): ResourceLocation? =
+        if (path.startsWith("assets/") && path.endsWith(VfxFormat.EXTENSION)) {
+            val reference = projectPathReference(path)
+            reference.takeIf { it.indexOf(':') > 0 }?.let(ResourceLocation::tryParse)
+        } else null
+
+    fun onLocalFileSaved(path: String) {
+        val id = effectReference(path) ?: return
+        val client = Minecraft.getInstance()
+        client.execute { ScenePrefabs.reloadEffect(id, LogicalSide.CLIENT, client.resourceManager) }
+        client.singleplayerServer?.let { server ->
+            server.execute { ScenePrefabs.reloadEffect(id, LogicalSide.SERVER, server.resourceManager) }
+        }
+    }
+
+    fun pasteCopyItem(owner: SceneObject, insert: (SceneEdit.Branch) -> Unit): UiDropdownItem? {
+        val file = HollowIdeFileClipboard.copiedFile() ?: return null
+        if (!file.isFile || !file.name.endsWith(VfxFormat.EXTENSION, ignoreCase = true)) return null
+        val path = file.toPath().toAbsolutePath().normalize()
+        val root = DirectoryManager.HOLLOW_ENGINE
+        if (!path.startsWith(root)) return null
+        val drag = HollowIdeFileDrag(root.relativize(path).toFile().invariantSeparatorsPath)
+        return UiDropdownItem("hollowengine.gui.ide.objects.paste_effect_copy".lang) {
+            copyInsertion(drag, owner)?.let(insert)
+        }
     }
 
     fun read(path: String): ScenePrefab? = when {
@@ -38,19 +70,25 @@ internal object SceneAssetDrop {
         else -> null
     }
 
-    fun mountInsertion(file: HollowIdeFileDrag, owner: SceneObject): SceneEdit.Branch? {
+    fun mountInsertion(file: HollowIdeFileDrag, owner: SceneObject, linkPrefabs: Boolean = true): SceneEdit.Branch? {
         if (!accepts(file)) return null
-        assetReference(file)?.let { ref -> return createMountBranch(file.path, ref, owner) }
-        return insertion(file, owner)
+        if (file.path.endsWith(VfxFormat.EXTENSION, ignoreCase = true) && effectReference(file.path) == null) {
+            HollowNotifications.info("hollowengine.gui.ide.objects.effect_needs_asset_path".lang)
+            return null
+        }
+        if (linkPrefabs || !file.path.endsWith(ScenePrefab.EXTENSION, ignoreCase = true)) {
+            assetReference(file)?.let { return createMountBranch(file.path, it, owner) }
+        }
+        return copyInsertion(file, owner)
     }
 
-    fun insertion(file: HollowIdeFileDrag, owner: SceneObject): SceneEdit.Branch? {
-        if (!accepts(file)) return null
-        if (isModelFile(file.path)) {
-            return createMountBranch(file.path, projectPathReference(file.path), owner)
-        }
+    fun copyInsertion(file: HollowIdeFileDrag, owner: SceneObject): SceneEdit.Branch? {
         return runCatching {
-            read(file.path)?.insertion(owner, baseName(file.path))
+            val prefab = read(file.path) ?: return null
+            val copy = if (file.path.endsWith(VfxFormat.EXTENSION, ignoreCase = true)) {
+                prefab.independentCopy(owner.scene.context.side)
+            } else prefab
+            copy.insertion(owner, baseName(file.path))
         }.getOrElse { failure ->
             HollowNotifications.info("hollowengine.gui.ide.objects.prefab_read_failed".lang(failure.message.orEmpty()))
             null

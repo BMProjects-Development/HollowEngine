@@ -76,6 +76,7 @@ class VfxInstance private constructor(
     internal val sceneRoot = Scene(SceneContext.CLIENT_DATA).create("effect")
     private val bindings = LinkedHashMap<SceneObject, VfxNodeRuntime>()
     private val byLegacyId = HashMap<String, VfxNodeRuntime>()
+    private val bySourceAddress = HashMap<SceneAddress, VfxNodeRuntime>()
 
     /** Every node, parents before children, which is also the order they update and draw in. */
     val allNodes: List<VfxNodeRuntime> = buildList {
@@ -99,6 +100,7 @@ class VfxInstance private constructor(
                 behaviorEnabled = authored == null || behaviorEnabled(authored, spec, meshBinding),
             )
             bindings[owner] = runtime
+            if (authored != null) bySourceAddress[authored.address] = runtime
             byLegacyId.putIfAbsent(spec.id, runtime)
             add(runtime)
             val children = authored?.let(VfxBranch::children).orEmpty()
@@ -376,7 +378,7 @@ class VfxInstance private constructor(
 
     fun node(id: String): VfxNodeRuntime? = byLegacyId[id]
 
-    internal fun node(address: SceneAddress): VfxNodeRuntime? = sceneRoot.scene.resolve(address)?.let(::runtimeFor)
+    internal fun node(address: SceneAddress): VfxNodeRuntime? = bySourceAddress[address] ?: sceneRoot.scene.resolve(address)?.let(::runtimeFor)
 
     /**
      * Takes the placement of [next] - where nodes are, whether they are on, what they are called -
@@ -411,8 +413,8 @@ class VfxInstance private constructor(
     internal fun adoptScenePlacement(source: SceneObject): Boolean {
         val meshes = ArrayList<Triple<SceneObject, SceneObject, UUID>>()
         fun matches(node: SceneObject): Boolean = VfxBranch.children(node).all { child ->
-            val target = child.createdId?.let { sceneRoot.scene.resolve(SceneAddress(it)) } ?: return@all false
-            val runtime = runtimeFor(target) ?: return@all false
+            val runtime = bySourceAddress[child.address] ?: return@all false
+            val target = runtime.sceneObject
             val binding = VfxBranch.meshBinding(child)
             if (binding != VfxBranch.meshBinding(target) || runtime.behaviorEnabled != behaviorEnabled(
                     child,
