@@ -32,7 +32,6 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.binding.*
-import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.Snapshot
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
@@ -545,8 +544,8 @@ object TransformGizmoEditor {
 
     private fun isEditorAvailable(): Boolean = isEnabled && EditorMode.isAvailable()
 
-    internal fun resolveTarget(model: Model?): TransformGizmoTarget =
-        if (model != null) TransformGizmoTarget(TransformGizmoTargetType.MODEL, "Model", MODEL_ICON)
+    internal fun resolveTarget(hasModel: Boolean): TransformGizmoTarget =
+        if (hasModel) TransformGizmoTarget(TransformGizmoTargetType.MODEL, "Model", MODEL_ICON)
         else TransformGizmoTarget(TransformGizmoTargetType.TRANSFORM, "Transform", TRANSFORM_ICON)
 
     private fun computeTargetBounds(
@@ -597,14 +596,12 @@ object TransformGizmoEditor {
             val resolved = resolveNodeTransform(level, host.uuid, pose, partialTick) ?: return@forEachSceneRoot
             val entryId = GizmoEntryId(host.uuid, ROOT_COMPONENT_ID)
             val entry = entries.getOrPut(entryId) { GizmoEntry(entryId) }
-            val model = Model(primary.model, primary.rig)
-            val target = resolveTarget(model)
+            val target = resolveTarget(hasModel = true)
             entry.hostEntityUuid = host.uuid
             entry.entityId = host.id
             entry.snapshot = snapshot
             entry.target = target
             entry.visible = true
-            entry.modelComponent = model
             val dragging = draggingKey == entryId
             val display = displayResolved(entry, resolved, dragging)
             val bounds = worldBoundsOf(host, partialTick)
@@ -678,13 +675,11 @@ object TransformGizmoEditor {
         val primary = host.sceneModels().firstOrNull()
         val snapshot = NodeRuntimeState.service(level).snapshot(entry.snapshotId)
         val pose = AttachmentRegistry.attachmentsOrNull(host)?.modelTransformOrNull
-        val model = primary?.let { Model(it.model, it.rig) }
-        val target = resolveTarget(model)
+        val target = resolveTarget(hasModel = primary != null)
         val resolved = resolveNodeTransform(level, host.uuid, pose, TickHandler.partialTick) ?: return
         entry.hostEntityUuid = host.uuid
         entry.snapshot = snapshot
         entry.target = target
-        entry.modelComponent = model
         entry.lastAppliedTransform = pose?.let { TrsTransformF().set(it) }
         val bounds = worldBoundsOf(host, TickHandler.partialTick)
         entry.updateFromResolved(resolved, computeTargetBounds(target, resolved, bounds), dragging = false)
@@ -801,7 +796,6 @@ object TransformGizmoEditor {
         var lastAppliedValues: GizmoTransformValues? = null
         var snapshot: Snapshot? = null
         var target: TransformGizmoTarget? = null
-        var modelComponent: Model? = null
         var visible: Boolean = false
         var lastResolved: ResolvedNodeTransform? = null
         var lastBounds: AABB? = null

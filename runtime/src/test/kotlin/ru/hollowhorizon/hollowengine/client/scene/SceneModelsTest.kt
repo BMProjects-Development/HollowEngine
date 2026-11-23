@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.scene
 
 import kotlinx.coroutines.flow.MutableStateFlow
+import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
@@ -11,14 +12,12 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEva
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.poseContributor
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.Model
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.*
-import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneSource
-import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
-import ru.hollowhorizon.hollowengine.common.scene.sceneModels
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -27,17 +26,11 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 
 class SceneModelsTest {
-    private val modelDescriptor = ComponentDescriptor("test:scene_models_model".rl, Model::class, Model.serializer())
     private val meshDescriptor = ComponentDescriptor("test:scene_models_mesh".rl, Mesh::class, Mesh.serializer())
-    private var registeredModel = false
     private var registeredMesh = false
 
     @BeforeTest
     fun setUp() {
-        if (ComponentDescriptorRegistry.descriptorOrNull(Model::class) == null) {
-            ComponentDescriptorRegistry.register(modelDescriptor)
-            registeredModel = true
-        }
         if (ComponentDescriptorRegistry.descriptorOrNull(Mesh::class) == null) {
             ComponentDescriptorRegistry.register(meshDescriptor)
             registeredMesh = true
@@ -46,57 +39,75 @@ class SceneModelsTest {
 
     @AfterTest
     fun tearDown() {
-        if (registeredModel) ComponentDescriptorRegistry.unregisterDescriptor(modelDescriptor.id)
+        testModelFlowResolver = null
+        ModelPrefabImporter.testModelResolver = null
+        ModelPrefabImporter.invalidate()
         if (registeredMesh) ComponentDescriptorRegistry.unregisterDescriptor(meshDescriptor.id)
     }
 
     @Test
-    fun `Model component mounts, updates rig in place, remounts on asset change, suspends, and cleans up on detach`() {
+    fun `SceneSource mounts via ModelArmature, toggles activity, swaps source, and cleans up on clear`() {
+        val assetA = AssetModel(
+            0,
+            listOf(ModelScene(listOf(NodeDefinition(0, "arm", mutableListOf(), TrsTransformF())))),
+            emptySet(),
+        )
+        val assetB = AssetModel(
+            0,
+            listOf(ModelScene(listOf(NodeDefinition(0, "leg", mutableListOf(), TrsTransformF())))),
+            emptySet(),
+        )
+        val flows = mapOf(
+            "test:models/prop_a.gltf" to MutableStateFlow(assetA),
+            "test:models/prop_b.gltf" to MutableStateFlow(assetB),
+        )
+        testModelFlowResolver = flows::get
+        ModelPrefabImporter.invalidate()
+
         val context = ClientSceneContext()
         Scene(context).use { scene ->
             val node = scene.create("prop")
-            val id = node.attach(Model(model = ""))
+            node.setSceneSource(SceneSource("test:models/prop_a.gltf"))
 
-            val first = assertNotNull(node.modelMountOf(id))
-            val mount = first.sceneRoot
-            assertSame(node, mount.physicalParent)
-            val child = mount.create("marker")
-
-            val updatedRig = ModelRig(bones = mapOf("root" to RigBone(pose = RigPose(position = Vec3f(0f, 1f, 0f)))))
-            node.setComponent(id, Model(model = "", rig = updatedRig))
-            val afterRig = assertNotNull(node.modelMountOf(id))
-            assertSame(first, afterRig)
-            assertEquals(updatedRig, afterRig.rig)
-            assertSame(child, mount.children.single())
+            val first = assertNotNull(ClientModelMount.ofRoot(node))
+            assertTrue(node.hasModelArmature())
+            assertNotNull(first.findNode("arm"))
+            val child = node.create("marker")
 
             node.setEnabled(false)
-            assertFalse(mount.isActive)
-            assertFalse(mount.isRemoved)
+            assertFalse(node.isActive)
+            assertFalse(node.isRemoved)
+            assertTrue(child in node.children)
 
             node.setEnabled(true)
-            assertSame(first, node.modelMountOf(id))
+            assertSame(first, ClientModelMount.ofRoot(node))
 
-            // Changing the model asset path unmounts the previous branch and mounts a fresh one.
-            node.setComponent(id, Model(model = " "))
-            assertTrue(mount.isRemoved)
-            val remounted = assertNotNull(node.modelMountOf(id))
-            val remountedRoot = remounted.sceneRoot
-            assertNotSame(mount, remountedRoot)
+            node.setSceneSource(SceneSource("test:models/prop_b.gltf"))
+            val remounted = assertNotNull(ClientModelMount.ofRoot(node))
+            assertTrue(remounted.isMounted)
+            assertNull(node.importedChild(ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment("arm")))
+            assertNotNull(remounted.findNode("leg"))
+            assertTrue(child in node.children)
 
-            node.detach(id)
-            assertNull(node.modelMountOf(id))
-            assertTrue(remountedRoot.isRemoved)
+            node.setSceneSource(null)
+            assertNull(ClientModelMount.ofRoot(node))
+            assertFalse(remounted.isMounted)
+            assertFalse(node.hasModelArmature())
         }
     }
 
     @Test
-    fun `Model component skips recursive model mounts without throwing`() {
+    fun `SceneSource detects recursive model cycles and ModelArmature skips cyclic mounts`() {
         val context = ClientSceneContext()
         Scene(context).use { scene ->
             val root = scene.create("root")
-            root.setMountSource(SceneSource("test:models/loop.gltf"))
-            val id = root.attach(Model(model = "test:models/loop.gltf"))
-            assertNull(root.modelMountOf(id))
+            root.setSceneSource(SceneSource("test:models/loop.gltf"))
+            val child = root.create("child")
+            assertTrue(child.hasSourceCycle(SceneSource("test:models/loop.gltf")))
+            assertFalse(child.hasSourceCycle(SceneSource("test:models/other.gltf")))
+            assertFalse(child.hasSourceCycle(SceneSource("")))
+            child.attach(ModelArmature("test:models/loop.gltf"))
+            assertNull(ClientModelMount.ofRoot(child))
         }
     }
 
@@ -186,49 +197,49 @@ class SceneModelsTest {
 
             Scene(ClientSceneContext()).use { scene ->
                 val ownNode = scene.create("own_node")
-                ownNode.attach(Model(model = ""))
-                val ownAnimatorId = ownNode.attach(AnimatorComponent(animator = animatorAssetId.toString()))
-                val ownMount = assertNotNull(ownNode.firstActiveModelMount())
-                val ownRuntime = assertNotNull(ownNode.modelAnimatorComponent())
+                mountModelFlow(MutableStateFlow(assetA), root = ownNode).use { ownMount ->
+                    val ownAnimatorId = ownNode.attach(AnimatorComponent(animator = animatorAssetId.toString()))
+                    val ownRuntime = assertNotNull(ownNode.modelAnimatorComponent())
 
-                assertSame(ownRuntime, SceneAnimators.animatorFor(ownMount))
-                ownRuntime.advance(AnimatorEvaluationContext().apply { gameTime = 0.25f }, frame = 1L)
-                assertEquals(1L, ownRuntime.driver.posedFrame)
+                    assertSame(ownRuntime, SceneAnimators.animatorFor(ownMount))
+                    ownRuntime.advance(AnimatorEvaluationContext().apply { gameTime = 0.25f }, frame = 1L)
+                    assertEquals(1L, ownRuntime.driver.posedFrame)
 
-                val rootA = scene.create("node_a")
-                val rootB = scene.create("node_b")
-                val sibling = scene.create("controller")
-                mountModelFlow(MutableStateFlow(assetA), root = rootA).use { flowA ->
-                    mountModelFlow(MutableStateFlow(assetB), root = rootB).use { flowB ->
-                        val animId = sibling.attach(
-                            AnimatorComponent(animator = animatorAssetId.toString(), target = rootA.address),
-                        )
-                        val animRuntime = assertNotNull(sibling.modelAnimatorComponent())
+                    val rootA = scene.create("node_a")
+                    val rootB = scene.create("node_b")
+                    val sibling = scene.create("controller")
+                    mountModelFlow(MutableStateFlow(assetA), root = rootA).use { flowA ->
+                        mountModelFlow(MutableStateFlow(assetB), root = rootB).use { flowB ->
+                            val animId = sibling.attach(
+                                AnimatorComponent(animator = animatorAssetId.toString(), target = rootA.address),
+                            )
+                            val animRuntime = assertNotNull(sibling.modelAnimatorComponent())
 
-                        assertSame(animRuntime, SceneAnimators.animatorFor(flowA))
-                        assertNull(SceneAnimators.animatorFor(flowB))
+                            assertSame(animRuntime, SceneAnimators.animatorFor(flowA))
+                            assertNull(SceneAnimators.animatorFor(flowB))
 
-                        val context = AnimatorEvaluationContext().apply { gameTime = 0.5f }
-                        animRuntime.advance(context, frame = 2L)
-                        assertEquals(2L, animRuntime.driver.posedFrame)
-                        assertEquals(2f, flowA.findNode("bone_a")!!.localTransform.translation.y, 0.05f)
+                            val context = AnimatorEvaluationContext().apply { gameTime = 0.5f }
+                            animRuntime.advance(context, frame = 2L)
+                            assertEquals(2L, animRuntime.driver.posedFrame)
+                            assertEquals(2f, flowA.findNode("bone_a")!!.localTransform.translation.y, 0.05f)
 
-                        // Retargeting switches the bound mount, unbinds the previous one, and resets the driver.
-                        sibling.setComponent(
-                            animId,
-                            AnimatorComponent(animator = animatorAssetId.toString(), target = rootB.address),
-                        )
-                        assertNull(SceneAnimators.animatorFor(flowA))
-                        assertSame(animRuntime, SceneAnimators.animatorFor(flowB))
-                        assertEquals(Long.MIN_VALUE, animRuntime.driver.posedFrame)
+                            // Retargeting switches the bound mount, unbinds the previous one, and resets the driver.
+                            sibling.setComponent(
+                                animId,
+                                AnimatorComponent(animator = animatorAssetId.toString(), target = rootB.address),
+                            )
+                            assertNull(SceneAnimators.animatorFor(flowA))
+                            assertSame(animRuntime, SceneAnimators.animatorFor(flowB))
+                            assertEquals(Long.MIN_VALUE, animRuntime.driver.posedFrame)
 
-                        animRuntime.advance(context, frame = 3L)
-                        assertEquals(3L, animRuntime.driver.posedFrame)
-                        assertEquals(2f, flowB.findNode("bone_b")!!.localTransform.translation.y, 0.05f)
+                            animRuntime.advance(context, frame = 3L)
+                            assertEquals(3L, animRuntime.driver.posedFrame)
+                            assertEquals(2f, flowB.findNode("bone_b")!!.localTransform.translation.y, 0.05f)
+                        }
                     }
+                    ownNode.detach(ownAnimatorId)
+                    assertNull(SceneAnimators.animatorFor(ownMount))
                 }
-                ownNode.detach(ownAnimatorId)
-                assertNull(SceneAnimators.animatorFor(ownMount))
             }
         } finally {
             AnimatorAssets.unregister(animatorAssetId)
@@ -418,6 +429,59 @@ class SceneModelsTest {
             }
         } finally {
             if (regAnim) ComponentDescriptorRegistry.unregisterDescriptor(animDesc.id)
+        }
+    }
+
+    @Test
+    fun `HollowModelManager notifyModelPublished reloads pending SceneSource model and dependent prefab in live scenes`() {
+        val ns = "test_notify_pub"
+        val modelLoc = "$ns:models/actor.gltf".rl
+        val variantId = "$ns:variants/actor".rl
+        val stored = mapOf(
+            variantId to ScenePrefab.of(
+                base = modelLoc.toString(),
+                ops = listOf(PrefabOp.AddNode(name = "Badge")),
+            ),
+        )
+        val source = object : PrefabSource {
+            override val namespace = ns
+            override fun list() = stored.keys.toList()
+            override fun read(id: ResourceLocation) = stored[id]
+        }
+        val flow = MutableStateFlow(AssetModel.EMPTY)
+        testModelFlowResolver = { loc -> if (loc == modelLoc.toString()) flow else null }
+        ScenePrefabs.register(source)
+        ModelPrefabImporter.invalidate()
+        try {
+            Scene(ClientSceneContext()).use { scene ->
+                val direct = scene.create("direct").apply {
+                    setSceneSource(SceneSource(modelLoc.toString()))
+                }
+                val variant = scene.create("variant").apply {
+                    setSceneSource(SceneSource(variantId.toString()))
+                }
+                assertFalse(direct.sourceReady)
+                assertFalse(variant.sourceReady)
+                assertNull(direct.importedChild(ScenePathSegment("head")))
+                assertNull(variant.importedChild(ScenePathSegment("head")))
+
+                flow.value = AssetModel(
+                    0,
+                    listOf(ModelScene(listOf(NodeDefinition(0, "head", mutableListOf(), TrsTransformF())))),
+                    emptySet(),
+                )
+                HollowModelManager.notifyModelPublished(modelLoc)
+
+                assertTrue(direct.sourceReady)
+                assertTrue(variant.sourceReady)
+                assertNotNull(direct.importedChild(ScenePathSegment("head")))
+                assertNotNull(variant.importedChild(ScenePathSegment("head")))
+                assertNotNull(variant.children.singleOrNull { it.name == "Badge" })
+                assertNotNull(ClientModelMount.ofRoot(direct)?.findNode("head"))
+                assertNotNull(ClientModelMount.ofRoot(variant)?.findNode("head"))
+            }
+        } finally {
+            ScenePrefabs.unregister(ns)
         }
     }
 }

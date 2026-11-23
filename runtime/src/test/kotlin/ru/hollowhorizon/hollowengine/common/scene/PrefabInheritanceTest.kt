@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as AssetMesh
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
@@ -409,7 +410,7 @@ class PrefabInheritanceTest {
             assertTrue(root.children.isEmpty())
 
             flow.value = initialModel
-            root.ensureModelsReady()
+            HollowModelManager.notifyModelPublished(modelLoc)
 
             assertTrue(root.sourceReady)
             assertNotNull(root.importedChild(ScenePathSegment("Root")))

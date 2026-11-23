@@ -61,7 +61,7 @@ internal object SceneAssetDrop {
         val preferred = baseName(path)
         var name = preferred
         var suffix = 2
-        while (owner.children.any { !it.isModelMount && it.name == name }) {
+        while (owner.children.any { it.name == name }) {
             name = "$preferred (${suffix++})"
         }
         val tag = CompoundTag().apply {

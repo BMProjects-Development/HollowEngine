@@ -33,8 +33,4 @@ data class ModelArmature(val model: String = "") {
     }
 }
 
-internal interface ArmatureLifecycle {
-    fun syncArmatureAfterPrefabReload()
-}
-
 internal fun SceneObject.hasModelArmature(): Boolean = components.values.any { it is ModelArmature }

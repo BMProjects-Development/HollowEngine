@@ -14,7 +14,6 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.*
@@ -80,12 +79,11 @@ private class PrefabEditorState(
     }
 
     private fun MutableList<UiTreeItem<Any?>>.append(node: SceneObject, name: String, depth: Int) {
-        if (node.isModelMount) return
         val id = node.address.toString()
         val open = depth == 0 || id in expanded
         rows[id] = Row(node)
         val visibleComponents = node.components.entries.filterNot { (_, value) -> isHiddenComponent(value) }
-        val visibleChildren = node.children.filterNot { it.isModelMount }
+        val visibleChildren = node.children
         val hasItems = visibleComponents.isNotEmpty() || visibleChildren.isNotEmpty()
         add(UiTreeItem(id, name, depth, null, PartIcons.BONE, hasItems, open, selected == id))
         if (open) {
@@ -234,7 +232,7 @@ private class PrefabEditorState(
                             selected = SceneAddress(id).toString()
                         }
                     })
-                val types = sceneComponentChoices(node, syncOnly = false).filterNot { it is Model }
+                val types = sceneComponentChoices(node, syncOnly = false)
                 if (types.isNotEmpty()) add(UiDropdownItem(rigText("attach"), children = types.map { value ->
                     UiDropdownItem(componentLabel(value), mark = UiMenuParts.icon(componentIcon(value))) {
                         val id = UUID.randomUUID()
@@ -287,7 +285,7 @@ private class PrefabEditorState(
             rows[dragged]?.takeIf { it.component == null }?.owner?.takeIf { it.createdId != null && it.parent != null }
                 ?: return null
         val parent = rows[destination]?.takeIf { it.component == null }?.owner ?: return null
-        if (generateSequence(parent) { it.parent }.any { it === node } || parent.children.any { !it.isModelMount && it.name == node.name }) return null
+        if (generateSequence(parent) { it.parent }.any { it === node } || parent.children.any { it.name == node.name }) return null
         return node to parent
     }
 

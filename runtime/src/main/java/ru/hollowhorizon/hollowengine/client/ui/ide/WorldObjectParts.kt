@@ -2,14 +2,11 @@ package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
-import ru.hollowhorizon.hollowengine.client.editor.BoneGizmo
 import ru.hollowhorizon.hollowengine.client.editor.PartGizmo
 import ru.hollowhorizon.hollowengine.client.editor.WorldHistory
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
-import ru.hollowhorizon.hollowengine.client.scene.modelMountOf
 import ru.hollowhorizon.hollowengine.client.scene.resolveClientMount
-import ru.hollowhorizon.hollowengine.client.scene.rigComponentId
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.Hint
@@ -51,9 +48,8 @@ internal object WorldObjectParts {
 
     fun of(entity: WorldObjectEntity): ObjectParts {
         val root = entity.sceneObjectOrNull
-        return PartsReader().read(root) { owner, binding ->
-            if (binding != null) owner.modelMountOf(binding)
-            else ClientModelMount.ofRoot(owner)?.takeIf { it.isMounted }
+        return PartsReader().read(root) { owner, _ ->
+            ClientModelMount.ofRoot(owner)?.takeIf { it.isMounted }
         }
     }
 
@@ -290,13 +286,7 @@ internal object WorldObjectParts {
         val path = ref.path
         if (!path.isRigPart && path.componentId != null || path.attachment != null) return null
         if (!path.isRigPart && path.sceneAddress != null) return WorldSceneComponentEditor.nodeGizmo(ref)
-        if (path.bone == null) return null
-        val entity = Minecraft.getInstance().level?.getEntity(ref.entityId) as? WorldObjectEntity ?: return null
-        val model = matchingModel(entity, path) ?: return null
-        val drawn = drawnScope(model, path.steps) ?: return null
-        val editing = editing(ref, Model(model.model, model.rig)) ?: return null
-        val bone = drawn.findNode(path.bone) ?: return null
-        return BoneGizmo(entity, bone, editing, path.encode())
+        return null
     }
 
     fun selectedDecal(partialTick: Float): Pair<Decal, Mat4f>? {
@@ -315,7 +305,7 @@ internal object WorldObjectParts {
             return decal to world
         }
         val model = matchingModel(entity, path) ?: return null
-        val drawn = drawnScope(model, path.steps) ?: return null
+        val drawn = drawnScope(model) ?: return null
         val holder = drawn.rig.holder(path.bone)
         val spec = if (path.attachment != null) holder.attachment(path.attachment) as? Decal
         else holder.attachments.firstOrNull { it is Decal } as? Decal
@@ -325,15 +315,8 @@ internal object WorldObjectParts {
         return spec to world
     }
 
-    /** The drawn model a part belongs to, found through the models nested on the way. */
-    private fun drawnScope(model: SceneModelRef, steps: List<NestStep>): ClientModelMount? {
-        var current = model.resolveClientMount() ?: return null
-        steps.forEach { step ->
-            val holder = if (step.bone == null) current.sceneRoot else current.findNode(step.bone) ?: return null
-            current = holder.modelMountOf(rigComponentId(step.attachment)) ?: return null
-        }
-        return current
-    }
+    /** The drawn model a part belongs to. */
+    private fun drawnScope(model: SceneModelRef): ClientModelMount? = model.resolveClientMount()
 
     private fun matchingModel(
         entity: WorldObjectEntity,
@@ -341,25 +324,14 @@ internal object WorldObjectParts {
         includeDisabled: Boolean = false,
     ): SceneModelRef? {
         val entries = entity.sceneModels(includeDisabled = includeDisabled)
-        if (path.componentId == null || !path.isRigPart) return entries.firstOrNull { it.binding == null }
-            ?: entries.firstOrNull()
         val root = entity.sceneObjectOrNull
         return entries.firstOrNull { entry ->
-            entry.binding == path.componentId && (path.sceneAddress == null && entry.owner === root || entry.owner.address == path.sceneAddress)
-        }
+            path.sceneAddress == null && entry.owner === root || entry.owner.address == path.sceneAddress
+        } ?: entries.firstOrNull()
     }
 
-    /** The rig the part belongs to, reached through every model nested on the way. */
-    fun editing(ref: PartRef, model: Model): RigEditing? {
-        val entity = Minecraft.getInstance().level?.getEntity(ref.entityId) as? WorldObjectEntity ?: return null
-        val binding = entity.takeIf { it.uuid == ref.uuid }?.let { matchingModel(it, ref.path, includeDisabled = true) }
-        val root = binding?.let { WorldSceneComponentEditor.rigEditing(entity, it) } ?: return null
-        return ref.path.steps.fold(root) { outer, step ->
-            NestedRigEditing(
-                outer, step.bone, step.attachment
-            )
-        }
-    }
+    /** The rig the part belongs to; inline runtime `Model` components are removed in favor of `SceneSource`. */
+    fun editing(ref: PartRef, model: Model): RigEditing? = null
 
     /** The effect the part's attachment plays; null when the attachment is not an effect. */
     private fun effectEditing(ref: PartRef, editing: RigEditing): AttachedVfxEditing? {

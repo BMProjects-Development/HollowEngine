@@ -78,7 +78,7 @@ fun SceneEdit.applyTo(root: SceneObject, syncOnly: Boolean = false): Boolean {
     return when (this) {
         is SceneEdit.Component -> applyComponent(node, syncOnly)
         is SceneEdit.Pose -> applyPose(node)
-        is SceneEdit.Rename -> if (node.createdId == null || node.isModelMount || node.name != before) false else {
+        is SceneEdit.Rename -> if (node.createdId == null || node.name != before) false else {
             node.rename(after)
             true
         }
@@ -88,13 +88,13 @@ fun SceneEdit.applyTo(root: SceneObject, syncOnly: Boolean = false): Boolean {
         }
         is SceneEdit.Move -> {
             val parent = root.resolveEditTarget(after)
-            if (node === root || node.isModelMount || parent == null || node.parent?.address != before) false else {
+            if (node === root || parent == null || node.parent?.address != before) false else {
                 node.reparent(parent)
                 true
             }
         }
         is SceneEdit.Branch -> applyBranch(node, syncOnly)
-        is SceneEdit.Source -> if (node.isSynthetic || node.isModelMount || node.sceneSource != before) false else {
+        is SceneEdit.Source -> if (node.isSynthetic || node.sceneSource != before) false else {
             node.setSceneSource(after)
             true
         }
@@ -152,7 +152,7 @@ private fun SceneEdit.Pose.applyPose(node: SceneObject): Boolean {
 
 private fun SceneEdit.Branch.applyBranch(parent: SceneObject, syncOnly: Boolean): Boolean {
     val child = parent.scene.resolve(SceneAddress(id))
-    if (child != null && (child.parent !== parent || child.isModelMount)) return false
+    if (child != null && child.parent !== parent) return false
     if (child?.editBranchData(syncOnly) != before) return false
     if (after == null) {
         child?.remove()

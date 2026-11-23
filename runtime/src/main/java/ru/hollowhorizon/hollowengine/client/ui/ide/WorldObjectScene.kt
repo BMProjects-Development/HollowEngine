@@ -105,10 +105,9 @@ internal object WorldObjectScene {
         val models = entity.sceneModels()
         val model = models.firstOrNull { !it.isEmpty } ?: models.firstOrNull()
         val components = entity.sceneObjectOrNull?.components.orEmpty()
-        val hasChildren = entity.sceneObjectOrNull?.children?.any { !it.isModelMount } == true
+        val hasChildren = entity.sceneObjectOrNull?.children?.isNotEmpty() == true
         val icon = if (model?.isEmpty == false) MODEL_ICON else
             components.values.firstOrNull()?.let(::componentIcon)
-                ?: model?.rig?.attachments?.firstOrNull()?.let(::componentIcon)
                 ?: WorldObjectEditing.EMPTY_ICON
         val parts = if (entity.uuid.toString() in expanded) WorldObjectParts.of(entity) else null
         if (parts?.loading == true) dirty = true

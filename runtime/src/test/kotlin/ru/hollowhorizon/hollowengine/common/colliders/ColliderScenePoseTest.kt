@@ -281,8 +281,8 @@ class ColliderScenePoseTest {
 
             Scene(ClientSceneContext()).use { scene ->
                 val root = scene.create("actor")
-                val mountOne = root.createModelMount("arm_mount", UUID.randomUUID(), UUID.randomUUID(), asset = "test:arm")
-                val mountTwo = root.createModelMount("hat_mount", UUID.randomUUID(), UUID.randomUUID(), asset = "test:hat")
+                val mountOne = root.create("arm_mount")
+                val mountTwo = root.create("hat_mount")
                 mountOne.localTransform.translate(0f, 0f, 3f)
                 val first = mountModelFlow(MutableStateFlow(armAsset), root = mountOne).apply {
                     rig = ModelRig(bones = mapOf("arm" to RigBone(attachments = listOf(Collider(id = "arm_col")))))
@@ -305,9 +305,9 @@ class ColliderScenePoseTest {
                 assertEquals(setOf("arm_col", "hat_col"), root.placeSceneColliders(MutableMat4f(), Vec3.ZERO).map { it.name }.toSet())
 
                 shield.setEnabled(true)
-                val directOnly = root.placeSceneColliders(MutableMat4f(), Vec3.ZERO, includeModelMounts = false)
+                val directOnly = root.placeSceneColliders(MutableMat4f(), Vec3.ZERO, includeModelRigs = false)
                 assertEquals(listOf("shield_col"), directOnly.map { it.name })
-                assertEquals(listOf("shield_col"), root.collectSceneColliderSpecs(includeModelMounts = false).map { it.second.id })
+                assertEquals(listOf("shield_col"), root.collectSceneColliderSpecs(includeModelRigs = false).map { it.second.id })
                 assertEquals(setOf("arm_col", "hat_col", "shield_col"), root.collectSceneColliderSpecs().map { it.second.id }.toSet())
 
                 first.close()

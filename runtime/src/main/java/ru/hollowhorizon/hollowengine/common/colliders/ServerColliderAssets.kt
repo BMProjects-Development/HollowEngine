@@ -6,7 +6,9 @@ import net.minecraft.server.packs.resources.ResourceManagerReloadListener
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.ReloadListener
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.nbt.loadAsNBT
 import java.io.InputStream
@@ -46,6 +48,8 @@ object ServerColliderAssets : ResourceManagerReloadListener {
         cache.clear()
         ServerModelAnimationMetadata.clearCache()
         ModelPrefabImporter.invalidate()
+        Scene.reloadAll(LogicalSide.SERVER)
+        ServerModelArmature.syncAll()
     }
 
     private fun load(model: String): Assets {

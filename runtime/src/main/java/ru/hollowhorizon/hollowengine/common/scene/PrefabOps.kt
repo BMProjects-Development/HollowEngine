@@ -10,7 +10,6 @@ import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.Tag
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.common.models.ArmatureLifecycle
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
@@ -365,7 +364,6 @@ internal object PrefabEvaluator {
         owner.sourceReady = !evaluated.pending
         mountNode(owner, evaluated.root, applyPlacement = false, selfRoot = owner)
         if (owner.sourceReady) {
-            (owner.componentLifecycle(ModelArmature.COMPONENT_ID) as? ArmatureLifecycle)?.syncArmatureAfterPrefabReload()
             owner.pendingSourceOps?.let { ops ->
                 applyDefaultOps(owner, ops)
             }
@@ -383,7 +381,7 @@ internal object PrefabEvaluator {
         // Index existing imported children so nested SetComponent/SetPose/AddNode can resolve them.
         fun seedFromScene(sceneNode: SceneObject, evalNode: EvaluatedNode) {
             for (child in sceneNode.children) {
-                if (child.isModelMount || child.createdId != null) continue
+                if (child.createdId != null) continue
                 val occ = child.importedOccurrence ?: continue
                 val seg = ScenePathSegment(child.name, occ)
                 val next = EvaluatedNode(
@@ -467,7 +465,7 @@ internal object PrefabEvaluator {
             target.setDefaultEnabled(node.enabled ?: true)
 
             val desiredSource = node.source?.let(::SceneSource)
-            if (desiredSource != null && !target.isModelMount) {
+            if (desiredSource != null) {
                 target.sourceManagedSources = true
                 target.pendingSourceOps = node.mountedOps.takeIf { it.isNotEmpty() }?.toList()
                 if (target.sceneSource != desiredSource) {
@@ -475,7 +473,7 @@ internal object PrefabEvaluator {
                 } else {
                     target.reloadSceneSource()
                 }
-            } else if (target.sourceManagedSources && !target.isModelMount) {
+            } else if (target.sourceManagedSources) {
                 target.sourceManagedSources = false
                 target.pendingSourceOps = null
                 target.setSceneSource(null)
@@ -709,7 +707,7 @@ internal object PrefabOpApplier {
     }
 
     private fun uniqueChildName(parent: SceneObject, preferred: String): String {
-        val names = parent.children.filter { !it.isModelMount }.mapTo(HashSet()) { it.name }
+        val names = parent.children.mapTo(HashSet()) { it.name }
         if (preferred !in names) return preferred
         var suffix = 2
         while ("$preferred ($suffix)" in names) suffix++
@@ -970,7 +968,6 @@ internal object PrefabOpEditor {
         root.createdId?.let { result[it] = emptyList() }
         fun walk(node: SceneObject, prefix: List<ScenePathSegment>) {
             for (child in node.children) {
-                if (child.isModelMount) continue
                 val id = child.createdId
                 if (id != null) {
                     val path = prefix + ScenePathSegment(child.name, 1)

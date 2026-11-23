@@ -261,7 +261,7 @@ private fun canMove(document: HollowIdeVfxDocument, dragged: String, target: Str
     val node = document.node(dragged) ?: return false
     val next = if (target == VfxRootId) document.root else document.node(target) ?: return false
     if (node.parent === next) return false
-    return next.children.none { !it.isModelMount && it.name == node.name }
+    return next.children.none { it.name == node.name }
 }
 
 private fun move(document: HollowIdeVfxDocument, state: VfxEditorState, dragged: String, target: String?): Boolean {

@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.common.scene
 
 import kotlinx.serialization.Serializable
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
@@ -32,6 +33,13 @@ class SceneEditTest {
     @Serializable
     private data class ServerOnly(val value: Int)
 
+    private val namespace = "test_scene_edit"
+    private val stored = LinkedHashMap<ResourceLocation, ScenePrefab>()
+    private val prefabSource = object : PrefabSource {
+        override val namespace = this@SceneEditTest.namespace
+        override fun list() = stored.keys.toList()
+        override fun read(id: ResourceLocation): ScenePrefab? = stored[id]
+    }
     private val context = object : SceneContext { override val side = LogicalSide.SERVER }
     private val visibleType = "test:edit_visible".rl
     private val privateType = "test:edit_private".rl
@@ -42,29 +50,40 @@ class SceneEditTest {
             ComponentDescriptor(visibleType, Visible::class, Visible.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
         )
         ComponentDescriptorRegistry.register(ComponentDescriptor(privateType, ServerOnly::class, ServerOnly.serializer()))
+        ScenePrefabs.register(prefabSource)
     }
 
     @AfterTest
     fun unregister() {
+        ScenePrefabs.unregister(namespace)
+        stored.clear()
         ComponentDescriptorRegistry.unregisterDescriptor(visibleType)
         ComponentDescriptorRegistry.unregisterDescriptor(privateType)
     }
 
     @Test
     fun `model overrides wait for the asset and keep private components server side`() {
-        val mountId = UUID.randomUUID()
-        val mountKey = UUID.randomUUID()
+        val prefabId = "$namespace:body".rl
+        val loadedPrefab = ScenePrefab.of(
+            ops = listOf(
+                PrefabOp.AddNode(name = "hand"),
+                PrefabOp.AddNode(name = "hand"),
+            ),
+        )
+        stored[prefabId] = loadedPrefab
+
         Scene(context).use { server ->
             val root = server.create("root")
-            val mount = root.createModelMount("geometry", mountId, mountKey)
-            mount.importChild("hand")
-            val hand = mount.importChild("hand")
-            SceneTreeData.activateMount(mount, false)
+            val mount = root.create("geometry")
+            mount.setSceneSource(SceneSource(prefabId.toString()))
+            val hand = mount.importedChild(ScenePathSegment("hand", 2))!!
             val audioId = UUID.randomUUID()
             val privateId = hand.attach(ServerOnly(37))
             val add = SceneEdit.Component(hand.address, audioId, null, SceneComponentData.encode(Visible(5), true))
             assertTrue(add.applyTo(root, syncOnly = true))
             val saved = SceneTreeData.writeNode(root, syncOnly = false)
+
+            stored.remove(prefabId)
             Scene(context).use { loading ->
                 val local = loading.create("root", checkNotNull(root.createdId))
                 SceneTreeData.apply(local, saved, syncOnly = false)
@@ -73,19 +92,18 @@ class SceneEditTest {
                 Scene(context).use { remote ->
                     val replica = remote.create("root", checkNotNull(root.createdId))
                     SceneTreeData.apply(replica, synced, syncOnly = true)
-                    val received = replica.createModelMount("geometry", mountId, mountKey)
-                    val first = received.importChild("hand")
-                    val second = received.importChild("hand")
-                    SceneTreeData.activateMount(received, true)
+                    stored[prefabId] = loadedPrefab
+                    replica.children.single().reloadSceneSource()
+                    val first = replica.children.single().importedChild(ScenePathSegment("hand", 1))!!
+                    val second = replica.children.single().importedChild(ScenePathSegment("hand", 2))!!
                     assertTrue(first.components.isEmpty())
                     assertEquals(hand.address, second.address)
                     assertEquals(Visible(5), second.component(audioId))
                     assertNull(second.component(privateId))
                 }
-                val available = local.createModelMount("geometry", mountId, mountKey)
-                available.importChild("hand")
-                val restored = available.importChild("hand")
-                SceneTreeData.activateMount(available, false)
+                stored[prefabId] = loadedPrefab
+                local.children.single().reloadSceneSource()
+                val restored = local.children.single().importedChild(ScenePathSegment("hand", 2))!!
                 assertEquals(ServerOnly(37), restored.component(privateId))
             }
         }
@@ -93,20 +111,20 @@ class SceneEditTest {
 
     @Test
     fun `moving a tracked branch onto a loaded bone retains its identity`() {
+        val prefabId = "$namespace:body_move".rl
+        stored[prefabId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "hand")))
         Scene(context).use { server ->
             Scene(context).use { client ->
                 val root = server.create("root")
-                val mountId = UUID.randomUUID()
-                val mount = root.createModelMount("geometry", mountId)
-                val hand = mount.importChild("hand")
-                SceneTreeData.activateMount(mount, false)
+                val mount = root.create("geometry")
+                mount.setSceneSource(SceneSource(prefabId.toString()))
+                val hand = mount.importedChild(ScenePathSegment("hand"))!!
                 val effect = root.create("effect")
                 val binding = effect.attach(Visible(5))
                 val replica = client.create("root", checkNotNull(root.createdId))
-                val replicaMount = replica.createModelMount("geometry", mountId)
-                val replicaHand = replicaMount.importChild("hand")
-                SceneTreeData.activateMount(replicaMount, true)
                 SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
+                val replicaMount = replica.children.first { it.name == "geometry" }
+                val replicaHand = replicaMount.importedChild(ScenePathSegment("hand"))!!
                 val existing = checkNotNull(client.resolve(effect.address))
                 assertTrue(SceneEdit.Move(effect.address, root.address, hand.address).applyTo(root, syncOnly = true))
                 SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
@@ -118,28 +136,25 @@ class SceneEditTest {
     }
 
     @Test
-    fun `cloned model mounts keep independent branches and applying a prefab again preserves other edits`() {
+    fun `cloned SceneSource mounts keep independent branches and applying a prefab again preserves other edits`() {
+        val prefabId = "$namespace:body_clone".rl
+        stored[prefabId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "hand")))
         Scene(context).use { scene ->
-            val mountKey = UUID.randomUUID()
             val original = scene.create("original")
-            val source = original.createModelMount("geometry", key = mountKey)
-            val originalHand = source.importChild("hand")
-            SceneTreeData.activateMount(source, false)
+            val source = original.create("geometry")
+            source.setSceneSource(SceneSource(prefabId.toString()))
+            val originalHand = source.importedChild(ScenePathSegment("hand"))!!
             val effect = originalHand.create("effect")
             val binding = effect.attach(Visible(5))
             val prefab = ScenePrefab.capture(original)
 
             val first = scene.create("first")
             prefab.applyTo(first)
-            val firstMount = first.createModelMount("geometry", key = mountKey)
-            val firstHand = firstMount.importChild("hand")
-            SceneTreeData.activateMount(firstMount, false)
+            val firstHand = first.children.single().importedChild(ScenePathSegment("hand"))!!
             val firstEffect = firstHand.children.single()
             val second = scene.create("second")
-            val secondMount = second.createModelMount("geometry", key = mountKey)
-            val secondHand = secondMount.importChild("hand")
-            SceneTreeData.activateMount(secondMount, false)
             prefab.applyTo(second)
+            val secondHand = second.children.single().importedChild(ScenePathSegment("hand"))!!
             val secondEffect = secondHand.children.single()
 
             assertNotEquals(effect.address, firstEffect.address)
@@ -296,24 +311,6 @@ class SceneEditTest {
     }
 
     @Test
-    fun `a local model mount cannot block an authored node with the same name`() {
-        Scene(context).use { server ->
-            Scene(context).use { client ->
-                val root = server.create("root")
-                val authored = root.create("geometry")
-                val replica = client.create("root", checkNotNull(root.createdId))
-                val mount = replica.createModelMount("geometry")
-
-                SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
-
-                assertSame(mount, client.resolve(mount.address))
-                assertEquals("geometry", client.resolve(authored.address)?.name)
-                assertEquals(root.editBranchData(false), replica.editBranchData(false))
-            }
-        }
-    }
-
-    @Test
     fun `a file edit cannot merge across the saved state`() {
         HollowIdePrefabDocument(ByteArray(0)).use { document ->
             val id = UUID.randomUUID()
@@ -371,9 +368,9 @@ class SceneEditTest {
         )
         Scene(context).use { scene ->
             val firstOwner = scene.create("first")
-            val firstMount = firstOwner.createModelMount("model", UUID.randomUUID())
+            val firstMount = firstOwner.create("model")
             val secondOwner = scene.create("second")
-            val secondMount = secondOwner.createModelMount("model", UUID.randomUUID())
+            val secondMount = secondOwner.create("model")
             ModelSceneInstance.mount(firstMount, assetModel).use { firstInstance ->
                 ModelSceneInstance.mount(secondMount, assetModel).use { secondInstance ->
                     firstInstance.setRigBones(rig)
@@ -453,35 +450,45 @@ class SceneEditTest {
 
     @Test
     fun `unresolved overrides are dropped when the model is loaded and retained while unloaded`() {
-        val mountKey = UUID.randomUUID()
+        val prefabId = "$namespace:override_drop".rl
         val bindingId = UUID.randomUUID()
+        stored[prefabId] = ScenePrefab.of(
+            ops = listOf(
+                PrefabOp.AddNode(name = "hand"),
+                PrefabOp.AddNode(name = "missing"),
+            ),
+        )
         Scene(context).use { scene ->
             val template = scene.create("template")
-            val hand = template.importChild("hand")
-            val missing = template.importChild("missing")
+            template.setSceneSource(SceneSource(prefabId.toString()))
+            val hand = template.importedChild(ScenePathSegment("hand"))!!
+            val missing = template.importedChild(ScenePathSegment("missing"))!!
             hand.attach(Visible(7), id = bindingId)
             missing.attach(Visible(9), id = bindingId)
             val savedBranch = SceneTreeData.write(template, syncOnly = false)
 
-            val unloadedRoot = scene.create("unloaded_root")
-            val unloadedMount = unloadedRoot.createModelMount("model", UUID.randomUUID(), mountKey)
+            stored.remove(prefabId)
+            val unloadedMount = scene.create("unloaded").apply {
+                setSceneSource(SceneSource(prefabId.toString()))
+            }
+            assertFalse(unloadedMount.sourceReady)
             SceneTreeData.apply(unloadedMount, savedBranch, syncOnly = false)
             assertNotNull(unloadedMount.unresolvedOverrides)
 
             val holder = scene.create("holder")
-            SceneTreeData.apply(
-                holder,
-                CompoundTag().apply { put("mounts", CompoundTag().apply { put(mountKey.toString(), savedBranch.copy()) }) },
-                syncOnly = false,
-            )
-            assertNotNull(holder.mounts)
+            SceneTreeData.apply(holder, savedBranch.copy(), syncOnly = false)
+            assertEquals(SceneSource(prefabId.toString()), holder.sceneSource)
+            assertFalse(holder.sourceReady)
+            assertNotNull(holder.unresolvedOverrides)
 
-            val readyMount = holder.createModelMount("model", UUID.randomUUID(), mountKey)
-            val loadedHand = readyMount.importChild("hand")
-            SceneTreeData.activateMount(readyMount, syncOnly = false)
+            stored[prefabId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "hand")))
+            Scene.reloadAll(LogicalSide.SERVER)
+            assertTrue(unloadedMount.sourceReady)
+            assertTrue(holder.sourceReady)
+            val loadedHand = holder.importedChild(ScenePathSegment("hand"))!!
             assertEquals(Visible(7), loadedHand.component(bindingId))
-            assertNull(readyMount.unresolvedOverrides)
-            assertNull(holder.mounts)
+            assertNull(unloadedMount.unresolvedOverrides)
+            assertNull(holder.unresolvedOverrides)
         }
     }
 
@@ -527,26 +534,34 @@ class SceneEditTest {
     }
 
     @Test
-    fun `model mounts detect cycles while allowing non-cyclic chains and blank assets`() {
+    fun `SceneSource nodes detect cycles while allowing non-cyclic chains and blank sources`() {
+        val aId = "$namespace:cycle_a".rl
+        val bId = "$namespace:cycle_b".rl
+        stored[aId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "hand")))
+        stored[bId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "tip")))
         Scene(context).use { scene ->
             val root = scene.create("root")
-            val blankMount = root.createModelMount("blank", asset = "")
+            val blankMount = root.create("blank")
+            blankMount.setSceneSource(SceneSource(""))
             assertFalse(blankMount.hasSourceCycle(SceneSource("")))
 
-            val mountA = root.createModelMount("a", asset = "test:a")
-            val boneA = mountA.importChild("hand")
-            val mountB = boneA.createModelMount("b", asset = "test:b")
-            val boneB = mountB.importChild("tip")
-            assertTrue(boneB.hasSourceCycle(SceneSource("test:a")))
-            assertTrue(boneB.hasSourceCycle(SceneSource("test:b")))
-            assertFalse(boneB.hasSourceCycle(SceneSource("test:c")))
+            val mountA = root.create("a").apply { setSceneSource(SceneSource(aId.toString())) }
+            val boneA = mountA.importedChild(ScenePathSegment("hand"))!!
+            val mountB = boneA.create("b").apply { setSceneSource(SceneSource(bId.toString())) }
+            val boneB = mountB.importedChild(ScenePathSegment("tip"))!!
+            assertTrue(boneB.hasSourceCycle(SceneSource(aId.toString())))
+            assertTrue(boneB.hasSourceCycle(SceneSource(bId.toString())))
+            assertFalse(boneB.hasSourceCycle(SceneSource("$namespace:cycle_c")))
 
             var current = root
             repeat(10) { depth ->
-                current = current.createModelMount("m$depth", asset = "test:m$depth").importChild("node")
+                val stepId = "$namespace:chain_$depth".rl
+                stored[stepId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "node")))
+                val step = current.create("m$depth").apply { setSceneSource(SceneSource(stepId.toString())) }
+                current = step.importedChild(ScenePathSegment("node"))!!
             }
-            assertFalse(current.hasSourceCycle(SceneSource("test:m10")))
-            assertTrue(current.hasSourceCycle(SceneSource("test:m0")))
+            assertFalse(current.hasSourceCycle(SceneSource("$namespace:chain_10")))
+            assertTrue(current.hasSourceCycle(SceneSource("$namespace:chain_0")))
         }
     }
 

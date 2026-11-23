@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import kotlinx.serialization.Serializable
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
@@ -167,14 +168,14 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
 
     internal fun createObject(
         parent: SceneObject?, name: String, id: UUID?, occurrence: Int = 1, synthetic: Boolean = false,
-        modelMountKey: UUID? = null, sceneSource: SceneSource? = null,
+        sceneSource: SceneSource? = null,
     ): SceneObject {
         require(name.isNotBlank()) { "Scene object name cannot be blank" }
         require(id != null || parent != null) { "An imported node must belong to a created instance" }
         require(!synthetic || id == null) { "A synthetic node cannot have a created object ID" }
         require(occurrence > 0) { "Scene path occurrence must be positive" }
         if (id != null) require(id !in created) { "Duplicate scene object ID: $id" }
-        return SceneObject(this, parent, name, id, occurrence, synthetic, modelMountKey, sceneSource).also {
+        return SceneObject(this, parent, name, id, occurrence, synthetic, sceneSource).also {
             if (id != null) created[id] = it
         }
     }
@@ -189,7 +190,24 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         checkOpen()
         fun visit(node: SceneObject) {
             if (node.isRemoved) return
-            if (node.sceneSource != null && !node.isModelMount && !node.sourceManagedSources) node.reloadSceneSource()
+            if (node.sceneSource != null && !node.sourceManagedSources) node.reloadSceneSource()
+            for (child in node.children.toList()) visit(child)
+        }
+        for (root in roots.toList()) visit(root)
+    }
+
+    /** Reloads mounted [SceneSource] subtrees in this scene whose dependency graph includes [dependency]. */
+    fun reloadSources(dependency: ResourceLocation) {
+        checkOpen()
+        fun visit(node: SceneObject) {
+            if (node.isRemoved) return
+            if (node.sceneSource != null && node.dependsOn(dependency)) {
+                node.reloadSceneSource()
+                for (child in node.children.toList()) {
+                    if (!child.sourceManagedSources) visit(child)
+                }
+                return
+            }
             for (child in node.children.toList()) visit(child)
         }
         for (root in roots.toList()) visit(root)
@@ -259,17 +277,30 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         }
 
         private fun trackLive(scene: Scene) {
-            liveMap(scene.context.side)[scene] = true
+            val map = liveMap(scene.context.side)
+            synchronized(map) { map[scene] = true }
         }
 
         private fun untrackLive(scene: Scene) {
-            liveMap(scene.context.side).remove(scene)
+            val map = liveMap(scene.context.side)
+            synchronized(map) { map.remove(scene) }
         }
 
         /** Reloads every mounted [SceneSource] across all live scenes on [side] (called on F3+T and project reloads). */
         fun reloadAll(side: LogicalSide) {
-            for (scene in liveMap(side).keys.toList()) {
+            val map = liveMap(side)
+            val scenes = synchronized(map) { map.keys.toList() }
+            for (scene in scenes) {
                 if (!scene.isClosed) scene.reloadSources()
+            }
+        }
+
+        /** Reloads mounted [SceneSource] subtrees depending on [dependency] across all live scenes on [side]. */
+        fun reloadDependentSources(side: LogicalSide, dependency: ResourceLocation) {
+            val map = liveMap(side)
+            val scenes = synchronized(map) { map.keys.toList() }
+            for (scene in scenes) {
+                if (!scene.isClosed) scene.reloadSources(dependency)
             }
         }
     }
@@ -277,5 +308,5 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
 
 internal fun requireUniqueName(siblings: List<SceneObject>, name: String, except: SceneObject? = null) {
     require(name.isNotBlank()) { "Scene object name cannot be blank" }
-    require(siblings.none { it !== except && !it.isModelMount && it.name == name }) { "Duplicate sibling name: $name" }
+    require(siblings.none { it !== except && it.name == name }) { "Duplicate sibling name: $name" }
 }

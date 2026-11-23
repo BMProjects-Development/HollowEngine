@@ -10,11 +10,13 @@ import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentPersistencePolicy
+import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.attachments.components.ai.*
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySerialization
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.attachments.snapshot.LegacyModelPose
 import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
+import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyEntityComponentsMigration
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.deg
@@ -74,6 +76,22 @@ class EntitySerializationTests {
         assertEquals(snapshot, EntitySerialization.deserializeFromNbt(EntitySerialization.serializeToNbt(snapshot)))
         assertEquals(snapshot, EntitySerialization.deserializeFromByteBuf(EntitySerialization.serializeToByteBuf(snapshot)))
         assertNull(ComponentDescriptorRegistry.descriptorOrNull("hollowengine:transform".rl))
+    }
+
+    @Test
+    fun `legacy Model component deserializes from snapshot without runtime component registration`() {
+        val oldFormat = NBTFormat(SerializersModule {
+            include(EntitySerialization.serializersModule())
+            include(LegacyEntityComponentsMigration.serializersModule)
+        })
+        val old = oldFormat.serialize(
+            EntitySnapshot.serializer(),
+            EntitySnapshot(listOf(Model(model = "test:models/legacy_npc.gltf"))),
+        )
+        val decoded = EntitySerialization.deserializeFromNbt(old)
+        val model = decoded.components.single() as Model
+        assertEquals("test:models/legacy_npc.gltf", model.model)
+        assertNull(ComponentDescriptorRegistry.descriptorOrNull("hollowengine:model".rl))
     }
 
     @Test
