@@ -722,12 +722,14 @@ class HollowIdeOpenFile internal constructor(
         if (readOnly) return
         document.markSaved()
         dirtyState = false
+        if (remote == null) SceneAssetDrop.onLocalFileSaved(path)
     }
 
     internal fun markSaved(snapshot: HollowIdeFileSnapshot, bytes: ByteArray) {
         if (readOnly) return
         document.markSaved(snapshot, bytes)
         dirtyState = false
+        if (remote == null) SceneAssetDrop.onLocalFileSaved(path)
     }
 
     fun markSavedIfText(savedText: String) {

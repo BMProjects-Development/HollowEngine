@@ -377,9 +377,10 @@ class SceneObject internal constructor(
         return false
     }
 
-    internal fun resolveRelative(path: List<ScenePathSegment>): SceneObject? {
+    internal fun resolveRelative(path: List<ScenePathSegment>, loadSources: Boolean = false): SceneObject? {
         var current: SceneObject = this
         for (segment in path) {
+            if (loadSources && current.sceneSource != null && !current.sourceReady) current.mountSceneSource()
             current = current.importedChild(segment)
                 ?: current.children.firstOrNull {
                     it.createdId != null && it.name == segment.name && segment.occurrence == 1
@@ -444,7 +445,7 @@ class SceneObject internal constructor(
                 child.sourceDefaultComponents = null
                 child.sourceManagedSources = false
                 child.unresolvedOverrides = null
-                child.pendingSourceOps = null
+                if (child.sceneSource == null) child.pendingSourceOps = null
                 scene.registerAuthored(child, id)
                 logicalOwner()?.childIndex?.promote(oldSegment, child)
             }

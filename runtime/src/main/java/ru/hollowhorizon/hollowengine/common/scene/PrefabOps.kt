@@ -792,7 +792,7 @@ internal object PrefabOpEditor {
                     val collected = ArrayList<PrefabOp>()
                     collected += createdOp
                     val childFullPath = path + ScenePathSegment(childName, 1)
-                    collectBranchTagOps(childFullPath, branch, collected)
+                    ScenePrefab.collectOpsFromTag(childFullPath, branch, collected, includePlacement = false)
                     prefab.withOps(prefab.ops + collected)
                 }
             }
@@ -887,7 +887,7 @@ internal object PrefabOpEditor {
         return path.size >= prefix.size && path.subList(0, prefix.size) == prefix
     }
 
-    private fun replacePathPrefix(
+    internal fun replacePathPrefix(
         op: PrefabOp,
         oldPrefix: List<ScenePathSegment>,
         newPrefix: List<ScenePathSegment>,
@@ -908,36 +908,6 @@ internal object PrefabOpEditor {
         }
     }
 
-    private fun collectBranchTagOps(path: List<ScenePathSegment>, tag: CompoundTag, out: MutableList<PrefabOp>) {
-        (tag.get("components") as? CompoundTag)?.let { components ->
-            for (key in components.allKeys) {
-                val id = runCatching { UUID.fromString(key) }.getOrNull() ?: continue
-                val entry = components.get(key) as? CompoundTag ?: continue
-                out += PrefabOp.SetComponent(path, id, entry.copy())
-            }
-        }
-        val removed = tag.getList("removedComponents", Tag.TAG_STRING.toInt())
-        for (i in 0 until removed.size) {
-            val id = runCatching { UUID.fromString(removed.getString(i)) }.getOrNull() ?: continue
-            out += PrefabOp.RemoveComponent(path, id)
-        }
-        val children = tag.getList("children", Tag.TAG_COMPOUND.toInt())
-        for (i in 0 until children.size) {
-            val childTag = children.getCompound(i)
-            val childName = childTag.getString("name")
-            if (childName.isBlank() || !childTag.hasUUID("id")) continue
-            val childId = childTag.getUUID("id")
-            val nestedSource = SceneTreeData.readSource(childTag)
-            val pose = childTag.get("pose") as? CompoundTag
-            val enabled = !childTag.contains("enabled") || childTag.getBoolean("enabled")
-            out += if (nestedSource != null) {
-                PrefabOp.MountPrefab(path, childName, nestedSource.location, pose, enabled, childId)
-            } else {
-                PrefabOp.AddNode(path, childName, pose, enabled, childId)
-            }
-            collectBranchTagOps(path + ScenePathSegment(childName, 1), childTag, out)
-        }
-    }
 
     fun normalizeInternalAddresses(root: SceneObject, ops: List<PrefabOp>): List<PrefabOp> {
         val authoredPaths = collectAuthoredPaths(root, includeNestedSourceRoots = false)

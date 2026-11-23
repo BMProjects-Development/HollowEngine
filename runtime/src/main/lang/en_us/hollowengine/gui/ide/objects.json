@@ -1,4 +1,6 @@
 {
+  "paste_effect_copy": "Paste copy",
+  "effect_needs_asset_path": "Linking requires a file in assets/<namespace>/ with a valid resource name. To insert an independent branch, copy the file and choose Paste copy on a node.",
   "world": "World",
   "favorites": "Favorites",
   "not_loaded": "%s (not loaded)",

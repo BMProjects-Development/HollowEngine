@@ -85,6 +85,10 @@ internal object GameViewportDrop {
     }
 
     private fun prefabFor(path: String, face: Direction): ScenePrefab {
+        if (path.endsWith(VfxFormat.EXTENSION, ignoreCase = true)) {
+            val id = requireNotNull(SceneAssetDrop.effectReference(path)) { "hollowengine.gui.ide.objects.effect_needs_asset_path".lang }
+            return ScenePrefab.of(base = id.toString())
+        }
         SceneAssetDrop.read(path)?.let { return it }
         val asset = projectPathReference(path)
         if (HollowModelManager.supports(asset)) return ScenePrefab.of(base = asset)

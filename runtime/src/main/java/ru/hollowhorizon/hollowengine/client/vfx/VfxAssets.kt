@@ -1,13 +1,12 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
 import net.minecraft.resources.ResourceLocation
-import net.minecraft.server.packs.resources.ResourceManager
-import net.minecraft.server.packs.resources.ResourceManagerReloadListener
-import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.decals.DecalTextures
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaders
-import ru.hollowhorizon.hollowengine.common.utils.rl
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
+import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEffect
 import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
@@ -15,36 +14,32 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 /**
  * The `.vfx` files of every loaded pack, by resource id.
  */
-object VfxAssets : ResourceManagerReloadListener {
+object VfxAssets {
     private class Asset(val prefab: ScenePrefab) {
         val legacyView by lazy { VfxBranch.inspect(prefab) { VfxBranch.project(it) } }
     }
 
     private val effects = HashMap<ResourceLocation, Asset>()
 
-    val ids: Set<ResourceLocation> get() = effects.keys
+    val ids: Set<ResourceLocation> get() = ScenePrefabs.clientEffects()
 
-    operator fun get(id: ResourceLocation): VfxEffect? = effects[id]?.legacyView
+    operator fun get(id: ResourceLocation): VfxEffect? = asset(id)?.legacyView
 
-    operator fun get(id: String): VfxEffect? = find(id)?.legacyView
+    operator fun get(id: String): VfxEffect? = ResourceLocation.tryParse(normalize(id))?.let(::get)
 
     internal fun instantiate(id: String, environment: VfxEnvironment): VfxInstance? =
-        find(id)?.let { asset -> VfxBranch.inspect(asset.prefab) { VfxInstance(it, id, environment) } }
+        ResourceLocation.tryParse(normalize(id))?.let(::asset)?.let { asset ->
+            VfxBranch.inspect(asset.prefab) { VfxInstance(it, id, environment) }
+        }
 
-    private fun find(id: String): Asset? = ResourceLocation.tryParse(normalize(id))?.let(effects::get)
+    private fun asset(id: ResourceLocation): Asset? {
+        if (!id.path.endsWith(VfxFormat.EXTENSION)) return null
+        val prefab = ScenePrefabs.get(id, LogicalSide.CLIENT) ?: return null
+        return effects[id]?.takeIf { it.prefab === prefab } ?: Asset(prefab).also { effects[id] = it }
+    }
 
-    override fun onResourceManagerReload(resourceManager: ResourceManager) {
+    internal fun onAssetsReloaded() {
         effects.clear()
-        resourceManager.listResources(VfxFormat.RESOURCE_FOLDER) { it.path.endsWith(VfxFormat.EXTENSION) }
-            .forEach { (location, resource) ->
-                try {
-                    effects[location] = resource.open().use { stream ->
-                        Asset(VfxBranch.read(stream.readBytes()))
-                    }
-                } catch (e: Exception) {
-                    HollowEngine.LOGGER.warn("Could not read effect {}: {}", location, e.message)
-                }
-            }
         VfxScenes.onAssetsReloaded()
         VfxShaders.clear()
         DecalTextures.clearAspects()

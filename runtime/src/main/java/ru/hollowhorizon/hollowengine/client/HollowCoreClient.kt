@@ -72,12 +72,12 @@ object HollowCoreClient {
         event.register(BedrockParticles)
         event.register(ShaderNodeReloadListener)
         event.register(RecipeEditorsReloadListener)
-        event.register(VfxAssets)
         event.register(UiPathTileResources)
         event.register(UiFontResources)
         event.register(ResourceManagerReloadListener { manager: ResourceManager ->
             ScenePrefabs.reloadSandbox()
             ScenePrefabs.reloadResourcePrefabs(LogicalSide.CLIENT, manager)
+            VfxAssets.onAssetsReloaded()
             Scene.reloadAll(LogicalSide.CLIENT)
         })
     }

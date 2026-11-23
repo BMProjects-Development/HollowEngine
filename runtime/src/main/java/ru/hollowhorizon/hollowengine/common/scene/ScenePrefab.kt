@@ -12,6 +12,7 @@ import net.minecraft.nbt.SnbtPrinterTagVisitor
 import net.minecraft.nbt.Tag
 import net.minecraft.nbt.TagParser
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
@@ -54,6 +55,25 @@ class ScenePrefab private constructor(
     }
 
     fun applyTo(owner: SceneObject) = applyTo(owner, syncOnly = false)
+
+    internal fun independentCopy(side: LogicalSide): ScenePrefab {
+        if (base == null) return this
+        val evaluated = ScenePrefabs.evaluate(this, side = side)
+        require(!evaluated.pending) { "Prefab '$base' is still loading" }
+        require(evaluated.diagnostics.isEmpty()) { evaluated.diagnostics.joinToString { it.message } }
+        return Scene(SceneContext.data(side)).use { scene ->
+            val root = scene.create("copy")
+            root.setMountSource(SceneSource(base))
+            PrefabEvaluator.mount(root, evaluated)
+            root.unpackSceneSource()
+            val placement = buildList {
+                evaluated.root.pose?.let { add(PrefabOp.SetPose(emptyList(), it)) }
+                evaluated.root.enabled?.let { add(PrefabOp.SetEnabled(emptyList(), it)) }
+            }
+            val contents = capture(root)
+            contents.withOps(placement + contents.ops)
+        }
+    }
 
     internal fun insertion(owner: SceneObject, preferredName: String): SceneEdit.Branch {
         val id = UUID.randomUUID()
@@ -203,6 +223,9 @@ class ScenePrefab private constructor(
                         )
                     }
                 }
+                if (node.sceneSource != null && !node.sourceReady) {
+                    node.pendingSourceOps?.mapTo(ops) { PrefabOpEditor.replacePathPrefix(it, emptyList(), path) }
+                }
                 for (removedId in node.removedDefaults.orEmpty()) {
                     ops += PrefabOp.RemoveComponent(path, removedId)
                 }
@@ -253,7 +276,7 @@ class ScenePrefab private constructor(
             return ScenePrefab(rootSource?.location, ops)
         }
 
-        private fun collectOpsFromTag(
+        internal fun collectOpsFromTag(
             path: List<ScenePathSegment>,
             nodeTag: CompoundTag,
             ops: MutableList<PrefabOp>,
@@ -368,9 +391,9 @@ class ScenePrefab private constructor(
                     if (path.size < createdRootPath.size) return null
                     val branchRoot = nodesByPath[createdRootPath] ?: return null
                     val rel = path.subList(createdRootPath.size, path.size)
-                    return branchRoot.resolveRelative(rel)?.also { nodesByPath[path] = it }
+                    return branchRoot.resolveRelative(rel, loadSources = true)?.also { nodesByPath[path] = it }
                 }
-                return owner.resolveRelative(path)?.also { nodesByPath[path] = it }
+                return owner.resolveRelative(path, loadSources = true)?.also { nodesByPath[path] = it }
             }
 
             try {

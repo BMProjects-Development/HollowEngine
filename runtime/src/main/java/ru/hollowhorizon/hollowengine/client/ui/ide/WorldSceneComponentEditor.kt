@@ -150,9 +150,10 @@ internal object WorldSceneComponentEditor {
             },
         )
         val types = sceneComponentChoices(root, syncOnly = true)
-        if (types.isEmpty()) return listOf(nodeMenu, effectMenu)
-        return listOf(
-            nodeMenu, effectMenu, UiDropdownItem(
+        val items = listOfNotNull(nodeMenu, effectMenu, SceneAssetDrop.pasteCopyItem(root) { insertBranch(entity, root, it) })
+        if (types.isEmpty()) return items
+        return items + listOf(
+            UiDropdownItem(
                 rigText("attach"),
                 mark = UiMenuParts.icon(PartIcons.ADD),
                 children = types.map { value ->
@@ -181,7 +182,7 @@ internal object WorldSceneComponentEditor {
 
     fun placeAsset(file: HollowIdeFileDrag, entity: WorldObjectEntity, target: PartPath?): Boolean {
         val owner = if (target == null) entity.sceneObject else owner(entity, target) ?: return false
-        val insertion = SceneAssetDrop.insertion(file, owner) ?: return false
+        val insertion = SceneAssetDrop.mountInsertion(file, owner, linkPrefabs = false) ?: return false
         return insertBranch(entity, owner, insertion)
     }
 

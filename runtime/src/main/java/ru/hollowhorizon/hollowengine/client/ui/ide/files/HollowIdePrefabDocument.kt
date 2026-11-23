@@ -81,10 +81,15 @@ internal class HollowIdePrefabDocument(bytes: ByteArray) : HollowIdeFileDocument
         return applyPrefabTransform { PrefabOpEditor.resetComponent(it, path, id) }
     }
 
-    fun rebindBrokenOp(opIndex: Int, newPath: List<ScenePathSegment>): Boolean =
-        applyPrefabTransform { PrefabOpEditor.rebindOp(it, opIndex, newPath) }
+    fun ownsBrokenOp(issue: PrefabDiagnostic): Boolean =
+        issue.prefabId == "<editor>" && issue.op != null &&
+            prefab.ops.getOrNull(issue.opIndex) == issue.op && issue in diagnostics
 
-    fun removeBrokenOp(opIndex: Int): Boolean = applyPrefabTransform { PrefabOpEditor.removeOp(it, opIndex) }
+    fun rebindBrokenOp(issue: PrefabDiagnostic, newPath: List<ScenePathSegment>): Boolean =
+        ownsBrokenOp(issue) && applyPrefabTransform { PrefabOpEditor.rebindOp(it, issue.opIndex, newPath) }
+
+    fun removeBrokenOp(issue: PrefabDiagnostic): Boolean =
+        ownsBrokenOp(issue) && applyPrefabTransform { PrefabOpEditor.removeOp(it, issue.opIndex) }
 
     private inline fun applyPrefabTransform(transform: (ScenePrefab) -> ScenePrefab): Boolean {
         if (readOnly) return false
