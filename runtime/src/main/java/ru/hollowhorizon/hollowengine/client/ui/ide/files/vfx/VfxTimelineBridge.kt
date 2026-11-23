@@ -331,7 +331,10 @@ class VfxTimelineSession(
     fun commit() {
         if (suppressCommit) return
 
-        val tracks = timeline.allProperties().mapNotNull { property ->
+        val properties = timeline.allProperties().toList()
+        val editable = properties.mapTo(HashSet()) { it.id }
+        val preserved = document.effect.timeline.tracks.filter { propertyId(it.node, it.property) !in editable }
+        val tracks = properties.mapNotNull { property ->
             val node = nodeOf(property) ?: return@mapNotNull null
             val animatable = animatableOf(property) ?: return@mapNotNull null
             val curves = property.curves.mapIndexedNotNull { channel, curve ->
@@ -341,18 +344,23 @@ class VfxTimelineSession(
             if (curves.isEmpty()) null else VfxTrack(node, animatable, curves)
         }
 
-        val spec = document.effect.timeline.copy(duration = timeline.workAreaEnd, tracks = tracks)
+        val spec = document.effect.timeline.copy(duration = timeline.workAreaEnd, tracks = tracks + preserved)
         if (spec == document.effect.timeline) return
 
         suppressCommit = true
         document.edit(recorded = false) { it.copy(timeline = spec) }
         builtFor = document.revision
+        signature = signatureOf()
         suppressCommit = false
     }
 
     /** What the timeline rows depend on, which nodes there are, what they are called, what they offer. */
-    private fun signatureOf(): List<Any> = document.effect.walk().map { node ->
-        Triple(node.id, node.name, VfxAnimatables.forNode(node).map { it.property })
+    private fun signatureOf(): List<Any> = buildList {
+        document.effect.walk().forEach { node ->
+            add(Triple(node.id, node.name, VfxAnimatables.forNode(node).map { it.property }))
+        }
+        add(document.effect.timeline.duration)
+        add(document.effect.timeline.tracks)
     }
 
     private fun buildProperty(node: VfxNodeSpec, animatable: VfxAnimatable): AnimProperty<*> {

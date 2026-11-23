@@ -170,6 +170,7 @@ internal fun vfxNodeMenu(document: VfxEditing, state: VfxNodeSelection, id: Stri
         },
         UiDropdownItem(
             vfxText("rename"),
+            enabled = document.canEditStructure(node.id),
             mark = UiMenuParts.icon(VfxIcons.RENAME),
             tail = UiMenuParts.shortcut(HollowKeys.RENAME.shortcut)
         ) { rename(state, node.id) },
@@ -179,7 +180,7 @@ internal fun vfxNodeMenu(document: VfxEditing, state: VfxNodeSelection, id: Stri
         UiDropdownItem(
             vfxText("move_up"),
             tail = UiMenuParts.shortcut(HollowKeys.MOVE_UP.shortcut),
-            enabled = index > 0,
+            enabled = document.canEditStructure(node.id) && index > 0,
             separatorBefore = true
         ) {
             document.edit { it.withShifted(node.id, -1) }
@@ -187,11 +188,11 @@ internal fun vfxNodeMenu(document: VfxEditing, state: VfxNodeSelection, id: Stri
         UiDropdownItem(
             vfxText("move_down"),
             tail = UiMenuParts.shortcut(HollowKeys.MOVE_DOWN.shortcut),
-            enabled = index < siblings.lastIndex
+            enabled = document.canEditStructure(node.id) && index < siblings.lastIndex
         ) {
             document.edit { it.withShifted(node.id, 1) }
         },
-        UiDropdownItem(vfxText("move_out"), enabled = document.effect.parentOf(node.id) != null) {
+        UiDropdownItem(vfxText("move_out"), enabled = document.canEditStructure(node.id) && document.effect.parentOf(node.id) != null) {
             val parent = document.effect.parentOf(node.id) ?: return@UiDropdownItem
             val grand = document.effect.parentOf(parent.id)
             val at = (grand?.children ?: document.effect.nodes).indexOfFirst { it.id == parent.id } + 1
@@ -199,6 +200,7 @@ internal fun vfxNodeMenu(document: VfxEditing, state: VfxNodeSelection, id: Stri
         },
         UiDropdownItem(
             vfxText("remove_node"),
+            enabled = document.canEditStructure(node.id),
             mark = UiMenuParts.icon(VfxIcons.REMOVE),
             tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut),
             separatorBefore = true
@@ -220,10 +222,10 @@ internal fun handleVfxNodeKey(
     val id = state.selected ?: return false
     return when {
         HollowKeys.DELETE.matches(key, modifiers) -> remove(document, state, id).let { true }
-        HollowKeys.RENAME.matches(key, modifiers) -> rename(state, id).let { true }
+        HollowKeys.RENAME.matches(key, modifiers) && document.canEditStructure(id) -> rename(state, id).let { true }
         HollowKeys.DUPLICATE.matches(key, modifiers) && !repeat -> duplicate(document, state, id).let { true }
-        HollowKeys.MOVE_UP.matches(key, modifiers) -> document.edit { it.withShifted(id, -1) }.let { true }
-        HollowKeys.MOVE_DOWN.matches(key, modifiers) -> document.edit { it.withShifted(id, 1) }.let { true }
+        HollowKeys.MOVE_UP.matches(key, modifiers) && document.canEditStructure(id) -> document.edit { it.withShifted(id, -1) }.let { true }
+        HollowKeys.MOVE_DOWN.matches(key, modifiers) && document.canEditStructure(id) -> document.edit { it.withShifted(id, 1) }.let { true }
         else -> false
     }
 }
@@ -258,7 +260,7 @@ private fun remove(document: VfxEditing, state: VfxNodeSelection, id: String) {
 private fun canMove(document: HollowIdeVfxDocument, dragged: String, target: String): Boolean {
     if (dragged in LaneItems || target in LaneItems) return false
     if (target != VfxRootId && document.effect.isWithin(target, dragged)) return false
-    val node = document.node(dragged) ?: return false
+    val node = document.node(dragged)?.takeIf { it.createdId != null } ?: return false
     val next = if (target == VfxRootId) document.root else document.node(target) ?: return false
     if (node.parent === next) return false
     return next.children.none { it.name == node.name }

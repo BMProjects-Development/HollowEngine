@@ -238,7 +238,7 @@ internal object VfxBranch {
         }, syncOnly = false)
     }
 
-    private fun mesh(spec: VfxNodeSpec): Mesh? = when (spec) {
+    internal fun mesh(spec: VfxNodeSpec): Mesh? = when (spec) {
         is VfxPlaneSpec -> Mesh(BuiltInMeshIds.PLANE)
         is VfxMeshSpec -> spec.geometry.let { Mesh(it.id, it.segments, it.caps) }
         else -> null
