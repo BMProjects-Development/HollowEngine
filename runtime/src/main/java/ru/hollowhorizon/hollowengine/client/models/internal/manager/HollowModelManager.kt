@@ -37,6 +37,7 @@ import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.ModelMetadata
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
@@ -73,6 +74,14 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
         }
     }
 
+    fun getLoadedOrNull(location: ResourceLocation): Model? =
+        models[location]?.value?.takeIf { it !== Model.EMPTY }
+
+    fun hasResource(location: ResourceLocation): Boolean =
+        models[location] != null ||
+            location in catalog.locations ||
+            runCatching { Minecraft.getInstance().resourceManager.getResource(location).isPresent }.getOrDefault(false)
+
     suspend fun loadModel(location: ResourceLocation): Model {
         val loader = loaderFor(location.path)
             ?: error("No suitable model loader found for $location")
@@ -105,6 +114,7 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
         profiler: ProfilerFiller,
     ) {
         MaterialTexelMasks.invalidate()
+        ModelPrefabImporter.invalidate()
         prepared.forEach { (location, update) ->
             publish(location, models.computeIfAbsent(location) { MutableStateFlow(Model.EMPTY) }, update)
         }

@@ -9,6 +9,8 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.IconHelper
 import ru.hollowhorizon.hollowengine.client.vfx.VfxAssets
 import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.sounds.SoundSource
 import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 
@@ -135,6 +137,7 @@ object EditorAssetSources {
     init {
         register(*HollowModelManager.allSupportedFormats.toTypedArray()) { HollowModelManager.allModels.map { it.toString() } }
         register(VfxFormat.EXTENSION) { VfxAssets.ids.map { it.toString() } }
+        register(ScenePrefab.EXTENSION) { ScenePrefabs.list().map { it.toString() } }
     }
 
     fun register(vararg extensions: String, provider: () -> List<String>) {

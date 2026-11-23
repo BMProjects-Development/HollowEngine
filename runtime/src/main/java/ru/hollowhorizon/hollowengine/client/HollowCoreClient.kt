@@ -2,7 +2,12 @@ package ru.hollowhorizon.hollowengine.client
 
 import com.mojang.blaze3d.systems.RenderSystem
 import net.minecraft.client.KeyMapping
+import net.minecraft.client.Minecraft
+import net.minecraft.client.color.item.ItemColor
+import net.minecraft.server.packs.resources.ResourceManager
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener
+import net.minecraft.util.FastColor
+import net.minecraft.world.item.CreativeModeTabs
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.particles.BedrockParticles
@@ -24,11 +29,14 @@ import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.registry.RegisterEntityRenderersEvent
+import ru.hollowhorizon.hollowengine.common.events.registry.RegisterItemColorsEvent
 import ru.hollowhorizon.hollowengine.common.events.registry.RegisterKeyBindingsEvent
 import ru.hollowhorizon.hollowengine.common.events.registry.RegisterReloadListenersEvent
 import ru.hollowhorizon.hollowengine.common.events.registry.RegisterResourcePacksEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
+import ru.hollowhorizon.hollowengine.common.items.PrefabSpawnEggItem
 import ru.hollowhorizon.hollowengine.common.registry.ModEntities
+import ru.hollowhorizon.hollowengine.common.registry.ModItems
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
@@ -41,6 +49,21 @@ object HollowCoreClient {
         RenderSystem.recordRenderCall(RenderManager::onInitialize)
         ClientSceneContext.registerSystem(Sound::class, ::SceneSounds)
         ClientSceneContext.registerSystem(VfxComponent::class, ::SceneVfx)
+        ScenePrefabs.onCatalogChanged(::invalidateCreativeTabs)
+    }
+
+    private fun invalidateCreativeTabs() {
+        runCatching { Minecraft.getInstance() }.getOrNull()?.execute {
+            CreativeModeTabs.CACHED_PARAMETERS = null
+        }
+    }
+
+    @SubscribeEvent
+    fun onRegisterItemColors(event: RegisterItemColorsEvent) {
+        event.register(
+            ItemColor { stack, tintIndex -> FastColor.ARGB32.opaque(PrefabSpawnEggItem.colorFor(stack, tintIndex)) },
+            ModItems.PREFAB_SPAWN_EGG,
+        )
     }
 
     @SubscribeEvent
@@ -52,8 +75,9 @@ object HollowCoreClient {
         event.register(VfxAssets)
         event.register(UiPathTileResources)
         event.register(UiFontResources)
-        event.register(ResourceManagerReloadListener {
+        event.register(ResourceManagerReloadListener { manager: ResourceManager ->
             ScenePrefabs.reloadSandbox()
+            ScenePrefabs.reloadResourcePrefabs(LogicalSide.CLIENT, manager)
             Scene.reloadAll(LogicalSide.CLIENT)
         })
     }

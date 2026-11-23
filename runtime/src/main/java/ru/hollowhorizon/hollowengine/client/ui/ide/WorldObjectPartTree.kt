@@ -9,16 +9,18 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.RigModelInfo
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.rigText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.title
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.treeLabel
+import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
 import ru.hollowhorizon.hollowengine.client.vfx.played
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.RigAttachmentTypes
+import ru.hollowhorizon.hollowengine.common.models.hasModelArmature
 import ru.hollowhorizon.hollowengine.common.models.rigId
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.scene.resolveEditTarget
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
@@ -253,7 +255,7 @@ internal class PartsReader {
         address: SceneAddress?,
         includeSource: Boolean = true,
     ): List<PartNode> = buildList {
-        if (includeSource && node.sceneSource is SceneSource.Model) {
+        if (includeSource && node.hasModelArmature()) {
             val mount = modelMountResolver(node, null, null)
             addAll(scope(mount, ModelRig.EMPTY, emptyList(), modelOwner = address, modelBinding = null))
         }
@@ -267,7 +269,12 @@ internal class PartsReader {
         components: Map<UUID, Any>,
         address: SceneAddress? = null,
         owner: SceneObject? = null,
-    ): List<PartNode> = components.map { (id, value) ->
+    ): List<PartNode> = components.entries.mapNotNull { (id, value) ->
+        if (value is ModelArmature ||
+            ComponentDescriptorRegistry.descriptorOrNull(value::class)?.serializer?.descriptor?.let(ComponentLabels::isHidden) == true
+        ) {
+            return@mapNotNull null
+        }
         val path = PartPath(componentId = id, sceneAddress = address)
         val children = when {
             value is Model && owner != null -> {
@@ -298,7 +305,7 @@ internal class PartsReader {
         return PartNode(
             path = PartPath(sceneAddress = address),
             label = node.name,
-            icon = if (node.sceneSource is SceneSource.Model) PartIcons.MODEL else PartIcons.BONE,
+            icon = if (node.hasModelArmature()) PartIcons.MODEL else PartIcons.BONE,
             kind = PartKind.SCENE_NODE,
             children = nodeContents(node, address),
         )
@@ -361,7 +368,7 @@ internal class PartsReader {
                         )
                     )
                     if (address != null) {
-                        if (node.sceneSource is SceneSource.Model) {
+                        if (node.hasModelArmature()) {
                             val nestedMount = modelMountResolver(node, null, null)
                             addAll(scope(nestedMount, ModelRig.EMPTY, emptyList(), modelOwner = address, modelBinding = null))
                         }

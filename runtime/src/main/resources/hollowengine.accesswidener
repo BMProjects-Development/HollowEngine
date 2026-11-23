@@ -61,6 +61,8 @@ accessible method net/minecraft/client/particle/ParticleEngine register (Lnet/mi
 
 accessible class net/minecraft/world/item/CreativeModeTab$ItemDisplayBuilder
 accessible class net/minecraft/world/item/CreativeModeTab$TabVisibility
+accessible field net/minecraft/world/item/CreativeModeTabs CACHED_PARAMETERS Lnet/minecraft/world/item/CreativeModeTab$ItemDisplayParameters;
+mutable field net/minecraft/world/item/CreativeModeTabs CACHED_PARAMETERS Lnet/minecraft/world/item/CreativeModeTab$ItemDisplayParameters;
 accessible field net/minecraft/world/item/ItemStackLinkedSet TYPE_AND_TAG Lit/unimi/dsi/fastutil/Hash$Strategy;
 
 accessible field net/minecraft/client/gui/screens/inventory/AbstractContainerScreen imageWidth I

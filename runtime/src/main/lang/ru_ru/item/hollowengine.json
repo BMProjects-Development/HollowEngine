@@ -1,3 +1,6 @@
 {
-  "npc_tool": "Инструмент разработчика"
+  "npc_tool": "Инструмент разработчика",
+  "prefab_spawn_egg": "Префаб",
+  "prefab_spawn_egg.named": "Префаб: %s",
+  "prefab_spawn_egg.empty": "Префаб не назначен"
 }

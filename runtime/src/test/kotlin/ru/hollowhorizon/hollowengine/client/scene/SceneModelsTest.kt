@@ -94,7 +94,7 @@ class SceneModelsTest {
         val context = ClientSceneContext()
         Scene(context).use { scene ->
             val root = scene.create("root")
-            root.setMountSource(SceneSource.Model("test:models/loop.gltf"))
+            root.setMountSource(SceneSource("test:models/loop.gltf"))
             val id = root.attach(Model(model = "test:models/loop.gltf"))
             assertNull(root.modelMountOf(id))
         }
@@ -305,29 +305,49 @@ class SceneModelsTest {
     }
 
     @Test
-    fun `SceneSource Model mounts directly on ClientSceneContext and cleans up on clear or close`() {
-        Scene(ClientSceneContext()).use { scene ->
-            val root = scene.create("actor")
-            root.setSceneSource(SceneSource.Model(""))
-            val mount = assertNotNull(ClientModelMount.ofRoot(root))
-            assertTrue(mount.isMounted)
-            assertEquals(listOf(mount), root.activeModelMounts())
-            assertEquals(1, root.sceneModels().size)
-            assertEquals("", root.sceneModels().single().model)
-            assertSame(mount, root.sceneModels().single().resolveClientMount())
+    fun `SceneSource model imports ModelArmature on ClientSceneContext and cleans up on clear or detach`() {
+        val modelLoc = "test:models/direct.glb"
+        val asset = AssetModel(
+            0,
+            listOf(ModelScene(listOf(NodeDefinition(0, "spine", mutableListOf(), TrsTransformF())))),
+            emptySet(),
+        )
+        val flow = MutableStateFlow(asset)
+        testModelFlowResolver = { if (it == modelLoc) flow else null }
+        ModelPrefabImporter.invalidate()
+        try {
+            Scene(ClientSceneContext()).use { scene ->
+                val root = scene.create("actor")
+                root.setSceneSource(SceneSource(modelLoc))
+                val mount = assertNotNull(ClientModelMount.ofRoot(root))
+                assertTrue(mount.isMounted)
+                assertEquals(listOf(mount), root.activeModelMounts())
+                assertEquals(1, root.sceneModels().size)
+                assertEquals(modelLoc, root.sceneModels().single().model)
+                assertSame(mount, root.sceneModels().single().resolveClientMount())
+                assertNotNull(root.importedChild(ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment("spine")))
 
-            root.setSceneSource(null)
-            assertNull(ClientModelMount.ofRoot(root))
-            assertFalse(mount.isMounted)
-            assertTrue(root.sceneModels().isEmpty())
+                root.setSceneSource(null)
+                assertNull(ClientModelMount.ofRoot(root))
+                assertFalse(mount.isMounted)
+                assertTrue(root.sceneModels().isEmpty())
 
-            root.setSceneSource(SceneSource.Model(""))
-            val second = assertNotNull(ClientModelMount.ofRoot(root))
-            assertTrue(second.isMounted)
-            root.unpackSceneSource()
-            assertNull(ClientModelMount.ofRoot(root))
-            assertFalse(second.isMounted)
-            assertNull(root.sceneSource)
+                root.setSceneSource(SceneSource(modelLoc))
+                val second = assertNotNull(ClientModelMount.ofRoot(root))
+                assertTrue(second.isMounted)
+                root.unpackSceneSource()
+                assertNull(root.sceneSource)
+                assertTrue(root.hasModelArmature())
+                assertNotNull(root.children.single { it.name == "spine" }.createdId)
+                assertSame(second, ClientModelMount.ofRoot(root))
+
+                root.detach(ModelArmature.COMPONENT_ID)
+                assertNull(ClientModelMount.ofRoot(root))
+                assertFalse(second.isMounted)
+            }
+        } finally {
+            testModelFlowResolver = null
+            ModelPrefabImporter.invalidate()
         }
     }
 

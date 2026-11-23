@@ -4,14 +4,117 @@ import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
+import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.common.colliders.ServerColliderAssets
-import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.sounds.Sound
-import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
+import java.nio.charset.StandardCharsets
 import java.util.*
 
-/** Resolves an authored bone target without allocating client render resources. */
+internal fun rigComponentId(rigId: String): UUID =
+    UUID.nameUUIDFromBytes(rigId.toByteArray(StandardCharsets.UTF_8))
+
+internal fun assetMeshComponentId(primitiveIndex: Int): UUID =
+    UUID.nameUUIDFromBytes("hollowengine:asset_mesh:$primitiveIndex".toByteArray(StandardCharsets.UTF_8))
+
+internal fun defaultItemSlotsFor(boneName: String): List<Any> = when (boneName) {
+    "RightHandItem" -> listOf(ItemSlot(slot = RigItemSlot.MAINHAND))
+    "LeftHandItem" -> listOf(ItemSlot(slot = RigItemSlot.OFFHAND))
+    else -> emptyList()
+}
+
+internal fun collectModelDefaultComponents(
+    root: SceneObject,
+    instance: ModelSceneInstance,
+    assetId: String,
+    rig: ModelRig,
+): Sequence<Pair<SceneObject, List<Pair<UUID, Any>>>> =
+    sequenceOf(root to rig.attachments.map { rigComponentId(it.rigId) to it }) +
+        instance.poseNodesByIndex.values.asSequence().map { node ->
+            val list = ArrayList<Pair<UUID, Any>>()
+            val definition = node.source as NodeDefinition
+            val bone = rig.bone(node.poseName)
+            definition.mesh?.primitives?.forEachIndexed { index, primitive ->
+                val materialName = bone?.material ?: primitive.material.name
+                val material = if (materialName.isNotEmpty()) MaterialRef.Model(materialName) else MaterialRef.Default
+                list += assetMeshComponentId(index) to Mesh(
+                    source = MeshSource.Asset(assetId, node.poseName, index),
+                    material = material,
+                )
+            }
+            val specs = bone?.attachments ?: defaultItemSlotsFor(node.poseName)
+            for (spec in specs) list += rigComponentId(spec.rigId) to spec
+            node to list
+        }
+
+/**
+ * Server-side lifecycle for [ModelArmature]: binds prefab-imported bone nodes to the shared binary [Model] asset
+ * and legacy `.rig` bones without overwriting prefab-owned nodes or default components.
+ */
+internal class ServerModelArmature(
+    private val owner: SceneObject,
+    private var spec: ModelArmature,
+) : ComponentLifecycle, ArmatureLifecycle {
+    private var active = false
+    private var removed = false
+    private var instance: ModelSceneInstance? = null
+
+    override fun activate() {
+        active = true
+        if (!removed && !owner.isRemoved && !owner.scene.isClosed) {
+            owner.scene.defer(::mount)
+        }
+    }
+
+    override fun change(value: Any) {
+        val next = value as? ModelArmature ?: return
+        if (next.model == spec.model) return
+        spec = next
+        if (active && !removed && !owner.isRemoved && !owner.scene.isClosed) {
+            owner.scene.defer(::mount)
+        }
+    }
+
+    override fun suspend() {
+        active = false
+    }
+
+    override fun remove() {
+        active = false
+        removed = true
+        instance = null
+        owner.hasMountedModel = false
+    }
+
+    override fun syncArmatureAfterPrefabReload() {
+        if (!active || removed || owner.isRemoved || owner.scene.isClosed) return
+        mount()
+    }
+
+    private fun mount() {
+        if (!active || removed || owner.isRemoved || owner.scene.isClosed) return
+        if (spec.model.isNotBlank() && owner.physicalParent?.hasSourceCycle(SceneSource(spec.model)) == true) {
+            HollowEngine.LOGGER.warn("Skipping recursive model armature '{}' under '{}'", spec.model, owner.name)
+            return
+        }
+        val asset = ServerSceneModels.resolveModel(spec.model)
+        if (asset == null) {
+            HollowEngine.LOGGER.warn("Could not load model '{}' for server scene node '{}'", spec.model, owner.name)
+            return
+        }
+        val existing = instance?.takeUnless { it.root.isRemoved }
+        val mounted = if (existing != null) {
+            existing.reload(asset)
+            existing
+        } else {
+            ModelSceneInstance.mount(owner, asset).also { instance = it }
+        }
+        val rig = if (spec.model.isBlank()) ModelRig.EMPTY else ServerColliderAssets.of(spec.model).rig
+        mounted.setRigBones(rig)
+        owner.hasMountedModel = true
+    }
+}
+
+/** Resolves authored bone targets and mounts server-side model sources without client render allocations. */
 internal object ServerSceneModels {
     fun prepare(root: SceneObject, target: SceneAddress) {
         val attempted = HashSet<UUID>()
@@ -84,29 +187,21 @@ internal object ServerSceneModels {
         walk(root)
     }
 
+    internal fun resolveModel(location: String): Model? =
+        if (location.isBlank()) Model.EMPTY
+        else ModelPrefabImporter.testModelResolver?.invoke(location) ?: ServerModelAnimationMetadata.model(location)
+
     private fun mountEntry(entry: SceneModelRef): Boolean {
         val owner = entry.owner
         val binding = entry.binding
         if (binding == null) {
-            if (owner.physicalParent?.hasSourceCycle(SceneSource.Model(entry.model)) == true) {
-                HollowEngine.LOGGER.warn("Skipping recursive model source '{}' under '{}'", entry.model, owner.name)
-                return false
+            if (!owner.sourceReady && owner.sceneSource != null) {
+                owner.reloadSceneSource()
             }
-            val asset =
-                if (entry.isEmpty) Model.EMPTY else ServerModelAnimationMetadata.model(entry.model) ?: return false
-            val instance = ModelSceneInstance.mount(owner, asset)
-            val rig = ServerColliderAssets.of(entry.model).rig
-            instance.setRigBones(rig)
-            bind(owner, rig.attachments)
-            for (bone in instance.poseNodes) {
-                if (!bone.isSynthetic) bind(bone, rig.bone(bone.poseName)?.attachments.orEmpty())
-            }
-            owner.sourceReady = true
-            SceneTreeData.applyDeferredOverrides(owner, syncOnly = false)
-            return true
+            return owner.sourceReady
         }
 
-        if (owner.hasSourceCycle(SceneSource.Model(entry.model))) {
+        if (owner.hasSourceCycle(SceneSource(entry.model))) {
             HollowEngine.LOGGER.warn("Skipping recursive model mount '{}' under '{}'", entry.model, owner.name)
             return false
         }
@@ -115,16 +210,13 @@ internal object ServerSceneModels {
             SceneTreeData.retainMountForReload(stale)
             stale.remove()
         }
-        val asset = if (entry.isEmpty) Model.EMPTY else ServerModelAnimationMetadata.model(entry.model) ?: return false
+        val asset = resolveModel(entry.model) ?: return false
         val mount = owner.createModelMount("geometry", id, modelMountId(binding, entry.model), asset = entry.model)
         try {
             val instance = ModelSceneInstance.mount(mount, asset)
             val rig = ServerColliderAssets.of(entry.model).rig.overlay(entry.rig)
             instance.setRigBones(rig)
-            bind(mount, rig.attachments)
-            for (bone in instance.poseNodes) {
-                if (!bone.isSynthetic) bind(bone, rig.bone(bone.poseName)?.attachments.orEmpty())
-            }
+            rebindDefaults(mount, instance, entry.model, rig, emptyMap())
             SceneTreeData.activateMount(mount, syncOnly = false)
             return true
         } catch (failure: Exception) {
@@ -133,12 +225,30 @@ internal object ServerSceneModels {
         }
     }
 
-    private fun bind(owner: SceneObject, specs: List<Any>) {
-        for (spec in specs) {
-            if (spec !is Sound && spec !is Decal && spec !is VfxComponent) continue
-            if (!owner.accepts(spec)) continue
-            val id = UUID.nameUUIDFromBytes(spec.rigId.encodeToByteArray())
-            owner.setDefaultComponent(id, spec)
+    private fun rebindDefaults(
+        root: SceneObject,
+        instance: ModelSceneInstance,
+        assetId: String,
+        rig: ModelRig,
+        previous: Map<SceneObject, Set<UUID>>,
+    ): Map<SceneObject, Set<UUID>> {
+        val retained = LinkedHashMap<SceneObject, Set<UUID>>()
+        for ((node, entries) in collectModelDefaultComponents(root, instance, assetId, rig)) {
+            if (entries.isEmpty() || node.isRemoved) continue
+            val ids = LinkedHashSet<UUID>()
+            for ((id, component) in entries) {
+                if (!node.accepts(component)) continue
+                node.setDefaultComponent(id, component)
+                ids += id
+            }
+            if (ids.isNotEmpty()) retained[node] = ids
         }
+        for ((node, ids) in previous) {
+            if (!node.isRemoved) {
+                val keep = retained[node].orEmpty()
+                for (id in ids) if (id !in keep) node.removeDefaultComponent(id)
+            }
+        }
+        return retained
     }
 }

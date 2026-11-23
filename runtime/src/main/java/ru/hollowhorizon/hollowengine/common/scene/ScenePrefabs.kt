@@ -1,11 +1,15 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import net.minecraft.resources.ResourceLocation
+import net.minecraft.server.packs.resources.ResourceManager
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
+import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.scripting.source.SandboxScriptSource
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.jar.JarFile
 
 /** Provides authored [ScenePrefab] files for a single namespace. */
@@ -80,22 +84,30 @@ class AddonPrefabSource(
     }
 
     private fun readEntries(): Map<String, String> = JarFile(archive).use { jar ->
-        val collected = LinkedHashMap<String, String>()
+        val prioritized = LinkedHashMap<String, Pair<Int, String>>()
+        val prefixes = listOf(
+            ScenePrefabs.PREFIX to 0,
+            "data/$namespace/${ScenePrefabs.PREFIX}" to 1,
+            "assets/$namespace/${ScenePrefabs.PREFIX}" to 2,
+        )
         jar.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
             val name = entry.name
-            if (!name.startsWith(ScenePrefabs.PREFIX) || !name.endsWith(ScenePrefab.EXTENSION, ignoreCase = true)) {
-                return@forEach
+            if (!name.endsWith(ScenePrefab.EXTENSION, ignoreCase = true)) return@forEach
+            val match = prefixes.firstOrNull { (prefix, _) -> name.startsWith(prefix) } ?: return@forEach
+            val path = name.removePrefix(match.first).dropLast(ScenePrefab.EXTENSION.length)
+            if (path.isEmpty() || ResourceLocation.tryBuild(namespace, path) == null) return@forEach
+            val existing = prioritized[path]
+            if (existing == null || match.second < existing.first) {
+                prioritized[path] = match.second to name
             }
-            val path = name.removePrefix(ScenePrefabs.PREFIX).dropLast(ScenePrefab.EXTENSION.length)
-            if (ResourceLocation.tryBuild(namespace, path) != null) collected[path] = name
         }
-        collected
+        prioritized.mapValues { it.value.second }
     }
 }
 
 /**
- * Resolves [ScenePrefab] assets by [ResourceLocation] across the sandbox project (`hollowengine/prefabs/`)
- * and loaded addons (`prefabs/` inside each addon jar), supporting nested subdirectories.
+ * Resolves [ScenePrefab] assets by [ResourceLocation] across the sandbox project (`hollowengine/prefabs/`),
+ * loaded addons (`prefabs/` inside each addon jar), and imported 3D model files via [ModelPrefabImporter].
  */
 object ScenePrefabs {
     const val DIRECTORY = "prefabs"
@@ -103,6 +115,10 @@ object ScenePrefabs {
 
     private val lock = Any()
     private val sources = LinkedHashMap<String, PrefabSource>()
+    private var serverResourcePrefabs: Map<ResourceLocation, ScenePrefab> = emptyMap()
+    private var clientResourcePrefabs: Map<ResourceLocation, ScenePrefab> = emptyMap()
+    private var syncedServerCatalog: Set<ResourceLocation> = emptySet()
+    private val catalogListeners = CopyOnWriteArrayList<() -> Unit>()
 
     @Volatile
     private var sandboxSource: SandboxPrefabSource = SandboxPrefabSource()
@@ -121,6 +137,14 @@ object ScenePrefabs {
 
     fun source(namespace: String): PrefabSource? = synchronized(lock) { sources[namespace] }
 
+    fun onCatalogChanged(listener: () -> Unit) {
+        catalogListeners += listener
+    }
+
+    internal fun notifyCatalogChanged() {
+        catalogListeners.forEach { it() }
+    }
+
     fun register(source: PrefabSource) {
         synchronized(lock) {
             val existing = sources[source.namespace]
@@ -129,12 +153,14 @@ object ScenePrefabs {
             }
             sources[source.namespace] = source
         }
+        notifyCatalogChanged()
     }
 
     fun unregister(namespace: String) {
-        synchronized(lock) {
-            if (namespace != sandboxSource.namespace) sources.remove(namespace)
+        val removed = synchronized(lock) {
+            if (namespace != sandboxSource.namespace) sources.remove(namespace) != null else false
         }
+        if (removed) notifyCatalogChanged()
     }
 
     fun reloadSandbox(source: SandboxPrefabSource = SandboxPrefabSource()) {
@@ -144,15 +170,78 @@ object ScenePrefabs {
             sandboxSource = source
             sources[source.namespace] = source
         }
+        notifyCatalogChanged()
+    }
+
+    fun reloadResourcePrefabs(side: LogicalSide, manager: ResourceManager) {
+        val loaded = LinkedHashMap<ResourceLocation, ScenePrefab>()
+        val resources = runCatching {
+            manager.listResources(DIRECTORY) { it.path.endsWith(ScenePrefab.EXTENSION, ignoreCase = true) }
+        }.onFailure { error ->
+            HollowEngine.LOGGER.error("Failed to list {} prefabs from resource manager", side, error)
+        }.getOrDefault(emptyMap())
+
+        for ((location, resource) in resources) {
+            if (!location.path.startsWith(PREFIX) || !location.path.endsWith(ScenePrefab.EXTENSION, ignoreCase = true)) {
+                continue
+            }
+            val prefabPath = location.path.removePrefix(PREFIX).dropLast(ScenePrefab.EXTENSION.length)
+            if (prefabPath.isEmpty()) continue
+            val id = ResourceLocation.tryBuild(location.namespace, prefabPath) ?: continue
+            runCatching {
+                val bytes = resource.open().use { it.readBytes() }
+                if (bytes.isEmpty()) ScenePrefab.empty() else ScenePrefab.read(bytes.inputStream())
+            }.onSuccess { prefab ->
+                loaded[id] = prefab
+            }.onFailure { error ->
+                HollowEngine.LOGGER.warn("Skipping malformed prefab resource '{}': {}", location, error.message)
+            }
+        }
+
+        synchronized(lock) {
+            when (side) {
+                LogicalSide.SERVER -> serverResourcePrefabs = loaded
+                LogicalSide.CLIENT -> clientResourcePrefabs = loaded
+            }
+        }
+        notifyCatalogChanged()
+    }
+
+    fun updateSyncedCatalog(ids: Collection<ResourceLocation>) {
+        synchronized(lock) {
+            syncedServerCatalog = ids.toCollection(LinkedHashSet())
+        }
+        notifyCatalogChanged()
+    }
+
+    fun clearSyncedCatalog() {
+        val changed = synchronized(lock) {
+            val wasNonEmpty = syncedServerCatalog.isNotEmpty()
+            syncedServerCatalog = emptySet()
+            wasNonEmpty
+        }
+        if (changed) notifyCatalogChanged()
+    }
+
+    internal fun clearResourcePrefabs() {
+        synchronized(lock) {
+            serverResourcePrefabs = emptyMap()
+            clientResourcePrefabs = emptyMap()
+            syncedServerCatalog = emptySet()
+        }
+        notifyCatalogChanged()
     }
 
     /**
-     * Parses a prefab reference into a [ResourceLocation].
-     * Qualified references (`ns:dir/name`) target namespace `ns`; unqualified references target [sandboxNamespace].
+     * Parses a prefab or model asset reference into a [ResourceLocation].
+     * Model asset paths preserve their full path (`ns:models/hero.glb`); `.prefab` paths strip `prefabs/` and suffix.
      */
     fun parse(raw: String): ResourceLocation? {
         val trimmed = raw.trim().replace('\\', '/').trimStart('/')
         if (trimmed.isEmpty()) return null
+        if (ModelPrefabImporter.isModelPath(trimmed)) {
+            return ResourceLocation.tryParse(trimmed)
+        }
         val withoutExtension = if (trimmed.endsWith(ScenePrefab.EXTENSION, ignoreCase = true)) {
             trimmed.dropLast(ScenePrefab.EXTENSION.length)
         } else {
@@ -176,19 +265,64 @@ object ScenePrefabs {
     }
 
     fun list(namespace: String? = null): List<ResourceLocation> {
-        val targets = if (namespace == null) sources() else listOfNotNull(source(namespace))
-        return targets.flatMap { source ->
+        val snapshotSources: List<PrefabSource>
+        val resourceIds = LinkedHashSet<ResourceLocation>()
+        synchronized(lock) {
+            snapshotSources = if (namespace == null) sources.values.toList() else listOfNotNull(sources[namespace])
+            for (id in serverResourcePrefabs.keys) {
+                if (namespace == null || id.namespace == namespace) resourceIds += id
+            }
+            for (id in clientResourcePrefabs.keys) {
+                if (namespace == null || id.namespace == namespace) resourceIds += id
+            }
+            for (id in syncedServerCatalog) {
+                if (namespace == null || id.namespace == namespace) resourceIds += id
+            }
+        }
+        val collected = LinkedHashSet<ResourceLocation>()
+        for (source in snapshotSources) {
             runCatching { source.list() }
                 .onFailure { HollowEngine.LOGGER.error("Failed to list prefabs of '{}'", source.namespace, it) }
                 .getOrDefault(emptyList())
+                .forEach { collected += it }
+        }
+        collected += resourceIds
+        return collected.sortedWith(compareBy<ResourceLocation>({ it.namespace }, { it.path }))
+    }
+
+    fun get(id: ResourceLocation, side: LogicalSide = LogicalSide.SERVER): ScenePrefab? {
+        if (ModelPrefabImporter.isModelAsset(id)) {
+            return ModelPrefabImporter.getOrImport(id, side)
+        }
+        source(id.namespace)?.let { source ->
+            val direct = runCatching { source.read(id) }
+                .onFailure { HollowEngine.LOGGER.error("Failed to read prefab '{}'", id, it) }
+                .getOrNull()
+            if (direct != null) return direct
+        }
+        return synchronized(lock) {
+            when (side) {
+                LogicalSide.SERVER -> serverResourcePrefabs[id] ?: clientResourcePrefabs[id]
+                LogicalSide.CLIENT -> clientResourcePrefabs[id] ?: serverResourcePrefabs[id]
+            }
         }
     }
 
-    fun get(id: ResourceLocation): ScenePrefab? = source(id.namespace)?.let { source ->
-        runCatching { source.read(id) }
-            .onFailure { HollowEngine.LOGGER.error("Failed to read prefab '{}'", id, it) }
-            .getOrNull()
+    fun get(raw: String, side: LogicalSide = LogicalSide.SERVER): ScenePrefab? = parse(raw)?.let { get(it, side) }
+
+    internal fun evaluate(
+        id: ResourceLocation,
+        ancestorIds: Set<ResourceLocation> = emptySet(),
+        side: LogicalSide = LogicalSide.SERVER,
+    ): EvaluatedPrefab? {
+        val prefab = get(id, side) ?: return null
+        return PrefabEvaluator.evaluate(prefab, selfId = id.toString(), ancestorIds = ancestorIds, side = side)
     }
 
-    fun get(raw: String): ScenePrefab? = parse(raw)?.let(::get)
+    internal fun evaluate(
+        prefab: ScenePrefab,
+        selfId: String = "<inline>",
+        ancestorIds: Set<ResourceLocation> = emptySet(),
+        side: LogicalSide = LogicalSide.SERVER,
+    ): EvaluatedPrefab = PrefabEvaluator.evaluate(prefab, selfId = selfId, ancestorIds = ancestorIds, side = side)
 }

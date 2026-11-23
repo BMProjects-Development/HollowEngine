@@ -61,6 +61,12 @@ object EventBridgeImpl : EventBridge {
         RegisterKeyBindingsEvent.post(RegisterKeyBindingsEvent(consumer::accept))
     }
 
+    override fun onRegisterItemColors(registration: EventBridge.ItemColorRegistration) {
+        RegisterItemColorsEvent.post(RegisterItemColorsEvent { color, items ->
+            registration.register(color, *items)
+        })
+    }
+
     override fun onRegisterClientReloadListeners(registration: EventBridge.ReloadListenerRegistration) {
         val event = RegisterReloadListenersEvent.Client.post(RegisterReloadListenersEvent.Client())
         event.listeners.forEach(registration::register)

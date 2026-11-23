@@ -18,7 +18,7 @@ internal object SceneTreeData {
     fun write(root: SceneObject, syncOnly: Boolean): CompoundTag {
         val components = SceneComponentData.write(root, syncOnly)
         val removed = root.removedDefaults.orEmpty().filter { id ->
-            !syncOnly || root.defaultComponents?.get(id)?.let(SceneComponentData::synced) != false
+            !syncOnly || root.defaultComponents?.get(id)?.value?.let(SceneComponentData::synced) != false
         }
         val children = ListTag()
         val overrides = ListTag()
@@ -42,7 +42,7 @@ internal object SceneTreeData {
                 children.add(writeNode(child, syncOnly).apply { putUUID("id", id) })
             } else {
                 val data = write(child, syncOnly)
-                if (!child.enabled) data.putBoolean("enabled", false)
+                if (child.enabled != child.defaultEnabled) data.putBoolean("enabled", child.enabled)
                 child.importedRestTransform?.let { data.put("pose", writePose(it)) }
                 if (!data.isEmpty) {
                     val segment = ScenePathSegment(child.name, checkNotNull(child.importedOccurrence))
@@ -53,7 +53,7 @@ internal object SceneTreeData {
         }
         return CompoundTag().apply {
             if (!root.isModelMount) {
-                root.sceneSource?.let { put("source", NBTFormat.serialize(SceneSource.serializer(), it)) }
+                writeSource(this, root.sceneSource)
             }
             if (!components.isEmpty || children.isNotEmpty()) {
                 put("components", components)
@@ -69,16 +69,45 @@ internal object SceneTreeData {
         }
     }
 
-    fun writeNode(node: SceneObject, syncOnly: Boolean): CompoundTag = write(node, syncOnly).apply {
-        if (!contains("components")) put("components", CompoundTag())
-        putString("name", node.name)
-        putBoolean("enabled", node.enabled)
-        put("pose", writePose(node.localTransform))
+    fun writeNode(node: SceneObject, syncOnly: Boolean): CompoundTag =
+        write(node, syncOnly).apply {
+            if (!contains("components")) put("components", CompoundTag())
+            putString("name", node.name)
+            putBoolean("enabled", node.enabled)
+            put("pose", writePose(node.localTransform))
+        }
+
+    internal fun readSource(data: CompoundTag): SceneSource? {
+        val raw = data.get("source") ?: return null
+        if (raw is StringTag) return SceneSource(raw.asString)
+        if (raw is CompoundTag) {
+            val location = raw.getString("location")
+            if (location.isNotBlank() || raw.contains("location")) return SceneSource(location)
+        }
+        return runCatching { NBTFormat.deserialize(SceneSource.serializer(), raw) }.getOrNull()
+    }
+
+    internal fun readLegacyBases(tag: CompoundTag): List<SceneSource> {
+        val list = tag.get("bases") as? ListTag ?: return emptyList()
+        return list.mapNotNull { entry ->
+            when (entry) {
+                is StringTag -> SceneSource(entry.asString)
+                is CompoundTag -> entry.getString("location").takeIf(String::isNotBlank)?.let(::SceneSource)
+                else -> null
+            }
+        }
+    }
+
+    internal fun writeSource(tag: CompoundTag, source: SceneSource?) {
+        tag.remove("source")
+        tag.remove("sources")
+        source?.let { tag.putString("source", it.location) }
     }
 
     fun apply(root: SceneObject, data: CompoundTag, syncOnly: Boolean) {
         if (!data.isEmpty && !data.contains("components") && !data.contains("children") && !data.contains("overrides") &&
-            !data.contains("mounts") && !data.contains("removedComponents") && !data.contains("source")
+            !data.contains("mounts") && !data.contains("removedComponents") && !data.contains("source") &&
+            !data.contains("sources")
         ) {
             applyLegacySceneComponents(root, data, syncOnly)
             return
@@ -161,18 +190,37 @@ internal object SceneTreeData {
         val mounts = (data.get("mounts") as? CompoundTag)?.copy()
         state.deferredMounts = mounts
         val overrides = HashMap<SceneObject, CompoundTag>()
-        val incomingSource = data.get("source")?.let {
-            runCatching { NBTFormat.deserialize(SceneSource.serializer(), it) }.getOrNull()
-        }
-        val sourceMatches = incomingSource == null || incomingSource == node?.sceneSource
-        val sourceLoaded = node != null && sourceMatches && (node.sourceReady || node.modelSource != null)
+        val incomingSource = readSource(data)
+        val sourceMatches = node?.isModelMount == true && incomingSource == null || incomingSource == node?.sceneSource
+        val sourceLoaded = node != null && sourceMatches && (node.enclosingSourceReady() || node.modelSource != null)
         for (entry in data.compounds("overrides")) {
             val path = entry.get("path")?.let { raw ->
                 runCatching { NBTFormat.deserialize(importedPathSerializer, raw) }.getOrNull()
             }
-            val imported = if (sourceMatches) path?.singleOrNull()?.let { node?.importedChild(it) } else null
-            if (imported != null) overrides[imported] = entry
-            else if (sourceLoaded) {
+            val direct = if (sourceMatches) path?.firstOrNull()?.let { checkNotNull(node).importedChild(it) } else null
+            val resolved = if (direct != null && path != null) {
+                if (path.size == 1) direct
+                else path.drop(1).fold<ScenePathSegment, SceneObject?>(direct) { cur, seg -> cur?.importedChild(seg) }
+            } else null
+            if (resolved != null && direct != null && path != null) {
+                if (path.size == 1) {
+                    val existingNested = overrides[direct]?.get("overrides") as? ListTag
+                    val copy = entry.copy()
+                    if (existingNested != null && existingNested.isNotEmpty()) {
+                        val mergedNested = copy.getList("overrides", Tag.TAG_COMPOUND.toInt())
+                        mergedNested.addAll(existingNested)
+                        copy.put("overrides", mergedNested)
+                    }
+                    overrides[direct] = copy
+                } else {
+                    val bucket = overrides.getOrPut(direct) { CompoundTag() }
+                    val nested = bucket.getList("overrides", Tag.TAG_COMPOUND.toInt())
+                    nested.add(entry.copy().apply {
+                        put("path", NBTFormat.serialize(importedPathSerializer, path.drop(1)))
+                    })
+                    bucket.put("overrides", nested)
+                }
+            } else if (sourceLoaded) {
                 HollowEngine.LOGGER.warn(
                     "Dropping unresolved override {} under '{}': target node no longer exists",
                     path ?: entry.get("path"),
@@ -241,26 +289,25 @@ internal object SceneTreeData {
             if (pose != null && !pose.hasSamePoseAs(node.importedRestTransform) || pose == null && node.importedRestTransform != null) node.setImportedRestTransform(
                 pose
             )
-            node.setEnabled(!data.contains("enabled") || data.getBoolean("enabled"))
+            node.setEnabled(if (data.contains("enabled")) data.getBoolean("enabled") else node.defaultEnabled)
         } else {
             if (state.parent == null) data.getString("name").takeIf(String::isNotBlank)?.let { node.rename(it) }
             if (data.contains("enabled")) node.setEnabled(data.getBoolean("enabled"))
             if (pose != null && !pose.hasSamePoseAs(node.localTransform)) node.localTransform.set(pose)
         }
-        val removed = data.getList("removedComponents", Tag.TAG_STRING.toInt())
-            .mapNotNullTo(LinkedHashSet()) { tag -> runCatching { UUID.fromString(tag.asString) }.getOrNull() }
-        SceneComponentData.apply(node, data.getCompound("components"), syncOnly, removed)
-        storeMounts(node, state.deferredMounts)
+        node.deferredSyncOnly = syncOnly
         if (node.unresolvedOverrides != state.deferredOverrides) {
             node.unresolvedOverrides = state.deferredOverrides
             node.markBranchChanged()
         }
         if (!node.isModelMount && !node.isSynthetic) {
-            val incomingSource = data.get("source")?.let {
-                runCatching { NBTFormat.deserialize(SceneSource.serializer(), it) }.getOrNull()
-            }
+            val incomingSource = readSource(data)
             if (node.sceneSource != incomingSource) node.setSceneSource(incomingSource)
         }
+        val removed = data.getList("removedComponents", Tag.TAG_STRING.toInt())
+            .mapNotNullTo(LinkedHashSet()) { tag -> runCatching { UUID.fromString(tag.asString) }.getOrNull() }
+        SceneComponentData.apply(node, data.getCompound("components"), syncOnly, removed)
+        storeMounts(node, state.deferredMounts)
         for (child in state.children) applyNode(child, syncOnly)
     }
 
@@ -334,6 +381,7 @@ internal object SceneTreeData {
         val current = write(owner, syncOnly = false)
         val overrides = current.getList("overrides", Tag.TAG_COMPOUND.toInt())
         owner.unresolvedOverrides = if (overrides.isNotEmpty()) overrides else null
+        owner.deferredSyncOnly = false
         owner.sourceReady = false
     }
 
@@ -346,7 +394,8 @@ internal object SceneTreeData {
             val path = entry.get("path")?.let {
                 runCatching { NBTFormat.deserialize(importedPathSerializer, it) }.getOrNull()
             }
-            val imported = path?.singleOrNull()?.let(owner::importedChild)
+            val imported = path?.takeIf { it.isNotEmpty() }
+                ?.fold<ScenePathSegment, SceneObject?>(owner) { current, segment -> current?.importedChild(segment) }
             if (imported != null) {
                 apply(imported, entry, syncOnly)
             } else if (owner.sourceReady) {

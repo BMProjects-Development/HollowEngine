@@ -12,17 +12,21 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelAssetS
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.client.models.renderModel
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
 import ru.hollowhorizon.hollowengine.client.scene.SceneDrawSystem
+import ru.hollowhorizon.hollowengine.client.scene.testModelFlowResolver
 import ru.hollowhorizon.hollowengine.client.sounds.SceneSounds
 import ru.hollowhorizon.hollowengine.client.vfx.SceneVfx
 import ru.hollowhorizon.hollowengine.client.vfx.vfx
 import ru.hollowhorizon.hollowengine.client.vfx.vfxOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.models.MaterialSource
+import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.RigBone
 import ru.hollowhorizon.hollowengine.common.scene.ComponentActivity
@@ -311,47 +315,55 @@ class WorldObjectPartTreeTest {
 
     @Test
     fun `PartsReader walks arbitrary SceneObject hierarchies including root and nested SceneSource models`() {
-        Scene(ClientSceneContext()).use { scene ->
-            val root = scene.create("root")
-            root.setSceneSource(SceneSource.Model("test:models/root.gltf"))
-            val rootAsset = AssetModel(
-                0,
-                listOf(ModelAssetScene(listOf(NodeDefinition(0, "spine", mutableListOf(), TrsTransformF())))),
-                emptySet(),
-            )
-            val rootMount = mountModelFlow(MutableStateFlow(rootAsset), location = null, root = root)
+        val rootAsset = AssetModel(
+            0,
+            listOf(ModelAssetScene(listOf(NodeDefinition(0, "spine", mutableListOf(), TrsTransformF())))),
+            emptySet(),
+        )
+        val propAsset = AssetModel(
+            0,
+            listOf(ModelAssetScene(listOf(NodeDefinition(0, "barrel", mutableListOf(), TrsTransformF())))),
+            emptySet(),
+        )
+        val flows = mapOf(
+            "test:models/root.gltf" to MutableStateFlow(rootAsset),
+            "test:models/prop.gltf" to MutableStateFlow(propAsset),
+        )
+        testModelFlowResolver = flows::get
+        ModelPrefabImporter.invalidate()
+        try {
+            Scene(ClientSceneContext()).use { scene ->
+                val root = scene.create("root")
+                root.setSceneSource(SceneSource("test:models/root.gltf"))
+                val rootMount = assertNotNull(ClientModelMount.ofRoot(root))
 
-            val prop = root.create("prop")
-            prop.setSceneSource(SceneSource.Model("test:models/prop.gltf"))
-            val propAsset = AssetModel(
-                0,
-                listOf(ModelAssetScene(listOf(NodeDefinition(0, "barrel", mutableListOf(), TrsTransformF())))),
-                emptySet(),
-            )
-            val propMount = mountModelFlow(MutableStateFlow(propAsset), location = null, root = prop)
-            val soundId = prop.attach(Sound(source = "minecraft:block.bell.use"))
+                val prop = root.create("prop")
+                prop.setSceneSource(SceneSource("test:models/prop.gltf"))
+                val propMount = assertNotNull(ClientModelMount.ofRoot(prop))
+                val soundId = prop.attach(Sound(source = "minecraft:block.bell.use"))
 
-            val parts = PartsReader().read(root) { owner, binding ->
-                when {
-                    binding != null -> null
-                    owner === root -> rootMount
-                    owner === prop -> propMount
-                    else -> null
+                val parts = PartsReader().read(root) { owner, binding ->
+                    when {
+                        binding != null -> null
+                        owner === root -> rootMount
+                        owner === prop -> propMount
+                        else -> null
+                    }
                 }
+
+                val spineBone = root.children.single { it.name == "spine" }
+                val barrelBone = prop.children.single { it.name == "barrel" }
+                assertEquals(setOf("spine", "prop"), parts.roots.map { it.label }.toSet())
+                val propRow = parts.roots.single { it.path.sceneAddress == prop.address }
+                assertEquals(PartKind.SCENE_NODE, propRow.kind)
+                assertEquals(setOf("barrel", componentLabel(Sound(source = "minecraft:block.bell.use"))), propRow.children.map { it.label }.toSet())
+                assertNotNull(parts.find(PartPath(sceneAddress = spineBone.address)))
+                assertNotNull(parts.find(PartPath(sceneAddress = barrelBone.address)))
+                assertNotNull(parts.find(PartPath(componentId = soundId, sceneAddress = prop.address)))
             }
-
-            val spineBone = root.children.single { it.name == "spine" }
-            val barrelBone = prop.children.single { it.name == "barrel" }
-            assertEquals(setOf("spine", "prop"), parts.roots.map { it.label }.toSet())
-            val propRow = parts.roots.single { it.path.sceneAddress == prop.address }
-            assertEquals(PartKind.SCENE_NODE, propRow.kind)
-            assertEquals(setOf("barrel", componentLabel(Sound(source = "minecraft:block.bell.use"))), propRow.children.map { it.label }.toSet())
-            assertNotNull(parts.find(PartPath(sceneAddress = spineBone.address)))
-            assertNotNull(parts.find(PartPath(sceneAddress = barrelBone.address)))
-            assertNotNull(parts.find(PartPath(componentId = soundId, sceneAddress = prop.address)))
-
-            propMount.close()
-            rootMount.close()
+        } finally {
+            testModelFlowResolver = null
+            ModelPrefabImporter.invalidate()
         }
     }
 }

@@ -9,4 +9,9 @@ object ModTabs : HollowRegistry(HollowEngine.MODID) {
         icon { ModItems.NPC_TOOL.defaultInstance }
         title("itemGroup.hollowengine".mcTranslate)
     }
+
+    val PREFABS: CreativeModeTab by creativeTab("prefabs") {
+        icon { ModItems.PREFAB_SPAWN_EGG.defaultInstance }
+        title("itemGroup.hollowengine.prefabs".mcTranslate)
+    }
 }

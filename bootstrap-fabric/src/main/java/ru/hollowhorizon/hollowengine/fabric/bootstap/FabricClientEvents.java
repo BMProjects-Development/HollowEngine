@@ -5,6 +5,7 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.ColorProviderRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.CoreShaderRegistrationCallback;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
@@ -25,6 +26,7 @@ public class FabricClientEvents {
         events.onRegisterBlockEntityRenderers(BlockEntityRenderers::register);
         ItemTooltipCallback.EVENT.register(events::onGetTooltip);
         events.onRegisterKeybindings(KeyBindingHelper::registerKeyBinding);
+        events.onRegisterItemColors(ColorProviderRegistry.ITEM::register);
         ClientTickEvents.END_CLIENT_TICK.register(events::onClientTick);
         ClientCommandRegistrationCallback.EVENT.register((commandDispatcher, commandBuildContext) ->
                 events.onClientCommandRegistration((CommandDispatcher<SharedSuggestionProvider>) (Object) commandDispatcher, commandBuildContext));

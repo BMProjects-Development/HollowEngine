@@ -5,6 +5,8 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.ModelArmature
+import ru.hollowhorizon.hollowengine.common.models.ServerModelArmature
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.UUID
@@ -23,14 +25,25 @@ interface SceneContext {
             ?: ComponentRuntimeRegistry.create(owner, id, value)
     fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) = Unit
     fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) = Unit
-    fun onSceneSourceChanged(owner: SceneObject, previous: SceneSource?, next: SceneSource?) = Unit
-    fun onSceneSourceUnpacked(owner: SceneObject, previous: SceneSource) = Unit
+
+    private open class ServerSceneContext(private val hostEntity: Entity? = null) : SceneContext {
+        override val side = LogicalSide.SERVER
+
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : Any> capability(type: KClass<T>): T? = when (type) {
+            Entity::class -> hostEntity as T?
+            LivingEntity::class -> (hostEntity as? LivingEntity) as T?
+            else -> null
+        }
+
+        override fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? =
+            if (runsLifecycles && owner is SceneObject && value is ModelArmature) ServerModelArmature(owner, value)
+            else super.createLifecycle(owner, id, value)
+    }
 
     companion object {
         /** Live server context with component behavior lifecycles enabled. */
-        val SERVER: SceneContext = object : SceneContext {
-            override val side = LogicalSide.SERVER
-        }
+        val SERVER: SceneContext = ServerSceneContext()
 
         /** Offline/data-only contexts that never bind component behaviors or runtime systems. */
         val CLIENT_DATA: SceneContext = object : SceneContext {
@@ -49,15 +62,7 @@ interface SceneContext {
 
         fun forSide(side: LogicalSide, hostEntity: Entity? = null): SceneContext = when (side) {
             LogicalSide.CLIENT -> ClientSceneContext(hostEntity)
-            LogicalSide.SERVER -> if (hostEntity == null) SERVER else object : SceneContext {
-                override val side = LogicalSide.SERVER
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : Any> capability(type: KClass<T>): T? = when (type) {
-                    Entity::class -> hostEntity as T
-                    LivingEntity::class -> (hostEntity as? LivingEntity) as T?
-                    else -> null
-                }
-            }
+            LogicalSide.SERVER -> if (hostEntity == null) SERVER else ServerSceneContext(hostEntity)
         }
     }
 }
@@ -184,7 +189,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         checkOpen()
         fun visit(node: SceneObject) {
             if (node.isRemoved) return
-            if (node.sceneSource != null && !node.isModelMount) node.reloadSceneSource()
+            if (node.sceneSource != null && !node.isModelMount && !node.sourceManagedSources) node.reloadSceneSource()
             for (child in node.children.toList()) visit(child)
         }
         for (root in roots.toList()) visit(root)

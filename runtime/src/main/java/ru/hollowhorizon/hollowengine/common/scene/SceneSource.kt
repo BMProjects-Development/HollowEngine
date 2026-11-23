@@ -1,25 +1,34 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import kotlinx.serialization.SerialName
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 
 /**
- * External asset or prefab linked to a [SceneObject].
+ * Reference to a reusable asset (`*.prefab` or imported 3D model) mounted onto a [SceneObject].
  *
- * The source expands its imported children and default components into the owning node without baking them
- * into saves; only the source reference and instance overrides are persisted.
+ * The referenced prefab expands its imported children and default components into the owning node without baking
+ * them into saves; only the source reference and instance overrides are persisted.
  */
-@Serializable
-sealed interface SceneSource {
-    val location: String
+@Serializable(with = SceneSourceSerializer::class)
+data class SceneSource(val location: String) {
+    val isModelAsset: Boolean
+        get() = ResourceLocation.tryParse(location)?.let(ModelPrefabImporter::isModelAsset)
+            ?: ModelPrefabImporter.isModelPath(location)
+}
 
-    /** A 3D model asset (`.gltf`, `.glb`, `.bbmodel`, `.fbx`, `.obj`, `.geo.json`). */
-    @Serializable
-    @SerialName("model")
-    data class Model(override val location: String) : SceneSource
+internal object SceneSourceSerializer : KSerializer<SceneSource> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("SceneSource", PrimitiveKind.STRING)
 
-    /** A reusable `.prefab` linked by ResourceLocation so edits and resource reloads update instances. */
-    @Serializable
-    @SerialName("prefab")
-    data class Prefab(override val location: String) : SceneSource
+    override fun serialize(encoder: Encoder, value: SceneSource) {
+        encoder.encodeString(value.location)
+    }
+
+    override fun deserialize(decoder: Decoder): SceneSource = SceneSource(decoder.decodeString())
 }
