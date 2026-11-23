@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
 import net.minecraft.nbt.NbtIo
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.packs.resources.ResourceManager
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
@@ -8,6 +9,8 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxTimelineSession
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
@@ -19,6 +22,7 @@ import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
+import ru.hollowhorizon.hollowengine.common.scene.PrefabSource
 import ru.hollowhorizon.hollowengine.common.scene.PrefabOp
 import ru.hollowhorizon.hollowengine.common.scene.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.common.scene.Scene
@@ -61,6 +65,114 @@ class VfxNativeAuthoringTest {
 
     @AfterTest
     fun unregister() = descriptors.forEach { ComponentDescriptorRegistry.unregisterDescriptor(it.id) }
+
+    @Test
+    fun `timeline commit retains tracks whose target is unavailable`() {
+        HollowIdeVfxDocument(legacy()).use { document ->
+            val missing = VfxTrack("missing", VfxProperty.POSITION, listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 9f)))))
+            document.edit { it.copy(timeline = it.timeline.copy(tracks = it.timeline.tracks + missing)) }
+            val session = VfxTimelineSession(document, VfxPreviewState())
+            session.sync()
+            session.timeline.workAreaEnd += 1f
+            session.commit()
+            assertTrue(missing in document.effect.timeline.tracks)
+            HollowIdeVfxDocument(document.encode()).use { reopened ->
+                assertTrue(missing in reopened.effect.timeline.tracks)
+            }
+        }
+    }
+
+    @Test
+    fun `specialized node insertion reorder and removal survive prefab reopening`() {
+        HollowIdeVfxDocument(legacy()).use { document ->
+            document.edit { it.withChild(null, VfxPlaneSpec(id = "extra", name = "extra")) }
+            document.history.breakMerge()
+            document.edit { it.withShifted("extra", -1) }
+            assertEquals("extra", document.effect.nodes.first().id)
+            HollowIdeVfxDocument(document.encode()).use { reopened ->
+                assertEquals("extra", reopened.effect.nodes.first().id)
+                reopened.edit { it.withoutNode("extra") }
+                assertNull(reopened.effect.node("extra"))
+                assertTrue(reopened.history.undo())
+                assertNotNull(reopened.effect.node("extra"))
+                assertTrue(reopened.history.redo())
+                assertNull(reopened.effect.node("extra"))
+                val emitter = assertNotNull(reopened.effect.node("emitter"))
+                reopened.edit { it.withChild(null, VfxEmitterSpec(id = "second", name = emitter.name)) }
+                assertEquals(2, reopened.effect.nodes.map { it.name }.distinct().size)
+                HollowIdeVfxDocument(reopened.encode()).use { again ->
+                    assertNotNull(again.effect.node("second"))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `derived effect fields and curve undo preserve base and unresolved operations`() {
+        val id = "native_edit:base".rl
+        var base = VfxBranch.read(legacy())
+        ScenePrefabs.register(object : PrefabSource {
+            override val namespace = id.namespace
+            override fun list() = listOf(id)
+            override fun read(location: ResourceLocation): ScenePrefab? = base.takeIf { location == id }
+        })
+        try {
+            val missing = PrefabOp.SetEnabled(listOf(ScenePathSegment("missing_bone")), false)
+            val prefab = ScenePrefab.of(base = id.toString(), ops = listOf(missing))
+            val bytes = ByteArrayOutputStream().also(prefab::write).toByteArray()
+            var saved: ByteArray
+            HollowIdeVfxDocument(bytes).use { document ->
+                assertNull(document.error)
+                val plane = assertNotNull(document.node("plane"))
+                assertNull(plane.createdId)
+                val address = plane.address
+                document.edit { effect ->
+                    effect.withNode(assertNotNull(effect.node("plane")).withCommon(enabled = false))
+                }
+                assertEquals(address, document.node("plane")?.address)
+                assertFalse(assertNotNull(document.node("plane")).enabled)
+                assertTrue(missing in document.prefab.ops)
+                assertTrue(document.diagnostics.any { it.op == missing })
+                val session = VfxTimelineSession(document, VfxPreviewState())
+                session.sync()
+                val before = document.effect.timeline
+                val changed = before.tracks.map { track ->
+                    if (track.node == "plane") track.copy(curves = listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 7f)))))
+                    else track
+                }
+                document.history.breakMerge()
+                document.edit { it.copy(timeline = before.copy(tracks = changed)) }
+                assertEquals(7f, document.effect.timeline.track("plane", VfxProperty.POSITION)?.curves?.single()?.keys?.single()?.value)
+                session.sync()
+                fun curveValue() = session.timeline.allProperties().first { it.id == "plane|${VfxProperty.POSITION}" }.curves.first().keyframes.single().value
+                assertEquals(7f, curveValue())
+                assertTrue(document.history.undo())
+                assertEquals(before, document.effect.timeline)
+                session.sync()
+                assertEquals(2f, curveValue())
+                assertTrue(document.history.redo())
+                session.sync()
+                assertEquals(7f, curveValue())
+                saved = document.encode()
+                assertEquals(id.toString(), ScenePrefab.read(saved.inputStream()).base)
+                assertTrue(missing in ScenePrefab.read(saved.inputStream()).ops)
+            }
+            // A source edit remains visible alongside the local enable and curve overrides.
+            base = VfxBranch.import(VfxEffect(nodes = listOf(
+                VfxEmitterSpec(id = "emitter", emission = VfxEmission(rate = VfxValue.Const(50f)),
+                    children = listOf(VfxPlaneSpec(id = "plane"))),
+            )))
+            HollowIdeVfxDocument(saved).use { reopened ->
+                assertNull(reopened.error)
+                assertFalse(assertNotNull(reopened.node("plane")).enabled)
+                assertEquals(VfxValue.Const(50f), (reopened.effect.node("emitter") as VfxEmitterSpec).emission.rate)
+                assertEquals(7f, reopened.effect.timeline.track("plane", VfxProperty.POSITION)?.curves?.single()?.keys?.single()?.value)
+                assertTrue(reopened.diagnostics.any { it.op == missing })
+            }
+        } finally {
+            ScenePrefabs.unregister(id.namespace)
+        }
+    }
 
     @Test
     fun `dropping an effect links the source while an explicitly pasted copy stays independent`() {

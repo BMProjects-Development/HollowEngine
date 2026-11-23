@@ -12,8 +12,11 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import java.io.ByteArrayOutputStream
 import java.util.*
 
-internal class HollowIdePrefabDocument(bytes: ByteArray) : HollowIdeFileDocument, UndoOwner {
-    private var scene = Scene(ClientSceneContext())
+internal class HollowIdePrefabDocument(
+    bytes: ByteArray,
+    private val context: SceneContext = ClientSceneContext(),
+) : HollowIdeFileDocument, UndoOwner {
+    private var scene = Scene(context)
     var root = scene.create("prefab")
         private set
     var prefab: ScenePrefab = ScenePrefab.empty()
@@ -37,7 +40,7 @@ internal class HollowIdePrefabDocument(bytes: ByteArray) : HollowIdeFileDocument
         load(bytes)
     }
 
-    fun edit(edit: SceneEdit, mergeKey: String? = null): Boolean {
+    fun edit(edit: SceneEdit, mergeKey: String? = null, recorded: Boolean = true): Boolean {
         if (readOnly || edit == edit.inverse()) return false
         root.resolveEditTarget(edit.target) ?: return false
         if (edit is SceneEdit.Move) {
@@ -48,14 +51,14 @@ internal class HollowIdePrefabDocument(bytes: ByteArray) : HollowIdeFileDocument
         val structuralBefore =
             edit is SceneEdit.Rename || edit is SceneEdit.Move || (edit is SceneEdit.Branch && edit.after == null)
         if (!apply(edit)) return false
-        val recorded = edit.withResult(root, syncOnly = false)
-        val nextPrefab = if (structuralBefore || recorded == edit) precomputed
-        else PrefabOpEditor.applySceneEdit(previousPrefab, root, recorded)
+        val canonical = edit.withResult(root, syncOnly = false)
+        val nextPrefab = if (structuralBefore || canonical == edit) precomputed
+        else PrefabOpEditor.applySceneEdit(previousPrefab, root, canonical)
         prefab = nextPrefab
         refreshDiagnostics()
-        history.record(
+        if (recorded) history.record(
             PrefabEditStep(
-                SceneEditStep(this, UndoLabel.EDIT, recorded, ::apply),
+                SceneEditStep(this, UndoLabel.EDIT, canonical, ::apply),
                 previousPrefab,
                 nextPrefab,
             ),
@@ -107,7 +110,7 @@ internal class HollowIdePrefabDocument(bytes: ByteArray) : HollowIdeFileDocument
         return true
     }
 
-    private fun rebuildFromPrefab(target: ScenePrefab) {
+    internal fun rebuildFromPrefab(target: ScenePrefab) {
         prefab = target
         root.setSceneSource(null)
         for (child in root.children.toList()) {
@@ -185,7 +188,7 @@ internal class HollowIdePrefabDocument(bytes: ByteArray) : HollowIdeFileDocument
     override fun reload(bytes: ByteArray) {
         if (bytes.contentEquals(encode())) return
         scene.close()
-        scene = Scene(ClientSceneContext())
+        scene = Scene(context)
         root = scene.create("prefab")
         root.customSourceReloader = ::reloadFromBase
         original = bytes.copyOf()

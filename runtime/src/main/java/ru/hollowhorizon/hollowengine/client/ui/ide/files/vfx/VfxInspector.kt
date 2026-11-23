@@ -94,6 +94,7 @@ private fun NodeHead(document: VfxEditing, node: VfxNodeSpec) {
         )
         TextField(
             value = draft,
+            readOnly = !document.canEditStructure(node.id),
             id = "vfx-node-name-${node.id}",
             fontSize = 9f,
             placeholder = vfxText("name"),

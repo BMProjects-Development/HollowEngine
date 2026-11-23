@@ -147,6 +147,13 @@ internal fun VfxEditorPanel(file: HollowIdeOpenFile) {
             )
         }
 
+        for (issue in document.diagnostics) {
+            Text(
+                "${issue.prefabId}: ${issue.message}",
+                modifier = Modifier.size(100.percent).padding(6.px).fontSize(10f).foreground(AnimatorColors.Muted),
+            )
+        }
+
         Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 0.px).grow(1f)) {
             Box(
                 id = "vfx-viewport-focus-${System.identityHashCode(state)}",

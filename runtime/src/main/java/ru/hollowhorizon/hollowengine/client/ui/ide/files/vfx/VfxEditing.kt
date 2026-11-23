@@ -12,6 +12,8 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxEffect
 interface VfxEditing : UndoOwner {
     val effect: VfxEffect
 
+    fun canEditStructure(id: String): Boolean = true
+
     /**
      * Replaces the effect with what [change] makes of it, as a step called [label] in the history.
      */
