@@ -114,29 +114,31 @@ internal fun applyLegacyModelComponents(node: SceneObject, models: List<Pair<UUI
 internal fun migrateRigOntoScene(root: SceneObject, rig: ModelRig) {
     attachLegacyRigSpecs(root, rig.attachments)
 
-    val added = rig.bones.filterValues { it.origin != null }
-    val remaining = added.toMutableMap()
+    val existingNames = collectImportedBoneNames(root)
+    val (ordered, unresolved) = RigPrefabMigration.orderAddedBones(
+        added = rig.bones.filterValues { it.origin != null },
+        existingNames = existingNames,
+        skipExisting = false,
+    )
     val createdBones = HashMap<String, SceneObject>()
-    while (remaining.isNotEmpty()) {
-        val ready = remaining.filterValues { bone ->
-            val parent = bone.origin?.parent
-            parent == null || parent in createdBones || resolveBone(root, parent) != null
-        }
-        if (ready.isEmpty()) break
-        for ((name, bone) in ready) {
-            val origin = bone.origin ?: continue
-            val parentNode = origin.parent?.let { createdBones[it] ?: resolveBone(root, it) } ?: root
-            val child = createUniqueChild(parentNode, name)
-            child.localTransform.set(origin.localTransform())
-            if (bone.hidden) child.setEnabled(false)
-            attachLegacyRigSpecs(child, bone.attachments)
-            createdBones[name] = child
-            remaining.remove(name)
-        }
+    for ((name, bone) in ordered) {
+        val origin = bone.origin ?: continue
+        val parentNode = origin.parent?.let { createdBones[it] ?: resolveBone(root, it) } ?: root
+        val child = createUniqueChild(parentNode, name)
+        val base = origin.localTransform()
+        val finalPose = bone.pose?.takeUnless { it.isIdentity }?.let { RigPrefabMigration.composeRigPose(base, it) } ?: base
+        child.localTransform.set(finalPose)
+        if (bone.hidden) child.setEnabled(false)
+        attachLegacyRigSpecs(child, bone.attachments)
+        createdBones[name] = child
     }
-    for ((name, bone) in remaining) {
+    for ((name, bone) in unresolved) {
         val child = createUniqueChild(root, name)
-        bone.origin?.let { child.localTransform.set(it.localTransform()) }
+        bone.origin?.let { origin ->
+            val base = origin.localTransform()
+            val finalPose = bone.pose?.takeUnless { it.isIdentity }?.let { RigPrefabMigration.composeRigPose(base, it) } ?: base
+            child.localTransform.set(finalPose)
+        }
         if (bone.hidden) child.setEnabled(false)
         attachLegacyRigSpecs(child, bone.attachments)
         createdBones[name] = child
@@ -146,7 +148,8 @@ internal fun migrateRigOntoScene(root: SceneObject, rig: ModelRig) {
         if (bone.origin != null) continue
         val resolved = resolveBone(root, name)
         if (resolved != null) {
-            bone.pose?.let { resolved.setImportedRestTransform(it.localTransform()) }
+            val basePose = resolved.defaultRestTransform ?: resolved.modelSource?.restTransform ?: TrsTransformF()
+            bone.pose?.let { resolved.setImportedRestTransform(RigPrefabMigration.composeRigPose(basePose, it)) }
             if (bone.hidden) resolved.setEnabled(false)
             attachLegacyRigSpecs(resolved, bone.attachments)
         } else if (root.sceneSource != null && !root.sourceReady && (bone.pose != null || bone.hidden || bone.attachments.isNotEmpty())) {
@@ -190,6 +193,18 @@ private fun attachLegacyRigSpecs(owner: SceneObject, specs: List<Any>) {
             owner.attach(spec, rigComponentId(spec.rigId))
         }
     }
+}
+
+private fun collectImportedBoneNames(root: SceneObject): Set<String> = buildSet {
+    fun walk(node: SceneObject) {
+        for (child in node.children) {
+            if (child.createdId == null) {
+                add(child.name)
+                walk(child)
+            }
+        }
+    }
+    walk(root)
 }
 
 private fun resolveBone(root: SceneObject, name: String): SceneObject? {
