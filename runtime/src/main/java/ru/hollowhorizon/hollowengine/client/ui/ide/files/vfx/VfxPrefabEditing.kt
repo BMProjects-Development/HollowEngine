@@ -43,10 +43,8 @@ internal fun HollowIdePrefabDocument.editEffect(before: VfxEffect, after: VfxEff
                     val child = VfxBranch.children(imported).single()
                     val id = checkNotNull(child.createdId)
                     val branch = child.editBranchData(false)
-                    var name = child.name
-                    var suffix = 2
-                    while (owner.children.any { it.name == name }) name = "${child.name} (${suffix++})"
-                    branch.putString("name", name)
+                    val taken = owner.children.mapTo(HashSet()) { it.name }
+                    branch.putString("name", uniqueName(child.name, taken))
                     apply(SceneEdit.Branch(owner.address, id, null, branch))
                     target = checkNotNull(root.scene.resolve(SceneAddress(id)))
                 }
@@ -55,10 +53,19 @@ internal fun HollowIdePrefabDocument.editEffect(before: VfxEffect, after: VfxEff
             val node = checkNotNull(target)
             val old = previousNodes[spec.id]
             if (node.parent !== owner) {
-                apply(SceneEdit.Move(node.address, checkNotNull(node.parent).address, owner.address))
+                val oldParent = checkNotNull(node.parent)
+                if (owner.children.any { it !== node && it.name == node.name }) {
+                    val taken = HashSet<String>()
+                    owner.children.mapTo(taken) { it.name }
+                    oldParent.children.filter { it !== node }.mapTo(taken) { it.name }
+                    apply(SceneEdit.Rename(node.address, node.name, uniqueName(node.name, taken)))
+                }
+                apply(SceneEdit.Move(node.address, oldParent.address, owner.address))
             }
             if (old != null && old.name != spec.name && node.name != spec.name && spec.name.isNotBlank()) {
-                apply(SceneEdit.Rename(node.address, node.name, spec.name))
+                if (owner.children.none { it !== node && it.name == spec.name }) {
+                    apply(SceneEdit.Rename(node.address, node.name, spec.name))
+                }
             }
             if (node.enabled != spec.enabled) apply(SceneEdit.Enable(node.address, node.enabled, spec.enabled))
             if (old?.transform != spec.transform) {
@@ -113,8 +120,10 @@ internal fun HollowIdePrefabDocument.editEffect(before: VfxEffect, after: VfxEff
             }
             VfxNodeCurve(it.property, it.curves, if (placement) null else settings)
         }
-        if (curves.isNotEmpty() || entry != null) {
+        if (curves.isNotEmpty()) {
             component(node, entry?.key ?: UUID.randomUUID(), VfxCurves(curves), entry?.let { node.componentEnabled(it.key) } ?: true)
+        } else if (entry != null) {
+            component(node, entry.key, null)
         }
     }
     val clock = root.components.entries.firstOrNull { it.value is VfxComponent && (it.value as VfxComponent).timeline != null }
@@ -154,5 +163,12 @@ private fun reorderBranches(prefab: ScenePrefab, paths: List<List<ScenePathSegme
         }
     }
     return prefab.withOps(ops)
+}
+
+private fun uniqueName(preferred: String, taken: Set<String>): String {
+    if (preferred !in taken) return preferred
+    var suffix = 2
+    while ("$preferred ($suffix)" in taken) suffix++
+    return "$preferred ($suffix)"
 }
 

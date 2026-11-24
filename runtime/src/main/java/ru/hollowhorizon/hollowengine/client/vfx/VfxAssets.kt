@@ -21,14 +21,25 @@ object VfxAssets {
 
     private val effects = HashMap<ResourceLocation, Asset>()
 
+    internal var revision: Int = 0
+        private set
+
+    init {
+        ScenePrefabs.onEffectReloaded { side, id ->
+            if (side == LogicalSide.CLIENT) onEffectReloaded(id)
+        }
+    }
+
     val ids: Set<ResourceLocation> get() = ScenePrefabs.clientEffects()
 
     operator fun get(id: ResourceLocation): VfxEffect? = asset(id)?.legacyView
 
-    operator fun get(id: String): VfxEffect? = ResourceLocation.tryParse(normalize(id))?.let(::get)
+    operator fun get(id: String): VfxEffect? = resolveId(id)?.let(::get)
+
+    internal fun resolveId(id: String): ResourceLocation? = ResourceLocation.tryParse(normalize(id))
 
     internal fun instantiate(id: String, environment: VfxEnvironment): VfxInstance? =
-        ResourceLocation.tryParse(normalize(id))?.let(::asset)?.let { asset ->
+        resolveId(id)?.let(::asset)?.let { asset ->
             VfxBranch.inspect(asset.prefab) { VfxInstance(it, id, environment) }
         }
 
@@ -38,8 +49,15 @@ object VfxAssets {
         return effects[id]?.takeIf { it.prefab === prefab } ?: Asset(prefab).also { effects[id] = it }
     }
 
+    internal fun onEffectReloaded(id: ResourceLocation) {
+        effects.clear()
+        revision++
+        VfxScenes.onEffectReloaded(id)
+    }
+
     internal fun onAssetsReloaded() {
         effects.clear()
+        revision++
         VfxScenes.onAssetsReloaded()
         VfxShaders.clear()
         DecalTextures.clearAspects()

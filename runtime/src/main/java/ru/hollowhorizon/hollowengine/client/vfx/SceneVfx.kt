@@ -130,6 +130,7 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
     private var own: VfxEffect? = null
     private var native = false
     private var authoredRevision = 0
+    private var assetRevision = -1
     private val local = Matrix4f()
     private var worldPlacement: Matrix4d? = null
 
@@ -259,9 +260,13 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
         val asset = spec.effect
         val own = spec.ownEffect
         val nextNative = spec.timeline != null
-        if (nextNative == native && asset == this.asset && own == this.own && (!native || authoredRevision == node.branchRevision)) return
+        val currentRevision = if (!nextNative && own == null && asset.isNotBlank()) VfxAssets.revision else assetRevision
+        if (nextNative == native && asset == this.asset && own == this.own &&
+            (!native || authoredRevision == node.branchRevision) &&
+            currentRevision == assetRevision
+        ) return
         val playing = binding?.instance
-        val keeps = playing != null && nextNative == native && if (native) {
+        val keeps = playing != null && nextNative == native && currentRevision == assetRevision && if (native) {
             playing.adoptScenePlacement(node)
         } else {
             val next = own ?: VfxAssets[asset]
@@ -269,6 +274,7 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
         }
         native = nextNative
         authoredRevision = node.branchRevision
+        assetRevision = currentRevision
         this.asset = asset
         this.own = own
         if (!keeps) {

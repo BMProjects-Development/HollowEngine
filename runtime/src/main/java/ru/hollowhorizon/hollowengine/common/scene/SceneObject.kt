@@ -340,7 +340,7 @@ class SceneObject internal constructor(
         markBranchChanged()
     }
 
-    private fun mountSceneSource() {
+    internal fun mountSceneSource() {
         if (isRemoved || scene.isClosed) return
         val current = sceneSource ?: return
         val targetId = ScenePrefabs.parse(current.location) ?: return
@@ -377,15 +377,15 @@ class SceneObject internal constructor(
         return false
     }
 
-    internal fun resolveRelative(path: List<ScenePathSegment>, loadSources: Boolean = false): SceneObject? {
+    internal fun resolveChild(segment: ScenePathSegment): SceneObject? =
+        importedChild(segment) ?: children.firstOrNull {
+            it.createdId != null && it.name == segment.name && segment.occurrence == 1
+        }
+
+    internal fun resolveRelative(path: List<ScenePathSegment>): SceneObject? {
         var current: SceneObject = this
         for (segment in path) {
-            if (loadSources && current.sceneSource != null && !current.sourceReady) current.mountSceneSource()
-            current = current.importedChild(segment)
-                ?: current.children.firstOrNull {
-                    it.createdId != null && it.name == segment.name && segment.occurrence == 1
-                }
-                ?: return null
+            current = current.resolveChild(segment) ?: return null
         }
         return current
     }

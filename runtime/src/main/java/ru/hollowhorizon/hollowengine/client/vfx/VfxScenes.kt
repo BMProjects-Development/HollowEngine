@@ -3,10 +3,13 @@ package ru.hollowhorizon.hollowengine.client.vfx
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.vfx.VfxPlayPacket
 
 /**
@@ -14,14 +17,20 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxPlayPacket
  */
 class VfxPlayback(
     val handle: Int,
-    val instance: VfxInstance,
+    instance: VfxInstance,
     private val entity: Entity?,
+    val asset: String = "",
+    val assetId: ResourceLocation? = null,
 ) {
     private val data = NbtDataStore()
+    private var hasData = false
     /** Where it was last frame; NaN until the first one, which has no motion to speak of. */
     private var lastX = Double.NaN
     private var lastY = Double.NaN
     private var lastZ = Double.NaN
+
+    var instance: VfxInstance = instance
+        private set
 
     var position: Vec3 = Vec3.ZERO
         private set
@@ -34,8 +43,19 @@ class VfxPlayback(
     }
 
     fun applyData(tag: CompoundTag) {
+        hasData = true
         data.load(tag)
         instance.readData(data)
+    }
+
+    internal fun reload(environment: VfxEnvironment): Boolean {
+        if (asset.isBlank()) return false
+        val replacement = VfxAssets.instantiate(asset, environment) ?: return false
+        replacement.moveTo(position, resetAnchor = true)
+        if (hasData) replacement.readData(data)
+        instance.close()
+        instance = replacement
+        return true
     }
 
     fun stop(immediate: Boolean) = instance.stop(immediate)
@@ -79,7 +99,7 @@ class VfxScene(private val environment: VfxEnvironment) {
         val instance = VfxAssets.instantiate(asset, environment) ?: return null
         instance.moveTo(position, resetAnchor = true)
 
-        val playback = VfxPlayback(handle, instance, entity)
+        val playback = VfxPlayback(handle, instance, entity, asset, VfxAssets.resolveId(asset))
         playback.moveTo(position)
         if (!data.isEmpty) playback.applyData(data)
 
@@ -96,6 +116,22 @@ class VfxScene(private val environment: VfxEnvironment) {
     }
 
     fun of(handle: Int): VfxPlayback? = playbacks.firstOrNull { it.handle == handle }
+
+    fun reloadEffect(id: ResourceLocation) {
+        val iter = playbacks.iterator()
+        while (iter.hasNext()) {
+            val playback = iter.next()
+            val assetId = playback.assetId ?: continue
+            val matches = assetId == id || ScenePrefabs.evaluate(assetId, side = LogicalSide.CLIENT)
+                ?.dependencies
+                ?.contains(id) == true
+            if (!matches) continue
+            if (!playback.reload(environment)) {
+                playback.close()
+                iter.remove()
+            }
+        }
+    }
 
     fun clear() {
         playbacks.forEach(VfxPlayback::close)
@@ -191,5 +227,9 @@ object VfxScenes {
     /** A pack reload replaces every effect definition, so whatever is playing is no longer valid. */
     fun onAssetsReloaded() {
         scene?.clear()
+    }
+
+    fun onEffectReloaded(id: ResourceLocation) {
+        scene?.reloadEffect(id)
     }
 }
