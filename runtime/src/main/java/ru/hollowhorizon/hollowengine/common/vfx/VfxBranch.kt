@@ -39,10 +39,10 @@ data class VfxNodeCurve(
 )
 
 internal object VfxBranch {
-    private val clockId = bindingId("clock")
-    private val settingsId = bindingId("settings")
-    private val curvesId = bindingId("curves")
-    private val meshId = bindingId("mesh")
+    internal val clockId = bindingId("clock")
+    internal val settingsId = bindingId("settings")
+    internal val curvesId = bindingId("curves")
+    internal val meshId = bindingId("mesh")
 
     fun read(bytes: ByteArray): ScenePrefab {
         if (!ScenePrefab.isBinaryNbt(bytes)) {
@@ -64,8 +64,12 @@ internal object VfxBranch {
         action(root)
     }
 
-    fun clock(root: SceneObject): VfxComponent? =
-        root.components.values.firstNotNullOfOrNull { (it as? VfxComponent)?.takeIf { value -> value.timeline != null } }
+    internal fun clockBinding(root: SceneObject): Pair<UUID, VfxComponent>? =
+        root.components.entries.firstNotNullOfOrNull { (id, value) ->
+            (value as? VfxComponent)?.takeIf { it.timeline != null }?.let { id to it }
+        }
+
+    fun clock(root: SceneObject): VfxComponent? = clockBinding(root)?.second
 
     fun children(root: SceneObject): List<SceneObject> =
         root.children.filterNot { clock(it) != null }
@@ -83,41 +87,60 @@ internal object VfxBranch {
 
     fun meshBinding(node: SceneObject): UUID? = node.components.entries.firstOrNull { it.value is Mesh }?.key
 
-    private fun settingsBinding(node: SceneObject): UUID? =
+    internal fun settingsBinding(node: SceneObject): UUID? =
         node.components.entries.firstOrNull { it.value is VfxNodeSpec }?.key
 
-    private fun settings(node: SceneObject): VfxNodeSpec? =
+    internal fun settings(node: SceneObject): VfxNodeSpec? =
         settingsBinding(node)?.let { node.component(it) as? VfxNodeSpec }
 
     fun settingsEnabled(node: SceneObject): Boolean = settingsBinding(node)?.let(node::componentEnabled) ?: true
+
+    internal fun nodeTransform(node: SceneObject, spec: VfxNodeSpec? = settings(node)): VfxTransform {
+        val pose = node.localTransform
+        val stored = spec?.transform ?: VfxTransform.IDENTITY
+        val rotation =
+            stored.rotation.takeIf { eulerRotationXyz(it) == pose.rotation } ?: pose.rotation.eulerDegreesXyz()
+        return VfxTransform(Vec3f(pose.translation), rotation, Vec3f(pose.scale))
+    }
+
+    internal fun nodeSpec(node: SceneObject): VfxNodeSpec {
+        val spec = settings(node)
+        val mesh = node.components.values.firstNotNullOfOrNull { it as? Mesh }
+        val shape = if (mesh != null && usesMesh(spec)) surface(spec, mesh) else spec
+        return (shape ?: VfxGroupSpec()).withCommon(
+            alias(node), node.name, node.enabled, nodeTransform(node, spec), emptyList(),
+        )
+    }
+
+    internal fun curves(node: SceneObject, settingsBinding: UUID? = settingsBinding(node)): List<VfxNodeCurve> =
+        buildList {
+            for (value in node.components.values) {
+                if (value !is VfxCurves) continue
+                for (track in value.tracks) {
+                    if (track.binding == null || track.binding == settingsBinding) add(track)
+                }
+            }
+        }
+
+    internal fun expressions(root: SceneObject): List<String> = buildList {
+        fun visit(node: SceneObject) {
+            addAll(nodeSpec(node).expressions())
+            children(node).forEach(::visit)
+        }
+        children(root).forEach(::visit)
+        clock(root)?.timeline?.sections?.forEach { addAll(it.conditions()) }
+    }.filter { it.isNotBlank() }.distinct()
 
     /** The built-in timeline and inspectors still use the original property descriptors. */
     fun project(root: SceneObject, clock: VfxComponent = checkNotNull(clock(root))): VfxEffect {
         val timeline = checkNotNull(clock.timeline)
         val tracks = ArrayList(timeline.tracks)
         fun visit(node: SceneObject): VfxNodeSpec {
-            val settings = settingsBinding(node)
-            val spec = settings?.let { node.component(it) as? VfxNodeSpec }
-            val id = spec?.id ?: node.createdId?.toString() ?: node.address.toString()
-            for (value in node.components.values) {
-                if (value !is VfxCurves) continue
-                for (track in value.tracks) {
-                    if (track.binding == null || track.binding == settings) {
-                        tracks.add(VfxTrack(id, track.property, track.curves))
-                    }
-                }
+            val base = nodeSpec(node)
+            curves(node).forEach { track ->
+                tracks.add(VfxTrack(base.id, track.property, track.curves))
             }
-            val pose = node.localTransform
-            val stored = spec?.transform ?: VfxTransform.IDENTITY
-            val rotation =
-                stored.rotation.takeIf { eulerRotationXyz(it) == pose.rotation } ?: pose.rotation.eulerDegreesXyz()
-            val transform = VfxTransform(Vec3f(pose.translation), rotation, Vec3f(pose.scale))
-            val mesh = node.components.values.firstNotNullOfOrNull { it as? Mesh }
-            val shape = if (mesh != null && usesMesh(spec)) surface(spec, mesh) else spec
-            return (shape ?: VfxGroupSpec()).withCommon(
-                id, node.name, node.enabled, transform,
-                children(node).map(::visit),
-            )
+            return base.withCommon(children = children(node).map(::visit))
         }
 
         val nodes = children(root).map(::visit)
@@ -294,3 +317,13 @@ internal object VfxBranch {
 
     private fun bindingId(name: String): UUID = UUID.nameUUIDFromBytes("hollowengine:vfx/$name".encodeToByteArray())
 }
+
+internal fun SceneAddress.keyString(): String = buildString {
+    append(instanceId)
+    for ((name, occurrence) in importedPath) {
+        append('/').append(name.length).append(':').append(name).append(':').append(occurrence)
+    }
+}
+
+internal fun VfxNodeSpec.withoutLocalPlacement(): VfxNodeSpec =
+    withCommon(name = "", enabled = true, transform = VfxTransform.IDENTITY, children = emptyList())

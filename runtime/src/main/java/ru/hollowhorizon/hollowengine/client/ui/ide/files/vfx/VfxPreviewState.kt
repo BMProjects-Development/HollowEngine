@@ -16,11 +16,13 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitCamera
 import ru.hollowhorizon.hollowengine.client.ui.widgets.anglesAround
 import ru.hollowhorizon.hollowengine.client.ui.widgets.orbitTo
 import ru.hollowhorizon.hollowengine.client.vfx.VfxBudget
+import ru.hollowhorizon.hollowengine.client.vfx.VfxEnvironment
 import ru.hollowhorizon.hollowengine.client.vfx.VfxInstance
 import ru.hollowhorizon.hollowengine.client.vfx.VfxPlaneEnvironment
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEffect
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import kotlin.math.cos
 import kotlin.math.sin
@@ -77,7 +79,7 @@ class VfxPreviewState(initialDistance: Float = 4.5f) : OrbitCamera {
         private set
 
     /** What the editor holds over the timeline; see [VfxInstance.held]. */
-    var held: (String, VfxProperty) -> FloatArray? = { _, _ -> null }
+    var held: (SceneAddress, VfxProperty) -> FloatArray? = { _, _ -> null }
 
     /** Places the effect again, after what is held changed. */
     fun repose() {
@@ -85,34 +87,47 @@ class VfxPreviewState(initialDistance: Float = 4.5f) : OrbitCamera {
     }
 
     private var builtFor: VfxEffect? = null
+    private var builtSource: SceneObject? = null
     private var builtRevision = 0
     private var lastFrameNanos = 0L
 
     /**
      * Brings the playing instance in line with [effect]. Returns whether it had to be rebuilt.
      */
-    fun sync(effect: VfxEffect, asset: String): Boolean = sync(effect, asset, null)
-
-    internal fun sync(effect: VfxEffect, asset: String, source: SceneObject?): Boolean {
-        val sourceRevision = source?.branchRevision ?: 0
-        if (builtFor === effect && builtRevision == sourceRevision) return false
+    fun sync(effect: VfxEffect, asset: String): Boolean {
+        if (builtSource == null && builtFor === effect) return false
         val playing = instance
         val previous = builtFor
+        builtSource = null
         builtFor = effect
-        builtRevision = sourceRevision
-        val keeps = playing != null && previous != null && if (source == null) playing.adoptPlacement(effect)
-        else playing.adoptScenePlacement(source)
-        if (keeps) {
+        builtRevision = 0
+        if (playing != null && previous != null && playing.adoptPlacement(effect)) {
             revision++
             return false
         }
+        return rebuild(asset) { env -> VfxInstance(effect, asset, env, PREVIEW_SEED) }
+    }
 
+    internal fun sync(source: SceneObject, asset: String): Boolean {
+        val sourceRevision = source.branchRevision
+        if (builtSource === source && builtRevision == sourceRevision) return false
+        val playing = instance
+        builtFor = null
+        builtSource = source
+        builtRevision = sourceRevision
+        if (playing != null && playing.adoptScenePlacement(source)) {
+            revision++
+            return false
+        }
+        return rebuild(asset) { env -> VfxInstance(source, asset, env, PREVIEW_SEED) }
+    }
+
+    private inline fun rebuild(asset: String, create: (VfxEnvironment) -> VfxInstance): Boolean {
         val at = timelineTime
         val environment = VfxPlaneEnvironment(0.0)
-        playing?.close()
-        instance = (if (source == null) VfxInstance(effect, asset, environment, PREVIEW_SEED)
-        else VfxInstance(source, asset, environment, PREVIEW_SEED)).also {
-            it.held = { node, property -> held(node, property) }
+        instance?.close()
+        instance = create(environment).also {
+            it.held = { target, property -> held(target, property) }
             it.useData(data)
             it.update(0f)
         }

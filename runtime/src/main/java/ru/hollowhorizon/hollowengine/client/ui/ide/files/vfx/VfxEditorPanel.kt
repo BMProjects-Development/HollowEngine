@@ -35,6 +35,8 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.IconButton
 import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitCameraTurn
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ViewAxes
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -79,7 +81,7 @@ internal fun VfxEditorPanel(file: HollowIdeOpenFile) {
         while (isActive) {
             withFrameNanos { frameNanos ->
                 state.preview.advanceCamera(frameNanos)
-                val rebuilt = state.preview.sync(document.effect, file.path, document.root)
+                val rebuilt = state.preview.sync(document.root, file.path)
                 state.playbackPreview.values.let { if (state.preview.data !== it) state.preview.data = it }
                 val sought = state.preview.applyPendingSeek()
                 val delta = state.preview.deltaSinceLastFrame(frameNanos)
@@ -91,7 +93,7 @@ internal fun VfxEditorPanel(file: HollowIdeOpenFile) {
         }
     }
 
-    val selected = state.selected?.takeIf { document.effect.node(it) != null }
+    val selected = state.selectedAddress?.takeIf { document.node(it) != null }
 
     val timelineHasSelection = session.timeline.hasInspectableSelection()
     val playbackPick = state.playbackPick
@@ -113,7 +115,7 @@ internal fun VfxEditorPanel(file: HollowIdeOpenFile) {
 
     PublishScene(
         source = "vfx-${file.path}",
-        key = listOf(document.revision, state.selected, state.selectedLane, state.expanded.toList(), state.rootExpanded),
+        key = listOf(document.revision, state.selectedAddress, state.selectedLane, state.expanded.toList(), state.rootExpanded),
     ) {
         vfxSceneTarget(document, state, file.path.substringAfterLast('/').substringBeforeLast('.'))
     }
@@ -190,7 +192,7 @@ private fun Toolbar(state: VfxEditorState) {
 }
 
 /** What editor is looking at, as opposed to what it is editing. */
-internal class VfxEditorState(private val document: HollowIdeVfxDocument) : VfxInspectorState(), VfxNodeSelection {
+internal class VfxEditorState(private val document: HollowIdeVfxDocument) : VfxInspectorState() {
     val preview = VfxPreviewState()
     val session = VfxTimelineSession(document, preview).also { it.timeline.isPlaying = true }
 
@@ -201,9 +203,9 @@ internal class VfxEditorState(private val document: HollowIdeVfxDocument) : VfxI
     var playbackPick by mutableStateOf<PlaybackPick?>(null)
 
     init {
-        document.onEdit = session::recordEdit
+        document.onNodeEdit = session::recordNodeEdit
         preview.held = session::held
-        preview.selection = { selected?.let { preview.instance?.node(it) }?.frame?.position }
+        preview.selection = { selectedAddress?.let { preview.instance?.node(it) }?.frame?.position }
         session.playback.onPick = { pick -> playbackPick = pick }
         playbackPreview.onReset = {
             preview.data = playbackPreview.values
@@ -224,9 +226,9 @@ internal class VfxEditorState(private val document: HollowIdeVfxDocument) : VfxI
         document.endGesture()
     }
 
-    override var selected by mutableStateOf<String?>(null)
+    var selectedAddress by mutableStateOf<SceneAddress?>(null)
         private set
-    val expanded = mutableStateListOf<String>()
+    val expanded = mutableStateListOf<SceneAddress>()
     var rootExpanded by mutableStateOf(true)
 
     /** The events or the sections, when the scene picked them in place of a node; null otherwise. */
@@ -254,29 +256,29 @@ internal class VfxEditorState(private val document: HollowIdeVfxDocument) : VfxI
     /** What dragged handle is set to right now, drawn beside it. */
     var readout by mutableStateOf<VfxGizmoReadout?>(null)
 
-    override fun select(id: String?) {
+    fun selectAddress(address: SceneAddress?) {
         transformGizmo.session.settle()
-        selected = id
+        selectedAddress = address
         selectedLane = null
         playbackPick = null
-        session.select(id)
+        session.select(address)
         session.timeline.clearSelection()
     }
 
-    override fun reveal(parent: String?) {
+    fun revealAddress(parent: SceneAddress?) {
         if (parent == null) rootExpanded = true else if (parent !in expanded) expanded.add(parent)
     }
 
-    fun focusProperty(nodeId: String, property: VfxProperty) = session.focus(nodeId, property)
+    fun focusProperty(address: SceneAddress, property: VfxProperty) = session.focus(address, property)
 }
 
 /**
  * The preview itself, and the gizmo over it.
  */
 @Composable
-private fun Viewport(document: HollowIdeVfxDocument, state: VfxEditorState, selected: String?) {
+private fun Viewport(document: HollowIdeVfxDocument, state: VfxEditorState, selected: SceneAddress?) {
     val preview = state.preview
-    val node = selected?.let { document.effect.node(it) }
+    val node = selected?.let(document::node)?.let(VfxBranch::nodeSpec)
     val runtime = selected?.let { preview.instance?.node(it) }
     val driven = selected?.let { vfxDrivenLookup(document, state, it) } ?: { null }
 
@@ -293,15 +295,15 @@ private fun Viewport(document: HollowIdeVfxDocument, state: VfxEditorState, sele
     GizmoPointerWrap(session, state.viewportBounds, state.pointerX, state.pointerY)
     // The node where the preview has it now, made anew for every event: the session keeps the one a move began with.
     val target: () -> GizmoTarget? = {
-        val current = selected?.let { document.effect.node(it) }
+        val current = selected?.let(document::node)?.let(VfxBranch::nodeSpec)
         val placed = selected?.let { preview.instance?.node(it) }
-        if (current == null || placed == null || preview.viewportWidth <= 1f) {
+        if (selected == null || current == null || placed == null || preview.viewportWidth <= 1f) {
             null
         } else {
             transform.capture(preview)
             VfxNodeTarget(
-                document, state, current.id, placed.frame, placed.parent?.frame,
-                placed.sceneObject.parent?.worldTransform, current.transform,
+                document, state, selected, placed.frame, placed.parent?.frame,
+                placed.parent?.frame?.matrix, current.transform,
             )
         }
     }
@@ -344,7 +346,7 @@ private fun Viewport(document: HollowIdeVfxDocument, state: VfxEditorState, sele
             if (handle != null) state.beginGesture() else preview.beginCameraDrag()
         }.onDrag { event ->
             val handle = state.drag
-            val current = selected?.let { document.effect.node(it) }
+            val current = selected?.let(document::node)?.let(VfxBranch::nodeSpec)
             when {
                 session.drag != null -> {
                     transform.capture(preview)
@@ -352,11 +354,11 @@ private fun Viewport(document: HollowIdeVfxDocument, state: VfxEditorState, sele
                     state.readout = session.readout()?.let { (x, y, value) -> VfxGizmoReadout(x, y, value.toFloat()) }
                 }
 
-                handle != null && current != null -> {
+                handle != null && selected != null && current != null -> {
                     val fine = event.modifiers and GLFW.GLFW_MOD_SHIFT != 0
                     val snap = event.modifiers and GLFW.GLFW_MOD_CONTROL != 0
                     val distance = VfxGizmos.dragDistance(handle, event.dragTotalX, event.dragTotalY, fine, snap)
-                    document.edit { it.withNode(handle.apply(current, distance)) }
+                    document.editNodeSettings(selected, handle.apply(current, distance))
                     state.readout = VfxGizmoReadout(handle.x, handle.y, handle.readout(distance))
                 }
 

@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 /**
@@ -11,29 +10,34 @@ class VfxFrame {
     val position = MutableVec3f()
     val rotation = MutableQuatF()
     val scale = MutableVec3f(Vec3f.ONES)
+    private val worldMatrix = MutableMat4f().setIdentity()
+    val matrix: Mat4f get() = worldMatrix
     private var placement: Mat4f? = null
 
     fun set(other: VfxFrame): VfxFrame {
-        placement = null
+        worldMatrix.set(other.worldMatrix)
+        placement = if (other.placement != null) worldMatrix else null
         position.set(other.position)
         rotation.set(other.rotation)
         scale.set(other.scale)
         return this
     }
 
-    /** The scene owns placement. Particle following can also use rotation and scale independently. */
-    internal fun read(node: SceneObject, parent: VfxFrame?) {
-        val matrix = node.worldTransform
-        placement = matrix
-        position.set(matrix.m03, matrix.m13, matrix.m23)
-        val local = node.localTransform
+    /** Computes world-relative frame in effect space from [local] without mutating scene transforms. */
+    internal fun compute(local: TrsTransformF, parent: VfxFrame?) {
+        val localMatrix = local.matrixF
         if (parent == null) {
+            worldMatrix.set(localMatrix)
+            position.set(local.translation)
             rotation.set(local.rotation)
             scale.set(local.scale)
         } else {
+            parent.worldMatrix.mul(localMatrix, worldMatrix)
+            position.set(worldMatrix.m03, worldMatrix.m13, worldMatrix.m23)
             parent.rotation.mul(local.rotation, rotation)
             scale.set(parent.scale.x * local.scale.x, parent.scale.y * local.scale.y, parent.scale.z * local.scale.z)
         }
+        placement = worldMatrix
     }
 
     /** A point of this frame, in whatever space the frame itself is expressed in. */

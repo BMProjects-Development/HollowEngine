@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
 import ru.hollowhorizon.hollowengine.client.vfx.VfxFrame
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import ru.hollowhorizon.hollowengine.common.vfx.VfxTransform
@@ -42,7 +43,7 @@ internal class VfxTransformGizmo {
 internal class VfxNodeTarget(
     private val document: HollowIdeVfxDocument,
     private val state: VfxEditorState,
-    private val nodeId: String,
+    private val address: SceneAddress,
     frame: VfxFrame,
     parent: VfxFrame?,
     parentMatrix: Mat4f?,
@@ -69,7 +70,7 @@ internal class VfxNodeTarget(
     /** Back where it was; what a keyed part held during the transform goes, so the track shows it again. */
     override fun restore() {
         write(start)
-        state.session.release(nodeId, Placement)
+        state.session.release(address, Placement)
     }
 
     override val canReset: Boolean get() = true
@@ -89,10 +90,7 @@ internal class VfxNodeTarget(
 
     override fun endEdit() = state.endGesture()
 
-    private fun write(placed: VfxTransform) {
-        val node = document.effect.node(nodeId) ?: return
-        document.edit { it.withNode(node.withCommon(transform = placed)) }
-    }
+    private fun write(placed: VfxTransform) = document.editNodePose(address, placed)
 
     private fun VfxFrame.toLocalPoint(world: Vec3f): Vec3f {
         val relative =
