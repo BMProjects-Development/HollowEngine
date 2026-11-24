@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.ListTag
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -7,6 +9,102 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.UUID
+
+/** Builds an encoded scene branch directly from [spec], without wrapping in a legacy [VfxEffect]. */
+internal fun encodeVfxBranch(
+    spec: VfxNodeSpec,
+    takenNames: MutableSet<String>,
+    usedIds: MutableSet<UUID> = HashSet(),
+): Pair<UUID, CompoundTag> {
+    val id = UUID.randomUUID().also(usedIds::add)
+    val preferred = spec.name.ifBlank { spec.id.ifBlank { "node" } }
+    val name = uniqueName(preferred, takenNames).also(takenNames::add)
+    val pose = TrsTransformF().setCompositionOf(
+        spec.transform.position,
+        eulerRotationXyz(spec.transform.rotation),
+        spec.transform.scale,
+    )
+    val local = spec.withCommon(
+        id = spec.id.ifBlank { id.toString() },
+        name = "",
+        enabled = true,
+        transform = VfxTransform(rotation = spec.transform.rotation),
+        children = emptyList(),
+    )
+    val components = CompoundTag()
+    SceneComponentData.encode(local, enabled = true, syncOnly = false)?.let {
+        components.put(VfxBranch.settingsId.toString(), it)
+    }
+    VfxBranch.mesh(spec)?.let { mesh ->
+        SceneComponentData.encode(mesh, enabled = true, syncOnly = false)?.let {
+            components.put(VfxBranch.meshId.toString(), it)
+        }
+    }
+    val tag = CompoundTag().apply {
+        putUUID("id", id)
+        putString("name", name)
+        putBoolean("enabled", spec.enabled)
+        put("pose", SceneTreeData.writePose(pose))
+        put("components", components)
+        if (spec.children.isNotEmpty()) {
+            val childNames = HashSet<String>()
+            put("children", ListTag().apply {
+                for (child in spec.children) add(encodeVfxBranch(child, childNames, usedIds).second)
+            })
+        }
+    }
+    return id to tag
+}
+
+/** Clones an existing [SceneObject] VFX subtree with fresh node/component UUIDs so duplicated curves keep their bindings. */
+internal fun cloneVfxBranch(
+    source: SceneObject,
+    takenNames: MutableSet<String>,
+): Pair<UUID, CompoundTag> {
+    val id = UUID.randomUUID()
+    val name = uniqueName(source.name, takenNames).also(takenNames::add)
+    val pose = TrsTransformF().set(source.localTransform)
+    val components = CompoundTag()
+    val oldSettingsId = VfxBranch.settingsBinding(source)
+    val newSettingsId = oldSettingsId?.let { UUID.randomUUID() }
+    val oldSpec = VfxBranch.settings(source)
+    for ((compId, value) in source.components) {
+        val enabled = source.componentEnabled(compId)
+        val (targetId, nextValue) = when {
+            compId == oldSettingsId && newSettingsId != null && oldSpec != null ->
+                newSettingsId to oldSpec.withCommon(id = newSettingsId.toString())
+
+            value is VfxCurves -> {
+                val remapped = value.tracks.map { track ->
+                    if (track.binding == oldSettingsId && newSettingsId != null) {
+                        track.copy(binding = newSettingsId)
+                    } else track
+                }
+                UUID.randomUUID() to VfxCurves(remapped)
+            }
+
+            else -> UUID.randomUUID() to value
+        }
+        SceneComponentData.encode(nextValue, enabled, syncOnly = false)?.let {
+            components.put(targetId.toString(), it)
+        }
+    }
+    val childNames = HashSet<String>()
+    val children = ListTag().apply {
+        for (child in VfxBranch.children(source)) {
+            add(cloneVfxBranch(child, childNames).second)
+        }
+    }
+    val tag = CompoundTag().apply {
+        putUUID("id", id)
+        putString("name", name)
+        putBoolean("enabled", source.enabled)
+        put("pose", SceneTreeData.writePose(pose))
+        put("components", components)
+        if (children.isNotEmpty()) put("children", children)
+    }
+    return id to tag
+}
 
 /** Writes specialized property edits to the same node and component operations as the prefab inspector. */
 internal fun HollowIdePrefabDocument.editEffect(before: VfxEffect, after: VfxEffect) {
@@ -138,7 +236,7 @@ internal fun HollowIdePrefabDocument.editEffect(before: VfxEffect, after: VfxEff
 }
 
 /** Move each authored branch together with its dependent operations. */
-private fun reorderBranches(prefab: ScenePrefab, paths: List<List<ScenePathSegment>>): ScenePrefab {
+internal fun reorderBranches(prefab: ScenePrefab, paths: List<List<ScenePathSegment>>): ScenePrefab {
     fun branch(op: PrefabOp): List<ScenePathSegment>? {
         val path = when (op) {
             is PrefabOp.AddNode -> op.parent + ScenePathSegment(op.name)
@@ -165,7 +263,7 @@ private fun reorderBranches(prefab: ScenePrefab, paths: List<List<ScenePathSegme
     return prefab.withOps(ops)
 }
 
-private fun uniqueName(preferred: String, taken: Set<String>): String {
+internal fun uniqueName(preferred: String, taken: Set<String>): String {
     if (preferred !in taken) return preferred
     var suffix = 2
     while ("$preferred ($suffix)" in taken) suffix++

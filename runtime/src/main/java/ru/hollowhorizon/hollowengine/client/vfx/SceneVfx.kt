@@ -266,11 +266,10 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
             currentRevision == assetRevision
         ) return
         val playing = binding?.instance
-        val keeps = playing != null && nextNative == native && currentRevision == assetRevision && if (native) {
-            playing.adoptScenePlacement(node)
-        } else {
-            val next = own ?: VfxAssets[asset]
-            asset == this.asset && next != null && playing.adoptPlacement(next)
+        val keeps = playing != null && nextNative == native && currentRevision == assetRevision && when {
+            native -> playing.adoptScenePlacement(node)
+            own != null -> asset == this.asset && playing.adoptPlacement(own)
+            else -> asset == this.asset
         }
         native = nextNative
         authoredRevision = node.branchRevision

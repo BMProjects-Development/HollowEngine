@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.scene.applyTo
 import ru.hollowhorizon.hollowengine.common.scene.editComponentData
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEffect
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmission
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
@@ -33,6 +34,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -67,13 +69,15 @@ class VfxSceneHierarchyTest {
         val address = owner.address
         assertSame(parent.sceneObject, owner.parent)
         assertSame(plane, instance.node(address))
-        assertEquals(6f, owner.worldTransform.m03)
+        assertEquals(6f, plane.frame.matrix.m03)
+        assertEquals(0f, owner.localTransform.translation.x)
         val version = owner.worldVersion
         val draws = VfxDrawList()
         instance.collect(draws, Matrix4f())
-        assertEquals(owner.worldTransform.copyTo(Matrix4f()), draws.quads.single().batch.matrix)
-        val (binding, mesh) = owner.components.entries.single()
-        assertEquals(BuiltInMeshIds.PLANE, (mesh as Mesh).meshId)
+        assertEquals(plane.frame.matrix.copyTo(Matrix4f()), draws.quads.single().batch.matrix)
+        val binding = assertNotNull(VfxBranch.meshBinding(owner))
+        val mesh = owner.component(binding) as Mesh
+        assertEquals(BuiltInMeshIds.PLANE, mesh.meshId)
         val edit = SceneEdit.Component(
             owner.address, binding, owner.editComponentData(binding, syncOnly = false),
             SceneComponentData.encode(mesh.copy(source = MeshSource.Procedural(BuiltInMeshIds.CUBE.toString())), enabled = true),
@@ -86,12 +90,14 @@ class VfxSceneHierarchyTest {
         assertTrue(edit.inverse().applyTo(instance.sceneRoot))
         assertEquals(BuiltInMeshIds.PLANE, (owner.component(binding) as Mesh).meshId)
 
+        val stableRevision = owner.scene.revision
         instance.update(0f)
         assertEquals(version, owner.worldVersion)
+        assertEquals(stableRevision, owner.scene.revision)
         val moved = group.copy(transform = group.transform.copy(position = Vec3f(2f, 0f, 0f)))
         assertTrue(instance.adoptPlacement(effect.copy(nodes = listOf(moved))))
         assertSame(owner, instance.node(address)?.sceneObject)
-        assertEquals(8f, owner.worldTransform.m03)
+        assertEquals(8f, plane.frame.matrix.m03)
     }
 
     @Test
@@ -116,7 +122,7 @@ class VfxSceneHierarchyTest {
 
         val disabled = effect.copy(nodes = listOf(group.copy(enabled = false)))
         assertTrue(instance.adoptPlacement(disabled))
-        assertFalse(plane.sceneObject.isActive)
+        assertFalse(plane.isActive)
         val age = checkNotNull(runtime.emitter).age
         instance.update(0.5f)
         assertEquals(age, runtime.emitter?.age)

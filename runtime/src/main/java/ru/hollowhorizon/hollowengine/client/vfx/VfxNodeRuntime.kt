@@ -4,9 +4,12 @@ import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
 import ru.hollowhorizon.hollowengine.client.vfx.render.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.*
+import java.util.UUID
 import kotlin.math.sqrt
 
 /**
@@ -20,10 +23,17 @@ class VfxNodeRuntime(
     val seed: Int,
     driven: Map<VfxProperty, Int>,
     internal val behaviorEnabled: Boolean = true,
+    internal val settingsBinding: UUID? = null,
+    internal val meshBinding: UUID? = null,
+    internal val authoredCurves: List<VfxNodeCurve> = emptyList(),
 ) {
+    val address: SceneAddress = sceneObject.address
+    val alias: String = spec.id.ifBlank { VfxBranch.alias(sceneObject) }
     val frame = VfxFrame()
-    val parent: VfxNodeRuntime? get() = sceneObject.parent?.let { instance.runtimeFor(it) }
-    private var appliedTransform: VfxTransform? = null
+    val parent: VfxNodeRuntime?
+        get() = sceneObject.parent?.takeIf { it !== instance.sceneRoot }?.let { instance.runtimeFor(it) }
+    internal val localTransform = TrsTransformF()
+    private val cachedPose = TrsTransformF().set(sceneObject.localTransform)
 
     /** What the author wrote for this node; the timeline starts from it every frame. */
     var authoredEnabled: Boolean = spec.enabled
@@ -55,16 +65,23 @@ class VfxNodeRuntime(
 
     val children: List<VfxNodeRuntime> get() = sceneObject.children.mapNotNull { instance.runtimeFor(it) }
 
-    /** Whether this node and every node above it is on. */
-    val isActive: Boolean get() = sceneObject.isActive
+    /** Whether this node and every node above it is on in the current simulation step. */
+    val isActive: Boolean
+        get() = enabled && !sceneObject.isRemoved && !sceneObject.scene.isClosed && (parent?.isActive ?: instance.rootActive)
+
+    internal fun refreshAuthoredPlacement() {
+        cachedPose.set(sceneObject.localTransform)
+        authoredTransform = VfxBranch.nodeTransform(sceneObject, VfxBranch.settings(sceneObject) ?: spec)
+        authoredEnabled = sceneObject.enabled
+    }
 
     internal fun place() {
-        if (appliedTransform != transform) {
-            sceneObject.localTransform.setCompositionOf(transform.position, VfxFrame.eulerOf(transform.rotation), transform.scale)
-            appliedTransform = transform
+        if (transform == authoredTransform) {
+            localTransform.set(sceneObject.localTransform)
+        } else {
+            localTransform.setCompositionOf(transform.position, VfxFrame.eulerOf(transform.rotation), transform.scale)
         }
-        if (sceneObject.enabled != enabled) sceneObject.setEnabled(enabled)
-        frame.read(sceneObject, parent?.frame)
+        frame.compute(localTransform, parent?.frame)
         behavior?.place()
     }
 
@@ -74,6 +91,15 @@ class VfxNodeRuntime(
     }
 
     fun reset() {
+        val currentPose = sceneObject.localTransform
+        if (currentPose.translation != cachedPose.translation ||
+            currentPose.rotation != cachedPose.rotation ||
+            currentPose.scale != cachedPose.scale
+        ) {
+            cachedPose.set(currentPose)
+            authoredTransform = VfxBranch.nodeTransform(sceneObject, VfxBranch.settings(sceneObject) ?: spec)
+        }
+        authoredEnabled = sceneObject.enabled
         enabled = authoredEnabled
         transform = authoredTransform
     }

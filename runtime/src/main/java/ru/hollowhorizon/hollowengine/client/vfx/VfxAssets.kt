@@ -40,7 +40,7 @@ object VfxAssets {
 
     internal fun instantiate(id: String, environment: VfxEnvironment): VfxInstance? =
         resolveId(id)?.let(::asset)?.let { asset ->
-            VfxBranch.inspect(asset.prefab) { VfxInstance(it, id, environment) }
+            VfxInstance.fromPrefab(asset.prefab, id, environment)
         }
 
     private fun asset(id: ResourceLocation): Asset? {

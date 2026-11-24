@@ -12,6 +12,7 @@ import net.minecraft.server.packs.resources.MultiPackResourceManager
 import net.minecraft.server.packs.resources.ResourceManager
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
+import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
@@ -29,6 +30,8 @@ import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.toReadablePat
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.*
@@ -146,7 +149,7 @@ class VfxNativeAuthoringTest {
                 )
                 session.sync()
                 fun curveValue() = session.timeline.allProperties()
-                    .first { it.id == "plane|${VfxProperty.POSITION}" }.curves.first().keyframes.single().value
+                    .first { it.id == "${address.keyString()}|${VfxProperty.POSITION}" }.curves.first().keyframes.single().value
                 assertEquals(7f, curveValue())
                 assertTrue(document.history.undo())
                 assertEquals(before, document.effect.timeline)
@@ -419,14 +422,27 @@ class VfxNativeAuthoringTest {
     @Test
     fun `VfxInstance close is idempotent and SceneVfx pauses on suspend and closes on remove`() {
         val prefab = VfxBranch.read(legacy())
+        VfxInstance.fromPrefab(prefab, "native", VfxEnvironment.EMPTY).use { standalone ->
+            val ownedScene = assertNotNull(standalone.node("plane")?.sceneObject?.scene)
+            assertFalse(standalone.isClosed)
+            assertFalse(ownedScene.isClosed)
+            standalone.close()
+            assertTrue(standalone.isClosed)
+            assertTrue(ownedScene.isClosed)
+            standalone.close()
+            assertTrue(ownedScene.isClosed)
+        }
+
         VfxBranch.inspect(prefab) { root ->
             val instance = VfxInstance(root, "native", VfxEnvironment.EMPTY)
-            val simScene = assertNotNull(instance.node("plane")?.sceneObject?.scene)
-            assertFalse(simScene.isClosed)
+            assertTrue(instance.node("plane")?.sceneObject === root.children.single().children.single())
+            assertFalse(instance.isClosed)
+            assertFalse(root.scene.isClosed)
             instance.close()
-            assertTrue(simScene.isClosed)
+            assertTrue(instance.isClosed)
+            assertFalse(root.scene.isClosed)
             instance.close()
-            assertTrue(simScene.isClosed)
+            assertTrue(instance.isClosed)
         }
 
         ClientSceneContext.registerSystem(VfxComponent::class, ::SceneVfx).use {
@@ -439,11 +455,12 @@ class VfxNativeAuthoringTest {
                 val initialFrame = RenderFrame(isPreview = true)
                 context.collect(initialFrame, Matrix4f())
                 val instance = initialFrame.vfxOrNull()!!.bindings.single().instance
-                val simScene = assertNotNull(instance.node("plane")?.sceneObject?.scene)
-                assertFalse(simScene.isClosed)
+                assertTrue(instance.node("plane")?.sceneObject === plain.children.single().children.single())
+                assertFalse(instance.isClosed)
+                assertFalse(scene.isClosed)
 
                 plain.setEnabled(false)
-                assertFalse(simScene.isClosed)
+                assertFalse(instance.isClosed)
                 val suspendedFrame = RenderFrame(isPreview = true)
                 context.collect(suspendedFrame, Matrix4f())
                 assertTrue(suspendedFrame.vfxOrNull()?.bindings.orEmpty().isEmpty())
@@ -452,10 +469,11 @@ class VfxNativeAuthoringTest {
                 val resumedFrame = RenderFrame(isPreview = true)
                 context.collect(resumedFrame, Matrix4f())
                 assertTrue(resumedFrame.vfxOrNull()!!.bindings.single().instance === instance)
-                assertFalse(simScene.isClosed)
+                assertFalse(instance.isClosed)
 
                 plain.remove()
-                assertTrue(simScene.isClosed)
+                assertTrue(instance.isClosed)
+                assertFalse(scene.isClosed)
             }
         }
     }
@@ -701,6 +719,193 @@ class VfxNativeAuthoringTest {
         } finally {
             ModelPrefabImporter.clientPendingCheck = previousPending
             ModelPrefabImporter.invalidate(LogicalSide.CLIENT)
+        }
+    }
+
+    @Test
+    fun `native VFX on an animated bone runs on owning branch without mutating scene transforms or node count`() {
+        val effect = VfxEffect(
+            nodes = listOf(
+                VfxGroupSpec(
+                    id = "group",
+                    children = listOf(
+                        VfxEmitterSpec(
+                            id = "emitter",
+                            emission = VfxEmission(rate = VfxValue.Const(40f), burst = 4),
+                            spawn = VfxSpawn(lifetime = VfxValue.Const(2f), speed = VfxValue.ZERO),
+                        ),
+                        VfxPlaneSpec(id = "marker"),
+                    ),
+                ),
+            ),
+            timeline = VfxTimelineSpec(
+                tracks = listOf(
+                    VfxTrack("marker", VfxProperty.POSITION, listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 2f))))),
+                ),
+            ),
+        )
+        val prefab = VfxBranch.import(effect)
+        ClientSceneContext.registerSystem(VfxComponent::class, ::SceneVfx).use {
+            val context = ClientSceneContext()
+            Scene(context).use { scene ->
+                val actor = scene.create("actor")
+                val bone = actor.importChild("bone")
+                bone.setModelSource(NodeDefinition(0, "bone", mutableListOf(), TrsTransformF()))
+                bone.localTransform.translation.set(10f, 0f, 0f)
+                bone.localTransform.markDirty()
+                val holder = bone.create("fx")
+                prefab.applyTo(holder)
+
+                val group = holder.children.single()
+                val marker = group.children.last()
+                val initialChildrenCount = group.children.size
+                val revisionBefore = scene.revision
+                val system = assertNotNull(context.vfx)
+
+                system.updatePreview(0.2f, null)
+                val frame1 = RenderFrame(isPreview = true)
+                context.collect(frame1, Matrix4f())
+                val binding = frame1.vfxOrNull()!!.bindings.single()
+                val instance = binding.instance
+                assertTrue(instance.node("marker")?.sceneObject === marker)
+                assertEquals(0f, marker.localTransform.translation.x)
+                assertEquals(revisionBefore, scene.revision)
+                assertEquals(initialChildrenCount, group.children.size)
+
+                val draws1 = VfxDrawList()
+                instance.collect(draws1, Matrix4f(binding.placement))
+                assertEquals(12f, draws1.quads.single().batch.matrix.m30(), 1e-4f)
+                assertTrue(instance.particleCount > 0)
+
+                // Move animated bone and confirm playback tracks without resetting or mutating holder.
+                bone.localTransform.translation.set(25f, 0f, 0f)
+                bone.localTransform.markDirty()
+                val countBeforeMove = instance.particleCount
+                system.updatePreview(0.45f, null)
+                val frame2 = RenderFrame(isPreview = true)
+                context.collect(frame2, Matrix4f())
+                assertTrue(frame2.vfxOrNull()!!.bindings.single().instance === instance)
+                assertTrue(instance.particleCount > countBeforeMove)
+                assertEquals(revisionBefore, scene.revision)
+                assertEquals(initialChildrenCount, group.children.size)
+
+                val draws2 = VfxDrawList()
+                instance.collect(draws2, Matrix4f(frame2.vfxOrNull()!!.bindings.single().placement))
+                assertEquals(27f, draws2.quads.single().batch.matrix.m30(), 1e-4f)
+            }
+        }
+    }
+
+    @Test
+    fun `two instances from the same prefab run pause and close independently`() {
+        val prefab = VfxBranch.read(legacy())
+        val first = VfxInstance.fromPrefab(prefab, "test:independent", VfxEnvironment.EMPTY)
+        val second = VfxInstance.fromPrefab(prefab, "test:independent", VfxEnvironment.EMPTY)
+        try {
+            assertFalse(first.sceneRoot === second.sceneRoot)
+            second.pause()
+            first.update(0.4f)
+            second.update(0.4f)
+            assertTrue(first.particleCount > 0)
+            assertEquals(0, second.particleCount)
+            assertTrue(first.time > 0f)
+            assertEquals(0f, second.time)
+
+            first.seek(0.4f, 0.9f)
+            assertEquals(0.9f, first.timelineTime, 1e-4f)
+            assertEquals(0f, second.timelineTime)
+
+            first.close()
+            assertTrue(first.isClosed)
+            assertFalse(second.isClosed)
+            second.resume()
+            second.update(0.25f)
+            assertTrue(second.particleCount > 0)
+        } finally {
+            first.close()
+            second.close()
+        }
+    }
+
+    @Test
+    fun `VfxPreviewState and VfxTimelineSession edit and hold by SceneAddress without mutating scene during sampling`() {
+        HollowIdeVfxDocument(legacy()).use { document ->
+            val missing = VfxTrack("missing", VfxProperty.POSITION, listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 9f)))))
+            document.editTimeline { it.copy(tracks = it.tracks + missing) }
+            val plane = assertNotNull(document.node("plane"))
+            val address = plane.address
+
+            val preview = VfxPreviewState()
+            val session = VfxTimelineSession(document, preview)
+            document.onNodeEdit = session::recordNodeEdit
+            preview.held = session::held
+            session.sync()
+
+            val branchRevBefore = document.root.branchRevision
+            assertTrue(preview.sync(document.root, "editor:native"))
+            val instance = assertNotNull(preview.instance)
+            assertTrue(instance.node(address)?.sceneObject === plane)
+            preview.advanceBy(0.25f)
+            preview.seek(0.5f)
+            assertEquals(branchRevBefore, document.root.branchRevision)
+            assertFalse(preview.sync(document.root, "editor:native"))
+
+            session.timeline.isRecording = true
+            document.editNodePose(address, VfxTransform(position = Vec3f(5f, 1f, 0f)))
+            val recordedCurve = assertNotNull(VfxBranch.curves(plane).firstOrNull { it.property == VfxProperty.POSITION })
+            assertEquals(5f, recordedCurve.curves[0].keys.last().value)
+            assertTrue(missing in document.timelineSpec().tracks)
+
+            session.timeline.isRecording = false
+            document.editNodePose(address, VfxTransform(position = Vec3f(8f, 1f, 0f)))
+            val held = assertNotNull(preview.held(address, VfxProperty.POSITION))
+            assertEquals(8f, held[0])
+            session.commit()
+            assertTrue(missing in document.timelineSpec().tracks)
+        }
+    }
+
+    @Test
+    fun `HollowIdeVfxDocument direct SceneAddress operations create, edit, duplicate, reorder, move, and remove`() {
+        HollowIdeVfxDocument(legacy()).use { document ->
+            val added = assertNotNull(
+                document.addChildNode(
+                    parent = null,
+                    spec = VfxPlaneSpec(id = "added", name = "added", transform = VfxTransform(position = Vec3f(1f, 2f, 3f))),
+                ),
+            )
+            val addedNode = assertNotNull(document.node(added))
+            assertTrue(document.canEditStructure(added))
+            assertEquals(1f, addedNode.localTransform.translation.x)
+
+            document.editNodeSettings(
+                added,
+                VfxBranch.nodeSpec(addedNode).withCommon(name = "spark", enabled = false),
+            )
+            assertEquals("spark", assertNotNull(document.node(added)).name)
+            assertFalse(assertNotNull(document.node(added)).enabled)
+
+            val duplicate = assertNotNull(document.duplicateNode(added))
+            val dupNode = assertNotNull(document.node(duplicate))
+            assertEquals("spark (2)", dupNode.name)
+
+            assertTrue(document.shiftNode(duplicate, -1))
+            val topChildren = VfxBranch.children(document.root)
+            assertTrue(topChildren.indexOf(document.node(duplicate)) < topChildren.indexOf(document.node(added)))
+
+            val emitterAddress = assertNotNull(document.node("emitter")).address
+            assertTrue(document.moveNode(duplicate, emitterAddress))
+            assertTrue(document.node(duplicate)?.parent === document.node(emitterAddress))
+
+            assertTrue(document.removeNode(duplicate))
+            assertNull(document.node(duplicate))
+            assertTrue(document.history.undo())
+            assertNotNull(document.node(duplicate))
+
+            HollowIdeVfxDocument(document.encode()).use { reopened ->
+                assertNotNull(reopened.node(added))
+                assertNotNull(reopened.node(duplicate))
+            }
         }
     }
 

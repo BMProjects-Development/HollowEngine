@@ -65,7 +65,7 @@ abstract class VfxRendererNode(
         val emitter = source
         if (emitter != null) {
             if (emitter.particles.count == 0) return null
-            val local = node.sceneObject.localTransform
+            val local = node.localTransform
             return VfxParticleBatch(
                 particles = emitter.particles,
                 look = look,
@@ -84,7 +84,7 @@ abstract class VfxRendererNode(
         return VfxParticleBatch(
             particles = particles,
             look = look,
-            matrix = Matrix4f(placement).mul(node.sceneObject.worldTransform.copyTo(frameMatrix)),
+            matrix = Matrix4f(placement).mul(node.frame.matrix.copyTo(frameMatrix)),
             tint = tint,
         )
     }
@@ -115,16 +115,17 @@ internal class VfxPrimitiveNode(private val spec: VfxSurfaceSpec, node: VfxNodeR
         is VfxMeshSpec -> spec.geometry.let { Mesh(it.id, it.segments, it.caps) }
         else -> Mesh(BuiltInMeshIds.PLANE)
     }
-    private val meshId = node.sceneObject.components.entries.firstOrNull { it.value is Mesh }?.key
-        ?: node.sceneObject.attach(mesh, id = MeshBinding)
+    private val meshId: UUID? = node.meshBinding
     private var geometry: MeshGeometry = checkNotNull(mesh.geometry)
     private var material = spec.material
     private var tint: Color = Color.WHITE
     private var registryRevision = -1
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {
-        if (!node.sceneObject.componentEnabled(meshId)) return
-        val current = node.sceneObject.component(meshId) as? Mesh ?: return
+        val current = if (meshId != null) {
+            if (!node.sceneObject.componentEnabled(meshId)) return
+            node.sceneObject.component(meshId) as? Mesh ?: return
+        } else mesh
         val nextGeometry = current.geometry ?: return
         val currentRegistry = PbrMaterials.revision
         if (current != mesh || registryRevision != currentRegistry) {
@@ -169,10 +170,6 @@ internal class VfxPrimitiveNode(private val spec: VfxSurfaceSpec, node: VfxNodeR
                 tint = ref.color
             }
         }
-    }
-
-    private companion object {
-        val MeshBinding: UUID = UUID.nameUUIDFromBytes("hollowengine:mesh".encodeToByteArray())
     }
 }
 

@@ -4,12 +4,17 @@ import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.scene.migration.LegacyVfxInstanceMigration
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
+import ru.hollowhorizon.hollowengine.common.models.Mesh
+import ru.hollowhorizon.hollowengine.common.playback.PlaybackSection
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSections
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.scene.applyTo
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.*
@@ -25,38 +30,44 @@ import kotlin.random.Random
  * the world off the game clock and in the editor off a scrubbing timeline.
  */
 class VfxInstance private constructor(
-    effect: VfxEffect,
+    inputs: SceneInputs,
     val asset: String,
     val environment: VfxEnvironment,
     seed: Int,
-    source: SceneObject?,
 ) : AutoCloseable {
+    private class SceneInputs(
+        val root: SceneObject,
+        val timeline: VfxTimelineSpec,
+        val specs: Map<SceneObject, VfxNodeSpec>,
+        val curves: Map<SceneObject, List<VfxNodeCurve>>,
+        val ownsScene: Boolean,
+    )
+
     constructor(
         effect: VfxEffect,
         asset: String,
         environment: VfxEnvironment = VfxEnvironment.EMPTY,
         seed: Int = Random.nextInt(),
-    ) : this(effect, asset, environment, seed, null)
+    ) : this(buildLegacy(effect), asset, environment, seed)
 
     internal constructor(
-        source: SceneObject, asset: String, environment: VfxEnvironment, seed: Int = Random.nextInt(),
-    ) : this(VfxBranch.project(source), asset, environment, seed, source)
+        source: SceneObject,
+        asset: String,
+        environment: VfxEnvironment,
+        seed: Int = Random.nextInt(),
+    ) : this(fromScene(source, ownsScene = false), asset, environment, seed)
 
-    internal val timelineSpec = effect.timeline
-    private val expressions = VfxExpressions.compile(effect.expressions(), asset)
+    /** Effect-local space root. Owned standalone instances isolate their scene; mounted effects borrow the host node. */
+    internal val sceneRoot: SceneObject = inputs.root
+    private val ownsScene: Boolean = inputs.ownsScene
+    internal val timelineSpec: VfxTimelineSpec = inputs.timeline
+    private val expressions: VfxExpressions = VfxExpressions.compile(
+        inputs.specs.values.flatMap { it.expressions() } + timelineSpec.sections.flatMap(PlaybackSection::conditions),
+        asset,
+    )
 
-    /** Which properties of which node have a track, and how many channels each carries. */
-    private val driven: Map<String, Map<VfxProperty, Int>> =
-        effect.timeline.tracks.groupBy { it.node }.mapValues { (nodeId, tracks) ->
-            val node = effect.node(nodeId)
-            tracks.mapNotNull { track ->
-                if (node == null || track.curves.none { it.keys.isNotEmpty() }) return@mapNotNull null
-                val animatable = VfxAnimatables.of(node, track.property) ?: return@mapNotNull null
-                track.property to animatable.kind.channels
-            }.toMap()
-        }
-
-    internal fun drivenProperties(nodeId: String): Map<VfxProperty, Int> = driven[nodeId].orEmpty()
+    internal val rootActive: Boolean
+        get() = !sceneRoot.isRemoved && !sceneRoot.scene.isClosed && sceneRoot.enabledInHierarchy
 
     /** Where effect space sits in the world. */
     var origin: Vec3 = Vec3.ZERO
@@ -72,52 +83,47 @@ class VfxInstance private constructor(
     /** Where the camera is, in effect space; whoever plays the effect keeps it current. */
     val camera = MutableVec3f()
 
-    /** Effect-local placement. The host places this branch in the world at collection time. */
-    internal val sceneRoot = Scene(SceneContext.CLIENT_DATA).create("effect")
     private val bindings = LinkedHashMap<SceneObject, VfxNodeRuntime>()
     private val byLegacyId = HashMap<String, VfxNodeRuntime>()
     private val bySourceAddress = HashMap<SceneAddress, VfxNodeRuntime>()
 
     /** Every node, parents before children, which is also the order they update and draw in. */
     val allNodes: List<VfxNodeRuntime> = buildList {
-        val occurrences = HashMap<String, Int>()
-        fun import(parent: SceneObject, spec: VfxNodeSpec, nodeSeed: Int, authored: SceneObject?) {
-            val preferred = spec.name.ifBlank { spec.id.ifBlank { "node" } }
-            val name = parent.availableName(preferred)
-            val id = authored?.createdId ?: LegacyVfxInstanceMigration.legacyNodeId(occurrences, spec.id)
-            val owner = parent.create(name, id)
-            val meshBinding = authored?.let(VfxBranch::meshBinding)
-            if (authored != null && meshBinding != null) {
-                owner.attach(
-                    checkNotNull(authored.component(meshBinding)),
-                    meshBinding,
-                    authored.componentEnabled(meshBinding)
+        val fallbackTracks = timelineSpec.tracks.groupBy(VfxTrack::node)
+
+        fun collect(parent: SceneObject, baseSeed: Int, step: Int) {
+            var order = 0
+            for (owner in parent.children) {
+                val spec = inputs.specs[owner] ?: continue
+                val nodeSeed = baseSeed + order++ * step
+                val settingsBinding = VfxBranch.settingsBinding(owner)
+                val meshBinding = VfxBranch.meshBinding(owner)
+                val nodeCurves = inputs.curves[owner].orEmpty()
+                val alias = spec.id.ifBlank { VfxBranch.alias(owner) }
+                val driven = drivenProperties(spec, nodeCurves, fallbackTracks[alias].orEmpty())
+                val enabledBehavior =
+                    if (ownsScene && settingsBinding == null) true else behaviorEnabled(owner, spec, meshBinding)
+                val runtime = VfxNodeRuntime(
+                    spec = spec,
+                    sceneObject = owner,
+                    instance = this@VfxInstance,
+                    expressions = expressions,
+                    seed = nodeSeed,
+                    driven = driven,
+                    behaviorEnabled = enabledBehavior,
+                    settingsBinding = settingsBinding,
+                    meshBinding = meshBinding,
+                    authoredCurves = nodeCurves,
                 )
-            }
-            val runtime = VfxNodeRuntime(
-                if (spec.children.isEmpty()) spec else spec.withCommon(children = emptyList()),
-                owner, this@VfxInstance, expressions, nodeSeed, drivenProperties(spec.id),
-                behaviorEnabled = authored == null || behaviorEnabled(authored, spec, meshBinding),
-            )
-            bindings[owner] = runtime
-            if (authored != null) bySourceAddress[authored.address] = runtime
-            byLegacyId.putIfAbsent(spec.id, runtime)
-            add(runtime)
-            val children = authored?.let(VfxBranch::children).orEmpty()
-            spec.children.forEachIndexed { index, child ->
-                import(owner, child, nodeSeed + index * 977 + 13, children.getOrNull(index))
+                bindings[owner] = runtime
+                bySourceAddress[runtime.address] = runtime
+                byLegacyId.putIfAbsent(runtime.alias, runtime)
+                add(runtime)
+                collect(owner, nodeSeed, 977)
             }
         }
 
-        val children = source?.let(VfxBranch::children).orEmpty()
-        effect.nodes.forEachIndexed { index, spec ->
-            import(
-                sceneRoot,
-                spec,
-                seed + index * 7919,
-                children.getOrNull(index)
-            )
-        }
+        collect(sceneRoot, seed, 7919)
     }
 
     val nodes: List<VfxNodeRuntime> get() = sceneRoot.children.mapNotNull(::runtimeFor)
@@ -176,7 +182,8 @@ class VfxInstance private constructor(
 
     var isStopping: Boolean = false
         private set
-    private var closed: Boolean = false
+    internal var isClosed: Boolean = false
+        private set
 
     /**
      * Whether everything has stopped and nothing is left on screen. Without emitters, an effect
@@ -250,11 +257,11 @@ class VfxInstance private constructor(
     }
 
     override fun close() {
-        if (closed) return
-        closed = true
+        if (isClosed) return
+        isClosed = true
         stop(immediate = true)
         behaviors.forEach(VfxNodeBehavior::close)
-        sceneRoot.scene.close()
+        if (ownsScene) sceneRoot.scene.close()
     }
 
     /** Goes on from where it was held: the emitters make particles again. */
@@ -294,12 +301,7 @@ class VfxInstance private constructor(
         var at = PlaybackSections.advance(spec.sections, spec.events, timelineTime, dt, entering, ::holds).time
         if (spec.loop && duration > 0f && at >= duration) {
             at = PlaybackSections.advance(
-                spec.sections,
-                spec.events,
-                0f,
-                (at - duration).mod(duration),
-                true,
-                ::holds
+                spec.sections, spec.events, 0f, (at - duration).mod(duration), true, ::holds
             ).time
         }
         if (abs(at - straight) > PlaybackSections.EPSILON) detoured = true
@@ -330,10 +332,10 @@ class VfxInstance private constructor(
     }
 
     /**
-     * What an editor holds over the tracks, by node and property: an edit shown until the playhead moves, written
-     * over what the timeline says. Null where nothing is held.
+     * What an editor holds over the tracks, by node address and property: an edit shown until the playhead moves,
+     * written over what the timeline says. Null where nothing is held.
      */
-    var held: (nodeId: String, property: VfxProperty) -> FloatArray? = { _, _ -> null }
+    var held: (address: SceneAddress, property: VfxProperty) -> FloatArray? = { _, _ -> null }
 
     /** Places the nodes again where they are now, for an editor that changed what it holds. */
     fun repose() = pose()
@@ -378,61 +380,64 @@ class VfxInstance private constructor(
 
     fun node(id: String): VfxNodeRuntime? = byLegacyId[id]
 
-    internal fun node(address: SceneAddress): VfxNodeRuntime? = bySourceAddress[address] ?: sceneRoot.scene.resolve(address)?.let(::runtimeFor)
+    internal fun node(address: SceneAddress): VfxNodeRuntime? =
+        bySourceAddress[address] ?: sceneRoot.scene.resolve(address)?.let(::runtimeFor)
 
     /**
      * Takes the placement of [next] - where nodes are, whether they are on, what they are called -
      * without building the effect again. Returns false when [next] differs in anything else.
      */
     fun adoptPlacement(next: VfxEffect): Boolean {
-        if (next.timeline != timelineSpec) return false
+        if (!ownsScene || next.timeline != timelineSpec) return false
         val nextNodes = ArrayList<VfxNodeSpec>(allNodes.size)
         fun matches(spec: VfxNodeSpec, parent: VfxNodeRuntime?): Boolean {
             val runtime = allNodes.getOrNull(nextNodes.size) ?: return false
-            if (runtime.parent !== parent || spec.withCommon(
-                    name = runtime.spec.name, enabled = runtime.spec.enabled,
-                    transform = runtime.spec.transform, children = emptyList(),
-                ) != runtime.spec
-            ) return false
+            if (runtime.parent !== parent || spec.withoutLocalPlacement() != runtime.spec.withoutLocalPlacement()) {
+                return false
+            }
             nextNodes.add(spec)
             return spec.children.all { matches(it, runtime) }
         }
         if (!next.nodes.all { matches(it, null) } || nextNodes.size != allNodes.size) return false
         allNodes.forEachIndexed { index, node ->
             val spec = nextNodes[index]
-            node.authoredTransform = spec.transform
-            node.authoredEnabled = spec.enabled
             val owner = node.sceneObject
+            owner.localTransform.setCompositionOf(
+                spec.transform.position,
+                VfxFrame.eulerOf(spec.transform.rotation),
+                spec.transform.scale
+            )
+            owner.setEnabled(spec.enabled)
             val name = owner.parent?.availableName(spec.name.ifBlank { owner.name }, owner) ?: owner.name
             owner.rename(name)
+            node.authoredTransform = spec.transform
+            node.authoredEnabled = spec.enabled
+            node.refreshAuthoredPlacement()
         }
         pose()
         return true
     }
 
     internal fun adoptScenePlacement(source: SceneObject): Boolean {
-        val meshes = ArrayList<Triple<SceneObject, SceneObject, UUID>>()
+        if (source !== sceneRoot) return false
+        val nextTimeline = VfxBranch.clock(source)?.timeline ?: VfxTimelineSpec()
+        if (nextTimeline != timelineSpec) return false
+        var index = 0
         fun matches(node: SceneObject): Boolean = VfxBranch.children(node).all { child ->
-            val runtime = bySourceAddress[child.address] ?: return@all false
-            val target = runtime.sceneObject
-            val binding = VfxBranch.meshBinding(child)
-            if (binding != VfxBranch.meshBinding(target) || runtime.behaviorEnabled != behaviorEnabled(
-                    child,
-                    runtime.spec,
-                    binding
-                )
-            ) {
-                return@all false
-            }
-            if (binding != null) meshes += Triple(child, target, binding)
+            val runtime = allNodes.getOrNull(index++) ?: return@all false
+            if (runtime.sceneObject !== child) return@all false
+            val settings = VfxBranch.settingsBinding(child)
+            val mesh = VfxBranch.meshBinding(child)
+            if (runtime.settingsBinding != settings || runtime.meshBinding != mesh) return@all false
+            val nextSpec = VfxBranch.nodeSpec(child)
+            if (runtime.behaviorEnabled != behaviorEnabled(child, nextSpec, mesh)) return@all false
+            if (nextSpec.withoutLocalPlacement() != runtime.spec.withoutLocalPlacement()) return@all false
+            if (VfxBranch.curves(child, settings) != runtime.authoredCurves) return@all false
             matches(child)
         }
-        if (!matches(source)) return false
-        if (!adoptPlacement(VfxBranch.project(source))) return false
-        for ((authored, target, id) in meshes) {
-            target.setComponent(id, checkNotNull(authored.component(id)))
-            target.setComponentEnabled(id, authored.componentEnabled(id))
-        }
+        if (!matches(source) || index != allNodes.size) return false
+        allNodes.forEach(VfxNodeRuntime::refreshAuthoredPlacement)
+        pose()
         return true
     }
 
@@ -530,6 +535,93 @@ class VfxInstance private constructor(
         const val SEEK_STEP = 1f / 30f
         const val MAX_SEEK_STEPS = 600
         private const val SEEK_EPSILON = 1.0e-4f
+        private val LEGACY_MESH_ID: UUID = UUID.nameUUIDFromBytes("hollowengine:mesh".encodeToByteArray())
+
+        internal fun fromPrefab(
+            prefab: ScenePrefab,
+            asset: String,
+            environment: VfxEnvironment = VfxEnvironment.EMPTY,
+            seed: Int = Random.nextInt(),
+        ): VfxInstance {
+            val scene = Scene(SceneContext.CLIENT_DATA)
+            return try {
+                val root = scene.create("effect")
+                prefab.applyTo(root, syncOnly = false, preserveIds = true)
+                VfxInstance(fromScene(root, ownsScene = true), asset, environment, seed)
+            } catch (failure: Throwable) {
+                scene.close()
+                throw failure
+            }
+        }
+
+        private fun fromScene(root: SceneObject, ownsScene: Boolean): SceneInputs {
+            val timeline = VfxBranch.clock(root)?.timeline ?: VfxTimelineSpec()
+            val specs = LinkedHashMap<SceneObject, VfxNodeSpec>()
+            val curves = HashMap<SceneObject, List<VfxNodeCurve>>()
+            fun visit(node: SceneObject) {
+                val settingsBinding = VfxBranch.settingsBinding(node)
+                specs[node] = VfxBranch.nodeSpec(node)
+                val nodeCurves = VfxBranch.curves(node, settingsBinding)
+                if (nodeCurves.isNotEmpty()) curves[node] = nodeCurves
+                VfxBranch.children(node).forEach(::visit)
+            }
+            VfxBranch.children(root).forEach(::visit)
+            return SceneInputs(root, timeline, specs, curves, ownsScene)
+        }
+
+        private fun buildLegacy(effect: VfxEffect): SceneInputs {
+            val scene = Scene(SceneContext.CLIENT_DATA)
+            return try {
+                val root = scene.create("effect")
+                val occurrences = HashMap<String, Int>()
+                val tracksByNode = effect.timeline.tracks.groupBy(VfxTrack::node)
+                val meshAvailable = ComponentDescriptorRegistry.descriptorOrNull(Mesh::class) != null
+                val specs = LinkedHashMap<SceneObject, VfxNodeSpec>()
+                val curves = HashMap<SceneObject, List<VfxNodeCurve>>()
+                fun import(parent: SceneObject, spec: VfxNodeSpec) {
+                    val preferred = spec.name.ifBlank { spec.id.ifBlank { "node" } }
+                    val name = parent.availableName(preferred)
+                    val id = LegacyVfxInstanceMigration.legacyNodeId(occurrences, spec.id)
+                    val owner = parent.create(name, id)
+                    owner.setEnabled(spec.enabled)
+                    owner.localTransform.setCompositionOf(
+                        spec.transform.position,
+                        VfxFrame.eulerOf(spec.transform.rotation),
+                        spec.transform.scale,
+                    )
+                    val leaf = if (spec.children.isEmpty()) spec else spec.withCommon(children = emptyList())
+                    specs[owner] = leaf
+                    if (meshAvailable) VfxBranch.mesh(leaf)?.let { owner.attach(it, id = LEGACY_MESH_ID) }
+                    val nodeCurves = tracksByNode[spec.id].orEmpty().map { VfxNodeCurve(it.property, it.curves) }
+                    if (nodeCurves.isNotEmpty()) curves[owner] = nodeCurves
+                    spec.children.forEach { import(owner, it) }
+                }
+                effect.nodes.forEach { import(root, it) }
+                SceneInputs(root, effect.timeline, specs, curves, ownsScene = true)
+            } catch (failure: Throwable) {
+                scene.close()
+                throw failure
+            }
+        }
+
+        private fun drivenProperties(
+            spec: VfxNodeSpec,
+            nodeCurves: List<VfxNodeCurve>,
+            fallbackTracks: List<VfxTrack>,
+        ): Map<VfxProperty, Int> {
+            val map = LinkedHashMap<VfxProperty, Int>()
+            for (curve in nodeCurves) {
+                if (curve.curves.none { it.keys.isNotEmpty() }) continue
+                val animatable = VfxAnimatables.of(spec, curve.property) ?: continue
+                map.putIfAbsent(curve.property, animatable.kind.channels)
+            }
+            for (track in fallbackTracks) {
+                if (track.curves.none { it.keys.isNotEmpty() }) continue
+                val animatable = VfxAnimatables.of(spec, track.property) ?: continue
+                map.putIfAbsent(track.property, animatable.kind.channels)
+            }
+            return map
+        }
     }
 }
 
@@ -562,28 +654,46 @@ class VfxTimelinePlayer(private val spec: VfxTimelineSpec, nodes: List<VfxNodeRu
     val isEmpty: Boolean get() = tracks.isEmpty()
 
     init {
-        val byId = nodes.associateBy { it.spec.id }
-        tracks = spec.tracks.mapNotNull { track -> prepare(track, byId) }
+        val seen = HashSet<Pair<VfxNodeRuntime, VfxProperty>>()
+        val prepared = ArrayList<PreparedTrack>()
+        for (node in nodes) {
+            for (curve in node.authoredCurves) {
+                val track = prepare(node, curve.property, curve.curves) ?: continue
+                if (seen.add(node to curve.property)) prepared += track
+            }
+        }
+        val byAlias = nodes.associateBy { it.alias }
+        for (track in spec.tracks) {
+            val node = byAlias[track.node] ?: continue
+            if ((node to track.property) in seen) continue
+            val preparedTrack = prepare(node, track.property, track.curves) ?: continue
+            seen += node to track.property
+            prepared += preparedTrack
+        }
+        tracks = prepared
     }
 
     /** Writes the tracks at [time] of the timeline onto their nodes, with what [held] has over them. */
-    fun apply(time: Float, held: (String, VfxProperty) -> FloatArray? = { _, _ -> null }) {
-        tracks.forEach { track -> apply(track, time, held(track.node.spec.id, track.property)) }
+    fun apply(time: Float, held: (SceneAddress, VfxProperty) -> FloatArray? = { _, _ -> null }) {
+        tracks.forEach { track -> apply(track, time, held(track.node.address, track.property)) }
     }
 
-    private fun prepare(track: VfxTrack, byId: Map<String, VfxNodeRuntime>): PreparedTrack? {
-        val node = byId[track.node] ?: return null
-        val property = VfxAnimatables.of(node.spec, track.property) ?: return null
+    private fun prepare(
+        node: VfxNodeRuntime,
+        propertyKind: VfxProperty,
+        sourceCurves: List<VfxTrackCurve>,
+    ): PreparedTrack? {
+        val property = VfxAnimatables.of(node.spec, propertyKind) ?: return null
         val channels = property.kind.channels
 
-        val curves = track.curves.filter { it.visible && it.channel in 0 until channels && it.keys.isNotEmpty() }
+        val curves = sourceCurves.filter { it.visible && it.channel in 0 until channels && it.keys.isNotEmpty() }
             .map { it.channel to VfxCurve(it.keys) }
         if (curves.isEmpty()) return null
 
-        val drive = node.drive(track.property)
+        val drive = node.drive(propertyKind)
         drive?.let { target -> curves.forEach { (channel, _) -> target.active[channel] = true } }
 
-        return PreparedTrack(node, track.property, channels, property.read(), curves, drive)
+        return PreparedTrack(node, propertyKind, channels, property.read(), curves, drive)
     }
 
     private fun apply(track: PreparedTrack, time: Float, held: FloatArray?) {

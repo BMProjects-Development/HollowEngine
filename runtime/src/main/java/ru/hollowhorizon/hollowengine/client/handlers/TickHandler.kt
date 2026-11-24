@@ -17,10 +17,10 @@ object TickHandler {
 
     val currentFrame get() = if (isLogicalClient) clientFrame else serverTick
     val partialTick
-        get() = Minecraft.getInstance().timer.getGameTimeDeltaPartialTick(false)
+        get() = Minecraft.getInstance()?.timer?.getGameTimeDeltaPartialTick(false) ?: 0f
 
     val deltaFrameTime
-        get() = Minecraft.getInstance().timer.realtimeDeltaTicks / 20f
+        get() = (Minecraft.getInstance()?.timer?.realtimeDeltaTicks ?: 0f) / 20f
     val gameTime get() = currentFrame + partialTick
 
     var renderFrame: Long = 0L
