@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.io.ByteArrayOutputStream
 import java.util.*
 
@@ -27,6 +28,7 @@ internal class HollowIdePrefabDocument(
         private set
     private var original = bytes.copyOf()
     private var reloadingBase = false
+    private var batchDepth = 0
 
     override val history = UndoHistory()
     var revision by mutableIntStateOf(0)
@@ -65,6 +67,124 @@ internal class HollowIdePrefabDocument(
             mergeKey,
         )
         return true
+    }
+
+    internal inline fun <T> batch(action: () -> T): T {
+        batchDepth++
+        return try {
+            action()
+        } finally {
+            batchDepth--
+            if (batchDepth == 0 && !readOnly) refreshDiagnostics()
+        }
+    }
+
+    fun setPose(node: SceneObject, pose: TrsTransformF): Boolean {
+        if (readOnly || !belongsToRoot(node)) return false
+        val path = PrefabOpEditor.relativePath(root, node)
+        if (node.createdId == null) node.setImportedRestTransform(pose)
+        else node.localTransform.set(pose)
+        commitDirectOp(PrefabOpEditor.setPose(prefab, path, pose))
+        return true
+    }
+
+    fun setEnabled(node: SceneObject, enabled: Boolean): Boolean {
+        if (readOnly || !belongsToRoot(node) || node.enabled == enabled) return false
+        val path = PrefabOpEditor.relativePath(root, node)
+        node.setEnabled(enabled)
+        commitDirectOp(PrefabOpEditor.setEnabled(prefab, path, enabled))
+        return true
+    }
+
+    fun setComponent(node: SceneObject, id: UUID, value: Any, enabled: Boolean = true): Boolean {
+        if (readOnly || !belongsToRoot(node)) return false
+        val encoded = SceneComponentData.encode(value, enabled, syncOnly = false) ?: return false
+        val wrapped = SceneComponentData.Value(value, enabled)
+        SceneComponentData.validatePrefab(node, id, wrapped)
+        SceneComponentData.put(node, id, wrapped)
+        commitDirectOp(PrefabOpEditor.setComponent(prefab, PrefabOpEditor.relativePath(root, node), id, encoded))
+        return true
+    }
+
+    fun removeComponent(node: SceneObject, id: UUID): Boolean {
+        if (readOnly || !belongsToRoot(node)) return false
+        val nextPrefab = PrefabOpEditor.removeComponent(prefab, node, PrefabOpEditor.relativePath(root, node), id)
+        if (!node.detach(id)) return false
+        commitDirectOp(nextPrefab)
+        return true
+    }
+
+    fun addNode(
+        parent: SceneObject,
+        name: String,
+        pose: TrsTransformF? = null,
+        enabled: Boolean = true,
+        id: UUID = UUID.randomUUID(),
+    ): SceneObject {
+        check(!readOnly && belongsToRoot(parent)) { "Invalid prefab parent" }
+        val parentPath = PrefabOpEditor.relativePath(root, parent)
+        val created = parent.create(name, id)
+        pose?.let(created.localTransform::set)
+        if (!enabled) created.setEnabled(false)
+        commitDirectOp(PrefabOpEditor.addNode(prefab, parentPath, id, name, pose, enabled))
+        return created
+    }
+
+    fun renameNode(node: SceneObject, newName: String): Boolean {
+        if (readOnly || !belongsToRoot(node) || node === root || node.createdId == null || newName.isBlank()) return false
+        if (node.name == newName) return false
+        val owner = node.parent ?: return false
+        if (owner.children.any { it !== node && it.name == newName }) return false
+        val id = checkNotNull(node.createdId)
+        val oldPath = PrefabOpEditor.relativePath(root, node)
+        node.rename(newName)
+        commitDirectOp(PrefabOpEditor.renameNode(prefab, oldPath, id, newName))
+        return true
+    }
+
+    fun moveNode(node: SceneObject, newParent: SceneObject): Boolean {
+        if (readOnly || !belongsToRoot(node) || !belongsToRoot(newParent) || node === root || node.createdId == null) {
+            return false
+        }
+        if (node.parent === newParent) return false
+        var ancestor: SceneObject? = newParent
+        while (ancestor != null) {
+            if (ancestor === node) return false
+            ancestor = ancestor.parent
+        }
+        if (newParent.children.any { it !== node && it.name == node.name }) return false
+        val id = checkNotNull(node.createdId)
+        val oldPath = PrefabOpEditor.relativePath(root, node)
+        val newParentPath = PrefabOpEditor.relativePath(root, newParent)
+        node.reparent(newParent)
+        commitDirectOp(PrefabOpEditor.moveNode(prefab, oldPath, newParentPath, id, node.name))
+        return true
+    }
+
+    fun removeNode(node: SceneObject): Boolean {
+        if (readOnly || !belongsToRoot(node) || node === root) return false
+        val id = node.createdId ?: return false
+        val path = PrefabOpEditor.relativePath(root, node)
+        val nextPrefab = PrefabOpEditor.removeNode(prefab, id, path)
+        node.remove()
+        commitDirectOp(nextPrefab)
+        return true
+    }
+
+    private fun belongsToRoot(node: SceneObject): Boolean {
+        if (node.isRemoved || node.scene.isClosed) return false
+        var current: SceneObject? = node
+        while (current != null) {
+            if (current === root) return true
+            current = current.parent
+        }
+        return false
+    }
+
+    private fun commitDirectOp(nextPrefab: ScenePrefab) {
+        prefab = nextPrefab
+        revision++
+        if (batchDepth == 0) refreshDiagnostics()
     }
 
     fun setBase(base: String?): Boolean = applyPrefabTransform { it.withBase(base) }
@@ -178,7 +298,7 @@ internal class HollowIdePrefabDocument(
         }
     }
 
-    private fun refreshDiagnostics() {
+    internal fun refreshDiagnostics() {
         diagnostics = ScenePrefabs.evaluate(prefab, "<editor>", emptySet(), root.scene.context.side).diagnostics
     }
 

@@ -370,7 +370,7 @@ class VfxTimelineSession(
                     else VfxNodeCurve(animatable, stored, if (animatable.isPlacement()) null else settingsBinding)
                 }
                 if (VfxBranch.curves(node, settingsBinding) != nodeCurves) {
-                    document.editNodeCurves(address, settingsBinding, nodeCurves, recorded = false)
+                    document.editNodeCurves(address, settingsBinding, nodeCurves)
                 }
             }
             val preserved = timelineSpec.tracks.filter { it.node !in currentAliases }

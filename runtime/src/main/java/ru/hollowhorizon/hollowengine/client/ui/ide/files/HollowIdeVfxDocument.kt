@@ -7,10 +7,7 @@ import ru.hollowhorizon.hollowengine.client.history.SnapshotStep
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
-import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.*
 
@@ -107,20 +104,9 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing
         if (existing != null && nextTimeline == beforeTimeline) return
         val beforePrefab = document.prefab
         val enabled = existing?.let { root.componentEnabled(it.first) } ?: true
-        val previousData = existing?.let { root.editComponentData(it.first, false) }
-        val nextData = SceneComponentData.encode(clock.copy(timeline = nextTimeline), enabled)
-        document.edit(SceneEdit.Component(root.address, clockId, previousData, nextData), recorded = false)
+        document.setComponent(root, clockId, clock.copy(timeline = nextTimeline), enabled)
         if (recorded && document.prefab != beforePrefab) {
-            history.record(
-                SnapshotStep(
-                    this,
-                    label ?: UndoLabel.EDIT,
-                    beforePrefab,
-                    { document.prefab },
-                    document::rebuildFromPrefab
-                ),
-                mergeKey,
-            )
+            recordSnapshot(beforePrefab, label, mergeKey)
         }
     }
 
@@ -128,20 +114,10 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing
         address: SceneAddress,
         settingsBinding: UUID?,
         curves: List<VfxNodeCurve>,
-        recorded: Boolean = false,
     ) {
         if (readOnly) return
         val target = node(address) ?: return
-        val entry = target.components.entries.firstOrNull { it.value is VfxCurves }
-        val retained = (entry?.value as? VfxCurves)?.tracks.orEmpty()
-            .filter { it.binding != null && it.binding != settingsBinding }
-        val combined = retained + curves
-        if (combined.isEmpty()) {
-            if (entry != null) writeComponent(target, entry.key, null, recorded = recorded)
-        } else {
-            val enabled = entry?.let { target.componentEnabled(it.key) } ?: true
-            writeComponent(target, entry?.key ?: UUID.randomUUID(), VfxCurves(combined), enabled, recorded = recorded)
-        }
+        document.writeNodeCurves(target, settingsBinding, curves)
     }
 
     internal fun editNodePose(
@@ -156,42 +132,14 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing
         if (beforeSpec.transform == transform) return
         val beforePrefab = document.prefab
         try {
-            val pose = TrsTransformF().setCompositionOf(
-                transform.position,
-                eulerRotationXyz(transform.rotation),
-                transform.scale,
-            )
-            document.edit(
-                SceneEdit.Pose(target.address, target.editPoseData(), SceneTreeData.writePose(pose)),
-                recorded = false,
-            )
-            val settingsId = VfxBranch.settingsBinding(target)
-            val stored = settingsId?.let { target.component(it) as? VfxNodeSpec }
-            if (stored != null && stored.transform.rotation != transform.rotation) {
-                writeComponent(
-                    target,
-                    settingsId,
-                    stored.withCommon(transform = VfxTransform(rotation = transform.rotation)),
-                    target.componentEnabled(settingsId),
-                    recorded = false,
-                )
-            }
+            document.batch { document.applyNodePose(target, transform) }
         } catch (failure: Exception) {
             document.rebuildFromPrefab(beforePrefab)
             throw failure
         }
         val afterSpec = node(address)?.let(VfxBranch::nodeSpec) ?: beforeSpec.withCommon(transform = transform)
         if (document.prefab != beforePrefab) {
-            history.record(
-                SnapshotStep(
-                    this,
-                    label ?: UndoLabel.EDIT,
-                    beforePrefab,
-                    { document.prefab },
-                    document::rebuildFromPrefab
-                ),
-                mergeKey,
-            )
+            recordSnapshot(beforePrefab, label, mergeKey)
         }
         onNodeEdit?.invoke(address, beforeSpec, afterSpec)
     }
@@ -207,90 +155,35 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing
         val beforeSpec = VfxBranch.nodeSpec(target)
         val beforePrefab = document.prefab
         try {
-            val owner = target.parent ?: root
-            if (target.createdId != null && spec.name.isNotBlank() && spec.name != target.name && owner.children.none { it !== target && it.name == spec.name }) {
-                document.edit(SceneEdit.Rename(target.address, target.name, spec.name), recorded = false)
-            }
-            if (target.enabled != spec.enabled) {
-                document.edit(SceneEdit.Enable(target.address, target.enabled, spec.enabled), recorded = false)
-            }
-            if (beforeSpec.transform != spec.transform) {
-                val pose = TrsTransformF().setCompositionOf(
-                    spec.transform.position,
-                    eulerRotationXyz(spec.transform.rotation),
-                    spec.transform.scale,
-                )
-                document.edit(
-                    SceneEdit.Pose(target.address, target.editPoseData(), SceneTreeData.writePose(pose)),
-                    recorded = false,
-                )
-            }
-            val settingsId = VfxBranch.settingsBinding(target)
-            if (settingsId != null) {
-                val local = spec.withCommon(
-                    name = "",
-                    enabled = true,
-                    transform = VfxTransform(rotation = spec.transform.rotation),
-                    children = emptyList(),
-                )
-                if (target.component(settingsId) != local) {
-                    writeComponent(target, settingsId, local, target.componentEnabled(settingsId), recorded = false)
-                }
-            }
-            val nextMesh = VfxBranch.mesh(spec)
-            if (VfxBranch.mesh(beforeSpec) != nextMesh) {
-                val binding = VfxBranch.meshBinding(target)
-                if (binding != null) {
-                    val previous = target.component(binding) as Mesh
-                    writeComponent(
-                        target,
-                        binding,
-                        nextMesh?.copy(material = previous.material),
-                        target.componentEnabled(binding),
-                        recorded = false,
-                    )
-                }
-            }
+            document.batch { document.applyNodeSettings(target, beforeSpec, spec) }
         } catch (failure: Exception) {
             document.rebuildFromPrefab(beforePrefab)
             throw failure
         }
         val afterSpec = node(address)?.let(VfxBranch::nodeSpec) ?: spec
         if (document.prefab != beforePrefab) {
-            history.record(
-                SnapshotStep(
-                    this,
-                    label ?: UndoLabel.EDIT,
-                    beforePrefab,
-                    { document.prefab },
-                    document::rebuildFromPrefab
-                ),
-                mergeKey,
-            )
+            recordSnapshot(beforePrefab, label, mergeKey)
             onNodeEdit?.invoke(address, beforeSpec, afterSpec)
         }
     }
 
     internal fun addChildNode(parent: SceneAddress?, spec: VfxNodeSpec): SceneAddress? {
         if (readOnly) return null
-        val owner = (parent?.let(::node) ?: root)
+        val owner = parent?.let(::node) ?: root
         val beforePrefab = document.prefab
-        if (VfxBranch.clockBinding(root) == null) {
-            editTimeline(recorded = false) { it }
-        }
-        val taken = owner.children.mapTo(HashSet()) { it.name }
-        val (id, tag) = encodeVfxBranch(spec, taken)
-        if (!document.edit(SceneEdit.Branch(owner.address, id, null, tag), recorded = false)) {
+        val created = try {
+            document.batch {
+                if (VfxBranch.clockBinding(root) == null) {
+                    editTimeline(recorded = false) { it }
+                }
+                document.createVfxBranch(owner, spec)
+            }
+        } catch (failure: Exception) {
             document.rebuildFromPrefab(beforePrefab)
             return null
         }
-        if (document.prefab != beforePrefab) {
-            history.record(
-                SnapshotStep(this, UndoLabel.EDIT, beforePrefab, { document.prefab }, document::rebuildFromPrefab),
-                null,
-            )
-        }
-        return SceneAddress(id)
+        if (document.prefab != beforePrefab) recordSnapshot(beforePrefab)
+        return created.address
     }
 
     internal fun duplicateNode(address: SceneAddress): SceneAddress? {
@@ -298,15 +191,15 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing
         val source = node(address) ?: return null
         val owner = source.parent ?: return null
         val beforePrefab = document.prefab
-        val taken = owner.children.mapTo(HashSet()) { it.name }
-        val (copyId, tag) = cloneVfxBranch(source, taken)
-        if (!document.edit(SceneEdit.Branch(owner.address, copyId, null, tag), recorded = false)) {
+        val copyNode = try {
+            document.batch { document.cloneVfxBranch(owner, source) }
+        } catch (failure: Exception) {
             document.rebuildFromPrefab(beforePrefab)
             return null
         }
+        val copyAddress = copyNode.address
         val authored = VfxBranch.children(owner).filter { it.createdId != null }
-        val copyNode = root.scene.resolve(SceneAddress(copyId))
-        if (copyNode != null && copyNode in authored) {
+        if (copyNode in authored) {
             val anchorIndex = authored.indexOf(source)
             val reordered = authored.filter { it !== copyNode }.toMutableList()
             val insertAt = if (anchorIndex >= 0) (anchorIndex + 1).coerceAtMost(reordered.size) else reordered.size
@@ -314,13 +207,8 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing
             val nextPrefab = reorderBranches(document.prefab, reordered.map { PrefabOpEditor.relativePath(root, it) })
             if (nextPrefab != document.prefab) document.rebuildFromPrefab(nextPrefab)
         }
-        if (document.prefab != beforePrefab) {
-            history.record(
-                SnapshotStep(this, UndoLabel.EDIT, beforePrefab, { document.prefab }, document::rebuildFromPrefab),
-                null,
-            )
-        }
-        return SceneAddress(copyId)
+        if (document.prefab != beforePrefab) recordSnapshot(beforePrefab)
+        return copyAddress
     }
 
     internal fun shiftNode(address: SceneAddress, offset: Int): Boolean {
@@ -338,10 +226,7 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing
         val nextPrefab = reorderBranches(beforePrefab, reordered.map { PrefabOpEditor.relativePath(root, it) })
         if (nextPrefab == beforePrefab) return false
         document.rebuildFromPrefab(nextPrefab)
-        history.record(
-            SnapshotStep(this, UndoLabel.EDIT, beforePrefab, { document.prefab }, document::rebuildFromPrefab),
-            null,
-        )
+        recordSnapshot(beforePrefab)
         return true
     }
 
@@ -349,7 +234,7 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing
         if (readOnly) return false
         val target = node(address)?.takeIf { it.createdId != null } ?: return false
         val oldParent = target.parent ?: return false
-        val nextParent = (targetParent?.let(::node) ?: root)
+        val nextParent = targetParent?.let(::node) ?: root
         var ancestor: SceneObject? = nextParent
         while (ancestor != null) {
             if (ancestor === target) return false
@@ -357,25 +242,21 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing
         }
         val beforePrefab = document.prefab
         try {
-            if (oldParent !== nextParent) {
-                if (nextParent.children.any { it !== target && it.name == target.name }) {
-                    val taken = HashSet<String>()
-                    nextParent.children.mapTo(taken) { it.name }
-                    oldParent.children.filter { it !== target }.mapTo(taken) { it.name }
-                    document.edit(
-                        SceneEdit.Rename(target.address, target.name, uniqueName(target.name, taken)),
-                        recorded = false,
-                    )
+            document.batch {
+                if (oldParent !== nextParent) {
+                    if (nextParent.children.any { it !== target && it.name == target.name }) {
+                        val taken = HashSet<String>()
+                        nextParent.children.mapTo(taken) { it.name }
+                        oldParent.children.filter { it !== target }.mapTo(taken) { it.name }
+                        document.renameNode(target, uniqueName(target.name, taken))
+                    }
+                    if (!document.moveNode(target, nextParent)) {
+                        document.rebuildFromPrefab(beforePrefab)
+                        return@batch false
+                    }
                 }
-                if (!document.edit(
-                        SceneEdit.Move(target.address, oldParent.address, nextParent.address),
-                        recorded = false
-                    )
-                ) {
-                    document.rebuildFromPrefab(beforePrefab)
-                    return false
-                }
-            }
+                true
+            } || return false
             if (index != null) {
                 val authored = VfxBranch.children(nextParent).filter { it.createdId != null }.toMutableList()
                 val from = authored.indexOf(target)
@@ -395,36 +276,30 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing
             return false
         }
         if (document.prefab == beforePrefab) return false
-        history.record(
-            SnapshotStep(this, UndoLabel.EDIT, beforePrefab, { document.prefab }, document::rebuildFromPrefab),
-            null,
-        )
+        recordSnapshot(beforePrefab)
         return true
     }
 
     internal fun removeNode(address: SceneAddress): Boolean {
         if (readOnly) return false
-        val target = node(address) ?: return false
-        val owner = target.parent ?: return false
-        val childId = target.createdId ?: return false
-        return editScene(SceneEdit.Branch(owner.address, childId, target.editBranchData(false), null))
+        val target = node(address)?.takeIf { it.createdId != null } ?: return false
+        val beforePrefab = document.prefab
+        val listener = onNodeEdit
+        val editListener = onEdit
+        val beforeSpecs = if (listener != null) snapshotSpecs() else null
+        val previous = if (editListener != null) effect else null
+        if (!document.removeNode(target)) return false
+        recordSnapshot(beforePrefab)
+        if (previous != null) editListener?.invoke(previous, effect)
+        if (beforeSpecs != null) notifyChangedNodes(beforeSpecs, checkNotNull(listener))
+        return true
     }
 
-    private fun writeComponent(
-        owner: SceneObject,
-        id: UUID,
-        value: Any?,
-        enabled: Boolean = true,
-        recorded: Boolean = false,
-    ) {
-        if (owner.component(id) == value && (value == null || owner.componentEnabled(id) == enabled)) return
-        var previous = owner.editComponentData(id, false)
-        val next = value?.let { checkNotNull(SceneComponentData.encode(it, enabled)) }
-        if (value != null && owner.component(id)?.let { it::class != value::class } == true) {
-            document.edit(SceneEdit.Component(owner.address, id, previous, null), recorded = recorded)
-            previous = null
-        }
-        document.edit(SceneEdit.Component(owner.address, id, previous, next), recorded = recorded)
+    private fun recordSnapshot(beforePrefab: ScenePrefab, label: UndoLabel? = null, mergeKey: String? = null) {
+        history.record(
+            SnapshotStep(this, label ?: UndoLabel.EDIT, beforePrefab, { document.prefab }, document::rebuildFromPrefab),
+            mergeKey,
+        )
     }
 
     private fun snapshotSpecs(): Map<SceneAddress, VfxNodeSpec> {
