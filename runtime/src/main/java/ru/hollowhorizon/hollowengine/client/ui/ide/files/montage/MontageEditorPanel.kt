@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.montage
 import androidx.compose.runtime.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
@@ -33,7 +34,9 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.IconButton
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.colliders.placeSceneColliders
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -89,9 +92,9 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
     viewer.debugDraw = { lines ->
         if (rigState.showSkeleton) lines.ikOverlay(viewer.mount.sceneRoot, rigState.partSelection, viewer.mount.rig)
         if (rigState.showColliders) {
-            lines.colliders(previewColliders(viewer.mount.rig, viewer.mount.scenePoseNodes.values), rigState.partSelection)
-            lines.soundAreas(viewer.mount.rig, viewer.nodes, rigState.partSelection)
-            lines.decalShapes(viewer.mount.rig, viewer.nodes, rigState.partSelection)
+            lines.colliders(viewer.mount.sceneRoot.placeSceneColliders(Mat4f.IDENTITY, Vec3.ZERO), rigState.partSelection)
+            lines.soundAreas(viewer.mount.sceneRoot, rigState.partSelection)
+            lines.decalShapes(viewer.mount.sceneRoot, rigState.partSelection)
         }
     }
 

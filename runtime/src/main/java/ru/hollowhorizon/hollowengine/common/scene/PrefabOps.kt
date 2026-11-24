@@ -381,14 +381,14 @@ internal object PrefabEvaluator {
         // Index existing imported children so nested SetComponent/SetPose/AddNode can resolve them.
         fun seedFromScene(sceneNode: SceneObject, evalNode: EvaluatedNode) {
             for (child in sceneNode.children) {
-                if (child.createdId != null) continue
+                if (!child.isPersistent || child.createdId != null) continue
                 val occ = child.importedOccurrence ?: continue
                 val seg = ScenePathSegment(child.name, occ)
                 val next = EvaluatedNode(
                     source = child.sceneSource?.location,
                 )
-                for ((cid, comp) in child.components) {
-                    SceneComponentData.encode(comp, child.componentEnabled(cid), syncOnly = false)?.let {
+                for ((cid, comp) in child.persistedComponents()) {
+                    SceneComponentData.encode(comp, child.persistedComponentEnabled(cid), syncOnly = false)?.let {
                         next.components[cid] = it
                     }
                 }
@@ -417,7 +417,7 @@ internal object PrefabEvaluator {
         applyOverlayToScene(holder, scratch, selfRoot = holder.enclosingSourceRoot())
     }
 
-    private fun readComponentResolvingSelf(rawTag: CompoundTag, selfRoot: SceneObject): SceneComponentData.Value? {
+    internal fun readComponentResolvingSelf(rawTag: CompoundTag, selfRoot: SceneObject): SceneComponentData.Value? {
         val tag = (rawTag.get("data") as? CompoundTag)?.let {
             rawTag.copy().also { copy ->
                 PrefabOpEditor.remapSelfAddresses(copy.getCompound("data"), selfRoot.address, emptyMap())
@@ -706,8 +706,8 @@ internal object PrefabOpApplier {
         return owner.resolveRelative(path)
     }
 
-    private fun uniqueChildName(parent: SceneObject, preferred: String): String {
-        val names = parent.children.mapTo(HashSet()) { it.name }
+    internal fun uniqueChildName(parent: SceneObject, preferred: String, persistent: Boolean = true): String {
+        val names = parent.children.filter { it.isPersistent == persistent }.mapTo(HashSet()) { it.name }
         if (preferred !in names) return preferred
         var suffix = 2
         while ("$preferred ($suffix)" in names) suffix++
@@ -983,6 +983,7 @@ internal object PrefabOpEditor {
         root.createdId?.let { result[it] = emptyList() }
         fun walk(node: SceneObject, prefix: List<ScenePathSegment>) {
             for (child in node.children) {
+                if (!child.isPersistent) continue
                 val id = child.createdId
                 if (id != null) {
                     val path = prefix + ScenePathSegment(child.name, 1)

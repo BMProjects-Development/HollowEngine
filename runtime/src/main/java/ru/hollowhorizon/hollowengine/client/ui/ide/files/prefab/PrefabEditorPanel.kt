@@ -86,8 +86,8 @@ private class PrefabEditorState(
         val id = node.address.toString()
         val open = depth == 0 || id in expanded
         rows[id] = Row(node)
-        val visibleComponents = node.components.entries.filterNot { (_, value) -> isHiddenComponent(value) }
-        val visibleChildren = node.children
+        val visibleComponents = node.persistedComponents().entries.filterNot { (_, value) -> isHiddenComponent(value) }
+        val visibleChildren = node.children.filter { it.isPersistent }
         val hasItems = visibleComponents.isNotEmpty() || visibleChildren.isNotEmpty()
         add(UiTreeItem(id, name, depth, null, PartIcons.BONE, hasItems, open, selected == id))
         if (open) {

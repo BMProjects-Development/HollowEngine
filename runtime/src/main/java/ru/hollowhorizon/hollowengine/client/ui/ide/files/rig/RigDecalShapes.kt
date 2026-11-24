@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
 /**
@@ -20,17 +21,32 @@ internal fun DebugLines.Batch.decalShapes(rig: ModelRig, roots: List<SceneObject
     rig.allAttachments().forEach { (bone, spec) ->
         if (spec !is Decal) return@forEach
         val holder = holderMatrix(roots, bone) ?: return@forEach
-        val isSelected = selected != null && selected.bone == bone && selected.id == spec.id
-        val placement = Matrix4f(holder.asMatrix4f())
-        val extent = DecalExtents.of(spec, placement, DecalGround.floor())
-        val shape = Matrix4f(placement).mul(DecalShapes.unitCube(spec, extent))
-        if (!isSelected) {
-            DecalShapes.edges(shape) { start, end -> line(Vec3f(start.x, start.y, start.z), Vec3f(end.x, end.y, end.z), DECAL_COLOR) }
-            return@forEach
-        }
-        DecalShapes.guide(shape) { start, end, part ->
-            line(Vec3f(start.x, start.y, start.z), Vec3f(end.x, end.y, end.z), colorOf(part))
-        }
+        outlineDecalShape(bone, spec, holder, selected)
+    }
+}
+
+internal fun DebugLines.Batch.decalShapes(root: SceneObject, selected: RigPartSelection?) {
+    root.forEachEnabledAttachment<Decal> { bone, spec, holder ->
+        outlineDecalShape(bone, spec, holder, selected)
+    }
+}
+
+private fun DebugLines.Batch.outlineDecalShape(
+    bone: String?,
+    spec: Decal,
+    holder: Mat4f,
+    selected: RigPartSelection?,
+) {
+    val isSelected = selected != null && selected.bone == bone && selected.id == spec.id
+    val placement = Matrix4f(holder.asMatrix4f())
+    val extent = DecalExtents.of(spec, placement, DecalGround.floor())
+    val shape = Matrix4f(placement).mul(DecalShapes.unitCube(spec, extent))
+    if (!isSelected) {
+        DecalShapes.edges(shape) { start, end -> line(Vec3f(start.x, start.y, start.z), Vec3f(end.x, end.y, end.z), DECAL_COLOR) }
+        return
+    }
+    DecalShapes.guide(shape) { start, end, part ->
+        line(Vec3f(start.x, start.y, start.z), Vec3f(end.x, end.y, end.z), colorOf(part))
     }
 }
 

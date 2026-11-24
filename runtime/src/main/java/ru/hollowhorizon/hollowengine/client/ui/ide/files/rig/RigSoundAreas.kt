@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.sounds.outline
+import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 
 /**
@@ -15,12 +16,27 @@ internal fun DebugLines.Batch.soundAreas(rig: ModelRig, roots: List<SceneObject>
     rig.allAttachments().forEach { (bone, spec) ->
         if (spec !is Sound || spec.areas.isEmpty()) return@forEach
         val holder = holderMatrix(roots, bone) ?: return@forEach
-        val isSelected = selected != null && selected.bone == bone && selected.id == spec.id
-        val color = if (isSelected) SELECTED_COLOR else AREA_COLOR
-        spec.areas.forEach { area ->
-            area.outline { start, end ->
-                line(holder.transform(start, 1f, MutableVec3f()), holder.transform(end, 1f, MutableVec3f()), color)
-            }
+        outlineSoundAreas(bone, spec, holder, selected)
+    }
+}
+
+internal fun DebugLines.Batch.soundAreas(root: SceneObject, selected: RigPartSelection?) {
+    root.forEachEnabledAttachment<Sound> { bone, spec, holder ->
+        if (spec.areas.isNotEmpty()) outlineSoundAreas(bone, spec, holder, selected)
+    }
+}
+
+private fun DebugLines.Batch.outlineSoundAreas(
+    bone: String?,
+    spec: Sound,
+    holder: Mat4f,
+    selected: RigPartSelection?,
+) {
+    val isSelected = selected != null && selected.bone == bone && selected.id == spec.id
+    val color = if (isSelected) SELECTED_COLOR else AREA_COLOR
+    spec.areas.forEach { area ->
+        area.outline { start, end ->
+            line(holder.transform(start, 1f, MutableVec3f()), holder.transform(end, 1f, MutableVec3f()), color)
         }
     }
 }

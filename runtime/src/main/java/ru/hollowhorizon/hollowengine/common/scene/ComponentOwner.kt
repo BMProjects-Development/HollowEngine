@@ -11,10 +11,15 @@ interface ComponentOwner {
     val isRemoved: Boolean
     val components: Map<UUID, Any>
     fun component(id: UUID): Any?
-    fun attach(value: Any, id: UUID = UUID.randomUUID(), enabled: Boolean = true): UUID
-    fun setComponent(id: UUID, value: Any)
+    fun attach(
+        value: Any,
+        id: UUID = UUID.randomUUID(),
+        enabled: Boolean = true,
+        persistent: Boolean = true,
+    ): UUID
+    fun setComponent(id: UUID, value: Any, persist: Boolean = true)
     fun componentEnabled(id: UUID): Boolean
-    fun setComponentEnabled(id: UUID, enabled: Boolean)
+    fun setComponentEnabled(id: UUID, enabled: Boolean, persist: Boolean = true)
     fun detach(id: UUID): Boolean
 }
 
@@ -32,11 +37,20 @@ internal fun KClass<*>.acceptsComponentOwner(owner: Class<*>): Boolean =
     componentOwnerTypes.get(java).any { it.isAssignableFrom(owner) }
 
 /** Used by the editor, loading, and direct attachment to validate the same owner constraint. */
-fun ComponentOwner.accepts(value: Any): Boolean =
-    value::class.acceptsComponentOwner(javaClass) && ComponentDescriptorRegistry.descriptorOrNull(value::class) != null
+fun ComponentOwner.accepts(value: Any, persistent: Boolean = true): Boolean =
+    value::class.acceptsComponentOwner(javaClass) &&
+        (!persistent || ComponentDescriptorRegistry.descriptorOrNull(value::class) != null)
 
 internal class SceneComponentStore(private val owner: ComponentOwner) {
-    private class Entry(var data: Any, var lifecycle: ComponentLifecycle?, var enabled: Boolean) {
+    private class Entry(
+        var data: Any,
+        var lifecycle: ComponentLifecycle?,
+        var enabled: Boolean,
+        val persistent: Boolean = true,
+        val unknown: Boolean = false,
+    ) {
+        var persistedData: Any? = null
+        var persistedEnabled: Boolean? = null
         var active = false
 
         fun refresh(owner: ComponentOwner, id: UUID, ownerActive: Boolean, failures: SceneFailures) {
@@ -77,6 +91,22 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
 
     fun component(id: UUID): Any? = entries[id]?.data
 
+    fun isPersistent(id: UUID): Boolean = entries[id]?.persistent == true
+
+    fun persistedComponent(id: UUID): Any? = entries[id]?.takeIf { it.persistent }?.let { it.persistedData ?: it.data }
+
+    fun persistedComponentEnabled(id: UUID): Boolean =
+        entries[id]?.let { it.persistedEnabled ?: it.enabled } == true
+
+    fun persistedComponents(): Map<UUID, Any> {
+        if (entries.isEmpty()) return emptyMap()
+        return buildMap(entries.size) {
+            for ((id, entry) in this@SceneComponentStore.entries) {
+                if (entry.persistent) put(id, entry.persistedData ?: entry.data)
+            }
+        }
+    }
+
     fun lifecycle(id: UUID): ComponentLifecycle? = entries[id]?.lifecycle
 
     val isolatesChildren: Boolean
@@ -88,49 +118,70 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         }
     }
 
-    fun add(value: Any, id: UUID, enabled: Boolean): UUID {
-        require(owner.accepts(value)) {
+    fun add(value: Any, id: UUID, enabled: Boolean, persistent: Boolean = true): UUID {
+        require(owner.accepts(value, persistent)) {
             "Component ${value::class.simpleName} is unavailable on this owner"
         }
-        return insert(value, id, enabled)
+        return insert(value, id, enabled, persistent, unknown = false)
     }
 
-    fun restoreUnknown(value: Any, id: UUID) = insert(value, id, enabled = false)
+    fun restoreUnknown(value: Any, id: UUID) = insert(value, id, enabled = false, persistent = true, unknown = true)
 
-    private fun insert(value: Any, id: UUID, enabled: Boolean): UUID = owner.scene.mutate {
-        checkAttached()
-        require(id !in entries) { "Duplicate component ID: $id" }
-        val wasIsolated = isolatesChildren
-        val entry = Entry(value, owner.scene.context.createLifecycle(owner, id, value), enabled)
-        entries[id] = entry
-        val failures = SceneFailures()
-        changed()
-        if (failures.capture { entry.lifecycle?.attach(owner, id) }) entry.refresh(owner, id, owner.isActive, failures)
-        updateTemplateIsolation(wasIsolated, failures)
-        try {
-            failures.throwIfAny()
-        } catch (exception: Exception) {
-            val isolatedOnRollback = isolatesChildren
-            entries.remove(id)
-            changed()
-            entry.finish(owner, id, failures)
-            updateTemplateIsolation(isolatedOnRollback, failures)
-            failures.throwIfAny()
+    private fun insert(value: Any, id: UUID, enabled: Boolean, persistent: Boolean, unknown: Boolean): UUID =
+        owner.scene.mutate {
+            checkAttached()
+            require(id !in entries) { "Duplicate component ID: $id" }
+            val wasIsolated = isolatesChildren
+            val entry = Entry(value, owner.scene.context.createLifecycle(owner, id, value), enabled, persistent, unknown)
+            entries[id] = entry
+            val failures = SceneFailures()
+            changed(bumpSceneRevision = persistent)
+            if (failures.capture { entry.lifecycle?.attach(owner, id) }) entry.refresh(owner, id, owner.isActive, failures)
+            updateTemplateIsolation(wasIsolated, failures)
+            try {
+                failures.throwIfAny()
+            } catch (exception: Exception) {
+                val isolatedOnRollback = isolatesChildren
+                entries.remove(id)
+                changed(bumpSceneRevision = persistent)
+                entry.finish(owner, id, failures)
+                updateTemplateIsolation(isolatedOnRollback, failures)
+                failures.throwIfAny()
+            }
+            id
         }
-        id
-    }
 
-    fun set(id: UUID, value: Any) = owner.scene.mutate {
+    fun set(id: UUID, value: Any, persist: Boolean = true) = owner.scene.mutate {
         checkAttached()
         val entry = requireNotNull(entries[id]) { "Unknown component $id" }
         require(value::class == entry.data::class)
+        if (!entry.persistent) {
+            applyValue(id, entry, value, bumpSceneRevision = false)
+            return@mutate
+        }
+        if (persist) {
+            val hadOverride = entry.persistedData != null
+            val persistedChanged = !hadOverride || entry.persistedData != value
+            entry.persistedData = null
+            if (!applyValue(id, entry, value, bumpSceneRevision = persistedChanged) && hadOverride && persistedChanged) {
+                changed(bumpSceneRevision = true)
+            }
+            return@mutate
+        }
+        if (entry.unknown) return@mutate
+        if (entry.persistedData == null) entry.persistedData = snapshotValue(entry.data)
+        if (value == entry.persistedData) entry.persistedData = null
+        applyValue(id, entry, value, bumpSceneRevision = false)
+    }
+
+    private fun applyValue(id: UUID, entry: Entry, value: Any, bumpSceneRevision: Boolean): Boolean {
         val wasIsolated = isolatesChildren
         val current = entry.data
         val replaced = if (current is Updatable<*> && current.tryCanUpdate(value)) {
-            if (!current.tryUpdate(value)) return@mutate
+            if (!current.tryUpdate(value)) return false
             false
         } else {
-            if (current == value) return@mutate
+            if (current == value) return false
             true
         }
         val failures = SceneFailures()
@@ -140,7 +191,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             entry.data = value
             entry.lifecycle = owner.scene.context.createLifecycle(owner, id, value)
             entry.enabled = wasEnabled
-            changed()
+            changed(bumpSceneRevision)
             if (failures.capture { entry.lifecycle?.attach(owner, id) }) {
                 entry.refresh(owner, id, owner.isActive, failures)
             } else {
@@ -149,10 +200,10 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             }
             updateTemplateIsolation(wasIsolated, failures)
             failures.throwIfAny()
-            return@mutate
+            return true
         }
         if (replaced) entry.data = value
-        changed()
+        changed(bumpSceneRevision)
         val updated = entry.data
         if (!failures.capture { entry.lifecycle?.change(updated) }) {
             entry.enabled = false
@@ -168,20 +219,39 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             updateTemplateIsolation(wasIsolated, failures)
             failures.throwIfAny()
         }
+        return true
     }
 
     fun enabled(id: UUID): Boolean = entries[id]?.enabled == true
 
-    fun setEnabled(id: UUID, enabled: Boolean) = owner.scene.mutate {
+    fun setEnabled(id: UUID, enabled: Boolean, persist: Boolean = true) = owner.scene.mutate {
         checkAttached()
         val entry = requireNotNull(entries[id]) { "Unknown component $id" }
-        if (entry.enabled == enabled) return@mutate
+        val bumpSceneRevision: Boolean
+        if (!entry.persistent) {
+            if (entry.enabled == enabled) return@mutate
+            bumpSceneRevision = false
+        } else if (persist) {
+            val hadOverride = entry.persistedEnabled != null
+            val persistedChanged = !hadOverride || entry.persistedEnabled != enabled
+            entry.persistedEnabled = null
+            if (entry.enabled == enabled) {
+                if (hadOverride && persistedChanged) changed(bumpSceneRevision = true)
+                return@mutate
+            }
+            bumpSceneRevision = persistedChanged
+        } else {
+            if (entry.persistedEnabled == null) entry.persistedEnabled = entry.enabled
+            if (enabled == entry.persistedEnabled) entry.persistedEnabled = null
+            if (entry.enabled == enabled) return@mutate
+            bumpSceneRevision = false
+        }
         val wasIsolated = isolatesChildren
         entry.enabled = enabled
         val failures = SceneFailures()
         entry.refresh(owner, id, owner.isActive, failures)
         updateTemplateIsolation(wasIsolated, failures)
-        changed()
+        changed(bumpSceneRevision = bumpSceneRevision)
         failures.throwIfAny()
     }
 
@@ -192,10 +262,12 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
 
     internal fun removeInMutation(id: UUID, failures: SceneFailures): Boolean {
         checkAttached()
+        val existing = entries.remove(id) ?: return false
         val wasIsolated = isolatesChildren
-        val entry = entries.remove(id) ?: return false
-        changed()
-        entry.finish(owner, id, failures)
+        existing.persistedData = null
+        existing.persistedEnabled = null
+        changed(bumpSceneRevision = existing.persistent)
+        existing.finish(owner, id, failures)
         updateTemplateIsolation(wasIsolated, failures)
         return true
     }
@@ -206,15 +278,47 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     }
 
     fun finish(failures: SceneFailures) {
-        entries.entries.toList().asReversed().forEach { (id, entry) -> entry.finish(owner, id, failures) }
+        entries.entries.toList().asReversed().forEach { (id, entry) ->
+            entry.persistedData = null
+            entry.persistedEnabled = null
+            entry.finish(owner, id, failures)
+        }
         entries.clear()
         snapshot = null
     }
 
-    private fun changed() {
+    private fun snapshotValue(value: Any): Any =
+        if (value is Updatable<*>) value.trySnapshot() else value
+
+    private fun changed(bumpSceneRevision: Boolean = true) {
         snapshot = null
-        if (owner is SceneObject) owner.markBranchChanged() else owner.scene.markChanged()
+        if (owner is SceneObject) owner.markBranchChanged(bumpSceneRevision)
+        else if (bumpSceneRevision) owner.scene.markChanged()
     }
 
     private fun checkAttached() = check(!owner.isRemoved && !owner.scene.isClosed) { "Any owner has been removed" }
+}
+
+internal fun ComponentOwner.isComponentPersistent(id: UUID): Boolean = when (this) {
+    is Scene -> isComponentPersistent(id)
+    is SceneObject -> isComponentPersistent(id)
+    else -> true
+}
+
+internal fun ComponentOwner.persistedComponent(id: UUID): Any? = when (this) {
+    is Scene -> persistedComponent(id)
+    is SceneObject -> persistedComponent(id)
+    else -> component(id)
+}
+
+internal fun ComponentOwner.persistedComponentEnabled(id: UUID): Boolean = when (this) {
+    is Scene -> persistedComponentEnabled(id)
+    is SceneObject -> persistedComponentEnabled(id)
+    else -> componentEnabled(id)
+}
+
+internal fun ComponentOwner.persistedComponents(): Map<UUID, Any> = when (this) {
+    is Scene -> persistedComponents()
+    is SceneObject -> persistedComponents()
+    else -> components
 }

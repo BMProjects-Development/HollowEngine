@@ -30,12 +30,13 @@ internal object SceneTreeData {
             overrides.add(copy)
         }
         for (child in root.children) {
+            if (!child.isPersistent) continue
             val id = child.createdId
             if (id != null) {
                 children.add(writeNode(child, syncOnly).apply { putUUID("id", id) })
             } else {
                 val data = write(child, syncOnly)
-                if (child.enabled != child.defaultEnabled) data.putBoolean("enabled", child.enabled)
+                if (child.persistedNodeEnabled != child.defaultEnabled) data.putBoolean("enabled", child.persistedNodeEnabled)
                 child.importedRestTransform?.let { data.put("pose", writePose(it)) }
                 if (!data.isEmpty) {
                     val segment = ScenePathSegment(child.name, checkNotNull(child.importedOccurrence))
@@ -63,8 +64,8 @@ internal object SceneTreeData {
         write(node, syncOnly).apply {
             if (!contains("components")) put("components", CompoundTag())
             putString("name", node.name)
-            putBoolean("enabled", node.enabled)
-            put("pose", writePose(node.localTransform))
+            putBoolean("enabled", node.persistedNodeEnabled)
+            put("pose", writePose(node.persistedPose))
         }
 
     internal fun readSource(data: CompoundTag): SceneSource? {
@@ -148,7 +149,7 @@ internal object SceneTreeData {
     ): NodeState {
         val state = NodeState(node, data, name, id, parent)
         if (id != null) placements.add(state)
-        val names = node?.children.orEmpty().filter { it.createdId == null }.mapTo(HashSet()) { it.name }
+        val names = node?.children.orEmpty().filter { it.isPersistent && it.createdId == null }.mapTo(HashSet()) { it.name }
         for (entry in data.compounds("children")) {
             if (!entry.hasUUID("id")) continue
             val childId = entry.getUUID("id")
@@ -156,7 +157,7 @@ internal object SceneTreeData {
             if (childName.isBlank() || childName in names || childId in incoming) continue
             val address = SceneAddress(childId)
             val child = root.scene.resolve(address)
-            if (child === root || child != null && root.resolveEditTarget(address) == null) continue
+            if (child === root || child != null && (!child.isPersistent || root.resolveEditTarget(address) == null)) continue
             incoming.add(childId)
             names.add(childName)
             state.children.add(
@@ -216,7 +217,7 @@ internal object SceneTreeData {
         }
         if (node == null) return state
         for (child in node.children) {
-            if (child.createdId == null && sourceMatches) {
+            if (child.isPersistent && child.createdId == null && sourceMatches) {
                 state.children.add(
                     readNode(
                         root,
@@ -238,6 +239,7 @@ internal object SceneTreeData {
         failures: SceneFailures,
     ) {
         for (child in node.children) {
+            if (!child.isPersistent) continue
             if (child.createdId != null && child.createdId !in incoming) {
                 child.removeInternal(failures)
             } else prune(child, incoming, failures)
@@ -248,7 +250,7 @@ internal object SceneTreeData {
         if (state.children.isEmpty()) return
         val node = checkNotNull(state.node)
         val ordered = state.children.mapNotNull {
-            it.node?.takeIf { child -> it.id != null && child.physicalParent === node }
+            it.node?.takeIf { child -> it.id != null && child.isPersistent && child.physicalParent === node }
         }
         node.orderReconciledChildren(ordered)
         for (child in state.children) orderChildren(child)
@@ -262,11 +264,15 @@ internal object SceneTreeData {
             if (pose != null && !pose.hasSamePoseAs(node.importedRestTransform) || pose == null && node.importedRestTransform != null) node.setImportedRestTransform(
                 pose
             )
-            node.setEnabled(if (data.contains("enabled")) data.getBoolean("enabled") else node.defaultEnabled)
+            val nextEnabled = if (data.contains("enabled")) data.getBoolean("enabled") else node.defaultEnabled
+            if (node.persistedNodeEnabled != nextEnabled) node.setEnabled(nextEnabled)
         } else {
             if (state.parent == null) data.getString("name").takeIf(String::isNotBlank)?.let { node.rename(it) }
-            if (data.contains("enabled")) node.setEnabled(data.getBoolean("enabled"))
-            if (pose != null && !pose.hasSamePoseAs(node.localTransform)) node.localTransform.set(pose)
+            if (data.contains("enabled")) {
+                val nextEnabled = data.getBoolean("enabled")
+                if (node.persistedNodeEnabled != nextEnabled) node.setEnabled(nextEnabled)
+            }
+            if (pose != null && !node.persistedPose.hasSamePoseAs(pose)) node.setLocalTransform(pose)
         }
         node.deferredSyncOnly = syncOnly
         if (node.unresolvedOverrides != state.deferredOverrides) {

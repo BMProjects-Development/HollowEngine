@@ -7,6 +7,7 @@ import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.elementDescriptors
 import kotlinx.serialization.descriptors.getPolymorphicDescriptors
 import kotlinx.serialization.json.*
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
@@ -130,7 +131,7 @@ internal fun ModelRig.withOriginTracks(
     rig.withBone(track.bone, node.copy(origin = origin.applyTrack(track.property, track.curves, time, weight(track.bone))))
 }
 
-private fun RigBoneOrigin.applyTrack(
+internal fun RigBoneOrigin.applyTrack(
     property: MontageBoneProperty,
     curves: List<VfxTrackCurve>,
     time: Float,
@@ -300,7 +301,7 @@ object RigFields {
 
     @Suppress("UNCHECKED_CAST")
     private fun serializerOf(spec: Any): KSerializer<Any>? =
-        RigAttachmentTypes.of(spec)?.serializer as? KSerializer<Any>
+        (ComponentDescriptorRegistry.descriptorOrNull(spec::class)?.serializer ?: RigAttachmentTypes.of(spec)?.serializer) as? KSerializer<Any>
 
     private fun tree(spec: Any): JsonObject? = serializerOf(spec)?.let { tree(spec, it) }
 

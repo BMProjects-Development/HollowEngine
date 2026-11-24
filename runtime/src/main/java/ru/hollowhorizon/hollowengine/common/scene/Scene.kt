@@ -127,20 +127,30 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         if (context.runsLifecycles) trackLive(this)
     }
 
-    override fun attach(value: Any, id: UUID, enabled: Boolean): UUID = componentSet.add(value, id, enabled)
+    override fun attach(
+        value: Any,
+        id: UUID,
+        enabled: Boolean,
+        persistent: Boolean,
+    ): UUID = componentSet.add(value, id, enabled, persistent)
     internal fun restoreUnknown(value: Any, id: UUID) = componentSet.restoreUnknown(value, id)
-    override fun setComponent(id: UUID, value: Any) = componentSet.set(id, value)
+    internal fun isComponentPersistent(id: UUID): Boolean = componentSet.isPersistent(id)
+    internal fun persistedComponent(id: UUID): Any? = componentSet.persistedComponent(id)
+    internal fun persistedComponentEnabled(id: UUID): Boolean = componentSet.persistedComponentEnabled(id)
+    internal fun persistedComponents(): Map<UUID, Any> = componentSet.persistedComponents()
+    override fun setComponent(id: UUID, value: Any, persist: Boolean) = componentSet.set(id, value, persist)
     override fun componentEnabled(id: UUID): Boolean = componentSet.enabled(id)
-    override fun setComponentEnabled(id: UUID, enabled: Boolean) = componentSet.setEnabled(id, enabled)
+    override fun setComponentEnabled(id: UUID, enabled: Boolean, persist: Boolean) =
+        componentSet.setEnabled(id, enabled, persist)
     override fun detach(id: UUID): Boolean = componentSet.remove(id)
 
-    fun create(name: String, id: UUID = UUID.randomUUID()): SceneObject = mutate {
+    fun create(name: String, id: UUID = UUID.randomUUID(), persistent: Boolean = true): SceneObject = mutate {
         checkOpen()
-        requireUniqueName(roots, name)
-        createObject(null, name, id).also {
+        requireUniqueName(roots.filter { it.isPersistent == persistent }, name)
+        createObject(null, name, id, persistent = persistent).also {
             roots.add(it)
             rootSnapshot = null
-            markChanged()
+            if (persistent) markChanged()
         }
     }
 
@@ -168,14 +178,14 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
 
     internal fun createObject(
         parent: SceneObject?, name: String, id: UUID?, occurrence: Int = 1, synthetic: Boolean = false,
-        sceneSource: SceneSource? = null,
+        sceneSource: SceneSource? = null, persistent: Boolean = true,
     ): SceneObject {
         require(name.isNotBlank()) { "Scene object name cannot be blank" }
         require(id != null || parent != null) { "An imported node must belong to a created instance" }
         require(!synthetic || id == null) { "A synthetic node cannot have a created object ID" }
         require(occurrence > 0) { "Scene path occurrence must be positive" }
         if (id != null) require(id !in created) { "Duplicate scene object ID: $id" }
-        return SceneObject(this, parent, name, id, occurrence, synthetic, sceneSource).also {
+        return SceneObject(this, parent, name, id, occurrence, synthetic, sceneSource, persistent).also {
             if (id != null) created[id] = it
         }
     }
@@ -219,7 +229,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         if (parent == null) {
             if (roots.remove(node)) {
                 rootSnapshot = null
-                markChanged()
+                if (node.isPersistent) markChanged()
             }
         } else parent.forgetChild(node)
     }

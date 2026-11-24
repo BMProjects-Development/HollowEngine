@@ -20,6 +20,7 @@ class SceneObject internal constructor(
     occurrence: Int,
     internal val isSynthetic: Boolean = false,
     sceneSource: SceneSource? = null,
+    val isPersistent: Boolean = true,
 ) : ComponentOwner {
     var createdId: UUID? = createdId
         private set
@@ -66,13 +67,15 @@ class SceneObject internal constructor(
     internal var branchRevision: Int = 0
         private set
 
-    internal fun markBranchChanged() {
-        scene.markChanged()
+    internal fun markBranchChanged(bumpSceneRevision: Boolean = true) {
+        var nonPersistentBranch = false
         var node: SceneObject? = this
         while (node != null) {
+            if (!node.isPersistent) nonPersistentBranch = true
             node.branchRevision++
             node = node.physicalParent
         }
+        if (bumpSceneRevision && !nonPersistentBranch) scene.markChanged()
     }
 
     private var visibleChildren: List<SceneObject>? = null
@@ -98,6 +101,8 @@ class SceneObject internal constructor(
     val importedOccurrence: Int? get() = if (createdId == null) occurrence else null
     internal var defaultEnabled: Boolean = true
         private set
+    private var persistedEnabled: Boolean? = null
+    internal val persistedNodeEnabled: Boolean get() = persistedEnabled ?: enabled
     var enabled: Boolean = true
         private set
     override var isRemoved: Boolean = false
@@ -219,12 +224,57 @@ class SceneObject internal constructor(
             return cachedWorldVersion
         }
 
+    private var persistedLocalTransform: TrsTransformF? = null
+    private var suppressingPoseRevision = false
+    internal val persistedPose: TrsTransformF get() = persistedLocalTransform ?: localTransform
+
     /** Use transform methods or call markDirty() after changing its mutable vectors directly. */
     val localTransform: TrsTransformF = object : TrsTransformF() {
         override fun markDirty() {
             super.markDirty()
             worldTransformDirty = true
-            if (modelState == null) markBranchChanged()
+            if (modelState == null) {
+                if (!suppressingPoseRevision && isPersistent) {
+                    persistedLocalTransform = null
+                    markBranchChanged()
+                } else if (suppressingPoseRevision) {
+                    markBranchChanged(bumpSceneRevision = false)
+                }
+            }
+        }
+    }
+
+    internal fun setLocalTransform(value: TrsTransformF, persist: Boolean = true) {
+        if (persist) {
+            val saved = persistedLocalTransform
+            val persistedChanged = saved == null || !saved.hasSamePoseAs(value)
+            persistedLocalTransform = null
+            if (!localTransform.hasSamePoseAs(value)) {
+                if (persistedChanged) {
+                    localTransform.set(value)
+                } else {
+                    suppressingPoseRevision = true
+                    try {
+                        localTransform.set(value)
+                    } finally {
+                        suppressingPoseRevision = false
+                    }
+                }
+            } else if (saved != null && persistedChanged) {
+                markBranchChanged(bumpSceneRevision = true)
+            }
+            return
+        }
+        if (isPersistent && modelState == null) {
+            if (persistedLocalTransform == null) persistedLocalTransform = TrsTransformF().set(localTransform)
+            if (value.hasSamePoseAs(persistedLocalTransform)) persistedLocalTransform = null
+        }
+        if (localTransform.hasSamePoseAs(value)) return
+        suppressingPoseRevision = true
+        try {
+            localTransform.set(value)
+        } finally {
+            suppressingPoseRevision = false
         }
     }
 
@@ -267,19 +317,21 @@ class SceneObject internal constructor(
     fun rename(value: String) = scene.mutate {
         checkAttached()
         if (name == value) return@mutate
-        requireUniqueName(parent?.children ?: scene.children, value, this)
-        val index = parent?.childIndex
+        val siblings = (parent?.children ?: scene.children).filter { it.isPersistent == isPersistent }
+        requireUniqueName(siblings, value, this)
+        val index = if (parent?.isPersistent == isPersistent) parent?.childIndex else null
         index?.remove(this)
         name = value
         occurrence = 1
         index?.add(this)
-        markBranchChanged()
+        markBranchChanged(bumpSceneRevision = isPersistent)
     }
 
-    fun create(name: String, id: UUID = UUID.randomUUID()): SceneObject = scene.mutate {
+    fun create(name: String, id: UUID = UUID.randomUUID(), persistent: Boolean = true): SceneObject = scene.mutate {
         checkAttached()
-        requireUniqueName(children, name)
-        scene.createObject(this, name, id).also(::addChild)
+        require(!persistent || isPersistent) { "Cannot create a persistent child under a non-persistent node" }
+        requireUniqueName(children.filter { it.isPersistent == persistent }, name)
+        scene.createObject(this, name, id, persistent = persistent).also(::addChild)
     }
 
     internal fun setMountSource(source: SceneSource?) {
@@ -378,9 +430,9 @@ class SceneObject internal constructor(
     }
 
     internal fun resolveChild(segment: ScenePathSegment): SceneObject? =
-        importedChild(segment) ?: children.firstOrNull {
-            it.createdId != null && it.name == segment.name && segment.occurrence == 1
-        }
+        importedChild(segment)
+            ?: children.firstOrNull { it.isPersistent && it.createdId != null && it.name == segment.name && segment.occurrence == 1 }
+            ?: children.firstOrNull { !it.isPersistent && it.createdId != null && it.name == segment.name && segment.occurrence == 1 }
 
     internal fun resolveRelative(path: List<ScenePathSegment>): SceneObject? {
         var current: SceneObject = this
@@ -411,7 +463,9 @@ class SceneObject internal constructor(
         removedDefaults?.let { removed ->
             if (removed.remove(id) && removed.isEmpty()) removedDefaults = null
         }
-        if (previousDefault != null && component(id) == previousDefault.value && componentEnabled(id) == previousDefault.enabled) {
+        val current = if (isPersistent) persistedComponent(id) else component(id)
+        val currentEnabled = if (isPersistent) persistedComponentEnabled(id) else componentEnabled(id)
+        if (previousDefault != null && current == previousDefault.value && currentEnabled == previousDefault.enabled) {
             componentState?.removeInMutation(id, failures)
         }
     }
@@ -425,7 +479,7 @@ class SceneObject internal constructor(
 
     private fun promoteImportedDescendants() {
         for (child in physicalChildren.toList()) {
-            if (child.isSynthetic) continue
+            if (child.isSynthetic || !child.isPersistent) continue
             if (child.createdId == null) {
                 val id = UUID.randomUUID()
                 val oldSegment = ScenePathSegment(child.name, child.occurrence)
@@ -454,7 +508,7 @@ class SceneObject internal constructor(
     }
 
     private fun uniqueAuthoredName(preferred: String): String {
-        val existing = children.filter { it.createdId != null }.mapTo(HashSet()) { it.name }
+        val existing = children.filter { it.createdId != null && it.isPersistent }.mapTo(HashSet()) { it.name }
         if (preferred !in existing) return preferred
         var index = 2
         while ("$preferred ($index)" in existing) index++
@@ -465,23 +519,42 @@ class SceneObject internal constructor(
         checkAttached()
         require(name.isNotBlank()) { "Scene object name cannot be blank" }
         val siblings = children
-        require(siblings.none { it.createdId != null && it.name == name }) { "Duplicate sibling name: $name" }
+        require(siblings.none { it.isPersistent == isPersistent && it.createdId != null && it.name == name }) {
+            "Duplicate sibling name: $name"
+        }
         val occurrence =
             (siblings.asSequence().filter { it.createdId == null && it.name == name }.maxOfOrNull { it.occurrence }
                 ?: 0) + 1
-        scene.createObject(this, name, null, occurrence).also(::addChild)
+        scene.createObject(this, name, null, occurrence, persistent = isPersistent).also(::addChild)
     }
 
-    fun setEnabled(value: Boolean) = scene.mutate {
+    fun setEnabled(value: Boolean, persist: Boolean = true) = scene.mutate {
         checkAttached()
-        if (enabled != value) {
-            enabled = value
-            markBranchChanged()
-            val failures = SceneFailures()
-            updateBranchActivity()
-            notifyBranchActivity(failures)
-            failures.throwIfAny()
+        val bumpSceneRevision: Boolean
+        if (!isPersistent) {
+            if (enabled == value) return@mutate
+            bumpSceneRevision = false
+        } else if (persist) {
+            val hadOverride = persistedEnabled != null
+            val persistedChanged = !hadOverride || persistedEnabled != value
+            persistedEnabled = null
+            if (enabled == value) {
+                if (hadOverride && persistedChanged) markBranchChanged(bumpSceneRevision = true)
+                return@mutate
+            }
+            bumpSceneRevision = persistedChanged
+        } else {
+            if (persistedEnabled == null) persistedEnabled = enabled
+            if (value == persistedEnabled) persistedEnabled = null
+            if (enabled == value) return@mutate
+            bumpSceneRevision = false
         }
+        enabled = value
+        markBranchChanged(bumpSceneRevision = bumpSceneRevision)
+        val failures = SceneFailures()
+        updateBranchActivity()
+        notifyBranchActivity(failures)
+        failures.throwIfAny()
     }
 
     /** Moves an authored child to another node in the same scene, keeping the child's local pose. */
@@ -490,13 +563,14 @@ class SceneObject internal constructor(
         newParent.checkAttached()
         require(createdId != null && parent != null) { "Only authored children can be moved" }
         require(newParent.scene === scene && !newParent.isSynthetic) { "Invalid scene parent" }
+        require(!isPersistent || newParent.isPersistent) { "Persistent node cannot be moved under a non-persistent node" }
         if (parent === newParent) return@mutate
         var ancestor: SceneObject? = newParent
         while (ancestor != null) {
             require(ancestor !== this) { "Cannot move a node below itself" }
             ancestor = ancestor.parent
         }
-        requireUniqueName(newParent.children, name)
+        requireUniqueName(newParent.children.filter { it.isPersistent == isPersistent }, name)
         unlinkForReconciliation()
         linkReconciled(newParent, name)
         val failures = SceneFailures()
@@ -524,7 +598,7 @@ class SceneObject internal constructor(
         var changed = false
         for (index in children.indices) {
             val child = children[index]
-            if (child.createdId == null) continue
+            if (child.createdId == null || !child.isPersistent) continue
             val expected = ordered[next++]
             if (child !== expected) {
                 children[index] = expected
@@ -543,22 +617,35 @@ class SceneObject internal constructor(
         notifyBranchActivity(failures)
     }
 
-    override fun attach(value: Any, id: UUID, enabled: Boolean): UUID = componentSet.add(value, id, enabled).also {
-        removedDefaults?.let { removed ->
-            if (removed.remove(id) && removed.isEmpty()) removedDefaults = null
+    override fun attach(
+        value: Any,
+        id: UUID,
+        enabled: Boolean,
+        persistent: Boolean,
+    ): UUID = componentSet.add(value, id, enabled, persistent).also {
+        if (persistent) {
+            removedDefaults?.let { removed ->
+                if (removed.remove(id) && removed.isEmpty()) removedDefaults = null
+            }
         }
     }
 
     internal fun restoreUnknown(value: Any, id: UUID) = componentSet.restoreUnknown(value, id)
-    override fun setComponent(id: UUID, value: Any) = componentSet.set(id, value)
+    internal fun isComponentPersistent(id: UUID): Boolean = componentSet.isPersistent(id)
+    internal fun persistedComponent(id: UUID): Any? = componentSet.persistedComponent(id)
+    internal fun persistedComponentEnabled(id: UUID): Boolean = componentSet.persistedComponentEnabled(id)
+    internal fun persistedComponents(): Map<UUID, Any> = componentSet.persistedComponents()
+    override fun setComponent(id: UUID, value: Any, persist: Boolean) = componentSet.set(id, value, persist)
     override fun componentEnabled(id: UUID): Boolean = componentState?.enabled(id) == true
     internal fun componentLifecycle(id: UUID): ComponentLifecycle? = componentState?.lifecycle(id)
-    override fun setComponentEnabled(id: UUID, enabled: Boolean) = componentSet.setEnabled(id, enabled)
+    override fun setComponentEnabled(id: UUID, enabled: Boolean, persist: Boolean) =
+        componentSet.setEnabled(id, enabled, persist)
     override fun detach(id: UUID): Boolean = detachInternal(id, recordDefaultRemoval = true)
 
     internal fun detachInternal(id: UUID, recordDefaultRemoval: Boolean): Boolean {
+        val wasPersistent = isComponentPersistent(id)
         if (componentState?.remove(id) != true) return false
-        if (recordDefaultRemoval && defaultComponents?.containsKey(id) == true) {
+        if (recordDefaultRemoval && wasPersistent && defaultComponents?.containsKey(id) == true) {
             val removed = removedDefaults ?: LinkedHashSet<UUID>().also { removedDefaults = it }
             if (removed.add(id)) markBranchChanged()
         }
@@ -569,7 +656,7 @@ class SceneObject internal constructor(
 
     internal fun isUnchangedDefault(id: UUID, value: Any): Boolean {
         val default = defaultComponents?.get(id) ?: return false
-        return default.value == value && componentEnabled(id) == default.enabled
+        return default.value == value && persistedComponentEnabled(id) == default.enabled
     }
 
     internal fun setDefaultComponent(id: UUID, value: Any, enabled: Boolean = true) {
@@ -578,21 +665,21 @@ class SceneObject internal constructor(
         val nextDefault = DefaultComponent(baseline, enabled)
         val previousDefault = defaults.put(id, nextDefault)
         if (removedDefaults?.contains(id) == true) return
-        val current = component(id)
-        val currentEnabled = current != null && componentEnabled(id)
+        val current = if (isPersistent) persistedComponent(id) else component(id)
+        val currentEnabled = current != null && if (isPersistent) persistedComponentEnabled(id) else componentEnabled(id)
         if (current == null) {
-            if (previousDefault == null) {
-                attach(if (value is Updatable<*>) value.trySnapshot() else value, id, enabled)
+            if (previousDefault == null && component(id) == null) {
+                attach(if (value is Updatable<*>) value.trySnapshot() else value, id, enabled, persistent = isPersistent)
             }
         } else if (previousDefault != null && current == previousDefault.value && currentEnabled == previousDefault.enabled) {
             if (current != value || currentEnabled != enabled) {
                 val fresh = if (value is Updatable<*>) value.trySnapshot() else value
                 if (current::class == value::class) {
-                    if (current != fresh) setComponent(id, fresh)
-                    if (currentEnabled != enabled) setComponentEnabled(id, enabled)
+                    if (current != fresh) setComponent(id, fresh, persist = isPersistent)
+                    if (currentEnabled != enabled) setComponentEnabled(id, enabled, persist = isPersistent)
                 } else {
                     detachInternal(id, recordDefaultRemoval = false)
-                    attach(fresh, id, enabled)
+                    attach(fresh, id, enabled, persistent = isPersistent)
                 }
             }
         }
@@ -604,7 +691,9 @@ class SceneObject internal constructor(
         removedDefaults?.let { removed ->
             if (removed.remove(id) && removed.isEmpty()) removedDefaults = null
         }
-        if (previousDefault != null && component(id) == previousDefault.value && componentEnabled(id) == previousDefault.enabled) {
+        val current = if (isPersistent) persistedComponent(id) else component(id)
+        val currentEnabled = if (isPersistent) persistedComponentEnabled(id) else componentEnabled(id)
+        if (previousDefault != null && current == previousDefault.value && currentEnabled == previousDefault.enabled) {
             detachInternal(id, recordDefaultRemoval = false)
         }
     }
@@ -646,10 +735,11 @@ class SceneObject internal constructor(
     internal fun forgetChild(child: SceneObject) {
         val children = ownChildren ?: return
         if (children.remove(child)) {
-            childrenRevision++
-            markBranchChanged()
             if (children.isEmpty()) ownChildren = null
-            if (!child.isSynthetic) logicalOwner()?.childIndex?.remove(child)
+            childrenRevision++
+            markBranchChanged(bumpSceneRevision = child.isPersistent)
+            val logical = if (child.isSynthetic) null else logicalOwner()
+            if (logical != null && child.isPersistent == logical.isPersistent) logical.childIndex?.remove(child)
             invalidateVisibleChildren()
         }
     }
@@ -680,7 +770,7 @@ class SceneObject internal constructor(
 
     internal fun importSynthetic(name: String): SceneObject = scene.mutate {
         checkAttached()
-        scene.createObject(this, name, null, synthetic = true).also(::addChild)
+        scene.createObject(this, name, null, synthetic = true, persistent = isPersistent).also(::addChild)
     }
 
     internal fun importModelChild(segment: ScenePathSegment): SceneObject = scene.mutate {
@@ -691,21 +781,22 @@ class SceneObject internal constructor(
         require(segment.name !in index.createdNames) {
             "Duplicate sibling name: ${segment.name}"
         }
-        scene.createObject(this, segment.name, null, segment.occurrence).also(::addChild)
+        scene.createObject(this, segment.name, null, segment.occurrence, persistent = isPersistent).also(::addChild)
     }
 
     private fun addChild(child: SceneObject) {
         val children = ownChildren ?: ArrayList<SceneObject>().also { ownChildren = it }
         children.add(child)
         childrenRevision++
-        markBranchChanged()
-        if (!child.isSynthetic) logicalOwner()?.childIndex?.add(child)
+        markBranchChanged(bumpSceneRevision = child.isPersistent)
+        val logical = if (child.isSynthetic) null else logicalOwner()
+        if (logical != null && child.isPersistent == logical.isPersistent) logical.childIndex?.add(child)
         invalidateVisibleChildren()
     }
 
     private fun logicalOwner(): SceneObject? = if (isSynthetic) parent else this
 
-    private fun index(): ChildIndex = childIndex ?: ChildIndex().also { index ->
+    private fun index(): ChildIndex = childIndex ?: ChildIndex(isPersistent).also { index ->
         children.forEach(index::add)
         childIndex = index
     }
@@ -731,6 +822,8 @@ class SceneObject internal constructor(
         componentState?.finish(failures)
         failures.capture { observer?.onRemoved() }
         observer = null
+        persistedEnabled = null
+        persistedLocalTransform = null
         isRemoved = true
         scene.forget(this)
     }
@@ -765,23 +858,25 @@ class SceneObject internal constructor(
 
     private fun checkAttached() = check(!isRemoved && !scene.isClosed) { "Scene object has been removed" }
 
-    private class ChildIndex {
+    private class ChildIndex(private val persistent: Boolean) {
         val imported = HashMap<ScenePathSegment, SceneObject>()
         val createdNames = HashSet<String>()
 
         fun add(child: SceneObject) {
+            if (child.isPersistent != persistent) return
             if (child.createdId == null) imported[ScenePathSegment(child.name, child.occurrence)] = child
             else createdNames.add(child.name)
         }
 
         fun remove(child: SceneObject) {
+            if (child.isPersistent != persistent) return
             if (child.createdId == null) imported.remove(ScenePathSegment(child.name, child.occurrence))
             else createdNames.remove(child.name)
         }
 
         fun promote(oldSegment: ScenePathSegment, child: SceneObject) {
             imported.remove(oldSegment)
-            createdNames.add(child.name)
+            if (child.isPersistent == persistent) createdNames.add(child.name)
         }
     }
 }

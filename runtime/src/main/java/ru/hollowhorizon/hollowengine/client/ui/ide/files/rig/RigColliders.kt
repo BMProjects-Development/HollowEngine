@@ -40,6 +40,38 @@ internal fun holderMatrix(roots: List<SceneObject>, bone: String?): Mat4f? {
     return roots.firstNotNullOfOrNull { root -> root.walkPoseNodes().firstOrNull { it.poseName == bone } }?.worldTransform
 }
 
+internal inline fun <reified T : Any> SceneObject.forEachEnabledAttachment(
+    noinline visit: (bone: String?, spec: T, holder: Mat4f) -> Unit,
+) = forEachEnabledAttachment(T::class.java, visit)
+
+internal fun <T : Any> SceneObject.forEachEnabledAttachment(
+    type: Class<T>,
+    visit: (bone: String?, spec: T, holder: Mat4f) -> Unit,
+) {
+    if (isRemoved || !isActive) return
+    val inverseRoot = MutableMat4f()
+    val hasInverse = worldTransform.invert(inverseRoot)
+    fun walk(node: SceneObject) {
+        if (node.isRemoved || !node.isActive) return
+        val canHold = node.modelSource == null || node.acceptsPose
+        if (canHold) {
+            var holder: Mat4f? = null
+            val boneName = when {
+                node === this -> null
+                node.modelSource != null -> node.poseName
+                else -> node.name
+            }
+            for ((id, component) in node.components) {
+                if (!type.isInstance(component) || !node.componentEnabled(id)) continue
+                val matrix = holder ?: (if (node === this) IDENTITY else if (hasInverse) inverseRoot.mul(node.worldTransform, MutableMat4f()) else node.worldTransform).also { holder = it }
+                visit(boneName, type.cast(component), matrix)
+            }
+        }
+        for (child in node.physicalChildren) walk(child)
+    }
+    walk(this)
+}
+
 internal fun DebugLines.Batch.colliders(colliders: List<EntityCollider>, selected: RigPartSelection?) {
     colliders.forEach { collider ->
         val isSelected = selected != null && selected.bone == collider.bone && selected.id == collider.name

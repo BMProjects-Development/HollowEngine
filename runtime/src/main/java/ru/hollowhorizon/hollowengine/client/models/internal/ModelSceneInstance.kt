@@ -68,7 +68,7 @@ class ModelSceneInstance private constructor(
     /** Animation target backed by this instance's scene objects. */
     fun poseTarget(rig: ModelRig = ModelRig.EMPTY): PoseTarget {
         target?.takeIf { it.rig == rig }?.let { return it }
-        return PoseTarget(poses, model.animationsByName, rig.boneByAlias, rig, model.molangDefaults)
+        return PoseTarget(poses, model.animationsByName, rig.boneByAlias, rig, model.molangDefaults, root = root)
             .also { target = it }
     }
 
