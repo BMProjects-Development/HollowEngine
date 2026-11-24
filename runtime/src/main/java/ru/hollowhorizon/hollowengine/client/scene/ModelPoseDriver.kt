@@ -29,13 +29,11 @@ internal class ModelPoseDriver(
     }
 
     private val grounding = RigGroundingState()
-    private val shownBones = LinkedHashMap<SceneObject, Boolean>()
+    private val montagePlayer = MontageScenePlayer()
 
     private var baseRig: ModelRig = ModelRig.EMPTY
     private var instanceRig: ModelRig? = null
     private var assetRig: ModelRig? = null
-    private var montageKey: List<Any> = emptyList()
-    private var pendingRig: ModelRig? = null
 
     private var settledRig: ModelRig? = null
     private var settledModel: AssetModel? = null
@@ -61,8 +59,6 @@ internal class ModelPoseDriver(
         assetRig = asset
         baseRig = asset.overlay(overlay)
         mount.rig = baseRig
-        montageKey = emptyList()
-        pendingRig = null
     }
 
     /** Advances animation, montages, rig poses, and IK constraints for [mount] once per [frame]. */
@@ -89,18 +85,14 @@ internal class ModelPoseDriver(
             return
         }
 
-        pendingRig?.let { next ->
-            pendingRig = null
-            mount.rig = next
-        }
-
         mount.ensureReady()
         mount.sceneRoot.ensureModelsReady()
         for (node in mount.scenePoseNodes.values) node.setMeshStretchScale(null)
         mount.sceneInstance.resetPose()
 
-        pipeline.evaluate(mount.poseTarget(), context)
-        layMontages(mount, context)
+        val poseTarget = mount.poseTarget()
+        pipeline.evaluate(poseTarget, context)
+        montagePlayer.apply(root, poseTarget, context.montages)
         if (readsEffectAnim) effectAnimation = context
         mount.sceneInstance.applyRigPose(mount.rig)
         mount.sceneInstance.applyRigConstraints(mount.rig, context, grounding, ::scaleNodeMeshes)
@@ -108,7 +100,7 @@ internal class ModelPoseDriver(
         mount.markPosed()
 
         val hasEffects = clientContext?.vfx?.hasDraws == true
-        val still = pipeline.isEmpty && !hasEffects && mount.rig.ikChains().isEmpty() && !hasNativeIkChains(mount)
+        val still = pipeline.isEmpty && !hasEffects && mount.rig.ikChains().isEmpty() && !hasNativeIkChains(mount) && !montagePlayer.isActive
         settledRig = if (still) mount.rig else null
         settledModel = mount.model
         settledSceneRevision = root.branchRevision
@@ -117,10 +109,8 @@ internal class ModelPoseDriver(
     }
 
     fun reset() {
-        shownBones.clear()
+        montagePlayer.clear()
         pipeline.resetTiming()
-        montageKey = emptyList()
-        pendingRig = null
         settledRig = null
         settledModel = null
         settledPipelineRevision = Int.MIN_VALUE
@@ -131,7 +121,7 @@ internal class ModelPoseDriver(
 
     private fun isSettled(mount: ClientModelMount): Boolean =
         settledRig != null &&
-            pendingRig == null &&
+            !montagePlayer.isActive &&
             pipeline.isEmpty &&
             settledPipelineRevision == pipeline.revision &&
             settledRig === mount.rig &&
@@ -139,36 +129,6 @@ internal class ModelPoseDriver(
 
     private fun hasNativeIkChains(mount: ClientModelMount): Boolean = mount.scenePoseNodes.values.any { node ->
         node.isActive && node.components.any { (id, c) -> c is IkChain && node.componentEnabled(id) }
-    }
-
-    private fun layMontages(mount: ClientModelMount, context: AnimatorEvaluationContext) {
-        showBones(mount, context)
-        if (context.montages.isEmpty() && montageKey.isEmpty()) return
-        val base = if (instanceRig != null || assetRig != null) baseRig else mount.rig
-        val laid = base.withMontages(context.montages)
-        if (laid.key == montageKey) mount.rig = laid.rig else pendingRig = laid.rig
-        montageKey = laid.key
-    }
-
-    private fun showBones(mount: ClientModelMount, context: AnimatorEvaluationContext) {
-        if (context.montages.isEmpty() && shownBones.isEmpty()) return
-        val keyed = HashMap<SceneObject, Boolean>()
-        val target = mount.poseTarget()
-        context.montages.forEach { moment ->
-            moment.montage.bones.forEach { track ->
-                if (track.property != MontageBoneProperty.VISIBLE) return@forEach
-                val node = target.node(track.bone) ?: return@forEach
-                keyed[node] = track.valueAt(moment.time).x >= 0.5f
-            }
-        }
-        shownBones.keys.filter { it !in keyed }.forEach { node ->
-            val previous = shownBones.remove(node)
-            if (previous != null && !node.isRemoved) node.setModelVisibility(previous)
-        }
-        keyed.forEach { (node, visible) ->
-            shownBones.getOrPut(node) { node.modelVisible }
-            if (node.modelVisible != visible) node.setModelVisibility(visible)
-        }
     }
 
     private fun parentWorldVersion(root: SceneObject): Int =

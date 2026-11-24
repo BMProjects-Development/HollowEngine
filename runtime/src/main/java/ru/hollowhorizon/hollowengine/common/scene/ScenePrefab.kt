@@ -202,9 +202,10 @@ class ScenePrefab private constructor(
             isRoot: Boolean,
             ops: MutableList<PrefabOp>,
         ) {
+            if (!isRoot && !node.isPersistent) return
             if (node.createdId != null) {
                 if (!isRoot) {
-                    val poseTag = SceneTreeData.writePose(node.localTransform)
+                    val poseTag = SceneTreeData.writePose(node.persistedPose)
                     val childSource = node.sceneSource
                     ops += if (childSource != null) {
                         PrefabOp.MountPrefab(
@@ -212,7 +213,7 @@ class ScenePrefab private constructor(
                             name = node.name,
                             prefab = childSource.location,
                             pose = poseTag,
-                            enabled = node.enabled,
+                            enabled = node.persistedNodeEnabled,
                             id = checkNotNull(node.createdId),
                         )
                     } else {
@@ -220,7 +221,7 @@ class ScenePrefab private constructor(
                             parent = path.dropLast(1),
                             name = node.name,
                             pose = poseTag,
-                            enabled = node.enabled,
+                            enabled = node.persistedNodeEnabled,
                             id = checkNotNull(node.createdId),
                         )
                     }
@@ -231,13 +232,14 @@ class ScenePrefab private constructor(
                 for (removedId in node.removedDefaults.orEmpty()) {
                     ops += PrefabOp.RemoveComponent(path, removedId)
                 }
-                for ((id, value) in node.components) {
+                for ((id, value) in node.persistedComponents()) {
                     if (node.isUnchangedDefault(id, value)) continue
-                    SceneComponentData.encode(value, node.componentEnabled(id), syncOnly = false)?.let { encoded ->
+                    SceneComponentData.encode(value, node.persistedComponentEnabled(id), syncOnly = false)?.let { encoded ->
                         ops += PrefabOp.SetComponent(path, id, encoded)
                     }
                 }
                 for (child in node.children) {
+                    if (!child.isPersistent) continue
                     val childPath = path + segmentOf(child)
                     captureNode(child, childPath, isRoot = false, ops)
                 }
@@ -248,19 +250,20 @@ class ScenePrefab private constructor(
             node.importedRestTransform?.let { pose ->
                 ops += PrefabOp.SetPose(path, SceneTreeData.writePose(pose))
             }
-            if (node.enabled != node.defaultEnabled) {
-                ops += PrefabOp.SetEnabled(path, node.enabled)
+            if (node.persistedNodeEnabled != node.defaultEnabled) {
+                ops += PrefabOp.SetEnabled(path, node.persistedNodeEnabled)
             }
             for (removedId in node.removedDefaults.orEmpty()) {
                 ops += PrefabOp.RemoveComponent(path, removedId)
             }
-            for ((id, value) in node.components) {
+            for ((id, value) in node.persistedComponents()) {
                 if (node.isUnchangedDefault(id, value)) continue
-                SceneComponentData.encode(value, node.componentEnabled(id), syncOnly = false)?.let { encoded ->
+                SceneComponentData.encode(value, node.persistedComponentEnabled(id), syncOnly = false)?.let { encoded ->
                     ops += PrefabOp.SetComponent(path, id, encoded)
                 }
             }
             for (child in node.children) {
+                if (!child.isPersistent) continue
                 captureNode(child, path + segmentOf(child), isRoot = false, ops)
             }
         }

@@ -15,9 +15,9 @@ internal object SceneComponentData {
     data class Value(val data: Any, val enabled: Boolean)
 
     fun write(owner: ComponentOwner, syncOnly: Boolean = false) = CompoundTag().apply {
-        for ((id, value) in owner.components) {
+        for ((id, value) in owner.persistedComponents()) {
             if (owner is SceneObject && owner.isUnchangedDefault(id, value)) continue
-            encode(value, owner.componentEnabled(id), syncOnly)?.let { put(id.toString(), it) }
+            encode(value, owner.persistedComponentEnabled(id), syncOnly)?.let { put(id.toString(), it) }
         }
     }
 
@@ -51,7 +51,7 @@ internal object SceneComponentData {
                 }
             }
         }
-        for ((id, value) in owner.components) {
+        for ((id, value) in owner.persistedComponents()) {
             if (!tag.contains(id.toString()) && (!syncOnly || synced(value)) &&
                 (owner !is SceneObject || !owner.isUnchangedDefault(id, value))
             ) {
@@ -68,7 +68,7 @@ internal object SceneComponentData {
         val data = tag.get("data") ?: return false
         val value = runCatching { NBTFormat.deserialize(type.serializer, data) }.getOrNull() ?: return false
         if (!owner.accepts(value)) return false
-        val current = owner.component(id)
+        val current = owner.persistedComponent(id)
         if (syncOnly && current != null && !synced(current)) return false
         val enabled = tag.getBoolean("enabled")
         if (!replace && current != null && current::class != value::class) return false
@@ -90,7 +90,7 @@ internal object SceneComponentData {
                 "Component ${value.data::class.simpleName} cannot be attached to a scene object"
             }
         }
-        val current = owner?.component(id) ?: return
+        val current = owner?.persistedComponent(id) ?: return
         require(typeOf(current) == typeOf(value.data)) { "Prefab component '$id' has a different type on '${owner.name}'" }
     }
 
@@ -100,10 +100,10 @@ internal object SceneComponentData {
 
     fun put(owner: ComponentOwner, id: UUID, value: Value) {
         val data = value.data
-        val current = owner.component(id)
+        val current = owner.persistedComponent(id)
         if (current != null && current::class == data::class && data !is Unresolved) {
-            owner.setComponent(id, data)
-            owner.setComponentEnabled(id, value.enabled)
+            if (current != data) owner.setComponent(id, data)
+            if (owner.persistedComponentEnabled(id) != value.enabled) owner.setComponentEnabled(id, value.enabled)
         } else {
             if (current == data && data is Unresolved) return
             if (current != null) owner.detach(id)

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.bedrock.MolangDefaults
@@ -7,6 +8,7 @@ import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.deg
+import java.util.IdentityHashMap
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator as evaluator
 
 class PoseTarget(
@@ -15,6 +17,7 @@ class PoseTarget(
     val aliases: Map<String, String> = emptyMap(),
     val rig: ModelRig = ModelRig.EMPTY,
     val molangDefaults: MolangDefaults = MolangDefaults.EMPTY,
+    val root: SceneObject? = null,
 ) {
     init {
         require(poseNodesByIndex.all { (index, node) -> index == node.poseIndex }) {
@@ -23,6 +26,12 @@ class PoseTarget(
     }
 
     private val masks = HashMap<BoneMask, Set<Int>>()
+
+    private val indicesByNode: Map<SceneObject, Int> by lazy {
+        IdentityHashMap<SceneObject, Int>(poseNodesByIndex.size).apply {
+            poseNodesByIndex.forEach { (index, node) -> put(node, index) }
+        }
+    }
 
     private val nodesByName: Map<String, Int> by lazy {
         buildMap {
@@ -36,7 +45,17 @@ class PoseTarget(
 
     fun nodeIndex(name: String): Int? = nodesByName[name]
 
+    fun nodeIndex(address: SceneAddress): Int? {
+        val resolved = when (address.instanceId) {
+            SceneAddress.SELF -> (root ?: return null).resolveRelative(address.importedPath)
+            else -> (root ?: poseNodesByIndex.values.firstOrNull())?.scene?.resolve(address)
+        } ?: return null
+        return indicesByNode[resolved]
+    }
+
     fun node(name: String): SceneObject? = nodeIndex(name)?.let(poseNodesByIndex::get)
+
+    fun node(address: SceneAddress): SceneObject? = nodeIndex(address)?.let(poseNodesByIndex::get)
 
     fun mask(mask: BoneMask): Set<Int> = masks.getOrPut(mask) {
         poseNodesByIndex.values.asSequence()

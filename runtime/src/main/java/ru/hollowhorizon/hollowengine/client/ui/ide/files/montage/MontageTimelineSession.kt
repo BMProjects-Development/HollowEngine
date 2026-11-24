@@ -594,7 +594,8 @@ internal class MontageTimelineSession(
         val properties = timeline.allProperties()
         val tracks = properties.mapNotNull { property ->
             val (bone, id, field) = parseField(property.id) ?: return@mapNotNull null
-            property.stored()?.let { MontageTrack(bone, id, field, it) }
+            val current = montage.tracks.firstOrNull { it.bone == bone && it.attachment == id && it.property == field }
+            property.stored()?.let { current?.copy(curves = it) ?: MontageTrack(bone, id, field, it) }
         }
         val bones = properties.mapNotNull { property ->
             val (bone, kind) = parseBone(property.id) ?: return@mapNotNull null
