@@ -156,7 +156,10 @@ internal fun vfxNodeMenu(document: VfxEditing, state: VfxNodeSelection, id: Stri
     )
     val node = id?.let(document.effect::node) ?: return listOf(add)
 
-    val siblings = document.effect.parentOf(node.id)?.children ?: document.effect.nodes
+    val parent = document.effect.parentOf(node.id)
+    val grand = parent?.let { document.effect.parentOf(it.id) }
+    val grandSiblings = grand?.children ?: document.effect.nodes
+    val siblings = parent?.children ?: document.effect.nodes
     val index = siblings.indexOfFirst { it.id == node.id }
     return listOf(
         add,
@@ -192,10 +195,12 @@ internal fun vfxNodeMenu(document: VfxEditing, state: VfxNodeSelection, id: Stri
         ) {
             document.edit { it.withShifted(node.id, 1) }
         },
-        UiDropdownItem(vfxText("move_out"), enabled = document.canEditStructure(node.id) && document.effect.parentOf(node.id) != null) {
-            val parent = document.effect.parentOf(node.id) ?: return@UiDropdownItem
-            val grand = document.effect.parentOf(parent.id)
-            val at = (grand?.children ?: document.effect.nodes).indexOfFirst { it.id == parent.id } + 1
+        UiDropdownItem(
+            vfxText("move_out"),
+            enabled = document.canEditStructure(node.id) && parent != null && grandSiblings.none { it.name == node.name }
+        ) {
+            val targetParent = parent ?: return@UiDropdownItem
+            val at = grandSiblings.indexOfFirst { it.id == targetParent.id } + 1
             document.edit { it.withMoved(node.id, grand?.id, at) }
         },
         UiDropdownItem(
@@ -221,7 +226,7 @@ internal fun handleVfxNodeKey(
     if (!repeat && UndoKeys.handle(document.history, key, modifiers)) return true
     val id = state.selected ?: return false
     return when {
-        HollowKeys.DELETE.matches(key, modifiers) -> remove(document, state, id).let { true }
+        HollowKeys.DELETE.matches(key, modifiers) && document.canEditStructure(id) -> remove(document, state, id).let { true }
         HollowKeys.RENAME.matches(key, modifiers) && document.canEditStructure(id) -> rename(state, id).let { true }
         HollowKeys.DUPLICATE.matches(key, modifiers) && !repeat -> duplicate(document, state, id).let { true }
         HollowKeys.MOVE_UP.matches(key, modifiers) && document.canEditStructure(id) -> document.edit { it.withShifted(id, -1) }.let { true }

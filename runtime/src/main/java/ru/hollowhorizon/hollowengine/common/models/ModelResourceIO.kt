@@ -15,10 +15,13 @@ object ModelResourceIO {
             runCatching { Files.getLastModifiedTime(it).toMillis() }.getOrDefault(-1L)
         } ?: -1L
 
-    fun open(location: ResourceLocation): InputStream =
+    fun openLocal(location: ResourceLocation): InputStream? =
         folderPath(location)
             ?.takeIf(Files::isRegularFile)
             ?.let(Files::newInputStream)
+
+    fun open(location: ResourceLocation): InputStream =
+        openLocal(location)
             ?: classpathResource(location)
             ?: throw FileNotFoundException("Resource $location not found")
 

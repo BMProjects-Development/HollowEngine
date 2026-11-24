@@ -92,6 +92,7 @@ private fun NodeHead(document: VfxEditing, node: VfxNodeSpec) {
             modifier = Modifier.tooltipOnHover(vfxText("enabled")),
             onCheckedChange = { document.replace(node.withCommon(enabled = it)) },
         )
+        val siblings = document.effect.parentOf(node.id)?.children ?: document.effect.nodes
         TextField(
             value = draft,
             readOnly = !document.canEditStructure(node.id),
@@ -103,7 +104,9 @@ private fun NodeHead(document: VfxEditing, node: VfxNodeSpec) {
             onChange = { typed ->
                 draft = typed
                 val trimmed = typed.trim()
-                if (trimmed.isNotEmpty() && trimmed != node.name) document.replace(node.withCommon(name = trimmed))
+                if (trimmed.isNotEmpty() && trimmed != node.name && siblings.none { it.id != node.id && it.name == trimmed }) {
+                    document.replace(node.withCommon(name = trimmed))
+                }
             },
         )
         if (node is VfxParticleRendererSpec) {

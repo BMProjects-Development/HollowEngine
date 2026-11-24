@@ -19,6 +19,8 @@ import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import java.io.DataInputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.UUID
 
 /**
@@ -384,6 +386,18 @@ class ScenePrefab private constructor(
             val rollback = ArrayDeque<() -> Unit>()
             val pendingComponentWrites = ArrayList<Triple<SceneObject, UUID, SceneComponentData.Value>>()
             val pendingActivations = ArrayList<SceneObject>()
+            val attemptedSourceMounts = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
+
+            fun resolveAndMount(start: SceneObject, rel: List<ScenePathSegment>): SceneObject? {
+                var current = start
+                for (segment in rel) {
+                    if (current.sceneSource != null && !current.sourceReady && attemptedSourceMounts.add(current)) {
+                        current.mountSceneSource()
+                    }
+                    current = current.resolveChild(segment) ?: return null
+                }
+                return current
+            }
 
             fun lookupTarget(path: List<ScenePathSegment>): SceneObject? {
                 nodesByPath[path]?.let { return it }
@@ -391,9 +405,9 @@ class ScenePrefab private constructor(
                     if (path.size < createdRootPath.size) return null
                     val branchRoot = nodesByPath[createdRootPath] ?: return null
                     val rel = path.subList(createdRootPath.size, path.size)
-                    return branchRoot.resolveRelative(rel, loadSources = true)?.also { nodesByPath[path] = it }
+                    return resolveAndMount(branchRoot, rel)?.also { nodesByPath[path] = it }
                 }
-                return owner.resolveRelative(path, loadSources = true)?.also { nodesByPath[path] = it }
+                return resolveAndMount(owner, path)?.also { nodesByPath[path] = it }
             }
 
             try {

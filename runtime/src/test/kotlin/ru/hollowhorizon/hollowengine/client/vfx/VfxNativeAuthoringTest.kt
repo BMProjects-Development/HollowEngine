@@ -1,16 +1,24 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
+import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtIo
+import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
+import net.minecraft.server.packs.PackLocationInfo
+import net.minecraft.server.packs.PackType
+import net.minecraft.server.packs.PathPackResources
+import net.minecraft.server.packs.repository.PackSource
+import net.minecraft.server.packs.resources.MultiPackResourceManager
 import net.minecraft.server.packs.resources.ResourceManager
+import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxTimelineSession
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxTimelineSession
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
@@ -18,23 +26,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSync
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.toReadablePath
-import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
-import ru.hollowhorizon.hollowengine.common.models.MaterialRef
-import ru.hollowhorizon.hollowengine.common.models.Mesh
-import ru.hollowhorizon.hollowengine.common.models.MeshSource
-import ru.hollowhorizon.hollowengine.common.scene.PrefabSource
-import ru.hollowhorizon.hollowengine.common.scene.PrefabOp
-import ru.hollowhorizon.hollowengine.common.scene.PrefabOpEditor
-import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
-import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
-import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
-import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
-import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
-import ru.hollowhorizon.hollowengine.common.scene.applyTo
-import ru.hollowhorizon.hollowengine.common.scene.editComponentData
+import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -42,22 +35,25 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.nio.file.Files
-import java.util.UUID
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import java.util.*
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlin.io.path.createDirectories
+import kotlin.io.path.writeBytes
+import kotlin.io.path.writeText
+import kotlin.test.*
 
 class VfxNativeAuthoringTest {
     private val descriptors = VfxNodeTypes.all.map { nodeDescriptor(it) } + listOf(
-        ComponentDescriptor("test:native_mesh".rl, Mesh::class, Mesh.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor("test:native_vfx".rl, VfxComponent::class, VfxComponent.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor("test:native_curves".rl, VfxCurves::class, VfxCurves.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
+        ComponentDescriptor(
+            "test:native_mesh".rl, Mesh::class, Mesh.serializer(), syncPolicy = ComponentSyncPolicy.SYNC
+        ),
+        ComponentDescriptor(
+            "test:native_vfx".rl, VfxComponent::class, VfxComponent.serializer(), syncPolicy = ComponentSyncPolicy.SYNC
+        ),
+        ComponentDescriptor(
+            "test:native_curves".rl, VfxCurves::class, VfxCurves.serializer(), syncPolicy = ComponentSyncPolicy.SYNC
+        ),
     )
 
     @BeforeTest
@@ -69,7 +65,8 @@ class VfxNativeAuthoringTest {
     @Test
     fun `timeline commit retains tracks whose target is unavailable`() {
         HollowIdeVfxDocument(legacy()).use { document ->
-            val missing = VfxTrack("missing", VfxProperty.POSITION, listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 9f)))))
+            val missing =
+                VfxTrack("missing", VfxProperty.POSITION, listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 9f)))))
             document.edit { it.copy(timeline = it.timeline.copy(tracks = it.timeline.tracks + missing)) }
             val session = VfxTimelineSession(document, VfxPreviewState())
             session.sync()
@@ -142,9 +139,14 @@ class VfxNativeAuthoringTest {
                 }
                 document.history.breakMerge()
                 document.edit { it.copy(timeline = before.copy(tracks = changed)) }
-                assertEquals(7f, document.effect.timeline.track("plane", VfxProperty.POSITION)?.curves?.single()?.keys?.single()?.value)
+                assertEquals(
+                    7f, document.effect.timeline.track(
+                        "plane", VfxProperty.POSITION
+                    )?.curves?.single()?.keys?.single()?.value
+                )
                 session.sync()
-                fun curveValue() = session.timeline.allProperties().first { it.id == "plane|${VfxProperty.POSITION}" }.curves.first().keyframes.single().value
+                fun curveValue() = session.timeline.allProperties()
+                    .first { it.id == "plane|${VfxProperty.POSITION}" }.curves.first().keyframes.single().value
                 assertEquals(7f, curveValue())
                 assertTrue(document.history.undo())
                 assertEquals(before, document.effect.timeline)
@@ -158,15 +160,26 @@ class VfxNativeAuthoringTest {
                 assertTrue(missing in ScenePrefab.read(saved.inputStream()).ops)
             }
             // A source edit remains visible alongside the local enable and curve overrides.
-            base = VfxBranch.import(VfxEffect(nodes = listOf(
-                VfxEmitterSpec(id = "emitter", emission = VfxEmission(rate = VfxValue.Const(50f)),
-                    children = listOf(VfxPlaneSpec(id = "plane"))),
-            )))
+            base = VfxBranch.import(
+                VfxEffect(
+                    nodes = listOf(
+                        VfxEmitterSpec(
+                            id = "emitter",
+                            emission = VfxEmission(rate = VfxValue.Const(50f)),
+                            children = listOf(VfxPlaneSpec(id = "plane"))
+                        ),
+                    )
+                )
+            )
             HollowIdeVfxDocument(saved).use { reopened ->
                 assertNull(reopened.error)
                 assertFalse(assertNotNull(reopened.node("plane")).enabled)
                 assertEquals(VfxValue.Const(50f), (reopened.effect.node("emitter") as VfxEmitterSpec).emission.rate)
-                assertEquals(7f, reopened.effect.timeline.track("plane", VfxProperty.POSITION)?.curves?.single()?.keys?.single()?.value)
+                assertEquals(
+                    7f, reopened.effect.timeline.track(
+                        "plane", VfxProperty.POSITION
+                    )?.curves?.single()?.keys?.single()?.value
+                )
                 assertTrue(reopened.diagnostics.any { it.op == missing })
             }
         } finally {
@@ -201,12 +214,15 @@ class VfxNativeAuthoringTest {
                 assertNull(independent.sceneSource)
                 val nested = ScenePathSegment("nested", 1)
                 val emitter = ScenePathSegment(linked.children.single().name, 1)
-                val variantPrefab = ScenePrefab.of(base = location.toString(), ops = listOf(
-                    PrefabOp.MountPrefab(name = nested.name, prefab = nestedId.toString()),
-                    PrefabOp.SetEnabled(listOf(nested, emitter), false),
-                ))
+                val variantPrefab = ScenePrefab.of(
+                    base = location.toString(), ops = listOf(
+                        PrefabOp.MountPrefab(name = nested.name, prefab = nestedId.toString()),
+                        PrefabOp.SetEnabled(listOf(nested, emitter), false),
+                    )
+                )
                 Files.newOutputStream(variant).use(variantPrefab::write)
-                val variantEdit = assertNotNull(SceneAssetDrop.copyInsertion(HollowIdeFileDrag(variant.toReadablePath()), root))
+                val variantEdit =
+                    assertNotNull(SceneAssetDrop.copyInsertion(HollowIdeFileDrag(variant.toReadablePath()), root))
                 assertTrue(variantEdit.applyTo(root, syncOnly = true))
                 val variantCopy = assertNotNull(scene.resolve(SceneAddress(variantEdit.id)))
                 assertNull(variantCopy.sceneSource)
@@ -219,7 +235,8 @@ class VfxNativeAuthoringTest {
                 val instance = VfxInstance(linked, "linked", VfxEnvironment.EMPTY)
                 assertTrue(instance.adoptScenePlacement(linked))
                 val local = linked.create("local")
-                val updated = VfxBranch.import(VfxEffect(nodes = listOf(VfxPlaneSpec(id = "replacement", name = "updated"))))
+                val updated =
+                    VfxBranch.import(VfxEffect(nodes = listOf(VfxPlaneSpec(id = "replacement", name = "updated"))))
                 Files.newOutputStream(path).use(updated::write)
                 ScenePrefabs.reloadEffect(location, LogicalSide.CLIENT, ResourceManager.Empty.INSTANCE)
                 assertTrue(linked.children.any { it.name == "updated" })
@@ -262,7 +279,10 @@ class VfxNativeAuthoringTest {
                 val target = assertNotNull(reopened.node("plane"))
                 assertEquals(plane.address, target.address)
                 assertEquals(replacement, target.component(mesh.key))
-                assertEquals(VfxProperty.POSITION, target.components.values.filterIsInstance<VfxCurves>().single().tracks.single().property)
+                assertEquals(
+                    VfxProperty.POSITION,
+                    target.components.values.filterIsInstance<VfxCurves>().single().tracks.single().property
+                )
                 assertEquals(target.address, reopened.root.scene.resolve(target.address)?.address)
                 val instance = VfxInstance(reopened.root, "native", VfxEnvironment.EMPTY)
                 instance.update(0.2f)
@@ -455,6 +475,235 @@ class VfxNativeAuthoringTest {
         }
     }
 
+    @Test
+    fun `vfx assets stay excluded from prefab catalog across resource packs, addon jars, and effect reloads`() {
+        val packDir = Files.createTempDirectory("vfx-catalog-pack")
+        val jarPath = Files.createTempFile("vfx-catalog-addon", ".jar")
+        val addonNamespace = "vfx_addon_catalog"
+        val packNamespace = "vfx_pack_catalog"
+        try {
+            packDir.resolve("assets/$packNamespace/prefabs").createDirectories().resolve("prop.prefab").writeText("")
+            packDir.resolve("assets/$packNamespace/vfx").createDirectories().resolve("spark.vfx").writeBytes(legacy())
+
+            ZipOutputStream(Files.newOutputStream(jarPath)).use { zip ->
+                zip.putNextEntry(ZipEntry("prefabs/hero.prefab"))
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("assets/$addonNamespace/vfx/flare.vfx"))
+                zip.write(legacy())
+                zip.closeEntry()
+            }
+
+            ScenePrefabs.register(AddonPrefabSource(addonNamespace, jarPath.toFile()))
+            val pack = PathPackResources(
+                PackLocationInfo("vfx-catalog-test", Component.literal("Test"), PackSource.DEFAULT, Optional.empty()),
+                packDir,
+            )
+            MultiPackResourceManager(PackType.CLIENT_RESOURCES, listOf(pack)).use { manager ->
+                ScenePrefabs.reloadResourcePrefabs(LogicalSide.CLIENT, manager)
+                val catalog = ScenePrefabs.list()
+                assertTrue("$packNamespace:prop".rl in catalog)
+                assertTrue("$addonNamespace:hero".rl in catalog)
+                assertFalse("$packNamespace:vfx/spark.vfx".rl in catalog)
+                assertFalse("$addonNamespace:vfx/flare.vfx".rl in catalog)
+
+                val sparkId = "$packNamespace:vfx/spark.vfx".rl
+                val flareId = "$addonNamespace:vfx/flare.vfx".rl
+                assertTrue(sparkId in ScenePrefabs.clientEffects())
+                assertNotNull(ScenePrefabs.get(sparkId, LogicalSide.CLIENT))
+                assertNotNull(ScenePrefabs.get(flareId, LogicalSide.CLIENT))
+
+                ScenePrefabs.reloadEffect(sparkId, LogicalSide.CLIENT, manager)
+                assertFalse(sparkId in ScenePrefabs.list())
+            }
+        } finally {
+            ScenePrefabs.unregister(addonNamespace)
+            ScenePrefabs.clearResourcePrefabs()
+            VfxAssets.onAssetsReloaded()
+            jarPath.toFile().delete()
+            packDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `reloadEffect prefers saved local sandbox file and reloads matching VfxScene and SceneVfx playbacks`() {
+        val packDir = Files.createTempDirectory("vfx-hot-reload-pack")
+        val ns = "test_vfx_hot"
+        val hotId = "$ns:vfx/hot.vfx".rl
+        val derivedId = "$ns:vfx/derived.vfx".rl
+        val otherId = "$ns:vfx/other.vfx".rl
+        val sandboxHot = DirectoryManager.HOLLOW_ENGINE.resolve("assets/$ns/vfx/hot.vfx")
+        val sandboxDerived = DirectoryManager.HOLLOW_ENGINE.resolve("assets/$ns/vfx/derived.vfx")
+
+        fun bytesFor(rate: Float): ByteArray = VfxFormat.write(
+            VfxEffect(
+                nodes = listOf(
+                    VfxEmitterSpec(
+                        id = "emitter",
+                        emission = VfxEmission(rate = VfxValue.Const(rate)),
+                        children = listOf(VfxPlaneSpec(id = "plane")),
+                    ),
+                ),
+            ),
+        ).encodeToByteArray()
+
+        val unregister = ClientSceneContext.registerSystem(VfxComponent::class, ::SceneVfx)
+        val context = ClientSceneContext()
+        val scene = Scene(context)
+        val vfxScene = VfxScene(VfxEnvironment.EMPTY)
+        try {
+            packDir.resolve("assets/$ns/vfx").createDirectories().apply {
+                resolve("hot.vfx").writeBytes(bytesFor(12f))
+                resolve("other.vfx").writeBytes(bytesFor(5f))
+            }
+            Files.createDirectories(sandboxDerived.parent)
+            Files.newOutputStream(sandboxDerived).use(ScenePrefab.of(base = hotId.toString())::write)
+
+            val pack = PathPackResources(
+                PackLocationInfo("vfx-hot-test", Component.literal("Hot"), PackSource.DEFAULT, Optional.empty()),
+                packDir,
+            )
+            MultiPackResourceManager(PackType.CLIENT_RESOURCES, listOf(pack)).use { manager ->
+                ScenePrefabs.reloadResourcePrefabs(LogicalSide.CLIENT, manager)
+
+                val hotPlayback = assertNotNull(vfxScene.play(1, hotId.toString(), Vec3.ZERO, null, CompoundTag()))
+                val derivedPlayback =
+                    assertNotNull(vfxScene.play(2, derivedId.toString(), Vec3.ZERO, null, CompoundTag()))
+                val otherPlayback = assertNotNull(vfxScene.play(3, otherId.toString(), Vec3.ZERO, null, CompoundTag()))
+                val initialHotInstance = hotPlayback.instance
+                val initialDerivedInstance = derivedPlayback.instance
+                val initialOtherInstance = otherPlayback.instance
+
+                val owner = scene.create("emitter_holder")
+                owner.attach(VfxComponent(effect = hotId.toString(), autoPlay = true))
+                val system = assertNotNull(context.vfx)
+                system.updatePreview(0.1f, null)
+                val beforeFrame = RenderFrame(isPreview = true)
+                context.collect(beforeFrame, Matrix4f())
+                val initialBoundInstance = beforeFrame.vfxOrNull()!!.bindings.single().instance
+                assertEquals(
+                    VfxValue.Const(12f),
+                    (assertNotNull(VfxAssets[hotId]).node("emitter") as VfxEmitterSpec).emission.rate
+                )
+
+                // Modify only the local sandbox file while ResourceManager still serves rate = 12f.
+                Files.createDirectories(sandboxHot.parent)
+                Files.write(sandboxHot, bytesFor(77f))
+                ScenePrefabs.reloadEffect(hotId, LogicalSide.CLIENT, manager)
+                vfxScene.reloadEffect(hotId)
+
+                assertEquals(
+                    VfxValue.Const(77f),
+                    (assertNotNull(VfxAssets[hotId]).node("emitter") as VfxEmitterSpec).emission.rate
+                )
+                assertFalse(hotPlayback.instance === initialHotInstance)
+                assertFalse(derivedPlayback.instance === initialDerivedInstance)
+                assertTrue(otherPlayback.instance === initialOtherInstance)
+                assertEquals(
+                    VfxValue.Const(77f),
+                    assertIs<VfxEmitterSpec>(hotPlayback.instance.node("emitter")?.spec).emission.rate
+                )
+
+                system.updatePreview(0.1f, null)
+                val afterFrame = RenderFrame(isPreview = true)
+                context.collect(afterFrame, Matrix4f())
+                val updatedBoundInstance = afterFrame.vfxOrNull()!!.bindings.single().instance
+                assertFalse(updatedBoundInstance === initialBoundInstance)
+                assertEquals(
+                    VfxValue.Const(77f),
+                    assertIs<VfxEmitterSpec>(updatedBoundInstance.node("emitter")?.spec).emission.rate,
+                )
+            }
+        } finally {
+            vfxScene.clear()
+            scene.close()
+            unregister.close()
+            Files.deleteIfExists(sandboxHot)
+            Files.deleteIfExists(sandboxDerived)
+            DirectoryManager.HOLLOW_ENGINE.resolve("assets/$ns").toFile().deleteRecursively()
+            ScenePrefabs.clearResourcePrefabs()
+            VfxAssets.onAssetsReloaded()
+            packDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `Vfx document handles colliding renames, colliding move_out, and prunes empty VfxCurves`() {
+        val effect = VfxEffect(
+            nodes = listOf(
+                VfxEmitterSpec(
+                    id = "emitterA",
+                    name = "A",
+                    children = listOf(VfxPlaneSpec(id = "childP", name = "shared")),
+                ),
+                VfxEmitterSpec(id = "emitterB", name = "shared"),
+            ),
+            timeline = VfxTimelineSpec(
+                tracks = listOf(
+                    VfxTrack(
+                        "emitterB", VfxProperty.RATE, listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 5f))))
+                    )
+                ),
+            ),
+        )
+        HollowIdeVfxDocument(VfxFormat.write(effect).encodeToByteArray()).use { document ->
+            document.edit { it.withNode(assertNotNull(it.node("emitterB")).withCommon(name = "A")) }
+            assertEquals("shared", assertNotNull(document.effect.node("emitterB")).name)
+
+            document.edit { it.withMoved("childP", null, 0) }
+            assertNull(document.effect.parentOf("childP"))
+            val moved = assertNotNull(document.effect.node("childP"))
+            assertEquals("shared (2)", moved.name)
+            assertEquals(document.effect.nodes.size, document.effect.nodes.map { it.name }.distinct().size)
+
+            document.edit { it.copy(timeline = it.timeline.copy(tracks = emptyList())) }
+            val emitterNode = assertNotNull(document.node("emitterB"))
+            assertTrue(emitterNode.components.values.none { it is VfxCurves })
+            assertTrue(document.prefab.ops.none {
+                it is PrefabOp.SetComponent && it.id !in emitterNode.components && it.component.toString()
+                    .contains("VfxCurves")
+            })
+
+            HollowIdeVfxDocument(document.encode()).use { reopened ->
+                assertTrue(assertNotNull(reopened.node("emitterB")).components.values.none { it is VfxCurves })
+                assertEquals("shared (2)", assertNotNull(reopened.effect.node("childP")).name)
+            }
+        }
+    }
+
+    @Test
+    fun `resolveRelative stays read-only and ScenePrefab applyOps attempts pending mount once`() {
+        val modelId = "test_pending_once:models/hero.glb".rl
+        val previousPending = ModelPrefabImporter.clientPendingCheck
+        var pendingCalls = 0
+        try {
+            ModelPrefabImporter.invalidate(LogicalSide.CLIENT)
+            ModelPrefabImporter.clientPendingCheck = { loc ->
+                if (loc == modelId) pendingCalls++
+                loc == modelId
+            }
+
+            val prefab = ScenePrefab.of(
+                base = modelId.toString(),
+                ops = listOf(
+                    PrefabOp.SetEnabled(listOf(ScenePathSegment("BoneA")), false),
+                    PrefabOp.SetEnabled(listOf(ScenePathSegment("BoneB")), false),
+                    PrefabOp.SetEnabled(listOf(ScenePathSegment("BoneC")), false),
+                ),
+            )
+            Scene(SceneContext.CLIENT_DATA).use { scene ->
+                val owner = scene.create("holder")
+                prefab.applyTo(owner)
+                assertEquals(1, pendingCalls)
+
+                assertNull(owner.resolveRelative(listOf(ScenePathSegment("BoneA"))))
+                assertEquals(1, pendingCalls)
+            }
+        } finally {
+            ModelPrefabImporter.clientPendingCheck = previousPending
+            ModelPrefabImporter.invalidate(LogicalSide.CLIENT)
+        }
+    }
+
     private fun legacy(): ByteArray {
         val emitter = VfxEmitterSpec(
             id = "emitter",
@@ -465,7 +714,11 @@ class VfxNativeAuthoringTest {
             VfxTrack("plane", VfxProperty.POSITION, listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 2f))))),
             VfxTrack("emitter", VfxProperty.RATE, listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 24f))))),
         )
-        return ("\n" + VfxFormat.write(VfxEffect(nodes = listOf(emitter), timeline = VfxTimelineSpec(tracks = tracks)))).encodeToByteArray()
+        return ("\n" + VfxFormat.write(
+            VfxEffect(
+                nodes = listOf(emitter), timeline = VfxTimelineSpec(tracks = tracks)
+            )
+        )).encodeToByteArray()
     }
 
     private fun <S : VfxNodeSpec> nodeDescriptor(type: VfxNodeType<S>) =
