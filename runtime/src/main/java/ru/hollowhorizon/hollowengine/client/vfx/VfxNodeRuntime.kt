@@ -13,10 +13,10 @@ import java.util.UUID
 import kotlin.math.sqrt
 
 /**
- * One node of a playing effect: where it is, whether it is on, and whatever its kind does.
+ * One node of a playing effect: where it is, whether it is on, and whatever its optional [spec] does.
  */
 class VfxNodeRuntime(
-    val spec: VfxNodeSpec,
+    val spec: VfxNodeSpec?,
     internal val sceneObject: SceneObject,
     val instance: VfxInstance,
     val expressions: VfxExpressions,
@@ -28,7 +28,7 @@ class VfxNodeRuntime(
     internal val authoredCurves: List<VfxNodeCurve> = emptyList(),
 ) {
     val address: SceneAddress = sceneObject.address
-    val alias: String = spec.id.ifBlank { VfxBranch.alias(sceneObject) }
+    val key: String = address.keyString()
     val frame = VfxFrame()
     val parent: VfxNodeRuntime?
         get() = sceneObject.parent?.takeIf { it !== instance.sceneRoot }?.let { instance.runtimeFor(it) }
@@ -36,11 +36,11 @@ class VfxNodeRuntime(
     private val cachedPose = TrsTransformF().set(sceneObject.localTransform)
 
     /** What the author wrote for this node; the timeline starts from it every frame. */
-    var authoredEnabled: Boolean = spec.enabled
-    var authoredTransform: VfxTransform = spec.transform
+    var authoredEnabled: Boolean = sceneObject.enabled
+    var authoredTransform: VfxTransform = VfxBranch.nodeTransform(sceneObject)
 
-    var enabled: Boolean = spec.enabled
-    var transform: VfxTransform = spec.transform
+    var enabled: Boolean = authoredEnabled
+    var transform: VfxTransform = authoredTransform
 
     /**
      * What the timeline writes into the values of this node. Only the properties that actually have
@@ -71,7 +71,7 @@ class VfxNodeRuntime(
 
     internal fun refreshAuthoredPlacement() {
         cachedPose.set(sceneObject.localTransform)
-        authoredTransform = VfxBranch.nodeTransform(sceneObject, VfxBranch.settings(sceneObject) ?: spec)
+        authoredTransform = VfxBranch.nodeTransform(sceneObject)
         authoredEnabled = sceneObject.enabled
     }
 
@@ -97,7 +97,7 @@ class VfxNodeRuntime(
             currentPose.scale != cachedPose.scale
         ) {
             cachedPose.set(currentPose)
-            authoredTransform = VfxBranch.nodeTransform(sceneObject, VfxBranch.settings(sceneObject) ?: spec)
+            authoredTransform = VfxBranch.nodeTransform(sceneObject)
         }
         authoredEnabled = sceneObject.enabled
         enabled = authoredEnabled
@@ -194,7 +194,8 @@ object VfxNodeRuntimes {
     fun register(typeId: String, factory: VfxNodeFactory): ExtensionHandle = point.register(typeId.rl, factory)
 
     fun create(node: VfxNodeRuntime): VfxNodeBehavior? {
-        val type = VfxNodeTypes.of(node.spec) ?: return null
+        val spec = node.spec ?: return null
+        val type = VfxNodeTypes.of(spec) ?: return null
         return point.find(type.key)?.create(node)
     }
 }

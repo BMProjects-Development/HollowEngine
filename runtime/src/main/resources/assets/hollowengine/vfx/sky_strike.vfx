@@ -1,196 +1,668 @@
 {
-  "nodes": [
+  ops: [
     {
-      "type": "hollowengine:vfx/beam",
-      "id": "pillar",
-      "name": "Pillar",
-      "material": {
-        "texture": "hollowengine:textures/particle/white.png",
-        "blend": "ADDITIVE",
-        "glow": 2.5
-      },
-      "tint": {
-        "type": "solid",
-        "color": {
-          "g": 0.8,
-          "b": 0.4
-        }
-      },
-      "end": [
-        0.0,
-        200.0,
-        0.0
-      ],
-      "width": {
-        "type": "expr",
-        "source": "2.4 * clamp(p.age * 6, 0, 1) * clamp(1 - (p.age - 0.8) / 1.2, 0, 1) * (1 - 0.4 * p.progress)"
-      },
-      "segments": 32,
-      "noise": {
-        "type": "const",
-        "value": 0.25
-      },
-      "noiseFrequency": 0.05,
-      "noiseSpeed": 6.0
+      set_component: {
+        component: {
+          data: {
+            activeWhile: {
+              source: ""
+            },
+            autoPlay: 1b,
+            emitting: 1b,
+            timeline: {
+              duration: 7.0f,
+              events: [],
+              loop: 1b,
+              sections: [],
+              tracks: []
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx"
+        },
+        id: {
+          least: -7529848922187687776L,
+          most: -8316997529063770700L
+        },
+        path: []
+      }
     },
     {
-      "type": "hollowengine:vfx/beam",
-      "id": "pillar-core",
-      "name": "Pillar Core",
-      "material": {
-        "texture": "hollowengine:textures/particle/white.png",
-        "blend": "ADDITIVE",
-        "glow": 1.5
-      },
-      "end": [
-        0.0,
-        200.0,
-        0.0
-      ],
-      "width": {
-        "type": "expr",
-        "source": "0.7 * clamp(p.age * 6, 0, 1) * clamp(1 - (p.age - 0.8) / 1.2, 0, 1) * (1 - 0.4 * p.progress)"
-      },
-      "segments": 2
-    },
-    {
-      "type": "hollowengine:vfx/sphere",
-      "id": "flash",
-      "name": "Ground Flash",
-      "transform": {
-        "scale": [
-          0.0,
-          0.0,
-          0.0
-        ]
-      },
-      "material": {
-        "texture": "hollowengine:textures/particle/white.png",
-        "blend": "ADDITIVE",
-        "glow": 3.0
-      },
-      "tint": {
-        "type": "solid",
-        "color": {
-          "g": 0.8,
-          "b": 0.4
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -4915745689003110905L,
+          most: -8087996040019756604L
+        },
+        name: "Pillar",
+        parent: [],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
         }
       }
     },
     {
-      "type": "hollowengine:vfx/sky",
-      "id": "sky",
-      "name": "Golden Sky",
-      "uniforms": [
-        {
-          "name": "Radius",
-          "value": {
-            "type": "float",
-            "value": {
-              "type": "expr",
-              "source": "clamp((p.age - 0.25) * 70, 0, 180)"
+      set_component: {
+        component: {
+          data: {
+            end: [
+              0.0f,
+              200.0f,
+              0.0f
+            ],
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 2.5f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/white.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            noise: {
+              const: {
+                value: 0.25f
+              }
+            },
+            noiseFrequency: 0.05f,
+            noiseSpeed: 6.0f,
+            segments: 32,
+            target: 1b,
+            tileLength: 1.0f,
+            tint: {
+              solid: {
+                color: {
+                  a: 1.0f,
+                  b: 0.4f,
+                  g: 0.8f,
+                  r: 1.0f
+                }
+              }
+            },
+            uvMode: "STRETCH",
+            uvScroll: 0.0f,
+            width: {
+              expr: {
+                source: "2.4 * clamp(p.age * 6, 0, 1) * clamp(1 - (p.age - 0.8) / 1.2, 0, 1) * (1 - 0.4 * p.progress)"
+              }
             }
-          }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/beam"
         },
-        {
-          "name": "Width",
-          "value": {
-            "type": "float",
-            "value": {
-              "type": "const",
-              "value": 8.0
-            }
-          }
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
         },
-        {
-          "name": "Opacity",
-          "value": {
-            "type": "float",
-            "value": {
-              "type": "expr",
-              "source": "clamp((7 - p.age) / 1.5, 0, 1)"
-            }
+        path: [
+          {
+            name: "Pillar",
+            occurrence: 1
           }
-        }
-      ]
+        ]
+      }
     },
     {
-      "type": "hollowengine:vfx/camera_shake",
-      "id": "shake",
-      "strength": {
-        "type": "expr",
-        "source": "max(0, 1 - p.age * 1.5) * clamp(1 - n.camera_distance / 64, 0, 1) * 2.5"
-      },
-      "frequency": {
-        "type": "const",
-        "value": 18.0
-      },
-      "amplitude": [
-        1.2,
-        1.2,
-        1.6
-      ]
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -7088652272723732986L,
+          most: 3083717566600853860L
+        },
+        name: "Pillar Core",
+        parent: [],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            end: [
+              0.0f,
+              200.0f,
+              0.0f
+            ],
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 1.5f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/white.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            noise: {
+              const: {
+                value: 0.0f
+              }
+            },
+            noiseFrequency: 1.5f,
+            noiseSpeed: 4.0f,
+            segments: 2,
+            target: 1b,
+            tileLength: 1.0f,
+            tint: {
+              solid: {
+                color: {
+                  a: 1.0f,
+                  b: 1.0f,
+                  g: 1.0f,
+                  r: 1.0f
+                }
+              }
+            },
+            uvMode: "STRETCH",
+            uvScroll: 0.0f,
+            width: {
+              expr: {
+                source: "0.7 * clamp(p.age * 6, 0, 1) * clamp(1 - (p.age - 0.8) / 1.2, 0, 1) * (1 - 0.4 * p.progress)"
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/beam"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Pillar Core",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -8828571662812574017L,
+          most: 9070233832360066154L
+        },
+        name: "Ground Flash",
+        parent: [],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            0.0f,
+            0.0f,
+            0.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            alignToVelocity: 0b,
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 3.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/white.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            particle: {
+              color: {
+                solid: {
+                  color: {
+                    a: 1.0f,
+                    b: 1.0f,
+                    g: 1.0f,
+                    r: 1.0f
+                  }
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            segments: 24,
+            tint: {
+              solid: {
+                color: {
+                  a: 1.0f,
+                  b: 0.4f,
+                  g: 0.8f,
+                  r: 1.0f
+                }
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/sphere"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Ground Flash",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            material: {
+              default: {}
+            },
+            source: {
+              procedural: {
+                caps: 0b,
+                mesh: "hollowengine:sphere",
+                segments: 24
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:mesh"
+        },
+        id: {
+          least: -7295588670963757347L,
+          most: -4735356463471775509L
+        },
+        path: [
+          {
+            name: "Ground Flash",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            tracks: [
+              {
+                binding: 1b,
+                curves: [
+                  {
+                    channel: 0,
+                    keys: [
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "LINEAR",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 0.0f,
+                        value: 0.0f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "LINEAR",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 0.08f,
+                        value: 3.0f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "LINEAR",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 1.2f,
+                        value: 0.0f
+                      }
+                    ],
+                    visible: 1b
+                  },
+                  {
+                    channel: 1,
+                    keys: [
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "LINEAR",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 0.0f,
+                        value: 0.0f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "LINEAR",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 0.08f,
+                        value: 3.0f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "LINEAR",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 1.2f,
+                        value: 0.0f
+                      }
+                    ],
+                    visible: 1b
+                  },
+                  {
+                    channel: 2,
+                    keys: [
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "LINEAR",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 0.0f,
+                        value: 0.0f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "LINEAR",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 0.08f,
+                        value: 3.0f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "LINEAR",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 1.2f,
+                        value: 0.0f
+                      }
+                    ],
+                    visible: 1b
+                  }
+                ],
+                property: "transform.scale"
+              }
+            ]
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/curves"
+        },
+        id: {
+          least: -4894722704713448169L,
+          most: -6622786881175539054L
+        },
+        path: [
+          {
+            name: "Ground Flash",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -7233601748125211262L,
+          most: -7191071128866047045L
+        },
+        name: "Golden Sky",
+        parent: [],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            samplers: [],
+            shader: "hollowengine:vfx/sky/shockwave",
+            uniforms: [
+              {
+                name: "Radius",
+                value: {
+                  float: {
+                    value: {
+                      expr: {
+                        source: "clamp((p.age - 0.25) * 70, 0, 180)"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                name: "Width",
+                value: {
+                  float: {
+                    value: {
+                      const: {
+                        value: 8.0f
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                name: "Opacity",
+                value: {
+                  float: {
+                    value: {
+                      expr: {
+                        source: "clamp((7 - p.age) / 1.5, 0, 1)"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/sky"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Golden Sky",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -6293618680745337468L,
+          most: -7298701576628651241L
+        },
+        name: "shake",
+        parent: [],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            amplitude: [
+              1.2f,
+              1.2f,
+              1.6f
+            ],
+            frequency: {
+              const: {
+                value: 18.0f
+              }
+            },
+            strength: {
+              expr: {
+                source: "max(0, 1 - p.age * 1.5) * clamp(1 - n.camera_distance / 64, 0, 1) * 2.5"
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/camera_shake"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "shake",
+            occurrence: 1
+          }
+        ]
+      }
     }
-  ],
-  "timeline": {
-    "duration": 7.0,
-    "tracks": [
-      {
-        "node": "flash",
-        "property": "transform.scale",
-        "curves": [
-          {
-            "keys": [
-              {
-                "interpolation": "LINEAR"
-              },
-              {
-                "time": 0.08,
-                "value": 3.0,
-                "interpolation": "LINEAR"
-              },
-              {
-                "time": 1.2,
-                "interpolation": "LINEAR"
-              }
-            ]
-          },
-          {
-            "channel": 1,
-            "keys": [
-              {
-                "interpolation": "LINEAR"
-              },
-              {
-                "time": 0.08,
-                "value": 3.0,
-                "interpolation": "LINEAR"
-              },
-              {
-                "time": 1.2,
-                "interpolation": "LINEAR"
-              }
-            ]
-          },
-          {
-            "channel": 2,
-            "keys": [
-              {
-                "interpolation": "LINEAR"
-              },
-              {
-                "time": 0.08,
-                "value": 3.0,
-                "interpolation": "LINEAR"
-              },
-              {
-                "time": 1.2,
-                "interpolation": "LINEAR"
-              }
-            ]
-          }
-        ]
-      }
-    ]
-  }
+  ]
 }

@@ -10,21 +10,17 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 
 /**
- * An effect attached to bone, authored in the rig editor.
+ * Scene-branch controller for a VFX prefab: holds the playback clock, timeline sections/events,
+ * emission state, and activation condition for child effect nodes.
  */
 @Serializable
 @Registerable
 @Syncable
-@SerialName("hollowengine:rig/vfx")
+@SerialName(VfxComponent.TYPE_ID)
 @EditorName("hollowengine.gui.rig_editor.kind_vfx")
 @EditorIcon("hollowengine:textures/gui/icons/files/effect.svg")
 @Attach(SceneObject::class)
 data class VfxComponent(
-    @EditorHidden
-    val id: String = "vfx",
-    @EditorName("hollowengine.gui.vfx.effect")
-    @EditorAsset(".vfx")
-    val effect: String = "",
     /** Whether it starts as soon as the model is drawn; otherwise a script starts it. */
     @EditorName("hollowengine.gui.vfx.auto_play")
     @EditorNotAnimated
@@ -36,11 +32,13 @@ data class VfxComponent(
     @EditorNotAnimated
     val activeWhile: AnimationExpression = AnimationExpression(""),
     @EditorHidden
-    val ownEffect: VfxEffect? = null,
-    @EditorHidden
     @EditorNotAnimated
     val emitting: Boolean = true,
     /** A clock for the nodes below this binding. Curves live on their target nodes. */
     @EditorHidden
-    val timeline: VfxTimelineSpec? = null,
-)
+    val timeline: VfxTimelineSpec = VfxTimelineSpec(),
+) {
+    companion object {
+        const val TYPE_ID = "hollowengine:vfx"
+    }
+}

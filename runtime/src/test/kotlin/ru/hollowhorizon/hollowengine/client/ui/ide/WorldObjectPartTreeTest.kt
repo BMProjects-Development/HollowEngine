@@ -33,7 +33,6 @@ import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
-import ru.hollowhorizon.hollowengine.common.vfx.VfxEffect
 import java.util.*
 import kotlin.test.*
 
@@ -111,7 +110,7 @@ class WorldObjectPartTreeTest {
             Scene(context).use { scene ->
                 val node = scene.create("effect")
                 node.localTransform.translate(2f, 0f, 0f)
-                val spec = VfxComponent(ownEffect = VfxEffect())
+                val spec = VfxComponent()
                 val id = node.attach(spec)
                 val system = checkNotNull(context.vfx)
                 system.updatePreview(0.25f, null)
@@ -156,6 +155,7 @@ class WorldObjectPartTreeTest {
             val parts = PartsReader().read(root)
             assertFalse(parts.loading)
             assertEquals(listOf(PartKind.COMPONENT, PartKind.COMPONENT), parts.roots.map { it.kind })
+            assertTrue(parts.roots.all { it.children.isEmpty() })
             for (row in parts.roots) {
                 assertTrue(row.path.componentId != null)
                 assertEquals(row.path, PartPath.decode(row.path.encode()))

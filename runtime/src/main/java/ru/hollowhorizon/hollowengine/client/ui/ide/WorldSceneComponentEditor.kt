@@ -1,12 +1,10 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
+import com.mojang.blaze3d.systems.RenderSystem
 import kotlinx.serialization.json.JsonObject
 import net.minecraft.client.Minecraft
 import net.minecraft.nbt.CompoundTag
-import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.editor.SceneNodeGizmo
 import ru.hollowhorizon.hollowengine.client.editor.WorldHistory
 import ru.hollowhorizon.hollowengine.client.editor.WorldObjectEditing
@@ -14,12 +12,14 @@ import ru.hollowhorizon.hollowengine.client.history.SceneEditStep
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxEditing
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxInspectorState
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxNodeEditing
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxNodeSpecFields
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.collectVfxBeamTargets
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.client.vfx.played
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
@@ -28,7 +28,10 @@ import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import ru.hollowhorizon.hollowengine.common.vfx.*
+import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
+import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
+import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
+import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeTypes
 import java.util.*
 
 internal fun componentLabel(value: Any): String {
@@ -56,13 +59,28 @@ internal fun sceneComponentChoices(owner: SceneObject, syncOnly: Boolean): List<
 
 internal fun sceneComponentInspector(
     key: String, history: UndoHistory,
-    read: () -> Any?, change: (Any) -> Unit,
+    read: () -> Any?,
+    owner: SceneObject? = null,
+    change: (Any) -> Unit,
 ): InspectorTarget? {
     val value = read() ?: return null
     val descriptor = ComponentDescriptorRegistry.descriptorOrNull(value::class) ?: return null
     val serializer = ComponentJson.serializerOf(value) ?: return null
     return InspectorTarget(key, componentLabel(value), componentIcon(value), history = history) {
-        val json = read()?.let(ComponentJson::encode) ?: return@InspectorTarget
+        val current = read() ?: return@InspectorTarget
+        if (current is VfxNodeSpec) {
+            val state = remember { VfxInspectorState() }
+            DisposableEffect(state) {
+                onDispose { RenderSystem.recordRenderCall { state.materialPreview.close() } }
+            }
+            val underEmitter = owner?.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true
+            val editing = remember(key, owner, history, change) {
+                SceneVfxNodeEditing(key, owner, history, change)
+            }
+            VfxNodeSpecFields(editing, state, current, underEmitter = underEmitter)
+            return@InspectorTarget
+        }
+        val json = ComponentJson.encode(current) ?: return@InspectorTarget
         Column(tags = listOf("insp-body")) {
             ComponentLabels.componentDescription(serializer.descriptor)?.let { Hint(it) }
             AutoFields(descriptor.id, serializer.descriptor, json, "/$key") { changed ->
@@ -70,6 +88,26 @@ internal fun sceneComponentInspector(
             }
         }
     }
+}
+
+private class SceneVfxNodeEditing(
+    override val fieldKey: String,
+    private val owner: SceneObject?,
+    override val history: UndoHistory,
+    private val change: (Any) -> Unit,
+) : VfxNodeEditing {
+    override fun editSpec(spec: VfxNodeSpec, mergeKey: String?, label: UndoLabel?) = change(spec)
+
+    override fun beamTargets(): List<Pair<SceneAddress, String>> {
+        val node = owner ?: return emptyList()
+        val root = generateSequence(node) { it.parent }.firstOrNull { VfxBranch.clock(it) != null }
+            ?: node.enclosingSourceRoot()
+        return collectVfxBeamTargets(root, exclude = node) { target -> node.targetAddressOf(target) }
+    }
+
+    override fun beginGesture() = history.begin()
+
+    override fun endGesture() = history.commit()
 }
 
 internal fun sceneNodeInspector(
@@ -92,8 +130,7 @@ internal fun sceneNodeInspector(
             val transform = runCatching { ComponentJson.format.decodeFromJsonElement(serializer, changed) }.getOrNull()
             val normalized = transform?.copyValidatedPoseTo(TrsTransformF()) ?: return@AutoFields
             change(
-                SceneEdit.Pose(node.address, node.editPoseData(), SceneTreeData.writePose(normalized)),
-                "$key/pose"
+                SceneEdit.Pose(node.address, node.editPoseData(), SceneTreeData.writePose(normalized)), "$key/pose"
             )
         }
     }
@@ -139,13 +176,14 @@ internal object WorldSceneComponentEditor {
             children = VfxNodeTypes.all.mapNotNull { type ->
                 val create = type.createDefault ?: return@mapNotNull null
                 UiDropdownItem(type.titleKey.lang, mark = UiMenuParts.icon(type.icon)) {
-                    val prefab = VfxBranch.import(VfxEffect(nodes = listOf(create())))
+                    val prefab = VfxBranch.singleNodePrefab(type, create())
                     insertBranch(entity, root, prefab.insertion(root, "effect"))
                 }
             },
         )
         val types = sceneComponentChoices(root, syncOnly = true)
-        val items = listOfNotNull(nodeMenu, effectMenu, SceneAssetDrop.pasteCopyItem(root) { insertBranch(entity, root, it) })
+        val items =
+            listOfNotNull(nodeMenu, effectMenu, SceneAssetDrop.pasteCopyItem(root) { insertBranch(entity, root, it) })
         if (types.isEmpty()) return items
         return items + listOf(
             UiDropdownItem(
@@ -205,6 +243,7 @@ internal object WorldSceneComponentEditor {
                 val snapshot = WorldObjectScene.partsOf(ref.uuid)
                 owner.takeUnless { it.isRemoved }?.component(id) ?: snapshot?.component(ref.path)
             },
+            owner = owner,
         ) {
             rewrite(entity, owner, id, it, "component")
         }
@@ -281,29 +320,6 @@ internal object WorldSceneComponentEditor {
                 )
             }
         }, ref.path.encode())
-    }
-
-    fun effectEditing(ref: PartRef): VfxEditing? {
-        val entity = entity(ref) ?: return null
-        val owner = owner(entity, ref.path) ?: return null
-        val id = ref.path.componentId ?: return null
-        fun spec() = owner.component(id) as? VfxComponent
-        spec() ?: return null
-        return object : VfxEditing {
-            override val history get() = WorldHistory.history
-            override val effect: VfxEffect get() = spec()?.played() ?: VfxEffect.EMPTY
-            override fun beginGesture() = history.begin()
-            override fun endGesture() = history.commit()
-            override fun edit(
-                mergeKey: String?,
-                recorded: Boolean,
-                label: UndoLabel?,
-                change: (VfxEffect) -> VfxEffect,
-            ) {
-                val current = spec() ?: return
-                rewrite(entity, owner, id, current.copy(ownEffect = change(effect)), mergeKey, label, recorded)
-            }
-        }
     }
 
     private fun rewrite(

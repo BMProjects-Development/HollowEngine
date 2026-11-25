@@ -4,7 +4,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.decals.Decal
@@ -27,24 +26,11 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_decal.svg")
 @SerialName("hollowengine:vfx/decal")
 data class VfxDecalSpec(
-    @EditorHidden override val id: String = newVfxNodeId("decal"),
-    @EditorHidden override val name: String = "Decal",
-    @EditorHidden override val enabled: Boolean = true,
-    @EditorHidden override val transform: VfxTransform = VfxTransform.IDENTITY,
-    @EditorHidden override val children: List<VfxNodeSpec> = emptyList(),
     val decal: Decal = Decal(),
     val opacity: VfxValue = VfxValue.ONE,
     val tint: VfxColorValue = VfxColorValue.WHITE,
     override val particle: VfxAppearance = VfxAppearance(size = VfxVec3Value.all(1f)),
 ) : VfxNodeSpec(), VfxParticleRendererSpec {
-    override fun withCommon(
-        id: String,
-        name: String,
-        enabled: Boolean,
-        transform: VfxTransform,
-        children: List<VfxNodeSpec>,
-    ) = copy(id = id, name = name, enabled = enabled, transform = transform, children = children)
-
     override fun withParticle(particle: VfxAppearance) = copy(particle = particle)
 
     override fun expressions(): List<String> = opacity.sources() + tint.sources() + particle.expressions()

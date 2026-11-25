@@ -92,7 +92,7 @@ class IkTests {
         val goal = Vec3f(0.3f, -1.5f, 0.4f)
         val step = hip.scene.create("step").apply { localTransform.translate(goal.x, goal.y, goal.z) }
         nodes.getValue("foot").attach(
-            IkChain(id = "leg", target = step.address, weight = AnimationExpression.ONE),
+            IkChain(target = step.address, weight = AnimationExpression.ONE),
             persistent = false,
         )
         applyRigConstraintsToPose(hip.walkPoseNodes(), AnimatorEvaluationContext())
@@ -112,7 +112,7 @@ class IkTests {
                 localTransform.translate(0.5f, -0.5f, 0f)
             }
             val toe = model.findNode("toe")!!
-            toe.attach(IkChain(id = "reach", bones = 2, target = spot.address), persistent = false)
+            toe.attach(IkChain(bones = 2, target = spot.address), persistent = false)
             val nodes = model.nodes.flatMap { it.walkPoseNodes() }
             val names = nodes.map { it.poseName }
             assertEquals(setOf("leg", "foot", "toe"), names.toSet())
@@ -131,7 +131,7 @@ class IkTests {
                 hip.localTransform.translation.set(Vec3f(0f, -0.3f, 0f))
                 hip.localTransform.markDirty()
                 hip.walkPoseNodes().single { it.poseName == "foot" }.attach(
-                    IkChain(id = "leg", ground = true),
+                    IkChain(ground = true),
                     persistent = false,
                 )
             }
@@ -159,7 +159,7 @@ class IkTests {
         }
         val pole = hip.scene.create("front").apply { localTransform.translate(0f, -1f, 3f) }
         val nodes = hip.walkPoseNodes().associateBy { it.poseName }
-        nodes.getValue("foot").attach(IkChain(id = "leg", ground = true, pole = pole.address), persistent = false)
+        nodes.getValue("foot").attach(IkChain(ground = true, pole = pole.address), persistent = false)
         applyRigConstraintsToPose(hip.walkPoseNodes(), AnimatorEvaluationContext(), RigGroundingState())
 
         val placedFoot = nodes.getValue("foot").modelMatrix().getTranslation()

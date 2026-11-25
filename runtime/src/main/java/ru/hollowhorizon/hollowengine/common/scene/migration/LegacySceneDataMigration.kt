@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
+import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
 import java.util.UUID
 
 @Serializable
@@ -28,16 +29,35 @@ internal fun applyLegacySceneComponents(root: SceneObject, data: CompoundTag, sy
         val id = runCatching { UUID.fromString(key) }.getOrNull() ?: continue
         val entry = data.getCompound(key)
         if (entry.getString("type") != "hollowengine:rig/vfx") continue
+        val rawData = entry.getCompound("data")
         val placement = runCatching {
-            NBTFormat.deserialize(LegacyNodePlacement.serializer(), entry.getCompound("data"))
-        }.getOrNull() ?: continue
-        if (placement == LegacyNodePlacement()) continue
-        val nodeId = UUID.nameUUIDFromBytes("placement:${root.createdId}:$id".toByteArray(Charsets.UTF_8))
-        val name = "effect_$id"
-        val child = root.children.firstOrNull { it.createdId == nodeId } ?: root.create(name, nodeId)
-        child.localTransform.set(placement.localTransform())
-        direct.remove(key)
-        SceneComponentData.apply(child, CompoundTag().apply { put(key, entry) }, syncOnly)
+            NBTFormat.deserialize(LegacyNodePlacement.serializer(), rawData)
+        }.getOrNull()
+        val effect = rawData.getString("effect").trim()
+        val hasTimeline = rawData.contains("timeline")
+        val targetOwner = if (placement != null && placement != LegacyNodePlacement()) {
+            val nodeId = UUID.nameUUIDFromBytes("placement:${root.createdId}:$id".toByteArray(Charsets.UTF_8))
+            val name = "effect_$id"
+            val child = root.children.firstOrNull { it.createdId == nodeId } ?: root.create(name, nodeId)
+            child.localTransform.set(placement.localTransform())
+            child
+        } else null
+        if (effect.isNotEmpty() && !hasTimeline) {
+            val mounted = targetOwner ?: createUniqueChild(
+                root,
+                effect.substringAfterLast('/').substringBeforeLast('.').ifBlank { "effect" },
+            )
+            mounted.setSceneSource(SceneSource(effect))
+            direct.remove(key)
+            continue
+        }
+        val migrated = entry.copy().apply { putString("type", VfxComponent.TYPE_ID) }
+        if (targetOwner != null) {
+            direct.remove(key)
+            SceneComponentData.apply(targetOwner, CompoundTag().apply { put(key, migrated) }, syncOnly)
+        } else {
+            direct.put(key, migrated)
+        }
     }
     SceneComponentData.apply(root, direct, syncOnly)
 }

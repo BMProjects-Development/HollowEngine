@@ -54,6 +54,7 @@ import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.isValidRL
 import ru.hollowhorizon.hollowengine.common.utils.math.*
+import java.util.UUID
 import kotlin.math.hypot
 import kotlin.math.min
 
@@ -412,10 +413,10 @@ class ModelViewerState(model: String) : OrbitCamera {
     var effectClock: (() -> Float)? = null
 
     /**
-     * Whether the effect [id] on [bone] makes particles [seconds] into [effectClock], for playing it through again
+     * Whether the effect [bindingId] on [owner] makes particles [seconds] into [effectClock], for playing it through again
      * after the clock goes back; null takes whether it makes them now as true for the whole way.
      */
-    var effectEmitting: ((bone: String?, id: String, seconds: Float) -> Boolean)? = null
+    var effectEmitting: ((owner: SceneObject, bindingId: UUID, seconds: Float) -> Boolean)? = null
 
     /** Whether the sounds hung on the model play in the preview, as a montage editor plays them along its timeline. */
     var playsSounds = false

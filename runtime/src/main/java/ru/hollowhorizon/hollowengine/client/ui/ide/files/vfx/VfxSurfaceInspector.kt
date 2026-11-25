@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.NumberField
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 internal val VfxModelExtensions = listOf(".glb", ".gltf", ".fbx", ".obj")
@@ -56,7 +57,7 @@ internal fun VfxAssetRow(
 }
 
 @Composable
-internal fun PlaneFields(document: VfxEditing, state: VfxInspectorState, plane: VfxPlaneSpec) {
+internal fun PlaneFields(document: VfxNodeEditing, state: VfxInspectorState, plane: VfxPlaneSpec) {
     Folding(state, "facing", vfxText("section_facing"), VfxIcons.FACING) {
         Pills(VfxFacing.entries, plane.facing, { vfxText("facing_${it.name.lowercase()}") }) {
             document.replace(plane.copy(facing = it))
@@ -71,7 +72,7 @@ internal fun PlaneFields(document: VfxEditing, state: VfxInspectorState, plane: 
 }
 
 @Composable
-internal fun MeshFields(document: VfxEditing, state: VfxInspectorState, mesh: VfxMeshSpec) {
+internal fun MeshFields(document: VfxNodeEditing, state: VfxInspectorState, mesh: VfxMeshSpec) {
     Folding(state, "mesh", vfxText("section_mesh"), VfxIcons.MESH) {
         ToggleRow(vfxText("align_to_velocity"), mesh.alignToVelocity) {
             document.replace(
@@ -102,7 +103,7 @@ internal fun MeshFields(document: VfxEditing, state: VfxInspectorState, mesh: Vf
 }
 
 @Composable
-internal fun ModelFields(document: VfxEditing, state: VfxInspectorState, model: VfxModelSpec) {
+internal fun ModelFields(document: VfxNodeEditing, state: VfxInspectorState, model: VfxModelSpec) {
     Folding(state, "model", vfxText("section_model"), VfxIcons.MODEL) {
         VfxAssetRow(vfxText("model"), model.model, VfxModelExtensions, id = "vfx-model-path") {
             document.replace(model.copy(model = it))
@@ -115,7 +116,7 @@ internal fun ModelFields(document: VfxEditing, state: VfxInspectorState, model: 
 }
 
 @Composable
-internal fun TrailFields(document: VfxEditing, state: VfxInspectorState, trail: VfxTrailSpec) {
+internal fun TrailFields(document: VfxNodeEditing, state: VfxInspectorState, trail: VfxTrailSpec) {
     Folding(state, "trail", vfxText("section_trail"), VfxIcons.TRAIL) {
         VfxValueRow(vfxText("width"), trail.width, VfxProperty.WIDTH, vfxText("ribbon_width_hint")) {
             document.replace(trail.copy(width = it))
@@ -137,19 +138,29 @@ internal fun TrailFields(document: VfxEditing, state: VfxInspectorState, trail: 
 }
 
 @Composable
-internal fun BeamFields(document: VfxEditing, state: VfxInspectorState, beam: VfxBeamSpec) {
+internal fun BeamFields(document: VfxNodeEditing, state: VfxInspectorState, beam: VfxBeamSpec) {
     Folding(state, "beam", vfxText("section_beam"), VfxIcons.BEAM) {
-        val nodes = document.effect.walk().map { it.id }.filter { it != beam.id }
+        val targets = document.beamTargets()
+        val labelsByAddress = targets.associate { it.first to it.second }
+        val addressesByLabel = targets.associate { it.second to it.first }
+        val displayValue = beam.target?.let { labelsByAddress[it] ?: formatBeamTarget(it) }.orEmpty()
         VfxAssetRow(
             label = vfxText("beam_target"),
-            value = beam.target,
+            value = displayValue,
             hint = vfxText("beam_target_hint"),
             id = "vfx-beam-target",
-            candidates = { nodes },
-            exists = { it in nodes },
+            candidates = { targets.map { it.second } },
+            exists = { it in addressesByLabel },
             placeholder = vfxText("beam_target_none"),
-        ) { document.replace(beam.copy(target = it.trim())) }
-        if (beam.target.isBlank()) {
+        ) { typed ->
+            val trimmed = typed.trim()
+            if (trimmed.isEmpty()) {
+                document.replace(beam.copy(target = null))
+            } else {
+                addressesByLabel[trimmed]?.let { matched -> document.replace(beam.copy(target = matched)) }
+            }
+        }
+        if (beam.target == null) {
             VfxFloat3Row(vfxText("beam_end"), beam.end, VfxProperty.BEAM_END, vfxText("beam_end_hint")) {
                 document.replace(beam.copy(end = it))
             }
@@ -173,6 +184,13 @@ internal fun BeamFields(document: VfxEditing, state: VfxInspectorState, beam: Vf
     MaterialFields(document, state, beam)
 }
 
+private fun formatBeamTarget(address: SceneAddress): String =
+    if (address.importedPath.isNotEmpty()) {
+        address.importedPath.joinToString("/") { if (it.occurrence == 1) it.name else "${it.name}#${it.occurrence}" }
+    } else {
+        address.instanceId.toString()
+    }
+
 @Composable
 private fun RibbonUvRows(mode: VfxRibbonUv, tileLength: Float, onMode: (VfxRibbonUv) -> Unit, onTile: (Float) -> Unit) {
     Pills(VfxRibbonUv.entries, mode, { vfxText("ribbon_uv_${it.name.lowercase()}") }, onMode)
@@ -186,7 +204,7 @@ private fun RibbonUvRows(mode: VfxRibbonUv, tileLength: Float, onMode: (VfxRibbo
  * buffer, then the shader of the author's with what that shader declares.
  */
 @Composable
-private fun MaterialFields(document: VfxEditing, state: VfxInspectorState, surface: VfxSurfaceSpec) {
+private fun MaterialFields(document: VfxNodeEditing, state: VfxInspectorState, surface: VfxSurfaceSpec) {
     val material = surface.material
     fun update(next: VfxMaterialSpec) = document.replace(surface.withSurface(material = next))
 

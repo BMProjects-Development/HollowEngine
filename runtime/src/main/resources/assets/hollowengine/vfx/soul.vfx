@@ -1,241 +1,954 @@
 {
-  "nodes": [
+  ops: [
     {
-      "type": "hollowengine:vfx/group",
-      "id": "figure",
-      "name": "Figure",
-      "children": [
-        {
-          "type": "hollowengine:vfx/model",
-          "id": "body",
-          "name": "Body",
-          "model": "hollowengine:models/entity/player_model.gltf"
+      set_component: {
+        component: {
+          data: {
+            activeWhile: {
+              source: ""
+            },
+            autoPlay: 1b,
+            emitting: 1b,
+            timeline: {
+              duration: 4.0f,
+              events: [],
+              loop: 1b,
+              sections: [],
+              tracks: []
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx"
         },
-        {
-          "type": "hollowengine:vfx/emitter",
-          "id": "soul",
-          "name": "Soul",
-          "children": [
-            {
-              "type": "hollowengine:vfx/plane",
-              "id": "soul-plane",
-              "material": {
-                "blend": "ADDITIVE"
-              },
-              "particle": {
-                "size": {
-                  "x": {
-                    "type": "const",
-                    "value": 0.07
-                  },
-                  "y": {
-                    "type": "const",
-                    "value": 1.0
-                  },
-                  "z": {
-                    "type": "const",
-                    "value": 1.0
-                  }
-                },
-                "color": {
-                  "type": "gradient",
-                  "gradient": {
-                    "stops": [
-                      {
-                        "color": {
-                          "r": 0.6,
-                          "g": 0.9,
-                          "a": 0.0
-                        }
-                      },
-                      {
-                        "position": 0.2,
-                        "color": {
-                          "r": 0.6,
-                          "g": 0.9,
-                          "a": 0.9
-                        }
-                      },
-                      {
-                        "position": 1.0,
-                        "color": {
-                          "r": 0.3,
-                          "g": 0.5,
-                          "a": 0.0
-                        }
-                      }
-                    ]
-                  }
-                }
-              }
-            },
-            {
-              "type": "hollowengine:vfx/trail",
-              "id": "soul-trail",
-              "tint": {
-                "type": "gradient",
-                "gradient": {
-                  "stops": [
-                    {
-                      "color": {
-                        "r": 0.6,
-                        "g": 0.9,
-                        "a": 0.5
-                      }
-                    },
-                    {
-                      "position": 1.0,
-                      "color": {
-                        "r": 0.6,
-                        "g": 0.9,
-                        "a": 0.0
-                      }
-                    }
-                  ]
-                }
-              },
-              "width": {
-                "type": "curve",
-                "curve": {
-                  "keys": [
-                    {
-                      "value": 0.03,
-                      "interpolation": "LINEAR"
-                    },
-                    {
-                      "time": 1.0,
-                      "interpolation": "LINEAR"
-                    }
-                  ]
-                }
-              },
-              "lifetime": 0.4,
-              "maxPoints": 16,
-              "particle": {
-                "color": {
-                  "type": "gradient",
-                  "gradient": {
-                    "stops": [
-                      {
-                        "color": {
-                          "r": 0.6,
-                          "g": 0.9,
-                          "a": 0.0
-                        }
-                      },
-                      {
-                        "position": 0.2,
-                        "color": {
-                          "r": 0.6,
-                          "g": 0.9,
-                          "a": 0.9
-                        }
-                      },
-                      {
-                        "position": 1.0,
-                        "color": {
-                          "r": 0.3,
-                          "g": 0.5,
-                          "a": 0.0
-                        }
-                      }
-                    ]
-                  }
-                }
-              }
-            }
-          ],
-          "emission": {
-            "rate": {
-              "type": "const",
-              "value": 60.0
-            },
-            "duration": 0.0
-          },
-          "shape": {
-            "kind": "MODEL",
-            "model": "hollowengine:models/entity/player_model.gltf"
-          },
-          "spawn": {
-            "lifetime": {
-              "type": "range",
-              "from": 1.0,
-              "to": 2.0
-            },
-            "speed": {
-              "type": "range",
-              "from": 0.1,
-              "to": 0.3
-            }
-          },
-          "motion": {
-            "gravity": {
-              "type": "const",
-              "value": -0.6
-            },
-            "drag": {
-              "type": "const",
-              "value": 0.5
-            }
-          }
-        }
-      ]
+        id: {
+          least: -7529848922187687776L,
+          most: -8316997529063770700L
+        },
+        path: []
+      }
     },
     {
-      "type": "hollowengine:vfx/post_effect",
-      "id": "grayscale",
-      "name": "Grayscale",
-      "uniforms": [
-        {
-          "name": "Strength"
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -5345127650134301808L,
+          most: -2726050355303596851L
+        },
+        name: "Figure",
+        parent: [],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
         }
-      ]
-    }
-  ],
-  "timeline": {
-    "duration": 4.0,
-    "tracks": [
-      {
-        "node": "figure",
-        "property": "transform.rotation",
-        "curves": [
-          {
-            "channel": 1,
-            "keys": [
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            tracks: [
               {
-                "interpolation": "LINEAR"
-              },
-              {
-                "time": 4.0,
-                "value": 360.0,
-                "interpolation": "LINEAR"
+                binding: 1b,
+                curves: [
+                  {
+                    channel: 1,
+                    keys: [
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "LINEAR",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 0.0f,
+                        value: 0.0f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "LINEAR",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 4.0f,
+                        value: 360.0f
+                      }
+                    ],
+                    visible: 1b
+                  }
+                ],
+                property: "transform.rotation"
               }
             ]
-          }
-        ]
-      },
-      {
-        "node": "grayscale",
-        "property": "uniforms.Strength",
-        "curves": [
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/curves"
+        },
+        id: {
+          least: -4894722704713448169L,
+          most: -6622786881175539054L
+        },
+        path: [
           {
-            "keys": [
-              {},
-              {
-                "time": 1.0,
-                "value": 1.0
-              },
-              {
-                "time": 3.0,
-                "value": 1.0
-              },
-              {
-                "time": 4.0
-              }
-            ]
+            name: "Figure",
+            occurrence: 1
           }
         ]
       }
-    ]
-  }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -5582594674161968913L,
+          most: -2218153718200518587L
+        },
+        name: "Body",
+        parent: [
+          {
+            name: "Figure",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            alignToVelocity: 0b,
+            emissive: 0b,
+            model: "hollowengine:models/entity/player_model.gltf",
+            particle: {
+              color: {
+                solid: {
+                  color: {
+                    a: 1.0f,
+                    b: 1.0f,
+                    g: 1.0f,
+                    r: 1.0f
+                  }
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/model"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Figure",
+            occurrence: 1
+          },
+          {
+            name: "Body",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -8546545728325140872L,
+          most: -3759472160697140444L
+        },
+        name: "Soul",
+        parent: [
+          {
+            name: "Figure",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            emission: {
+              burst: 0,
+              duration: 0.0f,
+              loop: 1b,
+              loopDelay: 0.0f,
+              maxParticles: 256,
+              rate: {
+                const: {
+                  value: 60.0f
+                }
+              }
+            },
+            inheritRotation: 1b,
+            inheritScale: 0b,
+            maxStep: 0.016666668f,
+            modules: [],
+            motion: {
+              drag: {
+                const: {
+                  value: 0.5f
+                }
+              },
+              gravity: {
+                const: {
+                  value: -0.6f
+                }
+              }
+            },
+            shape: {
+              angle: {
+                const: {
+                  value: 25.0f
+                }
+              },
+              direction: [
+                0.0f,
+                1.0f,
+                0.0f
+              ],
+              directionMode: "SHAPE",
+              extents: {
+                x: {
+                  const: {
+                    value: 0.5f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.5f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.5f
+                  }
+                }
+              },
+              kind: "MODEL",
+              model: "hollowengine:models/entity/player_model.gltf",
+              radius: {
+                const: {
+                  value: 0.5f
+                }
+              },
+              thickness: {
+                const: {
+                  value: 1.0f
+                }
+              }
+            },
+            space: "WORLD",
+            spawn: {
+              inheritVelocity: {
+                const: {
+                  value: 0.0f
+                }
+              },
+              lifetime: {
+                range: {
+                  from: 1.0f,
+                  to: 2.0f
+                }
+              },
+              offset: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              speed: {
+                range: {
+                  from: 0.1f,
+                  to: 0.3f
+                }
+              }
+            },
+            subEmission: 1b
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/emitter"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Figure",
+            occurrence: 1
+          },
+          {
+            name: "Soul",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -7372843960915141016L,
+          most: 8424895025096505400L
+        },
+        name: "soul-plane",
+        parent: [
+          {
+            name: "Figure",
+            occurrence: 1
+          },
+          {
+            name: "Soul",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            facing: "CAMERA",
+            facingAxis: [
+              0.0f,
+              1.0f,
+              0.0f
+            ],
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/circle.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            particle: {
+              color: {
+                gradient: {
+                  gradient: {
+                    stops: [
+                      {
+                        color: {
+                          a: 0.0f,
+                          b: 1.0f,
+                          g: 0.9f,
+                          r: 0.6f
+                        },
+                        position: 0.0f
+                      },
+                      {
+                        color: {
+                          a: 0.9f,
+                          b: 1.0f,
+                          g: 0.9f,
+                          r: 0.6f
+                        },
+                        position: 0.2f
+                      },
+                      {
+                        color: {
+                          a: 0.0f,
+                          b: 1.0f,
+                          g: 0.5f,
+                          r: 0.3f
+                        },
+                        position: 1.0f
+                      }
+                    ]
+                  },
+                  input: "LIFETIME"
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.07f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 1.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 1.0f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            tint: {
+              solid: {
+                color: {
+                  a: 1.0f,
+                  b: 1.0f,
+                  g: 1.0f,
+                  r: 1.0f
+                }
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/plane"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Figure",
+            occurrence: 1
+          },
+          {
+            name: "Soul",
+            occurrence: 1
+          },
+          {
+            name: "soul-plane",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            material: {
+              default: {}
+            },
+            source: {
+              procedural: {
+                caps: 1b,
+                mesh: "hollowengine:plane",
+                segments: 24
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:mesh"
+        },
+        id: {
+          least: -7295588670963757347L,
+          most: -4735356463471775509L
+        },
+        path: [
+          {
+            name: "Figure",
+            occurrence: 1
+          },
+          {
+            name: "Soul",
+            occurrence: 1
+          },
+          {
+            name: "soul-plane",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -8018831567218869321L,
+          most: 5485285562955214932L
+        },
+        name: "soul-trail",
+        parent: [
+          {
+            name: "Figure",
+            occurrence: 1
+          },
+          {
+            name: "Soul",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            lifetime: 0.4f,
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/white.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            maxPoints: 16,
+            minDistance: 0.05f,
+            particle: {
+              color: {
+                gradient: {
+                  gradient: {
+                    stops: [
+                      {
+                        color: {
+                          a: 0.0f,
+                          b: 1.0f,
+                          g: 0.9f,
+                          r: 0.6f
+                        },
+                        position: 0.0f
+                      },
+                      {
+                        color: {
+                          a: 0.9f,
+                          b: 1.0f,
+                          g: 0.9f,
+                          r: 0.6f
+                        },
+                        position: 0.2f
+                      },
+                      {
+                        color: {
+                          a: 0.0f,
+                          b: 1.0f,
+                          g: 0.5f,
+                          r: 0.3f
+                        },
+                        position: 1.0f
+                      }
+                    ]
+                  },
+                  input: "LIFETIME"
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            tileLength: 1.0f,
+            tint: {
+              gradient: {
+                gradient: {
+                  stops: [
+                    {
+                      color: {
+                        a: 0.5f,
+                        b: 1.0f,
+                        g: 0.9f,
+                        r: 0.6f
+                      },
+                      position: 0.0f
+                    },
+                    {
+                      color: {
+                        a: 0.0f,
+                        b: 1.0f,
+                        g: 0.9f,
+                        r: 0.6f
+                      },
+                      position: 1.0f
+                    }
+                  ]
+                },
+                input: "LIFETIME"
+              }
+            },
+            uvMode: "STRETCH",
+            width: {
+              curve: {
+                curve: {
+                  keys: [
+                    {
+                      in_time: 0.0f,
+                      in_value: 0.0f,
+                      interpolation: "LINEAR",
+                      out_time: 0.0f,
+                      out_value: 0.0f,
+                      time: 0.0f,
+                      value: 0.03f
+                    },
+                    {
+                      in_time: 0.0f,
+                      in_value: 0.0f,
+                      interpolation: "LINEAR",
+                      out_time: 0.0f,
+                      out_value: 0.0f,
+                      time: 1.0f,
+                      value: 0.0f
+                    }
+                  ]
+                },
+                input: "LIFETIME",
+                scale: 1.0f
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/trail"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Figure",
+            occurrence: 1
+          },
+          {
+            name: "Soul",
+            occurrence: 1
+          },
+          {
+            name: "soul-trail",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -5102241831444742331L,
+          most: 180956854781229515L
+        },
+        name: "Grayscale",
+        parent: [],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            samplers: [],
+            shader: "hollowengine:vfx/post/grayscale",
+            uniforms: [
+              {
+                name: "Strength",
+                value: {
+                  float: {
+                    value: {
+                      const: {
+                        value: 0.0f
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/post_effect"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Grayscale",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            tracks: [
+              {
+                binding: {
+                  least: -5312888363036417763L,
+                  most: 1873809367244288787L
+                },
+                curves: [
+                  {
+                    channel: 0,
+                    keys: [
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "BEZIER",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 0.0f,
+                        value: 0.0f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "BEZIER",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 1.0f,
+                        value: 1.0f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "BEZIER",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 3.0f,
+                        value: 1.0f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "BEZIER",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 4.0f,
+                        value: 0.0f
+                      }
+                    ],
+                    visible: 1b
+                  }
+                ],
+                property: "uniforms.Strength"
+              }
+            ]
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/curves"
+        },
+        id: {
+          least: -4894722704713448169L,
+          most: -6622786881175539054L
+        },
+        path: [
+          {
+            name: "Grayscale",
+            occurrence: 1
+          }
+        ]
+      }
+    }
+  ]
 }

@@ -22,31 +22,51 @@ internal fun vfxNodeInspector(
     address: SceneAddress,
 ): InspectorTarget {
     val initial = document.node(address)
-    val spec = initial?.let(VfxBranch::nodeSpec)
+    val spec = initial?.let(VfxBranch::surfaceSpec)
     val type = spec?.let(VfxNodeTypes::of)
     val key = address.keyString()
     return InspectorTarget(
         id = "vfx-node-$key",
         title = initial?.name ?: key,
-        subtitle = type?.titleKey?.lang,
-        icon = type?.icon,
+        subtitle = type?.titleKey?.lang ?: vfxText("node_group"),
+        icon = type?.icon ?: VfxNodeTypes.GROUP_ICON,
     ) {
         val live = document.node(address) ?: return@InspectorTarget
-        val liveSpec = VfxBranch.nodeSpec(live)
+        val liveSpec = VfxBranch.surfaceSpec(live)
+        val liveTransform = VfxBranch.nodeTransform(live)
         val siblings = live.parent?.let(VfxBranch::children).orEmpty()
-        val adapter = remember(document, address) { AddressNodeEditing(document, address) }
+        val canRename = document.canEditStructure(address)
+        val adapter = remember(document, address) { AddressNodeEditing(document, address, key) }
         CompositionLocalProvider(
             LocalVfxFieldFocus provides { property -> state.focusProperty(address, property) },
             LocalVfxDriven provides vfxDrivenLookup(document, state, address),
         ) {
-            VfxNodeFields(
-                adapter,
-                state,
-                liveSpec,
-                underEmitter = live.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true,
+            val underEmitter = live.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true
+            NodeHead(
+                name = live.name,
+                enabled = live.enabled,
+                canRename = canRename,
+                rendererBadge = liveSpec is VfxParticleRendererSpec,
+                underEmitter = underEmitter,
                 siblingNames = siblings.filter { it !== live }.mapTo(HashSet()) { it.name },
                 fieldKey = key,
+                onEnabled = { document.setNodeEnabled(address, it) },
+                onRename = { document.renameNode(address, it) },
             )
+            Folding(state, "transform", vfxText("section_transform"), VfxIcons.TRANSFORM) {
+                VfxFloat3Row(vfxText("position"), liveTransform.position, VfxProperty.POSITION) {
+                    document.editNodePose(address, liveTransform.copy(position = it), mergeKey = "pose-pos:$key")
+                }
+                VfxFloat3Row(vfxText("rotation"), liveTransform.rotation, VfxProperty.ROTATION, step = 1.0) {
+                    document.editNodePose(address, liveTransform.copy(rotation = it), mergeKey = "pose-rot:$key")
+                }
+                VfxFloat3Row(vfxText("scale"), liveTransform.scale, VfxProperty.SCALE) {
+                    document.editNodePose(address, liveTransform.copy(scale = it), mergeKey = "pose-scale:$key")
+                }
+            }
+            if (liveSpec != null) {
+                VfxNodeSpecFields(adapter, state, liveSpec, underEmitter = underEmitter)
+            }
         }
     }
 }
@@ -54,51 +74,43 @@ internal fun vfxNodeInspector(
 private class AddressNodeEditing(
     private val document: HollowIdeVfxDocument,
     private val address: SceneAddress,
-) : VfxEditing {
+    override val fieldKey: String,
+) : VfxNodeEditing {
     override val history get() = document.history
-    override val effect: VfxEffect get() = VfxEffect.EMPTY
-    override fun canEditStructure(id: String): Boolean = document.canEditStructure(address)
     override fun beginGesture() = document.beginGesture()
     override fun endGesture() = document.endGesture()
-    override fun edit(mergeKey: String?, recorded: Boolean, label: UndoLabel?, change: (VfxEffect) -> VfxEffect) {
-        val node = document.node(address) ?: return
-        val current = VfxBranch.nodeSpec(node)
-        val updated = change(VfxEffect(nodes = listOf(current))).nodes.singleOrNull() ?: return
-        if (updated == current) return
-        document.editNodeSettings(address, updated, mergeKey = mergeKey, label = label)
+    override fun editSpec(spec: VfxNodeSpec, mergeKey: String?, label: UndoLabel?) =
+        document.editNodeSpec(address, spec, mergeKey = mergeKey, label = label)
+
+    override fun beamTargets(): List<Pair<SceneAddress, String>> {
+        val exclude = document.node(address)
+        return collectVfxBeamTargets(document.root, exclude = exclude)
     }
 }
 
-internal fun VfxEditing.replace(node: VfxNodeSpec) =
-    edit(mergeKey = "node:${node.id}", label = UndoLabel("${UndoLabel.LANG}.vfx.node", node.id)) { it.withNode(node) }
-
-/** Everything the inspector shows for [node], wherever the effect it belongs to lives. */
-@Composable
-internal fun VfxNodeFields(
-    document: VfxEditing,
-    state: VfxInspectorState,
-    node: VfxNodeSpec,
-    underEmitter: Boolean = document.effect.parentOf(node.id) is VfxEmitterSpec,
-    siblingNames: Set<String> = (document.effect.parentOf(node.id)?.children ?: document.effect.nodes)
-        .filter { it.id != node.id }
-        .mapTo(HashSet()) { it.name },
-    fieldKey: String = node.id,
-) {
-    NodeHead(document, node, underEmitter, siblingNames, fieldKey)
-
-    Folding(state, "transform", vfxText("section_transform"), VfxIcons.TRANSFORM) {
-        val transform = node.transform
-        VfxFloat3Row(vfxText("position"), transform.position, VfxProperty.POSITION) {
-            document.replace(node.withCommon(transform = transform.copy(position = it)))
-        }
-        VfxFloat3Row(vfxText("rotation"), transform.rotation, VfxProperty.ROTATION, step = 1.0) {
-            document.replace(node.withCommon(transform = transform.copy(rotation = it)))
-        }
-        VfxFloat3Row(vfxText("scale"), transform.scale, VfxProperty.SCALE) {
-            document.replace(node.withCommon(transform = transform.copy(scale = it)))
+internal fun collectVfxBeamTargets(
+    root: SceneObject,
+    exclude: SceneObject? = null,
+    addressOf: (SceneObject) -> SceneAddress = { target -> root.selfAddressOf(target) ?: target.address },
+): List<Pair<SceneAddress, String>> = buildList {
+    fun visit(owner: SceneObject, prefix: String) {
+        for (child in VfxBranch.children(owner)) {
+            val label = if (prefix.isEmpty()) child.name else "$prefix/${child.name}"
+            if (child !== exclude) add(addressOf(child) to label)
+            visit(child, label)
         }
     }
+    visit(root, "")
+}
 
+/** Component-only inspector fields for a [VfxNodeSpec] attached to a [SceneObject]. */
+@Composable
+internal fun VfxNodeSpecFields(
+    document: VfxNodeEditing,
+    state: VfxInspectorState,
+    node: VfxNodeSpec,
+    underEmitter: Boolean,
+) {
     if (node is VfxParticleRendererSpec && underEmitter) {
         ParticleFields(document, state, node)
     }
@@ -125,24 +137,28 @@ internal fun VfxNodeFields(
  */
 @Composable
 private fun NodeHead(
-    document: VfxEditing,
-    node: VfxNodeSpec,
+    name: String,
+    enabled: Boolean,
+    canRename: Boolean,
+    rendererBadge: Boolean,
     underEmitter: Boolean,
     siblingNames: Set<String>,
     fieldKey: String,
+    onEnabled: (Boolean) -> Unit,
+    onRename: (String) -> Unit,
 ) {
-    var draft by remember(fieldKey, node.name) { mutableStateOf(node.name) }
+    var draft by remember(fieldKey, name) { mutableStateOf(name) }
     Row(tags = listOf("vfx-node-head")) {
         Checkbox(
-            checked = node.enabled,
+            checked = enabled,
             id = "vfx-node-enabled-$fieldKey",
             tags = listOf("insp-checkbox"),
             modifier = Modifier.tooltipOnHover(vfxText("enabled")),
-            onCheckedChange = { document.replace(node.withCommon(enabled = it)) },
+            onCheckedChange = onEnabled,
         )
         TextField(
             value = draft,
-            readOnly = !document.canEditStructure(node.id),
+            readOnly = !canRename,
             id = "vfx-node-name-$fieldKey",
             fontSize = 9f,
             placeholder = vfxText("name"),
@@ -151,12 +167,12 @@ private fun NodeHead(
             onChange = { typed ->
                 draft = typed
                 val trimmed = typed.trim()
-                if (trimmed.isNotEmpty() && trimmed != node.name && trimmed !in siblingNames) {
-                    document.replace(node.withCommon(name = trimmed))
+                if (trimmed.isNotEmpty() && trimmed != name && trimmed !in siblingNames) {
+                    onRename(trimmed)
                 }
             },
         )
-        if (node is VfxParticleRendererSpec) {
+        if (rendererBadge) {
             Image(
                 if (underEmitter) VfxIcons.PARTICLE else VfxIcons.SPAWN_ONCE,
                 tags = listOfNotNull("vfx-placement", "active".takeIf { underEmitter }),
@@ -171,7 +187,7 @@ private fun NodeHead(
  * turn, so it only offers the color.
  */
 @Composable
-private fun ParticleFields(document: VfxEditing, state: VfxInspectorState, node: VfxParticleRendererSpec) {
+private fun ParticleFields(document: VfxNodeEditing, state: VfxInspectorState, node: VfxParticleRendererSpec) {
     val look = node.particle
     fun update(next: VfxAppearance) = document.replace(node.withParticle(next))
 

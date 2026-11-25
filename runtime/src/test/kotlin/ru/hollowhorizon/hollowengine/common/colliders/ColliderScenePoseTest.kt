@@ -117,7 +117,7 @@ class ColliderScenePoseTest {
                 entity.setSceneSource(SceneSource("test:leg.glb"))
                 val step = entity.create("step").apply { localTransform.translate(0f, -3f, 0f) }
                 val footNode = entity.resolveAddress(SceneAddress.self("hip", "knee", "foot"))!!
-                footNode.attach(IkChain(id = "leg", target = step.address, stretch = 2f))
+                footNode.attach(IkChain(target = step.address, stretch = 2f))
 
                 val armature = entity.componentLifecycle(ModelArmature.COMPONENT_ID) as ServerModelArmature
                 val instance = armature.ensureMounted()!!
@@ -132,7 +132,7 @@ class ColliderScenePoseTest {
                 val drawn = renderModel(hip)
                 val drawnStep = drawn.sceneRoot.create("step").apply { localTransform.translate(0f, -3f, 0f) }
                 drawn.findNode("foot")!!.attach(
-                    IkChain(id = "leg", target = drawnStep.address, stretch = 2f),
+                    IkChain(target = drawnStep.address, stretch = 2f),
                     persistent = false,
                 )
                 applyRigConstraintsToPose(drawn.nodes.flatMap { it.walkPoseNodes() }, AnimatorEvaluationContext())
@@ -170,7 +170,7 @@ class ColliderScenePoseTest {
                 val step = entity.create("step").apply { localTransform.translate(goal.x, goal.y, goal.z) }
                 val footNode = entity.resolveAddress(SceneAddress.self("hip", "knee", "foot"))!!
                 footNode.attach(Collider(id = "foot"))
-                footNode.attach(IkChain(id = "leg", target = step.address))
+                footNode.attach(IkChain(target = step.address))
 
                 val armature = entity.componentLifecycle(ModelArmature.COMPONENT_ID) as ServerModelArmature
                 val instance = armature.ensureMounted()!!

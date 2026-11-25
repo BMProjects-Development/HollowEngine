@@ -4,7 +4,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -150,16 +149,6 @@ data class VfxSubEmission(
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_emitter.svg")
 @SerialName("hollowengine:vfx/emitter")
 data class VfxEmitterSpec(
-    @EditorHidden
-    override val id: String = newVfxNodeId("emitter"),
-    @EditorHidden
-    override val name: String = "Emitter",
-    @EditorHidden
-    override val enabled: Boolean = true,
-    @EditorHidden
-    override val transform: VfxTransform = VfxTransform.IDENTITY,
-    @EditorHidden
-    override val children: List<VfxNodeSpec> = emptyList(),
     val emission: VfxEmission = VfxEmission(),
     val space: VfxSimulationSpace = VfxSimulationSpace.WORLD,
     val inheritRotation: Boolean = true,
@@ -172,14 +161,6 @@ data class VfxEmitterSpec(
     /** The longest step the simulation may take for this emitter, in seconds. */
     val maxStep: Float = DEFAULT_MAX_STEP,
 ) : VfxNodeSpec(), TemplateChildrenOwner {
-    override fun withCommon(
-        id: String,
-        name: String,
-        enabled: Boolean,
-        transform: VfxTransform,
-        children: List<VfxNodeSpec>,
-    ) = copy(id = id, name = name, enabled = enabled, transform = transform, children = children)
-
     fun module(id: String): VfxModuleSpec? = modules.firstOrNull { it.id == id }
 
     override fun expressions(): List<String> = buildList {

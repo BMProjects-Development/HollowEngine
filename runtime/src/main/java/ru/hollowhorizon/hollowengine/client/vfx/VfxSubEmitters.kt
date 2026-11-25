@@ -63,7 +63,7 @@ internal class VfxSubEmitterInput(
         VfxSamplers.scalar(spec.inheritVelocity, node.expressions, 0f, VfxRangeMode.PER_PARTICLE, VELOCITY_SALT)
 
     /** How many particles an [VfxParticleEvent.ALIVE] sub-emitter still owes each particle of [source]. */
-    private val debtChannel = "sub:${node.spec.id}"
+    private val debtChannel = "sub:${node.key}"
 
     /** The space [source] simulates in, to the one this emitter does; refreshed as the frames are placed. */
     private val sourceToOwn = MutableMat4f()

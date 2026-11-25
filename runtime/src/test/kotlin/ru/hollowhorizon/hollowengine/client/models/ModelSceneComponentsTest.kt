@@ -307,7 +307,7 @@ class ModelSceneComponentsTest {
         renderModel(root).use { model ->
             val handNode = checkNotNull(model.findNode("hand"))
             val goal = checkNotNull(model.findNode("goal"))
-            val ikId = handNode.attach(IkChain(id = "arm_ik", bones = 2, target = goal.address))
+            val ikId = handNode.attach(IkChain(bones = 2, target = goal.address))
 
             model.sceneInstance.resetPose()
             applyRigConstraintsToPose(model.scenePoseNodes.values, AnimatorEvaluationContext())
@@ -321,7 +321,7 @@ class ModelSceneComponentsTest {
             val external = model.sceneRoot.scene.create("external_target").apply {
                 localTransform.translate(-1.2f, 1.0f, 0f)
             }
-            handNode.setComponent(ikId, IkChain(id = "arm_ik", bones = 2, target = external.address))
+            handNode.setComponent(ikId, IkChain(bones = 2, target = external.address))
             model.sceneInstance.resetPose()
             applyRigConstraintsToPose(model.scenePoseNodes.values, AnimatorEvaluationContext())
             model.sceneInstance.applyAuthoredConstraints()

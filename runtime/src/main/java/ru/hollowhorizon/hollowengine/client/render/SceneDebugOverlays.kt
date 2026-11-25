@@ -25,6 +25,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
+import java.util.UUID
 
 internal object SceneDebugOverlays {
     private val IDENTITY: Mat4f = MutableMat4f().setIdentity()
@@ -85,10 +86,10 @@ internal object SceneDebugOverlays {
         }
     }
 
-    fun soundAreas(lines: DebugLines.Batch, root: SceneObject, selectedId: String? = null) {
-        forEachEnabledAttachment<Sound>(root) { _, spec, holder ->
+    fun soundAreas(lines: DebugLines.Batch, root: SceneObject, selectedId: UUID? = null) {
+        forEachEnabledAttachment<Sound>(root) { _, bindingId, spec, holder ->
             if (spec.areas.isEmpty()) return@forEachEnabledAttachment
-            val color = if (selectedId == spec.id) SELECTED_COLOR else SOUND_AREA_COLOR
+            val color = if (selectedId == bindingId) SELECTED_COLOR else SOUND_AREA_COLOR
             for (area in spec.areas) {
                 area.outline { start, end ->
                     lines.line(
@@ -99,12 +100,12 @@ internal object SceneDebugOverlays {
         }
     }
 
-    fun decalShapes(lines: DebugLines.Batch, root: SceneObject, selectedId: String? = null) {
-        forEachEnabledAttachment<Decal>(root) { _, spec, holder ->
+    fun decalShapes(lines: DebugLines.Batch, root: SceneObject, selectedId: UUID? = null) {
+        forEachEnabledAttachment<Decal>(root) { _, bindingId, spec, holder ->
             val placement = Matrix4f(holder.asMatrix4f())
             val extent = DecalExtents.of(spec, placement, DecalGround.floor())
             val shape = Matrix4f(placement).mul(DecalShapes.unitCube(spec, extent))
-            if (selectedId != spec.id) {
+            if (selectedId != bindingId) {
                 DecalShapes.edges(shape) { start, end ->
                     lines.line(
                         Vec3f(start.x, start.y, start.z), Vec3f(end.x, end.y, end.z), DECAL_COLOR
@@ -155,7 +156,7 @@ internal object SceneDebugOverlays {
 
     private inline fun <reified T : Any> forEachEnabledAttachment(
         root: SceneObject,
-        crossinline visit: (node: SceneObject, spec: T, holder: Mat4f) -> Unit,
+        crossinline visit: (node: SceneObject, bindingId: UUID, spec: T, holder: Mat4f) -> Unit,
     ) {
         val inverseRoot = MutableMat4f()
         val hasInverse = root.worldTransform.invert(inverseRoot)
@@ -167,7 +168,7 @@ internal object SceneDebugOverlays {
                 val matrix = holder ?: (if (node === root) IDENTITY
                 else if (hasInverse) inverseRoot.mul(node.worldTransform, MutableMat4f())
                 else node.worldTransform).also { holder = it }
-                visit(node, component, matrix)
+                visit(node, id, component, matrix)
             }
         }
     }

@@ -19,7 +19,6 @@ internal fun vfxDrivenLookup(
     val settingsBinding = VfxBranch.settingsBinding(sceneObj)
     val trackCurves = VfxBranch.curves(sceneObj, settingsBinding)
         .firstOrNull { it.property == property }?.curves
-        ?: document.timelineSpec().tracks.firstOrNull { it.node == VfxBranch.alias(sceneObj) && it.property == property }?.curves
         ?: return@lookup null
     val channels = trackCurves.filter { it.visible && it.keys.isNotEmpty() }.map { it.channel }.toSet()
     if (channels.isEmpty()) return@lookup null

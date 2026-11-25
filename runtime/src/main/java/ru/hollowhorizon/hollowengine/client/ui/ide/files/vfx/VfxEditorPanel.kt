@@ -278,32 +278,33 @@ internal class VfxEditorState(private val document: HollowIdeVfxDocument) : VfxI
 @Composable
 private fun Viewport(document: HollowIdeVfxDocument, state: VfxEditorState, selected: SceneAddress?) {
     val preview = state.preview
-    val node = selected?.let(document::node)?.let(VfxBranch::nodeSpec)
+    val sceneObj = selected?.let(document::node)
+    val spec = sceneObj?.let(VfxBranch::surfaceSpec)
     val runtime = selected?.let { preview.instance?.node(it) }
     val driven = selected?.let { vfxDrivenLookup(document, state, it) } ?: { null }
 
     val gizmoKey = listOf(
         preview.yaw, preview.pitch, preview.distance, preview.targetX, preview.targetY, preview.targetZ,
-        preview.viewportWidth, preview.viewportHeight, preview.time, preview.showShape, preview.revision, node,
+        preview.viewportWidth, preview.viewportHeight, preview.time, preview.showShape, preview.revision, spec,
         GizmoSettings.modes, GizmoSettings.orientation, state.session.timeline.isRecording,
     )
     val gizmo = remember(gizmoKey) {
-        if (node == null) VfxGizmo.EMPTY else VfxGizmos.build(preview, node, runtime, preview.showShape, driven)
+        if (spec == null) VfxGizmo.EMPTY else VfxGizmos.build(preview, spec, runtime, preview.showShape, driven)
     }
     val transform = state.transformGizmo
     val session = transform.session
     GizmoPointerWrap(session, state.viewportBounds, state.pointerX, state.pointerY)
     // The node where the preview has it now, made anew for every event: the session keeps the one a move began with.
     val target: () -> GizmoTarget? = {
-        val current = selected?.let(document::node)?.let(VfxBranch::nodeSpec)
+        val currentTransform = selected?.let(document::node)?.let(VfxBranch::nodeTransform)
         val placed = selected?.let { preview.instance?.node(it) }
-        if (selected == null || current == null || placed == null || preview.viewportWidth <= 1f) {
+        if (selected == null || currentTransform == null || placed == null || preview.viewportWidth <= 1f) {
             null
         } else {
             transform.capture(preview)
             VfxNodeTarget(
                 document, state, selected, placed.frame, placed.parent?.frame,
-                placed.parent?.frame?.matrix, current.transform,
+                placed.parent?.frame?.matrix, currentTransform,
             )
         }
     }
@@ -346,7 +347,7 @@ private fun Viewport(document: HollowIdeVfxDocument, state: VfxEditorState, sele
             if (handle != null) state.beginGesture() else preview.beginCameraDrag()
         }.onDrag { event ->
             val handle = state.drag
-            val current = selected?.let(document::node)?.let(VfxBranch::nodeSpec)
+            val currentSpec = selected?.let(document::node)?.let(VfxBranch::surfaceSpec)
             when {
                 session.drag != null -> {
                     transform.capture(preview)
@@ -354,11 +355,11 @@ private fun Viewport(document: HollowIdeVfxDocument, state: VfxEditorState, sele
                     state.readout = session.readout()?.let { (x, y, value) -> VfxGizmoReadout(x, y, value.toFloat()) }
                 }
 
-                handle != null && selected != null && current != null -> {
+                handle != null && selected != null && currentSpec != null -> {
                     val fine = event.modifiers and GLFW.GLFW_MOD_SHIFT != 0
                     val snap = event.modifiers and GLFW.GLFW_MOD_CONTROL != 0
                     val distance = VfxGizmos.dragDistance(handle, event.dragTotalX, event.dragTotalY, fine, snap)
-                    document.editNodeSettings(selected, handle.apply(current, distance))
+                    document.editNodeSpec(selected, handle.apply(currentSpec, distance))
                     state.readout = VfxGizmoReadout(handle.x, handle.y, handle.readout(distance))
                 }
 

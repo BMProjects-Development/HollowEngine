@@ -3,43 +3,34 @@ package ru.hollowhorizon.hollowengine.client.ui.ide
 import kotlinx.serialization.json.Json
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.treeLabel
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
-import ru.hollowhorizon.hollowengine.client.vfx.played
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.hasModelArmature
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
-import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeTypes
 import java.util.*
 
-/** Where an item in an object's scene tree lives: a node address, an optional component UUID, and an optional effect node. */
+/** Where an item in an object's scene tree lives: a node address and an optional component UUID. */
 internal data class PartPath(
-    val effectNode: String? = null,
     val componentId: UUID? = null,
     val sceneAddress: SceneAddress? = null,
 ) {
     fun encode(): String = buildString {
         sceneAddress?.let { append('n').append(Json.encodeToString(SceneAddress.serializer(), it)).append(SEPARATOR) }
         componentId?.let { append('c').append(it).append(SEPARATOR) }
-        effectNode?.let { append('v').append(it).append(SEPARATOR) }
     }
 
     companion object {
         private const val SEPARATOR = '\u001F'
 
         fun decode(text: String): PartPath? {
-            var effectNode: String? = null
             var componentId: UUID? = null
             var sceneAddress: SceneAddress? = null
             text.split(SEPARATOR).filter { it.isNotEmpty() }.forEach { token ->
                 val value = token.substring(1)
                 when (token[0]) {
-                    'v' -> effectNode = value
                     'c' -> componentId = runCatching { UUID.fromString(value) }.getOrNull() ?: return null
                     'n' -> sceneAddress =
                         runCatching { Json.decodeFromString(SceneAddress.serializer(), value) }.getOrNull()
@@ -48,12 +39,12 @@ internal data class PartPath(
                     else -> return null
                 }
             }
-            return PartPath(effectNode, componentId, sceneAddress)
+            return PartPath(componentId, sceneAddress)
         }
     }
 }
 
-internal enum class PartKind { BONE, EFFECT_NODE, COMPONENT, SCENE_NODE }
+internal enum class PartKind { BONE, COMPONENT, SCENE_NODE }
 
 internal data class PartNode(
     val path: PartPath,
@@ -171,25 +162,12 @@ internal class PartsReader {
                 return@mapNotNull null
             }
             val path = PartPath(componentId = id, sceneAddress = address)
-            val children = if (value is VfxComponent && value.timeline == null) {
-                value.played()?.nodes.orEmpty().map { effectNode(it, path) }
-            } else {
-                emptyList()
-            }
             PartNode(
                 path = path,
                 label = componentLabel(value),
                 icon = componentIcon(value),
                 kind = PartKind.COMPONENT,
-                children = children,
+                children = emptyList(),
             )
         }
-
-    private fun effectNode(node: VfxNodeSpec, attachment: PartPath): PartNode = PartNode(
-        path = attachment.copy(effectNode = node.id),
-        label = node.treeLabel(),
-        icon = VfxNodeTypes.of(node)?.icon ?: PartIcons.EFFECT,
-        kind = PartKind.EFFECT_NODE,
-        children = node.children.map { effectNode(it, attachment) },
-    )
 }

@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 
 /**
  * The id of one property of a node that a timeline track can drive, such as `transform.position`,
@@ -71,10 +72,17 @@ class VfxAnimatable(
  * Placement is common to every node; the rest each node kind declares in [VfxNodeSpec.animatables].
  */
 object VfxAnimatables {
-    fun forNode(node: VfxNodeSpec): List<VfxAnimatable> = common(node) + node.animatables()
+    fun forNode(node: SceneObject, spec: VfxNodeSpec? = VfxBranch.surfaceSpec(node)): List<VfxAnimatable> =
+        forSnapshot(node.enabled, VfxBranch.nodeTransform(node), spec)
 
-    fun of(node: VfxNodeSpec, property: VfxProperty): VfxAnimatable? =
-        forNode(node).firstOrNull { it.property == property }
+    fun forSnapshot(enabled: Boolean, transform: VfxTransform, spec: VfxNodeSpec?): List<VfxAnimatable> =
+        common(enabled, transform) + spec?.animatables().orEmpty()
+
+    fun of(node: SceneObject, property: VfxProperty, spec: VfxNodeSpec? = VfxBranch.surfaceSpec(node)): VfxAnimatable? =
+        forNode(node, spec).firstOrNull { it.property == property }
+
+    fun of(enabled: Boolean, transform: VfxTransform, spec: VfxNodeSpec?, property: VfxProperty): VfxAnimatable? =
+        forSnapshot(enabled, transform, spec).firstOrNull { it.property == property }
 
     fun scalar(property: VfxProperty, title: String, value: VfxValue, owner: String? = null) =
         VfxAnimatable(property, key(title), VfxAnimatableKind.FLOAT, owner) { floatArrayOf(value.constantOr(0f)) }
@@ -90,18 +98,18 @@ object VfxAnimatables {
 
     fun key(name: String) = "hollowengine.gui.vfx.$name"
 
-    private fun common(node: VfxNodeSpec): List<VfxAnimatable> = listOf(
+    private fun common(enabled: Boolean, transform: VfxTransform): List<VfxAnimatable> = listOf(
         VfxAnimatable(VfxProperty.ENABLED, key("property_enabled"), VfxAnimatableKind.TOGGLE) {
-            floatArrayOf(if (node.enabled) 1f else 0f)
+            floatArrayOf(if (enabled) 1f else 0f)
         },
         VfxAnimatable(VfxProperty.POSITION, key("property_position"), VfxAnimatableKind.VEC3) {
-            node.transform.position.let { floatArrayOf(it.x, it.y, it.z) }
+            transform.position.let { floatArrayOf(it.x, it.y, it.z) }
         },
         VfxAnimatable(VfxProperty.ROTATION, key("property_rotation"), VfxAnimatableKind.ROTATION) {
-            node.transform.rotation.let { floatArrayOf(it.x, it.y, it.z) }
+            transform.rotation.let { floatArrayOf(it.x, it.y, it.z) }
         },
         VfxAnimatable(VfxProperty.SCALE, key("property_scale"), VfxAnimatableKind.VEC3) {
-            node.transform.scale.let { floatArrayOf(it.x, it.y, it.z) }
+            transform.scale.let { floatArrayOf(it.x, it.y, it.z) }
         },
     )
 }

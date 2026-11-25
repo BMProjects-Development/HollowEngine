@@ -288,7 +288,7 @@ class ModelSceneInstanceTest {
         val goal = Vec3f(0.3f, -1.5f, 0.4f)
         val step = instance.root.create("step").apply { localTransform.translate(goal.x, goal.y, goal.z) }
         val footObject = instance.node(listOf(ScenePathSegment("hip"), ScenePathSegment("knee"), ScenePathSegment("foot")))!!
-        footObject.attach(IkChain(id = "leg", target = step.address), persistent = false)
+        footObject.attach(IkChain(target = step.address), persistent = false)
 
         applyRigConstraintsToPose(instance.poseNodes, AnimatorEvaluationContext())
         assertTrue(goal.distance(footObject.worldTransform.getTranslation()) < 1e-3f)

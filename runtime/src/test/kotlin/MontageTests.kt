@@ -67,8 +67,8 @@ class MontageTests {
             property = "decal.width",
             curves = listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 3f, VfxInterpolation.LINEAR)))),
         )
-        val driven = ComponentFields.drive(Decal(id = "sticker", width = 2f), track.property, 0f, track, 1f)
-        assertEquals(Decal(id = "sticker", width = 3f), driven)
+        val driven = ComponentFields.drive(Decal(width = 2f), track.property, 0f, track, 1f)
+        assertEquals(Decal(width = 3f), driven)
     }
 
     private val arm = renderModelNode(
@@ -161,9 +161,9 @@ class MontageTests {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("root")
             val hand = root.create("hand")
-            val chainId = hand.attach(IkChain(id = "reach", weight = AnimationExpression("0.2")))
+            val chainId = hand.attach(IkChain(weight = AnimationExpression("0.2")))
             val vfxId = UUID.randomUUID()
-            val vfxTag = checkNotNull(SceneComponentData.encode(VfxComponent(id = "spark"), enabled = true))
+            val vfxTag = checkNotNull(SceneComponentData.encode(VfxComponent(), enabled = true))
             val handPath = listOf(ScenePathSegment("hand"))
 
             val montage = Montage(
@@ -202,7 +202,6 @@ class MontageTests {
         val soundId = UUID.randomUUID()
         val handPath = listOf(ScenePathSegment("hand"))
         val soundSpec = Sound(
-            id = "hum",
             source = "minecraft:block.beacon.ambient",
             playback = ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback(
                 filters = listOf(LowPassFilter(cutoff = 1000f)),

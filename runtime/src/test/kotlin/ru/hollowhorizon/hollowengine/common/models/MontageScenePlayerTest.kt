@@ -176,7 +176,6 @@ class MontageScenePlayerTest {
             val cupNodeId = UUID.randomUUID()
 
             val soundSpec = Sound(
-                id = "hum",
                 source = "minecraft:block.beacon.ambient",
                 playback = SoundPlayback(filters = listOf(LowPassFilter(cutoff = 1000f))),
             )
@@ -188,7 +187,7 @@ class MontageScenePlayerTest {
                         windows = listOf(MontageWindow(1f, 2f)),
                     ),
                     MontageSceneOp(
-                        PrefabOp.SetComponent(handPath, vfxId, checkNotNull(SceneComponentData.encode(VfxComponent(id = "spark"), enabled = true))),
+                        PrefabOp.SetComponent(handPath, vfxId, checkNotNull(SceneComponentData.encode(VfxComponent(), enabled = true))),
                         windows = listOf(MontageWindow(1f, 2f)),
                     ),
                     MontageSceneOp(
@@ -256,8 +255,8 @@ class MontageScenePlayerTest {
             val handPath = listOf(ScenePathSegment("hand"))
             val chainId = UUID.randomUUID()
             val soundId = UUID.randomUUID()
-            val savedChain = IkChain(id = "reach", bones = 2, weight = AnimationExpression("0.2"))
-            val savedSound = Sound(id = "hum", playback = SoundPlayback(volume = 0.2f))
+            val savedChain = IkChain(bones = 2, weight = AnimationExpression("0.2"))
+            val savedSound = Sound(playback = SoundPlayback(volume = 0.2f))
             hand.attach(savedChain, chainId)
             hand.attach(savedSound, soundId)
 
@@ -357,8 +356,8 @@ class MontageScenePlayerTest {
                 val rightAddress = SceneAddress.self("right", "joint")
                 val rightSoundId = UUID.randomUUID()
                 val leftSoundId = UUID.randomUUID()
-                leftNode.attach(Sound(id = "hum", playback = SoundPlayback(volume = 0.1f)), leftSoundId)
-                rightNode.attach(Sound(id = "hum", playback = SoundPlayback(volume = 0.1f)), rightSoundId)
+                leftNode.attach(Sound(playback = SoundPlayback(volume = 0.1f)), leftSoundId)
+                rightNode.attach(Sound(playback = SoundPlayback(volume = 0.1f)), rightSoundId)
 
                 val colliderId = UUID.randomUUID()
                 val rightPath = listOf(ScenePathSegment("right"), ScenePathSegment("joint"))
@@ -598,7 +597,7 @@ class MontageScenePlayerTest {
             prop.attach(originalCollider, propColliderId)
 
             val soundId = UUID.randomUUID()
-            val originalSound = Sound(id = "aura", playback = SoundPlayback(volume = 0.3f))
+            val originalSound = Sound(playback = SoundPlayback(volume = 0.3f))
             hand.attach(originalSound, soundId)
 
             val revisionBefore = scene.revision

@@ -15,7 +15,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
  */
 @Composable
 internal fun EmitterFields(
-    document: VfxEditing,
+    document: VfxNodeEditing,
     state: VfxInspectorState,
     emitter: VfxEmitterSpec,
     underEmitter: Boolean,
@@ -108,7 +108,7 @@ internal fun EmitterFields(
 
 /** Whether and when the emitter spawns from the particles of the emitter it sits under. */
 @Composable
-private fun SubEmissionFields(document: VfxEditing, state: VfxInspectorState, emitter: VfxEmitterSpec) {
+private fun SubEmissionFields(document: VfxNodeEditing, state: VfxInspectorState, emitter: VfxEmitterSpec) {
     val sub = emitter.subEmission
     fun update(next: VfxSubEmission) = document.replace(emitter.copy(subEmission = next))
 
@@ -131,7 +131,7 @@ private fun SubEmissionFields(document: VfxEditing, state: VfxInspectorState, em
 
 /** The shape shows only what chosen kind reads. */
 @Composable
-private fun ShapeFields(document: VfxEditing, state: VfxInspectorState, emitter: VfxEmitterSpec) {
+private fun ShapeFields(document: VfxNodeEditing, state: VfxInspectorState, emitter: VfxEmitterSpec) {
     val shape = emitter.shape
     fun update(next: VfxShape) = document.replace(emitter.copy(shape = next))
 

@@ -120,7 +120,9 @@ private class PrefabEditorState(
             return sceneComponentInspector(
                 "$selected",
                 document.history,
-                { document.revision; node.component(id) }) { value ->
+                { document.revision; node.component(id) },
+                owner = node,
+            ) { value ->
                 val data = SceneComponentData.encode(value, node.componentEnabled(id))
                 if (data != null) document.edit(
                     SceneEdit.Component(

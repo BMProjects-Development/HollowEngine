@@ -36,7 +36,6 @@ import ru.hollowhorizon.hollowengine.common.models.MontageMoment
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
-import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val AutoSaveDelayMillis = 900L
@@ -89,13 +88,14 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
         }
     }
     viewer.decalOverlay = { key ->
-        val decal = selectedEntry?.spec as? Decal
-        val expectedBone = selectedEntry?.key?.boneName().orEmpty()
-        decal != null && key == "$expectedBone/${decal.id}"
+        val entry = selectedEntry
+        val decal = entry?.spec as? Decal
+        val expectedBone = entry?.key?.boneName().orEmpty()
+        decal != null && key == "$expectedBone/${entry.key.id}"
     }
     viewer.debugDraw = { lines ->
         val root = viewer.mount.sceneRoot
-        val selectedId = (selectedEntry?.spec as? Sound)?.id ?: (selectedEntry?.spec as? Decal)?.id
+        val selectedId = selectedEntry?.takeIf { it.spec is Sound || it.spec is Decal }?.key?.id
         if (state.showSkeleton) SceneDebugOverlays.ikOverlay(lines, root, selectedNode)
         if (state.showColliders) {
             SceneDebugOverlays.colliders(lines, root.placeSceneColliders(Mat4f.IDENTITY, Vec3.ZERO))
@@ -342,13 +342,11 @@ internal class MontageEditorState(val document: HollowIdeMontageDocument, privat
         viewer.animator.add(PreviewLayer())
         viewer.effectClock = { session.timeline.currentTime }
         viewer.playsSounds = true
-        viewer.effectEmitting = { bone, id, seconds ->
+        viewer.effectEmitting = { owner, bindingId, seconds ->
+            val targetPath = viewer.mount.sceneRoot.selfAddressOf(owner)?.importedPath
             val sceneOp = document.montage.sceneOps.firstOrNull { entry ->
                 val op = entry.op as? PrefabOp.SetComponent ?: return@firstOrNull false
-                val opBone = op.path.lastOrNull()?.name
-                if (opBone != bone) return@firstOrNull false
-                val spec = runCatching { SceneComponentData.readPrefab(op.component).data }.getOrNull()
-                (spec as? VfxComponent)?.id == id
+                op.id == bindingId && (targetPath == null || op.path == targetPath)
             }
             sceneOp?.isActive(seconds) ?: true
         }

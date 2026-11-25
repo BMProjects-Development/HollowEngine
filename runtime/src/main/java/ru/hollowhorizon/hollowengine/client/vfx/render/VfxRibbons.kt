@@ -3,7 +3,10 @@ package ru.hollowhorizon.hollowengine.client.vfx.render
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.client.vfx.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.MutableColor
+import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.*
@@ -122,7 +125,7 @@ class VfxTrailRenderer(private val spec: VfxTrailSpec, node: VfxNodeRuntime) : V
     private val own = FloatArray(maxPoints * 4)
     private var ownCount = 0
 
-    private val points: FloatArray? = source?.particles?.channel("trail:${spec.id}:points", maxPoints * 4)
+    private val points: FloatArray? = source?.particles?.channel("trail:${node.key}:points", maxPoints * 4)
 
     /** The color this trail gives each particle; only the color, a trail has a width of its own. */
     private val look: FloatArray? = source?.let { emitter ->
@@ -130,7 +133,7 @@ class VfxTrailRenderer(private val spec: VfxTrailSpec, node: VfxNodeRuntime) : V
     }
 
     /** Per particle: how many points, and the index and random of the particle they were taken for. */
-    private val meta: FloatArray? = source?.particles?.channel("trail:${spec.id}:meta", 3)
+    private val meta: FloatArray? = source?.particles?.channel("trail:${node.key}:meta", 3)
 
     private val head = MutableVec3f()
     private val scratch = Matrix4f()
@@ -323,24 +326,46 @@ class VfxBeamRenderer(private val spec: VfxBeamSpec, node: VfxNodeRuntime) : Vfx
         drive = node.drive(VfxProperty.BEAM_END),
     )
 
-    private val target: VfxNodeRuntime? by lazy { spec.target.takeIf { it.isNotBlank() }?.let(node.instance::node) }
-
     private val start = MutableVec3f()
     private val finish = MutableVec3f()
     private val scratch = MutableVec3f()
     private val side = MutableVec3f()
     private val lift = MutableVec3f()
+    private val invRoot = MutableMat4f()
+    private val relativeTarget = MutableMat4f()
+
+    private fun resolveTarget(): Pair<VfxNodeRuntime?, SceneObject?>? {
+        val address = spec.target ?: return null
+        val root = node.instance.sceneRoot
+        val resolved = if (address.instanceId == SceneAddress.SELF) {
+            root.resolveRelative(address.importedPath) ?: node.sceneObject.resolveAddress(address)
+        } else {
+            node.sceneObject.resolveAddress(address)
+        } ?: return null
+        return node.instance.runtimeFor(resolved) to resolved
+    }
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {
         if (!node.isActive) return
 
         start.set(node.frame.position)
-        val targetNode = target
-        if (targetNode != null) {
-            finish.set(targetNode.frame.position)
-        } else {
-            end.eval(node.context, scratch)
-            node.frame.transformPoint(Vec3f(scratch.x, scratch.y, scratch.z), finish)
+        val resolvedTarget = resolveTarget()
+        val targetRuntime = resolvedTarget?.first
+        val targetObject = resolvedTarget?.second
+        when {
+            targetRuntime != null -> finish.set(targetRuntime.frame.position)
+            targetObject != null -> {
+                if (node.instance.sceneRoot.worldTransform.invert(invRoot)) {
+                    finish.set(invRoot.mul(targetObject.worldTransform, relativeTarget).getTranslation())
+                } else {
+                    finish.set(targetObject.worldTransform.getTranslation())
+                }
+            }
+
+            else -> {
+                end.eval(node.context, scratch)
+                node.frame.transformPoint(Vec3f(scratch.x, scratch.y, scratch.z), finish)
+            }
         }
 
         val dx = finish.x - start.x

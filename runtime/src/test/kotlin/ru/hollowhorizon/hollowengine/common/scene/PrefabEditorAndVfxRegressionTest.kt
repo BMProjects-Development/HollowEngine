@@ -29,6 +29,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
+import ru.hollowhorizon.hollowengine.common.vfx.VfxTimelineSpec
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlin.test.AfterTest
@@ -52,7 +53,7 @@ class PrefabEditorAndVfxRegressionTest {
         override fun read(id: ResourceLocation): ScenePrefab? = stored[id]
     }
     private val descriptors = listOf(
-        ComponentDescriptor("hollowengine:rig/vfx".rl, VfxComponent::class, VfxComponent.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
+        ComponentDescriptor(VfxComponent.TYPE_ID.rl, VfxComponent::class, VfxComponent.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
         ComponentDescriptor("test:vfx_reg_mesh".rl, Mesh::class, Mesh.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
         ComponentDescriptor("test:vfx_reg_item_slot".rl, ItemSlot::class, ItemSlot.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
     )
@@ -124,11 +125,13 @@ class PrefabEditorAndVfxRegressionTest {
         val rightPath = listOf(ScenePathSegment("Body"), ScenePathSegment("RightHandItem"))
         val leftPath = listOf(ScenePathSegment("Body"), ScenePathSegment("LeftHandItem"))
 
+        val rightSpec = VfxComponent(timeline = VfxTimelineSpec(duration = 2f))
+        val leftSpec = VfxComponent(timeline = VfxTimelineSpec(duration = 3f))
         val initial = ScenePrefab.of(
             base = modelLoc,
             ops = listOf(
-                PrefabOp.SetComponent(rightPath, rightId, encodeComponent(VfxComponent(effect = "$namespace:vfx/right.vfx"))),
-                PrefabOp.SetComponent(leftPath, leftId, encodeComponent(VfxComponent(effect = "$namespace:vfx/left.vfx"))),
+                PrefabOp.SetComponent(rightPath, rightId, encodeComponent(rightSpec)),
+                PrefabOp.SetComponent(leftPath, leftId, encodeComponent(leftSpec)),
             ),
         )
 
@@ -150,8 +153,8 @@ class PrefabEditorAndVfxRegressionTest {
             val leftNode = assertNotNull(doc.root.resolveRelative(leftPath))
             assertTrue(rightNode.modelVisible)
             assertTrue(leftNode.modelVisible)
-            assertEquals(VfxComponent(effect = "$namespace:vfx/right.vfx"), rightNode.component(rightId))
-            assertEquals(VfxComponent(effect = "$namespace:vfx/left.vfx"), leftNode.component(leftId))
+            assertEquals(rightSpec, rightNode.component(rightId))
+            assertEquals(leftSpec, leftNode.component(leftId))
 
             val encoded = doc.encode()
             val savedText = encoded.decodeToString()
@@ -170,12 +173,14 @@ class PrefabEditorAndVfxRegressionTest {
         val leftId = UUID.nameUUIDFromBytes("hand-vfx-l".toByteArray())
         val rightPath = listOf(ScenePathSegment("Body"), ScenePathSegment("RightHandItem"))
         val leftPath = listOf(ScenePathSegment("Body"), ScenePathSegment("LeftHandItem"))
+        val rightSpec = VfxComponent(timeline = VfxTimelineSpec(duration = 2f))
+        val leftSpec = VfxComponent(timeline = VfxTimelineSpec(duration = 4f))
 
         stored[prefabId] = ScenePrefab.of(
             base = modelLoc,
             ops = listOf(
-                PrefabOp.SetComponent(rightPath, rightId, encodeComponent(VfxComponent(effect = "$namespace:vfx/flame_r.vfx"))),
-                PrefabOp.SetComponent(leftPath, leftId, encodeComponent(VfxComponent(effect = "$namespace:vfx/flame_l.vfx"))),
+                PrefabOp.SetComponent(rightPath, rightId, encodeComponent(rightSpec)),
+                PrefabOp.SetComponent(leftPath, leftId, encodeComponent(leftSpec)),
             ),
         )
 
@@ -186,11 +191,11 @@ class PrefabEditorAndVfxRegressionTest {
                 entityRoot.setSceneSource(SceneSource(prefabId.toString()))
                 assertTrue(entityRoot.sourceReady)
                 assertEquals(
-                    VfxComponent(effect = "$namespace:vfx/flame_r.vfx"),
+                    rightSpec,
                     entityRoot.resolveRelative(rightPath)?.component(rightId),
                 )
                 assertEquals(
-                    VfxComponent(effect = "$namespace:vfx/flame_l.vfx"),
+                    leftSpec,
                     entityRoot.resolveRelative(leftPath)?.component(leftId),
                 )
             }
@@ -217,8 +222,8 @@ class PrefabEditorAndVfxRegressionTest {
                 assertTrue(leftNode.modelVisible)
                 assertTrue(rightNode.enabledInHierarchy)
                 assertTrue(leftNode.enabledInHierarchy)
-                assertEquals(VfxComponent(effect = "$namespace:vfx/flame_r.vfx"), rightNode.component(rightId))
-                assertEquals(VfxComponent(effect = "$namespace:vfx/flame_l.vfx"), leftNode.component(leftId))
+                assertEquals(rightSpec, rightNode.component(rightId))
+                assertEquals(leftSpec, leftNode.component(leftId))
             }
         }
     }

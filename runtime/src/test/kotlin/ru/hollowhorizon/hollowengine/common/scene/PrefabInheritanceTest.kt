@@ -144,7 +144,7 @@ class PrefabInheritanceTest {
         stored[swordId] = ScenePrefab.of(
             ops = listOf(
                 PrefabOp.AddNode(name = "Blade"),
-                PrefabOp.SetComponent(listOf(ScenePathSegment("Blade")), soundId, encodeComponent(Sound(id = "sheath"))),
+                PrefabOp.SetComponent(listOf(ScenePathSegment("Blade")), soundId, encodeComponent(Sound(source = "sheath"))),
             ),
         )
         stored[riggedId] = ScenePrefab.of(
@@ -179,7 +179,7 @@ class PrefabInheritanceTest {
                 PrefabOp.SetComponent(
                     listOf(ScenePathSegment("HandSocket_R"), ScenePathSegment("Blade")),
                     soundId,
-                    encodeComponent(Sound(id = "hum")),
+                    encodeComponent(Sound(source = "hum")),
                 ),
             ),
         )
@@ -221,7 +221,7 @@ class PrefabInheritanceTest {
 
                 val handSocket = assertNotNull(root.importedChild(ScenePathSegment("HandSocket_R")))
                 val blade = assertNotNull(handSocket.importedChild(ScenePathSegment("Blade")))
-                assertEquals(Sound(id = "hum"), blade.component(soundId))
+                assertEquals(Sound(source = "hum"), blade.component(soundId))
 
                 // Updating base layer updates untouched inherited pose on live instance while preserving cyborg ops.
                 stored[riggedId] = stored.getValue(riggedId).withOps(
@@ -235,7 +235,7 @@ class PrefabInheritanceTest {
 
                 assertEquals(2.5f, armR.localTransform.translation.x)
                 assertEquals(StyledNote("cyborg-arm", ColorCfg(255, 64, 0)), armR.component(noteId))
-                assertEquals(Sound(id = "hum"), blade.component(soundId))
+                assertEquals(Sound(source = "hum"), blade.component(soundId))
             }
         }
     }

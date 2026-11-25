@@ -124,7 +124,7 @@ internal class SceneSounds : SceneComponentSystem {
         fun place(sceneToWorld: Matrix4dc, host: Entity, scope: String, value: Sound, velocity: Vec3): SoundEmitter {
             val node = key.owner
             val binding = positional ?: SoundAttachments.register(
-                "${host.uuid}/$scope/${node.address}/${key.id}/${value.id}", alive = { !host.isRemoved },
+                "${host.uuid}/$scope/${node.address}/${key.id}", alive = { !host.isRemoved },
             ).also {
                 positional = it
                 emitter = SoundEmitter(it::sample)
@@ -165,7 +165,7 @@ internal class SceneSounds : SceneComponentSystem {
             val source = if (text.isBlank()) null else try {
                 SoundSource.parse(text)
             } catch (error: Exception) {
-                HollowEngine.LOGGER.error("Invalid sound component '{}'", value.id, error)
+                HollowEngine.LOGGER.error("Invalid sound component '{}'", key.id, error)
                 null
             }
             parsed = text to source

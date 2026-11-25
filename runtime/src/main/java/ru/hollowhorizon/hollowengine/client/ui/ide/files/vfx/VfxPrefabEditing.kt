@@ -8,35 +8,40 @@ import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.UUID
 
-/** Creates an authored VFX subtree directly from [spec] without intermediate NBT serialization. */
+/** Creates a plain group [SceneObject] (no [VfxNodeSpec] component). */
+internal fun HollowIdePrefabDocument.createVfxGroup(
+    parent: SceneObject,
+    preferredName: String = "Group",
+): SceneObject {
+    val taken = parent.children.mapTo(HashSet()) { it.name }
+    val name = uniqueName(preferredName, taken)
+    return addNode(parent, name, TrsTransformF(), enabled = true, id = UUID.randomUUID())
+}
+
+/** Creates an authored VFX subtree for [spec] (plus optional default children from [VfxNodeType]). */
 internal fun HollowIdePrefabDocument.createVfxBranch(
     parent: SceneObject,
     spec: VfxNodeSpec,
-    recursive: Boolean = true,
+    preferredName: String? = null,
+    transform: VfxTransform = VfxTransform.IDENTITY,
+    defaultChildren: List<Pair<String, () -> VfxNodeSpec>> = emptyList(),
 ): SceneObject {
+    val type = VfxNodeTypes.of(spec)
     val taken = parent.children.mapTo(HashSet()) { it.name }
-    val preferred = spec.name.ifBlank { spec.id.ifBlank { "node" } }
-    val name = uniqueName(preferred, taken)
+    val name = uniqueName((preferredName ?: type?.defaultName ?: "Node").ifBlank { "Node" }, taken)
     val pose = TrsTransformF().setCompositionOf(
-        spec.transform.position,
-        eulerRotationXyz(spec.transform.rotation),
-        spec.transform.scale,
+        transform.position,
+        eulerRotationXyz(transform.rotation),
+        transform.scale,
     )
     val id = UUID.randomUUID()
-    val created = addNode(parent, name, pose, spec.enabled, id)
-    val local = spec.withCommon(
-        id = spec.id.ifBlank { id.toString() },
-        name = "",
-        enabled = true,
-        transform = VfxTransform(rotation = spec.transform.rotation),
-        children = emptyList(),
-    )
-    setComponent(created, VfxBranch.settingsId, local, enabled = true)
+    val created = addNode(parent, name, pose, enabled = true, id = id)
+    setComponent(created, VfxBranch.settingsId, spec, enabled = true)
     VfxBranch.mesh(spec)?.let { mesh ->
         setComponent(created, VfxBranch.meshId, mesh, enabled = true)
     }
-    if (recursive) {
-        for (child in spec.children) createVfxBranch(created, child, recursive = true)
+    for ((childName, childFactory) in defaultChildren) {
+        createVfxBranch(created, childFactory(), preferredName = childName)
     }
     return created
 }
@@ -49,13 +54,10 @@ internal fun HollowIdePrefabDocument.cloneVfxBranch(parent: SceneObject, source:
     val created = addNode(parent, name, pose, source.enabled)
     val oldSettingsId = VfxBranch.settingsBinding(source)
     val newSettingsId = oldSettingsId?.let { UUID.randomUUID() }
-    val oldSpec = VfxBranch.settings(source)
     for ((compId, value) in source.components) {
         val enabled = source.componentEnabled(compId)
         val (targetId, nextValue) = when {
-            compId == oldSettingsId && newSettingsId != null && oldSpec != null ->
-                newSettingsId to oldSpec.withCommon(id = newSettingsId.toString())
-
+            compId == oldSettingsId && newSettingsId != null -> newSettingsId to value
             value is VfxCurves -> {
                 val remapped = value.tracks.map { track ->
                     if (track.binding == oldSettingsId && newSettingsId != null) {
@@ -115,53 +117,17 @@ internal fun HollowIdePrefabDocument.applyNodePose(target: SceneObject, transfor
         target,
         TrsTransformF().setCompositionOf(transform.position, eulerRotationXyz(transform.rotation), transform.scale),
     )
-    val settingsId = VfxBranch.settingsBinding(target)
-    val stored = settingsId?.let { target.component(it) as? VfxNodeSpec }
-    if (stored != null && stored.transform.rotation != transform.rotation) {
-        writeTypedComponent(
-            target,
-            settingsId,
-            stored.withCommon(transform = VfxTransform(rotation = transform.rotation)),
-            target.componentEnabled(settingsId),
-        )
-    }
 }
 
-internal fun HollowIdePrefabDocument.applyNodeSettings(
+internal fun HollowIdePrefabDocument.applyNodeSpec(
     target: SceneObject,
-    beforeSpec: VfxNodeSpec,
+    beforeSpec: VfxNodeSpec?,
     spec: VfxNodeSpec,
 ) {
-    val owner = target.parent ?: root
-    if (target.createdId != null && spec.name.isNotBlank() && spec.name != target.name &&
-        owner.children.none { it !== target && it.name == spec.name }
-    ) {
-        renameNode(target, spec.name)
-    }
-    if (target.enabled != spec.enabled) {
-        setEnabled(target, spec.enabled)
-    }
-    if (beforeSpec.transform != spec.transform) {
-        setPose(
-            target,
-            TrsTransformF().setCompositionOf(
-                spec.transform.position,
-                eulerRotationXyz(spec.transform.rotation),
-                spec.transform.scale,
-            ),
-        )
-    }
-    val settingsId = VfxBranch.settingsBinding(target)
-    if (settingsId != null) {
-        val local = spec.withCommon(
-            name = "",
-            enabled = true,
-            transform = VfxTransform(rotation = spec.transform.rotation),
-            children = emptyList(),
-        )
-        if (target.component(settingsId) != local) {
-            writeTypedComponent(target, settingsId, local, target.componentEnabled(settingsId))
-        }
+    val settingsId = VfxBranch.settingsBinding(target) ?: VfxBranch.settingsId
+    val enabled = if (VfxBranch.settingsBinding(target) != null) target.componentEnabled(settingsId) else true
+    if (target.component(settingsId) != spec) {
+        writeTypedComponent(target, settingsId, spec, enabled)
     }
     val nextMesh = VfxBranch.mesh(spec)
     if (VfxBranch.mesh(beforeSpec) != nextMesh) {
@@ -174,114 +140,10 @@ internal fun HollowIdePrefabDocument.applyNodeSettings(
                 nextMesh?.copy(material = previous.material),
                 target.componentEnabled(binding),
             )
+        } else if (nextMesh != null) {
+            writeTypedComponent(target, VfxBranch.meshId, nextMesh, enabled = true)
         }
     }
-}
-
-/** Writes specialized property edits to the same node and component operations as the prefab inspector. */
-internal fun HollowIdePrefabDocument.editEffect(before: VfxEffect, after: VfxEffect) {
-    val nodes = LinkedHashMap<String, SceneObject>()
-    fun index(owner: SceneObject) {
-        for (child in VfxBranch.children(owner)) {
-            check(nodes.put(VfxBranch.alias(child), child) == null) { "Ambiguous effect node alias" }
-            index(child)
-        }
-    }
-    index(root)
-    val previousNodes = before.walk().associateBy { it.id }
-    val nextNodes = after.walk().associateBy { it.id }
-    val orders = ArrayList<List<List<ScenePathSegment>>>()
-    batch {
-        fun visit(specs: List<VfxNodeSpec>, owner: SceneObject) {
-            for (spec in specs) {
-                val target = nodes[spec.id] ?: createVfxBranch(owner, spec, recursive = false).also {
-                    nodes[spec.id] = it
-                }
-                val old = previousNodes[spec.id]
-                if (target.parent !== owner) {
-                    val oldParent = checkNotNull(target.parent)
-                    if (owner.children.any { it !== target && it.name == target.name }) {
-                        val taken = HashSet<String>()
-                        owner.children.mapTo(taken) { it.name }
-                        oldParent.children.filter { it !== target }.mapTo(taken) { it.name }
-                        check(renameNode(target, uniqueName(target.name, taken))) { "Cannot rename moved effect target" }
-                    }
-                    check(moveNode(target, owner)) { "Cannot move effect target ${target.address}" }
-                }
-                if (old != null && old.name != spec.name && target.name != spec.name && spec.name.isNotBlank()) {
-                    if (owner.children.none { it !== target && it.name == spec.name }) {
-                        check(renameNode(target, spec.name)) { "Cannot rename effect target ${target.address}" }
-                    }
-                }
-                if (target.enabled != spec.enabled) setEnabled(target, spec.enabled)
-                if (old?.transform != spec.transform) {
-                    setPose(
-                        target,
-                        TrsTransformF().setCompositionOf(
-                            spec.transform.position,
-                            eulerRotationXyz(spec.transform.rotation),
-                            spec.transform.scale,
-                        ),
-                    )
-                }
-                val settings = target.components.entries.firstOrNull { it.value is VfxNodeSpec }
-                val local = spec.withCommon(
-                    name = "",
-                    enabled = true,
-                    transform = VfxTransform(rotation = spec.transform.rotation),
-                    children = emptyList(),
-                )
-                if (settings != null && settings.value != local) {
-                    writeTypedComponent(target, settings.key, local, target.componentEnabled(settings.key))
-                }
-                val mesh = VfxBranch.mesh(spec)
-                if (old != null && mesh != VfxBranch.mesh(old)) {
-                    val binding = VfxBranch.meshBinding(target)
-                    if (binding != null) {
-                        val previous = target.component(binding) as Mesh
-                        writeTypedComponent(target, binding, mesh?.copy(material = previous.material), target.componentEnabled(binding))
-                    }
-                }
-                visit(spec.children, target)
-            }
-            val ordered = specs.mapNotNull { nodes[it.id]?.takeIf { node -> node.createdId != null } }
-            if (owner.children.filter { it in ordered } != ordered) {
-                orders += ordered.map { PrefabOpEditor.relativePath(root, it) }
-            }
-        }
-        visit(after.nodes, root)
-        for (spec in previousNodes.values.reversed()) {
-            if (spec.id in nextNodes) continue
-            val node = nodes[spec.id] ?: continue
-            if (node.isRemoved) continue
-            check(node.createdId != null) { "Inherited nodes must be edited in their source prefab" }
-            removeNode(node)
-        }
-
-        val tracks = after.timeline.tracks.groupBy(VfxTrack::node)
-        for (spec in nextNodes.values) {
-            val node = checkNotNull(nodes[spec.id])
-            val settings = VfxBranch.settingsBinding(node)
-            val curves = tracks[spec.id].orEmpty().map {
-                val placement = when (it.property) {
-                    VfxProperty.POSITION, VfxProperty.ROTATION, VfxProperty.SCALE, VfxProperty.ENABLED -> true
-                    else -> false
-                }
-                VfxNodeCurve(it.property, it.curves, if (placement) null else settings)
-            }
-            writeNodeCurves(node, settings, curves)
-        }
-        VfxBranch.clockBinding(root)?.let { (clockId, clock) ->
-            writeTypedComponent(
-                root,
-                clockId,
-                clock.copy(timeline = after.timeline.copy(tracks = after.timeline.tracks.filter { it.node !in nextNodes })),
-                root.componentEnabled(clockId),
-            )
-        }
-    }
-    val reordered = orders.fold(prefab, ::reorderBranches)
-    if (reordered.ops != prefab.ops) rebuildFromPrefab(reordered)
 }
 
 /** Move each authored branch together with its dependent operations. */
@@ -318,4 +180,3 @@ internal fun uniqueName(preferred: String, taken: Set<String>): String {
     while ("$preferred ($suffix)" in taken) suffix++
     return "$preferred ($suffix)"
 }
-
