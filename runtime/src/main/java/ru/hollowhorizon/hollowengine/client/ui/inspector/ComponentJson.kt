@@ -15,7 +15,6 @@ import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
 import ru.hollowhorizon.hollowengine.common.utils.math.VectorDescriptors
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
-import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeTypes
 import kotlin.reflect.KClass
 
 /**
@@ -42,7 +41,7 @@ internal object ComponentJson {
                 allowSpecialFloatingPointValues = true
                 serializersModule = SerializersModule {
                     ColliderShapeTypes.registerInto(this)
-                    VfxNodeTypes.registerInto(this)
+                    ComponentDescriptorRegistry.registerVfxNodesInto(this)
                     VfxModuleTypes.registerInto(this)
                     SoundFilterTypes.registerInto(this)
                 }

@@ -185,17 +185,12 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
         return created.address
     }
 
-    internal fun addChildNode(parent: SceneAddress?, type: VfxNodeType<*>): SceneAddress? {
-        val spec = type.createDefault?.invoke() ?: return null
-        return addChildNode(parent, spec, type.defaultName, type.defaultTransform, type.defaultChildren)
-    }
-
     internal fun addChildNode(
         parent: SceneAddress?,
         spec: VfxNodeSpec,
         name: String? = null,
-        transform: VfxTransform = VfxTransform.IDENTITY,
-        defaultChildren: List<Pair<String, () -> VfxNodeSpec>> = VfxNodeTypes.of(spec)?.defaultChildren.orEmpty(),
+        transform: VfxTransform = VfxBranch.defaultTransform(spec),
+        defaultChildren: List<Pair<String, () -> VfxNodeSpec>> = VfxBranch.defaultChildren(spec),
     ): SceneAddress? {
         if (readOnly) return null
         val owner = parent?.let(::node) ?: root

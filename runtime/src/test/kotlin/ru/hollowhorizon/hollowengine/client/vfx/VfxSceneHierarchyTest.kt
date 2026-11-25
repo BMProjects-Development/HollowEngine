@@ -4,7 +4,6 @@ import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
@@ -20,7 +19,6 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
 import ru.hollowhorizon.hollowengine.common.vfx.VfxCurves
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmission
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeTypes
 import ru.hollowhorizon.hollowengine.common.vfx.VfxPlaneSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxSpawn
 import ru.hollowhorizon.hollowengine.common.vfx.VfxValue
@@ -38,16 +36,11 @@ class VfxSceneHierarchyTest {
 
     @BeforeTest
     fun registerDescriptors() {
-        val types = VfxNodeTypes.all.map { it.specClass.java } + listOf(
+        registeredHandles += registerVfxDescriptorsForTest(
             Mesh::class.java,
             VfxComponent::class.java,
             VfxCurves::class.java,
         )
-        types.forEach { type ->
-            if (ComponentDescriptorRegistry.descriptorOrNull(type.kotlin) == null) {
-                registeredHandles += ComponentDescriptorRegistry.registerAnnotated(type)
-            }
-        }
     }
 
     @AfterTest

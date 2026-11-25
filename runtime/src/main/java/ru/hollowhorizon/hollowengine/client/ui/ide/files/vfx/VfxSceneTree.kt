@@ -5,9 +5,12 @@ import ru.hollowhorizon.hollowengine.client.history.UndoKeys
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneTarget
+import ru.hollowhorizon.hollowengine.client.ui.ide.componentIcon
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.SegmentLane
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.playbackText
+import ru.hollowhorizon.hollowengine.client.ui.ide.vfxNodeDescriptors
+import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
@@ -16,7 +19,7 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
-import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeTypes
+import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import ru.hollowhorizon.hollowengine.common.vfx.keyString
 
 /** The id of the row that stands for the effect itself, above its nodes. */
@@ -128,7 +131,7 @@ private fun MutableList<UiTreeItem<Any?>>.appendNodes(
         val address = node.address
         val key = address.keyString()
         addressesByKey[key] = address
-        val icon = VfxBranch.settings(node)?.let(VfxNodeTypes::of)?.icon ?: VfxNodeTypes.GROUP_ICON
+        val icon = VfxBranch.settings(node)?.let(::componentIcon) ?: VfxIcons.GROUP
         val children = VfxBranch.children(node)
         add(
             UiTreeItem(
@@ -148,6 +151,7 @@ private fun MutableList<UiTreeItem<Any?>>.appendNodes(
     }
 }
 
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 private fun vfxSceneMenu(
     document: HollowIdeVfxDocument,
     state: VfxEditorState,
@@ -155,17 +159,19 @@ private fun vfxSceneMenu(
 ): List<UiDropdownItem> {
     val addGroup = UiDropdownItem(
         "hollowengine.gui.vfx.node_group".lang,
-        mark = UiMenuParts.icon(VfxNodeTypes.GROUP_ICON),
+        mark = UiMenuParts.icon(VfxIcons.GROUP),
     ) {
         document.addGroupNode(address)?.let { created ->
             state.revealAddress(address)
             state.selectAddress(created)
         }
     }
-    val addChoices = listOf(addGroup) + VfxNodeTypes.all.mapNotNull { type ->
-        if (type.createDefault == null) return@mapNotNull null
-        UiDropdownItem(type.titleKey.lang, mark = UiMenuParts.icon(type.icon)) {
-            document.addChildNode(address, type)?.let { created ->
+    val addChoices = listOf(addGroup) + vfxNodeDescriptors().map { descriptor ->
+        val label = ComponentLabels.componentName(descriptor.id, descriptor.serializer.descriptor)
+        val icon = ComponentLabels.componentIcon(descriptor.serializer.descriptor) ?: VfxIcons.GROUP
+        UiDropdownItem(label, mark = UiMenuParts.icon(icon)) {
+            val spec = runCatching { descriptor.create() as? VfxNodeSpec }.getOrNull() ?: return@UiDropdownItem
+            document.addChildNode(address, spec)?.let { created ->
                 state.revealAddress(address)
                 state.selectAddress(created)
             }

@@ -1,9 +1,11 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
+import kotlinx.serialization.SerialName
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
 import ru.hollowhorizon.hollowengine.client.vfx.render.*
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -11,6 +13,7 @@ import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.UUID
 import kotlin.math.sqrt
+import kotlin.reflect.full.findAnnotation
 
 /**
  * One node of a playing effect: where it is, whether it is on, and whatever its optional [spec] does.
@@ -195,7 +198,9 @@ object VfxNodeRuntimes {
 
     fun create(node: VfxNodeRuntime): VfxNodeBehavior? {
         val spec = node.spec ?: return null
-        val type = VfxNodeTypes.of(spec) ?: return null
-        return point.find(type.key)?.create(node)
+        val key = ComponentDescriptorRegistry.idFor(spec::class)
+            ?: spec::class.findAnnotation<SerialName>()?.value?.rl
+            ?: return null
+        return point.find(key)?.create(node)
     }
 }

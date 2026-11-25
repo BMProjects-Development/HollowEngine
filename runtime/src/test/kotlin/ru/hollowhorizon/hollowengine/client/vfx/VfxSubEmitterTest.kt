@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.vfx.*
@@ -16,12 +15,7 @@ class VfxSubEmitterTest {
 
     @BeforeTest
     fun registerDescriptors() {
-        val types = VfxNodeTypes.all.map { it.specClass.java } + listOf(VfxComponent::class.java)
-        types.forEach { type ->
-            if (ComponentDescriptorRegistry.descriptorOrNull(type.kotlin) == null) {
-                registeredHandles += ComponentDescriptorRegistry.registerAnnotated(type)
-            }
-        }
+        registeredHandles += registerVfxDescriptorsForTest(VfxComponent::class.java)
     }
 
     @AfterTest

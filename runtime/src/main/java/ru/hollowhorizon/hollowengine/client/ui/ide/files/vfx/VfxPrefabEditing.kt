@@ -18,17 +18,16 @@ internal fun HollowIdePrefabDocument.createVfxGroup(
     return addNode(parent, name, TrsTransformF(), enabled = true, id = UUID.randomUUID())
 }
 
-/** Creates an authored VFX subtree for [spec] (plus optional default children from [VfxNodeType]). */
+/** Creates an authored VFX subtree for [spec] (plus optional default children from [VfxBranch.defaultChildren]). */
 internal fun HollowIdePrefabDocument.createVfxBranch(
     parent: SceneObject,
     spec: VfxNodeSpec,
     preferredName: String? = null,
-    transform: VfxTransform = VfxTransform.IDENTITY,
-    defaultChildren: List<Pair<String, () -> VfxNodeSpec>> = emptyList(),
+    transform: VfxTransform = VfxBranch.defaultTransform(spec),
+    defaultChildren: List<Pair<String, () -> VfxNodeSpec>> = VfxBranch.defaultChildren(spec),
 ): SceneObject {
-    val type = VfxNodeTypes.of(spec)
     val taken = parent.children.mapTo(HashSet()) { it.name }
-    val name = uniqueName((preferredName ?: type?.defaultName ?: "Node").ifBlank { "Node" }, taken)
+    val name = uniqueName((preferredName ?: VfxBranch.defaultNodeName(spec)).ifBlank { "Node" }, taken)
     val pose = TrsTransformF().setCompositionOf(
         transform.position,
         eulerRotationXyz(transform.rotation),
