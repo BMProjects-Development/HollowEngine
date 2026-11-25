@@ -17,8 +17,6 @@ private const val LANG = "hollowengine.gui.rig_editor.ik"
 @Serializable
 @SerialName(IkChain.TYPE_ID)
 data class IkChain(
-    @EditorHidden
-    val id: String = "ik",
     @EditorName("$LANG.bones")
     @EditorDescription("$LANG.bones.hint")
     @EditorRange(min = 1.0, max = MAX_BONES.toDouble())

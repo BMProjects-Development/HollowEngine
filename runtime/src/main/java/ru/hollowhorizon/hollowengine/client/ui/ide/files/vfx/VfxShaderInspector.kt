@@ -10,7 +10,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaderDeclarations
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 @Composable
-internal fun PostEffectFields(document: VfxEditing, state: VfxInspectorState, post: VfxPostEffectSpec) {
+internal fun PostEffectFields(document: VfxNodeEditing, state: VfxInspectorState, post: VfxPostEffectSpec) {
     Folding(state, "post", vfxText("section_post"), VfxIcons.POST) {
         VfxShaderRow(post.shader, vfxText("shader_post_hint"), "vfx-post-shader", graphs = ShaderTarget.POST) { shader ->
             document.replace(post.copy(shader = shader.orEmpty(), uniforms = alignUniforms(shader, post.uniforms)))
@@ -26,7 +26,7 @@ internal fun PostEffectFields(document: VfxEditing, state: VfxInspectorState, po
 }
 
 @Composable
-internal fun SkyFields(document: VfxEditing, state: VfxInspectorState, sky: VfxSkySpec) {
+internal fun SkyFields(document: VfxNodeEditing, state: VfxInspectorState, sky: VfxSkySpec) {
     Folding(state, "sky", vfxText("section_sky"), VfxIcons.SKY) {
         VfxShaderRow(sky.shader, vfxText("shader_sky_hint"), "vfx-sky-shader") { shader ->
             document.replace(sky.copy(shader = shader.orEmpty(), uniforms = alignUniforms(shader, sky.uniforms)))
@@ -42,7 +42,7 @@ internal fun SkyFields(document: VfxEditing, state: VfxInspectorState, sky: VfxS
 }
 
 @Composable
-internal fun CameraShakeFields(document: VfxEditing, state: VfxInspectorState, shake: VfxCameraShakeSpec) {
+internal fun CameraShakeFields(document: VfxNodeEditing, state: VfxInspectorState, shake: VfxCameraShakeSpec) {
     Folding(state, "shake", vfxText("section_shake"), VfxIcons.SHAKE) {
         VfxValueRow(vfxText("shake_strength"), shake.strength, VfxProperty.SHAKE_STRENGTH, vfxText("shake_strength_hint")) {
             document.replace(shake.copy(strength = it))

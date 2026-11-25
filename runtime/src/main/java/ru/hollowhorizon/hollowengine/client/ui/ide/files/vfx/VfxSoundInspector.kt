@@ -11,13 +11,13 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxSoundSpec
 
 /** What a sound node plays and how loud, then how it plays, the same as any sound's. */
 @Composable
-internal fun SoundFields(document: VfxEditing, state: VfxInspectorState, sound: VfxSoundSpec) {
+internal fun SoundFields(document: VfxNodeEditing, state: VfxInspectorState, sound: VfxSoundSpec) {
     Folding(state, "sound", vfxText("section_sound"), VfxIcons.SOUND) {
         SoundSourceField(
             vfxText("sound_source"),
             vfxText("sound_source_hint"),
             sound.source,
-            "vfx-sound-${sound.id}",
+            "vfx-sound-${document.fieldKey}",
             sound.playback
         ) {
             document.replace(sound.copy(source = it))
@@ -32,7 +32,7 @@ internal fun SoundFields(document: VfxEditing, state: VfxInspectorState, sound: 
     Folding(state, "sound_playback", vfxText("section_sound_playback"), VfxIcons.SOUND) {
         val format = ComponentJson.format
         val json = format.encodeToJsonElement(SoundPlayback.serializer(), sound.playback) as JsonObject
-        AutoFields(null, SoundPlayback.serializer().descriptor, json, "/vfx-sound-${sound.id}") { edited ->
+        AutoFields(null, SoundPlayback.serializer().descriptor, json, "/vfx-sound-${document.fieldKey}") { edited ->
             runCatching { format.decodeFromJsonElement(SoundPlayback.serializer(), edited) }.getOrNull()
                 ?.let { document.replace(sound.copy(playback = it)) }
         }

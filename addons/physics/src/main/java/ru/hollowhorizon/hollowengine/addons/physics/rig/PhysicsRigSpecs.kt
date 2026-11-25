@@ -60,8 +60,6 @@ data class BodyCollision(
 @Serializable
 @SerialName(RigidBody.TYPE_ID)
 data class RigidBody(
-    @EditorHidden val id: String = "body",
-
     @EditorWidget(EditorWidgets.COLLIDERS)
     @EditorName("$LANG.body.colliders")
     @EditorDescription("$LANG.body.colliders.hint")
@@ -158,8 +156,6 @@ data class JointLimits(
 @Serializable
 @SerialName(Joint.TYPE_ID)
 data class Joint(
-    @EditorHidden
-    val id: String = "joint",
     @EditorName("$LANG.joint.parent")
     @EditorDescription("$LANG.joint.parent.hint")
     val parent: SceneAddress? = null,

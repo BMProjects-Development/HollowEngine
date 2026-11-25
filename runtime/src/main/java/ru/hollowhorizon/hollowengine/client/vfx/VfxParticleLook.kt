@@ -12,7 +12,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxVec3Value
  */
 class VfxParticleLook(spec: VfxAppearance, node: VfxNodeRuntime, particles: VfxParticles) {
     /** [STRIDE] floats per particle: size, rotation in degrees, then color. */
-    val data: FloatArray = particles.channel("look:${node.spec.id}", STRIDE)
+    val data: FloatArray = particles.channel("look:${node.key}", STRIDE)
 
     private val uniformSize = spec.uniformSize
     private val size = vector(node, VfxProperty.SIZE, spec.size, 1f)

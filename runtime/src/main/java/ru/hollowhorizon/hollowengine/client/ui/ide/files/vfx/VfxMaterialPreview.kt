@@ -5,6 +5,8 @@ import kotlinx.coroutines.isActive
 import ru.hollowhorizon.hollowengine.client.ui.Box
 import ru.hollowhorizon.hollowengine.client.ui.Modifier
 import ru.hollowhorizon.hollowengine.client.ui.drawBehind
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 /**
@@ -13,13 +15,43 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
 @Composable
 internal fun VfxMaterialPreview(state: VfxInspectorState, surface: VfxSurfaceSpec) {
     val preview = state.materialPreview
-    val effect = remember(surface) { VfxEffect(nodes = listOf(previewNode(surface))) }
-    val current by rememberUpdatedState(effect)
+    val previewScene = remember { Scene(SceneContext.CLIENT_DATA) }
+    val previewRoot = remember(previewScene) {
+        previewScene.create("material_preview").apply {
+            attach(VfxComponent(), id = VfxBranch.clockId)
+            create("surface")
+        }
+    }
+    DisposableEffect(previewScene) {
+        onDispose { previewScene.close() }
+    }
+
+    val spec = remember(surface) { previewSpec(surface) }
+    LaunchedEffect(spec) {
+        val target = previewRoot.children.firstOrNull { VfxBranch.clock(it) == null } ?: return@LaunchedEffect
+        val existingSpec = VfxBranch.settings(target)
+        if (existingSpec == null) {
+            target.attach(spec, id = VfxBranch.settingsId)
+        } else if (existingSpec::class != spec::class) {
+            target.detach(VfxBranch.settingsId)
+            target.attach(spec, id = VfxBranch.settingsId)
+        } else {
+            target.setComponent(VfxBranch.settingsId, spec)
+        }
+
+        val mesh = VfxBranch.mesh(spec)
+        val existingMesh = VfxBranch.meshBinding(target)
+        when {
+            mesh != null && existingMesh != null -> target.setComponent(existingMesh, mesh)
+            mesh != null -> target.attach(mesh, id = VfxBranch.meshId)
+            existingMesh != null -> target.detach(existingMesh)
+        }
+    }
 
     LaunchedEffect(preview) {
         while (isActive) {
             withFrameNanos { frameNanos ->
-                preview.sync(current, PreviewAsset)
+                if (!previewRoot.scene.isClosed) preview.sync(previewRoot, PreviewAsset)
                 val dt = preview.deltaSinceLastFrame(frameNanos)
                 if (dt > 0f) {
                     preview.advanceBy(dt)
@@ -38,16 +70,10 @@ internal fun VfxMaterialPreview(state: VfxInspectorState, surface: VfxSurfaceSpe
     )
 }
 
-/** The node the preview draws: [surface] alone, where the camera looks, with nothing under it. */
-private fun previewNode(surface: VfxSurfaceSpec): VfxNodeSpec = when (surface) {
-    is VfxMeshSpec -> surface.withCommon(transform = VfxTransform.IDENTITY, children = emptyList(), enabled = true)
-    is VfxPlaneSpec -> surface.copy(
-        transform = VfxTransform.IDENTITY,
-        children = emptyList(),
-        enabled = true,
-        facing = VfxFacing.CAMERA,
-    )
-
+/** The node the preview draws: [surface] alone, facing the camera where needed. */
+private fun previewSpec(surface: VfxSurfaceSpec): VfxNodeSpec = when (surface) {
+    is VfxMeshSpec -> surface
+    is VfxPlaneSpec -> surface.copy(facing = VfxFacing.CAMERA)
     else -> VfxPlaneSpec(material = surface.material, tint = surface.tint)
 }
 

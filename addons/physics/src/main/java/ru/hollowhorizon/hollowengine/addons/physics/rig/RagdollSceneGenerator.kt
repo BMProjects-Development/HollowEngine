@@ -19,8 +19,6 @@ import kotlin.math.sqrt
 object RagdollSceneGenerator : SceneGenerator {
     const val ID = "hollowengine:physics/ragdoll_from_geometry"
 
-    private const val BODY_ID = "body"
-    private const val JOINT_ID = "joint"
     /** Geometry thinner than this on any side is a lid, a brow or a decal, which rides on the node above it. */
     private const val MIN_THICKNESS = 0.05f
     private val IDENTITY: Mat4f = MutableMat4f().setIdentity()
@@ -50,13 +48,12 @@ object RagdollSceneGenerator : SceneGenerator {
                         add(GeneratedComponent(target, collider))
                     }
                 }
-                add(GeneratedComponent(target, RigidBody(id = BODY_ID)))
+                add(GeneratedComponent(target, RigidBody()))
                 parents[target]?.let { parent ->
                     add(
                         GeneratedComponent(
                             target,
                             Joint(
-                                id = JOINT_ID,
                                 parent = target.targetAddressOf(parent),
                             ),
                         )

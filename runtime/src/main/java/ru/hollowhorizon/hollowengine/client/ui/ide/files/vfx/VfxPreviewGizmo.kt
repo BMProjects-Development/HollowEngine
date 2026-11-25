@@ -45,17 +45,19 @@ class VfxGizmo(val lines: List<VfxGizmoLine>, val handles: List<VfxGizmoHandle>)
 object VfxGizmos {
     fun build(
         preview: VfxPreviewState,
-        node: VfxNodeSpec,
+        node: VfxNodeSpec?,
         runtime: VfxNodeRuntime?,
         showShape: Boolean,
         driven: (VfxProperty) -> VfxDrivenValue?,
     ): VfxGizmo {
         val width = preview.viewportWidth
         val height = preview.viewportHeight
-        if (width <= 1f || height <= 1f || runtime == null) return VfxGizmo.EMPTY
+        if (width <= 1f || height <= 1f || runtime == null || !showShape || node !is VfxEmitterSpec) {
+            return VfxGizmo.EMPTY
+        }
 
         val builder = Builder(preview, preview.panelMatrix(width, height), runtime.frame, driven)
-        if (showShape && node is VfxEmitterSpec) builder.shape(node.shape)
+        builder.shape(node.shape)
         return VfxGizmo(builder.lines, builder.handles)
     }
 

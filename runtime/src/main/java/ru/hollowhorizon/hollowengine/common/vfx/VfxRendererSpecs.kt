@@ -4,12 +4,12 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -65,25 +65,12 @@ enum class VfxFacing {
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_plane.svg")
 @SerialName("hollowengine:vfx/plane")
 data class VfxPlaneSpec(
-    @EditorHidden override val id: String = newVfxNodeId("plane"),
-    @EditorHidden override val name: String = "Plane",
-    @EditorHidden override val enabled: Boolean = true,
-    @EditorHidden override val transform: VfxTransform = VfxTransform.IDENTITY,
-    @EditorHidden override val children: List<VfxNodeSpec> = emptyList(),
     override val material: VfxMaterialSpec = VfxMaterialSpec(),
     override val tint: VfxColorValue = VfxColorValue.WHITE,
     val facing: VfxFacing = VfxFacing.CAMERA,
     val facingAxis: Vec3f = Vec3f.Y_AXIS,
     override val particle: VfxAppearance = VfxAppearance(),
 ) : VfxSurfaceSpec(), VfxParticleRendererSpec {
-    override fun withCommon(
-        id: String,
-        name: String,
-        enabled: Boolean,
-        transform: VfxTransform,
-        children: List<VfxNodeSpec>,
-    ) = copy(id = id, name = name, enabled = enabled, transform = transform, children = children)
-
     override fun withParticle(particle: VfxAppearance) = copy(particle = particle)
 
     override fun withSurface(material: VfxMaterialSpec, tint: VfxColorValue) = copy(material = material, tint = tint)
@@ -116,25 +103,12 @@ abstract class VfxMeshSpec : VfxSurfaceSpec(), VfxParticleRendererSpec {
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_cube.svg")
 @SerialName("hollowengine:vfx/cube")
 data class VfxCubeSpec(
-    @EditorHidden override val id: String = newVfxNodeId("cube"),
-    @EditorHidden override val name: String = "Cube",
-    @EditorHidden override val enabled: Boolean = true,
-    @EditorHidden override val transform: VfxTransform = VfxTransform.IDENTITY,
-    @EditorHidden override val children: List<VfxNodeSpec> = emptyList(),
     override val material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE),
     override val tint: VfxColorValue = VfxColorValue.WHITE,
     override val alignToVelocity: Boolean = false,
     override val particle: VfxAppearance = VfxAppearance(),
 ) : VfxMeshSpec() {
     override val geometry get() = MeshGeometry.of(BuiltInMeshIds.CUBE)
-
-    override fun withCommon(
-        id: String,
-        name: String,
-        enabled: Boolean,
-        transform: VfxTransform,
-        children: List<VfxNodeSpec>,
-    ) = copy(id = id, name = name, enabled = enabled, transform = transform, children = children)
 
     override fun withParticle(particle: VfxAppearance) = copy(particle = particle)
 
@@ -149,11 +123,6 @@ data class VfxCubeSpec(
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_sphere.svg")
 @SerialName("hollowengine:vfx/sphere")
 data class VfxSphereSpec(
-    @EditorHidden override val id: String = newVfxNodeId("sphere"),
-    @EditorHidden override val name: String = "Sphere",
-    @EditorHidden override val enabled: Boolean = true,
-    @EditorHidden override val transform: VfxTransform = VfxTransform.IDENTITY,
-    @EditorHidden override val children: List<VfxNodeSpec> = emptyList(),
     override val material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE),
     override val tint: VfxColorValue = VfxColorValue.WHITE,
     override val alignToVelocity: Boolean = false,
@@ -162,14 +131,6 @@ data class VfxSphereSpec(
     override val particle: VfxAppearance = VfxAppearance(),
 ) : VfxMeshSpec() {
     override val geometry get() = MeshGeometry.of(BuiltInMeshIds.SPHERE, segments)
-
-    override fun withCommon(
-        id: String,
-        name: String,
-        enabled: Boolean,
-        transform: VfxTransform,
-        children: List<VfxNodeSpec>,
-    ) = copy(id = id, name = name, enabled = enabled, transform = transform, children = children)
 
     override fun withParticle(particle: VfxAppearance) = copy(particle = particle)
 
@@ -184,11 +145,6 @@ data class VfxSphereSpec(
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_cylinder.svg")
 @SerialName("hollowengine:vfx/cylinder")
 data class VfxCylinderSpec(
-    @EditorHidden override val id: String = newVfxNodeId("cylinder"),
-    @EditorHidden override val name: String = "Cylinder",
-    @EditorHidden override val enabled: Boolean = true,
-    @EditorHidden override val transform: VfxTransform = VfxTransform.IDENTITY,
-    @EditorHidden override val children: List<VfxNodeSpec> = emptyList(),
     override val material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE),
     override val tint: VfxColorValue = VfxColorValue.WHITE,
     override val alignToVelocity: Boolean = false,
@@ -198,14 +154,6 @@ data class VfxCylinderSpec(
     override val particle: VfxAppearance = VfxAppearance(),
 ) : VfxMeshSpec() {
     override val geometry get() = MeshGeometry.of(BuiltInMeshIds.CYLINDER, segments, caps)
-
-    override fun withCommon(
-        id: String,
-        name: String,
-        enabled: Boolean,
-        transform: VfxTransform,
-        children: List<VfxNodeSpec>,
-    ) = copy(id = id, name = name, enabled = enabled, transform = transform, children = children)
 
     override fun withParticle(particle: VfxAppearance) = copy(particle = particle)
 
@@ -223,25 +171,12 @@ data class VfxCylinderSpec(
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_model.svg")
 @SerialName("hollowengine:vfx/model")
 data class VfxModelSpec(
-    @EditorHidden override val id: String = newVfxNodeId("model"),
-    @EditorHidden override val name: String = "Model",
-    @EditorHidden override val enabled: Boolean = true,
-    @EditorHidden override val transform: VfxTransform = VfxTransform.IDENTITY,
-    @EditorHidden override val children: List<VfxNodeSpec> = emptyList(),
     val model: String = "",
     /** Turns the model along the way the particle travels, on top of its own rotation. */
     val alignToVelocity: Boolean = false,
     val emissive: Boolean = false,
     override val particle: VfxAppearance = VfxAppearance(),
 ) : VfxNodeSpec(), VfxParticleRendererSpec {
-    override fun withCommon(
-        id: String,
-        name: String,
-        enabled: Boolean,
-        transform: VfxTransform,
-        children: List<VfxNodeSpec>,
-    ) = copy(id = id, name = name, enabled = enabled, transform = transform, children = children)
-
     override fun withParticle(particle: VfxAppearance) = copy(particle = particle)
 
     override fun expressions() = particle.expressions()
@@ -271,11 +206,6 @@ enum class VfxRibbonUv {
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_trail.svg")
 @SerialName("hollowengine:vfx/trail")
 data class VfxTrailSpec(
-    @EditorHidden override val id: String = newVfxNodeId("trail"),
-    @EditorHidden override val name: String = "Trail",
-    @EditorHidden override val enabled: Boolean = true,
-    @EditorHidden override val transform: VfxTransform = VfxTransform.IDENTITY,
-    @EditorHidden override val children: List<VfxNodeSpec> = emptyList(),
     override val material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE, blend = VfxBlend.ADDITIVE),
     override val tint: VfxColorValue = VfxColorValue.Gradient(VfxGradient.fade()),
     /**
@@ -293,14 +223,6 @@ data class VfxTrailSpec(
     /** Only the color is read: a trail has a width of its own and no turn. */
     override val particle: VfxAppearance = VfxAppearance(),
 ) : VfxSurfaceSpec(), VfxParticleRendererSpec {
-    override fun withCommon(
-        id: String,
-        name: String,
-        enabled: Boolean,
-        transform: VfxTransform,
-        children: List<VfxNodeSpec>,
-    ) = copy(id = id, name = name, enabled = enabled, transform = transform, children = children)
-
     override fun withParticle(particle: VfxAppearance) = copy(particle = particle)
 
     override fun withSurface(material: VfxMaterialSpec, tint: VfxColorValue) = copy(material = material, tint = tint)
@@ -325,15 +247,10 @@ data class VfxTrailSpec(
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_beam.svg")
 @SerialName("hollowengine:vfx/beam")
 data class VfxBeamSpec(
-    @EditorHidden override val id: String = newVfxNodeId("beam"),
-    @EditorHidden override val name: String = "Beam",
-    @EditorHidden override val enabled: Boolean = true,
-    @EditorHidden override val transform: VfxTransform = VfxTransform.IDENTITY,
-    @EditorHidden override val children: List<VfxNodeSpec> = emptyList(),
     override val material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE, blend = VfxBlend.ADDITIVE),
     override val tint: VfxColorValue = VfxColorValue.WHITE,
-    /** The node the beam ends at; empty ends it at [end]. */
-    val target: String = "",
+    /** The node the beam ends at; null ends it at [end]. */
+    val target: SceneAddress? = null,
     /** The end point in the space of this node, when there is no [target]. */
     val end: Vec3f = Vec3f(0f, 2f, 0f),
     /** Blocks across, read from start (`p.progress` 0) to end (1). */
@@ -350,14 +267,6 @@ data class VfxBeamSpec(
     val uvMode: VfxRibbonUv = VfxRibbonUv.STRETCH,
     val tileLength: Float = 1f,
 ) : VfxSurfaceSpec() {
-    override fun withCommon(
-        id: String,
-        name: String,
-        enabled: Boolean,
-        transform: VfxTransform,
-        children: List<VfxNodeSpec>,
-    ) = copy(id = id, name = name, enabled = enabled, transform = transform, children = children)
-
     override fun withSurface(material: VfxMaterialSpec, tint: VfxColorValue) = copy(material = material, tint = tint)
 
     override fun expressions() = super.expressions() + width.sources() + noise.sources()

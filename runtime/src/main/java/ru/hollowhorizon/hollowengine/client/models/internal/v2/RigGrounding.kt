@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.models.IkSolver
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.models.modelMatrix
 import ru.hollowhorizon.hollowengine.common.utils.math.*
+import java.util.UUID
 import kotlin.math.abs
 
 /**
@@ -76,7 +77,7 @@ internal class PlantedGoal(val goal: Vec3f, val raised: Boolean)
 private const val RAISED_BY_GROUND = 0.01f
 
 /** The key a chain's eased ground is kept under. */
-internal fun groundKey(bone: String, chain: IkChain): String = "$bone/${chain.id}"
+internal fun groundKey(bone: String, bindingId: UUID): String = "$bone/$bindingId"
 
 /**
  * Where the chains of [grounded] put their goal on the ground under it, by [groundKey], and lowers the pelvis
@@ -84,7 +85,7 @@ internal fun groundKey(bone: String, chain: IkChain): String = "$bone/${chain.id
  * the feet stay where they stand and the legs bend.
  */
 internal fun plantFeet(
-    grounded: List<Pair<String, IkChain>>,
+    grounded: List<BoundIkChain>,
     nodes: Map<String, SceneObject>,
     context: AnimatorEvaluationContext,
     state: RigGroundingState,
@@ -93,7 +94,7 @@ internal fun plantFeet(
     val goals = HashMap<String, PlantedGoal>()
     val legs = HashMap<String, MutableList<Leg>>()
 
-    grounded.forEach { (bone, chain) ->
+    grounded.forEach { (bone, bindingId, chain) ->
         val end = nodes[bone] ?: return@forEach
         val links = chain.links(end)
         if (links.size < 2 || links.any { !it.acceptsPose }) return@forEach
@@ -101,8 +102,8 @@ internal fun plantFeet(
         val goal = resolveIkNodeMatrix(chain.target, end)?.getTranslation() ?: end.modelMatrix().getTranslation()
         val reach = links.map { it.modelMatrix().getTranslation() }.zipWithNext { a, b -> a.distance(b) }.sum()
         val rest = end.restModelMatrix().getTranslation().y
-        val footing = ground.footing(groundKey(bone, chain), goal, rest, reach, state, context.deltaTime, chain.blend)
-        goals[groundKey(bone, chain)] = PlantedGoal(Vec3f(goal.x, goal.y + footing.shift, goal.z), raised = footing.shift > RAISED_BY_GROUND)
+        val footing = ground.footing(groundKey(bone, bindingId), goal, rest, reach, state, context.deltaTime, chain.blend)
+        goals[groundKey(bone, bindingId)] = PlantedGoal(Vec3f(goal.x, goal.y + footing.shift, goal.z), raised = footing.shift > RAISED_BY_GROUND)
 
         if (chain.pelvis.isNotBlank()) {
             val weight = AnimatorExpressionEvaluator.float(chain.weight, context, 0f).coerceIn(0f, 1f)

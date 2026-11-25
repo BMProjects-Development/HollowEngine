@@ -75,7 +75,7 @@ class SceneSourceAndTemplateTest {
             assertEquals(1f, barrel.localTransform.translation.y)
 
             // Add an instance override (extra component + authored child) on top of the imported barrel.
-            val soundId = barrel.attach(Sound(id = "hum"))
+            val soundId = barrel.attach(Sound(source = "minecraft:block.beacon.ambient"))
             val laser = barrel.create("laser")
 
             // Reloading after the prefab asset changes updates defaults and adds new children while preserving overrides.
@@ -89,7 +89,7 @@ class SceneSourceAndTemplateTest {
 
             assertSame(barrel, turret.importedChild(ScenePathSegment("barrel")))
             assertEquals(BuiltInMeshIds.SPHERE, (barrel.component(barrelMeshId) as Mesh).meshId)
-            assertEquals("hum", (barrel.component(soundId) as Sound).id)
+            assertEquals("minecraft:block.beacon.ambient", (barrel.component(soundId) as Sound).source)
             assertSame(laser, barrel.children.single())
             assertNotNull(turret.importedChild(ScenePathSegment("scope")))
 
@@ -110,7 +110,7 @@ class SceneSourceAndTemplateTest {
             val barrel = assertNotNull(replica.importedChild(ScenePathSegment("barrel")))
             assertNotNull(replica.importedChild(ScenePathSegment("scope")))
             assertEquals(BuiltInMeshIds.SPHERE, (barrel.component(barrelMeshId) as Mesh).meshId)
-            assertEquals("hum", barrel.components.values.filterIsInstance<Sound>().single().id)
+            assertEquals("minecraft:block.beacon.ambient", barrel.components.values.filterIsInstance<Sound>().single().source)
             assertEquals("laser", barrel.children.single().name)
 
             // Unpacking breaks the link and promotes imported nodes into independent authored objects.
@@ -147,14 +147,14 @@ class SceneSourceAndTemplateTest {
         val context = ClientSceneContext()
         Scene(context).use { scene ->
             val emitter = scene.create("emitter")
-            val emitterId = emitter.attach(VfxEmitterSpec(id = "sparks"))
+            val emitterId = emitter.attach(VfxEmitterSpec())
             assertTrue(emitter.isActive)
             assertTrue(emitter.isolatesChildren)
             assertFalse(emitter.isTemplate)
 
             val particle = emitter.create("particle")
             particle.attach(Mesh(BuiltInMeshIds.PLANE))
-            particle.attach(Decal(id = "stamp"))
+            particle.attach(Decal())
             assertTrue(particle.isTemplate)
             assertTrue(particle.enabledInHierarchy)
             assertFalse(particle.isActive)

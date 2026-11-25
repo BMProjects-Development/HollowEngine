@@ -6,8 +6,11 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEva
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.utils.math.*
+import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.sqrt
+
+internal data class BoundIkChain(val bone: String, val bindingId: UUID, val chain: IkChain)
 
 /** Solves IK on a model pose. A renderer can also scale the unskinned meshes on each stretched link. */
 fun applyRigConstraintsToPose(
@@ -23,21 +26,21 @@ fun applyRigConstraintsToPose(
     val stretch: (List<SceneObject>, Float) -> Unit = { links, factor ->
         if (factor != 1f || scaleMeshes != null) stretchBranches(links, factor, scaleMeshes)
     }
-    val grounded = chains.filter { it.second.ground }
+    val grounded = chains.filter { it.chain.ground }
     val planted = if (grounding != null && grounded.isNotEmpty()) plantFeet(grounded, nodes, context, grounding) else emptyMap()
 
-    chains.forEach { (bone, chain) ->
+    chains.forEach { (bone, bindingId, chain) ->
         val end = nodes[bone] ?: return@forEach
         if (!chain.ground) solveChain(chain, end, context, goal = null, steps = false, stretch)
-        else planted[groundKey(bone, chain)]?.let { solveChain(chain, end, context, it.goal, steps = it.raised, stretch) }
+        else planted[groundKey(bone, bindingId)]?.let { solveChain(chain, end, context, it.goal, steps = it.raised, stretch) }
     }
 }
 
-private fun collectSceneIkChains(pose: Collection<SceneObject>): List<Pair<String, IkChain>> = buildList {
+private fun collectSceneIkChains(pose: Collection<SceneObject>): List<BoundIkChain> = buildList {
     for (node in pose) {
         if (!node.isActive) continue
         for ((id, component) in node.components) {
-            if (component is IkChain && node.componentEnabled(id)) add(node.poseName to component)
+            if (component is IkChain && node.componentEnabled(id)) add(BoundIkChain(node.poseName, id, component))
         }
     }
 }

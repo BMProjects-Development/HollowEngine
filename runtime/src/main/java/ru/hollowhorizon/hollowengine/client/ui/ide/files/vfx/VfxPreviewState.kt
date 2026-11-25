@@ -22,7 +22,6 @@ import ru.hollowhorizon.hollowengine.client.vfx.VfxPlaneEnvironment
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.vfx.VfxEffect
 import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import kotlin.math.cos
 import kotlin.math.sin
@@ -86,33 +85,14 @@ class VfxPreviewState(initialDistance: Float = 4.5f) : OrbitCamera {
         instance?.repose()
     }
 
-    private var builtFor: VfxEffect? = null
     private var builtSource: SceneObject? = null
     private var builtRevision = 0
     private var lastFrameNanos = 0L
-
-    /**
-     * Brings the playing instance in line with [effect]. Returns whether it had to be rebuilt.
-     */
-    fun sync(effect: VfxEffect, asset: String): Boolean {
-        if (builtSource == null && builtFor === effect) return false
-        val playing = instance
-        val previous = builtFor
-        builtSource = null
-        builtFor = effect
-        builtRevision = 0
-        if (playing != null && previous != null && playing.adoptPlacement(effect)) {
-            revision++
-            return false
-        }
-        return rebuild(asset) { env -> VfxInstance(effect, asset, env, PREVIEW_SEED) }
-    }
 
     internal fun sync(source: SceneObject, asset: String): Boolean {
         val sourceRevision = source.branchRevision
         if (builtSource === source && builtRevision == sourceRevision) return false
         val playing = instance
-        builtFor = null
         builtSource = source
         builtRevision = sourceRevision
         if (playing != null && playing.adoptScenePlacement(source)) {

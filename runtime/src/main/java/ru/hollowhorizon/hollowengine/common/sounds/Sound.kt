@@ -22,7 +22,6 @@ private const val LANG = "hollowengine.gui.sound_attachment"
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_sound.svg")
 @Attach(SceneObject::class)
 data class Sound(
-    @EditorHidden val id: String = "sound",
     @EditorName("$LANG.source")
     @EditorWidget(EditorWidgets.SOUND_SOURCE)
     @EditorNotAnimated

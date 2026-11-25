@@ -22,8 +22,8 @@ import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStag
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.scene.ComponentActivity
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
-import ru.hollowhorizon.hollowengine.common.vfx.VfxEffect
 import java.util.*
 
 internal val ClientSceneContext.vfx: SceneVfx?
@@ -65,7 +65,10 @@ internal class SceneVfx : SceneDrawSystem {
         for (effect in active) effect.updateWorld(sceneToWorld, camera, animation)
     }
 
-    fun updatePreview(seconds: Float?, emittingAt: ((bone: String?, id: String, time: Float) -> Boolean)?) {
+    fun updatePreview(
+        seconds: Float?,
+        emittingAt: ((owner: SceneObject, bindingId: UUID, time: Float) -> Boolean)?,
+    ) {
         for (effect in active) effect.updatePreview(seconds, emittingAt)
     }
 
@@ -126,11 +129,7 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
     val scene: Scene get() = key.owner.scene
     private val node get() = key.owner
     private val value get() = key.value as? VfxComponent
-    private var asset = ""
-    private var own: VfxEffect? = null
-    private var native = false
     private var authoredRevision = 0
-    private var assetRevision = -1
     private val local = Matrix4f()
     private var worldPlacement: Matrix4d? = null
 
@@ -164,7 +163,7 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
         if (simulationFrame == frame) return
         simulationFrame = frame
 
-        use(spec)
+        syncBinding()
         val condition = spec.activeWhile.source
         if (condition.isBlank()) conditionMet = true
         else if (animation != null) {
@@ -177,9 +176,12 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
         advance(camera, origin, null, TickHandler.gameTime)
     }
 
-    fun updatePreview(seconds: Float?, emittingAt: ((bone: String?, id: String, time: Float) -> Boolean)?) {
+    fun updatePreview(
+        seconds: Float?,
+        emittingAt: ((owner: SceneObject, bindingId: UUID, time: Float) -> Boolean)?,
+    ) {
         val spec = playableValue() ?: return pause()
-        use(spec)
+        syncBinding()
         emitting = spec.emitting
         node.worldTransform.copyTo(local)
         val origin = Vec3(local.m30().toDouble(), local.m31().toDouble(), local.m32().toDouble())
@@ -187,22 +189,18 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
             val now = (System.nanoTime() - PreviewEpoch) / NANOS_PER_TICK
             advance(Vec3.ZERO, origin, PreviewFloor, now)
         } else {
-            val bone = node.modelSource?.let { node.poseName }
-            seek(origin, PreviewFloor, seconds) { at -> emittingAt?.invoke(bone, spec.id, at) ?: spec.emitting }
+            seek(origin, PreviewFloor, seconds) { at -> emittingAt?.invoke(node, key.id, at) ?: spec.emitting }
         }
     }
 
     fun collect(frame: RenderFrame, sceneToView: Matrix4fc) {
         val playing = binding ?: return
-        val spec = playableValue() ?: return
-        if (native != (spec.timeline != null) || spec.effect != asset || spec.ownEffect != own) return
+        playableValue() ?: return
         val placement = frame.vfx().submit(frame, playing)
         node.worldTransform.copyTo(placement).mulLocal(sceneToView)
     }
 
-    private fun playableValue() = value?.takeIf {
-        node.modelVisible && it.autoPlay && (it.timeline != null || it.effect.isNotBlank() || it.ownEffect != null)
-    }
+    private fun playableValue() = value?.takeIf { node.modelVisible && it.autoPlay }
 
     private fun advance(
         cameraPosition: Vec3,
@@ -253,29 +251,15 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
     }
 
     /**
-     * Plays [asset], or [own] in its place, from now on. A change that only moves or switches nodes keeps the
-     * running effect; any other starts it over.
+     * Reuses the live effect instance when only transforms/enabled state changed; rebuilds when topology,
+     * specs, timeline, or curves changed.
      */
-    private fun use(spec: VfxComponent) {
-        val asset = spec.effect
-        val own = spec.ownEffect
-        val nextNative = spec.timeline != null
-        val currentRevision = if (!nextNative && own == null && asset.isNotBlank()) VfxAssets.revision else assetRevision
-        if (nextNative == native && asset == this.asset && own == this.own &&
-            (!native || authoredRevision == node.branchRevision) &&
-            currentRevision == assetRevision
-        ) return
+    private fun syncBinding() {
+        val revision = node.branchRevision
+        if (authoredRevision == revision) return
         val playing = binding?.instance
-        val keeps = playing != null && nextNative == native && currentRevision == assetRevision && when {
-            native -> playing.adoptScenePlacement(node)
-            own != null -> asset == this.asset && playing.adoptPlacement(own)
-            else -> asset == this.asset
-        }
-        native = nextNative
-        authoredRevision = node.branchRevision
-        assetRevision = currentRevision
-        this.asset = asset
-        this.own = own
+        val keeps = playing != null && playing.adoptScenePlacement(node)
+        authoredRevision = revision
         if (!keeps) {
             binding?.instance?.close()
             binding = null
@@ -285,11 +269,8 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
     /** Starts the effect in [environment], or in the world when none is given. */
     private fun create(environment: VfxEnvironment?): VfxInstance? {
         val surroundings = environment ?: VfxWorldEnvironment(Minecraft.getInstance().level ?: return null)
-        val instance = when {
-            native -> VfxInstance(node, node.address.toString(), surroundings)
-            own != null -> VfxInstance(checkNotNull(own), asset, surroundings)
-            else -> VfxAssets.instantiate(asset, surroundings) ?: return null
-        }
+        val instance = VfxInstance(node, node.address.toString(), surroundings)
+        authoredRevision = node.branchRevision
         binding = VfxBoneBinding(instance, Matrix4f())
         return instance
     }
@@ -302,9 +283,6 @@ private class VfxBoundEffect(private val key: SceneComponentKey) {
 
 /** One placed effect, already advanced, with the matrix that places it in front of the camera. */
 class VfxBoneBinding(val instance: VfxInstance, val placement: Matrix4f)
-
-/** What the attachment plays: its own copy of the effect, or the file; null while the file is missing. */
-fun VfxComponent.played(): VfxEffect? = ownEffect ?: VfxAssets[effect]
 
 /** The ground of an effect played in a preview: the floor the model stands on, at its origin. */
 private val PreviewFloor = VfxPlaneEnvironment()

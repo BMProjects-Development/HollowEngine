@@ -19,14 +19,14 @@ import kotlin.reflect.KClass
  * The modules of an emitter, one folding section each, and a menu of what can still be added.
  */
 @Composable
-internal fun VfxModuleSections(document: VfxEditing, state: VfxInspectorState, emitter: VfxEmitterSpec) {
+internal fun VfxModuleSections(document: VfxNodeEditing, state: VfxInspectorState, emitter: VfxEmitterSpec) {
     emitter.modules.forEachIndexed { index, module ->
         val type = VfxModuleTypes.of(module)
         val name = type?.titleKey?.lang ?: module.id
         val title = if (module.enabled) name else "$name (${vfxText("off")})"
         Folding(
             state,
-            "module-${emitter.id}-${module.id}",
+            "module-${document.fieldKey}-${module.id}",
             title,
             moduleIcon(module),
             trailing = {
@@ -51,7 +51,7 @@ internal fun VfxModuleSections(document: VfxEditing, state: VfxInspectorState, e
 }
 
 @Composable
-private fun AddModuleButton(document: VfxEditing, emitter: VfxEmitterSpec) {
+private fun AddModuleButton(document: VfxNodeEditing, emitter: VfxEmitterSpec) {
     val addable = VfxModuleTypes.forEmitter(emitter)
         .filter { it.createDefault != null }
         .filter { type -> type.repeatable || emitter.modules.none { type.specClass.isInstance(it) } }
@@ -90,7 +90,7 @@ private fun moduleIcon(kind: KClass<out VfxModuleSpec>): String = when (kind) {
 
 @Composable
 private fun ModuleFields(
-    document: VfxEditing,
+    document: VfxNodeEditing,
     emitter: VfxEmitterSpec,
     index: Int,
     module: VfxModuleSpec,
@@ -187,18 +187,18 @@ private fun ModuleFields(
     }
 }
 
-private fun VfxEditing.replaceModule(emitter: VfxEmitterSpec, index: Int, module: VfxModuleSpec) {
+private fun VfxNodeEditing.replaceModule(emitter: VfxEmitterSpec, index: Int, module: VfxModuleSpec) {
     val modules = emitter.modules.toMutableList()
     if (index !in modules.indices) return
     modules[index] = module
-    edit(mergeKey = "node:${emitter.id}") { it.withNode(emitter.copy(modules = modules)) }
+    replace(emitter.copy(modules = modules))
 }
 
-private fun VfxEditing.removeModule(emitter: VfxEmitterSpec, index: Int) {
+private fun VfxNodeEditing.removeModule(emitter: VfxEmitterSpec, index: Int) {
     val modules = emitter.modules.filterIndexed { at, _ -> at != index }
-    edit(mergeKey = "node:${emitter.id}") { it.withNode(emitter.copy(modules = modules)) }
+    replace(emitter.copy(modules = modules))
 }
 
-private fun VfxEditing.addModule(emitter: VfxEmitterSpec, module: VfxModuleSpec) {
-    edit { it.withNode(emitter.copy(modules = emitter.modules + module)) }
+private fun VfxNodeEditing.addModule(emitter: VfxEmitterSpec, module: VfxModuleSpec) {
+    replace(emitter.copy(modules = emitter.modules + module))
 }

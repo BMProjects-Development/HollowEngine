@@ -5,7 +5,7 @@ import kotlinx.serialization.modules.SerializersModule
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
 
 /**
- * Reads and writes json-like `.vfx` files.
+ * Shared JSON settings for legacy `.vfx` import and inspector/shader helpers.
  */
 object VfxFormat {
     const val EXTENSION = ".vfx"
@@ -29,13 +29,6 @@ object VfxFormat {
                 cachedRevision = revision
             }
         }
-
-    fun read(text: String): VfxEffect {
-        if (text.isBlank()) return VfxEffect.EMPTY
-        return json.decodeFromString(VfxEffect.serializer(), text)
-    }
-
-    fun write(effect: VfxEffect): String = json.encodeToString(VfxEffect.serializer(), effect)
 
     private fun build(): Json {
         val module = SerializersModule {

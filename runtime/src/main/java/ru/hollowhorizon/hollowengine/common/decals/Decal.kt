@@ -94,8 +94,6 @@ data class Decal(
     /** Whether the picture shines on its own rather than being lit by the world where it lies. */
     @EditorName("$LANG.emissive")
     val emissive: Boolean = false,
-    @EditorHidden
-    val id: String = "decal",
 ) : Renderable, Bounded {
     val isVideo: Boolean get() = VideoExtensions.any { texture.endsWith(it, ignoreCase = true) }
 
@@ -125,7 +123,7 @@ data class Decal(
         val placement = owner.worldTransform.copyTo(Matrix4f()).mulLocal(sceneToView)
         val key = if (frame.isPreview) {
             val bone = if (owner.modelSource != null) owner.poseName else ""
-            "$bone/${this.id}"
+            "$bone/$id"
         } else null
         frame.decals().add(DecalDraw(this, placement, light, key = key))
     }

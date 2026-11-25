@@ -167,11 +167,10 @@ class RagdollRigGeneratorTests {
                 val leftNode = byName.getValue("LeftLeg")
                 val bodyNode = byName.getValue("Body")
                 val knee = Joint(
-                    id = "joint",
                     parent = leftNode.targetAddressOf(bodyNode),
                     limits = JointLimits.hinge(-130f, 0f)
                 )
-                leftNode.attach(RigidBody(id = "body"), persistent = false)
+                leftNode.attach(RigidBody(), persistent = false)
                 leftNode.attach(knee, persistent = false)
 
                 val generated = RagdollSceneGenerator.generate(owner)

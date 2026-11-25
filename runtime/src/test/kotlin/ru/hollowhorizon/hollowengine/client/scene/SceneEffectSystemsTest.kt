@@ -47,24 +47,24 @@ class SceneEffectSystemsTest {
             ).use { model ->
                 val bone = model.sceneRoot.children.single()
                 val context = model.sceneRoot.scene.context as ClientSceneContext
-                val defaultDecalId = bone.attach(Decal(id = "default_decal"))
+                val defaultDecalId = bone.attach(Decal(texture = "hollowengine:textures/default_decal.png"))
                 assertTrue(bone.components.values.any { it is Decal })
                 prefab.applyTo(bone)
                 bone.setComponent(id, value.copy(width = 4f))
 
-                val first = collect(context, 0f).single { it.spec.id == value.id }
-                val second = collect(context, 5f).single { it.spec.id == value.id }
+                val first = collect(context, 0f).single { it.key == "hand/$id" }
+                val second = collect(context, 5f).single { it.key == "hand/$id" }
                 assertEquals(4f, first.spec.width)
                 assertEquals(3f, first.placement.m30())
                 assertEquals(8f, second.placement.m30())
                 assertEquals(77, second.light)
-                assertEquals("hand/${value.id}", second.key)
+                assertEquals("hand/$id", second.key)
 
                 bone.setEnabled(false)
                 assertTrue(collect(context, 0f).isEmpty())
                 bone.setEnabled(true)
                 bone.detach(id)
-                assertEquals("default_decal", collect(context, 0f).single().spec.id)
+                assertEquals("hollowengine:textures/default_decal.png", collect(context, 0f).single().spec.texture)
                 bone.detach(defaultDecalId)
                 assertTrue(collect(context, 0f).isEmpty())
             }

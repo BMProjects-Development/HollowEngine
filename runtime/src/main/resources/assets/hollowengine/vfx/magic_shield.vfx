@@ -1,767 +1,3519 @@
 {
-  "nodes": [
+  ops: [
     {
-      "type": "hollowengine:vfx/group",
-      "id": "circle",
-      "name": "Magic Circle",
-      "transform": {
-        "position": [
-          0.0,
-          0.02,
-          0.0
-        ]
-      },
-      "children": [
-        {
-          "type": "hollowengine:vfx/plane",
-          "id": "glow",
-          "name": "Glow",
-          "transform": {
-            "rotation": [
-              90.0,
-              0.0,
-              0.0
-            ],
-            "scale": [
-              3.2,
-              3.2,
-              1.0
-            ]
-          },
-          "material": {
-            "blend": "ADDITIVE"
-          },
-          "tint": {
-            "type": "channels",
-            "r": {
-              "type": "const",
-              "value": 0.3
+      set_component: {
+        component: {
+          data: {
+            activeWhile: {
+              source: ""
             },
-            "g": {
-              "type": "const",
-              "value": 0.6
-            },
-            "a": {
-              "type": "expr",
-              "source": "0.35 + 0.15 * math.sin(e.time * 180)"
+            autoPlay: 1b,
+            emitting: 1b,
+            timeline: {
+              duration: 4.0f,
+              events: [],
+              loop: 1b,
+              sections: [],
+              tracks: []
             }
           },
-          "facing": "NONE"
+          enabled: 1b,
+          type: "hollowengine:vfx"
         },
-        {
-          "type": "hollowengine:vfx/group",
-          "id": "orbit",
-          "name": "Orbit",
-          "children": [
-            {
-              "type": "hollowengine:vfx/plane",
-              "id": "rune_0",
-              "name": "Rune 1",
-              "transform": {
-                "position": [
-                  1.3,
-                  0.1,
-                  0.0
-                ],
-                "scale": [
-                  0.35,
-                  0.35,
-                  0.35
-                ]
-              },
-              "children": [
-                {
-                  "type": "hollowengine:vfx/trail",
-                  "id": "rune_0_trail",
-                  "tint": {
-                    "type": "gradient",
-                    "gradient": {
-                      "stops": [
-                        {
-                          "color": {
-                            "r": 0.4,
-                            "g": 0.75,
-                            "a": 0.7
-                          }
-                        },
-                        {
-                          "position": 1.0,
-                          "color": {
-                            "r": 0.4,
-                            "g": 0.75,
-                            "a": 0.0
-                          }
-                        }
-                      ]
-                    }
-                  },
-                  "width": {
-                    "type": "curve",
-                    "curve": {
-                      "keys": [
-                        {
-                          "value": 0.12,
-                          "interpolation": "LINEAR"
-                        },
-                        {
-                          "time": 1.0,
-                          "interpolation": "LINEAR"
-                        }
-                      ]
-                    }
-                  },
-                  "lifetime": 0.6
-                }
-              ],
-              "material": {
-                "blend": "ADDITIVE"
-              },
-              "tint": {
-                "type": "solid",
-                "color": {
-                  "r": 0.4,
-                  "g": 0.75
-                }
-              }
-            },
-            {
-              "type": "hollowengine:vfx/plane",
-              "id": "rune_1",
-              "name": "Rune 2",
-              "transform": {
-                "position": [
-                  0.65,
-                  0.1,
-                  1.125833
-                ],
-                "scale": [
-                  0.35,
-                  0.35,
-                  0.35
-                ]
-              },
-              "children": [
-                {
-                  "type": "hollowengine:vfx/trail",
-                  "id": "rune_1_trail",
-                  "tint": {
-                    "type": "gradient",
-                    "gradient": {
-                      "stops": [
-                        {
-                          "color": {
-                            "r": 0.4,
-                            "g": 0.75,
-                            "a": 0.7
-                          }
-                        },
-                        {
-                          "position": 1.0,
-                          "color": {
-                            "r": 0.4,
-                            "g": 0.75,
-                            "a": 0.0
-                          }
-                        }
-                      ]
-                    }
-                  },
-                  "width": {
-                    "type": "curve",
-                    "curve": {
-                      "keys": [
-                        {
-                          "value": 0.12,
-                          "interpolation": "LINEAR"
-                        },
-                        {
-                          "time": 1.0,
-                          "interpolation": "LINEAR"
-                        }
-                      ]
-                    }
-                  },
-                  "lifetime": 0.6
-                }
-              ],
-              "material": {
-                "blend": "ADDITIVE"
-              },
-              "tint": {
-                "type": "solid",
-                "color": {
-                  "r": 0.4,
-                  "g": 0.75
-                }
-              }
-            },
-            {
-              "type": "hollowengine:vfx/plane",
-              "id": "rune_2",
-              "name": "Rune 3",
-              "transform": {
-                "position": [
-                  -0.65,
-                  0.1,
-                  1.125833
-                ],
-                "scale": [
-                  0.35,
-                  0.35,
-                  0.35
-                ]
-              },
-              "children": [
-                {
-                  "type": "hollowengine:vfx/trail",
-                  "id": "rune_2_trail",
-                  "tint": {
-                    "type": "gradient",
-                    "gradient": {
-                      "stops": [
-                        {
-                          "color": {
-                            "r": 0.4,
-                            "g": 0.75,
-                            "a": 0.7
-                          }
-                        },
-                        {
-                          "position": 1.0,
-                          "color": {
-                            "r": 0.4,
-                            "g": 0.75,
-                            "a": 0.0
-                          }
-                        }
-                      ]
-                    }
-                  },
-                  "width": {
-                    "type": "curve",
-                    "curve": {
-                      "keys": [
-                        {
-                          "value": 0.12,
-                          "interpolation": "LINEAR"
-                        },
-                        {
-                          "time": 1.0,
-                          "interpolation": "LINEAR"
-                        }
-                      ]
-                    }
-                  },
-                  "lifetime": 0.6
-                }
-              ],
-              "material": {
-                "blend": "ADDITIVE"
-              },
-              "tint": {
-                "type": "solid",
-                "color": {
-                  "r": 0.4,
-                  "g": 0.75
-                }
-              }
-            },
-            {
-              "type": "hollowengine:vfx/plane",
-              "id": "rune_3",
-              "name": "Rune 4",
-              "transform": {
-                "position": [
-                  -1.3,
-                  0.1,
-                  1.5920408E-16
-                ],
-                "scale": [
-                  0.35,
-                  0.35,
-                  0.35
-                ]
-              },
-              "children": [
-                {
-                  "type": "hollowengine:vfx/trail",
-                  "id": "rune_3_trail",
-                  "tint": {
-                    "type": "gradient",
-                    "gradient": {
-                      "stops": [
-                        {
-                          "color": {
-                            "r": 0.4,
-                            "g": 0.75,
-                            "a": 0.7
-                          }
-                        },
-                        {
-                          "position": 1.0,
-                          "color": {
-                            "r": 0.4,
-                            "g": 0.75,
-                            "a": 0.0
-                          }
-                        }
-                      ]
-                    }
-                  },
-                  "width": {
-                    "type": "curve",
-                    "curve": {
-                      "keys": [
-                        {
-                          "value": 0.12,
-                          "interpolation": "LINEAR"
-                        },
-                        {
-                          "time": 1.0,
-                          "interpolation": "LINEAR"
-                        }
-                      ]
-                    }
-                  },
-                  "lifetime": 0.6
-                }
-              ],
-              "material": {
-                "blend": "ADDITIVE"
-              },
-              "tint": {
-                "type": "solid",
-                "color": {
-                  "r": 0.4,
-                  "g": 0.75
-                }
-              }
-            },
-            {
-              "type": "hollowengine:vfx/plane",
-              "id": "rune_4",
-              "name": "Rune 5",
-              "transform": {
-                "position": [
-                  -0.65,
-                  0.1,
-                  -1.125833
-                ],
-                "scale": [
-                  0.35,
-                  0.35,
-                  0.35
-                ]
-              },
-              "children": [
-                {
-                  "type": "hollowengine:vfx/trail",
-                  "id": "rune_4_trail",
-                  "tint": {
-                    "type": "gradient",
-                    "gradient": {
-                      "stops": [
-                        {
-                          "color": {
-                            "r": 0.4,
-                            "g": 0.75,
-                            "a": 0.7
-                          }
-                        },
-                        {
-                          "position": 1.0,
-                          "color": {
-                            "r": 0.4,
-                            "g": 0.75,
-                            "a": 0.0
-                          }
-                        }
-                      ]
-                    }
-                  },
-                  "width": {
-                    "type": "curve",
-                    "curve": {
-                      "keys": [
-                        {
-                          "value": 0.12,
-                          "interpolation": "LINEAR"
-                        },
-                        {
-                          "time": 1.0,
-                          "interpolation": "LINEAR"
-                        }
-                      ]
-                    }
-                  },
-                  "lifetime": 0.6
-                }
-              ],
-              "material": {
-                "blend": "ADDITIVE"
-              },
-              "tint": {
-                "type": "solid",
-                "color": {
-                  "r": 0.4,
-                  "g": 0.75
-                }
-              }
-            },
-            {
-              "type": "hollowengine:vfx/plane",
-              "id": "rune_5",
-              "name": "Rune 6",
-              "transform": {
-                "position": [
-                  0.65,
-                  0.1,
-                  -1.125833
-                ],
-                "scale": [
-                  0.35,
-                  0.35,
-                  0.35
-                ]
-              },
-              "children": [
-                {
-                  "type": "hollowengine:vfx/trail",
-                  "id": "rune_5_trail",
-                  "tint": {
-                    "type": "gradient",
-                    "gradient": {
-                      "stops": [
-                        {
-                          "color": {
-                            "r": 0.4,
-                            "g": 0.75,
-                            "a": 0.7
-                          }
-                        },
-                        {
-                          "position": 1.0,
-                          "color": {
-                            "r": 0.4,
-                            "g": 0.75,
-                            "a": 0.0
-                          }
-                        }
-                      ]
-                    }
-                  },
-                  "width": {
-                    "type": "curve",
-                    "curve": {
-                      "keys": [
-                        {
-                          "value": 0.12,
-                          "interpolation": "LINEAR"
-                        },
-                        {
-                          "time": 1.0,
-                          "interpolation": "LINEAR"
-                        }
-                      ]
-                    }
-                  },
-                  "lifetime": 0.6
-                }
-              ],
-              "material": {
-                "blend": "ADDITIVE"
-              },
-              "tint": {
-                "type": "solid",
-                "color": {
-                  "r": 0.4,
-                  "g": 0.75
-                }
-              }
-            }
-          ]
+        id: {
+          least: -7529848922187687776L,
+          most: -8316997529063770700L
         },
-        {
-          "type": "hollowengine:vfx/emitter",
-          "id": "motes",
-          "name": "Motes",
-          "children": [
-            {
-              "type": "hollowengine:vfx/plane",
-              "id": "motes-plane",
-              "material": {
-                "blend": "ADDITIVE"
-              },
-              "particle": {
-                "size": {
-                  "x": {
-                    "type": "const",
-                    "value": 0.08
-                  },
-                  "y": {
-                    "type": "const",
-                    "value": 1.0
-                  },
-                  "z": {
-                    "type": "const",
-                    "value": 1.0
-                  }
-                },
-                "color": {
-                  "type": "gradient",
-                  "gradient": {
-                    "stops": [
-                      {
-                        "color": {
-                          "r": 0.4,
-                          "g": 0.75,
-                          "a": 0.0
-                        }
-                      },
-                      {
-                        "position": 0.2,
-                        "color": {
-                          "r": 0.4,
-                          "g": 0.75
-                        }
-                      },
-                      {
-                        "position": 1.0,
-                        "color": {
-                          "r": 0.4,
-                          "g": 0.75,
-                          "a": 0.0
-                        }
-                      }
-                    ]
-                  }
-                }
-              }
-            }
-          ],
-          "emission": {
-            "rate": {
-              "type": "const",
-              "value": 25.0
-            },
-            "duration": 0.0,
-            "maxParticles": 128
-          },
-          "space": "LOCAL",
-          "shape": {
-            "kind": "DISC",
-            "radius": {
-              "type": "const",
-              "value": 1.3
-            },
-            "thickness": {
-              "type": "const"
-            },
-            "directionMode": "FIXED"
-          },
-          "spawn": {
-            "lifetime": {
-              "type": "range",
-              "from": 1.5,
-              "to": 2.5
-            },
-            "speed": {
-              "type": "range",
-              "from": 0.3,
-              "to": 0.6
-            }
-          },
-          "motion": {
-            "gravity": {
-              "type": "const",
-              "value": -0.2
-            }
-          },
-          "modules": [
-            {
-              "type": "hollowengine:vfx/noise",
-              "strength": {
-                "type": "const",
-                "value": 0.3
-              }
-            }
-          ]
-        },
-        {
-          "type": "hollowengine:vfx/beam",
-          "id": "arc",
-          "name": "Arc",
-          "transform": {
-            "position": [
-              0.0,
-              0.1,
-              0.0
-            ]
-          },
-          "tint": {
-            "type": "channels",
-            "r": {
-              "type": "const",
-              "value": 0.6
-            },
-            "g": {
-              "type": "const",
-              "value": 0.85
-            },
-            "a": {
-              "type": "expr",
-              "source": "0.6 + 0.4 * math.sin(e.time * 1440)"
-            }
-          },
-          "target": "rune_0",
-          "width": {
-            "type": "const",
-            "value": 0.06
-          },
-          "segments": 32,
-          "noise": {
-            "type": "const",
-            "value": 0.2
-          },
-          "noiseFrequency": 2.0,
-          "noiseSpeed": 8.0
-        }
-      ]
+        path: []
+      }
     },
     {
-      "type": "hollowengine:vfx/sphere",
-      "id": "shield",
-      "name": "Shield",
-      "transform": {
-        "position": [
-          0.0,
-          1.0,
-          0.0
-        ],
-        "scale": [
-          2.4,
-          2.4,
-          2.4
-        ]
-      },
-      "material": {
-        "texture": "hollowengine:textures/particle/white.png",
-        "blend": "ADDITIVE",
-        "shader": "hollowengine:vfx/force_field",
-        "uniforms": [
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -5545410349265195970L,
+          most: -7014508907692411801L
+        },
+        name: "Magic Circle",
+        parent: [],
+        pose: {
+          position: [
+            0.0f,
+            0.02f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -7582380327784407255L,
+          most: 9142744357366938564L
+        },
+        name: "Glow",
+        parent: [
           {
-            "name": "FieldColor",
-            "value": {
-              "type": "color",
-              "value": {
-                "type": "solid",
-                "color": {
-                  "r": 0.35,
-                  "g": 0.7
+            name: "Magic Circle",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 0.7071068f,
+            x: 0.7071068f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            3.2f,
+            3.2f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            facing: "NONE",
+            facingAxis: [
+              0.0f,
+              1.0f,
+              0.0f
+            ],
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/circle.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            particle: {
+              color: {
+                solid: {
+                  color: {
+                    a: 1.0f,
+                    b: 1.0f,
+                    g: 1.0f,
+                    r: 1.0f
+                  }
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            tint: {
+              channels: {
+                a: {
+                  expr: {
+                    source: "0.35 + 0.15 * math.sin(e.time * 180)"
+                  }
+                },
+                b: {
+                  const: {
+                    value: 1.0f
+                  }
+                },
+                g: {
+                  const: {
+                    value: 0.6f
+                  }
+                },
+                r: {
+                  const: {
+                    value: 0.3f
+                  }
                 }
               }
             }
           },
+          enabled: 1b,
+          type: "hollowengine:vfx/plane"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
           {
-            "name": "FresnelPower",
-            "value": {
-              "type": "float",
-              "value": {
-                "type": "const",
-                "value": 2.5
-              }
-            }
+            name: "Magic Circle",
+            occurrence: 1
           },
           {
-            "name": "IntersectionWidth",
-            "value": {
-              "type": "float",
-              "value": {
-                "type": "const",
-                "value": 0.4
-              }
-            }
-          }
-        ]
-      },
-      "segments": 48
-    }
-  ],
-  "timeline": {
-    "duration": 4.0,
-    "tracks": [
-      {
-        "node": "orbit",
-        "property": "transform.rotation",
-        "curves": [
-          {
-            "channel": 1,
-            "keys": [
-              {
-                "interpolation": "LINEAR"
-              },
-              {
-                "time": 4.0,
-                "value": 360.0,
-                "interpolation": "LINEAR"
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "node": "shield",
-        "property": "transform.scale",
-        "curves": [
-          {
-            "keys": [
-              {
-                "value": 2.4
-              },
-              {
-                "time": 2.0,
-                "value": 2.7
-              },
-              {
-                "time": 4.0,
-                "value": 2.4
-              }
-            ]
-          },
-          {
-            "channel": 1,
-            "keys": [
-              {
-                "value": 2.4
-              },
-              {
-                "time": 2.0,
-                "value": 2.7
-              },
-              {
-                "time": 4.0,
-                "value": 2.4
-              }
-            ]
-          },
-          {
-            "channel": 2,
-            "keys": [
-              {
-                "value": 2.4
-              },
-              {
-                "time": 2.0,
-                "value": 2.7
-              },
-              {
-                "time": 4.0,
-                "value": 2.4
-              }
-            ]
+            name: "Glow",
+            occurrence: 1
           }
         ]
       }
-    ]
-  }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            material: {
+              default: {}
+            },
+            source: {
+              procedural: {
+                caps: 1b,
+                mesh: "hollowengine:plane",
+                segments: 24
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:mesh"
+        },
+        id: {
+          least: -7295588670963757347L,
+          most: -4735356463471775509L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Glow",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -7536390840586496097L,
+          most: 1632284202130224680L
+        },
+        name: "Orbit",
+        parent: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            tracks: [
+              {
+                binding: 1b,
+                curves: [
+                  {
+                    channel: 1,
+                    keys: [
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "LINEAR",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 0.0f,
+                        value: 0.0f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "LINEAR",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 4.0f,
+                        value: 360.0f
+                      }
+                    ],
+                    visible: 1b
+                  }
+                ],
+                property: "transform.rotation"
+              }
+            ]
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/curves"
+        },
+        id: {
+          least: -4894722704713448169L,
+          most: -6622786881175539054L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -5515187121218026982L,
+          most: -7126791077059676694L
+        },
+        name: "Rune 1",
+        parent: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            1.3f,
+            0.1f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            0.35f,
+            0.35f,
+            0.35f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            facing: "CAMERA",
+            facingAxis: [
+              0.0f,
+              1.0f,
+              0.0f
+            ],
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/circle.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            particle: {
+              color: {
+                solid: {
+                  color: {
+                    a: 1.0f,
+                    b: 1.0f,
+                    g: 1.0f,
+                    r: 1.0f
+                  }
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            tint: {
+              solid: {
+                color: {
+                  a: 1.0f,
+                  b: 1.0f,
+                  g: 0.75f,
+                  r: 0.4f
+                }
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/plane"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 1",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            material: {
+              default: {}
+            },
+            source: {
+              procedural: {
+                caps: 1b,
+                mesh: "hollowengine:plane",
+                segments: 24
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:mesh"
+        },
+        id: {
+          least: -7295588670963757347L,
+          most: -4735356463471775509L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 1",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -8252979214951700554L,
+          most: -5902031815877706109L
+        },
+        name: "rune_0_trail",
+        parent: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 1",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            lifetime: 0.6f,
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/white.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            maxPoints: 32,
+            minDistance: 0.05f,
+            particle: {
+              color: {
+                solid: {
+                  color: {
+                    a: 1.0f,
+                    b: 1.0f,
+                    g: 1.0f,
+                    r: 1.0f
+                  }
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            tileLength: 1.0f,
+            tint: {
+              gradient: {
+                gradient: {
+                  stops: [
+                    {
+                      color: {
+                        a: 0.7f,
+                        b: 1.0f,
+                        g: 0.75f,
+                        r: 0.4f
+                      },
+                      position: 0.0f
+                    },
+                    {
+                      color: {
+                        a: 0.0f,
+                        b: 1.0f,
+                        g: 0.75f,
+                        r: 0.4f
+                      },
+                      position: 1.0f
+                    }
+                  ]
+                },
+                input: "LIFETIME"
+              }
+            },
+            uvMode: "STRETCH",
+            width: {
+              curve: {
+                curve: {
+                  keys: [
+                    {
+                      in_time: 0.0f,
+                      in_value: 0.0f,
+                      interpolation: "LINEAR",
+                      out_time: 0.0f,
+                      out_value: 0.0f,
+                      time: 0.0f,
+                      value: 0.12f
+                    },
+                    {
+                      in_time: 0.0f,
+                      in_value: 0.0f,
+                      interpolation: "LINEAR",
+                      out_time: 0.0f,
+                      out_value: 0.0f,
+                      time: 1.0f,
+                      value: 0.0f
+                    }
+                  ]
+                },
+                input: "LIFETIME",
+                scale: 1.0f
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/trail"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 1",
+            occurrence: 1
+          },
+          {
+            name: "rune_0_trail",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -6432396817874129481L,
+          most: 8080667047550596469L
+        },
+        name: "Rune 2",
+        parent: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.65f,
+            0.1f,
+            1.125833f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            0.35f,
+            0.35f,
+            0.35f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            facing: "CAMERA",
+            facingAxis: [
+              0.0f,
+              1.0f,
+              0.0f
+            ],
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/circle.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            particle: {
+              color: {
+                solid: {
+                  color: {
+                    a: 1.0f,
+                    b: 1.0f,
+                    g: 1.0f,
+                    r: 1.0f
+                  }
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            tint: {
+              solid: {
+                color: {
+                  a: 1.0f,
+                  b: 1.0f,
+                  g: 0.75f,
+                  r: 0.4f
+                }
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/plane"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 2",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            material: {
+              default: {}
+            },
+            source: {
+              procedural: {
+                caps: 1b,
+                mesh: "hollowengine:plane",
+                segments: 24
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:mesh"
+        },
+        id: {
+          least: -7295588670963757347L,
+          most: -4735356463471775509L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 2",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -8578346559694432701L,
+          most: -8311087130681920091L
+        },
+        name: "rune_1_trail",
+        parent: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 2",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            lifetime: 0.6f,
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/white.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            maxPoints: 32,
+            minDistance: 0.05f,
+            particle: {
+              color: {
+                solid: {
+                  color: {
+                    a: 1.0f,
+                    b: 1.0f,
+                    g: 1.0f,
+                    r: 1.0f
+                  }
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            tileLength: 1.0f,
+            tint: {
+              gradient: {
+                gradient: {
+                  stops: [
+                    {
+                      color: {
+                        a: 0.7f,
+                        b: 1.0f,
+                        g: 0.75f,
+                        r: 0.4f
+                      },
+                      position: 0.0f
+                    },
+                    {
+                      color: {
+                        a: 0.0f,
+                        b: 1.0f,
+                        g: 0.75f,
+                        r: 0.4f
+                      },
+                      position: 1.0f
+                    }
+                  ]
+                },
+                input: "LIFETIME"
+              }
+            },
+            uvMode: "STRETCH",
+            width: {
+              curve: {
+                curve: {
+                  keys: [
+                    {
+                      in_time: 0.0f,
+                      in_value: 0.0f,
+                      interpolation: "LINEAR",
+                      out_time: 0.0f,
+                      out_value: 0.0f,
+                      time: 0.0f,
+                      value: 0.12f
+                    },
+                    {
+                      in_time: 0.0f,
+                      in_value: 0.0f,
+                      interpolation: "LINEAR",
+                      out_time: 0.0f,
+                      out_value: 0.0f,
+                      time: 1.0f,
+                      value: 0.0f
+                    }
+                  ]
+                },
+                input: "LIFETIME",
+                scale: 1.0f
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/trail"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 2",
+            occurrence: 1
+          },
+          {
+            name: "rune_1_trail",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -6032189944869594214L,
+          most: 1872145749877143038L
+        },
+        name: "Rune 3",
+        parent: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            -0.65f,
+            0.1f,
+            1.125833f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            0.35f,
+            0.35f,
+            0.35f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            facing: "CAMERA",
+            facingAxis: [
+              0.0f,
+              1.0f,
+              0.0f
+            ],
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/circle.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            particle: {
+              color: {
+                solid: {
+                  color: {
+                    a: 1.0f,
+                    b: 1.0f,
+                    g: 1.0f,
+                    r: 1.0f
+                  }
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            tint: {
+              solid: {
+                color: {
+                  a: 1.0f,
+                  b: 1.0f,
+                  g: 0.75f,
+                  r: 0.4f
+                }
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/plane"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 3",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            material: {
+              default: {}
+            },
+            source: {
+              procedural: {
+                caps: 1b,
+                mesh: "hollowengine:plane",
+                segments: 24
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:mesh"
+        },
+        id: {
+          least: -7295588670963757347L,
+          most: -4735356463471775509L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 3",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -7020973478104518500L,
+          most: -646575883985536906L
+        },
+        name: "rune_2_trail",
+        parent: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 3",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            lifetime: 0.6f,
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/white.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            maxPoints: 32,
+            minDistance: 0.05f,
+            particle: {
+              color: {
+                solid: {
+                  color: {
+                    a: 1.0f,
+                    b: 1.0f,
+                    g: 1.0f,
+                    r: 1.0f
+                  }
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            tileLength: 1.0f,
+            tint: {
+              gradient: {
+                gradient: {
+                  stops: [
+                    {
+                      color: {
+                        a: 0.7f,
+                        b: 1.0f,
+                        g: 0.75f,
+                        r: 0.4f
+                      },
+                      position: 0.0f
+                    },
+                    {
+                      color: {
+                        a: 0.0f,
+                        b: 1.0f,
+                        g: 0.75f,
+                        r: 0.4f
+                      },
+                      position: 1.0f
+                    }
+                  ]
+                },
+                input: "LIFETIME"
+              }
+            },
+            uvMode: "STRETCH",
+            width: {
+              curve: {
+                curve: {
+                  keys: [
+                    {
+                      in_time: 0.0f,
+                      in_value: 0.0f,
+                      interpolation: "LINEAR",
+                      out_time: 0.0f,
+                      out_value: 0.0f,
+                      time: 0.0f,
+                      value: 0.12f
+                    },
+                    {
+                      in_time: 0.0f,
+                      in_value: 0.0f,
+                      interpolation: "LINEAR",
+                      out_time: 0.0f,
+                      out_value: 0.0f,
+                      time: 1.0f,
+                      value: 0.0f
+                    }
+                  ]
+                },
+                input: "LIFETIME",
+                scale: 1.0f
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/trail"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 3",
+            occurrence: 1
+          },
+          {
+            name: "rune_2_trail",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -6239198517957397548L,
+          most: -9137427306368846100L
+        },
+        name: "Rune 4",
+        parent: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            -1.3f,
+            0.1f,
+            1.5920408E-16f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            0.35f,
+            0.35f,
+            0.35f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            facing: "CAMERA",
+            facingAxis: [
+              0.0f,
+              1.0f,
+              0.0f
+            ],
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/circle.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            particle: {
+              color: {
+                solid: {
+                  color: {
+                    a: 1.0f,
+                    b: 1.0f,
+                    g: 1.0f,
+                    r: 1.0f
+                  }
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            tint: {
+              solid: {
+                color: {
+                  a: 1.0f,
+                  b: 1.0f,
+                  g: 0.75f,
+                  r: 0.4f
+                }
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/plane"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 4",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            material: {
+              default: {}
+            },
+            source: {
+              procedural: {
+                caps: 1b,
+                mesh: "hollowengine:plane",
+                segments: 24
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:mesh"
+        },
+        id: {
+          least: -7295588670963757347L,
+          most: -4735356463471775509L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 4",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -6285518965057584080L,
+          most: -3669823424808468972L
+        },
+        name: "rune_3_trail",
+        parent: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 4",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            lifetime: 0.6f,
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/white.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            maxPoints: 32,
+            minDistance: 0.05f,
+            particle: {
+              color: {
+                solid: {
+                  color: {
+                    a: 1.0f,
+                    b: 1.0f,
+                    g: 1.0f,
+                    r: 1.0f
+                  }
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            tileLength: 1.0f,
+            tint: {
+              gradient: {
+                gradient: {
+                  stops: [
+                    {
+                      color: {
+                        a: 0.7f,
+                        b: 1.0f,
+                        g: 0.75f,
+                        r: 0.4f
+                      },
+                      position: 0.0f
+                    },
+                    {
+                      color: {
+                        a: 0.0f,
+                        b: 1.0f,
+                        g: 0.75f,
+                        r: 0.4f
+                      },
+                      position: 1.0f
+                    }
+                  ]
+                },
+                input: "LIFETIME"
+              }
+            },
+            uvMode: "STRETCH",
+            width: {
+              curve: {
+                curve: {
+                  keys: [
+                    {
+                      in_time: 0.0f,
+                      in_value: 0.0f,
+                      interpolation: "LINEAR",
+                      out_time: 0.0f,
+                      out_value: 0.0f,
+                      time: 0.0f,
+                      value: 0.12f
+                    },
+                    {
+                      in_time: 0.0f,
+                      in_value: 0.0f,
+                      interpolation: "LINEAR",
+                      out_time: 0.0f,
+                      out_value: 0.0f,
+                      time: 1.0f,
+                      value: 0.0f
+                    }
+                  ]
+                },
+                input: "LIFETIME",
+                scale: 1.0f
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/trail"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 4",
+            occurrence: 1
+          },
+          {
+            name: "rune_3_trail",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -5071677314483158063L,
+          most: 8354380534261169357L
+        },
+        name: "Rune 5",
+        parent: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            -0.65f,
+            0.1f,
+            -1.125833f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            0.35f,
+            0.35f,
+            0.35f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            facing: "CAMERA",
+            facingAxis: [
+              0.0f,
+              1.0f,
+              0.0f
+            ],
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/circle.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            particle: {
+              color: {
+                solid: {
+                  color: {
+                    a: 1.0f,
+                    b: 1.0f,
+                    g: 1.0f,
+                    r: 1.0f
+                  }
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            tint: {
+              solid: {
+                color: {
+                  a: 1.0f,
+                  b: 1.0f,
+                  g: 0.75f,
+                  r: 0.4f
+                }
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/plane"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 5",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            material: {
+              default: {}
+            },
+            source: {
+              procedural: {
+                caps: 1b,
+                mesh: "hollowengine:plane",
+                segments: 24
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:mesh"
+        },
+        id: {
+          least: -7295588670963757347L,
+          most: -4735356463471775509L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 5",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -7847958731693582052L,
+          most: 1955028275474938228L
+        },
+        name: "rune_4_trail",
+        parent: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 5",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            lifetime: 0.6f,
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/white.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            maxPoints: 32,
+            minDistance: 0.05f,
+            particle: {
+              color: {
+                solid: {
+                  color: {
+                    a: 1.0f,
+                    b: 1.0f,
+                    g: 1.0f,
+                    r: 1.0f
+                  }
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            tileLength: 1.0f,
+            tint: {
+              gradient: {
+                gradient: {
+                  stops: [
+                    {
+                      color: {
+                        a: 0.7f,
+                        b: 1.0f,
+                        g: 0.75f,
+                        r: 0.4f
+                      },
+                      position: 0.0f
+                    },
+                    {
+                      color: {
+                        a: 0.0f,
+                        b: 1.0f,
+                        g: 0.75f,
+                        r: 0.4f
+                      },
+                      position: 1.0f
+                    }
+                  ]
+                },
+                input: "LIFETIME"
+              }
+            },
+            uvMode: "STRETCH",
+            width: {
+              curve: {
+                curve: {
+                  keys: [
+                    {
+                      in_time: 0.0f,
+                      in_value: 0.0f,
+                      interpolation: "LINEAR",
+                      out_time: 0.0f,
+                      out_value: 0.0f,
+                      time: 0.0f,
+                      value: 0.12f
+                    },
+                    {
+                      in_time: 0.0f,
+                      in_value: 0.0f,
+                      interpolation: "LINEAR",
+                      out_time: 0.0f,
+                      out_value: 0.0f,
+                      time: 1.0f,
+                      value: 0.0f
+                    }
+                  ]
+                },
+                input: "LIFETIME",
+                scale: 1.0f
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/trail"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 5",
+            occurrence: 1
+          },
+          {
+            name: "rune_4_trail",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -6421556343646626617L,
+          most: -3898355050242688825L
+        },
+        name: "Rune 6",
+        parent: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.65f,
+            0.1f,
+            -1.125833f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            0.35f,
+            0.35f,
+            0.35f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            facing: "CAMERA",
+            facingAxis: [
+              0.0f,
+              1.0f,
+              0.0f
+            ],
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/circle.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            particle: {
+              color: {
+                solid: {
+                  color: {
+                    a: 1.0f,
+                    b: 1.0f,
+                    g: 1.0f,
+                    r: 1.0f
+                  }
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            tint: {
+              solid: {
+                color: {
+                  a: 1.0f,
+                  b: 1.0f,
+                  g: 0.75f,
+                  r: 0.4f
+                }
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/plane"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 6",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            material: {
+              default: {}
+            },
+            source: {
+              procedural: {
+                caps: 1b,
+                mesh: "hollowengine:plane",
+                segments: 24
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:mesh"
+        },
+        id: {
+          least: -7295588670963757347L,
+          most: -4735356463471775509L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 6",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -7799943660322766666L,
+          most: -349435146169403920L
+        },
+        name: "rune_5_trail",
+        parent: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 6",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            lifetime: 0.6f,
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/white.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            maxPoints: 32,
+            minDistance: 0.05f,
+            particle: {
+              color: {
+                solid: {
+                  color: {
+                    a: 1.0f,
+                    b: 1.0f,
+                    g: 1.0f,
+                    r: 1.0f
+                  }
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            tileLength: 1.0f,
+            tint: {
+              gradient: {
+                gradient: {
+                  stops: [
+                    {
+                      color: {
+                        a: 0.7f,
+                        b: 1.0f,
+                        g: 0.75f,
+                        r: 0.4f
+                      },
+                      position: 0.0f
+                    },
+                    {
+                      color: {
+                        a: 0.0f,
+                        b: 1.0f,
+                        g: 0.75f,
+                        r: 0.4f
+                      },
+                      position: 1.0f
+                    }
+                  ]
+                },
+                input: "LIFETIME"
+              }
+            },
+            uvMode: "STRETCH",
+            width: {
+              curve: {
+                curve: {
+                  keys: [
+                    {
+                      in_time: 0.0f,
+                      in_value: 0.0f,
+                      interpolation: "LINEAR",
+                      out_time: 0.0f,
+                      out_value: 0.0f,
+                      time: 0.0f,
+                      value: 0.12f
+                    },
+                    {
+                      in_time: 0.0f,
+                      in_value: 0.0f,
+                      interpolation: "LINEAR",
+                      out_time: 0.0f,
+                      out_value: 0.0f,
+                      time: 1.0f,
+                      value: 0.0f
+                    }
+                  ]
+                },
+                input: "LIFETIME",
+                scale: 1.0f
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/trail"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Orbit",
+            occurrence: 1
+          },
+          {
+            name: "Rune 6",
+            occurrence: 1
+          },
+          {
+            name: "rune_5_trail",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -7213764621387837007L,
+          most: -6799061187179037355L
+        },
+        name: "Motes",
+        parent: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            emission: {
+              burst: 0,
+              duration: 0.0f,
+              loop: 1b,
+              loopDelay: 0.0f,
+              maxParticles: 128,
+              rate: {
+                const: {
+                  value: 25.0f
+                }
+              }
+            },
+            inheritRotation: 1b,
+            inheritScale: 0b,
+            maxStep: 0.016666668f,
+            modules: [
+              {
+                "hollowengine:vfx/noise": {
+                  enabled: 1b,
+                  frequency: {
+                    const: {
+                      value: 0.5f
+                    }
+                  },
+                  id: "noise",
+                  octaves: 1,
+                  scrollSpeed: 0.25f,
+                  strength: {
+                    const: {
+                      value: 0.3f
+                    }
+                  }
+                }
+              }
+            ],
+            motion: {
+              drag: {
+                const: {
+                  value: 0.0f
+                }
+              },
+              gravity: {
+                const: {
+                  value: -0.2f
+                }
+              }
+            },
+            shape: {
+              angle: {
+                const: {
+                  value: 25.0f
+                }
+              },
+              direction: [
+                0.0f,
+                1.0f,
+                0.0f
+              ],
+              directionMode: "FIXED",
+              extents: {
+                x: {
+                  const: {
+                    value: 0.5f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.5f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.5f
+                  }
+                }
+              },
+              kind: "DISC",
+              model: "",
+              radius: {
+                const: {
+                  value: 1.3f
+                }
+              },
+              thickness: {
+                const: {
+                  value: 0.0f
+                }
+              }
+            },
+            space: "LOCAL",
+            spawn: {
+              inheritVelocity: {
+                const: {
+                  value: 0.0f
+                }
+              },
+              lifetime: {
+                range: {
+                  from: 1.5f,
+                  to: 2.5f
+                }
+              },
+              offset: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              speed: {
+                range: {
+                  from: 0.3f,
+                  to: 0.6f
+                }
+              }
+            },
+            subEmission: 1b
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/emitter"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Motes",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -4935949313440901543L,
+          most: 6664976569894318316L
+        },
+        name: "motes-plane",
+        parent: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Motes",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.0f,
+            0.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            facing: "CAMERA",
+            facingAxis: [
+              0.0f,
+              1.0f,
+              0.0f
+            ],
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/circle.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            particle: {
+              color: {
+                gradient: {
+                  gradient: {
+                    stops: [
+                      {
+                        color: {
+                          a: 0.0f,
+                          b: 1.0f,
+                          g: 0.75f,
+                          r: 0.4f
+                        },
+                        position: 0.0f
+                      },
+                      {
+                        color: {
+                          a: 1.0f,
+                          b: 1.0f,
+                          g: 0.75f,
+                          r: 0.4f
+                        },
+                        position: 0.2f
+                      },
+                      {
+                        color: {
+                          a: 0.0f,
+                          b: 1.0f,
+                          g: 0.75f,
+                          r: 0.4f
+                        },
+                        position: 1.0f
+                      }
+                    ]
+                  },
+                  input: "LIFETIME"
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.08f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 1.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 1.0f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            tint: {
+              solid: {
+                color: {
+                  a: 1.0f,
+                  b: 1.0f,
+                  g: 1.0f,
+                  r: 1.0f
+                }
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/plane"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Motes",
+            occurrence: 1
+          },
+          {
+            name: "motes-plane",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            material: {
+              default: {}
+            },
+            source: {
+              procedural: {
+                caps: 1b,
+                mesh: "hollowengine:plane",
+                segments: 24
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:mesh"
+        },
+        id: {
+          least: -7295588670963757347L,
+          most: -4735356463471775509L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Motes",
+            occurrence: 1
+          },
+          {
+            name: "motes-plane",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -5688687951293524276L,
+          most: 718403937940553113L
+        },
+        name: "Arc",
+        parent: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          }
+        ],
+        pose: {
+          position: [
+            0.0f,
+            0.1f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            1.0f,
+            1.0f,
+            1.0f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            end: [
+              0.0f,
+              2.0f,
+              0.0f
+            ],
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: 1b,
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/white.png",
+              uniforms: [],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            noise: {
+              const: {
+                value: 0.2f
+              }
+            },
+            noiseFrequency: 2.0f,
+            noiseSpeed: 8.0f,
+            segments: 32,
+            target: {
+              importedPath: [
+                {
+                  name: "Magic Circle",
+                  occurrence: 1
+                },
+                {
+                  name: "Orbit",
+                  occurrence: 1
+                },
+                {
+                  name: "Rune 1",
+                  occurrence: 1
+                }
+              ],
+              instanceId: {
+                least: 0L,
+                most: 0L
+              }
+            },
+            tileLength: 1.0f,
+            tint: {
+              channels: {
+                a: {
+                  expr: {
+                    source: "0.6 + 0.4 * math.sin(e.time * 1440)"
+                  }
+                },
+                b: {
+                  const: {
+                    value: 1.0f
+                  }
+                },
+                g: {
+                  const: {
+                    value: 0.85f
+                  }
+                },
+                r: {
+                  const: {
+                    value: 0.6f
+                  }
+                }
+              }
+            },
+            uvMode: "STRETCH",
+            uvScroll: 0.0f,
+            width: {
+              const: {
+                value: 0.06f
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/beam"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Magic Circle",
+            occurrence: 1
+          },
+          {
+            name: "Arc",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      add_node: {
+        enabled: 1b,
+        id: {
+          least: -7003998951408074237L,
+          most: 4198316456239315625L
+        },
+        name: "Shield",
+        parent: [],
+        pose: {
+          position: [
+            0.0f,
+            1.0f,
+            0.0f
+          ],
+          rotation: {
+            w: 1.0f,
+            x: 0.0f,
+            y: 0.0f,
+            z: 0.0f
+          },
+          scale: [
+            2.4f,
+            2.4f,
+            2.4f
+          ]
+        }
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            alignToVelocity: 0b,
+            material: {
+              blend: "ADDITIVE",
+              cull: 0b,
+              depthTest: 1b,
+              depthWrite: 0b,
+              glow: 0.0f,
+              lighting: "UNLIT",
+              samplers: [],
+              shader: "hollowengine:vfx/force_field",
+              softness: 0.0f,
+              texture: "hollowengine:textures/particle/white.png",
+              uniforms: [
+                {
+                  name: "FieldColor",
+                  value: {
+                    color: {
+                      value: {
+                        solid: {
+                          color: {
+                            a: 1.0f,
+                            b: 1.0f,
+                            g: 0.7f,
+                            r: 0.35f
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  name: "FresnelPower",
+                  value: {
+                    float: {
+                      value: {
+                        const: {
+                          value: 2.5f
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  name: "IntersectionWidth",
+                  value: {
+                    float: {
+                      value: {
+                        const: {
+                          value: 0.4f
+                        }
+                      }
+                    }
+                  }
+                }
+              ],
+              uv: {
+                u0: 0.0f,
+                u1: 1.0f,
+                v0: 0.0f,
+                v1: 1.0f
+              }
+            },
+            particle: {
+              color: {
+                solid: {
+                  color: {
+                    a: 1.0f,
+                    b: 1.0f,
+                    g: 1.0f,
+                    r: 1.0f
+                  }
+                }
+              },
+              rotation: {
+                x: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.0f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.0f
+                  }
+                }
+              },
+              size: {
+                x: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                y: {
+                  const: {
+                    value: 0.25f
+                  }
+                },
+                z: {
+                  const: {
+                    value: 0.25f
+                  }
+                }
+              },
+              uniformSize: 1b
+            },
+            segments: 48,
+            tint: {
+              solid: {
+                color: {
+                  a: 1.0f,
+                  b: 1.0f,
+                  g: 1.0f,
+                  r: 1.0f
+                }
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/sphere"
+        },
+        id: {
+          least: -5312888363036417763L,
+          most: 1873809367244288787L
+        },
+        path: [
+          {
+            name: "Shield",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            material: {
+              default: {}
+            },
+            source: {
+              procedural: {
+                caps: 0b,
+                mesh: "hollowengine:sphere",
+                segments: 48
+              }
+            }
+          },
+          enabled: 1b,
+          type: "hollowengine:mesh"
+        },
+        id: {
+          least: -7295588670963757347L,
+          most: -4735356463471775509L
+        },
+        path: [
+          {
+            name: "Shield",
+            occurrence: 1
+          }
+        ]
+      }
+    },
+    {
+      set_component: {
+        component: {
+          data: {
+            tracks: [
+              {
+                binding: 1b,
+                curves: [
+                  {
+                    channel: 0,
+                    keys: [
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "BEZIER",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 0.0f,
+                        value: 2.4f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "BEZIER",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 2.0f,
+                        value: 2.7f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "BEZIER",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 4.0f,
+                        value: 2.4f
+                      }
+                    ],
+                    visible: 1b
+                  },
+                  {
+                    channel: 1,
+                    keys: [
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "BEZIER",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 0.0f,
+                        value: 2.4f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "BEZIER",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 2.0f,
+                        value: 2.7f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "BEZIER",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 4.0f,
+                        value: 2.4f
+                      }
+                    ],
+                    visible: 1b
+                  },
+                  {
+                    channel: 2,
+                    keys: [
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "BEZIER",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 0.0f,
+                        value: 2.4f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "BEZIER",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 2.0f,
+                        value: 2.7f
+                      },
+                      {
+                        in_time: 0.0f,
+                        in_value: 0.0f,
+                        interpolation: "BEZIER",
+                        out_time: 0.0f,
+                        out_value: 0.0f,
+                        time: 4.0f,
+                        value: 2.4f
+                      }
+                    ],
+                    visible: 1b
+                  }
+                ],
+                property: "transform.scale"
+              }
+            ]
+          },
+          enabled: 1b,
+          type: "hollowengine:vfx/curves"
+        },
+        id: {
+          least: -4894722704713448169L,
+          most: -6622786881175539054L
+        },
+        path: [
+          {
+            name: "Shield",
+            occurrence: 1
+          }
+        ]
+      }
+    }
+  ]
 }

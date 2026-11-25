@@ -96,7 +96,7 @@ internal object GameViewportDrop {
             when {
                 AudioFileExtensions.any { asset.endsWith(it, ignoreCase = true) } -> attach(
                     Sound(
-                        id = "sound", source = asset,
+                        source = asset,
                         playback = SoundPlayback(repeat = SoundRepeat.Forever, falloff = SoundFalloff(distance = 4f)),
                         areas = listOf(SoundArea.Box(offset = Vec3f(0f, 2f, 0f), size = Vec3f(8f, 4f, 8f))),
                     ),

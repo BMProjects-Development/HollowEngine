@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.VfxNodeSnapshot
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackLanes
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackParts
@@ -122,23 +123,27 @@ class VfxTimelineSession(
         propertyTargets.clear()
 
         val timelineSpec = document.timelineSpec()
-        val fallbackTracks = timelineSpec.tracks.groupBy(VfxTrack::node)
         timeline.workAreaEnd = timelineSpec.duration.coerceAtLeast(0.1f)
 
         val nodes = collectSceneNodes(document.root)
         val names = nodes.groupingBy { it.name }.eachCount()
+        val relativePaths = nodes.associateWith { relativeLabel(document.root, it) }
+        val pathCounts = relativePaths.values.groupingBy { it }.eachCount()
         nodes.forEach { sceneNode ->
             val address = sceneNode.address
-            val spec = VfxBranch.nodeSpec(sceneNode)
-            val label = if ((names[sceneNode.name] ?: 0) > 1) "${sceneNode.name} (${spec.id})" else sceneNode.name
+            val spec = VfxBranch.surfaceSpec(sceneNode)
+            val label = when {
+                (names[sceneNode.name] ?: 0) <= 1 -> sceneNode.name
+                (pathCounts[relativePaths[sceneNode]] ?: 0) <= 1 -> relativePaths.getValue(sceneNode)
+                else -> "${relativePaths.getValue(sceneNode)} (${address.keyString().take(6)})"
+            }
             val settingsBinding = VfxBranch.settingsBinding(sceneNode)
             val curvesByProperty = VfxBranch.curves(sceneNode, settingsBinding)
                 .associate { it.property to it.curves }
-            val fallbackByProperty = fallbackTracks[spec.id].orEmpty().associate { it.property to it.curves }
-            VfxAnimatables.forNode(spec).forEach { animatable ->
+            VfxAnimatables.forNode(sceneNode, spec).forEach { animatable ->
                 val property = timeline.addProperty(listOf(label), buildProperty(address, animatable))
                 propertyTargets[property.id] = address to animatable.property
-                fill(property, curvesByProperty[animatable.property] ?: fallbackByProperty[animatable.property])
+                fill(property, curvesByProperty[animatable.property])
             }
         }
 
@@ -162,11 +167,12 @@ class VfxTimelineSession(
      * edit changed, and that does not already hold that value there, is keyed at the playhead; otherwise a property
      * with keys holds the edit until the playhead moves.
      */
-    fun recordNodeEdit(address: SceneAddress, before: VfxNodeSpec, after: VfxNodeSpec) {
+    internal fun recordNodeEdit(address: SceneAddress, before: VfxNodeSnapshot, after: VfxNodeSnapshot) {
         if (before == after) return
         val time = timeline.currentTime
-        VfxAnimatables.forNode(after).forEach animatable@{ animatable ->
-            val was = VfxAnimatables.of(before, animatable.property)?.read() ?: return@animatable
+        VfxAnimatables.forSnapshot(after.enabled, after.transform, after.spec).forEach animatable@{ animatable ->
+            val was = VfxAnimatables.of(before.enabled, before.transform, before.spec, animatable.property)?.read()
+                ?: return@animatable
             val now = animatable.read()
             val property = propertyOf(address, animatable.property) ?: return@animatable
             val shown = FloatArray(property.curves.size) { channel ->
@@ -244,7 +250,7 @@ class VfxTimelineSession(
      */
     fun insertKeys(address: SceneAddress, parts: KeyParts) {
         val node = document.node(address) ?: return
-        val spec = VfxBranch.nodeSpec(node)
+        val spec = VfxBranch.surfaceSpec(node)
         val runtime = preview.instance?.node(address)
         val placement = when (parts) {
             KeyParts.LOCATION -> listOf(VfxProperty.POSITION)
@@ -253,7 +259,7 @@ class VfxTimelineSession(
             KeyParts.ALL -> listOf(VfxProperty.POSITION, VfxProperty.ROTATION, VfxProperty.SCALE)
         }
         val keyed = if (parts != KeyParts.ALL) emptyList()
-        else VfxAnimatables.forNode(spec).map { it.property }.filter { propertyOf(address, it).isKeyed() }
+        else VfxAnimatables.forNode(node, spec).map { it.property }.filter { propertyOf(address, it).isKeyed() }
         val properties = (placement + keyed).distinct()
             .mapNotNull { property -> propertyOf(address, property)?.let { property to it } }
         if (properties.isEmpty()) return
@@ -354,12 +360,10 @@ class VfxTimelineSession(
             propertiesByAddress.getOrPut(address, ::ArrayList) += animatable to property
         }
 
-        val currentAliases = HashSet<String>()
         suppressCommit = true
         try {
             for ((address, node) in nodesByAddress) {
                 val editableProps = propertiesByAddress[address] ?: continue
-                currentAliases += VfxBranch.alias(node)
                 val settingsBinding = VfxBranch.settingsBinding(node)
                 val nodeCurves = editableProps.mapNotNull { (animatable, property) ->
                     val stored = property.curves.mapIndexedNotNull { channel, curve ->
@@ -373,8 +377,7 @@ class VfxTimelineSession(
                     document.editNodeCurves(address, settingsBinding, nodeCurves)
                 }
             }
-            val preserved = timelineSpec.tracks.filter { it.node !in currentAliases }
-            val updatedTimeline = timelineSpec.copy(duration = timeline.workAreaEnd, tracks = preserved)
+            val updatedTimeline = timelineSpec.copy(duration = timeline.workAreaEnd)
             if (updatedTimeline != timelineSpec) {
                 document.editTimeline(recorded = false) { updatedTimeline }
             }
@@ -395,17 +398,24 @@ class VfxTimelineSession(
         visit(root)
     }
 
+    private fun relativeLabel(root: SceneObject, node: SceneObject): String =
+        generateSequence(node) { it.parent?.takeIf { parent -> parent !== root } }
+            .map { it.name }
+            .toList()
+            .asReversed()
+            .joinToString("/")
+
     /** What the timeline rows depend on, which nodes there are, what they are called, what they offer. */
     private fun signatureOf(): List<Any> = buildList {
         val timelineSpec = document.timelineSpec()
         for (node in collectSceneNodes(document.root)) {
-            val spec = VfxBranch.nodeSpec(node)
+            val spec = VfxBranch.surfaceSpec(node)
             val settingsBinding = VfxBranch.settingsBinding(node)
             add(
                 listOf(
                     node.address,
                     node.name,
-                    VfxAnimatables.forNode(spec).map { it.property },
+                    VfxAnimatables.forNode(node, spec).map { it.property },
                     VfxBranch.curves(node, settingsBinding),
                 ),
             )
