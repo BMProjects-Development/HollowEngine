@@ -56,7 +56,6 @@ object IconHelper {
         listOf(".vfx") to "effect",
         listOf(".material") to "shader",
         listOf(".animator") to "animator",
-        listOf(".rig") to "rig",
         listOf(".story") to "story",
         listOf(".hss") to "style",
         listOf(".bc") to "blocks",

@@ -6,7 +6,6 @@ import ru.hollowhorizon.hollowengine.addons.physics.rotatedInverse
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.componentsOfType
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 /**
@@ -53,35 +52,34 @@ class RagdollPlan(
             if (order.isEmpty()) return null
 
             val bindGlobals = bindGlobalsOf(order)
-            if (order.none { target.bodyOf(it) != null }) return fromSkeleton(target, spec, order, bindGlobals, allowed)
+            if (order.none { it.rigidBody() != null }) return fromSkeleton(target, spec, order, bindGlobals, allowed)
 
-            order.filter { target.bodyOf(it) != null && target.bodyShapeOf(it) == null }.takeIf { it.isNotEmpty() }?.let { bare ->
+            order.filter { it.rigidBody() != null && it.ragdollShape() == null }.takeIf { it.isNotEmpty() }?.let { bare ->
                 HollowEngine.LOGGER.warn("Bodies on {} have no colliders to be made of and are left out", bare.joinToString { it.poseName })
             }
-            return fromRig(target, order, bindGlobals, allowed)
+            return fromComponents(order, bindGlobals, allowed)
         }
 
-        private fun fromRig(
-            target: PoseTarget,
+        private fun fromComponents(
             order: List<SceneObject>,
             bindGlobals: Map<Int, Mat4f>,
             allowed: Set<Int>,
         ): RagdollPlan? {
             val shapes = order.filter { it.poseIndex in allowed }
-                .mapNotNull { node -> target.bodyShapeOf(node)?.let { node to it } }.toMap()
+                .mapNotNull { node -> node.ragdollShape()?.let { node to it } }.toMap()
             val bodies = order.filter { it in shapes }
             if (bodies.isEmpty()) return null
 
-            val byName = bodies.associateBy { it.poseName }
-            val parents = bodies.associateWith { node -> node.physicalParent(target.jointOf(node), byName, bodies.toSet()) }
+            val bodySet = bodies.toSet()
+            val parents = bodies.associateWith { node -> node.physicalParent(node.ragdollJoint(), bodySet) }
             val sorted = parentsFirst(bodies, parents)
 
             val positionByNode = HashMap<Int, Int>(sorted.size)
             sorted.forEachIndexed { position, node -> positionByNode[node.poseIndex] = position }
 
             val bones = sorted.mapIndexed { position, node ->
-                val body = requireNotNull(target.bodyOf(node))
-                val joint = target.jointOf(node)
+                val body = requireNotNull(node.rigidBody())
+                val joint = node.ragdollJoint()
                 val (bindPosition, bindRotation) = bindGlobals.decomposeOf(node)
 
                 RagdollBone(
@@ -244,30 +242,29 @@ class RagdollPlan(
     }
 }
 
-/**
- * The body the rig puts on [node], preferring live scene components before falling back to the [ModelRig]
- * asset on the server (where rig attachments are not mounted as components).
- */
-private fun PoseTarget.bodyOf(node: SceneObject): RigidBody? =
-    node.componentsOfType<RigidBody>().firstOrNull()
-        ?: rig.bone(node.poseName)?.attachments?.firstNotNullOfOrNull { it as? RigidBody }
+private inline fun <reified T : Any> SceneObject.enabledComponents(): List<T> {
+    if (isRemoved || !isActive) return emptyList()
+    val result = ArrayList<T>()
+    for ((id, value) in components) {
+        if (value is T && componentEnabled(id)) result += value
+    }
+    return result
+}
 
-private fun PoseTarget.jointOf(node: SceneObject): Joint? =
-    node.componentsOfType<Joint>().firstOrNull()
-        ?: rig.bone(node.poseName)?.attachments?.firstNotNullOfOrNull { it as? Joint }
+private fun SceneObject.rigidBody(): RigidBody? = enabledComponents<RigidBody>().firstOrNull()
 
-/** What the body on [node] is made of: the colliders it takes from its bone. Null with no body, or none to make it of. */
-private fun PoseTarget.bodyShapeOf(node: SceneObject): RagdollShape? {
-    val body = bodyOf(node) ?: return null
-    val direct = node.componentsOfType<Collider>()
-    val attachments = direct.ifEmpty { rig.bone(node.poseName)?.attachments.orEmpty() }
-    val parts = body.partsOn(attachments).map(RagdollPart::of)
+private fun SceneObject.ragdollJoint(): Joint? = enabledComponents<Joint>().firstOrNull()
+
+/** What the body on this [SceneObject] is made of: the enabled colliders on this node. */
+private fun SceneObject.ragdollShape(): RagdollShape? {
+    val body = rigidBody() ?: return null
+    val parts = body.partsOn(enabledComponents<Collider>()).map(RagdollPart::of)
     return parts.takeIf { it.isNotEmpty() }?.let(::RagdollShape)
 }
 
-private fun SceneObject.physicalParent(joint: Joint?, byName: Map<String, SceneObject>, bodies: Set<SceneObject>): SceneObject? {
-    joint?.parent?.takeIf { it.isNotBlank() }?.let { named ->
-        return byName[named]?.takeIf { it !== this }
+private fun SceneObject.physicalParent(joint: Joint?, bodies: Set<SceneObject>): SceneObject? {
+    joint?.parent?.let { target ->
+        resolveAddress(target)?.takeIf { it !== this && it in bodies }?.let { return it }
     }
 
     var current = poseParent

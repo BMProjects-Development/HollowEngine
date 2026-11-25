@@ -10,9 +10,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.models.BoneMask
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.models.RigBone
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
@@ -164,13 +162,18 @@ class RagdollPoseTests {
         helper.parent = chest
 
         val collider = Collider(id = "collider", size = Vec3f(0.2f, 0.2f, 0.2f))
-        val rig = ModelRig(
-            bones = mapOf(
-                "chest" to RigBone(attachments = listOf(collider, RigidBody())),
-                "head" to RigBone(attachments = listOf(collider, RigidBody(), Joint(parent = "chest"))),
-            ),
-        )
-        val target = PoseTarget(sceneModel(chest).poseTarget().poseNodesByIndex, emptyMap(), rig = rig)
+        val instance = sceneModel(chest)
+        val byName = instance.poseNodes.associateBy { it.name }
+        val chestNode = byName.getValue("chest").apply {
+            attach(collider, persistent = false)
+            attach(RigidBody(), persistent = false)
+        }
+        byName.getValue("head").apply {
+            attach(collider, persistent = false)
+            attach(RigidBody(), persistent = false)
+            attach(Joint(parent = targetAddressOf(chestNode)), persistent = false)
+        }
+        val target = instance.poseTarget()
 
         val plan = requireNotNull(RagdollPlan.build(target, spec, target.mask(BoneMask.full())))
         assertEquals(listOf("chest", "head"), plan.bones.map { it.name })

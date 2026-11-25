@@ -5,7 +5,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rig.RigOverlay
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
 import ru.hollowhorizon.hollowengine.client.render.DebugLines
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.componentsOfType
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableQuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
@@ -19,23 +18,18 @@ object PhysicsRigOverlay : RigOverlay {
 
     override fun draw(root: SceneObject, lines: DebugLines.Batch, selected: String?) {
         val nodes = collectActiveNodes(root)
-        val bodies = nodes.filter { it.componentsOfType<RigidBody>().isNotEmpty() }
+        val bodies = nodes.filter { it.hasEnabledRigidBody() }
         if (bodies.isEmpty()) return
 
         val bodySet = bodies.toSet()
-        val byName = HashMap<String, SceneObject>(bodies.size * 2)
-        for (body in bodies) {
-            if (body.modelSource != null) byName.putIfAbsent(body.poseName, body)
-            byName.putIfAbsent(body.name, body)
-        }
         val position = MutableVec3f()
         val rotation = MutableQuatF()
 
         bodies.forEach { node ->
             node.worldTransform.decompose(position, rotation, null)
 
-            node.componentsOfType<Joint>().firstOrNull()?.let { joint ->
-                val parent = joint.parent.takeIf(String::isNotBlank)?.let(byName::get)
+            node.firstEnabledJoint()?.let { joint ->
+                val parent = joint.parent?.let(node::resolveAddress)?.takeIf { it !== node && it in bodySet }
                     ?: node.bodyAncestor(bodySet)
                     ?: return@let
                 lines.line(node.origin(), parent.origin(), JOINT_COLOR)
@@ -46,6 +40,14 @@ object PhysicsRigOverlay : RigOverlay {
             }
         }
     }
+
+    private fun SceneObject.hasEnabledRigidBody(): Boolean =
+        components.any { (id, value) -> value is RigidBody && componentEnabled(id) }
+
+    private fun SceneObject.firstEnabledJoint(): Joint? =
+        components.entries.firstNotNullOfOrNull { (id, value) ->
+            if (value is Joint && componentEnabled(id)) value else null
+        }
 
     private fun collectActiveNodes(root: SceneObject): List<SceneObject> {
         val collected = ArrayList<SceneObject>()

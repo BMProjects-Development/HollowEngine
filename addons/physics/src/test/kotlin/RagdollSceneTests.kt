@@ -1,6 +1,5 @@
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
-import kotlinx.coroutines.flow.MutableStateFlow
 import ru.hollowhorizon.hollowengine.addons.physics.matrixOf
 import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.RagdollPlan
 import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.RagdollPose
@@ -8,19 +7,21 @@ import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.RagdollStateSpec
 import ru.hollowhorizon.hollowengine.addons.physics.rig.*
 import ru.hollowhorizon.hollowengine.client.models.internal.*
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
-import ru.hollowhorizon.hollowengine.client.models.internal.rig.RigGenerationSource
 import ru.hollowhorizon.hollowengine.client.render.DebugLines
-import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.BoneMask
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
-import ru.hollowhorizon.hollowengine.common.models.RigBone
+import ru.hollowhorizon.hollowengine.common.models.Mesh as MeshComponent
+import ru.hollowhorizon.hollowengine.common.models.MeshSource
+import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
+import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
+import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.test.Test
@@ -72,30 +73,37 @@ class RagdollSceneTests {
     }
 
     @Test
-    fun `rig bodies and aliases resolve to scene model nodes`() {
-        val hand = NodeDefinition(1, "hand", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
-        val arm = NodeDefinition(0, "arm", mutableListOf(hand), TrsTransformF())
-        hand.parent = arm
-        val model = Model(0, listOf(ModelScene(listOf(arm))), emptySet())
-        val collider = Collider(id = "body", size = Vec3f(0.2f, 0.3f, 0.2f))
-        val rig = ModelRig(
-            bones = mapOf(
-                "arm" to RigBone(attachments = listOf(collider, RigidBody())),
-                "hand" to RigBone(
-                    alias = "handAlias", attachments = listOf(collider, RigidBody(), Joint(parent = "arm"))
-                ),
-            )
-        )
+    fun `scene component bodies and SceneAddress parent resolve on duplicate model node names`() {
+        val leftHand = NodeDefinition(3, "hand", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
+        val leftArm = NodeDefinition(2, "arm", mutableListOf(leftHand), TrsTransformF().translate(-1f, 0f, 0f))
+        val rightHand = NodeDefinition(1, "hand", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
+        val rightArm = NodeDefinition(0, "arm", mutableListOf(rightHand), TrsTransformF().translate(1f, 0f, 0f))
+        leftHand.parent = leftArm
+        rightHand.parent = rightArm
+        val torso = NodeDefinition(4, "torso", mutableListOf(leftArm, rightArm), TrsTransformF())
+        leftArm.parent = torso
+        rightArm.parent = torso
+        val model = Model(0, listOf(ModelScene(listOf(torso))), emptySet())
         val scene = Scene(object : SceneContext {
             override val side = LogicalSide.SERVER
         })
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
-        val target = instance.poseTarget(rig)
-        val plan = requireNotNull(RagdollPlan.build(target, RagdollStateSpec(), target.mask(BoneMask.full())))
+        val target = instance.poseTarget()
 
-        assertEquals(1, target.nodeIndex("handAlias"))
-        assertEquals(listOf("arm", "hand"), plan.bones.map { it.name })
-        assertEquals(listOf(-1, 0), plan.bones.map { it.parent })
+        val collider = Collider(id = "body", size = Vec3f(0.2f, 0.3f, 0.2f))
+        for (node in instance.poseNodes) {
+            node.attach(collider, persistent = false)
+            node.attach(RigidBody(), persistent = false)
+        }
+        val leftArmNode = target.node(SceneAddress(SceneAddress.SELF, listOf(ScenePathSegment("torso"), ScenePathSegment("arm", 2))))!!
+        val leftHandNode = target.node(SceneAddress(SceneAddress.SELF, listOf(ScenePathSegment("torso"), ScenePathSegment("arm", 2), ScenePathSegment("hand"))))!!
+        val rightHandNode = target.node(SceneAddress.self("torso", "arm", "hand"))!!
+        leftHandNode.attach(Joint(parent = leftHandNode.targetAddressOf(leftArmNode)), persistent = false)
+
+        val plan = requireNotNull(RagdollPlan.build(target, RagdollStateSpec(), target.mask(BoneMask.full())))
+        val leftHandBone = plan.bones.single { it.nodeIndex == leftHandNode.poseIndex }
+        assertEquals(leftArmNode.poseIndex, plan.bones[leftHandBone.parent].nodeIndex)
+        assertTrue(rightHandNode.poseIndex in plan.bones.map { it.nodeIndex })
         scene.close()
     }
 
@@ -121,7 +129,7 @@ class RagdollSceneTests {
     }
 
     @Test
-    fun `ragdoll rig generator uses scene geometry like the rendered model`() {
+    fun `ragdoll scene generator uses scene geometry on mounted model nodes`() {
         val primitive = Primitive(
             positions = arrayOf(Vec3f(-0.2f, 0f, -0.2f), Vec3f(0.2f, 0.5f, 0.2f)),
             material = PbrMaterial(),
@@ -131,28 +139,28 @@ class RagdollSceneTests {
         )
         val bone = NodeDefinition(0, "arm", mutableListOf(mesh), TrsTransformF())
         mesh.parent = bone
+        val assetId = "test:ragdoll_arm.glb"
         val model = Model(0, listOf(ModelScene(listOf(bone))), emptySet())
-        val scene = Scene(object : SceneContext {
-            override val side = LogicalSide.SERVER
-        })
-        val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
-        val legacy = mountModelFlow(MutableStateFlow(model))
 
-        val sceneRig = RagdollRigGenerator.generate(RigGenerationSource(model, instance.poseNodes), ModelRig.EMPTY)
-        assertEquals(
-            RagdollRigGenerator.generate(
-                RigGenerationSource(
-                    model, legacy.poseTarget().poseNodesByIndex.values
-                ), ModelRig.EMPTY
-            ), sceneRig
-        )
-        assertTrue(sceneRig.bone("arm")!!.attachments.any { it is RigidBody })
-        legacy.close()
-        scene.close()
+        ModelPrefabImporter.setProvider(ModelAssetProvider { model }).use {
+            Scene(object : SceneContext {
+                override val side = LogicalSide.SERVER
+            }).use { scene ->
+                val owner = scene.create("owner")
+                val instance = ModelSceneInstance.create(owner, "model", model)
+                val meshNode = instance.poseNodes.single { it.poseName == "mesh" }
+                meshNode.attach(MeshComponent(MeshSource.Asset(assetId, "mesh", 0)), persistent = false)
+
+                val armNode = instance.poseNodes.single { it.poseName == "arm" }
+                val generated = RagdollSceneGenerator.generate(owner)
+                assertTrue(generated.any { it.target === armNode && it.value is RigidBody })
+                assertTrue(generated.any { it.target === armNode && it.value is Collider })
+            }
+        }
     }
 
     @Test
-    fun `ragdoll plan reads components directly from SceneObject without ModelRig`() {
+    fun `ragdoll plan reads components directly from SceneObject`() {
         val bodyDesc = ComponentDescriptor("test:ragdoll_body".rl, RigidBody::class, RigidBody.serializer())
         val jointDesc = ComponentDescriptor("test:ragdoll_joint".rl, Joint::class, Joint.serializer())
         val colDesc = ComponentDescriptor(
@@ -182,9 +190,9 @@ class RagdollSceneTests {
             armNode.attach(RigidBody())
             handNode.attach(collider)
             handNode.attach(RigidBody())
-            handNode.attach(Joint(parent = "arm"))
+            handNode.attach(Joint(parent = handNode.targetAddressOf(armNode)))
 
-            val target = instance.poseTarget(ModelRig.EMPTY)
+            val target = instance.poseTarget()
             val plan = requireNotNull(RagdollPlan.build(target, RagdollStateSpec(), target.mask(BoneMask.full())))
             assertEquals(listOf("arm", "hand"), plan.bones.map { it.name })
             assertEquals(listOf(-1, 0), plan.bones.map { it.parent })

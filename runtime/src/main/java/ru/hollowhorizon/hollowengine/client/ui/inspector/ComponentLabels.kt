@@ -9,7 +9,6 @@ import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.ui.ide.PartIcons
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
-import ru.hollowhorizon.hollowengine.common.models.RigAttachmentTypes
 
 /**
  * What a field or a component is called, and how it wants to be edited.

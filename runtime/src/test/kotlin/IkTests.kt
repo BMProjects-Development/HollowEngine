@@ -91,42 +91,35 @@ class IkTests {
 
         val goal = Vec3f(0.3f, -1.5f, 0.4f)
         val step = hip.scene.create("step").apply { localTransform.translate(goal.x, goal.y, goal.z) }
-        val rig = ModelRig(
-            bones = mapOf(
-                "foot" to RigBone(attachments = listOf(IkChain(id = "leg", target = step.address, weight = AnimationExpression.ONE))),
-            ),
+        nodes.getValue("foot").attach(
+            IkChain(id = "leg", target = step.address, weight = AnimationExpression.ONE),
+            persistent = false,
         )
-        applyRigConstraintsToPose(hip.walkPoseNodes(), rig, AnimatorEvaluationContext())
+        applyRigConstraintsToPose(hip.walkPoseNodes(), AnimatorEvaluationContext())
 
         assertClose(goal, nodes.getValue("foot").modelMatrix().getTranslation(), tolerance = 1e-3f)
         assertEquals(1f, abs(footTurn.dot(nodes.getValue("foot").modelRotation())), 1e-4f)
     }
 
     @Test
-    fun `bones the rig adds are built under their parents, and a chain can end on one`() {
-        val leg = definition(0, "leg", Vec3f.ZERO)
-        val rig = ModelRig(
-            bones = mapOf(
-                "foot" to RigBone(origin = RigBoneOrigin("leg", offset = Vec3f(0f, -1f, 0f))),
-                "toe" to RigBone(
-                    origin = RigBoneOrigin("foot", offset = Vec3f(0f, -0.5f, 0f)),
-                    attachments = listOf(IkChain(id = "reach", bones = 2, target = SceneAddress.self("spot"))),
-                ),
-                "orphan" to RigBone(origin = RigBoneOrigin("missing")),
-                "spot" to RigBone(origin = RigBoneOrigin(offset = Vec3f(0.5f, -0.5f, 0f))),
-            ),
-        )
+    fun `a chain can run through model bones to a child SceneObject target`() {
+        val toeDef = definition(2, "toe", Vec3f(0f, -0.5f, 0f))
+        val footDef = definition(1, "foot", Vec3f(0f, -1f, 0f), toeDef)
+        val leg = definition(0, "leg", Vec3f.ZERO, footDef)
+        mountModelFlow(MutableStateFlow(Model(0, listOf(Scene(listOf(leg))), emptySet()))).use { model ->
+            val root = model.sceneRoot
+            val spot = root.create("spot").apply {
+                localTransform.translate(0.5f, -0.5f, 0f)
+            }
+            val toe = model.findNode("toe")!!
+            toe.attach(IkChain(id = "reach", bones = 2, target = spot.address), persistent = false)
+            val nodes = model.nodes.flatMap { it.walkPoseNodes() }
+            val names = nodes.map { it.poseName }
+            assertEquals(setOf("leg", "foot", "toe"), names.toSet())
 
-        val model = mountModelFlow(MutableStateFlow(Model(0, listOf(Scene(listOf(leg))), emptySet())))
-        model.rig = rig
-        val roots = model.nodes
-        val names = roots.flatMap { it.walkPoseNodes() }.map { it.poseName }
-        assertEquals(setOf("leg", "foot", "toe", "spot"), names.toSet())
-
-        model.sceneInstance.applyRigConstraints(rig, AnimatorEvaluationContext())
-        val toe = roots.flatMap { it.walkPoseNodes() }.single { it.poseName == "toe" }
-        assertClose(Vec3f(0.5f, -0.5f, 0f), toe.modelMatrix().getTranslation(), tolerance = 1e-2f)
-        model.close()
+            applyRigConstraintsToPose(nodes, AnimatorEvaluationContext())
+            assertClose(Vec3f(0.5f, -0.5f, 0f), toe.modelMatrix().getTranslation(), tolerance = 1e-2f)
+        }
     }
 
     @Test
@@ -137,19 +130,22 @@ class IkTests {
             return renderModelNode(definition(0, "hip", Vec3f.ZERO, knee)).also { hip ->
                 hip.localTransform.translation.set(Vec3f(0f, -0.3f, 0f))
                 hip.localTransform.markDirty()
+                hip.walkPoseNodes().single { it.poseName == "foot" }.attach(
+                    IkChain(id = "leg", ground = true),
+                    persistent = false,
+                )
             }
         }
-        val rig = ModelRig(bones = mapOf("foot" to RigBone(attachments = listOf(IkChain(id = "leg", ground = true)))))
 
         val drawn = leg()
-        applyRigConstraintsToPose(drawn.walkPoseNodes(), rig, AnimatorEvaluationContext(), RigGroundingState())
+        applyRigConstraintsToPose(drawn.walkPoseNodes(), AnimatorEvaluationContext(), RigGroundingState())
         val foot = drawn.walkPoseNodes().single { it.poseName == "foot" }.modelMatrix().getTranslation()
         val knee = drawn.walkPoseNodes().single { it.poseName == "knee" }.modelMatrix().getTranslation()
         assertEquals(-2f, foot.y, 1e-3f)
         assertClose(Vec3f(0f, 1f, 0f), (knee - foot).normed(), tolerance = 1e-2f)
 
         val forColliders = leg()
-        applyRigConstraintsToPose(forColliders.walkPoseNodes(), rig, AnimatorEvaluationContext())
+        applyRigConstraintsToPose(forColliders.walkPoseNodes(), AnimatorEvaluationContext())
         assertEquals(-2.3f, forColliders.walkPoseNodes().single { it.poseName == "foot" }.modelMatrix().getTranslation().y, 1e-3f)
     }
 
@@ -162,27 +158,15 @@ class IkTests {
             localTransform.markDirty()
         }
         val pole = hip.scene.create("front").apply { localTransform.translate(0f, -1f, 3f) }
-        val rig = ModelRig(
-            bones = mapOf(
-                "foot" to RigBone(attachments = listOf(IkChain(id = "leg", ground = true, pole = pole.address))),
-            ),
-        )
-        applyRigConstraintsToPose(hip.walkPoseNodes(), rig, AnimatorEvaluationContext(), RigGroundingState())
-
         val nodes = hip.walkPoseNodes().associateBy { it.poseName }
+        nodes.getValue("foot").attach(IkChain(id = "leg", ground = true, pole = pole.address), persistent = false)
+        applyRigConstraintsToPose(hip.walkPoseNodes(), AnimatorEvaluationContext(), RigGroundingState())
+
         val placedFoot = nodes.getValue("foot").modelMatrix().getTranslation()
         val placedKnee = nodes.getValue("knee").modelMatrix().getTranslation()
         val placedHip = nodes.getValue("hip").modelMatrix().getTranslation()
         assertEquals(-2f, placedFoot.y, 1e-2f)
         assertTrue((placedKnee - placedHip).normed().z > 0.2f, "the thigh leans toward the pole: ${placedKnee - placedHip}")
-    }
-
-    @Test
-    fun `removing or renaming an added bone carries the bones added under it along`() {
-        val rig = ModelRig().withAddedBone("foot", "leg").withAddedBone("toe", "foot")
-
-        assertEquals("heel", rig.withAddedBoneRenamed("foot", "heel").bones.getValue("toe").origin?.parent)
-        assertTrue(rig.withoutAddedBone("foot").bones.isEmpty())
     }
 
     private fun definition(index: Int, name: String, translation: Vec3f, vararg children: NodeDefinition) = NodeDefinition(

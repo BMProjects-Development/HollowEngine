@@ -7,7 +7,6 @@ import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.colliders.ClientColliderPoses
 import ru.hollowhorizon.hollowengine.client.colliders.ClientColliderTickPoses
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import java.util.IdentityHashMap
 import java.util.function.Predicate
 
@@ -39,8 +38,6 @@ object EntityColliders {
     /** The entities in [level] with colliders, found by where the colliders are rather than by their boxes. */
     fun hosts(level: Level): List<ColliderHost> =
         if (level.isClientSide) ClientColliderTickPoses.hosts else ServerColliderPoses.hostsIn(level)
-
-    fun rig(entity: Entity): ModelRig? = lookup(entity).rig
 
     /** All authored collider specs across [entity]'s models and standalone scene objects. */
     fun specs(entity: Entity): List<Pair<String?, Collider>> = lookup(entity).specs
@@ -75,10 +72,9 @@ object EntityColliders {
             lookups.tick = level.gameTime
         }
         return lookups.entities.getOrPut(entity) {
-            val rig = if (level.isClientSide) ClientColliderPoses.rig(entity) else ServerColliderPoses.rig(entity)
             val specs = if (level.isClientSide) ClientColliderPoses.specs(entity) else ServerColliderPoses.specs(entity)
             val effective = if (specs.isNotEmpty() && entity.collidersComponent != null) effectiveSpecs(entity, specs) else null
-            ColliderLookup(rig, specs, effective)
+            ColliderLookup(specs, effective)
         }
     }
 
@@ -86,7 +82,6 @@ object EntityColliders {
 
     /** [effective] holds the colliders with scripts' overrides applied, null when no script overrides any. */
     private class ColliderLookup(
-        val rig: ModelRig?,
         val specs: List<Pair<String?, Collider>>,
         val effective: List<Collider>?,
     )

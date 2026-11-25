@@ -15,7 +15,6 @@ class PoseTarget(
     val poseNodesByIndex: Map<Int, SceneObject>,
     val animations: Map<String, AnimationClip>,
     val aliases: Map<String, String> = emptyMap(),
-    val rig: ModelRig = ModelRig.EMPTY,
     val molangDefaults: MolangDefaults = MolangDefaults.EMPTY,
     val root: SceneObject? = null,
 ) {

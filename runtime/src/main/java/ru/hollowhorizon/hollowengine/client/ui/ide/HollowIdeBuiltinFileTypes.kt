@@ -38,7 +38,6 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
     videoEditor: HollowIdeFileEditor,
     audioEditor: HollowIdeFileEditor,
     animatorEditor: HollowIdeFileEditor,
-    rigEditor: HollowIdeFileEditor,
     vfxEditor: HollowIdeFileEditor,
     montageEditor: HollowIdeFileEditor,
     shaderGraphEditor: HollowIdeFileEditor,
@@ -78,15 +77,6 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
             priority = 275,
             loader = { _, bytes -> HollowIdeMontageDocument(bytes) },
             editor = montageEditor,
-        ),
-    )
-    register(
-        HollowIdeFileType.extensions(
-            id = "rig",
-            extensions = listOf(".rig"),
-            priority = 270,
-            loader = { _, bytes -> HollowIdeRigDocument(bytes) },
-            editor = rigEditor,
         ),
     )
     register(

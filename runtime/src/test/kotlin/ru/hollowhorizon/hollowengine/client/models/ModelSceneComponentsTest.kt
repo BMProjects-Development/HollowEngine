@@ -20,7 +20,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientMesh
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
-import ru.hollowhorizon.hollowengine.client.scene.assetMeshComponentId
 import ru.hollowhorizon.hollowengine.client.scene.modelAnimatorComponent
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.client.ui.panels.uiPanels
@@ -40,10 +39,8 @@ import kotlin.test.*
 import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as AssetMesh
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
-import ru.hollowhorizon.hollowengine.common.attachments.components.Model as ModelSpec
 
 class ModelSceneComponentsTest {
-    private val testJson = Json { ignoreUnknownKeys = true }
     private val descriptors = listOf(
         ComponentDescriptor(
             "test:model_mesh".rl,
@@ -207,7 +204,7 @@ class ModelSceneComponentsTest {
             assertIs<Renderable>(rightNode.componentLifecycle(rightId))
             assertEquals(RigItemSlot.OFFHAND, leftNode.components.values.filterIsInstance<ItemSlot>().single().slot)
 
-            model.rig = ModelRig(bones = mapOf("RightHandItem" to RigBone(attachments = emptyList())))
+            rightNode.detach(rightId)
             assertTrue(rightNode.components.values.filterIsInstance<ItemSlot>().isEmpty())
             assertEquals(RigItemSlot.OFFHAND, leftNode.components.values.filterIsInstance<ItemSlot>().single().slot)
         }
@@ -300,22 +297,6 @@ class ModelSceneComponentsTest {
     }
 
     @Test
-    fun `legacy rig model discriminator decodes directly into unified Model component`() {
-        val legacyJson = """
-            {
-                "formatVersion": 1,
-                "attachments": [
-                    { "type": "hollowengine:rig/model", "id": "hat", "model": "pack:models/hat.gltf" }
-                ]
-            }
-        """.trimIndent()
-        val rig = testJson.decodeFromString(ModelRig.serializer(), legacyJson)
-        val model = assertIs<ModelSpec>(rig.attachments.single())
-        assertEquals("hat", model.id)
-        assertEquals("pack:models/hat.gltf", model.model)
-    }
-
-    @Test
     fun `native SceneObject IK chain targets any SceneObject by SceneAddress without ModelRig entries`() {
         val hand = NodeDefinition(2, "hand", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
         val forearm = NodeDefinition(1, "forearm", mutableListOf(hand), TrsTransformF().translate(0f, 1f, 0f))
@@ -329,7 +310,7 @@ class ModelSceneComponentsTest {
             val ikId = handNode.attach(IkChain(id = "arm_ik", bones = 2, target = goal.address))
 
             model.sceneInstance.resetPose()
-            applyRigConstraintsToPose(model.scenePoseNodes.values, ModelRig.EMPTY, AnimatorEvaluationContext())
+            applyRigConstraintsToPose(model.scenePoseNodes.values, AnimatorEvaluationContext())
             model.sceneInstance.applyAuthoredConstraints()
 
             val reached = handNode.worldTransform.getTranslation()
@@ -342,7 +323,7 @@ class ModelSceneComponentsTest {
             }
             handNode.setComponent(ikId, IkChain(id = "arm_ik", bones = 2, target = external.address))
             model.sceneInstance.resetPose()
-            applyRigConstraintsToPose(model.scenePoseNodes.values, ModelRig.EMPTY, AnimatorEvaluationContext())
+            applyRigConstraintsToPose(model.scenePoseNodes.values, AnimatorEvaluationContext())
             model.sceneInstance.applyAuthoredConstraints()
 
             val reachedExternal = handNode.worldTransform.getTranslation()

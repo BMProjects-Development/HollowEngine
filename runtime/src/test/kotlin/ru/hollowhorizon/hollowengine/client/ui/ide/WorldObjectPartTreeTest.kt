@@ -24,13 +24,10 @@ import ru.hollowhorizon.hollowengine.client.vfx.vfxOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
-import ru.hollowhorizon.hollowengine.common.attachments.components.Model
-import ru.hollowhorizon.hollowengine.common.models.MaterialSource
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
-import ru.hollowhorizon.hollowengine.common.models.RigBone
 import ru.hollowhorizon.hollowengine.common.scene.ComponentActivity
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -89,7 +86,7 @@ class WorldObjectPartTreeTest {
                 val other = scene.create("other")
                 other.attach(Marker("second"), id = id)
                 assertTrue(context.hasDraws)
-                assertEquals(id, PartsReader().read(null, null, owner.components).roots.single().path.componentId)
+                assertEquals(id, PartsReader().read(owner).roots.single().path.componentId)
                 owner.setComponent(id, Marker("edited"))
                 val frame = RenderFrame(isPreview = true)
                 context.collect(frame, Matrix4f(), 1)
@@ -152,15 +149,18 @@ class WorldObjectPartTreeTest {
 
     @Test
     fun `root attachments are direct children even without a model`() {
-        val sound = Sound()
-        val vfx = VfxComponent()
-        val parts = PartsReader().read(null, null, mapOf(UUID.randomUUID() to sound, UUID.randomUUID() to vfx))
-        assertFalse(parts.loading)
-        assertEquals(listOf(PartKind.COMPONENT, PartKind.COMPONENT), parts.roots.map { it.kind })
-        for (row in parts.roots) {
-            assertTrue(row.path.componentId != null)
-            assertEquals(row.path, PartPath.decode(row.path.encode()))
-            assertSame(row, parts.find(row.path))
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("root")
+            root.attach(Sound())
+            root.attach(VfxComponent())
+            val parts = PartsReader().read(root)
+            assertFalse(parts.loading)
+            assertEquals(listOf(PartKind.COMPONENT, PartKind.COMPONENT), parts.roots.map { it.kind })
+            for (row in parts.roots) {
+                assertTrue(row.path.componentId != null)
+                assertEquals(row.path, PartPath.decode(row.path.encode()))
+                assertSame(row, parts.find(row.path))
+            }
         }
     }
 
@@ -172,34 +172,31 @@ class WorldObjectPartTreeTest {
             val owner = instance.sceneRoot.children.single().children.single()
             owner.observer?.let(owner::unobserve)
             assertNull(owner.observer)
-            val parts = PartsReader().read(Model("test:models/branch.gltf"), instance, emptyMap())
-            val root = parts.roots.single().children.single()
-            assertEquals("parent", root.path.bone)
-            assertEquals("joint", root.children.single().path.bone)
+            val parts = PartsReader().read(instance.sceneRoot)
+            val root = parts.roots.single { it.kind == PartKind.BONE }
+            assertEquals("parent", root.label)
+            assertEquals("joint", root.children.single().label)
         }
     }
 
     @Test
-    fun `rig effects belong to scene bones and stay separate from object level rows`() {
+    fun `scene effects belong to bones and stay separate from object level rows`() {
         val sound = Sound()
         val vfx = VfxComponent()
-        val rig = ModelRig(attachments = listOf(sound), bones = mapOf("speaker" to RigBone(attachments = listOf(vfx))))
-        val model = Model("test:models/speaker.gltf", rig)
         ClientSceneContext.registerSystem(Sound::class, ::SceneSounds).use {
             ClientSceneContext.registerSystem(VfxComponent::class, ::SceneVfx).use {
                 renderModel(NodeDefinition(0, "speaker", mutableListOf(), TrsTransformF())).use { instance ->
-                    instance.rig = rig
+                    val rootSoundId = instance.sceneRoot.attach(sound)
                     val bone = instance.sceneRoot.children.single()
-                    assertEquals(sound, instance.sceneRoot.components.values.single())
-                    assertEquals(vfx, bone.components.values.single())
+                    val vfxId = bone.attach(vfx)
                     assertTrue(instance.meshesOf(instance.nodes.single()).isEmpty())
 
-                    val parts = PartsReader().read(model, instance, mapOf(UUID.randomUUID() to sound))
-                    val rootSound = parts.roots.single { it.path.componentId != null }
-                    val rigPart = parts.roots.single { it.kind == PartKind.MODEL }
-                    assertNotEquals(rootSound.path.encode(), rigPart.children.first().path.encode())
-                    val boneRow = rigPart.children.single { it.kind == PartKind.BONE }
-                    assertEquals(vfx.id, boneRow.children.single().path.attachment)
+                    val parts = PartsReader().read(instance.sceneRoot)
+                    val rootSound = parts.roots.single { it.kind == PartKind.COMPONENT && it.path.componentId == rootSoundId }
+                    val boneRow = parts.roots.single { it.kind == PartKind.BONE }
+                    assertNotEquals(rootSound.path.encode(), boneRow.children.single().path.encode())
+                    assertEquals(vfxId, boneRow.children.single().path.componentId)
+                    assertEquals(bone.address, boneRow.children.single().path.sceneAddress)
                 }
             }
         }
@@ -245,7 +242,6 @@ class WorldObjectPartTreeTest {
 
                 val parts = PartsReader().read(worldRoot)
 
-                assertTrue(parts.roots.none { it.kind == PartKind.MODEL })
                 val handRow = parts.roots.single { it.kind == PartKind.BONE }
                 assertEquals(PartPath(sceneAddress = handBone.address), handRow.path)
 
@@ -253,20 +249,9 @@ class WorldObjectPartTreeTest {
                 assertEquals(PartPath(sceneAddress = weapon.address), weaponRow.path)
                 val bladeRow = weaponRow.children.single { it.kind == PartKind.BONE }
                 assertEquals(PartPath(sceneAddress = bladeBone.address), bladeRow.path)
-
-                val bodyMatRow = parts.roots.single { it.kind == PartKind.MATERIALS }.children.single()
-                assertTrue(bodyMatRow.path.isRigPart)
-                assertEquals(listOf("hand"), parts.bonesFor(bodyMatRow.path))
-                assertEquals(listOf("body_mat"), parts.modelInfoFor(bodyMatRow.path).materials)
-
-                val bladeMatRow = weaponRow.children.single { it.kind == PartKind.MATERIALS }.children.single()
-                assertTrue(bladeMatRow.path.isRigPart)
-                assertEquals(listOf("blade"), parts.bonesFor(bladeMatRow.path))
-                assertEquals(listOf("blade_mat"), parts.modelInfoFor(bladeMatRow.path).materials)
             }
         } finally {
             testModelFlowResolver = null
-            ModelPrefabImporter.invalidate()
         }
     }
 
@@ -335,9 +320,8 @@ class WorldObjectPartTreeTest {
                 val propMount = assertNotNull(ClientModelMount.ofRoot(prop))
                 val soundId = prop.attach(Sound(source = "minecraft:block.bell.use"))
 
-                val parts = PartsReader().read(root) { owner, binding ->
+                val parts = PartsReader().read(root) { owner ->
                     when {
-                        binding != null -> null
                         owner === root -> rootMount
                         owner === prop -> propMount
                         else -> null
@@ -356,7 +340,6 @@ class WorldObjectPartTreeTest {
             }
         } finally {
             testModelFlowResolver = null
-            ModelPrefabImporter.invalidate()
         }
     }
 }

@@ -16,8 +16,6 @@ import ru.hollowhorizon.hollowengine.client.vfx.vfx
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.decals.Decal
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
-import ru.hollowhorizon.hollowengine.common.models.RigBone
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
@@ -49,7 +47,7 @@ class SceneEffectSystemsTest {
             ).use { model ->
                 val bone = model.sceneRoot.children.single()
                 val context = model.sceneRoot.scene.context as ClientSceneContext
-                model.rig = ModelRig(bones = mapOf("hand" to RigBone(attachments = listOf(Decal(id = "rig")))))
+                val defaultDecalId = bone.attach(Decal(id = "default_decal"))
                 assertTrue(bone.components.values.any { it is Decal })
                 prefab.applyTo(bone)
                 bone.setComponent(id, value.copy(width = 4f))
@@ -66,7 +64,9 @@ class SceneEffectSystemsTest {
                 assertTrue(collect(context, 0f).isEmpty())
                 bone.setEnabled(true)
                 bone.detach(id)
-                assertEquals("rig", collect(context, 0f).single().spec.id)
+                assertEquals("default_decal", collect(context, 0f).single().spec.id)
+                bone.detach(defaultDecalId)
+                assertTrue(collect(context, 0f).isEmpty())
             }
         }
     }

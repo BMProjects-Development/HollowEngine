@@ -1,15 +1,10 @@
 package ru.hollowhorizon.hollowengine.client.colliders
 
 import net.minecraft.client.Minecraft
-import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec3
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.*
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
-import ru.hollowhorizon.hollowengine.common.scene.SceneModelRef
-import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 
 /**
  * The colliders of an entity on this client: on the pose the renderer last gave its scene hierarchy
@@ -17,8 +12,6 @@ import ru.hollowhorizon.hollowengine.common.scene.sceneModels
  * so they are where the player sees them.
  */
 object ClientColliderPoses {
-    private val rigs = EntityRigs { model -> RigAssets.of(ResourceLocation.tryParse(model)) }
-
     fun of(entity: Entity): List<EntityCollider> {
         val root = entity.sceneObjectOrNull ?: return emptyList()
         val partialTick = Minecraft.getInstance().timer.getGameTimeDeltaPartialTick(false)
@@ -42,10 +35,6 @@ object ClientColliderPoses {
     }
 
     /** All collider specs across [entity]'s models and standalone scene objects. */
-    fun specs(entity: Entity): List<Pair<String?, Collider>> = rigs.allSpecs(entity)
-
-    /** The rig of [entity]'s first model with nested colliders gathered in. */
-    fun rig(entity: Entity): ModelRig? = entity.sceneModels().firstOrNull()?.let { rigs.of(entity, it) }
-
-    internal fun rigOf(entity: Entity, node: SceneModelRef): ModelRig = rigs.of(entity, node)
+    fun specs(entity: Entity): List<Pair<String?, Collider>> =
+        entity.sceneObjectOrNull?.collectSceneColliderSpecs().orEmpty()
 }

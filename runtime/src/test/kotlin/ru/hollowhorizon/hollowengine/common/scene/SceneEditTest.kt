@@ -16,9 +16,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSync
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldSceneUndo
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ModelNodeSource
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
-import ru.hollowhorizon.hollowengine.common.models.RigBone
-import ru.hollowhorizon.hollowengine.common.models.RigBoneOrigin
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
@@ -361,11 +358,10 @@ class SceneEditTest {
     }
 
     @Test
-    fun `rig added bones have deterministic paths, accept edits across resetPose, and are not serialized as children`() {
-        val assetModel = AssetModel(0, listOf(ModelAssetScene(listOf(NodeDefinition(0, "hand", mutableListOf(), TrsTransformF())))), emptySet())
-        val rig = ModelRig(
-            bones = mapOf("tip" to RigBone(origin = RigBoneOrigin(parent = "hand", offset = Vec3f(1f, 2f, 3f)))),
-        )
+    fun `imported model child pose overrides have deterministic paths across resetPose and are not serialized as created children`() {
+        val tipDef = NodeDefinition(1, "tip", mutableListOf(), TrsTransformF().translate(1f, 2f, 3f))
+        val handDef = NodeDefinition(0, "hand", mutableListOf(tipDef), TrsTransformF()).also { tipDef.parent = it }
+        val assetModel = AssetModel(0, listOf(ModelAssetScene(listOf(handDef))), emptySet())
         Scene(context).use { scene ->
             val firstOwner = scene.create("first")
             val firstMount = firstOwner.create("model")
@@ -373,9 +369,6 @@ class SceneEditTest {
             val secondMount = secondOwner.create("model")
             ModelSceneInstance.mount(firstMount, assetModel).use { firstInstance ->
                 ModelSceneInstance.mount(secondMount, assetModel).use { secondInstance ->
-                    firstInstance.setRigBones(rig)
-                    secondInstance.setRigBones(rig)
-
                     val hand1 = assertNotNull(firstMount.children.singleOrNull { it.name == "hand" })
                     val tip1 = assertNotNull(hand1.children.singleOrNull { it.name == "tip" })
                     val hand2 = assertNotNull(secondMount.children.singleOrNull { it.name == "hand" })

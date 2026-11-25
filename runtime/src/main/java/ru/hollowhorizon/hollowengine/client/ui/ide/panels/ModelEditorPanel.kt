@@ -6,15 +6,13 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.bytes
 import ru.hollowhorizon.hollowengine.client.ui.inspector.CollapsibleSection
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorStylesheet
 import ru.hollowhorizon.hollowengine.client.ui.inspector.Readonly
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
-import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
-import ru.hollowhorizon.hollowengine.common.utils.nbt.save
-import java.io.ByteArrayOutputStream
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 
 private const val GridIcon = "hollowengine:textures/gui/icons/graph.svg"
 private const val WireframeIcon = "hollowengine:textures/gui/icons/layers.svg"
@@ -89,14 +87,17 @@ private fun ModelToolbar(viewer: ModelViewerState, path: String) {
         ToggleChip(WireframeIcon, viewer.showWireframe) { viewer.showWireframe = !viewer.showWireframe }
         ToggleChip(BoundingBoxIcon, viewer.showBoundingBox) { viewer.showBoundingBox = !viewer.showBoundingBox }
         ToggleChip(AutoRotateIcon, viewer.autoRotate) { viewer.autoRotate = !viewer.autoRotate }
-        ToggleChip(RigIcon, false) { HollowIdeOverlay.openOrCreate("$path.rig", ::emptyRig) }
+        ToggleChip(RigIcon, false) {
+            val basePath = if (path.endsWith(".geo.json", ignoreCase = true)) {
+                path.dropLast(".geo.json".length)
+            } else {
+                path.substringBeforeLast('.')
+            }
+            HollowIdeOverlay.openOrCreate("$basePath${ScenePrefab.EXTENSION}") {
+                ScenePrefab.of(base = path.toModelId()).bytes()
+            }
+        }
     }
-}
-
-/** An empty rig, which is what a model that has never been rigged starts from. */
-private fun emptyRig(): ByteArray {
-    val tag = NBTFormat.serialize(ModelRig.serializer(), ModelRig.EMPTY)
-    return ByteArrayOutputStream().also { tag.save(it) }.toByteArray()
 }
 
 @Composable

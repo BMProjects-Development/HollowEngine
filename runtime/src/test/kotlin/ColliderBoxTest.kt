@@ -6,8 +6,12 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene
 import ru.hollowhorizon.hollowengine.common.colliders.*
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
-import ru.hollowhorizon.hollowengine.common.models.RigBone
+import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
+import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneContext
+import ru.hollowhorizon.hollowengine.common.scene.SceneSource
+import ru.hollowhorizon.hollowengine.common.scene.Scene as EngineScene
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -22,21 +26,26 @@ class ColliderBoxTest {
     private val diamond = ColliderBox.of(MutableMat4f().rotate(45f.deg, Vec3f.Y_AXIS), Vec3.ZERO)
 
     @Test
-    fun `model fit uses authored bones beneath synthetic transforms`() {
+    fun `scene fitEntityBox measures enabled SceneObject colliders beneath synthetic transforms`() {
         val bone = NodeDefinition(1, "bone", mutableListOf(), TrsTransformF().translate(0f, 2f, 0f))
         val pivot = NodeDefinition(0, null, mutableListOf(bone), TrsTransformF().translate(1f, 0f, 0f)).also {
             it.isSynthetic = true
             bone.parent = it
         }
         val model = Model(0, listOf(Scene(listOf(pivot))), emptySet())
-        val rig = ModelRig(bones = mapOf("bone" to RigBone(attachments = listOf(
-            Collider(size = Vec3f(1f, 1f, 1f))
-        ))))
-
-        val (width, height) = assertNotNull(fitEntityBox(model, rig, MutableMat4f()))
-
-        assertEquals(sqrt(10f), width, 1e-4f)
-        assertEquals(2.5f, height, 1e-4f)
+        ModelPrefabImporter.setProvider(ModelAssetProvider { model }).use {
+            EngineScene(SceneContext.SERVER).use { scene ->
+                val root = scene.create("owner")
+                root.setSceneSource(SceneSource("test:box_fit.glb"))
+                root.resolveAddress(SceneAddress.self("bone"))!!.attach(
+                    Collider(size = Vec3f(1f, 1f, 1f)),
+                    persistent = false,
+                )
+                val (width, height) = assertNotNull(fitEntityBox(root, MutableMat4f()))
+                assertEquals(sqrt(10f), width, 1e-4f)
+                assertEquals(2.5f, height, 1e-4f)
+            }
+        }
     }
 
     @Test

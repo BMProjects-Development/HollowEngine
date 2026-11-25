@@ -14,8 +14,6 @@ import ru.hollowhorizon.hollowengine.client.history.SceneEditStep
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.RigEditing
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.rigText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxEditing
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
@@ -27,7 +25,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.entities.objects.EditWorldScenePacket
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
-import ru.hollowhorizon.hollowengine.common.models.RigAttachmentTypes
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -41,9 +38,7 @@ internal fun componentLabel(value: Any): String {
 }
 
 internal fun componentIcon(value: Any): String {
-    val serializer = ComponentDescriptorRegistry.descriptorOrNull(value::class)?.serializer ?: RigAttachmentTypes.of(
-        value
-    )?.serializer
+    val serializer = ComponentDescriptorRegistry.descriptorOrNull(value::class)?.serializer
     return serializer?.descriptor?.let(::componentIcon) ?: PartIcons.ATTACHMENT
 }
 
@@ -105,7 +100,7 @@ internal fun sceneNodeInspector(
 }
 
 internal fun sceneNodeActivityItem(node: SceneObject, change: (SceneEdit.Enable) -> Unit): UiDropdownItem =
-    UiDropdownItem(rigText(if (node.enabled) "visible" else "hidden")) {
+    UiDropdownItem("hollowengine.gui.rig_editor.${if (node.enabled) "visible" else "hidden"}".lang) {
         change(SceneEdit.Enable(node.address, node.enabled, !node.enabled))
     }
 
@@ -139,7 +134,7 @@ internal object WorldSceneComponentEditor {
                 }
             }
         val effectMenu = UiDropdownItem(
-            rigText("attach_effect_part"),
+            "hollowengine.gui.rig_editor.attach_effect_part".lang,
             mark = UiMenuParts.icon(PartIcons.EFFECT),
             children = VfxNodeTypes.all.mapNotNull { type ->
                 val create = type.createDefault ?: return@mapNotNull null
@@ -154,7 +149,7 @@ internal object WorldSceneComponentEditor {
         if (types.isEmpty()) return items
         return items + listOf(
             UiDropdownItem(
-                rigText("attach"),
+                "hollowengine.gui.rig_editor.attach".lang,
                 mark = UiMenuParts.icon(PartIcons.ADD),
                 children = types.map { value ->
                     UiDropdownItem(componentLabel(value), mark = UiMenuParts.icon(componentIcon(value))) {

@@ -41,7 +41,7 @@ class ClientSceneContext(
     private var renderables: LinkedHashMap<SceneComponentKey, Renderable>? = null
 
     init {
-        ClientModelMount.ensureClientImporterHooks()
+        ClientModelMount.ensureClientImporterProvider()
     }
 
     val hasDraws: Boolean

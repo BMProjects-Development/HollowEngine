@@ -13,6 +13,7 @@ import net.minecraft.server.packs.resources.ResourceManager
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
+import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
@@ -691,15 +692,17 @@ class VfxNativeAuthoringTest {
     @Test
     fun `resolveRelative stays read-only and ScenePrefab applyOps attempts pending mount once`() {
         val modelId = "test_pending_once:models/hero.glb".rl
-        val previousPending = ModelPrefabImporter.clientPendingCheck
         var pendingCalls = 0
-        try {
-            ModelPrefabImporter.invalidate(LogicalSide.CLIENT)
-            ModelPrefabImporter.clientPendingCheck = { loc ->
-                if (loc == modelId) pendingCalls++
-                loc == modelId
-            }
-
+        ModelPrefabImporter.setProvider(
+            LogicalSide.CLIENT,
+            object : ModelAssetProvider {
+                override fun resolve(location: ResourceLocation): AssetModel? = null
+                override fun isPending(location: ResourceLocation): Boolean {
+                    if (location == modelId) pendingCalls++
+                    return location == modelId
+                }
+            },
+        ).use {
             val prefab = ScenePrefab.of(
                 base = modelId.toString(),
                 ops = listOf(
@@ -716,9 +719,6 @@ class VfxNativeAuthoringTest {
                 assertNull(owner.resolveRelative(listOf(ScenePathSegment("BoneA"))))
                 assertEquals(1, pendingCalls)
             }
-        } finally {
-            ModelPrefabImporter.clientPendingCheck = previousPending
-            ModelPrefabImporter.invalidate(LogicalSide.CLIENT)
         }
     }
 

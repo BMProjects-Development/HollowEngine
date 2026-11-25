@@ -55,7 +55,6 @@ class SceneObject internal constructor(
     internal var sourceDefaultComponents: MutableSet<UUID>? = null
     internal var sourceManagedSources = false
     internal var hasMountedModel = false
-    internal var rigOverlayComponentIds: Set<UUID>? = null
     internal var defaultComponents: MutableMap<UUID, DefaultComponent>? = null
     internal var removedDefaults: MutableSet<UUID>? = null
     internal var physicalParent: SceneObject? = physicalParent
@@ -445,6 +444,25 @@ class SceneObject internal constructor(
     fun resolveAddress(address: SceneAddress): SceneObject? =
         if (address.instanceId == SceneAddress.SELF) enclosingSourceRoot().resolveRelative(address.importedPath)
         else scene.resolve(address)
+
+    /** Builds a relative [SceneAddress.SELF] address from `this` root down to [target], or null if outside this subtree. */
+    fun selfAddressOf(target: SceneObject): SceneAddress? {
+        if (target === this) return SceneAddress.self()
+        val segments = ArrayList<ScenePathSegment>()
+        var current: SceneObject? = target
+        while (current != null && current !== this) {
+            if (!current.isSynthetic) {
+                segments += ScenePathSegment(current.name, current.importedOccurrence ?: 1)
+            }
+            current = current.physicalParent
+        }
+        if (current !== this) return null
+        return SceneAddress(SceneAddress.SELF, segments.asReversed())
+    }
+
+    /** Builds a [SceneAddress] from this node's enclosing source scope to [target], falling back to [target]'s address. */
+    fun targetAddressOf(target: SceneObject): SceneAddress =
+        enclosingSourceRoot().selfAddressOf(target) ?: target.address
 
     private fun clearPrefabSourceContents(failures: SceneFailures) {
         sourceImportedChildren?.toList()?.forEach { child ->

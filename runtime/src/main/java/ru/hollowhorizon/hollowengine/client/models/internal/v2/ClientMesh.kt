@@ -99,9 +99,7 @@ internal class ClientMesh(
                 invalidateSurface()
                 return null
             }
-            val bone = mount.rig.bone(owner.poseName)
-            val base = mount.materials.resolve(primitive.material)
-            val defaultMaterial = bone?.material?.let { mount.materials.named(it, base) } ?: base
+            val defaultMaterial = mount.materials.resolve(primitive.material)
             val surface = MeshSurface(
                 primitive = primitive,
                 owner = owner,

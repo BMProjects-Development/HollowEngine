@@ -57,7 +57,7 @@ object SkeletonLayout {
     private fun boneNodes(poseRoots: List<SceneObject>): Set<Int>? {
         val all = poseRoots.flatMap { it.walkPoseNodes() }
         val joints = all.mapNotNull { it.definition.skin }.flatMap { it.jointsIds }.toSet()
-        if (joints.isNotEmpty()) return joints + all.filter { it.definition.isAddedBone }.map { it.poseIndex }
+        if (joints.isNotEmpty()) return joints
 
         val withoutGeometry = all.filter { it.definition.mesh == null }.mapTo(HashSet()) { it.poseIndex }
         return withoutGeometry.ifEmpty { null }

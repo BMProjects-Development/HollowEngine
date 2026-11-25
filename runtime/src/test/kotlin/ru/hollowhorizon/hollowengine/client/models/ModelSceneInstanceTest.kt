@@ -243,12 +243,11 @@ class ModelSceneInstanceTest {
     fun `renderer animation target uses the addressed scene object`() {
         val definition = NodeDefinition(0, "hand", mutableListOf(), TrsTransformF())
         val rendered = renderModel(definition)
-        rendered.rig = ModelRig(bones = mapOf("hand" to RigBone(alias = "rightHand")))
         val target = rendered.poseTarget()
         val node = rendered.sceneRoot.children.single()
 
-        assertSame(node, target.node("rightHand"))
-        assertEquals(0, target.nodeIndex("rightHand"))
+        assertSame(node, target.node("hand"))
+        assertEquals(0, target.nodeIndex("hand"))
         assertEquals(setOf(0), target.mask(BoneMask.of("hand")))
         assertSame(node, target.poseNodesByIndex[0])
         assertFailsWith<IllegalArgumentException> { PoseTarget(mapOf(1 to node), emptyMap()) }
@@ -256,29 +255,22 @@ class ModelSceneInstanceTest {
     }
 
     @Test
-    fun `rig pose updates the scene node and respects disabled branches`() {
+    fun `scene pose updates the node and respects disabled branches`() {
         val definition = NodeDefinition(0, "hand", mutableListOf(), TrsTransformF())
         val model = Model(0, listOf(ModelScene(listOf(definition))), emptySet())
         val scene = scene()
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
         val hand = instance.node(listOf(ScenePathSegment("hand")))!!
-        val rig = ModelRig(
-            bones = mapOf(
-                "hand" to RigBone(
-                    alias = "rightHand",
-                    pose = RigPose(position = Vec3f(2f, 3f, 4f))
-                )
-            )
-        )
 
-        val target = instance.poseTarget(rig)
-        assertSame(target, instance.poseTarget(rig))
-        assertEquals(0, target.nodeIndex("rightHand"))
+        val target = instance.poseTarget()
+        assertSame(target, instance.poseTarget())
+        assertEquals(0, target.nodeIndex("hand"))
 
-        instance.applyRigPose(rig)
+        val pose = AnimationPose().apply { bone(0).translation = Vec3f(2f, 3f, 4f) }
+        instance.applyPose(pose, LayerBlendMode.Override, 1f)
         assertEquals(Vec3f(2f, 3f, 4f), hand.localTransform.translation)
         hand.setEnabled(false)
-        instance.applyRigPose(rig)
+        instance.applyPose(AnimationPose(), LayerBlendMode.Override, 1f)
         assertEquals(Vec3f(2f, 3f, 4f), hand.localTransform.translation)
         scene.close()
     }
@@ -294,21 +286,16 @@ class ModelSceneInstanceTest {
         val scene = scene()
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
         val goal = Vec3f(0.3f, -1.5f, 0.4f)
-        val rig = ModelRig(
-            bones = mapOf(
-                "foot" to RigBone(attachments = listOf(IkChain(id = "leg", target = SceneAddress.self("step")))),
-                "step" to RigBone(origin = RigBoneOrigin(offset = goal)),
-            ),
-        )
-        instance.setRigBones(rig)
+        val step = instance.root.create("step").apply { localTransform.translate(goal.x, goal.y, goal.z) }
         val footObject = instance.node(listOf(ScenePathSegment("hip"), ScenePathSegment("knee"), ScenePathSegment("foot")))!!
+        footObject.attach(IkChain(id = "leg", target = step.address), persistent = false)
 
-        applyRigConstraintsToPose(instance.poseNodes, rig, AnimatorEvaluationContext())
+        applyRigConstraintsToPose(instance.poseNodes, AnimatorEvaluationContext())
         assertTrue(goal.distance(footObject.worldTransform.getTranslation()) < 1e-3f)
 
         instance.resetPose()
         footObject.setEnabled(false)
-        applyRigConstraintsToPose(instance.poseNodes, rig, AnimatorEvaluationContext())
+        applyRigConstraintsToPose(instance.poseNodes, AnimatorEvaluationContext())
         assertEquals(Vec3f(0f, -1f, 0.01f), instance.node(listOf(ScenePathSegment("hip"), ScenePathSegment("knee")))!!.localTransform.translation)
         scene.close()
     }

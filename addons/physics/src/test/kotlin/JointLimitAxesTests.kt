@@ -17,8 +17,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPo
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.models.BoneMask
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
-import ru.hollowhorizon.hollowengine.common.models.RigBone
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -39,21 +37,18 @@ class JointLimitAxesTests {
         val thigh = NodeDefinition(index = 1, name = "thigh", children = mutableListOf(shin), transform = offset(1f))
         shin.parent = thigh
 
-        fun limb(name: String, joint: Joint?) = RigBone(
-            attachments = listOfNotNull(
-                Collider(id = name, offset = Vec3f(0f, -0.2f, 0f), size = Vec3f(0.12f, 0.4f, 0.12f)),
-                RigidBody(),
-                joint,
-            ),
-        )
-
-        val rig = ModelRig(
-            bones = mapOf(
-                "thigh" to limb("thigh", null),
-                "shin" to limb("shin", Joint(parent = "thigh", limits = limits))
-            )
-        )
-        val target = PoseTarget(sceneModel(thigh).poseTarget().poseNodesByIndex, emptyMap(), rig = rig)
+        val modelInstance = sceneModel(thigh)
+        fun attachLimb(name: String, joint: Joint?) {
+            val node = modelInstance.poseNodes.first { it.name == name }
+            node.attach(Collider(id = name, offset = Vec3f(0f, -0.2f, 0f), size = Vec3f(0.12f, 0.4f, 0.12f)), persistent = false)
+            node.attach(RigidBody(), persistent = false)
+            if (joint != null) node.attach(joint, persistent = false)
+        }
+        attachLimb("thigh", null)
+        val thighNode = modelInstance.poseNodes.first { it.name == "thigh" }
+        val shinNode = modelInstance.poseNodes.first { it.name == "shin" }
+        attachLimb("shin", Joint(parent = shinNode.targetAddressOf(thighNode), limits = limits))
+        val target = modelInstance.poseTarget()
 
         val plan = requireNotNull(RagdollPlan.build(target, spec, target.mask(BoneMask.full())))
         val system = PhysicsWorld.createSystem()

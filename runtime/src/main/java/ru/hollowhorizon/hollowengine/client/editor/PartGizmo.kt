@@ -1,29 +1,25 @@
 package ru.hollowhorizon.hollowengine.client.editor
 
 import net.minecraft.world.entity.Entity
-import ru.hollowhorizon.hollowengine.client.history.UndoLabel
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.RigEditing
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
-import ru.hollowhorizon.hollowengine.common.models.RigPose
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 /**
- * A part of an entity's model under the gizmo: a bone, or something placed on one.
+ * A part of an entity's scene under the gizmo.
  */
 internal sealed class PartGizmo(
     val entity: Entity,
-    private val editing: RigEditing?,
     val key: String,
 ) {
     abstract val label: String
 
     fun beginGesture() {
-        if (editing != null) editing.beginGesture() else WorldHistory.history.begin()
+        WorldHistory.history.begin()
     }
 
     fun endGesture() {
-        if (editing != null) editing.endGesture() else WorldHistory.history.commit()
+        WorldHistory.history.commit()
     }
 
     /** The part in the world, [partialTick] into the tick. */
@@ -61,43 +57,12 @@ internal sealed class PartGizmo(
     }
 }
 
-/** A bone, which keeps what the gizmo did as its pose over the animation. */
-internal class BoneGizmo(
-    entity: Entity,
-    private val node: SceneObject,
-    private val rigEditing: RigEditing,
-    key: String,
-) : PartGizmo(entity, rigEditing, key) {
-    val bone: String get() = node.poseName
-
-    override val label: String get() = bone
-
-    override fun local(): Mat4f = node.worldTransform
-
-    override fun parent(): Mat4f = (node.poseParent ?: node.physicalParent)?.worldTransform ?: Mat4f.IDENTITY
-
-    override fun place(relative: TrsTransformF) {
-        val current = rigEditing.occupied.bone(bone)?.pose ?: RigPose.IDENTITY
-        val animated = node.localTransform
-        val animatedTranslation = Vec3f(animated.translation) - current.position
-        val animatedRotation = MutableQuatF(animated.rotation).mul(QuatF(current.rotation).inverted()).norm()
-        val animatedScale = Vec3f(animated.scale) / current.scale
-
-        val pose = RigPose(
-            position = relative.translation - animatedTranslation,
-            rotation = MutableQuatF(animatedRotation.inverted()).mul(relative.rotation).norm(),
-            scale = Vec3f(relative.scale) / animatedScale,
-        )
-        rigEditing.edit(mergeKey = "pose:$bone", label = UndoLabel("${UndoLabel.LANG}.rig.pose", bone)) { rig -> rig.withBone(bone, rig.holder(bone).copy(pose = pose.takeUnless(RigPose::isIdentity))) }
-    }
-}
-
 internal class SceneNodeGizmo(
     entity: Entity,
     private val node: SceneObject,
     private val write: (TrsTransformF) -> Unit,
     key: String,
-) : PartGizmo(entity, null, key) {
+) : PartGizmo(entity, key) {
     override val label: String get() = node.name
     override fun local(): Mat4f = node.worldTransform
     override fun parent(): Mat4f = node.parent?.worldTransform ?: Mat4f.IDENTITY

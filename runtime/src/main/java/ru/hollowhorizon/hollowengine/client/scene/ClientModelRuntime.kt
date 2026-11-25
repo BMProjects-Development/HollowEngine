@@ -12,17 +12,14 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePipelin
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticSubmissions
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstanceMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.meshSurfaces
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
-import ru.hollowhorizon.hollowengine.common.attachments.components.Model as LegacyModel
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.*
-import ru.hollowhorizon.hollowengine.common.models.assetMeshComponentId as commonAssetMeshComponentId
-import ru.hollowhorizon.hollowengine.common.models.rigComponentId as commonRigComponentId
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
@@ -52,13 +49,7 @@ class ClientModelMount : AutoCloseable {
     private var nodesByIndex: Map<Int, SceneObject> = emptyMap()
     private var observers: Map<SceneObject, NodeObserver> = emptyMap()
     private var directAssetComponents: Map<SceneObject, Set<UUID>> = emptyMap()
-    private var rigOverlayComponents: Map<SceneObject, Set<UUID>> = emptyMap()
-    private var suppressedDefaultSlots: Map<SceneObject, List<Pair<UUID, Any>>> = emptyMap()
-    private var overriddenMaterials: Map<Pair<SceneObject, UUID>, MaterialRef> = emptyMap()
     private var dressedBy: Map<String, MaterialSource> = emptyMap()
-
-    private var currentRig: ModelRig = ModelRig.EMPTY
-    private var authoredRig: ModelRig? = null
 
     private var cachedSubmissionsGeometry: StaticGeometry? = null
     private var cachedSubmissions: StaticSubmissions? = null
@@ -105,27 +96,6 @@ class ClientModelMount : AutoCloseable {
         }
     val shapekeys: Int get() = model.nodes.sumOf { it.mesh?.primitives?.sumOf { p -> p.morphTargets.size } ?: 0 }
 
-    var rig: ModelRig
-        get() = currentRig
-        set(value) {
-            authoredRig = value
-            val root = mountedRoot ?: return
-            if (root.isRemoved || currentRig == value) return
-            val materialsChanged = currentRig.materials != value.materials
-            if (canUpdateRig(currentRig, value)) {
-                sceneInstance.updateRigBoneRestTransforms(currentRig, value)
-                currentRig = value
-                syncRigOverlay(root, sceneInstance, value)
-                sceneInstance.resetPose()
-                sceneInstance.applyRigPose(value)
-                sceneInstance.applyAuthoredConstraints()
-                if (materialsChanged) dress()
-                appearanceChanged()
-            } else {
-                builtFor?.let(::rebuild)
-            }
-        }
-
     internal constructor(
         flow: StateFlow<AssetModel>,
         location: ResourceLocation? = null,
@@ -156,7 +126,7 @@ class ClientModelMount : AutoCloseable {
         if (builtFor !== current) rebuild(current)
     }
 
-    fun poseTarget(): PoseTarget = sceneInstance.poseTarget(rig)
+    fun poseTarget(): PoseTarget = sceneInstance.poseTarget()
 
     fun applyMaterials(overrides: Map<String, MaterialSource>) {
         dressedBy = overrides
@@ -216,7 +186,6 @@ class ClientModelMount : AutoCloseable {
         this.location = location
         this.mountedRoot = root
         this.instance = ModelSceneInstance.mount(root, AssetModel.EMPTY)
-        this.currentRig = authoredRig ?: RigAssets.of(location)
         registerMount(root, this)
         rebuild(flow.value)
     }
@@ -225,9 +194,6 @@ class ClientModelMount : AutoCloseable {
         val root = mountedRoot
         val currentInstance = instance
         val previousDirect = directAssetComponents
-        val previousRig = rigOverlayComponents
-        val previousMaterials = overriddenMaterials
-        val previousSuppressed = suppressedDefaultSlots
         mountedRoot = null
         instance = null
         ownPoseDriver?.reset()
@@ -241,26 +207,11 @@ class ClientModelMount : AutoCloseable {
             allNodes = emptyList()
             nodesByIndex = emptyMap()
             directAssetComponents = emptyMap()
-            rigOverlayComponents = emptyMap()
-            suppressedDefaultSlots = emptyMap()
-            overriddenMaterials = emptyMap()
             builtFor = null
             cachedSubmissionsGeometry = null
             cachedSubmissions = null
-            for (node in previousRig.keys) {
-                if (!node.isRemoved) node.rigOverlayComponentIds = null
-            }
             if (currentInstance != null && root != null && !root.isRemoved && !root.scene.isClosed) {
                 if (ownedScene == null) {
-                    restoreOverriddenMaterials(previousMaterials)
-                    for ((node, ids) in previousRig) {
-                        if (!node.isRemoved) ids.forEach(node::removeDefaultComponent)
-                    }
-                    for ((node, restored) in previousSuppressed) {
-                        if (!node.isRemoved) {
-                            for ((id, component) in restored) node.setDefaultComponent(id, component)
-                        }
-                    }
                     for ((node, ids) in previousDirect) {
                         if (!node.isRemoved) ids.forEach(node::removeDefaultComponent)
                     }
@@ -279,17 +230,12 @@ class ClientModelMount : AutoCloseable {
         val root = mountedRoot ?: return
         val currentInstance = instance ?: return
         if (root.isRemoved) return
-        val assetLocation = location
-        val nextRig = authoredRig ?: RigAssets.of(assetLocation)
         if (currentInstance.model !== nextModel) {
             currentInstance.reload(nextModel)
                 .forEach { HollowEngine.LOGGER.warn("Model reload removed scene node {}", it) }
         }
-        currentInstance.setRigBones(nextRig)
-            .forEach { HollowEngine.LOGGER.warn("Rig rebuild removed scene subtree '{}'", it) }
 
         clearObservers()
-        currentRig = nextRig
         builtFor = nextModel
         materials = ModelInstanceMaterials(nextModel)
         cachedSubmissionsGeometry = null
@@ -300,8 +246,6 @@ class ClientModelMount : AutoCloseable {
 
         val builtObservers = LinkedHashMap<SceneObject, NodeObserver>()
         for (node in allNodes) {
-            val bone = nextRig.bone(node.poseName)
-            if (bone?.hidden == true) node.setModelVisibility(false)
             val observer = NodeObserver(node)
             node.observe(observer)
             builtObservers[node] = observer
@@ -311,10 +255,8 @@ class ClientModelMount : AutoCloseable {
         onModelRebuilt?.let { binder ->
             directAssetComponents = binder(root, nextModel, directAssetComponents)
         }
-        syncRigOverlay(root, currentInstance, nextRig)
         dress()
         currentInstance.resetPose()
-        currentInstance.applyRigPose(nextRig)
         currentInstance.applyAuthoredConstraints()
     }
 
@@ -327,106 +269,8 @@ class ClientModelMount : AutoCloseable {
         }
     }
 
-    private fun syncRigOverlay(root: SceneObject, currentInstance: ModelSceneInstance, nextRig: ModelRig) {
-        if (nextRig == ModelRig.EMPTY &&
-            rigOverlayComponents.isEmpty() &&
-            suppressedDefaultSlots.isEmpty() &&
-            overriddenMaterials.isEmpty()
-        ) {
-            return
-        }
-
-        val nextSuppressed = LinkedHashMap<SceneObject, List<Pair<UUID, Any>>>()
-        val nextMaterials = LinkedHashMap<Pair<SceneObject, UUID>, MaterialRef>()
-        val retained = LinkedHashMap<SceneObject, Set<UUID>>()
-
-        fun bindAttachments(node: SceneObject, specs: List<Any>) {
-            if (specs.isEmpty()) return
-            val ids = LinkedHashSet<UUID>()
-            for (spec in specs) {
-                if (spec is LegacyModel) continue
-                val id = commonRigComponentId(spec.rigId)
-                if (!node.accepts(spec)) continue
-                node.setDefaultComponent(id, spec)
-                ids += id
-            }
-            if (ids.isNotEmpty()) retained[node] = ids
-        }
-
-        bindAttachments(root, nextRig.attachments)
-
-        for (node in currentInstance.poseNodesByIndex.values) {
-            val bone = nextRig.bone(node.poseName)
-            if (bone != null) {
-                val attachmentIds = bone.attachments.asSequence()
-                    .filterNot { it is LegacyModel }
-                    .mapTo(HashSet()) { commonRigComponentId(it.rigId) }
-                val suppressed = defaultItemSlotsFor(node.poseName).mapNotNull { slot ->
-                    val id = commonRigComponentId(slot.rigId)
-                    if (id !in attachmentIds) id to slot else null
-                }
-                if (suppressed.isNotEmpty()) {
-                    nextSuppressed[node] = suppressed
-                    for ((id, _) in suppressed) node.removeDefaultComponent(id)
-                }
-                bindAttachments(node, bone.attachments)
-            }
-
-            val boneMaterial = bone?.material
-            if (boneMaterial != null) {
-                val primitiveCount = (node.modelSource as? NodeDefinition)?.mesh?.primitives?.size ?: 0
-                val desiredMaterial = if (boneMaterial.isNotEmpty()) MaterialRef.Model(boneMaterial) else MaterialRef.Default
-                for (index in 0 until primitiveCount) {
-                    val meshId = commonAssetMeshComponentId(index)
-                    val mesh = node.defaultComponentEntry(meshId)?.value as? Mesh ?: node.component(meshId) as? Mesh ?: continue
-                    val baseline = overriddenMaterials[node to meshId] ?: mesh.material
-                    nextMaterials[node to meshId] = baseline
-                    if (mesh.material != desiredMaterial && node.accepts(mesh)) {
-                        node.setDefaultComponent(meshId, mesh.copy(material = desiredMaterial))
-                    }
-                }
-            }
-        }
-
-        for ((node, previousSlots) in suppressedDefaultSlots) {
-            if (node.isRemoved) continue
-            val stillSuppressed = nextSuppressed[node].orEmpty().mapTo(HashSet()) { it.first }
-            for ((id, slot) in previousSlots) {
-                if (id !in stillSuppressed && id !in retained[node].orEmpty()) {
-                    node.setDefaultComponent(id, slot)
-                }
-            }
-        }
-        suppressedDefaultSlots = nextSuppressed
-
-        restoreOverriddenMaterials(overriddenMaterials.filterKeys { it !in nextMaterials })
-        overriddenMaterials = nextMaterials
-
-        for ((node, ids) in rigOverlayComponents) {
-            if (node.isRemoved) continue
-            val keep = retained[node].orEmpty()
-            for (id in ids) if (id !in keep) node.removeDefaultComponent(id)
-            if (keep.isEmpty()) node.rigOverlayComponentIds = null
-        }
-        for ((node, ids) in retained) {
-            node.rigOverlayComponentIds = ids
-        }
-        rigOverlayComponents = retained
-    }
-
-    private fun restoreOverriddenMaterials(entries: Map<Pair<SceneObject, UUID>, MaterialRef>) {
-        for ((key, originalMaterial) in entries) {
-            val (node, meshId) = key
-            if (node.isRemoved) continue
-            val mesh = node.defaultComponentEntry(meshId)?.value as? Mesh ?: node.component(meshId) as? Mesh ?: continue
-            if (mesh.material != originalMaterial && node.accepts(mesh)) {
-                node.setDefaultComponent(meshId, mesh.copy(material = originalMaterial))
-            }
-        }
-    }
-
     private fun dress() {
-        materials.apply(dressedBy + currentRig.materials)
+        materials.apply(dressedBy)
         appearanceChanged()
     }
 
@@ -485,25 +329,22 @@ class ClientModelMount : AutoCloseable {
             return ClientModelMount(resolvedFlow, location = resolvedLocation, root = owner)
         }
 
-        internal fun ensureClientImporterHooks() {
-            if (ModelPrefabImporter.clientModelProvider == null) {
-                ModelPrefabImporter.clientModelProvider = { location ->
-                    testModelFlowResolver?.invoke(location.toString())?.value?.takeIf { it !== AssetModel.EMPTY }
-                        ?: runCatching { HollowModelManager.getLoadedOrNull(location) }.getOrNull()
-                }
-            }
-            if (ModelPrefabImporter.clientPendingCheck == null) {
-                ModelPrefabImporter.clientPendingCheck = { location ->
-                    testModelFlowResolver?.invoke(location.toString())?.value === AssetModel.EMPTY
-                }
-            }
-            if (ModelPrefabImporter.clientAsyncModelAvailable == null) {
-                ModelPrefabImporter.clientAsyncModelAvailable = { location ->
-                    testModelFlowResolver?.invoke(location.toString()) != null ||
-                        ModelResourceIO.exists(location) ||
-                        runCatching { HollowModelManager.hasResource(location) }.getOrDefault(false)
-                }
-            }
+        internal fun ensureClientImporterProvider() {
+            ModelPrefabImporter.installDefaultClientProvider(DefaultClientModelAssetProvider)
+        }
+
+        private object DefaultClientModelAssetProvider : ModelAssetProvider {
+            override fun resolve(location: ResourceLocation): AssetModel? =
+                testModelFlowResolver?.invoke(location.toString())?.value?.takeIf { it !== AssetModel.EMPTY }
+                    ?: runCatching { HollowModelManager.getLoadedOrNull(location) }.getOrNull()
+
+            override fun isPending(location: ResourceLocation): Boolean =
+                testModelFlowResolver?.invoke(location.toString())?.value === AssetModel.EMPTY
+
+            override fun isAsyncAvailable(location: ResourceLocation): Boolean =
+                testModelFlowResolver?.invoke(location.toString()) != null ||
+                    ModelResourceIO.exists(location) ||
+                    runCatching { HollowModelManager.hasResource(location) }.getOrDefault(false)
         }
     }
 }
@@ -565,7 +406,7 @@ class ClientModelArmature(
             HollowEngine.LOGGER.warn("Skipping recursive model armature '{}' under '{}'", spec.model, owner.name)
             return
         }
-        ClientModelMount.ensureClientImporterHooks()
+        ClientModelMount.ensureClientImporterProvider()
         mount = ClientModelMount.mountArmature(owner, spec.model)
     }
 
@@ -590,14 +431,15 @@ fun mountModelAsset(model: String, root: SceneObject? = null): ClientModelMount 
             onModelRebuilt = directComponentBinder(location),
         )
     }
-    ModelPrefabImporter.testModelResolver?.invoke(model)?.let { resolved ->
-        val location = ResourceLocation.tryParse(model)
-        return ClientModelMount(
-            MutableStateFlow(resolved),
-            location = location,
-            root = root,
-            onModelRebuilt = directComponentBinder(location),
-        )
+    ResourceLocation.tryParse(model)?.let { loc ->
+        ModelPrefabImporter.customModelOrNull(loc, LogicalSide.CLIENT)?.let { resolved ->
+            return ClientModelMount(
+                MutableStateFlow(resolved),
+                location = loc,
+                root = root,
+                onModelRebuilt = directComponentBinder(loc),
+            )
+        }
     }
     val location = ResourceLocation.tryParse(model) ?: run {
         HollowEngine.LOGGER.warn("Model path '{}' is not a valid resource location, using the fallback", model)
@@ -607,7 +449,7 @@ fun mountModelAsset(model: String, root: SceneObject? = null): ClientModelMount 
 }
 
 fun mountModelAsset(location: ResourceLocation, root: SceneObject? = null): ClientModelMount {
-    ClientModelMount.ensureClientImporterHooks()
+    ClientModelMount.ensureClientImporterProvider()
     val ownedScene = if (root == null) Scene(ClientSceneContext()) else null
     val targetRoot = root ?: ownedScene!!.create("model")
     if (ModelPrefabImporter.isModelAsset(location)) {
@@ -650,10 +492,13 @@ private fun resolveModelFlow(model: String): Pair<StateFlow<AssetModel>, Resourc
     testModelFlowResolver?.invoke(model)?.let { flow ->
         return flow to ResourceLocation.tryParse(model)
     }
-    ModelPrefabImporter.testModelResolver?.invoke(model)?.let { resolved ->
-        return MutableStateFlow(resolved) to ResourceLocation.tryParse(model)
+    val parsed = ResourceLocation.tryParse(model)
+    if (parsed != null) {
+        ModelPrefabImporter.customModelOrNull(parsed, LogicalSide.CLIENT)?.let { resolved ->
+            return MutableStateFlow(resolved) to parsed
+        }
     }
-    val location = ResourceLocation.tryParse(model) ?: run {
+    val location = parsed ?: run {
         HollowEngine.LOGGER.warn("Model path '{}' is not a valid resource location, using the fallback", model)
         ModelLoader.FALLBACK_MODEL
     }
@@ -718,26 +563,3 @@ internal fun SceneObject.ensureModelsReady() {
     }
     for (child in physicalChildren.toList()) child.ensureModelsReady()
 }
-
-internal fun rigComponentId(rigId: String): UUID = commonRigComponentId(rigId)
-
-internal fun assetMeshComponentId(primitiveIndex: Int): UUID = commonAssetMeshComponentId(primitiveIndex)
-
-private fun canUpdateRig(current: ModelRig, next: ModelRig): Boolean {
-    if (current.bones.keys != next.bones.keys) return false
-    if (!canUpdateAttachments(current.attachments, next.attachments)) return false
-    for ((name, before) in current.bones) {
-        val after = next.bones.getValue(name)
-        if (before.alias != after.alias || before.hidden != after.hidden || before.material != after.material) return false
-        if ((before.origin == null) != (after.origin == null) || before.origin?.parent != after.origin?.parent) return false
-        if (!canUpdateAttachments(before.attachments, after.attachments)) return false
-    }
-    return true
-}
-
-private fun canUpdateAttachments(current: List<Any>, next: List<Any>): Boolean =
-    current.size == next.size && current.indices.all { index ->
-        val before = current[index]
-        val after = next[index]
-        before === after || (before::class == after::class && before.rigId == after.rigId)
-    }

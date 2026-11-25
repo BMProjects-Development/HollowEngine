@@ -10,8 +10,6 @@ import ru.hollowhorizon.hollowengine.common.colliders.BoxShapeSpec
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeSpec
 import ru.hollowhorizon.hollowengine.common.models.BoneMask
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
-import ru.hollowhorizon.hollowengine.common.models.RigBone
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -92,11 +90,15 @@ class RagdollPlanTests {
         val hips = NodeDefinition(index = 1, name = "hips", children = mutableListOf(helper), transform = up(0.5f))
         listOf(chest to helper, helper to hips).forEach { (child, parent) -> child.parent = parent }
 
-        val target = rigged(
-            hips,
-            "hips" to body("hips", Vec3f(0.4f, 0.2f, 0.2f)),
-            "chest" to body("chest", Vec3f(0.3f, 0.3f, 0.3f), SphereColliderShape, Joint(parent = "hips")),
-        )
+        val instance = sceneModel(hips)
+        val byName = instance.poseNodes.associateBy { it.name }
+        val hipsNode = byName.getValue("hips")
+        val chestNode = byName.getValue("chest")
+        body("hips", Vec3f(0.4f, 0.2f, 0.2f)).forEach { hipsNode.attach(it, persistent = false) }
+        body("chest", Vec3f(0.3f, 0.3f, 0.3f), SphereColliderShape, Joint(parent = chestNode.targetAddressOf(hipsNode))).forEach {
+            chestNode.attach(it, persistent = false)
+        }
+        val target = instance.poseTarget()
 
         val plan = requireNotNull(RagdollPlan.build(target, RagdollStateSpec(), target.everyBone()))
 
@@ -127,14 +129,12 @@ class RagdollPlanTests {
         val arm = NodeDefinition(index = 1, name = "arm", children = mutableListOf(hand), transform = up(0.4f))
         hand.parent = arm
 
-        val armBone = RigBone(
-            attachments = listOf(
-                Collider(id = "sleeve", size = Vec3f(0.1f, 0.4f, 0.1f)),
-                Collider(id = "shield", size = Vec3f(0.6f, 0.6f, 0.05f)),
-                RigidBody(colliders = listOf("sleeve")),
-            ),
+        val armBone = listOf(
+            Collider(id = "sleeve", size = Vec3f(0.1f, 0.4f, 0.1f)),
+            Collider(id = "shield", size = Vec3f(0.6f, 0.6f, 0.05f)),
+            RigidBody(colliders = listOf("sleeve")),
         )
-        val bareHand = RigBone(attachments = listOf(RigidBody()))
+        val bareHand = listOf(RigidBody())
         val target = rigged(arm, "arm" to armBone, "hand" to bareHand)
 
         val plan = requireNotNull(RagdollPlan.build(target, RagdollStateSpec(), target.everyBone()))
@@ -149,16 +149,25 @@ class RagdollPlanTests {
         val arm = NodeDefinition(index = 1, name = "arm", children = mutableListOf(hand), transform = up(0.4f))
         hand.parent = arm
 
-        val bare = RigBone(attachments = listOf(RigidBody()))
+        val bare = listOf(RigidBody())
         val target = rigged(arm, "arm" to bare, "hand" to bare)
 
         assertNull(RagdollPlan.build(target, RagdollStateSpec(), target.everyBone()), "The rig says what the bodies are, even when it says too little")
     }
 
     /** A collider of [size] and the body made of it, on one bone. */
-    private fun body(collider: String, size: Vec3f, shape: ColliderShapeSpec = BoxShapeSpec, joint: Joint? = null) =
-        RigBone(attachments = listOfNotNull(Collider(id = collider, size = size, shape = shape), RigidBody(), joint))
+    private fun body(collider: String, size: Vec3f, shape: ColliderShapeSpec = BoxShapeSpec, joint: Joint? = null): List<Any> =
+        listOfNotNull(Collider(id = collider, size = size, shape = shape), RigidBody(), joint)
 
-    private fun rigged(root: NodeDefinition, vararg bones: Pair<String, RigBone>) =
-        PoseTarget(sceneModel(root).poseTarget().poseNodesByIndex, emptyMap(), rig = ModelRig(bones = mapOf(*bones)))
+    private fun rigged(root: NodeDefinition, vararg bones: Pair<String, List<Any>>): PoseTarget {
+        val instance = sceneModel(root)
+        val byName = instance.poseNodes.associateBy { it.name }
+        for ((boneName, components) in bones) {
+            val node = requireNotNull(byName[boneName]) { "Missing bone $boneName" }
+            for (component in components) {
+                node.attach(component, persistent = false)
+            }
+        }
+        return instance.poseTarget()
+    }
 }
