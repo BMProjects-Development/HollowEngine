@@ -1,4 +1,5 @@
 import ru.hollowhorizon.hollowengine.client.models.renderModelNode
+import net.minecraft.resources.ResourceLocation
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
@@ -6,38 +7,68 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.Animation
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationData
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.interpolations.Interpolator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
-import ru.hollowhorizon.hollowengine.common.attachments.components.Model
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.PrefabOp
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
+import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.sounds.LowPassFilter
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.utils.rl
+import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
 import ru.hollowhorizon.hollowengine.common.vfx.VfxInterpolation
 import ru.hollowhorizon.hollowengine.common.vfx.VfxKey
 import ru.hollowhorizon.hollowengine.common.vfx.VfxTrackCurve
+import java.util.UUID
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MontageTests {
-    @Test
-    fun `legacy wrapped decal fields remain animated in montage`() {
-        val montage = MontageFormat.read(
-            """
-            {
-              "attachments": [
-                { "spec": { "type": "hollowengine:rig/decal", "id": "sticker", "decal": { "width": 2 } } }
-              ],
-              "tracks": [
-                { "attachment": "sticker", "property": "decal.width",
-                  "curves": [{"keys": [{"time": 0, "value": 3, "interpolation": "LINEAR"}]}] }
-              ]
+    private val descriptors = listOf(
+        ComponentDescriptor("test:montage_unit_decal".rl, Decal::class, Decal.serializer()),
+        ComponentDescriptor("test:montage_unit_ik".rl, IkChain::class, IkChain.serializer()),
+        ComponentDescriptor("test:montage_unit_sound".rl, Sound::class, Sound.serializer()),
+        ComponentDescriptor("test:montage_unit_vfx".rl, VfxComponent::class, VfxComponent.serializer()),
+    )
+    private val registered = ArrayList<ResourceLocation>()
+
+    @BeforeTest
+    fun setUp() {
+        for (descriptor in descriptors) {
+            if (ComponentDescriptorRegistry.descriptorOrNull(descriptor.id) == null &&
+                ComponentDescriptorRegistry.descriptorOrNull(descriptor.value) == null
+            ) {
+                ComponentDescriptorRegistry.register(descriptor)
+                registered += descriptor.id
             }
-            """.trimIndent(),
+        }
+    }
+
+    @AfterTest
+    fun tearDown() {
+        registered.forEach(ComponentDescriptorRegistry::unregisterDescriptor)
+        registered.clear()
+    }
+
+    @Test
+    fun `legacy wrapped decal fields remain animated in ComponentFields`() {
+        val track = MontageTrack(
+            componentId = UUID.randomUUID(),
+            property = "decal.width",
+            curves = listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 3f, VfxInterpolation.LINEAR)))),
         )
-        val (_, component) = ModelRig.EMPTY.withMontages(listOf(MontageMoment(montage, 0f, 1f))).rig.allAttachments().single()
-        assertEquals(Decal(id = "sticker", width = 3f), component)
+        val driven = ComponentFields.drive(Decal(id = "sticker", width = 2f), track.property, 0f, track, 1f)
+        assertEquals(Decal(id = "sticker", width = 3f), driven)
     }
 
     private val arm = renderModelNode(
@@ -126,90 +157,106 @@ class MontageTests {
     }
 
     @Test
-    fun `a montage hangs its attachments for their stretch of time and animates fields over what is authored`() {
-        val rig = ModelRig(
-            bones = mapOf(
-                "hand" to RigBone(
-                    attachments = listOf(
-                        IkChain(
-                            id = "reach", weight = AnimationExpression("0.2")
-                        )
-                    )
-                )
+    fun `a montage attaches sceneOps for their stretch of time and animates component fields over what is authored`() {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("root")
+            val hand = root.create("hand")
+            val chainId = hand.attach(IkChain(id = "reach", weight = AnimationExpression("0.2")))
+            val vfxId = UUID.randomUUID()
+            val vfxTag = checkNotNull(SceneComponentData.encode(VfxComponent(id = "spark"), enabled = true))
+            val handPath = listOf(ScenePathSegment("hand"))
+
+            val montage = Montage(
+                duration = 2f,
+                sceneOps = listOf(
+                    MontageSceneOp(
+                        op = PrefabOp.SetComponent(handPath, vfxId, vfxTag),
+                        windows = listOf(MontageWindow(0.5f, 1.5f)),
+                    ),
+                ),
+                tracks = listOf(
+                    MontageTrack(
+                        path = handPath,
+                        componentId = chainId,
+                        property = "weight",
+                        curves = listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 1f, VfxInterpolation.LINEAR)))),
+                    ),
+                ),
             )
-        )
-        val montage = MontageFormat.read(
-            """
-            {
-              "duration": 2,
-              "attachments": [ { "bone": "hand", "spec": { "type": "hollowengine:rig/model", "id": "cup" }, "windows": [ { "start": 0.5, "end": 1.5 } ] } ],
-              "tracks": [
-                { "bone": "hand", "attachment": "reach", "property": "weight",
-                  "curves": [ { "keys": [ { "time": 0, "value": 1, "interpolation": "LINEAR" } ] } ] },
-                { "bone": "hand", "attachment": "cup", "property": "offset",
-                  "curves": [ { "channel": 1, "keys": [ { "time": 0, "value": 0, "interpolation": "LINEAR" }, { "time": 2, "value": 2, "interpolation": "LINEAR" } ] } ] }
-              ]
-            }
-            """
-        )
 
-        val before = rig.withMontages(listOf(MontageMoment(montage, 0.25f, 0.5f)))
-        assertNull(before.rig.bone("hand")!!.attachment("cup"))
-        // The model's own chain eases toward the track by how much the montage counts: half way from 0.2 to 1.
-        assertEquals("0.6", (before.rig.bone("hand")!!.attachment("reach") as IkChain).weight.source)
+            val player = MontageScenePlayer()
+            player.apply(root, target = null, moments = listOf(MontageMoment(montage, 0.25f, 0.5f)))
+            assertNull(hand.component(vfxId))
+            assertEquals("0.6", (hand.component(chainId) as IkChain).weight.source)
 
-        val during = rig.withMontages(listOf(MontageMoment(montage, 1f, 0.5f)))
-        // What the montage brought takes its track as it is, whatever the montage's weight.
-        val target = during.rig.bones.values.single { it.attachment("cup") is Model }
-        assertEquals("hand", target.origin!!.parent)
-        assertEquals(Vec3f(0f, 1f, 0f), target.origin.offset)
-        val loaded = MontageFormat.read(MontageFormat.write(montage))
-        assertEquals(during.rig, rig.withMontages(listOf(MontageMoment(loaded, 1f, 0.5f))).rig)
-        assertTrue(during.key != before.key)
+            player.apply(root, target = null, moments = listOf(MontageMoment(montage, 1f, 0.5f)))
+            assertNotNull(hand.component(vfxId) as? VfxComponent)
+
+            val loaded = MontageFormat.read(MontageFormat.write(montage))
+            assertEquals(montage, loaded)
+        }
     }
 
     @Test
-    fun `a sound keeps time with its stretch, is held between them, and animates fields nested in its playback`() {
-        val montage = MontageFormat.read(
-            """
-            {
-              "duration": 4,
-              "attachments": [ { "bone": "hand", "windows": [ { "start": 1, "end": 2 } ], "spec": {
-                "type": "hollowengine:rig/sound", "id": "hum", "source": "minecraft:block.beacon.ambient",
-                "playback": { "filters": [ { "type": "hollowengine:sound/low_pass", "cutoff": 1000 } ] } } } ],
-              "tracks": [
-                { "bone": "hand", "attachment": "hum", "property": "playback.volume",
-                  "curves": [ { "keys": [ { "time": 0, "value": 0.25, "interpolation": "LINEAR" } ] } ] },
-                { "bone": "hand", "attachment": "hum", "property": "playback.filters.0.cutoff",
-                  "curves": [ { "keys": [ { "time": 0, "value": 400, "interpolation": "LINEAR" } ] } ] }
-              ]
-            }
-            """
+    fun `a montage animates fields nested inside sound playback and ComponentFields discovers animatable fields`() {
+        val soundId = UUID.randomUUID()
+        val handPath = listOf(ScenePathSegment("hand"))
+        val soundSpec = Sound(
+            id = "hum",
+            source = "minecraft:block.beacon.ambient",
+            playback = ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback(
+                filters = listOf(LowPassFilter(cutoff = 1000f)),
+            ),
+        )
+        val soundTag = checkNotNull(SceneComponentData.encode(soundSpec, enabled = true))
+        val montage = Montage(
+            duration = 4f,
+            sceneOps = listOf(
+                MontageSceneOp(
+                    op = PrefabOp.SetComponent(handPath, soundId, soundTag),
+                    windows = listOf(MontageWindow(1f, 2f)),
+                ),
+            ),
+            tracks = listOf(
+                MontageTrack(
+                    path = handPath,
+                    componentId = soundId,
+                    property = "playback.volume",
+                    curves = listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 0.25f, VfxInterpolation.LINEAR)))),
+                ),
+                MontageTrack(
+                    path = handPath,
+                    componentId = soundId,
+                    property = "playback.filters.0.cutoff",
+                    curves = listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 400f, VfxInterpolation.LINEAR)))),
+                ),
+            ),
         )
 
-        fun sound(time: Float) =
-            ModelRig.EMPTY.withMontages(listOf(MontageMoment(montage, time, 1f))).rig.bone("hand")!!
-                .attachment("hum") as Sound
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("root")
+            val hand = root.create("hand")
+            val player = MontageScenePlayer()
 
-        val playing = sound(1.5f)
-        assertEquals(0.5f, playing.clock!!, 1e-5f)
-        assertEquals(0.25f, playing.playback.volume)
-        assertEquals(400f, (playing.playback.filters.single() as LowPassFilter).cutoff)
+            player.apply(root, target = null, moments = listOf(MontageMoment(montage, 1.5f, 1f)))
+            val playing = hand.component(soundId) as Sound
+            assertEquals(0.25f, playing.playback.volume)
+            assertEquals(400f, (playing.playback.filters.single() as LowPassFilter).cutoff)
 
-        val held = sound(3f)
-        assertEquals(false, held.playing)
-        assertNull(held.clock)
+            player.apply(root, target = null, moments = listOf(MontageMoment(montage, 3f, 1f)))
+            assertNull(hand.component(soundId))
 
-        val fields = RigFields.animatable(playing).map { it.name }
-        assertTrue("playback.volume" in fields && "playback.filters.0.cutoff" in fields, "$fields")
-        assertTrue(
-            fields.none { it.startsWith("playback.repeat") || it == "playback.fadeIn" || it == "clock" },
-            "$fields"
-        )
-        assertEquals(
-            listOf("playback.pitch"),
-            RigFields.changed(playing, playing.copy(playback = playing.playback.copy(pitch = 2f)))
-        )
+            val fields = ComponentFields.animatable(playing).map { it.name }
+            assertTrue("playback.volume" in fields && "playback.filters.0.cutoff" in fields, "$fields")
+            assertTrue(
+                fields.none { it.startsWith("playback.repeat") || it == "playback.fadeIn" || it == "clock" },
+                "$fields",
+            )
+            assertEquals(
+                listOf("playback.pitch"),
+                ComponentFields.changed(playing, playing.copy(playback = playing.playback.copy(pitch = 2f))),
+            )
+        }
     }
 
     /** A clip that moves a bone along x by [rate] times the time it is sampled at. */

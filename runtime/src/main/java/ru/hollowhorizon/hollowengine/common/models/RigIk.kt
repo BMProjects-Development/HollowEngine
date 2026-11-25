@@ -77,7 +77,3 @@ enum class IkEndRotation {
     @EditorName("$LANG.end.follow")
     FOLLOW,
 }
-
-/** Every IK chain of the rig with the bone it hangs on, in the order they are solved. */
-fun ModelRig.ikChains(): List<Pair<String, IkChain>> =
-    bones.flatMap { (name, bone) -> bone.attachments.filterIsInstance<IkChain>().map { name to it } }

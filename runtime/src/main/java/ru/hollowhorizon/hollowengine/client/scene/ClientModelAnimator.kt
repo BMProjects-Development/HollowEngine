@@ -143,7 +143,6 @@ internal class ClientModelAnimator(
         if (mount == null) return
         SceneMontages.syncMount(mount)
         configurePipeline(mount, fallbackController ?: HollowModelManager.animatorOf(mount.location))
-        mount.poseDriver.syncOverlayRig(mount, mount.rig)
         mount.poseDriver.update(mount, context, frame)
     }
 }

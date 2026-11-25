@@ -21,13 +21,9 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ItemSlot
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
+import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
-import ru.hollowhorizon.hollowengine.common.models.RigBone
-import ru.hollowhorizon.hollowengine.common.models.RigBoneOrigin
-import ru.hollowhorizon.hollowengine.common.models.RigPose
 import ru.hollowhorizon.hollowengine.common.models.hasModelArmature
-import ru.hollowhorizon.hollowengine.common.scene.migration.migrateRigOntoScene
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
@@ -78,7 +74,6 @@ class PrefabEditorAndVfxRegressionTest {
 
     @AfterTest
     fun tearDown() {
-        ModelPrefabImporter.testModelResolver = null
         testModelFlowResolver = null
         ModelPrefabImporter.invalidate()
         ScenePrefabs.unregister(namespace)
@@ -185,22 +180,21 @@ class PrefabEditorAndVfxRegressionTest {
         )
 
         val model = handsModel()
-        ModelPrefabImporter.testModelResolver = { loc -> if (loc == modelLoc) model else null }
-        Scene(SceneContext.SERVER).use { serverScene ->
-            val entityRoot = serverScene.create("entity")
-            entityRoot.setSceneSource(SceneSource(prefabId.toString()))
-            assertTrue(entityRoot.sourceReady)
-            assertEquals(
-                VfxComponent(effect = "$namespace:vfx/flame_r.vfx"),
-                entityRoot.resolveRelative(rightPath)?.component(rightId),
-            )
-            assertEquals(
-                VfxComponent(effect = "$namespace:vfx/flame_l.vfx"),
-                entityRoot.resolveRelative(leftPath)?.component(leftId),
-            )
+        ModelPrefabImporter.setProvider(ModelAssetProvider { loc -> if (loc.toString() == modelLoc) model else null }).use {
+            Scene(SceneContext.SERVER).use { serverScene ->
+                val entityRoot = serverScene.create("entity")
+                entityRoot.setSceneSource(SceneSource(prefabId.toString()))
+                assertTrue(entityRoot.sourceReady)
+                assertEquals(
+                    VfxComponent(effect = "$namespace:vfx/flame_r.vfx"),
+                    entityRoot.resolveRelative(rightPath)?.component(rightId),
+                )
+                assertEquals(
+                    VfxComponent(effect = "$namespace:vfx/flame_l.vfx"),
+                    entityRoot.resolveRelative(leftPath)?.component(leftId),
+                )
+            }
         }
-        ModelPrefabImporter.testModelResolver = null
-        ModelPrefabImporter.invalidate()
 
         val flow = MutableStateFlow(AssetModel.EMPTY)
         testModelFlowResolver = { loc -> if (loc == modelLoc) flow else null }
@@ -252,115 +246,48 @@ class PrefabEditorAndVfxRegressionTest {
     }
 
     @Test
-    fun `SceneTreeData migrates legacy hollowengine model component onto SceneSource and rig onto SceneObject`() {
+    fun `SceneTreeData migrates legacy hollowengine model component onto SceneSource`() {
         val modelLoc = "$namespace:models/hands.gltf"
         val model = handsModel()
-        ModelPrefabImporter.testModelResolver = { loc -> if (loc == modelLoc) model else null }
-
-        val aura = VfxComponent(id = "aura", effect = "$namespace:vfx/aura.vfx")
-        val spark = VfxComponent(id = "spark", effect = "$namespace:vfx/spark.vfx")
-        val flame = VfxComponent(id = "flame", effect = "$namespace:vfx/flame.vfx")
-        val rig = ModelRig(
-            attachments = listOf(aura),
-            bones = mapOf(
-                "extra_socket" to RigBone(
-                    origin = RigBoneOrigin(offset = Vec3f(1f, 2f, 3f)),
-                    attachments = listOf(spark),
-                ),
-                "RightHandItem" to RigBone(
-                    pose = RigPose(position = Vec3f(0f, 0.5f, 0f)),
-                    attachments = listOf(flame),
-                ),
-            ),
-        )
-        val modelEntryId = UUID.randomUUID()
-        val legacyEntry = CompoundTag().apply {
-            putString("type", "hollowengine:model")
-            putBoolean("enabled", true)
-            put("data", NBTFormat.serialize(Model.serializer(), Model(model = modelLoc, rig = rig)))
-        }
-        val legacyTag = CompoundTag().apply {
-            put("components", CompoundTag().apply { put(modelEntryId.toString(), legacyEntry) })
-        }
-
-        Scene(SceneContext.SERVER).use { scene ->
-            val root = scene.create("legacy_actor")
-            SceneTreeData.apply(root, legacyTag, syncOnly = false)
-
-            assertEquals(SceneSource(modelLoc), root.sceneSource)
-            assertTrue(root.hasModelArmature())
-            assertTrue(root.components.values.none { it is Model })
-            assertEquals(aura, root.component(ru.hollowhorizon.hollowengine.common.models.rigComponentId("aura")))
-
-            val addedSocket = assertNotNull(root.children.singleOrNull { it.name == "extra_socket" })
-            assertEquals(1f, addedSocket.localTransform.translation.x)
-            assertEquals(2f, addedSocket.localTransform.translation.y)
-            assertEquals(3f, addedSocket.localTransform.translation.z)
-            assertEquals(spark, addedSocket.component(ru.hollowhorizon.hollowengine.common.models.rigComponentId("spark")))
-
-            val rightHand = assertNotNull(root.resolveRelative(listOf(ScenePathSegment("Body"), ScenePathSegment("RightHandItem"))))
-            assertEquals(0.5f, rightHand.importedRestTransform?.translation?.y)
-            assertEquals(flame, rightHand.component(ru.hollowhorizon.hollowengine.common.models.rigComponentId("flame")))
-
-            // When a node already has its own SceneSource, a legacy Model migrates onto an authored child node.
-            val secondaryTag = CompoundTag().apply {
-                SceneTreeData.writeSource(this, SceneSource(modelLoc))
-                put("components", CompoundTag().apply {
-                    put(
-                        UUID.randomUUID().toString(),
-                        CompoundTag().apply {
-                            putString("type", "hollowengine:model")
-                            putBoolean("enabled", true)
-                            put("data", NBTFormat.serialize(Model.serializer(), Model(id = "backup", model = modelLoc)))
-                        },
-                    )
-                })
+        ModelPrefabImporter.setProvider(ModelAssetProvider { loc -> if (loc.toString() == modelLoc) model else null }).use {
+            val modelEntryId = UUID.randomUUID()
+            val legacyEntry = CompoundTag().apply {
+                putString("type", "hollowengine:model")
+                putBoolean("enabled", true)
+                put("data", NBTFormat.serialize(Model.serializer(), Model(model = modelLoc)))
             }
-            SceneTreeData.apply(root, secondaryTag, syncOnly = false)
-            assertEquals(SceneSource(modelLoc), root.sceneSource)
-            val backup = assertNotNull(root.children.singleOrNull { it.name == "backup" })
-            assertEquals(SceneSource(modelLoc), backup.sceneSource)
-            assertTrue(backup.components.values.none { it is Model })
-        }
-    }
+            val legacyTag = CompoundTag().apply {
+                put("components", CompoundTag().apply { put(modelEntryId.toString(), legacyEntry) })
+            }
 
-    @Test
-    fun `migrateRigOntoScene stores bone overrides while source is pending and applies them on reload`() {
-        ModelPrefabImporter.testModelResolver = null
-        ModelPrefabImporter.invalidate()
-        val modelLoc = "$namespace:models/pending_hands.gltf"
-        val flow = MutableStateFlow(AssetModel.EMPTY)
-        testModelFlowResolver = { loc -> if (loc == modelLoc) flow else null }
-        val flame = VfxComponent(id = "flame", effect = "$namespace:vfx/flame.vfx")
-        val rig = ModelRig(
-            bones = mapOf(
-                "RightHandItem" to RigBone(
-                    pose = RigPose(position = Vec3f(0f, 0.25f, 0f)),
-                    attachments = listOf(flame),
-                ),
-            ),
-        )
+            Scene(SceneContext.SERVER).use { scene ->
+                val root = scene.create("legacy_actor")
+                SceneTreeData.apply(root, legacyTag, syncOnly = false)
 
-        Scene(ClientSceneContext()).use { scene ->
-            val root = scene.create("pending_actor")
-            root.setSceneSource(SceneSource(modelLoc))
-            assertFalse(root.sourceReady)
+                assertEquals(SceneSource(modelLoc), root.sceneSource)
+                assertTrue(root.hasModelArmature())
+                assertTrue(root.components.values.none { it is Model })
 
-            migrateRigOntoScene(root, rig)
-            assertNotNull(root.unresolvedOverrides)
-
-            flow.value = AssetModel(
-                0,
-                listOf(ModelScene(listOf(NodeDefinition(0, "RightHandItem", mutableListOf(), TrsTransformF())))),
-                emptySet(),
-            )
-            HollowModelManager.notifyModelPublished(modelLoc.rl)
-
-            assertTrue(root.sourceReady)
-            val rightHand = assertNotNull(root.importedChild(ScenePathSegment("RightHandItem")))
-            assertEquals(flame, rightHand.component(ru.hollowhorizon.hollowengine.common.models.rigComponentId("flame")))
-            assertEquals(0.25f, rightHand.importedRestTransform?.translation?.y)
-            assertNull(root.unresolvedOverrides)
+                // When a node already has its own SceneSource, a legacy Model migrates onto an authored child node.
+                val secondaryTag = CompoundTag().apply {
+                    SceneTreeData.writeSource(this, SceneSource(modelLoc))
+                    put("components", CompoundTag().apply {
+                        put(
+                            UUID.randomUUID().toString(),
+                            CompoundTag().apply {
+                                putString("type", "hollowengine:model")
+                                putBoolean("enabled", true)
+                                put("data", NBTFormat.serialize(Model.serializer(), Model(id = "backup", model = modelLoc)))
+                            },
+                        )
+                    })
+                }
+                SceneTreeData.apply(root, secondaryTag, syncOnly = false)
+                assertEquals(SceneSource(modelLoc), root.sceneSource)
+                val backup = assertNotNull(root.children.singleOrNull { it.name == "backup" })
+                assertEquals(SceneSource(modelLoc), backup.sceneSource)
+                assertTrue(backup.components.values.none { it is Model })
+            }
         }
     }
 }

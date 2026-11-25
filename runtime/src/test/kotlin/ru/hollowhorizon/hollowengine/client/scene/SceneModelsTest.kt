@@ -40,7 +40,6 @@ class SceneModelsTest {
     @AfterTest
     fun tearDown() {
         testModelFlowResolver = null
-        ModelPrefabImporter.testModelResolver = null
         ModelPrefabImporter.invalidate()
         if (registeredMesh) ComponentDescriptorRegistry.unregisterDescriptor(meshDescriptor.id)
     }
@@ -128,23 +127,6 @@ class SceneModelsTest {
             box.setEnabled(true)
             box.detach(id)
             assertNull(box.calculateBounds())
-        }
-    }
-
-    @Test
-    fun `ClientModelMount applies static rig pose on rig update without ModelPoseDriver`() {
-        val arm = NodeDefinition(0, "arm", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
-        val asset = AssetModel(0, listOf(ModelScene(listOf(arm))), emptySet())
-
-        mountModelFlow(MutableStateFlow(asset)).use { mount ->
-            mount.rig = ModelRig(
-                bones = mapOf("arm" to RigBone(pose = RigPose(position = Vec3f(1f, 2f, 3f)))),
-            )
-            val posed = assertNotNull(mount.findNode("arm"))
-            assertEquals(Vec3f(1f, 3f, 3f), Vec3f(posed.localTransform.translation))
-
-            mount.rig = ModelRig.EMPTY
-            assertEquals(Vec3f(0f, 1f, 0f), Vec3f(posed.localTransform.translation))
         }
     }
 

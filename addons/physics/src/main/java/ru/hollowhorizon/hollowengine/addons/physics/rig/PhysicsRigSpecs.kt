@@ -2,6 +2,8 @@ package ru.hollowhorizon.hollowengine.addons.physics.rig
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorBone
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidgets
@@ -9,7 +11,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
-import ru.hollowhorizon.hollowengine.common.models.RigAttachmentType
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -52,6 +54,8 @@ data class BodyCollision(
 /**
  * Physics body on a bone.
  */
+@Registerable
+@Syncable
 @Attach(SceneObject::class)
 @Serializable
 @SerialName(RigidBody.TYPE_ID)
@@ -89,15 +93,6 @@ data class RigidBody(
 
     companion object {
         const val TYPE_ID = "hollowengine:physics/rigid_body"
-
-        val TYPE = RigAttachmentType(
-            id = TYPE_ID,
-            specClass = RigidBody::class,
-            rigId = RigidBody::id,
-            serializer = serializer(),
-            titleKey = "hollowengine.gui.rig_editor.kind_rigid_body",
-            createDefault = { id -> RigidBody(id = id) },
-        )
     }
 }
 
@@ -157,16 +152,17 @@ data class JointLimits(
 /**
  * What holds a bone's body to another one. Physical skeleton, which is not always the model's.
  */
+@Registerable
+@Syncable
 @Attach(SceneObject::class)
 @Serializable
 @SerialName(Joint.TYPE_ID)
 data class Joint(
     @EditorHidden
     val id: String = "joint",
-    @EditorBone
     @EditorName("$LANG.joint.parent")
     @EditorDescription("$LANG.joint.parent.hint")
-    val parent: String = "",
+    val parent: SceneAddress? = null,
     @EditorName("$LANG.joint.limits")
     val limits: JointLimits = JointLimits(),
     @EditorName("$LANG.joint.pivot")
@@ -175,14 +171,5 @@ data class Joint(
 ) {
     companion object {
         const val TYPE_ID = "hollowengine:physics/joint"
-
-        val TYPE = RigAttachmentType(
-            id = TYPE_ID,
-            specClass = Joint::class,
-            rigId = Joint::id,
-            serializer = serializer(),
-            titleKey = "hollowengine.gui.rig_editor.kind_joint",
-            createDefault = { id -> Joint(id = id) },
-        )
     }
 }

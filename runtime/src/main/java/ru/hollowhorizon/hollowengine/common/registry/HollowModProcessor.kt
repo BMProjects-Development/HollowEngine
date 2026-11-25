@@ -1,16 +1,10 @@
 package ru.hollowhorizon.hollowengine.common.registry
 
-import kotlinx.serialization.InternalSerializationApi
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.serializerOrNull
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.*
 import ru.hollowhorizon.hollowengine.api.utils.Polymorphic
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentPersistencePolicy
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.config.Config
 import ru.hollowhorizon.hollowengine.common.config.ConfigName
 import ru.hollowhorizon.hollowengine.common.events.*
@@ -21,19 +15,15 @@ import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
 import ru.hollowhorizon.hollowengine.common.registry.system.RegistryManager
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRuntimeRegistry
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
-import ru.hollowhorizon.hollowengine.common.utils.JavaHacks
 import ru.hollowhorizon.hollowengine.common.utils.Side
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBT_TAGS
-import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.network.CommonNetworkManager.registerPacket
 import java.lang.invoke.MethodHandles
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import kotlin.reflect.KClass
-import kotlin.reflect.full.findAnnotation
 
-@OptIn(InternalSerializationApi::class)
 object HollowModProcessor {
     init {
         val handles = MethodHandles.lookup()
@@ -105,28 +95,7 @@ object HollowModProcessor {
             }
         }
         registerClassHandler<Registerable> { type, _ ->
-            val component = type.kotlin
-            val serializer = component.serializerOrNull() ?: error("${type.simpleName} must be serializable!")
-            val key = component.findAnnotation<SerialName>()?.value?.rl
-                ?: error("@SerialName not found for class ${type.simpleName}")
-
-            ComponentDescriptorRegistry.register(
-                ComponentDescriptor(
-                    id = key,
-                    value = component,
-                    serializer = JavaHacks.forceCast(serializer),
-                    persistencePolicy = if (type.hasAnnotationNamed(LooseOnDeath::class)) {
-                        ComponentPersistencePolicy.LOOSE_ON_DEATH
-                    } else {
-                        ComponentPersistencePolicy.PERSIST
-                    },
-                    syncPolicy = if (type.hasAnnotationNamed(Syncable::class)) {
-                        ComponentSyncPolicy.SYNC
-                    } else {
-                        ComponentSyncPolicy.NONE
-                    },
-                )
-            )
+            ComponentDescriptorRegistry.registerAnnotated(type)
         }
         registerClassHandler<Runtime> { type, annotation ->
             if (annotation.side == LogicalSide.CLIENT && !isPhysicalClient) return@registerClassHandler

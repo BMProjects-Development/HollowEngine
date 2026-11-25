@@ -12,13 +12,11 @@ import kotlin.math.sqrt
 /** Solves IK on a model pose. A renderer can also scale the unskinned meshes on each stretched link. */
 fun applyRigConstraintsToPose(
     pose: Collection<SceneObject>,
-    rig: ModelRig,
     context: AnimatorEvaluationContext,
     grounding: RigGroundingState? = null,
     scaleMeshes: ((SceneObject, Vec3f) -> Unit)? = null,
 ) {
-    val sceneChains = collectSceneIkChains(pose)
-    val chains = sceneChains.ifEmpty { rig.ikChains() }
+    val chains = collectSceneIkChains(pose)
     if (chains.isEmpty()) return
     val nodes = HashMap<String, SceneObject>()
     pose.forEach { nodes.putIfAbsent(it.poseName, it) }

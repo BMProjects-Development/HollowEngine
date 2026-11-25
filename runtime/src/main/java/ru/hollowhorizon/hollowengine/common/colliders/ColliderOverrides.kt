@@ -14,7 +14,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
 
 private const val LANG = "hollowengine.component.hollowengine.entity.colliders"
 private const val RIG_LANG = "hollowengine.gui.rig_editor.collider"
@@ -80,10 +79,6 @@ internal fun effectiveSpecs(entity: Entity, specs: List<Pair<String?, Collider>>
         if (override.enabled == false) null else spec.copy(modes = override.applyTo(spec.modes))
     }
 }
-
-/** The colliders [rig] gives [entity], as they are with what scripts changed about them. */
-internal fun effectiveSpecs(entity: Entity, rig: ModelRig): List<Collider> =
-    effectiveSpecs(entity, rig.colliders)
 
 /** The collider [name] of this entity, to read and change from a script. */
 fun Entity.collider(name: String): ColliderHandle = ColliderHandle(this, name)

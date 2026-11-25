@@ -54,3 +54,15 @@ internal fun SceneObject.activeMontageLayersFor(target: SceneObject): List<Monta
     visit(this)
     return result
 }
+
+/** Whether any active node in this [SceneObject] subtree carries a non-empty enabled [MontageComponent]. */
+internal fun SceneObject.hasActiveMontages(): Boolean {
+    if (isRemoved || !isActive) return false
+    for ((id, component) in components) {
+        if (component is MontageComponent && componentEnabled(id) && component.montages.isNotEmpty()) return true
+    }
+    for (child in physicalChildren) {
+        if (child.hasActiveMontages()) return true
+    }
+    return false
+}

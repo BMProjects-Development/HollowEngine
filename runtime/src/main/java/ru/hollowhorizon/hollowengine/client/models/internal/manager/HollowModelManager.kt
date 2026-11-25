@@ -99,7 +99,6 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
         AnimatorAssets.reload(manager)
         val nextCatalog = ModelResourceCatalog.read(manager, allSupportedFormats.toSet())
         catalog = nextCatalog
-        RigAssets.reload(manager, nextCatalog.locations)
         val targets = ModelReloadCoordinator.reloadTargets(models.keys, nextCatalog.preloaded)
 
         return runBlocking(Dispatchers.IO) {

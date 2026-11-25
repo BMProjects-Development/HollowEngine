@@ -7,7 +7,6 @@ import androidx.compose.runtime.remember
 import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
@@ -20,7 +19,6 @@ import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadableP
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
-import ru.hollowhorizon.hollowengine.common.scene.firstModelLocation
 import ru.hollowhorizon.hollowengine.common.utils.isValidRL
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -70,19 +68,16 @@ private fun ModelExtras(scope: ComponentEditorScope) {
     }
 }
 
-/** Sizes the body around the colliders of the entity's model, standing at rest; nothing without colliders. */
+/** Sizes the body around the enabled `Collider` components in the entity's scene tree; nothing without colliders. */
 @Composable
 private fun BodyExtras(scope: ComponentEditorScope) {
     val session = LocalEntityEditorSession.current ?: return
     val body = scope.component as? BodyComponent ?: return
-    val modelPath = session.entity?.sceneObjectOrNull?.firstModelLocation()
-        ?: session.entries.firstNotNullOfOrNull { (it.value as? Model)?.model }
-        ?: return
-    val location = remember(modelPath) { ResourceLocation.tryParse(modelPath) } ?: return
-    val model by remember(location) { HollowModelManager.getOrCreate(location) }.collectAsState()
+    val root = session.entity?.sceneObjectOrNull ?: return
     val pose = session.entity?.let { AttachmentRegistry.attachmentsOrNull(it)?.modelTransformOrNull }
-    val fit = remember(model, pose, pose?.modCount) { fitEntityBox(model, RigAssets.of(location), pose?.matrixF ?: Mat4f.IDENTITY) }
-        ?: return
+    val fit = remember(root, root.branchRevision, pose, pose?.modCount) {
+        fitEntityBox(root, pose?.matrixF ?: Mat4f.IDENTITY)
+    } ?: return
 
     InspectorButton(
         label = "${EntityEditorComponentLang.fitBody}  ${formatSize(fit.first)} × ${formatSize(fit.second)}",

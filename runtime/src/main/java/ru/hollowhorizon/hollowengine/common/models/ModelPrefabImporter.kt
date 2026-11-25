@@ -8,9 +8,19 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
+import java.nio.charset.StandardCharsets
+import java.util.EnumMap
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+
+/** Supplies binary [Model] assets to [ModelPrefabImporter] for a [LogicalSide]. */
+fun interface ModelAssetProvider {
+    fun resolve(location: ResourceLocation): Model?
+    fun isPending(location: ResourceLocation): Boolean = false
+    fun isAsyncAvailable(location: ResourceLocation): Boolean = false
+    fun lastModifiedMillis(location: ResourceLocation): Long = ModelResourceIO.lastModifiedMillis(location)
+}
 
 /**
  * Imports 3D model files (`.gltf`, `.glb`, `.bbmodel`, `.geo.json`, `.fbx`, `.obj`) into cached [ScenePrefab] trees
@@ -18,6 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object ModelPrefabImporter {
     private val MODEL_EXTENSIONS = listOf(".gltf", ".glb", ".bbmodel", ".geo.json", ".fbx", ".obj")
+    private val ITEM_SLOT_COMPONENT_ID = UUID.nameUUIDFromBytes("item".toByteArray(StandardCharsets.UTF_8))
 
     private class CachedPrefab(
         val generation: Int,
@@ -31,12 +42,51 @@ object ModelPrefabImporter {
         val generation = AtomicInteger()
     }
 
-    private val caches = LogicalSide.entries.associateWith { SideCache() }
+    private object ServerModelAssetProvider : ModelAssetProvider {
+        override fun resolve(location: ResourceLocation): Model? = ServerModelAnimationMetadata.model(location.toString())
+    }
 
-    internal var testModelResolver: ((String) -> Model?)? = null
-    internal var clientModelProvider: ((ResourceLocation) -> Model?)? = null
-    internal var clientAsyncModelAvailable: ((ResourceLocation) -> Boolean)? = null
-    internal var clientPendingCheck: ((ResourceLocation) -> Boolean)? = null
+    private val caches = LogicalSide.entries.associateWith { SideCache() }
+    private val customProviders = EnumMap<LogicalSide, ModelAssetProvider>(LogicalSide::class.java)
+
+    @Volatile
+    private var defaultClientProvider: ModelAssetProvider? = null
+
+    fun setProvider(side: LogicalSide, provider: ModelAssetProvider): AutoCloseable {
+        val previous = synchronized(customProviders) { customProviders.put(side, provider) }
+        invalidate(side)
+        return AutoCloseable {
+            synchronized(customProviders) {
+                if (previous != null) customProviders[side] = previous else customProviders.remove(side)
+            }
+            invalidate(side)
+        }
+    }
+
+    fun setProvider(provider: ModelAssetProvider): AutoCloseable {
+        val server = setProvider(LogicalSide.SERVER, provider)
+        val client = setProvider(LogicalSide.CLIENT, provider)
+        return AutoCloseable {
+            client.close()
+            server.close()
+        }
+    }
+
+    internal fun installDefaultClientProvider(provider: ModelAssetProvider) {
+        defaultClientProvider = provider
+    }
+
+    private fun providerFor(side: LogicalSide): ModelAssetProvider {
+        synchronized(customProviders) { customProviders[side] }?.let { return it }
+        return if (side == LogicalSide.CLIENT) defaultClientProvider ?: ServerModelAssetProvider
+        else ServerModelAssetProvider
+    }
+
+    internal fun customModelOrNull(location: ResourceLocation, side: LogicalSide): Model? =
+        synchronized(customProviders) { customProviders[side] }?.resolve(location)
+
+    internal fun resolveModel(location: ResourceLocation, side: LogicalSide): Model? =
+        providerFor(side).resolve(location)
 
     fun isModelAsset(location: ResourceLocation): Boolean = isModelPath(location.path)
 
@@ -75,30 +125,26 @@ object ModelPrefabImporter {
         val sideCache = caches.getValue(side)
         val cache = sideCache.entries
         val key = location.toString()
-        if (side == LogicalSide.CLIENT && clientPendingCheck?.invoke(location) == true) {
+        val provider = providerFor(side)
+        if (side == LogicalSide.CLIENT && provider.isPending(location)) {
             cache.remove(location)
             return pendingPlaceholder(key)
         }
 
         val currentGen = sideCache.generation.get()
-        val mtime = ModelResourceIO.lastModifiedMillis(location)
+        val mtime = provider.lastModifiedMillis(location)
         val cached = cache[location]
-        if (cached != null && cached.generation == currentGen && (mtime < 0L || cached.lastModifiedMillis == mtime)) {
-            val providerModel = if (side == LogicalSide.CLIENT) clientModelProvider?.invoke(location) else null
-            if (providerModel == null || providerModel === cached.modelIdentity) {
-                return cached.prefab
-            }
+        if (cached != null &&
+            cached.generation == currentGen &&
+            (mtime < 0L || cached.lastModifiedMillis == mtime)
+        ) {
+            val providerModel = if (side == LogicalSide.CLIENT) provider.resolve(location) else null
+            if (providerModel == null || providerModel === cached.modelIdentity) return cached.prefab
         }
 
-        val loaded = if (side == LogicalSide.CLIENT) {
-            clientModelProvider?.invoke(location) ?: testModelResolver?.invoke(key)
-            ?: ServerModelAnimationMetadata.model(key)
-        } else {
-            testModelResolver?.invoke(key) ?: ServerModelAnimationMetadata.model(key)
-        }
-
+        val loaded = provider.resolve(location)
         if (loaded == null) {
-            if (side == LogicalSide.CLIENT && clientAsyncModelAvailable?.invoke(location) == true) {
+            if (side == LogicalSide.CLIENT && provider.isAsyncAvailable(location)) {
                 return pendingPlaceholder(key)
             }
             return null
@@ -172,7 +218,7 @@ object ModelPrefabImporter {
         fun visit(node: SceneObject) {
             if (node.isRemoved) return
             val definition = node.modelSource as? NodeDefinition
-            if (definition != null && !definition.isAddedBone) {
+            if (definition != null) {
                 val ids = LinkedHashSet<UUID>()
                 for ((id, component) in defaultComponentsFor(assetId, definition)) {
                     if (!node.accepts(component)) continue
@@ -217,9 +263,8 @@ object ModelPrefabImporter {
                 ),
             )
         }
-        for (slot in defaultItemSlotsFor(poseName)) {
-            val itemSlot = slot as? ItemSlot ?: continue
-            add(rigComponentId(itemSlot.rigId) to itemSlot)
+        for (itemSlot in defaultItemSlotsFor(poseName)) {
+            add(ITEM_SLOT_COMPONENT_ID to itemSlot)
         }
     }
 

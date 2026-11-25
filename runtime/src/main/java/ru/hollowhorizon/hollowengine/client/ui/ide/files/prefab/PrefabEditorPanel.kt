@@ -4,10 +4,10 @@ import androidx.compose.runtime.*
 import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
+import ru.hollowhorizon.hollowengine.client.models.internal.rig.SceneGenerators
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.rigText
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
@@ -211,6 +211,20 @@ private class PrefabEditorState(
                         }
                     }
                 }
+                val generators = SceneGenerators.all
+                if (generators.isNotEmpty()) {
+                    Section("hollowengine.gui.rig_editor.generate".lang, id = "$rootId-generate") {
+                        for (entry in generators) {
+                            InspectorButton(
+                                label = entry.titleKey.lang,
+                                modifier = Modifier.size(100.percent, 24.px),
+                            ) {
+                                val generated = entry.generator.generate(document.root)
+                                if (generated.isNotEmpty()) document.applyGenerated(generated)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -222,6 +236,26 @@ private class PrefabEditorState(
         val node = row.owner
         return buildList {
             if (row.component == null) {
+                if (node === document.root) {
+                    val generators = SceneGenerators.all
+                    if (generators.isNotEmpty()) {
+                        add(
+                            UiDropdownItem(
+                                "hollowengine.gui.rig_editor.generate".lang,
+                                mark = UiMenuParts.icon(SceneGenerators.DEFAULT_ICON),
+                                children = generators.map { entry ->
+                                    UiDropdownItem(entry.titleKey.lang, mark = UiMenuParts.icon(entry.icon)) {
+                                        val generated = entry.generator.generate(document.root)
+                                        if (generated.isNotEmpty()) {
+                                            expanded.add(document.root.address.toString())
+                                            document.applyGenerated(generated)
+                                        }
+                                    }
+                                },
+                            )
+                        )
+                    }
+                }
                 SceneAssetDrop.pasteCopyItem(node) { insert(node, it) }?.let(::add)
                 add(
                     UiDropdownItem(
@@ -238,7 +272,7 @@ private class PrefabEditorState(
                         }
                     })
                 val types = sceneComponentChoices(node, syncOnly = false)
-                if (types.isNotEmpty()) add(UiDropdownItem(rigText("attach"), children = types.map { value ->
+                if (types.isNotEmpty()) add(UiDropdownItem("hollowengine.gui.rig_editor.attach".lang, children = types.map { value ->
                     UiDropdownItem(componentLabel(value), mark = UiMenuParts.icon(componentIcon(value))) {
                         val id = UUID.randomUUID()
                         val data = SceneComponentData.encode(value, enabled = true) ?: return@UiDropdownItem
@@ -255,9 +289,9 @@ private class PrefabEditorState(
             if (row.component != null || node !== document.root && node.createdId != null) {
                 add(
                     UiDropdownItem(
-                        if (row.component == null) "hollowengine.gui.ide.objects.remove_node".lang else rigText(
-                            "remove_attachment"
-                        ), mark = UiMenuParts.icon(PartIcons.REMOVE)
+                        if (row.component == null) "hollowengine.gui.ide.objects.remove_node".lang
+                        else "hollowengine.gui.rig_editor.remove_attachment".lang,
+                        mark = UiMenuParts.icon(PartIcons.REMOVE),
                     ) {
                         this@PrefabEditorState.remove(row)
                     })

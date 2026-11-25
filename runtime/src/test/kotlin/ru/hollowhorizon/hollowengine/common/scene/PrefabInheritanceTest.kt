@@ -26,12 +26,11 @@ import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
+import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.models.RigItemSlot
 import ru.hollowhorizon.hollowengine.common.models.assetMeshComponentId
 import ru.hollowhorizon.hollowengine.common.models.hasModelArmature
-import ru.hollowhorizon.hollowengine.common.models.rigComponentId
-import ru.hollowhorizon.hollowengine.common.models.rigId
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
@@ -94,7 +93,6 @@ class PrefabInheritanceTest {
 
     @AfterTest
     fun tearDown() {
-        ModelPrefabImporter.testModelResolver = null
         testModelFlowResolver = null
         ModelPrefabImporter.invalidate()
         ScenePrefabs.unregister(namespace)
@@ -138,14 +136,6 @@ class PrefabInheritanceTest {
                 TrsTransformF(),
             ),
         )
-        ModelPrefabImporter.testModelResolver = { loc ->
-            when (loc) {
-                heroLoc -> heroModel
-                roboArmLoc -> roboArmModel
-                else -> null
-            }
-        }
-
         val colliderId = UUID.nameUUIDFromBytes("collider".toByteArray())
         val noteId = UUID.nameUUIDFromBytes("note".toByteArray())
         val soundId = UUID.nameUUIDFromBytes("sound".toByteArray())
@@ -194,49 +184,59 @@ class PrefabInheritanceTest {
             ),
         )
 
-        Scene(SceneContext.SERVER).use { scene ->
-            val root = scene.create("cyborg")
-            root.setSceneSource(SceneSource(cyborgId.toString()))
+        ModelPrefabImporter.setProvider(
+            ModelAssetProvider { loc ->
+                when (loc.toString()) {
+                    heroLoc -> heroModel
+                    roboArmLoc -> roboArmModel
+                    else -> null
+                }
+            },
+        ).use {
+            Scene(SceneContext.SERVER).use { scene ->
+                val root = scene.create("cyborg")
+                root.setSceneSource(SceneSource(cyborgId.toString()))
 
-            assertNotNull(root.component(colliderId) as? Collider)
-            assertEquals(ModelArmature(heroLoc), root.component(ModelArmature.COMPONENT_ID))
-            assertTrue(root.hasMountedModel)
+                assertNotNull(root.component(colliderId) as? Collider)
+                assertEquals(ModelArmature(heroLoc), root.component(ModelArmature.COMPONENT_ID))
+                assertTrue(root.hasMountedModel)
 
-            val armR = assertNotNull(root.importedChild(ScenePathSegment("Arm_R")))
-            assertEquals(StyledNote("cyborg-arm", ColorCfg(255, 64, 0)), armR.component(noteId))
-            assertEquals(1f, armR.localTransform.translation.x)
+                val armR = assertNotNull(root.importedChild(ScenePathSegment("Arm_R")))
+                assertEquals(StyledNote("cyborg-arm", ColorCfg(255, 64, 0)), armR.component(noteId))
+                assertEquals(1f, armR.localTransform.translation.x)
 
-            val cape = assertNotNull(root.importedChild(ScenePathSegment("Cape")))
-            assertTrue(cape.enabled)
-            assertNull(cape.component(mesh0Id))
+                val cape = assertNotNull(root.importedChild(ScenePathSegment("Cape")))
+                assertTrue(cape.enabled)
+                assertNull(cape.component(mesh0Id))
 
-            val armSocket = assertNotNull(root.importedChild(ScenePathSegment("ArmSocket")))
-            assertEquals(0.5f, armSocket.localTransform.translation.x)
-            val shoulder = assertNotNull(armSocket.importedChild(ScenePathSegment("Shoulder")))
-            val wrist = assertNotNull(shoulder.importedChild(ScenePathSegment("Wrist")))
-            assertEquals(
-                Mesh(MeshSource.Asset(roboArmLoc, "Wrist", 0), MaterialRef.Model("steel")),
-                wrist.component(mesh0Id),
-            )
-            assertNotNull(wrist.importedChild(ScenePathSegment("LaserEmitter")))
+                val armSocket = assertNotNull(root.importedChild(ScenePathSegment("ArmSocket")))
+                assertEquals(0.5f, armSocket.localTransform.translation.x)
+                val shoulder = assertNotNull(armSocket.importedChild(ScenePathSegment("Shoulder")))
+                val wrist = assertNotNull(shoulder.importedChild(ScenePathSegment("Wrist")))
+                assertEquals(
+                    Mesh(MeshSource.Asset(roboArmLoc, "Wrist", 0), MaterialRef.Model("steel")),
+                    wrist.component(mesh0Id),
+                )
+                assertNotNull(wrist.importedChild(ScenePathSegment("LaserEmitter")))
 
-            val handSocket = assertNotNull(root.importedChild(ScenePathSegment("HandSocket_R")))
-            val blade = assertNotNull(handSocket.importedChild(ScenePathSegment("Blade")))
-            assertEquals(Sound(id = "hum"), blade.component(soundId))
+                val handSocket = assertNotNull(root.importedChild(ScenePathSegment("HandSocket_R")))
+                val blade = assertNotNull(handSocket.importedChild(ScenePathSegment("Blade")))
+                assertEquals(Sound(id = "hum"), blade.component(soundId))
 
-            // Updating base layer updates untouched inherited pose on live instance while preserving cyborg ops.
-            stored[riggedId] = stored.getValue(riggedId).withOps(
-                stored.getValue(riggedId).ops.map { op ->
-                    if (op is PrefabOp.SetPose && op.path == listOf(ScenePathSegment("Arm_R"))) {
-                        op.copy(pose = SceneTreeData.writePose(TrsTransformF().translate(2.5f, 0f, 0f)))
-                    } else op
-                },
-            )
-            Scene.reloadAll(LogicalSide.SERVER)
+                // Updating base layer updates untouched inherited pose on live instance while preserving cyborg ops.
+                stored[riggedId] = stored.getValue(riggedId).withOps(
+                    stored.getValue(riggedId).ops.map { op ->
+                        if (op is PrefabOp.SetPose && op.path == listOf(ScenePathSegment("Arm_R"))) {
+                            op.copy(pose = SceneTreeData.writePose(TrsTransformF().translate(2.5f, 0f, 0f)))
+                        } else op
+                    },
+                )
+                Scene.reloadAll(LogicalSide.SERVER)
 
-            assertEquals(2.5f, armR.localTransform.translation.x)
-            assertEquals(StyledNote("cyborg-arm", ColorCfg(255, 64, 0)), armR.component(noteId))
-            assertEquals(Sound(id = "hum"), blade.component(soundId))
+                assertEquals(2.5f, armR.localTransform.translation.x)
+                assertEquals(StyledNote("cyborg-arm", ColorCfg(255, 64, 0)), armR.component(noteId))
+                assertEquals(Sound(id = "hum"), blade.component(soundId))
+            }
         }
     }
 
@@ -375,27 +375,28 @@ class PrefabInheritanceTest {
         )
 
         var resolveCalls = 0
-        ModelPrefabImporter.testModelResolver = { loc ->
-            if (loc == modelLoc.toString()) {
-                resolveCalls++
-                initialModel
-            } else null
+        ModelPrefabImporter.setProvider(
+            ModelAssetProvider { loc ->
+                if (loc == modelLoc) {
+                    resolveCalls++
+                    initialModel
+                } else null
+            },
+        ).use {
+            val first = assertNotNull(ModelPrefabImporter.getOrImport(modelLoc, LogicalSide.SERVER))
+            val second = assertNotNull(ModelPrefabImporter.getOrImport(modelLoc, LogicalSide.SERVER))
+            assertEquals(1, resolveCalls)
+            assertEquals(first, second)
+            assertTrue(first.ops.any { it is PrefabOp.SetComponent && it.id == ModelArmature.COMPONENT_ID })
+            assertTrue(first.ops.any {
+                it is PrefabOp.SetComponent && it.path == listOf(ScenePathSegment("RightHandItem")) &&
+                    SceneComponentData.readPrefab(it.component).data == ItemSlot(slot = RigItemSlot.MAINHAND)
+            })
+
+            ModelPrefabImporter.invalidate(modelLoc)
+            ModelPrefabImporter.getOrImport(modelLoc, LogicalSide.SERVER)
+            assertEquals(2, resolveCalls)
         }
-
-        val first = assertNotNull(ModelPrefabImporter.getOrImport(modelLoc, LogicalSide.SERVER))
-        val second = assertNotNull(ModelPrefabImporter.getOrImport(modelLoc, LogicalSide.SERVER))
-        assertEquals(1, resolveCalls)
-        assertEquals(first, second)
-        assertTrue(first.ops.any { it is PrefabOp.SetComponent && it.id == ModelArmature.COMPONENT_ID })
-        assertTrue(first.ops.any {
-            it is PrefabOp.SetComponent && it.path == listOf(ScenePathSegment("RightHandItem")) &&
-                it.id == rigComponentId(ItemSlot(slot = RigItemSlot.MAINHAND).rigId)
-        })
-
-        ModelPrefabImporter.invalidate(modelLoc)
-        ModelPrefabImporter.getOrImport(modelLoc, LogicalSide.SERVER)
-        assertEquals(2, resolveCalls)
-        ModelPrefabImporter.testModelResolver = null
 
         // Client async loading: EMPTY flow produces pending ModelArmature, transitioning to loaded model populates tree.
         val flow = MutableStateFlow(AssetModel.EMPTY)
@@ -416,7 +417,7 @@ class PrefabInheritanceTest {
             assertNotNull(root.importedChild(ScenePathSegment("Root")))
             val hand = assertNotNull(root.importedChild(ScenePathSegment("RightHandItem")))
             assertNotNull(hand.component(assetMeshComponentId(0)) as? Mesh)
-            assertNotNull(hand.component(rigComponentId(ItemSlot(slot = RigItemSlot.MAINHAND).rigId)) as? ItemSlot)
+            assertEquals(ItemSlot(slot = RigItemSlot.MAINHAND), hand.components.values.filterIsInstance<ItemSlot>().single())
             assertEquals(initialModel, mount.model)
 
             // Unpack promotes bones while keeping ModelArmature active across asset reloads.
@@ -458,25 +459,19 @@ class PrefabInheritanceTest {
     fun `integrated client and server cache different skeletons at the same location`() {
         val client = buildModel(NodeDefinition(0, "cape", mutableListOf(), TrsTransformF()))
         val server = buildModel(NodeDefinition(0, "collider", mutableListOf(), TrsTransformF()))
-        val previous = ModelPrefabImporter.clientModelProvider
-        val pending = ModelPrefabImporter.clientPendingCheck
-        try {
-            ModelPrefabImporter.testModelResolver = { server }
-            ModelPrefabImporter.clientModelProvider = { client }
-            ModelPrefabImporter.clientPendingCheck = null
-            for (firstSide in LogicalSide.entries) {
-                val id = "$namespace:models/${firstSide.name.lowercase()}.glb".rl
-                ModelPrefabImporter.getOrImport(id, firstSide)
-                fun load(side: LogicalSide) = assertNotNull(ModelPrefabImporter.getOrImport(id, side))
-                val authoritative = load(LogicalSide.SERVER)
-                assertEquals("collider", authoritative.ops.filterIsInstance<PrefabOp.AddNode>().single().name)
-                assertEquals("cape", load(LogicalSide.CLIENT).ops.filterIsInstance<PrefabOp.AddNode>().single().name)
-                ModelPrefabImporter.invalidate(LogicalSide.CLIENT)
-                assertSame(authoritative, load(LogicalSide.SERVER))
+        ModelPrefabImporter.setProvider(LogicalSide.SERVER, ModelAssetProvider { server }).use {
+            ModelPrefabImporter.setProvider(LogicalSide.CLIENT, ModelAssetProvider { client }).use {
+                for (firstSide in LogicalSide.entries) {
+                    val id = "$namespace:models/${firstSide.name.lowercase()}.glb".rl
+                    ModelPrefabImporter.getOrImport(id, firstSide)
+                    fun load(side: LogicalSide) = assertNotNull(ModelPrefabImporter.getOrImport(id, side))
+                    val authoritative = load(LogicalSide.SERVER)
+                    assertEquals("collider", authoritative.ops.filterIsInstance<PrefabOp.AddNode>().single().name)
+                    assertEquals("cape", load(LogicalSide.CLIENT).ops.filterIsInstance<PrefabOp.AddNode>().single().name)
+                    ModelPrefabImporter.invalidate(LogicalSide.CLIENT)
+                    assertSame(authoritative, load(LogicalSide.SERVER))
+                }
             }
-        } finally {
-            ModelPrefabImporter.clientModelProvider = previous
-            ModelPrefabImporter.clientPendingCheck = pending
         }
     }
 

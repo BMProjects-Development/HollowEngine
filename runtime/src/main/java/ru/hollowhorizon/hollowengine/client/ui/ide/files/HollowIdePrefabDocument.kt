@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import ru.hollowhorizon.hollowengine.client.history.*
+import ru.hollowhorizon.hollowengine.client.models.internal.rig.GeneratedComponent
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -207,6 +208,26 @@ internal class HollowIdePrefabDocument(
     fun ownsBrokenOp(issue: PrefabDiagnostic): Boolean =
         issue.prefabId == "<editor>" && issue.op != null &&
             prefab.ops.getOrNull(issue.opIndex) == issue.op && issue in diagnostics
+
+    fun applyGenerated(components: List<GeneratedComponent>): Boolean {
+        if (readOnly || components.isEmpty()) return false
+        return applyPrefabTransform { initial ->
+            var next = initial
+            for (entry in components) {
+                if (!belongsToRoot(entry.target)) continue
+                val encoded = SceneComponentData.encode(entry.value, enabled = true, syncOnly = false) ?: continue
+                val wrapped = SceneComponentData.Value(entry.value, true)
+                SceneComponentData.validatePrefab(entry.target, entry.id, wrapped)
+                next = PrefabOpEditor.setComponent(
+                    next,
+                    PrefabOpEditor.relativePath(root, entry.target),
+                    entry.id,
+                    encoded,
+                )
+            }
+            next
+        }
+    }
 
     fun rebindBrokenOp(issue: PrefabDiagnostic, newPath: List<ScenePathSegment>): Boolean =
         ownsBrokenOp(issue) && applyPrefabTransform { PrefabOpEditor.rebindOp(it, issue.opIndex, newPath) }

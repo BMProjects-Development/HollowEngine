@@ -10,8 +10,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.HollowAttachments
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerArms
 import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerSkinComponent
-import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
-import ru.hollowhorizon.hollowengine.common.entities.objects.migrateStandaloneRig
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.montages.MontagePlayback
 import ru.hollowhorizon.hollowengine.common.npcs.NpcAnimationRuntime
@@ -53,19 +51,14 @@ internal object LegacyEntityComponentsMigration {
     }
 
     fun migrate(entity: Entity, state: HollowAttachments, components: List<Any>): List<Any> {
-        val normalized = if (entity is WorldObjectEntity) {
-            entity.migrateStandaloneRig(components, state.modelTransformOrNull)
-        } else {
-            components
-        }
         var legacyModel: Model? = null
         var legacyAnimations: LegacyAnimationsComponent? = null
         var legacyMaterials: LegacyMaterialsComponent? = null
         var legacyArms: LegacyPlayerArmsComponent? = null
         var existingSkin: PlayerSkinComponent? = null
-        val kept = ArrayList<Any>(normalized.size)
+        val kept = ArrayList<Any>(components.size)
 
-        for (component in normalized) {
+        for (component in components) {
             when (component) {
                 is Model -> legacyModel = component
                 is LegacyAnimationsComponent -> legacyAnimations = component
@@ -100,12 +93,10 @@ internal object LegacyEntityComponentsMigration {
     }
 
     private fun migrateModel(state: HollowAttachments, model: Model) {
-        if (model.isEmpty && model.rig == ModelRig.EMPTY) return
+        if (model.isEmpty) return
         val existing = state.sceneObjectOrNull?.sceneModels(includeDisabled = true).orEmpty()
         if (existing.isNotEmpty()) return
-        val root = state.sceneObject
-        model.model.takeIf(String::isNotBlank)?.let { root.setSceneSource(SceneSource(it)) }
-        if (model.rig != ModelRig.EMPTY) migrateRigOntoScene(root, model.rig)
+        model.model.takeIf(String::isNotBlank)?.let { state.sceneObject.setSceneSource(SceneSource(it)) }
     }
 
     private fun migrateAnimations(state: HollowAttachments, legacy: LegacyAnimationsComponent) {

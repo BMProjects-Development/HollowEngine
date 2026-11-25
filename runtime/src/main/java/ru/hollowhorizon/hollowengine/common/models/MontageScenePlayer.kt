@@ -2,22 +2,15 @@ package ru.hollowhorizon.hollowengine.common.models
 
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.sounds.Sound
-import ru.hollowhorizon.hollowengine.common.utils.math.MutableQuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
-import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
-import java.nio.charset.StandardCharsets
 import java.util.*
 import kotlin.reflect.KClass
-import ru.hollowhorizon.hollowengine.common.attachments.components.Model as LegacyModel
 
 /**
  * Plays active [MontageMoment] actions directly onto a live [SceneObject] subtree using the
  * standard scene API (`create(..., persistent = false)`, `setSceneSource(...)`,
  * `attach(..., persistent = false)`, `setComponent(..., persist = false)`, `setEnabled(..., persist = false)`,
- * `setLocalTransform(..., persist = false)`) for both general [MontageSceneOp]s and legacy attachments.
+ * `setLocalTransform(..., persist = false)`).
  */
 internal class MontageScenePlayer {
     private data class SpawnedNode(val node: SceneObject, val parent: SceneObject)
@@ -26,22 +19,7 @@ internal class MontageScenePlayer {
 
     private data class ComponentKey(val node: SceneObject, val id: UUID)
 
-    private data class LegacyBucket(val target: SceneAddress?, val bone: String?, val rigId: String)
-
-    private data class LegacyAttachmentKey(
-        val target: SceneAddress?,
-        val bone: String?,
-        val rigId: String,
-        val occurrence: Int,
-    ) {
-        fun deterministicId(prefix: String): UUID {
-            val raw = "$prefix:${target?.toString().orEmpty()}\u0000${bone.orEmpty()}\u0000$rigId\u0000$occurrence"
-            return UUID.nameUUIDFromBytes(raw.toByteArray(StandardCharsets.UTF_8))
-        }
-    }
-
     private val spawnedNodes = LinkedHashMap<UUID, SpawnedNode>()
-    private val spawnedNodeByPath = LinkedHashMap<String, UUID>()
     private val attachedComponents = LinkedHashMap<ComponentKey, AttachedComponent>()
     private val modifiedComponents = LinkedHashSet<ComponentKey>()
     private val overriddenComponentEnabled = LinkedHashSet<ComponentKey>()
@@ -68,11 +46,12 @@ internal class MontageScenePlayer {
         val frameComponentEnabled = LinkedHashSet<ComponentKey>()
         val frameNodeEnabled = LinkedHashSet<SceneObject>()
         val frameNodePoses = LinkedHashSet<SceneObject>()
-        val createdByName = LinkedHashMap<String, SceneObject>()
+        val createdByPath = HashMap<List<ScenePathSegment>, SceneObject>()
 
         applySceneOps(
             root = root,
             moments = moments,
+            createdByPath = createdByPath,
             frameSpawned = frameSpawned,
             frameAttached = frameAttached,
             frameModified = frameModified,
@@ -80,10 +59,8 @@ internal class MontageScenePlayer {
             frameNodeEnabled = frameNodeEnabled,
             frameNodePoses = frameNodePoses,
         )
-        applyLegacyCreatedNodes(root, target, moments, frameSpawned, createdByName)
-        applyLegacyAttachments(root, target, moments, createdByName, frameSpawned, frameAttached)
-        applyDrivenTracks(root, target, moments, createdByName, frameModified)
-        val frameModelVis = applyBoneVisibility(root, target, moments, createdByName, frameNodeEnabled)
+        applyDrivenTracks(root, target, moments, createdByPath, frameAttached, frameModified)
+        val frameModelVis = applyBoneVisibility(root, target, moments, frameNodeEnabled)
 
         restoreModelVisibility(frameModelVis)
         restoreNodeEnabled(frameNodeEnabled)
@@ -102,12 +79,12 @@ internal class MontageScenePlayer {
         restoreModifiedComponents(emptySet())
         detachStaleComponents(emptySet())
         removeStaleNodes(emptySet())
-        spawnedNodeByPath.clear()
     }
 
     private fun applySceneOps(
         root: SceneObject,
         moments: List<MontageMoment>,
+        createdByPath: MutableMap<List<ScenePathSegment>, SceneObject>,
         frameSpawned: MutableSet<UUID>,
         frameAttached: MutableSet<ComponentKey>,
         frameModified: MutableSet<ComponentKey>,
@@ -115,7 +92,6 @@ internal class MontageScenePlayer {
         frameNodeEnabled: MutableSet<SceneObject>,
         frameNodePoses: MutableSet<SceneObject>,
     ) {
-        val createdByPath = HashMap<List<ScenePathSegment>, SceneObject>()
         for (moment in moments) {
             for (sceneOp in moment.montage.sceneOps) {
                 if (!sceneOp.isActive(moment.time)) continue
@@ -206,191 +182,39 @@ internal class MontageScenePlayer {
         }
     }
 
-    private fun applyLegacyCreatedNodes(
-        root: SceneObject,
-        target: PoseTarget?,
-        moments: List<MontageMoment>,
-        frameSpawned: MutableSet<UUID>,
-        createdByName: MutableMap<String, SceneObject>,
-    ) {
-        val origins = LinkedHashMap<String, RigBoneOrigin>()
-        for (moment in moments) origins.putAll(moment.montage.createdNodes)
-        if (origins.isEmpty()) return
-
-        for ((name, origin) in orderCreatedNodes(origins)) {
-            if (resolvePersistentNode(root, target, null, name) != null) continue
-            val parentNode = if (origin.parent == null) {
-                root
-            } else {
-                resolveNode(root, target, null, origin.parent, createdByName) ?: continue
-            }
-            if (parentNode.isRemoved) continue
-
-            val id = spawnedNodeByPath.getOrPut("created:$name") {
-                legacyNodeId("hollowengine:montage_node:$name")
-            }
-            val node = ensureSpawnedNode(
-                parent = parentNode,
-                id = id,
-                preferredName = name,
-                source = null,
-                pose = null,
-                enabled = null,
-                frameSpawned = frameSpawned,
-            ) ?: continue
-            createdByName[name] = node
-
-            var drivenOrigin = origin
-            val relativeTracks = ArrayList<Pair<Float, MontageBoneTrack>>()
-            for (moment in moments) {
-                for (track in moment.montage.bones) {
-                    if (track.property == MontageBoneProperty.VISIBLE) continue
-                    val matches = if (track.target != null) {
-                        resolveNode(root, target, track.target, track.bone, createdByName) === node
-                    } else {
-                        track.bone == name
-                    }
-                    if (!matches) continue
-                    if (track.absoluteOrigin) {
-                        drivenOrigin = drivenOrigin.applyTrack(track.property, track.curves, moment.time, 1f)
-                    } else {
-                        relativeTracks += moment.time to track
-                    }
-                }
-                for (track in moment.montage.tracks) {
-                    if (track.migratedNode != name) continue
-                    val property = legacyPlacementProperty(track.property) ?: continue
-                    val curves = if (property == MontageBoneProperty.SCALE) {
-                        track.curves.firstOrNull { it.channel == 0 }
-                            ?.let { curve -> List(3) { curve.copy(channel = it) } }.orEmpty()
-                    } else {
-                        track.curves
-                    }
-                    drivenOrigin = drivenOrigin.applyTrack(property, curves, moment.time, 1f)
-                }
-            }
-
-            val transform = drivenOrigin.localTransform()
-            for ((time, track) in relativeTracks) {
-                val value = track.valueAt(time)
-                when (track.property) {
-                    MontageBoneProperty.POSITION -> {
-                        transform.translation.set(Vec3f(transform.translation) + value)
-                        transform.markDirty()
-                    }
-
-                    MontageBoneProperty.ROTATION -> {
-                        transform.rotation.set(MutableQuatF(transform.rotation).mul(eulerRotationXyz(value)).norm())
-                        transform.markDirty()
-                    }
-
-                    MontageBoneProperty.SCALE -> {
-                        transform.scale.set(Vec3f(transform.scale) * value)
-                        transform.markDirty()
-                    }
-
-                    MontageBoneProperty.VISIBLE -> Unit
-                }
-            }
-
-            if (!transform.hasSamePoseAs(node.localTransform)) {
-                node.setLocalTransform(transform, persist = false)
-            }
-        }
-    }
-
-    private fun applyLegacyAttachments(
-        root: SceneObject,
-        target: PoseTarget?,
-        moments: List<MontageMoment>,
-        createdByName: Map<String, SceneObject>,
-        frameSpawned: MutableSet<UUID>,
-        frameAttached: MutableSet<ComponentKey>,
-    ) {
-        val occurrences = HashMap<LegacyBucket, Int>()
-        for (moment in moments) {
-            for (attachment in moment.montage.attachments) {
-                val baseSpec = windowedSpec(attachment, moment.time) ?: continue
-                val rigId = attachment.spec.rigId
-                val bucket = LegacyBucket(attachment.target, attachment.bone, rigId)
-                val occurrence = occurrences[bucket] ?: 0
-                occurrences[bucket] = occurrence + 1
-                val attachmentKey = LegacyAttachmentKey(attachment.target, attachment.bone, rigId, occurrence)
-
-                val matchingTracks = moment.montage.tracks.filter { track ->
-                    legacyPlacementProperty(track.property) == null && track.matchesAttachment(attachment)
-                }
-                val driven = driveTracks(baseSpec, matchingTracks, moment.time, 1f)
-                val targetNode = resolveNode(root, target, attachment.target, attachment.bone, createdByName)
-                if (targetNode == null || targetNode.isRemoved) continue
-
-                if (driven is LegacyModel) {
-                    val modelPath = driven.model
-                    val source = SceneSource(modelPath)
-                    if (modelPath.isBlank() || targetNode.hasSourceCycle(source)) continue
-                    val nodeId = attachmentKey.deterministicId("hollowengine:montage_model")
-                    ensureSpawnedNode(
-                        parent = targetNode,
-                        id = nodeId,
-                        preferredName = "montage_model_${driven.id}_$occurrence",
-                        source = source,
-                        pose = null,
-                        enabled = true,
-                        frameSpawned = frameSpawned,
-                    )
-                    continue
-                }
-
-                if (!targetNode.accepts(driven, persistent = false)) continue
-                val componentId = attachmentKey.deterministicId("hollowengine:montage")
-                val key = ComponentKey(targetNode, componentId)
-                val existing = attachedComponents[key]
-                frameAttached += key
-                if (existing != null && existing.node === targetNode && existing.type == driven::class && targetNode.component(
-                        componentId
-                    ) != null && !targetNode.isComponentPersistent(componentId)
-                ) {
-                    targetNode.setComponent(componentId, driven, persist = false)
-                } else {
-                    if (existing != null && !existing.node.isRemoved && !existing.node.scene.isClosed) {
-                        existing.node.detach(existing.id)
-                    }
-                    if (targetNode.component(componentId) == null) {
-                        targetNode.attach(driven, componentId, persistent = false)
-                        attachedComponents[key] = AttachedComponent(targetNode, componentId, driven::class)
-                    }
-                }
-            }
-        }
-    }
-
     private fun applyDrivenTracks(
         root: SceneObject,
         target: PoseTarget?,
         moments: List<MontageMoment>,
-        createdByName: Map<String, SceneObject>,
+        createdByPath: Map<List<ScenePathSegment>, SceneObject>,
+        frameAttached: Set<ComponentKey>,
         frameModified: MutableSet<ComponentKey>,
     ) {
         val nextValues = LinkedHashMap<ComponentKey, Any>()
         for (moment in moments) {
             val grouped = LinkedHashMap<ComponentKey, MutableList<MontageTrack>>()
             for (track in moment.montage.tracks) {
-                if (legacyPlacementProperty(track.property) != null) continue
-                if (moment.montage.attachments.any { track.matchesAttachment(it) }) continue
-                val targetNode = resolveNode(root, target, track.target, track.bone, createdByName) ?: continue
-                if (targetNode.isRemoved || !targetNode.isPersistent) continue
-                val componentId = resolvePersistentComponentId(targetNode, track) ?: continue
-                grouped.getOrPut(ComponentKey(targetNode, componentId)) { ArrayList() }.add(track)
+                val componentId = track.componentId ?: continue
+                val targetNode = resolveTrackNode(root, target, track, createdByPath) ?: continue
+                if (targetNode.isRemoved) continue
+                val key = ComponentKey(targetNode, componentId)
+                if (key !in frameAttached && !targetNode.isComponentPersistent(componentId)) continue
+                grouped.getOrPut(key) { ArrayList() }.add(track)
             }
             for ((key, tracks) in grouped) {
-                val base = nextValues[key] ?: key.node.persistedComponent(key.id) ?: continue
+                val overwrittenThisFrame = key in frameAttached || key in frameModified
+                val base = nextValues[key] ?: if (overwrittenThisFrame) {
+                    key.node.component(key.id)
+                } else {
+                    key.node.persistedComponent(key.id)
+                } ?: continue
                 nextValues[key] = driveTracks(base, tracks, moment.time, moment.weight)
             }
         }
         for ((key, value) in nextValues) {
             if (!key.node.isRemoved && !key.node.scene.isClosed) {
                 key.node.setComponent(key.id, value, persist = false)
-                frameModified += key
+                if (key !in frameAttached) frameModified += key
             }
         }
     }
@@ -399,7 +223,6 @@ internal class MontageScenePlayer {
         root: SceneObject,
         target: PoseTarget?,
         moments: List<MontageMoment>,
-        createdByName: Map<String, SceneObject>,
         frameNodeEnabled: MutableSet<SceneObject>,
     ): Set<SceneObject> {
         val keyedModels = LinkedHashMap<SceneObject, Boolean>()
@@ -407,7 +230,7 @@ internal class MontageScenePlayer {
         for (moment in moments) {
             for (track in moment.montage.bones) {
                 if (track.property != MontageBoneProperty.VISIBLE) continue
-                val node = resolveNode(root, target, track.target, track.bone, createdByName) ?: continue
+                val node = resolvePersistentNode(root, target, track.target, track.bone) ?: continue
                 if (node.isRemoved) continue
                 val visible = track.valueAt(moment.time).x >= 0.5f
                 if (node.modelSource != null) {
@@ -560,19 +383,14 @@ internal class MontageScenePlayer {
         }
     }
 
-    private fun resolveNode(
+    private fun resolveTrackNode(
         root: SceneObject,
         target: PoseTarget?,
-        address: SceneAddress?,
-        boneName: String?,
-        createdByName: Map<String, SceneObject>,
+        track: MontageTrack,
+        createdByPath: Map<List<ScenePathSegment>, SceneObject>,
     ): SceneObject? {
-        if (address != null) {
-            return resolveAddressNode(root, address)
-        }
-        if (boneName == null) return root
-        createdByName[boneName]?.takeUnless { it.isRemoved }?.let { return it }
-        return resolvePersistentNode(root, target, address = null, boneName = boneName)
+        track.target?.let { return resolveAddressNode(root, it) }
+        return resolveOpNode(root, track.path, createdByPath)
     }
 
     private fun resolvePersistentNode(
@@ -605,23 +423,8 @@ internal class MontageScenePlayer {
         return null
     }
 
-    private fun resolvePersistentComponentId(node: SceneObject, track: MontageTrack): UUID? {
-        track.componentId?.let { explicit ->
-            return explicit.takeIf { node.isComponentPersistent(it) && node.persistedComponent(it) != null }
-        }
-        val deterministic = rigComponentId(track.attachment)
-        if (node.isComponentPersistent(deterministic) && node.persistedComponent(deterministic) != null) {
-            return deterministic
-        }
-        for ((id, value) in node.persistedComponents()) {
-            if (safeRigId(value) == track.attachment) return id
-        }
-        return null
-    }
-
     private fun dropClearedReferences() {
         spawnedNodes.clear()
-        spawnedNodeByPath.clear()
         attachedComponents.clear()
         modifiedComponents.clear()
         overriddenComponentEnabled.clear()
@@ -630,58 +433,8 @@ internal class MontageScenePlayer {
         overriddenModelVisibility.clear()
     }
 
-    private fun orderCreatedNodes(origins: Map<String, RigBoneOrigin>): List<Pair<String, RigBoneOrigin>> {
-        val remaining = origins.toMutableMap()
-        val ordered = ArrayList<Pair<String, RigBoneOrigin>>(origins.size)
-        while (remaining.isNotEmpty()) {
-            val ready = remaining.filterValues { origin ->
-                val parent = origin.parent
-                parent == null || parent !in remaining
-            }
-            if (ready.isEmpty()) {
-                for ((name, origin) in remaining) ordered += name to origin
-                break
-            }
-            for ((name, origin) in ready) {
-                ordered += name to origin
-                remaining.remove(name)
-            }
-        }
-        return ordered
-    }
-
-    private fun windowedSpec(attachment: MontageAttachment, time: Float): Any? {
-        val window = attachment.windows.firstOrNull { it.contains(time) }
-        return when (val spec = attachment.spec) {
-            is Sound -> {
-                if (window == null) spec.copy(playing = false, clock = null)
-                else spec.copy(playing = true, clock = time - window.start)
-            }
-
-            is VfxComponent -> {
-                if (window == null) spec.copy(emitting = false) else spec
-            }
-
-            else -> spec.takeIf { window != null }
-        }
-    }
-
-    private fun MontageTrack.matchesAttachment(attachment: MontageAttachment): Boolean {
-        if (this.attachment != attachment.spec.rigId) return false
-        return if (target != null && attachment.target != null) {
-            target == attachment.target
-        } else {
-            target == null && attachment.target == null && bone == attachment.bone
-        }
-    }
-
     private fun driveTracks(spec: Any, tracks: List<MontageTrack>, time: Float, weight: Float): Any =
         tracks.fold(spec) { current, track ->
-            RigFields.drive(current, track.property, time, track, weight) ?: current
+            ComponentFields.drive(current, track.property, time, track, weight) ?: current
         }
-
-    private fun safeRigId(spec: Any): String? = if (spec is UnknownRigComponent) spec.id
-    else RigAttachmentTypes.of(spec)?.instanceId(spec)
-
-    private fun legacyNodeId(key: String): UUID = UUID.nameUUIDFromBytes(key.toByteArray(StandardCharsets.UTF_8))
 }

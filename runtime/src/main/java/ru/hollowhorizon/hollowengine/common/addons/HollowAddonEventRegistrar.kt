@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.common.addons
 import io.github.classgraph.ClassGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.job
+import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.events.*
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
 import ru.hollowhorizon.hollowengine.common.network.HollowAddonPacket
@@ -19,6 +21,13 @@ import java.lang.reflect.Modifier
 import kotlin.reflect.KClass
 
 internal object HollowAddonEventRegistrar {
+    private data class AddonScanResult(
+        val listeners: List<String>,
+        val packets: List<String>,
+        val components: List<String>,
+        val runtimes: List<String>,
+    )
+
     fun register(
         artifactFile: File,
         classLoader: ClassLoader,
@@ -27,7 +36,7 @@ internal object HollowAddonEventRegistrar {
         scope: CoroutineScope,
         packagePrefix: String? = null,
     ) {
-        val (annotatedListeners, annotatedPackets, annotatedRuntimes) = ClassGraph()
+        val scanResult = ClassGraph()
             .enableClassInfo()
             .enableAnnotationInfo()
             .enableMethodInfo()
@@ -36,19 +45,20 @@ internal object HollowAddonEventRegistrar {
             .overrideClassLoaders(classLoader)
             .overrideClasspath(artifactFile)
             .scan().use { scan ->
-                Triple(
-                    scan.getClassesWithMethodAnnotation(SubscribeEvent::class.java.name).names.toList(),
-                    scan.getClassesWithAnnotation(HollowPacketHandler::class.java.name).names.toList(),
-                    scan.getClassesWithAnnotation(Runtime::class.java.name).names.toList(),
+                AddonScanResult(
+                    listeners = scan.getClassesWithMethodAnnotation(SubscribeEvent::class.java.name).names.toList(),
+                    packets = scan.getClassesWithAnnotation(HollowPacketHandler::class.java.name).names.toList(),
+                    components = scan.getClassesWithAnnotation(Registerable::class.java.name).names.toList(),
+                    runtimes = scan.getClassesWithAnnotation(Runtime::class.java.name).names.toList(),
                 )
             }
 
-        annotatedListeners.filter { packagePrefix == null || it.startsWith(packagePrefix) }.forEach { className ->
+        scanResult.listeners.filter { packagePrefix == null || it.startsWith(packagePrefix) }.forEach { className ->
             val type = Class.forName(className, false, classLoader)
             registerType(type, entrypoint, scope)
         }
 
-        annotatedPackets.filter { packagePrefix == null || it.startsWith(packagePrefix) }.forEach { className ->
+        scanResult.packets.filter { packagePrefix == null || it.startsWith(packagePrefix) }.forEach { className ->
             val type = Class.forName(className, false, classLoader)
             require(HollowAddonPacket::class.java.isAssignableFrom(type)) {
                 "Addon packet must implement HollowAddonPacket: ${type.name}"
@@ -56,8 +66,14 @@ internal object HollowAddonEventRegistrar {
             HollowAddonPacketRegistry.register(addonId, type.asSubclass(HollowAddonPacket::class.java))
         }
 
+        scanResult.components.filter { packagePrefix == null || it.startsWith(packagePrefix) }.forEach { className ->
+            val type = Class.forName(className, false, classLoader)
+            val handle = ComponentDescriptorRegistry.registerAnnotated(type)
+            scope.coroutineContext.job.invokeOnCompletion { handle.close() }
+        }
+
         val lookup = MethodHandles.lookup()
-        annotatedRuntimes.filter { packagePrefix == null || it.startsWith(packagePrefix) }.forEach { className ->
+        scanResult.runtimes.filter { packagePrefix == null || it.startsWith(packagePrefix) }.forEach { className ->
             val type = Class.forName(className, false, classLoader)
             val annotation = type.getAnnotation(Runtime::class.java) ?: return@forEach
             if (annotation.side == LogicalSide.CLIENT && !isPhysicalClient) return@forEach

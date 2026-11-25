@@ -1,5 +1,3 @@
-@file:UseSerializers(RigComponentSerializer::class)
-
 package ru.hollowhorizon.hollowengine.common.models
 
 import kotlinx.serialization.*
@@ -20,9 +18,6 @@ import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 import ru.hollowhorizon.hollowengine.common.scene.PrefabOp
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
-import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyNodePlacement
-import ru.hollowhorizon.hollowengine.common.scene.migration.hadLegacyPlacement
-import ru.hollowhorizon.hollowengine.common.scene.migration.legacyPlacementNode
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
@@ -30,9 +25,12 @@ import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.*
 
+/** One montage as it plays this frame: where in it, and how much it counts. */
+class MontageMoment(val montage: Montage, val time: Float, val weight: Float)
+
 /**
- * One authored action laid out on a timeline: clips of the model it plays on, things it hangs on the
- * model's rig for a while, fields of what hangs there it animates, and named events.
+ * One authored action laid out on a timeline: clips of the model it plays on, scene operations
+ * it applies to the target scene subtree for a while, fields of components it animates, and named events.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -40,12 +38,10 @@ data class Montage(
     val previewModel: String = "",
     val duration: Float = 1f,
     val clips: List<MontageClip> = emptyList(),
-    val attachments: List<MontageAttachment> = emptyList(),
     val tracks: List<MontageTrack> = emptyList(),
     val bones: List<MontageBoneTrack> = emptyList(),
     val events: List<MontageEvent> = emptyList(),
     val sections: List<PlaybackSection> = emptyList(),
-    val createdNodes: Map<String, RigBoneOrigin> = emptyMap(),
     val sceneOps: List<MontageSceneOp> = emptyList(),
     @EncodeDefault private val formatVersion: Int = 1,
 ) {
@@ -89,16 +85,6 @@ data class MontageClip(
     val weight: List<VfxKey> = emptyList(),
 ) {
     val end: Float get() = start + length
-}
-
-@Serializable
-data class MontageAttachment(
-    val bone: String? = null,
-    val spec: Any,
-    val windows: List<MontageWindow> = listOf(MontageWindow()),
-    val target: SceneAddress? = null,
-) {
-    fun isActive(time: Float): Boolean = windows.any { it.contains(time) }
 }
 
 /** A prefab/scene operation active during [windows] of a montage (non-persisted runtime effect). */
@@ -326,21 +312,18 @@ data class MontageBoneTrack(
 }
 
 /**
- * One field of one attachment the montage animates: of its own or of the model's rig, found by [bone] and
- * [attachment] id (or [target] and [componentId] on native scenes). [property] names the field as the attachment
- * is stored; one curve per number in it. While the montage plays, the field takes the track's value over what is authored.
+ * One field of one component the montage animates: found by [target] or relative [path] and [componentId].
+ * [property] names the field as the component is stored; one curve per number in it. While the montage plays,
+ * the field takes the track's value over what is authored.
  */
 @Serializable
 data class MontageTrack(
-    val bone: String? = null,
-    val attachment: String,
+    val target: SceneAddress? = null,
+    val path: List<ScenePathSegment> = emptyList(),
+    val componentId: @Serializable(ForUuid::class) UUID? = null,
     val property: String,
     val curves: List<VfxTrackCurve> = emptyList(),
-    val target: SceneAddress? = null,
-    val componentId: @Serializable(ForUuid::class) UUID? = null,
-) {
-    internal val migratedNode by lazy(LazyThreadSafetyMode.PUBLICATION) { legacyPlacementNode(bone, attachment) }
-}
+)
 
 /** A named moment of the montage, for scripts to act on and for its sections to jump to. */
 typealias MontageEvent = TimelineEvent
@@ -469,41 +452,12 @@ object MontageFormat {
 
     private val json: Json get() = built.file
 
-    /** Every field of an attachment, defaults too, for animating them by name; see [RigFields]. */
+    /** Every field of a component, defaults too, for animating them by name; see [ComponentFields]. */
     internal val fields: Json get() = built.fields
 
     fun read(text: String): Montage {
         if (text.isBlank()) return Montage.EMPTY
-        val format = json
-        val data = format.parseToJsonElement(text)
-        val montage = format.decodeFromJsonElement(Montage.serializer(), data)
-        if (data !is JsonObject || "formatVersion" in data) return montage
-        val stored = data["attachments"] as? JsonArray ?: return montage
-        val nodes = LinkedHashMap(montage.createdNodes)
-        val renamed = HashMap<Pair<String?, String>, String>()
-        val attachments = montage.attachments.mapIndexed { index, attachment ->
-            if (!attachment.spec.hadLegacyPlacement()) return@mapIndexed attachment
-            val key = attachment.bone to attachment.spec.rigId
-            val name = legacyPlacementNode(key.first, key.second)
-            val spec = (stored.getOrNull(index) as? JsonObject)?.get("spec")
-            val placement = spec?.let { format.decodeFromJsonElement(LegacyNodePlacement.serializer(), it) }
-                ?: LegacyNodePlacement()
-            nodes[name] = placement.origin(attachment.bone)
-            renamed[key] = name
-            attachment.copy(bone = name)
-        }
-        val bones = montage.bones.toMutableList()
-        val tracks = montage.tracks.mapNotNull { track ->
-            val bone = renamed[track.bone to track.attachment] ?: return@mapNotNull track
-            val property = legacyPlacementProperty(track.property) ?: return@mapNotNull track.copy(bone = bone)
-            val curves = if (property == MontageBoneProperty.SCALE) {
-                track.curves.firstOrNull { it.channel == 0 }?.let { curve -> List(3) { curve.copy(channel = it) } }
-                    .orEmpty()
-            } else track.curves
-            bones += MontageBoneTrack(bone, property, curves, absoluteOrigin = true)
-            null
-        }
-        return montage.copy(attachments = attachments, tracks = tracks, bones = bones, createdNodes = nodes)
+        return json.decodeFromString(Montage.serializer(), text)
     }
 
     fun write(montage: Montage): String = json.encodeToString(Montage.serializer(), montage)

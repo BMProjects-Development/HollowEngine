@@ -1,9 +1,15 @@
 package ru.hollowhorizon.hollowengine.common.attachments.components
 
+import kotlinx.serialization.InternalSerializationApi
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
+import kotlinx.serialization.serializerOrNull
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.api.LooseOnDeath
+import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeTypes
 import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerTypes
 import ru.hollowhorizon.hollowengine.common.models.AnimatorStateTypes
@@ -13,10 +19,12 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeTypes
 import ru.hollowhorizon.hollowengine.common.registry.system.MutableRegistry
 import ru.hollowhorizon.hollowengine.common.registry.system.RegistryManager
 import ru.hollowhorizon.hollowengine.common.registry.system.RegistryState
+import ru.hollowhorizon.hollowengine.common.utils.JavaHacks
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.reflect.KClass
 import kotlin.reflect.full.createInstance
+import kotlin.reflect.full.findAnnotation
 
 enum class ComponentPersistencePolicy {
     PERSIST,
@@ -64,6 +72,37 @@ object ComponentDescriptorRegistry :
         mutableRegistry.bake()
         TagModuleRevision.invalidate()
         return descriptor
+    }
+
+    @OptIn(InternalSerializationApi::class)
+    internal fun registerAnnotated(type: Class<*>): ExtensionHandle {
+        val component = type.kotlin
+        val serializer = component.serializerOrNull() ?: error("${type.simpleName} must be serializable!")
+        val key = component.findAnnotation<SerialName>()?.value?.rl
+            ?: error("@SerialName not found for class ${type.simpleName}")
+        val descriptor = register(
+            ComponentDescriptor(
+                id = key,
+                value = component,
+                serializer = JavaHacks.forceCast(serializer),
+                persistencePolicy = if (type.hasAnnotationNamed(LooseOnDeath::class)) {
+                    ComponentPersistencePolicy.LOOSE_ON_DEATH
+                } else {
+                    ComponentPersistencePolicy.PERSIST
+                },
+                syncPolicy = if (type.hasAnnotationNamed(Syncable::class)) {
+                    ComponentSyncPolicy.SYNC
+                } else {
+                    ComponentSyncPolicy.NONE
+                },
+            )
+        )
+        return ExtensionHandle { unregisterDescriptor(descriptor.id) }
+    }
+
+    private fun Class<*>.hasAnnotationNamed(annotationClass: KClass<out Annotation>): Boolean {
+        val expectedName = annotationClass.java.name
+        return declaredAnnotations.any { it.annotationClass.java.name == expectedName }
     }
 
     /**

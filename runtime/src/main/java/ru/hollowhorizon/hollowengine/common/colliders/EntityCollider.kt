@@ -4,16 +4,11 @@ import net.minecraft.util.Mth
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.phys.Vec3
-import ru.hollowhorizon.hollowengine.client.models.internal.Model
-import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.hostYawDegrees
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.hasModelArmature
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import kotlin.math.sqrt
 
@@ -25,55 +20,14 @@ class EntityCollider(
     val volume: ColliderVolume,
 )
 
-internal val ModelRig.colliders: List<Pair<String?, Collider>>
-    get() = allAttachments().mapNotNull { (bone, spec) -> (spec as? Collider)?.let { bone to it } }
-
-fun ModelRig.hasColliders(modes: (ColliderModes) -> Boolean = { true }): Boolean =
-    attachments.any { it is Collider && modes(it.modes) } || bones.values.any { bone ->
-        bone.attachments.any {
-            it is Collider && modes(it.modes)
-        }
-    }
-
-/**
- * Places every collider of the rig on the current [pose]. [toEntity] carries model space to the
- * world around [origin], the entity's position, which is added last to stay precise far from spawn.
- */
-internal fun ModelRig.placeCollidersOnPose(
-    pose: Collection<SceneObject>,
-    toEntity: Mat4f,
-    origin: Vec3,
-    modelMatrix: Mat4f? = null,
-    alignedScaleMatrix: Mat4f = toEntity,
-): List<EntityCollider> {
-    val placed = colliders
-    if (placed.isEmpty()) return emptyList()
-
-    val nodes = pose.associateBy { it.poseName }
-    val onModel = modelMatrix?.let { toEntity.mul(it, MutableMat4f()) } ?: toEntity
-    return placed.mapNotNull { (bone, spec) ->
-        val holder = if (bone == null) onModel else {
-            val node = nodes[bone] ?: return@mapNotNull null
-            if (!node.acceptsPose) return@mapNotNull null
-            toEntity.mul(node.worldTransform, MutableMat4f())
-        }
-        EntityCollider(spec.id, bone, spec, spec.place(holder, alignedScaleMatrix, origin))
-    }
-}
-
 /**
  * Places every enabled [Collider] in this active [SceneObject] branch onto the world
  * around [origin]. [toEntity] transforms scene space to linear world space around [origin].
- *
- * When [includeModelRigs] is false, colliders overlaid from mounted model rigs are skipped so
- * tick-based collider tracks can combine posed models with standalone `SceneObject` colliders without
- * duplicating mounted models.
  */
 internal fun SceneObject.placeSceneColliders(
     toEntity: Mat4f,
     origin: Vec3,
     alignedScaleMatrix: Mat4f = toEntity,
-    includeModelRigs: Boolean = true,
 ): List<EntityCollider> {
     if (isRemoved || !isActive) return emptyList()
     val placed = ArrayList<EntityCollider>()
@@ -90,7 +44,6 @@ internal fun SceneObject.placeSceneColliders(
             val boneName = if (node.modelSource != null) node.poseName else null
             for ((id, component) in node.components) {
                 if (component !is Collider || !node.componentEnabled(id)) continue
-                if (!includeModelRigs && id in node.rigOverlayComponentIds.orEmpty()) continue
                 val transform = holder ?: toEntity.mul(node.worldTransform, MutableMat4f()).also { holder = it }
                 val alignedScale = if (node.modelSource == null) transform else nextModelScale
                 placed += EntityCollider(component.id, boneName, component, component.place(transform, alignedScale, origin))
@@ -102,12 +55,24 @@ internal fun SceneObject.placeSceneColliders(
     return placed
 }
 
+/** Whether any active node in this [SceneObject] subtree holds an enabled [Collider] component. */
+internal fun SceneObject.hasActiveColliders(): Boolean {
+    if (isRemoved || !isActive) return false
+    if (modelSource == null || acceptsPose) {
+        for ((id, component) in components) {
+            if (component is Collider && componentEnabled(id)) return true
+        }
+    }
+    for (child in physicalChildren) {
+        if (child.hasActiveColliders()) return true
+    }
+    return false
+}
+
 /**
  * Collects every enabled [Collider] in this active [SceneObject] branch.
  */
-internal fun SceneObject.collectSceneColliderSpecs(
-    includeModelRigs: Boolean = true,
-): List<Pair<String?, Collider>> {
+internal fun SceneObject.collectSceneColliderSpecs(): List<Pair<String?, Collider>> {
     if (isRemoved || !isActive) return emptyList()
     val specs = ArrayList<Pair<String?, Collider>>()
     fun visit(node: SceneObject) {
@@ -116,7 +81,6 @@ internal fun SceneObject.collectSceneColliderSpecs(
             val boneName = if (node.modelSource != null) node.poseName else null
             for ((id, component) in node.components) {
                 if (component is Collider && node.componentEnabled(id)) {
-                    if (!includeModelRigs && id in node.rigOverlayComponentIds.orEmpty()) continue
                     specs += boneName to component
                 }
             }
@@ -145,15 +109,9 @@ private fun Collider.frame(holder: Mat4f, toEntity: Mat4f, origin: Vec3): Collid
     )
 }
 
-/** [fitEntityBox] around the colliders [rig] hangs on [model] standing at rest, placed by [modelMatrix]. */
-internal fun fitEntityBox(model: Model, rig: ModelRig, modelMatrix: Mat4f): Pair<Float, Float>? {
-    if (!rig.hasColliders()) return null
-    val scene = Scene(SceneContext.CLIENT_DATA)
-    return scene.use {
-        val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
-        fitEntityBox(rig.placeCollidersOnPose(instance.poseNodes, modelMatrix, Vec3.ZERO))
-    }
-}
+/** [fitEntityBox] around the enabled `Collider` components under [root], placed by [toEntity]. */
+internal fun fitEntityBox(root: SceneObject, toEntity: Mat4f = Mat4f.IDENTITY): Pair<Float, Float>? =
+    fitEntityBox(root.placeSceneColliders(toEntity, Vec3.ZERO))
 
 /**
  * A square entity box, width to height, around [colliders] placed relative to the entity's feet. The

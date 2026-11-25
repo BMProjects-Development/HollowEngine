@@ -155,7 +155,6 @@ object RenderManager {
             if (SceneAnimators.animatorFor(mount) == null) {
                 driver.animator.configure(HollowModelManager.animatorOf(mount.location))
             }
-            driver.syncOverlayRig(mount, mount.rig)
             if (driver.posedFrame == frame) continue
 
             val lastBounds = if (frustum != null && culled && driver.hasPose) mount.calculateBounds() else null

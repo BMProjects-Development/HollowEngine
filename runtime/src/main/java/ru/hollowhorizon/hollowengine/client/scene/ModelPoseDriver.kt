@@ -5,7 +5,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEva
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePipeline
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.RigAssets
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.RigGroundingState
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.setMeshStretchScale
 import ru.hollowhorizon.hollowengine.client.vfx.vfx
@@ -15,7 +14,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 
 /**
- * Drives animation, montages, rig pose offsets, and IK constraints on a mounted [ClientModelMount].
+ * Drives animation, montages, and IK constraints on a mounted [ClientModelMount].
  *
  * Shared by [ClientModelAnimator] (native `AnimatorComponent`), IDE previews (`UiModel`), and the
  * legacy `Entity` animation path in `RenderManager`. Models without animation do not need a driver.
@@ -31,11 +30,7 @@ internal class ModelPoseDriver(
     private val grounding = RigGroundingState()
     private val montagePlayer = MontageScenePlayer()
 
-    private var baseRig: ModelRig = ModelRig.EMPTY
-    private var instanceRig: ModelRig? = null
-    private var assetRig: ModelRig? = null
-
-    private var settledRig: ModelRig? = null
+    private var settled = false
     private var settledModel: AssetModel? = null
     private var settledSceneRevision = 0
     private var settledParentRevision = 0
@@ -51,17 +46,7 @@ internal class ModelPoseDriver(
 
     val hasPose: Boolean get() = posedFrame != Long.MIN_VALUE
 
-    /** Applies an overlay rig (e.g. legacy entity `.rig` overrides) onto [mount]. */
-    fun syncOverlayRig(mount: ClientModelMount, overlay: ModelRig) {
-        val asset = RigAssets.of(mount.location)
-        if (overlay === instanceRig && asset === assetRig) return
-        instanceRig = overlay
-        assetRig = asset
-        baseRig = asset.overlay(overlay)
-        mount.rig = baseRig
-    }
-
-    /** Advances animation, montages, rig poses, and IK constraints for [mount] once per [frame]. */
+    /** Advances animation, montages, and IK constraints for [mount] once per [frame]. */
     fun update(mount: ClientModelMount, context: AnimatorEvaluationContext, frame: Long = TickHandler.renderFrame) {
         if (!mount.isMounted) return
         if (posedFrame == frame) return
@@ -94,14 +79,13 @@ internal class ModelPoseDriver(
         pipeline.evaluate(poseTarget, context)
         montagePlayer.apply(root, poseTarget, context.montages)
         if (readsEffectAnim) effectAnimation = context
-        mount.sceneInstance.applyRigPose(mount.rig)
-        mount.sceneInstance.applyRigConstraints(mount.rig, context, grounding, ::scaleNodeMeshes)
+        mount.sceneInstance.applyRigConstraints(context, grounding, ::scaleNodeMeshes)
         mount.sceneInstance.applyAuthoredConstraints()
         mount.markPosed()
 
         val hasEffects = clientContext?.vfx?.hasDraws == true
-        val still = pipeline.isEmpty && !hasEffects && mount.rig.ikChains().isEmpty() && !hasNativeIkChains(mount) && !montagePlayer.isActive
-        settledRig = if (still) mount.rig else null
+        val still = pipeline.isEmpty && !hasEffects && !hasNativeIkChains(mount) && !montagePlayer.isActive
+        settled = still
         settledModel = mount.model
         settledSceneRevision = root.branchRevision
         settledParentRevision = parentRevision
@@ -111,7 +95,7 @@ internal class ModelPoseDriver(
     fun reset() {
         montagePlayer.clear()
         pipeline.resetTiming()
-        settledRig = null
+        settled = false
         settledModel = null
         settledPipelineRevision = Int.MIN_VALUE
         posedFrame = Long.MIN_VALUE
@@ -120,11 +104,10 @@ internal class ModelPoseDriver(
     }
 
     private fun isSettled(mount: ClientModelMount): Boolean =
-        settledRig != null &&
+        settled &&
             !montagePlayer.isActive &&
             pipeline.isEmpty &&
             settledPipelineRevision == pipeline.revision &&
-            settledRig === mount.rig &&
             settledModel === mount.flow.value
 
     private fun hasNativeIkChains(mount: ClientModelMount): Boolean = mount.scenePoseNodes.values.any { node ->

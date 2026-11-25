@@ -3,31 +3,61 @@ package ru.hollowhorizon.hollowengine.common.colliders
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.Level
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.ServerColliderPoses.HISTORY_TICKS
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
+import ru.hollowhorizon.hollowengine.common.models.ServerModelArmature
+import ru.hollowhorizon.hollowengine.common.models.hasActiveMontages
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.sceneModels
+import java.util.Collections
+import java.util.IdentityHashMap
 
 /**
  * Where the colliders of every entity are on the server, tick by tick.
  *
- * The server runs the animator the client draws with, so an animated limb is where players saw it, and
- * keeps the last [HISTORY_TICKS] ticks: a client sees the world late by its ping, and what it claims to
- * have hit is checked against the ticks it could have been looking at.
+ * The server evaluates animation directly onto the entity's [SceneObject] hierarchy, so animated bones and
+ * colliders live in the same scene structure as on the client and keep the last [HISTORY_TICKS] ticks for
+ * lag-compensated hit verification.
  */
 object ServerColliderPoses {
     const val HISTORY_TICKS = 10
 
-    private val rigs = EntityRigs { model -> ServerColliderAssets.of(model).rig }
-
     private val tracks = ColliderPoseTracks(
         HISTORY_TICKS,
-        assetsOf = { model -> ServerColliderAssets.of(model).pose },
-        rigOf = { entity, node -> rigs.of(entity, node) },
-        posedAnyway = { model -> ServerColliderAssets.of(model).runsOnServer },
+        shouldTrack = ::shouldTrackEntity,
+        poseBeforeRead = ::poseModels,
     )
+
+    private fun shouldTrackEntity(entity: Entity, root: SceneObject): Boolean =
+        root.hasActiveColliders() ||
+            root.hasActiveMontages() ||
+            entity.sceneModels().any { ServerColliderAssets.runsOnServer(it.model) }
+
+    private fun poseModels(
+        entity: Entity,
+        root: SceneObject,
+        drivers: MutableMap<SceneObject, ServerModelPoseDriver>,
+    ) {
+        val models = entity.sceneModels()
+        val activeOwners = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
+        for (ref in models) {
+            activeOwners.add(ref.owner)
+            val instance = ServerModelArmature.ofRoot(ref.owner)?.ensureMounted() ?: continue
+            val driver = drivers.getOrPut(ref.owner) { ServerModelPoseDriver() }
+            driver.update(entity, root, ref.owner, instance, ServerColliderAssets.animatorOf(ref.model))
+        }
+        val iterator = drivers.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.key !in activeOwners) {
+                entry.value.reset()
+                iterator.remove()
+            }
+        }
+    }
 
     /** The entities of each level with colliders, and those whose colliders act on bodies, as of the last tick. */
     private val hosts = HashMap<Level, List<ColliderHost>>()
@@ -41,13 +71,8 @@ object ServerColliderPoses {
         if (entity.level().isClientSide) emptyList() else tracks.track(entity)?.history.orEmpty()
 
     /** All collider specs across [entity]'s models and standalone scene objects. */
-    fun specs(entity: Entity): List<Pair<String?, Collider>> = rigs.allSpecs(entity)
-
-    /** The rig of [entity]'s first model with what it hangs on it, the colliders of nested models gathered in. */
-    fun rig(entity: Entity): ModelRig? {
-        val node = entity.sceneModels().firstOrNull() ?: return null
-        return rigs.of(entity, node)
-    }
+    fun specs(entity: Entity): List<Pair<String?, Collider>> =
+        entity.sceneObjectOrNull?.collectSceneColliderSpecs().orEmpty()
 
     internal fun hostsIn(level: Level): List<ColliderHost> = hosts[level].orEmpty()
 

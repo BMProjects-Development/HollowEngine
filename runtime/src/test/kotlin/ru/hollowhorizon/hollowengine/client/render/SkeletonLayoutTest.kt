@@ -7,9 +7,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 import ru.hollowhorizon.hollowengine.client.models.internal.Skin
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
-import ru.hollowhorizon.hollowengine.common.models.RigBone
-import ru.hollowhorizon.hollowengine.common.models.RigBoneOrigin
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
@@ -51,14 +48,8 @@ class SkeletonLayoutTest {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("actor")
             val bodyInstance = ModelSceneInstance.create(root, "body", bodyModel)
-            bodyInstance.setRigBones(
-                ModelRig(
-                    bones = mapOf(
-                        "weapon_grip" to RigBone(origin = RigBoneOrigin(parent = "hand", offset = Vec3f(1f, 0f, 0f))),
-                    ),
-                ),
-            )
-            val gripNode = bodyInstance.poseNodes.single { it.poseName == "weapon_grip" }
+            val handNode = bodyInstance.poseNodes.single { it.poseName == "hand" }
+            val gripNode = handNode.create("weapon_grip").apply { localTransform.translate(1f, 0f, 0f) }
             ModelSceneInstance.create(gripNode, "sword", swordModel)
             val packHolder = root.create("back").apply { localTransform.translate(0f, 1f, -0.5f) }
             ModelSceneInstance.create(packHolder, "backpack", backpackModel)
@@ -67,21 +58,19 @@ class SkeletonLayoutTest {
             assertTrue("pelvis" in bones)
             assertTrue("chest" in bones)
             assertTrue("hand" in bones)
-            assertTrue("weapon_grip" in bones, "Rig-added bone must remain in skinned skeleton")
             assertTrue("hilt" in bones, "Nested model skeleton must appear")
             assertTrue("blade" in bones)
             assertTrue("pack_root" in bones, "Second model skeleton must appear")
             assertTrue("strap" in bones)
 
-            assertEquals(1f, bones.getValue("weapon_grip").head.x, 1e-4f)
-            assertEquals(2f, bones.getValue("weapon_grip").head.y, 1e-4f)
+            assertEquals(1f, bones.getValue("hilt").head.x, 1e-4f)
+            assertEquals(2f, bones.getValue("hilt").head.y, 1e-4f)
             assertEquals(3.5f, bones.getValue("blade").head.y, 1e-4f)
             assertEquals(-0.5f, bones.getValue("pack_root").head.z, 1e-4f)
 
-            val handNode = bodyInstance.poseNodes.single { it.poseName == "hand" }
             handNode.localTransform.rotate(90f.deg, Vec3f.Z_AXIS)
             val rotatedBones = SkeletonLayout.of(root).associateBy { it.name }
-            assertEquals(3f, rotatedBones.getValue("weapon_grip").head.y, 1e-4f)
+            assertEquals(3f, rotatedBones.getValue("hilt").head.y, 1e-4f)
         }
     }
 }

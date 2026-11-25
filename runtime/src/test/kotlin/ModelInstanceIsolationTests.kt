@@ -23,16 +23,11 @@ import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.models.Mesh as MeshComponent
-import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import ru.hollowhorizon.hollowengine.common.models.Montage
 import ru.hollowhorizon.hollowengine.common.models.MontageAssets
 import ru.hollowhorizon.hollowengine.common.models.MontageBoneProperty
 import ru.hollowhorizon.hollowengine.common.models.MontageBoneTrack
 import ru.hollowhorizon.hollowengine.common.models.MontageLayerSpec
-import ru.hollowhorizon.hollowengine.common.models.RigBone
-import ru.hollowhorizon.hollowengine.common.models.RigBoneOrigin
-import ru.hollowhorizon.hollowengine.common.models.RigPose
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.scene.Scene as ObjectScene
@@ -138,7 +133,7 @@ class ModelInstanceIsolationTests {
     }
 
     @Test
-    fun `removed model scene is not recreated by resource or rig updates`() {
+    fun `removed model scene is not recreated by resource updates`() {
         val flow = MutableStateFlow(modelWith(PbrMaterial(), floatArrayOf()))
         val mount = mountModelFlow(flow)
         val driver = ModelPoseDriver()
@@ -149,7 +144,6 @@ class ModelInstanceIsolationTests {
 
         driver.update(mount, contextAt(1f), frame = 1L)
         mount.ensureReady()
-        mount.rig = ModelRig(bones = mapOf("extra" to RigBone(origin = RigBoneOrigin())))
 
         assertTrue(root.isRemoved)
         assertNull(mount.findNode("Root"))
@@ -181,11 +175,10 @@ class ModelInstanceIsolationTests {
     }
 
     @Test
-    fun `nested model scene survives parent asset and rig rebuilds`() {
+    fun `nested model scene survives parent asset rebuilds`() {
         val swordAsset = Model(0, listOf(Scene(listOf(NodeDefinition(0, "blade", mutableListOf(), TrsTransformF())))), emptySet())
         val swordLoc = "test:models/sword_nested.gltf"
         testModelFlowResolver = { loc -> if (loc == swordLoc) MutableStateFlow(swordAsset) else null }
-        ModelPrefabImporter.invalidate()
         try {
             fun model(offset: Float): Model {
                 val hand = NodeDefinition(1, "hand", mutableListOf(), TrsTransformF())
@@ -205,10 +198,8 @@ class ModelInstanceIsolationTests {
             assertSame(hand, nestedRoot.physicalParent)
             first.transform.translate(0f, 1f, 0f)
             val addition = nestedRoot.create("added")
-            val moved = RigPose(position = Vec3f(0f, 2f, 0f))
-            attachment.rig = ModelRig(bones = mapOf("hand" to RigBone(pose = moved)))
             attachment.sceneInstance.resetPose()
-            attachment.sceneInstance.applyRigPose(attachment.rig)
+            hand.localTransform.translate(0f, 2f, 0f)
             attachment.sceneInstance.applyAuthoredConstraints()
 
             assertSame(hand, attachment.findNode("hand"))
@@ -225,17 +216,12 @@ class ModelInstanceIsolationTests {
             assertSame(nestedRoot, afterReload.sceneRoot)
             assertTrue(addition in nestedRoot.children)
 
-            attachment.rig = attachment.rig.copy(bones = attachment.rig.bones + ("extra" to RigBone(origin = RigBoneOrigin("hand"))))
-            val afterRigChange = ClientModelMount.ofRoot(attachment.findNode("hand")!!.children.single { it === nestedRoot })!!
-            assertSame(first, afterRigChange)
-            assertTrue(addition in nestedRoot.children)
             attachment.findNode("hand")!!.remove()
             assertTrue(nestedRoot.isRemoved)
             assertNull(attachment.findNode("hand"))
             attachment.close()
         } finally {
             testModelFlowResolver = null
-            ModelPrefabImporter.invalidate()
         }
     }
 

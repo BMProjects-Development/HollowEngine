@@ -27,6 +27,14 @@ object BoneGeometry {
         return bounds.mapNotNull { (bone, box) -> box.build()?.let { bone to it } }.toMap()
     }
 
+    /** Measures the vertices of a single skinned [primitive] in the space of each influencing [skin] joint. */
+    internal fun skinnedBounds(primitive: Primitive, skin: Skin): Map<Int, Bounds3f> {
+        if (!primitive.hasSkinning) return emptyMap()
+        val bounds = HashMap<Int, BoundsBuilder>()
+        skinned(primitive, skin, bounds)
+        return bounds.mapNotNull { (bone, box) -> box.build()?.let { bone to it } }.toMap()
+    }
+
     private fun rigid(node: NodeDefinition, primitive: Primitive, bounds: MutableMap<Int, BoundsBuilder>) {
         val local = primitive.localBounds ?: return
         bounds.getOrPut(node.index, ::BoundsBuilder).merge(local)
