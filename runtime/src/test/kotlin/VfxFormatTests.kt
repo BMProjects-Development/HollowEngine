@@ -6,7 +6,7 @@ import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.client.vfx.VfxEnvironment
 import ru.hollowhorizon.hollowengine.client.vfx.VfxExpressionLanguage
 import ru.hollowhorizon.hollowengine.client.vfx.VfxInstance
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.client.vfx.registerVfxDescriptorsForTest
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
@@ -43,17 +43,12 @@ class VfxFormatTests {
 
     @BeforeEach
     fun registerDescriptors() {
-        val types = VfxNodeTypes.all.map { it.specClass.java } + listOf(
+        registeredHandles += registerVfxDescriptorsForTest(
             VfxComponent::class.java,
             VfxCurves::class.java,
             Mesh::class.java,
             Decal::class.java,
         )
-        types.forEach { type ->
-            if (ComponentDescriptorRegistry.descriptorOrNull(type.kotlin) == null) {
-                registeredHandles += ComponentDescriptorRegistry.registerAnnotated(type)
-            }
-        }
     }
 
     @AfterEach

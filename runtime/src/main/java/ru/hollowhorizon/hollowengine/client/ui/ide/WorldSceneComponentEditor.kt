@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import androidx.compose.runtime.*
 import com.mojang.blaze3d.systems.RenderSystem
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.JsonObject
 import net.minecraft.client.Minecraft
 import net.minecraft.nbt.CompoundTag
@@ -12,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.history.SceneEditStep
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxIcons
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxInspectorState
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxNodeEditing
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxNodeSpecFields
@@ -21,6 +23,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.entities.objects.EditWorldScenePacket
@@ -31,7 +34,6 @@ import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeTypes
 import java.util.*
 
 internal fun componentLabel(value: Any): String {
@@ -141,9 +143,23 @@ internal fun sceneNodeActivityItem(node: SceneObject, change: (SceneEdit.Enable)
         change(SceneEdit.Enable(node.address, node.enabled, !node.enabled))
     }
 
+@OptIn(ExperimentalSerializationApi::class)
+internal fun vfxNodeDescriptors(): List<ComponentDescriptor<*>> =
+    ComponentDescriptorRegistry.mapNotNull { holder ->
+        val type = holder.value
+        if (ComponentLabels.isHidden(type.serializer.descriptor) || !VfxNodeSpec::class.java.isAssignableFrom(type.value.java)) {
+            return@mapNotNull null
+        }
+        type
+    }.sortedWith(
+        compareBy<ComponentDescriptor<*>> { it.value != VfxEmitterSpec::class }
+            .thenBy { ComponentLabels.componentName(it.id, it.serializer.descriptor) },
+    )
+
 internal object WorldSceneComponentEditor {
     private var editRevision by mutableIntStateOf(0)
 
+    @OptIn(ExperimentalSerializationApi::class)
     fun addMenu(entity: WorldObjectEntity, root: SceneObject = entity.sceneObject): List<UiDropdownItem> {
         val ownerAddress = if (root === entity.sceneObject) null else root.address
         val nodeMenu =
@@ -173,10 +189,12 @@ internal object WorldSceneComponentEditor {
         val effectMenu = UiDropdownItem(
             "hollowengine.gui.rig_editor.attach_effect_part".lang,
             mark = UiMenuParts.icon(PartIcons.EFFECT),
-            children = VfxNodeTypes.all.mapNotNull { type ->
-                val create = type.createDefault ?: return@mapNotNull null
-                UiDropdownItem(type.titleKey.lang, mark = UiMenuParts.icon(type.icon)) {
-                    val prefab = VfxBranch.singleNodePrefab(type, create())
+            children = vfxNodeDescriptors().map { descriptor ->
+                val label = ComponentLabels.componentName(descriptor.id, descriptor.serializer.descriptor)
+                val icon = ComponentLabels.componentIcon(descriptor.serializer.descriptor) ?: VfxIcons.GROUP
+                UiDropdownItem(label, mark = UiMenuParts.icon(icon)) {
+                    val spec = runCatching { descriptor.create() as? VfxNodeSpec }.getOrNull() ?: return@UiDropdownItem
+                    val prefab = VfxBranch.singleNodePrefab(spec)
                     insertBranch(entity, root, prefab.insertion(root, "effect"))
                 }
             },

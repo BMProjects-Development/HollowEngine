@@ -51,16 +51,11 @@ class VfxNativeAuthoringTest {
 
     @BeforeTest
     fun register() {
-        val types = VfxNodeTypes.all.map { it.specClass.java } + listOf(
+        registeredHandles += registerVfxDescriptorsForTest(
             Mesh::class.java,
             VfxComponent::class.java,
             VfxCurves::class.java,
         )
-        types.forEach { type ->
-            if (ComponentDescriptorRegistry.descriptorOrNull(type.kotlin) == null) {
-                registeredHandles += ComponentDescriptorRegistry.registerAnnotated(type)
-            }
-        }
     }
 
     @AfterTest

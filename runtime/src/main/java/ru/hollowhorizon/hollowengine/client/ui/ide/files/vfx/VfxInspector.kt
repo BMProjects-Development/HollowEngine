@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.componentIcon
+import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PreviewDataSection
 import ru.hollowhorizon.hollowengine.client.ui.inspector.CollapsibleSection
@@ -23,13 +25,12 @@ internal fun vfxNodeInspector(
 ): InspectorTarget {
     val initial = document.node(address)
     val spec = initial?.let(VfxBranch::surfaceSpec)
-    val type = spec?.let(VfxNodeTypes::of)
     val key = address.keyString()
     return InspectorTarget(
         id = "vfx-node-$key",
         title = initial?.name ?: key,
-        subtitle = type?.titleKey?.lang ?: vfxText("node_group"),
-        icon = type?.icon ?: VfxNodeTypes.GROUP_ICON,
+        subtitle = spec?.let(::componentLabel) ?: vfxText("node_group"),
+        icon = spec?.let(::componentIcon) ?: VfxIcons.GROUP,
     ) {
         val live = document.node(address) ?: return@InspectorTarget
         val liveSpec = VfxBranch.surfaceSpec(live)
@@ -264,6 +265,7 @@ internal object VfxIcons {
     private const val ROOT = "hollowengine:textures/gui/icons/vfx/"
 
     const val EFFECT = ROOT + "node_effect.svg"
+    const val GROUP = ROOT + "node_group.svg"
     const val TRANSFORM = ROOT + "transform.svg"
     const val PARTICLE = ROOT + "particle.svg"
     const val SPAWN_ONCE = ROOT + "key.svg"

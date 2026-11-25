@@ -10,6 +10,7 @@ import kotlinx.serialization.modules.SerializersModule
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.TagParser
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeTypes
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSection
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSections
@@ -427,7 +428,7 @@ object MontageFormat {
             cached?.takeIf { it.revision == revision }?.let { return it }
             val module = SerializersModule {
                 ColliderShapeTypes.registerInto(this)
-                VfxNodeTypes.registerInto(this)
+                ComponentDescriptorRegistry.registerVfxNodesInto(this)
                 VfxModuleTypes.registerInto(this)
                 SoundFilterTypes.registerInto(this)
             }

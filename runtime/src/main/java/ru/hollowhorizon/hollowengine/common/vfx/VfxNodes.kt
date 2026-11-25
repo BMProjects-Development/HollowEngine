@@ -21,7 +21,8 @@ data class VfxTransform(
 /**
  * One effect component attached to a [ru.hollowhorizon.hollowengine.common.scene.SceneObject].
  *
- * Node kinds live in [VfxNodeTypes], so an addon can add its own.
+ * Concrete specs are registered as regular `@Registerable` / `@Syncable` components in
+ * [ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry].
  */
 @Serializable
 abstract class VfxNodeSpec {

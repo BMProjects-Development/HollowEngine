@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import net.minecraft.nbt.TagParser
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
@@ -16,6 +17,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.*
+import kotlin.reflect.full.findAnnotation
 
 /** Curves are stored on their targets, so copying a branch preserves their binding. */
 @Registerable
@@ -110,17 +112,37 @@ internal object VfxBranch {
         clock(root)?.timeline?.sections?.forEach { addAll(it.conditions()) }
     }.filter { it.isNotBlank() }.distinct()
 
-    internal fun singleNodePrefab(type: VfxNodeType<*>, spec: VfxNodeSpec): ScenePrefab =
+    internal fun defaultNodeName(spec: VfxNodeSpec): String {
+        val idPath = ComponentDescriptorRegistry.idFor(spec::class)?.path?.substringAfterLast('/')
+            ?: spec::class.findAnnotation<SerialName>()?.value?.substringAfterLast('/')
+        val raw = idPath?.replace('_', ' ')
+            ?: spec::class.simpleName.orEmpty().removePrefix("Vfx").removeSuffix("Spec")
+        return raw.split(' ').filter { it.isNotBlank() }
+            .joinToString(" ") { word -> word.replaceFirstChar(Char::uppercaseChar) }
+            .ifBlank { "Node" }
+    }
+
+    internal fun defaultTransform(spec: VfxNodeSpec): VfxTransform = when (spec) {
+        is VfxSkySpec -> VfxTransform(position = Vec3f(0f, 200f, 0f))
+        else -> VfxTransform.IDENTITY
+    }
+
+    internal fun defaultChildren(spec: VfxNodeSpec): List<Pair<String, () -> VfxNodeSpec>> = when (spec) {
+        is VfxEmitterSpec -> listOf("Plane" to { VfxPlaneSpec() })
+        else -> emptyList()
+    }
+
+    internal fun singleNodePrefab(spec: VfxNodeSpec, name: String = defaultNodeName(spec)): ScenePrefab =
         Scene(SceneContext.CLIENT_DATA).use { scene ->
             val root = scene.create("effect")
             root.attach(VfxComponent(), id = clockId)
-            val node = root.create(type.defaultName)
-            type.defaultTransform.let { t ->
+            val node = root.create(name.ifBlank { "Node" })
+            defaultTransform(spec).let { t ->
                 node.localTransform.setCompositionOf(t.position, eulerRotationXyz(t.rotation), t.scale)
             }
             node.attach(spec, id = settingsId)
             mesh(spec)?.let { node.attach(it, id = meshId) }
-            for ((childName, childSpecFactory) in type.defaultChildren) {
+            for ((childName, childSpecFactory) in defaultChildren(spec)) {
                 val child = node.create(childName)
                 val childSpec = childSpecFactory()
                 child.attach(childSpec, id = settingsId)

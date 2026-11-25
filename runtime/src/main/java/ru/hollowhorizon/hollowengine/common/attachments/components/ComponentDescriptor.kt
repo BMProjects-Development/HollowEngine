@@ -4,6 +4,7 @@ import kotlinx.serialization.InternalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.modules.SerializersModule
+import kotlinx.serialization.modules.SerializersModuleBuilder
 import kotlinx.serialization.modules.polymorphic
 import kotlinx.serialization.serializerOrNull
 import net.minecraft.resources.ResourceLocation
@@ -15,7 +16,7 @@ import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerTypes
 import ru.hollowhorizon.hollowengine.common.models.AnimatorStateTypes
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
 import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
-import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeTypes
+import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import ru.hollowhorizon.hollowengine.common.registry.system.MutableRegistry
 import ru.hollowhorizon.hollowengine.common.registry.system.RegistryManager
 import ru.hollowhorizon.hollowengine.common.registry.system.RegistryState
@@ -152,8 +153,22 @@ object ComponentDescriptorRegistry :
         AnimatorLayerTypes.registerInto(this)
         AnimatorStateTypes.registerInto(this)
         ColliderShapeTypes.registerInto(this)
-        VfxNodeTypes.registerInto(this)
+        registerVfxNodesInto(this)
         VfxModuleTypes.registerInto(this)
         SoundFilterTypes.registerInto(this)
+    }
+
+    fun registerVfxNodesInto(builder: SerializersModuleBuilder) {
+        val specs = map { it.value }.filter { VfxNodeSpec::class.java.isAssignableFrom(it.value.java) }
+        if (specs.isEmpty()) return
+        builder.polymorphic(VfxNodeSpec::class) {
+            specs.forEach { descriptor ->
+                @Suppress("UNCHECKED_CAST")
+                subclass(
+                    descriptor.value as KClass<VfxNodeSpec>,
+                    descriptor.serializer as KSerializer<VfxNodeSpec>,
+                )
+            }
+        }
     }
 }

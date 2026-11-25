@@ -21,7 +21,6 @@ import ru.hollowhorizon.hollowengine.common.utils.serialization.Format
 import ru.hollowhorizon.hollowengine.common.utils.serialization.deserialize
 import ru.hollowhorizon.hollowengine.common.utils.serialization.serialize
 import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
-import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeTypes
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.InputStream
@@ -50,7 +49,7 @@ internal val TagModule
         AnimatorLayerTypes.registerInto(this)
         AnimatorStateTypes.registerInto(this)
         ColliderShapeTypes.registerInto(this)
-        VfxNodeTypes.registerInto(this)
+        ComponentDescriptorRegistry.registerVfxNodesInto(this)
         VfxModuleTypes.registerInto(this)
         SoundFilterTypes.registerInto(this)
 
