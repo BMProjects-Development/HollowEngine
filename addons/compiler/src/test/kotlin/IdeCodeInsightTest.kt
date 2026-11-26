@@ -304,7 +304,7 @@ class IdeCodeInsightTest {
         assertTrue(definition.path.startsWith("decompiled/"), definition.path)
         val spans = javaAnalyzer.highlight(definition.path, definition.text!!, definition.offset).flatMap { it.spans }
         assertTrue(spans.any { (text, style) -> text == "Model" && style.color == TokenType.CLASS }, spans.toString())
-        assertTrue(spans.any { (text, style) -> text == "getRig" && style.color == TokenType.METHOD }, spans.toString())
+        assertTrue(spans.any { (text, style) -> text == "getModel" && style.color == TokenType.METHOD }, spans.toString())
         assertEquals(definition.text, javaAnalyzer.documentText(definition.path), "A restored tab is decompiled again")
     }
 

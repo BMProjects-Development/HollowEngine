@@ -28,7 +28,7 @@ annotation class SharedScript
  * [value] is the host class. On component data, it restricts the component's owner type.
  */
 @Target(AnnotationTarget.FILE, AnnotationTarget.CLASS)
-annotation class Attach(val value: KClass<*>, vararg val additionalOwners: KClass<*>)
+annotation class Attach(val value: KClass<*>)
 
 /**
  * Makes a `*.reload.kts` a client script: it runs only on the physical client, is restarted by every

@@ -198,6 +198,7 @@ object DefaultScriptDefinitions {
                     "ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity",
                     "ru.hollowhorizon.hollowengine.common.attachments.components.*",
                     "ru.hollowhorizon.hollowengine.common.models.*",
+                    "ru.hollowhorizon.hollowengine.common.scene.*",
                     "ru.hollowhorizon.hollowengine.common.colliders.*",
                     "ru.hollowhorizon.hollowengine.common.attachments.api.set",
                     "ru.hollowhorizon.hollowengine.common.utils.rl",

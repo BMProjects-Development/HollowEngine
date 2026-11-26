@@ -1,10 +1,14 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.Serializable
 import net.minecraft.resources.ResourceLocation
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.ServerModelArmature
@@ -27,13 +31,19 @@ interface SceneContext {
     fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) = Unit
     fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) = Unit
 
-    private open class ServerSceneContext(private val hostEntity: Entity? = null) : SceneContext {
+    private open class ServerSceneContext(
+        private val hostEntity: Entity? = null,
+        private val hostScope: CoroutineScope? = null,
+    ) : SceneContext {
         override val side = LogicalSide.SERVER
 
         @Suppress("UNCHECKED_CAST")
         override fun <T : Any> capability(type: KClass<T>): T? = when (type) {
             Entity::class -> hostEntity as T?
             LivingEntity::class -> (hostEntity as? LivingEntity) as T?
+            MinecraftServer::class -> hostEntity?.server as T?
+            ServerLevel::class -> (hostEntity?.level() as? ServerLevel) as T?
+            CoroutineScope::class -> (hostScope ?: hostEntity?.let { AttachmentRegistry.attachmentsOrNull(it)?.scope }) as T?
             else -> null
         }
 
@@ -61,9 +71,13 @@ interface SceneContext {
             LogicalSide.SERVER -> SERVER_DATA
         }
 
-        fun forSide(side: LogicalSide, hostEntity: Entity? = null): SceneContext = when (side) {
+        fun forSide(
+            side: LogicalSide,
+            hostEntity: Entity? = null,
+            hostScope: CoroutineScope? = null,
+        ): SceneContext = when (side) {
             LogicalSide.CLIENT -> ClientSceneContext(hostEntity)
-            LogicalSide.SERVER -> if (hostEntity == null) SERVER else ServerSceneContext(hostEntity)
+            LogicalSide.SERVER -> if (hostEntity == null && hostScope == null) SERVER else ServerSceneContext(hostEntity, hostScope)
         }
     }
 }
@@ -138,6 +152,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     internal fun persistedComponent(id: UUID): Any? = componentSet.persistedComponent(id)
     internal fun persistedComponentEnabled(id: UUID): Boolean = componentSet.persistedComponentEnabled(id)
     internal fun persistedComponents(): Map<UUID, Any> = componentSet.persistedComponents()
+    internal fun componentLifecycle(id: UUID): ComponentLifecycle? = componentSet.lifecycle(id)
     override fun setComponent(id: UUID, value: Any, persist: Boolean) = componentSet.set(id, value, persist)
     override fun componentEnabled(id: UUID): Boolean = componentSet.enabled(id)
     override fun setComponentEnabled(id: UUID, enabled: Boolean, persist: Boolean) =

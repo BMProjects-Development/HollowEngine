@@ -5,16 +5,20 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.Tag
 import net.minecraft.server.MinecraftServer
+import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.addons.project.remote.RemoteProjectService
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.npcs.registry.ServerNpcs
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.SharedScriptClasses
 import ru.hollowhorizon.hollowengine.common.scripting.execution.ScriptRunService
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeManager
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeStopRegistry
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.canonicalNodePath
 import java.nio.file.Path
 import kotlin.reflect.KClass
 
@@ -25,30 +29,58 @@ class ServerRuntimeContext(
     val scope: CoroutineScope =
         CoroutineScope(server.dispatcher + SupervisorJob(server.coroutineScope.coroutineContext[Job]))
     internal val nodeStops = NodeStopRegistry()
-    val nodes = NodeManager(server)
+    private val sceneState: Scene = Scene(object : SceneContext {
+        override val side = LogicalSide.SERVER
+
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : Any> capability(type: KClass<T>): T? = when {
+            type == CoroutineScope::class -> scope as T
+            type.java.isInstance(server) -> type.java.cast(server)
+            else -> null
+        }
+    })
     internal val remoteProject by lazy { RemoteProjectService() }
-    val scriptRuns = ScriptRunService(server, scope, nodes)
+    val scriptRuns = ScriptRunService(server, scope, sceneState)
     val npcs = ServerNpcs(server, levelRoot.resolve("hollowengine").resolve("npcs.dat"))
-    private var sceneState: Scene? = null
     private var disposed = false
 
-    /** Runtime-only server scene; saving and synchronization are not yet implemented. */
     val scene: Scene
         get() {
             check(!disposed) { "Server runtime has been disposed" }
-            return sceneState ?: Scene(object : SceneContext {
-                override val side = LogicalSide.SERVER
-                override fun <T : Any> capability(type: KClass<T>): T? =
-                    if (type.java.isInstance(server)) type.java.cast(server) else null
-            }).also { sceneState = it }
+            return sceneState
         }
 
     fun serialize(tag: CompoundTag) {
-        tag.put("nodes", CompoundTag().also(nodes::serialize))
+        val components = SceneComponentData.write(sceneState, syncOnly = false)
+        if (!components.isEmpty) tag.put(SCENE_COMPONENTS_KEY, components)
     }
 
     fun deserialize(tag: CompoundTag) {
-        nodes.deserialize(tag.getCompound(if (tag.contains("nodes")) "nodes" else "components"))
+        if (tag.contains(SCENE_COMPONENTS_KEY, Tag.TAG_COMPOUND.toInt())) {
+            SceneComponentData.apply(sceneState, tag.getCompound(SCENE_COMPONENTS_KEY), syncOnly = false)
+        }
+        val legacyKey = when {
+            tag.contains(LEGACY_NODES_KEY, Tag.TAG_COMPOUND.toInt()) -> LEGACY_NODES_KEY
+            tag.contains(LEGACY_COMPONENTS_KEY, Tag.TAG_COMPOUND.toInt()) -> LEGACY_COMPONENTS_KEY
+            else -> null
+        } ?: return
+        val legacyNodes = tag.getCompound(legacyKey)
+        val existing = NodeScriptRuntime.paths(sceneState)
+        legacyNodes.allKeys.forEach { key ->
+            if (canonicalNodePath(key) in existing) return@forEach
+            runCatching {
+                NodeScriptRuntime.start(
+                    owner = sceneState,
+                    path = key,
+                    saved = legacyNodes.getCompound(key),
+                    entry = null,
+                    compiled = null,
+                    discardOnFailure = true,
+                )
+            }.onFailure {
+                HollowEngine.LOGGER.error("Error while migrating server node '$key'", it)
+            }
+        }
     }
 
     fun dispose() {
@@ -61,7 +93,7 @@ class ServerRuntimeContext(
                 stopScripts()
             } finally {
                 try {
-                    sceneState?.close()
+                    sceneState.close()
                 } finally {
                     SharedScriptClasses.clearInstances()
                 }
@@ -72,10 +104,16 @@ class ServerRuntimeContext(
     internal fun stopScripts() {
         scriptRuns.dispose()
         try {
-            nodes.dispose()
+            NodeScriptRuntime.detachAll(sceneState)
         } finally {
             scope.cancel()
         }
+    }
+
+    private companion object {
+        const val SCENE_COMPONENTS_KEY = "sceneComponents"
+        const val LEGACY_NODES_KEY = "nodes"
+        const val LEGACY_COMPONENTS_KEY = "components"
     }
 }
 

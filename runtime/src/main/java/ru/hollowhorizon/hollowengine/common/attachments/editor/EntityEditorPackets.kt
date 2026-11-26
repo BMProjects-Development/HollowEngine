@@ -10,6 +10,7 @@ import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.acceptsComponentOwner
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.player.Player
@@ -22,7 +23,7 @@ import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
 import ru.hollowhorizon.hollowengine.common.scripting.NODE_SCRIPT_EXTENSION
 import ru.hollowhorizon.hollowengine.common.scripting.execution.ServerScriptAccessDenied
 import ru.hollowhorizon.hollowengine.common.scripting.execution.canControlServerScripts
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.EntityNodeRuntime
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeAttachTargets
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import ru.hollowhorizon.hollowengine.common.slots.*
@@ -61,12 +62,10 @@ object EntityEditorService {
             isPlayer = entity is Player,
             stored = AttachmentRegistry.entitySnapshot(entity.level(), entity.uuid)?.components.orEmpty(),
             virtual = VirtualComponentRegistry.read(entity),
-            attachedScripts = EntityNodeRuntime.editors(entity),
+            attachedScripts = NodeScriptRuntime.editors(entity),
             availableScripts = files.filter {
-                    it.path.endsWith(".$NODE_SCRIPT_EXTENSION") && NodeAttachTargets.accepts(
-                        it,
-                        entity.javaClass
-                    )
+                    it.path.endsWith(".$NODE_SCRIPT_EXTENSION") &&
+                        (NodeAttachTargets.accepts(it, entity.javaClass) || NodeAttachTargets.accepts(it, SceneObject::class.java))
                 }.map(ScriptRegistry::display).sorted(),
             scriptFiles = files.map(ScriptRegistry::display).sorted(),
             hasSlots = entity is LivingEntity,
@@ -145,7 +144,7 @@ class EntityNodeScriptPacket(val entityId: Int, val path: String, val attach: Bo
             EntityEditorService.sendState(requester, target)
             return
         }
-        if (attach) EntityNodeRuntime.attach(target, path) else EntityNodeRuntime.detach(target, path)
+        if (attach) NodeScriptRuntime.attach(target, path) else NodeScriptRuntime.detach(target, path)
         EntityEditorService.sendState(requester, target)
     }
 }
@@ -164,7 +163,7 @@ class SetEntityScriptValuesPacket(val entityId: Int, val path: String, val value
             return
         }
         val parsed = runCatching { ScriptEditorJson.parseToJsonElement(values) as? JsonObject }.getOrNull() ?: return
-        EntityNodeRuntime.applyEditorValues(target, path, parsed)
+        NodeScriptRuntime.applyEditorValues(target, path, parsed)
     }
 }
 

@@ -23,7 +23,6 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
 import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
 import ru.hollowhorizon.hollowengine.common.scene.hasIdentityPose
 import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.EntityNodeManager
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 
 /**
@@ -34,7 +33,6 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
  *   only part that goes over the network, and only when the descriptor says so.
  * - [data] is the script-owned storage, addressed by entity rather than by script on purpose, so one script
  *   can read what another left on an NPC.
- * - [nodes] are script-behavior, server-side only.
  * - [runtime] is whatever should live exactly as long as the entity and never be saved or sent.
  */
 class HollowAttachments internal constructor(entity: Entity) {
@@ -45,7 +43,6 @@ class HollowAttachments internal constructor(entity: Entity) {
     val scope: CoroutineScope = EntityScope(entity)
 
     private var dataStore: NbtDataStore? = null
-    private var nodeManager: EntityNodeManager? = null
     private var runtimeState: RuntimeAttachments? = null
     private var sceneRoot: SceneObject? = null
     private var observedSceneRevision = 0
@@ -65,6 +62,7 @@ class HollowAttachments internal constructor(entity: Entity) {
             val context = SceneContext.forSide(
                 if (entity.level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER,
                 hostEntity = entity,
+                hostScope = scope,
             )
             val created = if (entity is WorldObjectEntity) {
                 Scene(context).create("object", id = entity.uuid)
@@ -160,11 +158,6 @@ class HollowAttachments internal constructor(entity: Entity) {
 
     internal fun snapshot(): EntitySnapshot? = components.snapshot(entity, modelTransformOrNull)
 
-    /**
-     * Nodes that this entity was saved with, held it until entity actually joins a level.
-     */
-    private var pendingNodes: CompoundTag? = null
-
     /** The script storage, or null when nothing has ever been written to it. Creates nothing. */
     val dataOrNull: NbtDataStore? get() = dataStore
 
@@ -198,30 +191,6 @@ class HollowAttachments internal constructor(entity: Entity) {
         } finally {
             closeScene()
         }
-    }
-
-    /** The node scripts attached to this entity, or null when none were ever attached. */
-    val nodesOrNull: EntityNodeManager? get() = nodeManager
-
-    val nodes: EntityNodeManager
-        get() = nodeManager ?: EntityNodeManager(entity).also { nodeManager = it }
-
-    /** What [nodes] would serialize to, without starting them. */
-    internal val nodesNbt: CompoundTag? get() = nodeManager?.serialize() ?: pendingNodes
-
-    /** Whether entity is still waiting to have its saved nodes attached. */
-    internal val hasPendingNodes: Boolean get() = pendingNodes != null
-
-    /** Remembers what [activateNodes] should attach once this entity joins a level. */
-    internal fun holdNodes(tag: CompoundTag) {
-        pendingNodes = tag
-    }
-
-    /** Attaches the held nodes. Called when the entity joins a level. */
-    internal fun activateNodes() {
-        val held = pendingNodes ?: return
-        pendingNodes = null
-        nodes.deserialize(held)
     }
 
     /**
@@ -262,12 +231,11 @@ class HollowAttachments internal constructor(entity: Entity) {
 
     /**
      * Rebinds this attachment set to a new instance of the same entity. The scope is not carried over:
-     * the old one is canceled by the caller, which hands [nodes] over as the state the new instance
-     * re-attaches them from once it joins a level.
+     * the old one is canceled by the caller, which hands [scene] over so node script components re-attach
+     * once the new instance joins a level.
      */
-    internal fun rebindTo(newEntity: Entity, nodes: CompoundTag?, scene: CompoundTag?): HollowAttachments =
+    internal fun rebindTo(newEntity: Entity, scene: CompoundTag?): HollowAttachments =
         HollowAttachments(newEntity).also { target ->
-            target.pendingNodes = nodes
             target.components.putAll(components.copyOf())
             target.applyModelScene(scene, syncOnly = false)
             target.adoptData(dataStore)

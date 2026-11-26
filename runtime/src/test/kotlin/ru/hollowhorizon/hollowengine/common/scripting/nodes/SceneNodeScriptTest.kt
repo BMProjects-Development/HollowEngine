@@ -1,0 +1,419 @@
+package ru.hollowhorizon.hollowengine.common.scripting.nodes
+
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.server.MinecraftServer
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorInfo
+import ru.hollowhorizon.hollowengine.common.coroutines.SingleThreadDispatcher
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint.Fingerprint
+import ru.hollowhorizon.hollowengine.common.scripting.compiling.CompiledScript
+import ru.hollowhorizon.hollowengine.common.scripting.compiling.ScriptResult
+import ru.hollowhorizon.hollowengine.common.utils.rl
+import java.util.*
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.reflect.KClass
+import kotlin.script.experimental.api.ScriptEvaluationConfiguration
+import kotlin.test.*
+
+class SceneNodeScriptTest {
+    private val nodeScriptTypeId = "hollowengine:node_script".rl
+
+    private class FakeHandle(
+        parentScope: CoroutineScope,
+        dispatcher: SingleThreadDispatcher,
+        val canonicalPath: String,
+        initialSaved: CompoundTag,
+        override val fingerprint: Fingerprint?,
+        val events: MutableList<String>,
+        override val receiverCount: Int = 2,
+        val holdCleanup: CountDownLatch? = null,
+    ) : RunningNodeHandle {
+        override val job: Job = SupervisorJob(parentScope.coroutineContext[Job])
+        private val stop = NodeStop(job, dispatcher) { }
+        override val stopCompletion: CompletableJob get() = stop.completion
+        private var counter = initialSaved.getCompound("extras").getInt("counter")
+        private var setting = initialSaved.getCompound("extras").getString("setting").ifEmpty { "default" }
+        private val sectionValue = initialSaved.getCompound("sections").getString("custom").ifEmpty { "sec-init" }
+
+        init {
+            events += "start:$canonicalPath:$counter:$setting"
+            stop.add {
+                events += "stop:$canonicalPath"
+            }
+            if (holdCleanup != null) {
+                CoroutineScope(job + Dispatchers.Default).launch {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        withContext(NonCancellable) { holdCleanup.await() }
+                    }
+                }
+            }
+        }
+
+        fun increment(delta: Int = 1) {
+            counter += delta
+        }
+
+        override fun persist(): CompoundTag {
+            events += "save:$canonicalPath:$counter"
+            return CompoundTag().apply {
+                put("extras", CompoundTag().apply {
+                    putInt("counter", counter)
+                    putString("setting", setting)
+                })
+                put("sections", CompoundTag().apply {
+                    putString("custom", "$sectionValue:$counter")
+                })
+            }
+        }
+
+        override fun describeEditor(): ScriptEditorInfo = ScriptEditorInfo(
+            path = canonicalPath,
+            name = "Test Script",
+            values = """{"setting":"$setting"}""",
+        )
+
+        override fun applyEditorValues(values: JsonObject): Boolean {
+            val next = (values["setting"] as? JsonPrimitive)?.content ?: return false
+            if (next == setting) return false
+            setting = next
+            return true
+        }
+    }
+
+    private class TestExecutor(
+        private val dispatcher: SingleThreadDispatcher,
+    ) : NodeScriptExecutor {
+        val unavailableNamespaces = HashSet<String>()
+        val rejectedPaths = HashSet<String>()
+        var hostReady = true
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
+        val events = mutableListOf<String>()
+        val handles = mutableListOf<FakeHandle>()
+        var nextFingerprint: Fingerprint? = Fingerprint("v1", "layout", "rt")
+        var holdNextCleanup: CountDownLatch? = null
+
+        override fun isAvailable(canonicalPath: String): Boolean {
+            val ns = canonicalPath.substringBefore(':', "")
+            return ns !in unavailableNamespaces
+        }
+
+        override fun isHostReady(owner: ComponentOwner): Boolean = hostReady
+
+        override fun parentScope(owner: ComponentOwner): CoroutineScope = scope
+
+        override fun server(owner: ComponentOwner): MinecraftServer? = null
+
+        override fun start(
+            owner: ComponentOwner,
+            componentId: UUID,
+            canonicalPath: String,
+            saved: CompoundTag,
+            entry: String?,
+            compiled: CompiledScript?,
+        ): RunningNodeHandle? {
+            if (canonicalPath in rejectedPaths) {
+                events += "reject:$canonicalPath"
+                return null
+            }
+            val hold = holdNextCleanup
+            holdNextCleanup = null
+            return FakeHandle(
+                parentScope = scope,
+                dispatcher = dispatcher,
+                canonicalPath = canonicalPath,
+                initialSaved = saved,
+                fingerprint = compiled?.fingerprint ?: nextFingerprint,
+                events = events,
+                receiverCount = if (owner is Scene) 1 else 2,
+                holdCleanup = hold,
+            ).also { handle ->
+                entry?.let { events += "entry:$it" }
+                handles += handle
+            }
+        }
+
+        fun close() {
+            scope.cancel()
+        }
+    }
+
+    private class FakeProgram(
+        override val fingerprint: Fingerprint,
+        override val implicitReceiverCount: Int = 2,
+    ) : CompiledScript {
+        override val name = "test"
+        override val type: KClass<*> = NodeScript::class
+        override val isClientSide = false
+
+        override fun <T> execute(body: ScriptEvaluationConfiguration.Builder.() -> Unit): Result<T> =
+            error("Must not execute directly")
+
+        override fun evaluate(body: ScriptEvaluationConfiguration.Builder.() -> Unit): Result<ScriptResult> =
+            error("Must not execute directly")
+    }
+
+    private lateinit var dispatcher: SingleThreadDispatcher
+    private lateinit var executor: TestExecutor
+    private lateinit var context: SceneContext
+
+    @BeforeTest
+    fun setUp() {
+        ComponentDescriptorRegistry.registerAnnotated(NodeScriptComponent::class.java)
+        dispatcher = SingleThreadDispatcher("node-script-test", Thread.currentThread())
+        executor = TestExecutor(dispatcher)
+        context = object : SceneContext {
+            override val side = LogicalSide.SERVER
+
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : Any> capability(type: KClass<T>): T? = when (type) {
+                NodeScriptExecutor::class -> executor as T
+                CoroutineScope::class -> executor.scope as T
+                else -> null
+            }
+        }
+    }
+
+    @AfterTest
+    fun tearDown() {
+        executor.close()
+        dispatcher.shutdown()
+        ComponentDescriptorRegistry.unregisterDescriptor(nodeScriptTypeId)
+    }
+
+    @Test
+    fun `attach on root and child pauses on branch disable and resumes with saved state`() {
+        Scene(context).use { scene ->
+            val root = scene.create("root")
+            val branch = root.create("arm")
+            val leaf = branch.create("hand")
+
+            assertTrue(NodeScriptRuntime.attach(leaf, "pack:ai/guard.node.kts", entry = "patrol"))
+            assertFalse(NodeScriptRuntime.attach(leaf, "pack:ai/guard.node.kts"))
+            assertEquals(setOf("pack:ai/guard.node.kts"), NodeScriptRuntime.paths(leaf))
+            assertTrue("entry:patrol" in executor.events)
+            assertEquals(1, executor.handles.size)
+
+            executor.handles.last().increment(7)
+
+            branch.setEnabled(false)
+            dispatcher.runTasks()
+            assertTrue("stop:pack:ai/guard.node.kts" in executor.events)
+
+            branch.setEnabled(true)
+            dispatcher.runTasks()
+            assertEquals(2, executor.handles.size)
+            assertTrue(executor.events.any { it == "start:pack:ai/guard.node.kts:7:default" })
+        }
+        dispatcher.runTasks()
+        assertEquals(2, executor.events.count { it == "stop:pack:ai/guard.node.kts" })
+    }
+
+    @Test
+    fun `component disable resumes with state and rejected attach rolls back cleanly`() {
+        executor.rejectedPaths += "pack:bad/script.node.kts"
+        Scene(context).use { scene ->
+            val root = scene.create("root")
+            assertFalse(NodeScriptRuntime.attach(root, "pack:bad/script.node.kts"))
+            assertTrue(root.components.isEmpty())
+
+            val id = root.attach(NodeScriptComponent("pack:good.node.kts"))
+            executor.handles.single().increment(3)
+
+            root.setComponentEnabled(id, false)
+            dispatcher.runTasks()
+            root.setComponentEnabled(id, true)
+            dispatcher.runTasks()
+
+            assertTrue("start:pack:good.node.kts:3:default" in executor.events)
+            assertTrue(NodeScriptRuntime.detach(root, "pack:good.node.kts"))
+            dispatcher.runTasks()
+            assertTrue(root.components.isEmpty())
+            assertEquals(2, executor.events.count { it == "stop:pack:good.node.kts" })
+        }
+    }
+
+    @Test
+    fun `tree persistence captures live state while syncOnly omits and preserves server scripts`() {
+        val fullSaved: CompoundTag
+        val syncOnlyData: CompoundTag
+        Scene(context).use { scene ->
+            val root = scene.create("root")
+            val child = root.create("turret")
+            val scriptId = child.attach(NodeScriptComponent("pack:turret.node.kts"))
+            executor.handles.single().increment(11)
+
+            fullSaved = SceneTreeData.writeNode(root, syncOnly = false)
+            syncOnlyData = SceneTreeData.writeNode(root, syncOnly = true)
+
+            // Sync-only payload must never expose NodeScriptComponent to clients or accept overwrites from sync packets.
+            val syncChild = syncOnlyData.getList("children", net.minecraft.nbt.Tag.TAG_COMPOUND.toInt()).getCompound(0)
+            assertFalse(syncChild.getCompound("components").contains(scriptId.toString()))
+
+            SceneTreeData.apply(root, syncOnlyData, syncOnly = true)
+            assertNotNull(child.component(scriptId) as? NodeScriptComponent)
+        }
+
+        // Restoring from full save resumes persisted state on a new scene.
+        Scene(context).use { reloadedScene ->
+            val reloadedRoot = reloadedScene.create("root")
+            SceneTreeData.apply(reloadedRoot, fullSaved, syncOnly = false)
+            assertTrue(executor.events.any { it == "start:pack:turret.node.kts:11:default" })
+        }
+    }
+
+    @Test
+    fun `hot reload waits for previous stop completion before starting replacement`() {
+        val hold = CountDownLatch(1)
+        executor.holdNextCleanup = hold
+        val updated = Fingerprint("v2", "layout2", "rt")
+        val plan = NodeReloadPlan(
+            fingerprint = { updated },
+            compile = { Result.success(FakeProgram(updated)) },
+        )
+
+        Scene(context).use { scene ->
+            val root = scene.create("root")
+            val id = root.attach(NodeScriptComponent("pack:reload.node.kts"))
+            val runtime = root.componentLifecycle(id) as ServerNodeScriptRuntime
+            val first = executor.handles.single()
+            first.increment(5)
+
+            runtime.reloadChanged(plan)
+            dispatcher.runTasks()
+            // Replacement must still be waiting while cleanup is blocked.
+            assertEquals(1, executor.handles.size)
+
+            hold.countDown()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (executor.handles.size < 2 && System.nanoTime() < deadline) {
+                dispatcher.runTasks()
+                Thread.sleep(5)
+            }
+            assertEquals(2, executor.handles.size)
+            val stopIdx = executor.events.indexOf("stop:pack:reload.node.kts")
+            val secondStartIdx = executor.events.indexOf("start:pack:reload.node.kts:5:default")
+            assertTrue(stopIdx >= 0 && secondStartIdx > stopIdx)
+        }
+    }
+
+    @Test
+    fun `namespace suspend keeps state dormant and deferred host activation starts on level join`() {
+        executor.hostReady = false
+        Scene(context).use { scene ->
+            val root = scene.create("root")
+            assertTrue(NodeScriptRuntime.attach(root, "pack:deferred.node.kts"))
+            assertEquals(0, executor.handles.size)
+
+            executor.hostReady = true
+            NodeScriptRuntime.activatePending(scene)
+            assertEquals(1, executor.handles.size)
+            executor.handles.single().increment(4)
+
+            NodeScriptRuntime.suspendNamespace("pack")
+            dispatcher.runTasks()
+            assertEquals(1, executor.events.count { it == "stop:pack:deferred.node.kts" })
+
+            NodeScriptRuntime.resumeNamespace("pack")
+            assertEquals(2, executor.handles.size)
+            assertTrue("start:pack:deferred.node.kts:4:default" in executor.events)
+        }
+    }
+
+    @Test
+    fun `editor apply values restarts running script when requested and keeps node alive`() {
+        Scene(context).use { scene ->
+            val root = scene.create("root")
+            assertTrue(NodeScriptRuntime.attach(root, "pack:editable.node.kts"))
+            val info = NodeScriptRuntime.editors(root).single()
+            assertEquals("pack:editable.node.kts", info.path)
+
+            assertTrue(
+                NodeScriptRuntime.applyEditorValues(
+                    root,
+                    "pack:editable.node.kts",
+                    JsonObject(mapOf("setting" to JsonPrimitive("alert"))),
+                )
+            )
+            dispatcher.runTasks()
+            assertEquals(2, executor.handles.size)
+            assertTrue("start:pack:editable.node.kts:0:alert" in executor.events)
+            assertFalse(SceneComponentData.synced(NodeScriptComponent()))
+        }
+    }
+
+    @Test
+    fun `scene owner scripts start persist restart and report execution transitions`() {
+        val hold = CountDownLatch(1)
+        val savedSceneComponents: CompoundTag
+        Scene(context).use { scene ->
+            var notifications = 0
+            NodeScriptRuntime.onExecutionChanged(scene) { notifications++ }
+
+            executor.holdNextCleanup = hold
+            assertTrue(NodeScriptRuntime.start(scene, "pack:server.node.kts", nodeSave(null), entry = "boot"))
+            assertTrue(NodeScriptRuntime.contains(scene, "pack:server.node.kts"))
+            assertEquals(setOf("pack:server.node.kts"), NodeScriptRuntime.paths(scene))
+            assertEquals(setOf("pack:server.node.kts"), NodeScriptRuntime.executionPaths(scene))
+            assertTrue("entry:boot" in executor.events)
+            assertTrue(notifications > 0)
+
+            executor.handles.single().increment(9)
+            savedSceneComponents = SceneComponentData.write(scene, syncOnly = false)
+
+            assertTrue(NodeScriptRuntime.start(scene, "pack:server.node.kts", nodeSave(null)))
+            dispatcher.runTasks()
+            assertTrue(NodeScriptRuntime.isStopping(scene, "pack:server.node.kts"))
+            assertTrue(NodeScriptRuntime.isStarting(scene, "pack:server.node.kts"))
+            assertTrue(NodeScriptRuntime.contains(scene, "pack:server.node.kts"))
+            assertEquals(1, executor.handles.size)
+
+            hold.countDown()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (executor.handles.size < 2 && System.nanoTime() < deadline) {
+                dispatcher.runTasks()
+                Thread.sleep(5)
+            }
+            assertEquals(2, executor.handles.size)
+            assertFalse(NodeScriptRuntime.isStopping(scene, "pack:server.node.kts"))
+            assertFalse(NodeScriptRuntime.isStarting(scene, "pack:server.node.kts"))
+        }
+
+        Scene(context).use { reloaded ->
+            SceneComponentData.apply(reloaded, savedSceneComponents, syncOnly = false)
+            assertTrue("start:pack:server.node.kts:9:default" in executor.events)
+        }
+    }
+
+    @Test
+    fun `hot reload expects one receiver for scene script and two for scene object script`() {
+        val updated = Fingerprint("v3", "layout3", "rt")
+        val mismatchedPlan = NodeReloadPlan(
+            fingerprint = { updated },
+            compile = { Result.success(FakeProgram(updated, implicitReceiverCount = 1)) },
+        )
+
+        Scene(context).use { scene ->
+            val sceneId = scene.attach(NodeScriptComponent("pack:scene_script.node.kts"))
+            val root = scene.create("root")
+            val objId = root.attach(NodeScriptComponent("pack:obj_script.node.kts"))
+
+            val sceneRuntime = scene.componentLifecycle(sceneId) as ServerNodeScriptRuntime
+            val objRuntime = root.componentLifecycle(objId) as ServerNodeScriptRuntime
+
+            sceneRuntime.reloadChanged(mismatchedPlan)
+            objRuntime.reloadChanged(mismatchedPlan)
+            dispatcher.runTasks()
+
+            assertEquals(2, executor.events.count { it == "start:pack:scene_script.node.kts:0:default" })
+            assertEquals(1, executor.events.count { it == "start:pack:obj_script.node.kts:0:default" })
+        }
+    }
+}

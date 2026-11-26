@@ -136,22 +136,21 @@ fun fitEntityBox(colliders: List<EntityCollider>): Pair<Float, Float>? {
  * The entity's position is left out; colliders add it in double precision.
  */
 internal fun hostLinearMatrix(host: Entity, partialTick: Float): MutableMat4f =
-    MutableMat4f().rotate(hostRotation(host, partialTick)).scale(hostScale(host, partialTick))
+    MutableMat4f().rotate(hostRotation(host, partialTick))
 
 /** Where a model node carried by [host] stands in the world: its own transform, then the host's. */
 fun resolveNodeWorldTransform(host: Entity, partialTick: Float, local: TrsTransformF? = null): TrsTransformF {
     val hostPosition = hostPosition(host, partialTick).let { Vec3f(it.x.toFloat(), it.y.toFloat(), it.z.toFloat()) }
     val hostRotation = hostRotation(host, partialTick)
-    val hostScale = hostScale(host, partialTick)
-    if (local == null) return TrsTransformF().setCompositionOf(hostPosition, hostRotation, hostScale)
-    val worldTranslation = (local.translation * hostScale).rotateBy(hostRotation) + hostPosition
+    if (local == null) return TrsTransformF().setCompositionOf(hostPosition, hostRotation, Vec3f.ONES)
+    val worldTranslation = local.translation.rotateBy(hostRotation) + hostPosition
     val worldRotation = MutableQuatF(hostRotation).mul(local.rotation).norm()
-    return TrsTransformF().setCompositionOf(worldTranslation, worldRotation, local.scale * hostScale)
+    return TrsTransformF().setCompositionOf(worldTranslation, worldRotation, local.scale)
 }
 
-/** How the host turns what it carries: a world object turns freely, any other entity with its body's yaw. */
+/** How the host turns what it carries: a world object turns in its [SceneObject], any other entity with its body's yaw. */
 internal fun hostRotation(host: Entity, partialTick: Float): QuatF {
-    if (host is WorldObjectEntity) return host.pose(partialTick).rotation.let { QuatF(it.x, it.y, it.z, it.w) }
+    if (host is WorldObjectEntity) return QuatF.IDENTITY
     val yaw = when (host) {
         is LivingEntity -> Mth.rotLerp(partialTick, host.yBodyRotO, host.yBodyRot)
         else -> Mth.rotLerp(partialTick, host.yRotO, host.yRot)
@@ -159,21 +158,12 @@ internal fun hostRotation(host: Entity, partialTick: Float): QuatF {
     return QuatF(hostYawDegrees(yaw).deg, Vec3f.Y_AXIS)
 }
 
-/** How the host scales what it carries; only world objects have a scale of their own. */
-internal fun hostScale(host: Entity, partialTick: Float): Vec3f {
-    if (host !is WorldObjectEntity) return Vec3f.ONES
-    return host.pose(partialTick).scale.let { Vec3f(it.x, it.y, it.z) }
-}
-
-/** Where the host carries things from. A child world object is placed by its parent, not by its own last two ticks. */
-internal fun hostPosition(host: Entity, partialTick: Float): Vec3 {
-    if (host is WorldObjectEntity) return host.pose(partialTick).position.let { Vec3(it.x, it.y, it.z) }
-    return Vec3(
-        Mth.lerp(partialTick.toDouble(), host.xOld, host.x),
-        Mth.lerp(partialTick.toDouble(), host.yOld, host.y),
-        Mth.lerp(partialTick.toDouble(), host.zOld, host.z),
-    )
-}
+/** Where the host carries things from. */
+internal fun hostPosition(host: Entity, partialTick: Float): Vec3 = Vec3(
+    Mth.lerp(partialTick.toDouble(), host.xOld, host.x),
+    Mth.lerp(partialTick.toDouble(), host.yOld, host.y),
+    Mth.lerp(partialTick.toDouble(), host.zOld, host.z),
+)
 
 private fun Mat4f.uniformScale(): Float {
     val x = transform(Vec3f.X_AXIS, 0f, MutableVec3f()).length()

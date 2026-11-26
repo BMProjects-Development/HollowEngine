@@ -15,7 +15,6 @@ import ru.hollowhorizon.hollowengine.client.scene.SceneDrawSystem
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
 import ru.hollowhorizon.hollowengine.common.colliders.hostPosition
 import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
-import ru.hollowhorizon.hollowengine.common.colliders.hostScale
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
@@ -113,10 +112,8 @@ internal object ActiveSceneVfx {
             if (host.level() !== level || host.isRemoved) continue
             val position = hostPosition(host, event.partialTick)
             val hostRot = hostRotation(host, event.partialTick)
-            val scale = hostScale(host, event.partialTick)
             sceneToWorld.translation(position.x, position.y, position.z)
                 .rotate(rotation.set(hostRot.x, hostRot.y, hostRot.z, hostRot.w))
-                .scale(scale.x.toDouble(), scale.y.toDouble(), scale.z.toDouble())
             val variables = if (vfx.needsAnimationVariables) {
                 animation.also { fillAnimationVariables(it, host, event.partialTick) }
             } else null

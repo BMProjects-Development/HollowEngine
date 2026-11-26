@@ -47,6 +47,7 @@ interface ComponentLifecycle {
     fun change(value: Any) = Unit
     fun suspend() = Unit
     fun remove() = Unit
+    fun persistValue(current: Any): Any = current
 }
 
 /**

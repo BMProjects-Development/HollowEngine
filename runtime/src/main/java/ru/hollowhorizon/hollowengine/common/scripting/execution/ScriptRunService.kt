@@ -11,12 +11,12 @@ import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.player.PlayerEvent
 import ru.hollowhorizon.hollowengine.common.network.ScriptExecutionState
 import ru.hollowhorizon.hollowengine.common.network.ScriptExecutionStatePacket
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scripting.DefaultScriptDefinitions
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptLoader
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeManager
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.nodeSave
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.startNode
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import kotlin.coroutines.EmptyCoroutineContext
@@ -29,7 +29,7 @@ import kotlin.coroutines.coroutineContext
 class ScriptRunService(
     private val server: MinecraftServer,
     scope: CoroutineScope,
-    private val nodes: NodeManager,
+    private val scene: Scene,
 ) {
     private var disposed = false
     private var synchronizationScheduled = false
@@ -38,7 +38,7 @@ class ScriptRunService(
     private val updates = ScriptExecutionUpdates<ServerPlayer, ScriptExecutionState>(ScriptExecutionState())
 
     init {
-        nodes.onExecutionChanged(::requestSynchronize)
+        NodeScriptRuntime.onExecutionChanged(scene, ::requestSynchronize)
     }
 
     fun dispose() {
@@ -61,7 +61,7 @@ class ScriptRunService(
 
     private fun synchronize() {
         if (disposed) return
-        val paths = tracker.paths() + nodes.executionPaths() + failures.keys
+        val paths = tracker.paths() + NodeScriptRuntime.executionPaths(scene) + failures.keys
         val current = paths.associateWith { ScriptExecutionState(status(it), failure(it)) }
         val players = server.playerList.players.filterTo(HashSet(), ServerPlayer::canControlServerScripts)
         updates.synchronize(current, players) { player, allowed, reset, states ->
@@ -74,9 +74,9 @@ class ScriptRunService(
         val compiling = tracker.status(path)
         if (compiling != ScriptExecutionStatus.IDLE) return compiling
         return when {
-            nodes.isStopping(path) -> ScriptExecutionStatus.STOPPING
-            nodes.isStarting(path) -> ScriptExecutionStatus.STARTING
-            nodes.contains(path) -> ScriptExecutionStatus.RUNNING
+            NodeScriptRuntime.isStopping(scene, path) -> ScriptExecutionStatus.STOPPING
+            NodeScriptRuntime.isStarting(scene, path) -> ScriptExecutionStatus.STARTING
+            NodeScriptRuntime.contains(scene, path) -> ScriptExecutionStatus.RUNNING
             else -> ScriptExecutionStatus.IDLE
         }
     }
@@ -118,9 +118,20 @@ class ScriptRunService(
                 tracker.markRunning(path)
                 if (node) {
                     require(compiled.implicitReceiverCount == 1) { "An attached node must be started on its entity" }
-                    if (nodes.contains(path) || nodes.isStopping(path)) return@execute
-                    server.startNode(path, nodeSave(null), entry = state, compiled = compiled)
-                    check(nodes.contains(path)) { "Node initialization failed; see the server log" }
+                    if (NodeScriptRuntime.contains(scene, path) || NodeScriptRuntime.isStopping(
+                            scene,
+                            path
+                        )
+                    ) return@execute
+                    NodeScriptRuntime.start(
+                        owner = scene,
+                        path = path,
+                        saved = nodeSave(null),
+                        entry = state,
+                        compiled = compiled,
+                        discardOnFailure = true,
+                    )
+                    check(NodeScriptRuntime.contains(scene, path)) { "Node initialization failed; see the server log" }
                 } else ScriptLoader.executeCompiled<Any?>(id, precompiled = compiled).getOrThrow()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -134,7 +145,7 @@ class ScriptRunService(
     fun stop(raw: String) {
         val path = ScriptRegistry.display(ScriptRegistry.parse(raw))
         tracker.stop(path)
-        nodes.removeNode(path)
+        NodeScriptRuntime.detach(scene, path)
     }
 }
 

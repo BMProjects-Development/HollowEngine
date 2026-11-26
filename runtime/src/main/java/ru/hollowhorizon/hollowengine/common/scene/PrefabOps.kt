@@ -1011,6 +1011,13 @@ internal object PrefabOpEditor {
         }
     }
 
+    internal fun remapAddressInstance(tag: CompoundTag, from: UUID, to: UUID) {
+        if (from == to) return
+        rewriteAddresses(tag) { addressTag, instanceId, path ->
+            if (instanceId == from) setAddressTag(addressTag, to, path)
+        }
+    }
+
     private fun resolveRemappedTarget(
         targetAddress: SceneAddress,
         relativePath: List<ScenePathSegment>,
