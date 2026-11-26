@@ -7,7 +7,8 @@ import kotlinx.serialization.KSerializer
 import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryInstances.register
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeHost
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
@@ -214,9 +215,14 @@ object StoryInstances {
         builtins.entries.firstOrNull { it.value === instance }?.let { return it.key }
         val path = scriptPathOf(instance.javaClass) ?: return instance.javaClass.name
         if (instance !is NodeScript) return path
-        return when (val host = instance.host) {
-            is NodeHost.Server -> "$path@server"
-            is NodeHost.OfEntity -> "$path@${host.entity.uuid}"
+        return when (val owner = instance.owner) {
+            is Scene -> if (owner === instance.serverScene) "$path@server" else "$path@scene#${instance.componentId}"
+            is SceneObject -> {
+                val entity = instance.entity
+                if (entity != null && owner.parent == null) "$path@${entity.uuid}"
+                else "$path@${entity?.uuid ?: "scene"}#${instance.componentId}"
+            }
+            else -> "$path@${instance.componentId}"
         }
     }
 

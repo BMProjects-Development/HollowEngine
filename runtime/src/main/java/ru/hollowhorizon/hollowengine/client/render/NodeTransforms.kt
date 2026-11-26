@@ -4,7 +4,6 @@ import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.renderer.LevelRenderer
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
-import net.minecraft.util.Mth
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.AABB
@@ -12,9 +11,7 @@ import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
 import ru.hollowhorizon.hollowengine.common.colliders.hostPosition
 import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
-import ru.hollowhorizon.hollowengine.common.colliders.hostScale
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
-import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import java.util.*
 import kotlin.math.abs
@@ -57,19 +54,6 @@ fun resolveNodeTransform(
     )
 }
 
-/**
- * How far the host's carrying point is from where the entity renderer put the pose stack.
- */
-fun hostRenderShift(host: Entity, partialTick: Float): Vec3 {
-    if (host !is WorldObjectEntity) return Vec3.ZERO
-    val rendered = Vec3(
-        Mth.lerp(partialTick.toDouble(), host.xOld, host.x),
-        Mth.lerp(partialTick.toDouble(), host.yOld, host.y),
-        Mth.lerp(partialTick.toDouble(), host.zOld, host.z),
-    )
-    return hostPosition(host, partialTick).subtract(rendered)
-}
-
 /** The world-space box of a node, from the local bounds of whatever is drawn for it. */
 fun buildNodeRenderBounds(localBounds: Bounds3f?, transform: TrsTransformF): AABB {
     if (localBounds == null) {
@@ -107,18 +91,17 @@ fun worldToLocalPose(
         val host = findNodeHostEntity(level, hostEntityUuid) ?: return null
         val hostPosition = hostPosition(host, partialTick)
         val hostRotation = hostRotation(host, partialTick)
-        val hostScale = hostScale(host, partialTick)
         val inverseHostRotation = MutableQuatF(hostRotation).invert().norm()
         val localTranslation = Vec3f(
             (worldPosition.x - hostPosition.x).toFloat(),
             (worldPosition.y - hostPosition.y).toFloat(),
             (worldPosition.z - hostPosition.z).toFloat(),
-        ).rotateBy(inverseHostRotation) / hostScale
+        ).rotateBy(inverseHostRotation)
         val localRotation = MutableQuatF(inverseHostRotation).mul(worldRotation).norm()
         TrsTransformF().setCompositionOf(
             translation = localTranslation,
             rotation = localRotation,
-            scale = sanitizeScale(normalizedScale / hostScale),
+            scale = normalizedScale,
         )
     }
 }

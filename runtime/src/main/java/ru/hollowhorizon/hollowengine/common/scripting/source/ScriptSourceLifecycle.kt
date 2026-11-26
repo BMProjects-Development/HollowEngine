@@ -3,9 +3,7 @@ package ru.hollowhorizon.hollowengine.common.scripting.source
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.scripting.ClientReloadScripts
 import ru.hollowhorizon.hollowengine.client.ui.script.UiScriptLoader
-import ru.hollowhorizon.hollowengine.common.coroutines.ServerRuntimeState
-import ru.hollowhorizon.hollowengine.common.coroutines.runtimeContext
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.EntityNodeRuntime
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
 
 /**
@@ -28,16 +26,10 @@ object ScriptSourceLifecycle : ScriptSourceListener {
     }
 
     override fun onScriptSourceChanged(namespace: String, available: Boolean) {
-        ServerRuntimeState.servers().forEach { server ->
-            runCatching {
-                val nodes = server.runtimeContext.nodes
-                if (available) nodes.resumeNamespace(namespace) else nodes.suspendNamespace(namespace)
-            }.onFailure { HollowEngine.LOGGER.error("Failed to update server nodes of '$namespace'", it) }
-        }
         runCatching {
-            if (available) EntityNodeRuntime.resumeNamespace(namespace)
-            else EntityNodeRuntime.suspendNamespace(namespace)
-        }.onFailure { HollowEngine.LOGGER.error("Failed to update entity nodes of '$namespace'", it) }
+            if (available) NodeScriptRuntime.resumeNamespace(namespace)
+            else NodeScriptRuntime.suspendNamespace(namespace)
+        }.onFailure { HollowEngine.LOGGER.error("Failed to update node scripts of '$namespace'", it) }
 
         if (isPhysicalClient) {
             runCatching {

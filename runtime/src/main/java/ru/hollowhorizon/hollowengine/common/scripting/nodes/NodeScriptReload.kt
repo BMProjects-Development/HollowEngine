@@ -2,7 +2,6 @@ package ru.hollowhorizon.hollowengine.common.scripting.nodes
 
 import net.minecraft.server.MinecraftServer
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.common.coroutines.runtimeContext
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptLoader
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.CompiledScript
@@ -54,17 +53,8 @@ internal class NodeReloadPlan(
 internal object NodeScriptReload {
     fun reloadChanged(server: MinecraftServer) {
         val plan = NodeReloadPlan()
-        runCatching { server.runtimeContext.nodes.reloadChanged(plan) }.onFailure {
-            HollowEngine.LOGGER.error(
-                "Failed to reload server node scripts",
-                it
-            )
-        }
         runCatching {
-            EntityNodeRuntime.reloadChanged(
-                server,
-                plan
-            )
-        }.onFailure { HollowEngine.LOGGER.error("Failed to reload entity node scripts", it) }
+            NodeScriptRuntime.reloadChanged(server, plan)
+        }.onFailure { HollowEngine.LOGGER.error("Failed to reload node scripts", it) }
     }
 }

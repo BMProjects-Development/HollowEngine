@@ -1,12 +1,35 @@
 package ru.hollowhorizon.hollowengine.common.scripting.nodes
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.job
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.Tag
 import net.minecraft.server.MinecraftServer
-import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.coroutines.dispatcher
 import ru.hollowhorizon.hollowengine.common.coroutines.runtimeContext
+import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
+import java.util.*
 import kotlin.coroutines.CoroutineContext
+
+class NodeBinding(
+    val owner: ComponentOwner,
+    val componentId: UUID,
+    val scope: CoroutineScope,
+    internal val server: MinecraftServer = owner.scene.context.capability(MinecraftServer::class)
+        ?: owner.scene.context.capability(Entity::class)?.server ?: error("ComponentOwner is not attached to a server"),
+    internal val initialTag: CompoundTag? = null,
+) {
+    internal var fingerprint: ScriptFingerprint.Fingerprint? = null
+    internal val stop = NodeStop(scope.coroutineContext.job, server.dispatcher) { exception ->
+        HollowEngine.LOGGER.error("Error in node script onStop handler", exception)
+    }.also { server.runtimeContext.nodeStops.track(it.completion) }
+}
 
 /**
  * Base class of every `*.node.kts` script. The script body runs as the constructor, so by the time it
@@ -21,13 +44,18 @@ abstract class NodeScript(
     override val coroutineContext: CoroutineContext
         get() = binding.scope.coroutineContext
 
-    val host: NodeHost get() = binding.host
+    val owner: ComponentOwner get() = binding.owner
+    val componentId: UUID get() = binding.componentId
+    val scene: Scene get() = owner.scene
     val server: MinecraftServer get() = binding.server
 
     /** Shared server scene, held in memory until the server runtime is stopped. */
-    val serverScene get() = server.runtimeContext.scene
+    val serverScene: Scene get() = server.runtimeContext.scene
 
-    val sceneObject get() = (host as? NodeHost.OfEntity)?.entity?.sceneObject
+    val sceneObject: SceneObject? get() = owner as? SceneObject
+    val entity: Entity? get() = owner.scene.context.capability(Entity::class)
+    val level: ServerLevel?
+        get() = (entity?.level() as? ServerLevel) ?: owner.scene.context.capability(ServerLevel::class)
 
     internal val onSaveHandlers = mutableListOf<(SerializationContext) -> Unit>()
     internal val onLoadHandlers = mutableListOf<(SerializationContext) -> Unit>()

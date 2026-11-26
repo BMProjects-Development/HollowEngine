@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scripting.nodes
 
+import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.DefaultScriptDefinitions
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
@@ -45,10 +47,29 @@ object NodeAttachTargets {
         return target
     }
 
-    fun accepts(id: ScriptId, entityType: Class<*>): Boolean = when (val target = of(id)) {
-        is AttachTarget.Host -> target.type?.isAssignableFrom(entityType) ?: true
+    fun accepts(id: ScriptId, ownerType: Class<*>): Boolean = when (val target = of(id)) {
+        is AttachTarget.Host -> target.type?.isAssignableFrom(ownerType) ?: true
         AttachTarget.None -> false
         AttachTarget.Unknown -> true
+    }
+
+    fun acceptsSceneObject(id: ScriptId, owner: SceneObject): Boolean = resolveReceiver(id, owner) != null
+
+    fun resolveReceiver(id: ScriptId, owner: SceneObject): Any? = when (val target = of(id)) {
+        AttachTarget.None -> null
+        AttachTarget.Unknown -> owner.scene.context.capability(Entity::class) ?: owner
+        is AttachTarget.Host -> {
+            val type = target.type
+            when {
+                type == null -> owner.scene.context.capability(Entity::class) ?: owner
+                type.isInstance(owner) -> owner
+                else -> {
+                    val entity = owner.scene.context.capability(Entity::class)
+                    if (entity != null && type.isInstance(entity)) entity
+                    else owner.scene.context.capability(type.kotlin)
+                }
+            }
+        }
     }
 
     private fun read(file: File, fileName: String, classLoader: ClassLoader): AttachTarget = runCatching {

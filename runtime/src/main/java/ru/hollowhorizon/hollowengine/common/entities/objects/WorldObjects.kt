@@ -6,8 +6,7 @@ import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
 import java.util.*
 
 /**
- * The objects in each level, by UUID: how a child finds its parent every tick, and what the scene window
- * lists.
+ * The objects in each level, by UUID: what the scene window and undo/transfer lookups list.
  */
 object WorldObjects {
     private val server = HashMap<Level, HashMap<UUID, WorldObjectEntity>>()

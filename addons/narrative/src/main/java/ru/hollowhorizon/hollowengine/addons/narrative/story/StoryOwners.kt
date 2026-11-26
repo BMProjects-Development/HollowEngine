@@ -21,7 +21,7 @@ import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
 import ru.hollowhorizon.hollowengine.common.events.server.ServerEvent
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptFailedEvent
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptStartedEvent
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeHost
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeSection
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
@@ -47,11 +47,11 @@ object StoryOwners {
 
     fun node(node: NodeScript): StoryRuns = nodes[node] ?: throw StoryException("Node '${node.path}' is not running")
 
-    /** The runs of the node [path] the server runs itself, not one attached to an entity. */
-    fun serverNode(path: String): StoryRuns? = nodes.entries.firstOrNull { (node, _) -> node.path == path && node.host is NodeHost.Server }?.value
+    /** The runs of the node [path] the server runs on a [Scene], not attached to a scene object. */
+    fun serverNode(path: String): StoryRuns? = nodes.entries.firstOrNull { (node, _) -> node.path == path && node.owner is Scene }?.value
 
-    /** The paths of the nodes the server runs itself. */
-    val serverNodes: List<String> get() = nodes.keys.filter { it.host is NodeHost.Server }.map { it.path }
+    /** The paths of the nodes the server runs on a [Scene]. */
+    val serverNodes: List<String> get() = nodes.keys.filter { it.owner is Scene }.map { it.path }
 
     /** Makes every script that starts reachable to stories, and gives nodes their runs and their entry stage. */
     @SubscribeEvent
@@ -158,7 +158,7 @@ object StoryOwners {
     private class NodeOwner(private val node: NodeScript) : StoryOwner {
         override val scope: CoroutineScope get() = node
         override val server: MinecraftServer get() = node.server
-        override val entity: Entity? get() = (node.host as? NodeHost.OfEntity)?.entity
+        override val entity: Entity? get() = node.entity
     }
 
     private const val NODE_SECTION = "hollowengine-narrative:stories"

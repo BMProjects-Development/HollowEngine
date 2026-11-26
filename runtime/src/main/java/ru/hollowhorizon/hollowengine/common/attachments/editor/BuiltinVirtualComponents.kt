@@ -3,17 +3,19 @@ package ru.hollowhorizon.hollowengine.common.attachments.editor
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import net.minecraft.world.entity.LivingEntity
-import org.joml.Quaternionf
-import org.joml.Vector3d
-import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.api.Init
-import ru.hollowhorizon.hollowengine.common.entities.objects.ObjectPose
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
+import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
+import ru.hollowhorizon.hollowengine.common.entities.objects.SceneBranchTransfer
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.network.sendTrackingEntityAndSelf
+import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
 import ru.hollowhorizon.hollowengine.common.utils.literal
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import ru.hollowhorizon.hollowengine.common.utils.mutableAttributes
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import kotlin.math.abs
 
 @Serializable
 @SerialName("hollowengine:editor/entity")
@@ -111,8 +113,8 @@ object BuiltinVirtualComponents {
             type = ObjectPlacement::class,
             serializer = ObjectPlacement.serializer(),
             supports = { it is WorldObjectEntity },
-            read = { entity -> (entity as? WorldObjectEntity)?.localPose?.let(::objectPlacement) },
-            write = { entity, placement -> (entity as? WorldObjectEntity)?.setLocalPose(objectPose(placement)) },
+            read = { entity -> (entity as? WorldObjectEntity)?.let(::objectPlacement) },
+            write = { entity, placement -> (entity as? WorldObjectEntity)?.let { applyPlacement(it, placement) } },
         )
 
         VirtualComponentRegistry.register(
@@ -125,23 +127,32 @@ object BuiltinVirtualComponents {
         )
     }
 
-    private fun objectPlacement(pose: ObjectPose): ObjectPlacement {
-        val rotation = pose.rotation.let { QuatF(it.x, it.y, it.z, it.w) }.toEulers()
+    private fun objectPlacement(entity: WorldObjectEntity): ObjectPlacement {
+        val local = entity.sceneObjectOrNull?.localTransform
+        val offset = local?.translation ?: Vec3f.ZERO
         return ObjectPlacement(
-            position = pose.position.let { Vec3d(it.x, it.y, it.z) },
-            rotation = Vec3f(rotation),
-            scale = pose.scale.let { Vec3f(it.x, it.y, it.z) },
+            position = Vec3d(entity.x + offset.x, entity.y + offset.y, entity.z + offset.z),
+            rotation = Vec3f(local?.rotation?.toEulers() ?: Vec3f.ZERO),
+            scale = Vec3f(local?.scale ?: Vec3f.ONES),
         )
     }
 
-    private fun objectPose(placement: ObjectPlacement): ObjectPose {
-        val rotation = MutableQuatF().setIdentity().rotateByEulers(placement.rotation)
-        return ObjectPose(
-            position = placement.position.let { Vector3d(it.x, it.y, it.z) },
-            rotation = Quaternionf(rotation.x, rotation.y, rotation.z, rotation.w),
-            scale = placement.scale.let { Vector3f(it.x, it.y, it.z) },
+    private fun applyPlacement(entity: WorldObjectEntity, placement: ObjectPlacement) {
+        entity.snapPosition(placement.position.x, placement.position.y, placement.position.z)
+        val rotation = MutableQuatF().setIdentity().rotateByEulers(placement.rotation).norm()
+        val scale = Vec3f(
+            sanitizeScale(placement.scale.x),
+            sanitizeScale(placement.scale.y),
+            sanitizeScale(placement.scale.z),
         )
+        TrsTransformF().setCompositionOf(Vec3f.ZERO, rotation, scale)
+            .copyValidatedPoseTo(entity.sceneObject.localTransform)
+        EntityStateSync.markDirty(entity)
+        entity.onComponentsChanged()
     }
+
+    private fun sanitizeScale(value: Float): Float =
+        if (!value.isFinite() || abs(value) < SceneBranchTransfer.MIN_SCALE) SceneBranchTransfer.MIN_SCALE else value
 
     private fun readAttributes(entity: LivingEntity): EntityAttributes {
         val attributes = entity.attributes.mutableAttributes

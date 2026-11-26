@@ -26,8 +26,10 @@ import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.data.Sync
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyEntityComponentsMigration
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
 import java.util.*
 
 private data class LevelEntityState(
@@ -96,7 +98,7 @@ object AttachmentRegistry {
         states.forEach { state ->
             val entity = state.entity
             if (entity.level() != level) return@forEach
-            if (state.hasPendingNodes && entity.isInLevel) state.activateNodes()
+            if (!level.isClientSide && entity.isInLevel) NodeScriptRuntime.activatePending(entity)
             val components = state.components.readOnly
             NoAiRuntime.apply(entity, components.containsKey(noAiId))
             AIComponentSystems.tickEntity(entity, components)
@@ -149,14 +151,18 @@ object AttachmentRegistry {
     }
 
     /**
-     * Points entity's attachments and start the node scripts that were waiting for it.
+     * Points entity's attachments at the entity that just joined the level and wakes any deferred node scripts.
      */
     fun onEntityJoinedLevel(entity: Entity) {
         val owner = stateOrNull(entity.level(), entity.uuid)?.entity
         if (owner != null && owner !== entity && owner.isInLevel) return
 
-        promote(entity).activateNodes()
+        promote(entity)
+        if (!entity.level().isClientSide) NodeScriptRuntime.activatePending(entity)
     }
+
+    internal fun isPromoted(entity: Entity): Boolean =
+        stateOrNull(entity.level(), entity.uuid)?.entity === entity
 
     fun componentsById(entity: Entity): MutableMap<ResourceLocation, Any> = state(entity).components.asMutableMap()
 
@@ -220,8 +226,6 @@ object AttachmentRegistry {
                     writeSyncPolicies(root, it.syncPolicies())
                 }
 
-            state.nodesNbt?.takeUnless { it.isEmpty }?.let { root.put(NODES_NBT, it) }
-
             if (root.allKeys.any { it != VERSION_NBT }) tag.put(ROOT_NBT, root) else tag.remove(ROOT_NBT)
             LegacyEntityNbt.erase(tag)
         } catch (e: Exception) {
@@ -266,6 +270,9 @@ object AttachmentRegistry {
         val state = state(entity)
         if (modelScene != null) {
             state.applyModelScene(modelScene, syncOnly = false)
+            (entity as? WorldObjectEntity)?.applyPendingLegacyTransform(state.sceneObject)
+        } else {
+            (entity as? WorldObjectEntity)?.clearPendingLegacyTransform()
         }
         components?.let {
             val saved = EntitySerialization.deserializeFromNbt(it)
@@ -276,7 +283,7 @@ object AttachmentRegistry {
             state.data.load(it)
             state.data.loadSyncPolicies(readSyncPolicies(dataSync))
         }
-        nodes?.let { state.holdNodes(it) }
+        nodes?.let { LegacyEntityComponentsMigration.migrateNodes(state, it) }
     }
 
     private fun writeSyncPolicies(root: CompoundTag, policies: Map<String, Sync>) {
@@ -470,11 +477,10 @@ object AttachmentRegistry {
         HollowAttachments(entity).also { restoreFromTransfer(entity.level(), entity.uuid, it) }
 
     private fun rebind(source: HollowAttachments, entity: Entity): HollowAttachments {
-        val nodes = source.nodesNbt
         val scene = source.modelSceneData(syncOnly = false)
         source.scope.cancel()
         source.closeRuntime()
-        return source.rebindTo(entity, nodes, scene)
+        return source.rebindTo(entity, scene)
     }
 
     private fun levelState(level: Level): LevelEntityState = synchronized(levelStates) {

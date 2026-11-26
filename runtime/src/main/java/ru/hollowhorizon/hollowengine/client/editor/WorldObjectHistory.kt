@@ -1,23 +1,34 @@
 package ru.hollowhorizon.hollowengine.client.editor
 
 import net.minecraft.client.Minecraft
-import org.joml.Quaternionf
 import org.joml.Vector3d
-import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoStep
-import ru.hollowhorizon.hollowengine.common.entities.objects.ObjectPose
+import ru.hollowhorizon.hollowengine.common.entities.objects.UndoWorldBranchOpPacket
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldBranchOpKind
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldBranchOpResultPacket
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
+import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import java.util.UUID
 
-/** The steps world objects themselves leave in [WorldHistory]: where one was put, and what it was put under. */
+internal data class WorldObjectTransform(
+    val position: Vector3d,
+    val localTransform: TrsTransformF,
+) {
+    fun copyOf(): WorldObjectTransform = WorldObjectTransform(Vector3d(position), TrsTransformF().set(localTransform))
+}
+
+/** The steps world objects themselves leave in [WorldHistory]: moving them or transferring/extracting branches. */
 @ClientOnly
 internal object WorldObjectHistory {
     private val MOVE = UndoLabel("${UndoLabel.LANG}.world.move")
-    private val PARENT = UndoLabel("${UndoLabel.LANG}.world.parent")
+    private val TRANSFER_BRANCH = UndoLabel("${UndoLabel.LANG}.world.transfer_branch")
+    private val EXTRACT_BRANCH = UndoLabel("${UndoLabel.LANG}.world.extract_branch")
 
     /** The object the gizmo holds and where it was when the drag began, so letting go makes one step of it. */
-    private var gizmoStart: Pair<Int, ObjectPose>? = null
+    private var gizmoStart: Pair<Int, WorldObjectTransform>? = null
 
     fun beginGizmo(target: WorldObjectEntity) {
         gizmoStart = target.id to capture(target)
@@ -30,49 +41,64 @@ internal object WorldObjectHistory {
     }
 
     /** Records that [target] was moved from [before] to where it is now. */
-    fun recordPose(target: WorldObjectEntity, before: ObjectPose) {
+    fun recordPose(target: WorldObjectEntity, before: WorldObjectTransform) {
         val after = capture(target)
         if (same(before, after)) return
-        WorldHistory.record(target.id, PoseStep(target.id, before, after))
+        WorldHistory.record(target.id, PoseStep(target.id, before.copyOf(), after.copyOf()))
     }
 
-    /** Puts [target] under [parent], as a step that can be taken back. */
-    fun reparent(target: WorldObjectEntity, parent: WorldObjectEntity?) {
-        val before = target.parent?.id
-        if (before == parent?.id || !WorldObjectEditing.sendParent(target.id, parent?.id)) return
-        WorldHistory.record(target.id, ParentStep(target.id, before, parent?.id))
+    fun recordBranchOp(result: WorldBranchOpResultPacket) {
+        val label = when (result.kind) {
+            WorldBranchOpKind.TRANSFER -> TRANSFER_BRANCH
+            WorldBranchOpKind.EXTRACT -> EXTRACT_BRANCH
+        }
+        WorldHistory.record(
+            setOf(result.sourceEntityId, result.targetEntityId),
+            BranchOpStep(result.operationId, label),
+        )
     }
 
-    private class PoseStep(val entityId: Int, val before: ObjectPose, val after: ObjectPose) : UndoStep {
+    private class PoseStep(
+        val entityId: Int,
+        val before: WorldObjectTransform,
+        val after: WorldObjectTransform,
+    ) : UndoStep {
         override val label get() = MOVE
 
         override fun undo(): Boolean = place(before)
 
         override fun redo(): Boolean = place(after)
 
-        private fun place(pose: ObjectPose): Boolean {
+        private fun place(transform: WorldObjectTransform): Boolean {
             val target = objectOf(entityId) ?: return false
-            WorldObjectEditing.place(target, pose)
+            WorldObjectEditing.place(target, transform.copyOf())
             WorldObjectEditing.refreshInspector(target)
             return true
         }
     }
 
-    private class ParentStep(val entityId: Int, val before: Int?, val after: Int?) : UndoStep {
-        override val label get() = PARENT
+    private class BranchOpStep(private val operationId: UUID, override val label: UndoLabel) : UndoStep {
+        override fun undo(): Boolean {
+            Minecraft.getInstance().level ?: return false
+            UndoWorldBranchOpPacket(operationId, redo = false).send()
+            return true
+        }
 
-        override fun undo(): Boolean = WorldObjectEditing.sendParent(entityId, before)
-
-        override fun redo(): Boolean = WorldObjectEditing.sendParent(entityId, after)
+        override fun redo(): Boolean {
+            Minecraft.getInstance().level ?: return false
+            UndoWorldBranchOpPacket(operationId, redo = true).send()
+            return true
+        }
     }
 
-    private fun objectOf(entityId: Int): WorldObjectEntity? = Minecraft.getInstance().level?.getEntity(entityId) as? WorldObjectEntity
+    private fun objectOf(entityId: Int): WorldObjectEntity? =
+        Minecraft.getInstance().level?.getEntity(entityId) as? WorldObjectEntity
 
-    /** The pose as it is now; [WorldObjectEntity.pose] may hand out the vectors it keeps. */
-    fun capture(target: WorldObjectEntity): ObjectPose {
-        val pose = target.pose(1f)
-        return ObjectPose(Vector3d(pose.position), Quaternionf(pose.rotation), Vector3f(pose.scale))
-    }
+    fun capture(target: WorldObjectEntity): WorldObjectTransform = WorldObjectTransform(
+        position = target.positionAt(1f),
+        localTransform = TrsTransformF().also { target.sceneObjectOrNull?.localTransform?.let(it::set) },
+    )
 
-    private fun same(a: ObjectPose, b: ObjectPose) = a.position == b.position && a.rotation == b.rotation && a.scale == b.scale
+    private fun same(a: WorldObjectTransform, b: WorldObjectTransform): Boolean =
+        a.position == b.position && a.localTransform.hasSamePoseAs(b.localTransform)
 }

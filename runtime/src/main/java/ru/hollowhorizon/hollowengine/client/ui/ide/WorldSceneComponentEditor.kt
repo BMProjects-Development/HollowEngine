@@ -27,6 +27,9 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.entities.objects.EditWorldScenePacket
+import ru.hollowhorizon.hollowengine.common.entities.objects.ExtractWorldSceneBranchPacket
+import ru.hollowhorizon.hollowengine.common.entities.objects.SceneBranchTransfer
+import ru.hollowhorizon.hollowengine.common.entities.objects.TransferWorldSceneBranchPacket
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -292,7 +295,14 @@ internal object WorldSceneComponentEditor {
     fun nodeMenu(ref: PartRef): List<UiDropdownItem> {
         val entity = entity(ref) ?: return emptyList()
         val node = owner(entity, ref.path) ?: return emptyList()
-        val items = addMenu(entity, node) + sceneNodeActivityItem(node) { apply(entity, it) }
+        val items = ArrayList(addMenu(entity, node))
+        items += sceneNodeActivityItem(node) { apply(entity, it) }
+        if (canExtractBranch(entity, node)) {
+            items += UiDropdownItem(
+                "${WorldObjectEditing.LANG}.extract_to_world".lang,
+                mark = UiMenuParts.icon(WorldObjectEditing.WORLD_ICON),
+            ) { extractBranch(ref) }
+        }
         if (node.createdId == null) return items
         return items + UiDropdownItem(
             "${WorldObjectEditing.LANG}.remove_node".lang, mark = UiMenuParts.icon(PartIcons.REMOVE)
@@ -312,6 +322,66 @@ internal object WorldSceneComponentEditor {
     fun move(ref: PartRef, destination: PartRef?): Boolean {
         val (entity, node, parent) = moveNodes(ref, destination) ?: return false
         return apply(entity, SceneEdit.Move(node.address, node.parent?.address ?: return false, parent.address))
+    }
+
+    fun canTransferBranch(source: PartRef, targetEntity: WorldObjectEntity, targetPart: PartRef?): Boolean {
+        if (source.path.componentId != null || source.uuid == targetEntity.uuid) return false
+        val sourceAddress = source.path.sceneAddress?.takeIf { it.importedPath.isEmpty() } ?: return false
+        val sourceEntity = entity(source) ?: return false
+        val sourceRoot = sourceEntity.sceneObjectOrNull ?: return false
+        if (!SceneBranchTransfer.isTransferableBranch(sourceRoot, sourceAddress)) return false
+        val branch = sourceRoot.resolveEditTarget(sourceAddress) ?: return false
+
+        val targetRoot = targetEntity.sceneObjectOrNull ?: return false
+        if (targetPart != null && (targetPart.path.componentId != null || targetPart.uuid != targetEntity.uuid)) return false
+        val destination = targetPart?.path?.sceneAddress ?: targetRoot.address
+        if (!SceneBranchTransfer.isValidDestination(targetRoot, destination)) return false
+        return !SceneBranchTransfer.hasAnyCreatedIdConflict(branch, targetRoot.scene)
+    }
+
+    fun transferBranch(source: PartRef, targetEntity: WorldObjectEntity, targetPart: PartRef?): Boolean {
+        if (!canTransferBranch(source, targetEntity, targetPart)) return false
+        val sourceEntity = entity(source) ?: return false
+        val branchId = source.path.sceneAddress?.takeIf { it.importedPath.isEmpty() }?.instanceId ?: return false
+        val targetRoot = targetEntity.sceneObjectOrNull ?: return false
+        val destination = targetPart?.path?.sceneAddress ?: targetRoot.address
+        TransferWorldSceneBranchPacket(
+            operationId = UUID.randomUUID(),
+            sourceEntityId = sourceEntity.id,
+            sourceEntityUuid = sourceEntity.uuid,
+            branchId = branchId,
+            targetEntityId = targetEntity.id,
+            targetEntityUuid = targetEntity.uuid,
+            targetParent = destination,
+        ).send()
+        return true
+    }
+
+    fun canExtractBranch(source: PartRef): Boolean {
+        if (source.path.componentId != null) return false
+        val address = source.path.sceneAddress?.takeIf { it.importedPath.isEmpty() } ?: return false
+        val entity = entity(source) ?: return false
+        val root = entity.sceneObjectOrNull ?: return false
+        return SceneBranchTransfer.isTransferableBranch(root, address)
+    }
+
+    fun extractBranch(source: PartRef): Boolean {
+        if (!canExtractBranch(source)) return false
+        val sourceEntity = entity(source) ?: return false
+        val branchId = source.path.sceneAddress?.takeIf { it.importedPath.isEmpty() }?.instanceId ?: return false
+        ExtractWorldSceneBranchPacket(
+            operationId = UUID.randomUUID(),
+            sourceEntityId = sourceEntity.id,
+            sourceEntityUuid = sourceEntity.uuid,
+            branchId = branchId,
+        ).send()
+        return true
+    }
+
+    private fun canExtractBranch(entity: WorldObjectEntity, node: SceneObject): Boolean {
+        val root = entity.sceneObjectOrNull ?: return false
+        if (node === root || node.isRemoved) return false
+        return node.createdId != null && node.parent != null && !node.isSynthetic && node.isPersistent
     }
 
     private fun moveNodes(ref: PartRef, destination: PartRef?): Triple<WorldObjectEntity, SceneObject, SceneObject>? {

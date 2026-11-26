@@ -16,8 +16,9 @@ internal object SceneComponentData {
 
     fun write(owner: ComponentOwner, syncOnly: Boolean = false) = CompoundTag().apply {
         for ((id, value) in owner.persistedComponents()) {
-            if (owner is SceneObject && owner.isUnchangedDefault(id, value)) continue
-            encode(value, owner.persistedComponentEnabled(id), syncOnly)?.let { put(id.toString(), it) }
+            val persisted = if (!syncOnly) owner.componentLifecycle(id)?.persistValue(value) ?: value else value
+            if (owner is SceneObject && owner.isUnchangedDefault(id, persisted)) continue
+            encode(persisted, owner.persistedComponentEnabled(id), syncOnly)?.let { put(id.toString(), it) }
         }
     }
 

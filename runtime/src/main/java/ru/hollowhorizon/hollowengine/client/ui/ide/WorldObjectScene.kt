@@ -26,7 +26,6 @@ import java.util.*
 private data class WorldObjectRow(
     val entityId: Int,
     val uuid: UUID,
-    val parent: UUID?,
     val label: String,
     val icon: String,
     val hasParts: Boolean,
@@ -52,7 +51,6 @@ internal object WorldObjectScene {
     private const val FAVORITES = "favorites"
     private const val FAVORITE_ROW = "fav:"
     private const val LANG = WorldObjectEditing.LANG
-    private const val MAX_DEPTH = 64
 
     /** In blocks from the camera: what "nearby" means, and how far "in view" still looks. */
     private const val NEARBY_DISTANCE = 64.0
@@ -112,14 +110,14 @@ internal object WorldObjectScene {
         val parts = if (entity.uuid.toString() in expanded) WorldObjectParts.of(entity) else null
         if (parts?.loading == true) dirty = true
         return WorldObjectRow(
-            entity.id, entity.uuid, entity.parentId, entity.name.string, icon, model != null || components.isNotEmpty() || hasChildren,
+            entity.id, entity.uuid, entity.name.string, icon, model != null || components.isNotEmpty() || hasChildren,
             parts, inScope(entity), entity.sceneObjectOrNull?.scene?.revision ?: 0,
         )
     }
 
     private fun inScope(entity: WorldObjectEntity): Boolean {
         val camera = WorldToScreenProjector.cameraPosition
-        val position = entity.pose(1f).position
+        val position = entity.positionAt(1f)
         val distance = camera.distanceToSqr(position.x, position.y, position.z)
         return when (scope) {
             WorldSceneScope.LOADED -> true
@@ -148,7 +146,7 @@ internal object WorldObjectScene {
 
         return SceneTarget(
             id = SCENE_ID,
-            items = tree(withAncestors(all.filter { it.inScope }, byId), favorites, byId, selected, expandAll = false),
+            items = tree(all.filter { it.inScope }, favorites, byId, selected, expandAll = false),
             onSelect = ::select,
             onToggle = ::toggle,
             hint = "$LANG.empty".lang.takeIf { all.isEmpty() },
@@ -168,23 +166,10 @@ internal object WorldObjectScene {
             search = { query ->
                 val matches = all.filter { it.label.contains(query, ignoreCase = true) }
                 val favoriteMatches = favorites.filter { it.name.contains(query, ignoreCase = true) }
-                tree(withAncestors(matches, byId), favoriteMatches, byId, selected, expandAll = true)
+                tree(matches, favoriteMatches, byId, selected, expandAll = true)
             },
             toolbar = toolbar,
         )
-    }
-
-    /** [rows] together with every row above them, so a match never loses its place in the hierarchy. */
-    private fun withAncestors(rows: List<WorldObjectRow>, byId: Map<UUID, WorldObjectRow>): List<WorldObjectRow> {
-        val kept = HashSet<UUID>()
-        rows.forEach { row ->
-            var current: WorldObjectRow? = row
-            var depth = 0
-            while (current != null && depth++ < MAX_DEPTH && kept.add(current.uuid)) {
-                current = current.parent?.let(byId::get)
-            }
-        }
-        return byId.values.filter { it.uuid in kept }
     }
 
     private fun tree(
@@ -220,8 +205,6 @@ internal object WorldObjectScene {
             }
         }
 
-        val visible = shown.associateBy { it.uuid }
-        val children = shown.groupBy { row -> row.parent?.takeIf(visible::containsKey) }
         items += UiTreeItem(
             id = ROOT,
             label = "$LANG.world".lang,
@@ -232,26 +215,23 @@ internal object WorldObjectScene {
             expanded = open(ROOT),
         )
 
-        fun addChildren(parent: UUID?, depth: Int) {
-            if (depth > MAX_DEPTH) return
-            children[parent].orEmpty().forEach { row ->
+        if (open(ROOT)) {
+            shown.forEach { row ->
                 val id = row.uuid.toString()
                 items += UiTreeItem(
                     id = id,
                     label = row.label,
-                    depth = depth,
+                    depth = 1,
                     payload = row.entityId,
                     icon = row.icon,
-                    hasChildren = row.hasParts || !children[row.uuid].isNullOrEmpty(),
+                    hasChildren = row.hasParts,
                     expanded = open(id),
                     selected = row.entityId == selected && WorldObjectParts.selected == null,
                 )
                 if (!open(id)) return@forEach
-                row.parts?.let { parts -> WorldObjectParts.appendRows(items, row.uuid, row.entityId, parts, depth + 1, ::open) }
-                addChildren(row.uuid, depth + 1)
+                row.parts?.let { parts -> WorldObjectParts.appendRows(items, row.uuid, row.entityId, parts, 2, ::open) }
             }
         }
-        if (open(ROOT)) addChildren(null, 1)
         return items
     }
 
@@ -319,7 +299,7 @@ internal object WorldObjectScene {
                 UiDropdownItem(
                     "$LANG.create_empty".lang,
                     mark = UiMenuParts.icon(WorldObjectEditing.EMPTY_ICON)
-                ) { WorldObjectEditing.spawnEmpty(null) },
+                ) { WorldObjectEditing.spawnEmpty() },
             ) + context?.let { ide -> HollowIdeExtensionPoints.WORLD_SCENE_ACTIONS.extensions.map { it.item(ide) } }.orEmpty()
         }
         objectOf(id)?.let { return WorldObjectEditing.menu(it, inScene = true) }
@@ -344,34 +324,43 @@ internal object WorldObjectScene {
 
     private fun move(dragged: String, target: String): Boolean {
         partOf(dragged)?.first?.let { source ->
-            val parent = partOf(target)?.first
-            if (parent == null && objectOf(target)?.uuid != source.uuid) return false
-            return WorldSceneComponentEditor.move(source, parent)
+            if (target == ROOT) return WorldSceneComponentEditor.extractBranch(source)
+            val targetPart = partOf(target)?.first
+            if (targetPart != null) {
+                return if (targetPart.uuid == source.uuid) WorldSceneComponentEditor.move(source, targetPart)
+                else objectOf(targetPart.uuid.toString())?.let {
+                    WorldSceneComponentEditor.transferBranch(source, it, targetPart)
+                } == true
+            }
+            val targetEntity = objectOf(target) ?: return false
+            return if (targetEntity.uuid == source.uuid) WorldSceneComponentEditor.move(source, null)
+            else WorldSceneComponentEditor.transferBranch(source, targetEntity, null)
         }
         val moved = objectOf(dragged) ?: return false
         if (target == FAVORITES) {
             WorldObjectEditing.setFavorite(moved.uuid, true)
             return true
         }
-        WorldObjectEditing.setParent(moved, objectOf(target))
-        return true
+        return false
     }
 
-    /** Whether [dragged] may go under [target]: not under itself or anything below it, and only loaded objects. */
+    /** Whether [dragged] can move to [target] (reparent within scene, transfer to another object, extract to world, or favorite). */
     private fun canMove(dragged: String, target: String, byId: Map<UUID, WorldObjectRow>): Boolean {
         partOf(dragged)?.first?.let { source ->
-            val parent = partOf(target)?.first
-            return (parent != null || objectOf(target)?.uuid == source.uuid) && WorldSceneComponentEditor.canMove(source, parent)
+            if (target == ROOT) return WorldSceneComponentEditor.canExtractBranch(source)
+            val targetPart = partOf(target)?.first
+            if (targetPart != null) {
+                return if (targetPart.uuid == source.uuid) WorldSceneComponentEditor.canMove(source, targetPart)
+                else objectOf(targetPart.uuid.toString())?.let {
+                    WorldSceneComponentEditor.canTransferBranch(source, it, targetPart)
+                } == true
+            }
+            val targetEntity = objectOf(target) ?: return false
+            return if (targetEntity.uuid == source.uuid) WorldSceneComponentEditor.canMove(source, null)
+            else WorldSceneComponentEditor.canTransferBranch(source, targetEntity, null)
         }
-        val uuid = parseUuid(dragged)?.takeIf(byId::containsKey) ?: return false
-        if (target == FAVORITES || target == ROOT) return true
-        var current = byId[parseUuid(target) ?: favoriteUuid(target) ?: return false] ?: return false
-        var depth = 0
-        while (depth++ < MAX_DEPTH) {
-            if (current.uuid == uuid) return false
-            current = current.parent?.let(byId::get) ?: return true
-        }
-        return true
+        parseUuid(dragged)?.takeIf(byId::containsKey) ?: return false
+        return target == FAVORITES
     }
 
     /** The loaded object a row stands for, whether it is listed in the hierarchy or among the bookmarks. */

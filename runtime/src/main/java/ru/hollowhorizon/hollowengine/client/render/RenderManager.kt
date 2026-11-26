@@ -29,7 +29,6 @@ import ru.hollowhorizon.hollowengine.client.vfx.vfx
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
-import ru.hollowhorizon.hollowengine.common.colliders.hostScale
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
@@ -233,14 +232,8 @@ object RenderManager {
         if (drawnContext == null && !showSkeleton) return
 
         val hostRotation = hostRotation(entity, partialTick)
-        val hostScale = hostScale(entity, partialTick)
         poseStack.pushPose()
-        if (isWorldPass) {
-            val shift = hostRenderShift(entity, partialTick)
-            poseStack.translate(shift.x, shift.y, shift.z)
-        }
         poseStack.mulPose(Quaternionf(hostRotation.x, hostRotation.y, hostRotation.z, hostRotation.w))
-        poseStack.scale(hostScale.x, hostScale.y, hostScale.z)
 
         if (drawnContext != null) {
             val light = if (isWorldPass) {

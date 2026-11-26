@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.Registries
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.Tag
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceKey
 import net.minecraft.resources.ResourceLocation
@@ -15,9 +16,6 @@ import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
-import org.joml.Quaternionf
-import org.joml.Vector3d
-import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.editor.WorldHistory
 import ru.hollowhorizon.hollowengine.client.editor.WorldObjectEditing
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
@@ -26,11 +24,17 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.canEditEntities
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
+import ru.hollowhorizon.hollowengine.common.scene.PrefabOpEditor
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
 import ru.hollowhorizon.hollowengine.common.scene.applyTo
+import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
 import ru.hollowhorizon.hollowengine.common.utils.literal
+import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForVec3
@@ -43,22 +47,18 @@ class SpawnPrefabPacket(
     val prefab: ScenePrefab,
     val position: @Serializable(ForVec3::class) Vec3,
     val name: String? = null,
-    val parentUuid: @Serializable(ForUuid::class) UUID? = null,
 ) : HollowPacket {
     override fun handle(player: Player) {
         if (player !is ServerPlayer || !player.canEditEntities()) return
         if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return
         val level = player.serverLevel()
         if (!level.isInWorldBounds(BlockPos.containing(position))) return
-        val parent =
-            parentUuid?.let { WorldObjects.find(level, it)?.takeUnless(WorldObjectEntity::isRemoved) ?: return }
         val created = WorldObjectEntity(level)
         created.moveTo(position.x, position.y, position.z, 0f, 0f)
         if (runCatching { prefab.applyTo(created.sceneObject, syncOnly = true) }.isFailure) {
             created.closeScene()
             player.displayClientMessage(
-                Component.translatable("hollowengine.gui.ide.objects.prefab_spawn_failed"),
-                true
+                Component.translatable("hollowengine.gui.ide.objects.prefab_spawn_failed"), true
             )
             return
         }
@@ -67,7 +67,6 @@ class SpawnPrefabPacket(
             created.closeScene()
             return
         }
-        parent?.let(created::setParent)
         WorldObjectSpawnedPacket(created.id).send(player)
     }
 }
@@ -155,7 +154,7 @@ class WorldSceneEditRejectedPacket(
     }
 }
 
-/** Puts an object where the editor dragged it, in world space; the object keeps its parent. */
+/** Places a world object at ([x], [y], [z]) and updates its root scene local transform. */
 @HollowPacketHandler(HollowPacketHandler.Direction.TO_SERVER)
 @Serializable
 class WorldObjectPosePacket(
@@ -165,78 +164,173 @@ class WorldObjectPosePacket(
     val z: Double,
     val rotation: List<Float>,
     val scale: List<Float>,
+    val translation: List<Float> = listOf(0f, 0f, 0f),
+    val sequence: Int = 0,
 ) : HollowPacket {
-    constructor(entityId: Int, pose: ObjectPose) : this(
-        entityId,
-        pose.position.x, pose.position.y, pose.position.z,
-        pose.rotation.let { listOf(it.x, it.y, it.z, it.w) },
-        pose.scale.let { listOf(it.x, it.y, it.z) },
-    )
-
     override fun handle(player: Player) {
-        if (!player.canEditEntities() || rotation.size != 4 || scale.size != 3) return
-        val target = player.level().worldObject(entityId) ?: return
-        target.setWorldPose(
-            ObjectPose(
-                position = Vector3d(x, y, z),
-                rotation = Quaternionf(rotation[0], rotation[1], rotation[2], rotation[3]).normalize(),
-                scale = Vector3f(scale[0], scale[1], scale[2]),
-            )
-        )
+        val serverPlayer = player as? ServerPlayer ?: return
+        if (!serverPlayer.canEditEntities() || rotation.size != 4 || scale.size != 3 || translation.size != 3) return
+        if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return
+        val target = serverPlayer.level().worldObject(entityId) ?: return
+        val lenSq =
+            rotation[0] * rotation[0] + rotation[1] * rotation[1] + rotation[2] * rotation[2] + rotation[3] * rotation[3]
+        if (!lenSq.isFinite() || lenSq <= 1.0e-12f) return
+        val quat = QuatF(rotation[0], rotation[1], rotation[2], rotation[3]).normed()
+        val scl = Vec3f(scale[0], scale[1], scale[2])
+        val tr = Vec3f(translation[0], translation[1], translation[2])
+        val transform = TrsTransformF().setCompositionOf(tr, quat, scl).copyValidatedPoseTo(TrsTransformF()) ?: return
+        target.snapPosition(x, y, z)
+        val root = target.sceneObject
+        root.setLocalTransform(transform, persist = true)
+        EntityStateSync.markDirty(target)
+        target.onComponentsChanged()
+        if (sequence > 0) {
+            WorldSceneEditAckPacket(target.id, target.uuid, sequence, root.scene.revision).send(serverPlayer)
+        }
     }
 }
 
-/** Moves an object under another one, or out to the world when [parentId] is null, leaving it where it is. */
+@Serializable
+enum class WorldBranchOpKind {
+    TRANSFER, EXTRACT,
+}
+
+/** Transfers a real authored [SceneObject] branch from [sourceEntityUuid] under [targetParent] of [targetEntityUuid]. */
 @HollowPacketHandler(HollowPacketHandler.Direction.TO_SERVER)
 @Serializable
-class WorldObjectParentPacket(val entityId: Int, val parentId: Int? = null) : HollowPacket {
+class TransferWorldSceneBranchPacket(
+    val operationId: @Serializable(ForUuid::class) UUID,
+    val sourceEntityId: Int,
+    val sourceEntityUuid: @Serializable(ForUuid::class) UUID,
+    val branchId: @Serializable(ForUuid::class) UUID,
+    val targetEntityId: Int,
+    val targetEntityUuid: @Serializable(ForUuid::class) UUID,
+    val targetParent: SceneAddress,
+) : HollowPacket {
     override fun handle(player: Player) {
-        if (!player.canEditEntities()) return
+        if (player !is ServerPlayer || !player.canEditEntities()) return
         val level = player.level()
-        val target = level.worldObject(entityId) ?: return
-        val parent = parentId?.let { level.worldObject(it) ?: return }
-        target.setParent(parent)
+        val source =
+            level.worldObject(sourceEntityId)?.takeIf { !it.isRemoved && it.uuid == sourceEntityUuid } ?: return
+        val target =
+            level.worldObject(targetEntityId)?.takeIf { !it.isRemoved && it.uuid == targetEntityUuid } ?: return
+        if (source === target) return
+        val outcome = WorldSceneUndo.transfer(player, operationId, source, branchId, target, targetParent) ?: return
+        WorldBranchOpResultPacket(
+            operationId = operationId,
+            kind = outcome.kind,
+            sourceEntityId = outcome.sourceEntityId,
+            targetEntityId = outcome.targetEntityId,
+            targetEntityUuid = outcome.targetEntityUuid,
+            selectedBranchId = outcome.selectedBranchId,
+            recordHistory = true,
+        ).send(player)
     }
 }
 
-/** Removes objects together with everything under them. */
+/** Extracts a real authored [SceneObject] branch from [sourceEntityUuid] into a standalone [WorldObjectEntity]. */
+@HollowPacketHandler(HollowPacketHandler.Direction.TO_SERVER)
+@Serializable
+class ExtractWorldSceneBranchPacket(
+    val operationId: @Serializable(ForUuid::class) UUID,
+    val sourceEntityId: Int,
+    val sourceEntityUuid: @Serializable(ForUuid::class) UUID,
+    val branchId: @Serializable(ForUuid::class) UUID,
+) : HollowPacket {
+    override fun handle(player: Player) {
+        if (player !is ServerPlayer || !player.canEditEntities()) return
+        val source = player.level().worldObject(sourceEntityId)?.takeIf { !it.isRemoved && it.uuid == sourceEntityUuid }
+            ?: return
+        val outcome = WorldSceneUndo.extract(player, operationId, source, branchId) ?: return
+        WorldBranchOpResultPacket(
+            operationId = operationId,
+            kind = outcome.kind,
+            sourceEntityId = outcome.sourceEntityId,
+            targetEntityId = outcome.targetEntityId,
+            targetEntityUuid = outcome.targetEntityUuid,
+            selectedBranchId = outcome.selectedBranchId,
+            selectExtractedEntity = true,
+            recordHistory = true,
+        ).send(player)
+    }
+}
+
+/** Reverses or re-applies a cross-entity branch operation previously stored under [operationId]. */
+@HollowPacketHandler(HollowPacketHandler.Direction.TO_SERVER)
+@Serializable
+class UndoWorldBranchOpPacket(
+    val operationId: @Serializable(ForUuid::class) UUID,
+    val redo: Boolean,
+) : HollowPacket {
+    override fun handle(player: Player) {
+        if (player !is ServerPlayer || !player.canEditEntities()) return
+        val outcome = WorldSceneUndo.applyBranchOp(player, operationId, redo) ?: return
+        WorldBranchOpResultPacket(
+            operationId = operationId,
+            kind = outcome.kind,
+            sourceEntityId = outcome.sourceEntityId,
+            targetEntityId = outcome.targetEntityId,
+            targetEntityUuid = outcome.targetEntityUuid,
+            selectedBranchId = outcome.selectedBranchId,
+            selectExtractedEntity = outcome.kind == WorldBranchOpKind.EXTRACT && redo,
+            recordHistory = false,
+        ).send(player)
+    }
+}
+
+@HollowPacketHandler(HollowPacketHandler.Direction.TO_CLIENT)
+@Serializable
+class WorldBranchOpResultPacket(
+    val operationId: @Serializable(ForUuid::class) UUID,
+    val kind: WorldBranchOpKind,
+    val sourceEntityId: Int,
+    val targetEntityId: Int,
+    val targetEntityUuid: @Serializable(ForUuid::class) UUID,
+    val selectedBranchId: @Serializable(ForUuid::class) UUID? = null,
+    val selectExtractedEntity: Boolean = false,
+    val recordHistory: Boolean = true,
+) : HollowPacket {
+    override fun handle(player: Player) = WorldObjectEditing.onBranchOpResult(this)
+}
+
+/** Removes the requested world objects. */
 @HollowPacketHandler(HollowPacketHandler.Direction.TO_SERVER)
 @Serializable
 class RemoveWorldObjectsPacket(val entityIds: List<Int>) : HollowPacket {
     override fun handle(player: Player) {
         if (!player.canEditEntities()) return
         entityIds.forEach { id ->
-            player.level().worldObject(id)?.subtree()?.asReversed()
-                ?.forEach { it.remove(Entity.RemovalReason.DISCARDED) }
+            player.level().worldObject(id)?.remove(Entity.RemovalReason.DISCARDED)
         }
     }
 }
 
 private fun Level.worldObject(id: Int): WorldObjectEntity? = getEntity(id) as? WorldObjectEntity
 
-/** Copies an object with everything under it, in place, and selects the copy for the player. */
+/** Copies a world object in place and selects the copy for the player. */
 @HollowPacketHandler(HollowPacketHandler.Direction.TO_SERVER)
 @Serializable
 class DuplicateWorldObjectPacket(val entityId: Int) : HollowPacket {
     override fun handle(player: Player) {
         if (!player.canEditEntities()) return
         val source = player.level().worldObject(entityId) ?: return
-        val copies = HashMap<WorldObjectEntity, WorldObjectEntity>()
-        source.subtree().forEach { node ->
-            val parent = if (node === source) null else node.parent?.let(copies::get) ?: return@forEach
-            duplicate(node, parent)?.let { copies[node] = it }
-        }
-        val copy = copies[source] ?: return
+        val copy = duplicate(source) ?: return
         WorldObjectSpawnedPacket(copy.id).send(player as? ServerPlayer ?: return)
     }
 
-    /** A copy of [source] with its components and scripts, put under [parent], the copy of its own parent. */
-    private fun duplicate(source: WorldObjectEntity, parent: WorldObjectEntity?): WorldObjectEntity? {
+    /** A copy of [source] with its full scene tree, components, and scripts. */
+    private fun duplicate(source: WorldObjectEntity): WorldObjectEntity? {
         val tag = CompoundTag()
         if (!source.save(tag)) return null
-        tag.remove("UUID")
+        val copyUuid = UUID.randomUUID()
+        tag.putUUID("UUID", copyUuid)
+        if (tag.contains("HollowEngine", Tag.TAG_COMPOUND.toInt())) {
+            val engineTag = tag.getCompound("HollowEngine")
+            if (engineTag.contains("scene", Tag.TAG_COMPOUND.toInt())) {
+                PrefabOpEditor.remapAddressInstance(engineTag.getCompound("scene"), source.uuid, copyUuid)
+            }
+        }
         val copy = EntityType.create(tag, source.level()).orElse(null) as? WorldObjectEntity ?: return null
-        parent?.let(copy::attachKeepingLocalPose)
         return copy.takeIf { source.level().addFreshEntity(it) }
     }
 }
@@ -261,9 +355,7 @@ class GoToWorldObjectPacket(val uuid: @Serializable(ForUuid::class) UUID) : Holl
 
         val heading =
             traveler.lookAngle.multiply(1.0, 0.0, 1.0).takeIf { it.lengthSqr() > 1.0e-4 }?.normalize() ?: Vec3(
-                0.0,
-                0.0,
-                1.0
+                0.0, 0.0, 1.0
             )
         val standAt = target.subtract(heading.scale(STAND_OFF)).add(0.0, 1.0, 0.0)
         val look = target.subtract(standAt)

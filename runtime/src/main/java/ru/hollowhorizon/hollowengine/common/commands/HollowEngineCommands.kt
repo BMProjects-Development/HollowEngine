@@ -46,7 +46,7 @@ import ru.hollowhorizon.hollowengine.common.scripting.*
 import ru.hollowhorizon.hollowengine.common.scripting.execution.ServerScriptAccessDenied
 import ru.hollowhorizon.hollowengine.common.scripting.execution.canControlServerScripts
 import ru.hollowhorizon.hollowengine.common.scripting.mixins.MixinScripts
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.EntityNodeRuntime
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.addNode
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.removeNode
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
@@ -364,7 +364,7 @@ private fun CommandExtension.registerScriptingCommands() {
             executesWithScriptAccess {
                 val entity = EntityArgument.getEntity(this, "entity")
                 val path = ScriptRegistry.display(ScriptPathArgument.getScript(this, "path"))
-                if (EntityNodeRuntime.detach(entity, path)) SUCCESS
+                if (NodeScriptRuntime.detach(entity, path)) SUCCESS
                 else sendFailure("Node '$path' is not attached to ${entity.name.string}".literal)
             }
         }
@@ -469,13 +469,13 @@ private fun runPlainScript(source: CommandSourceStack, id: ScriptId): Int {
 /** Only the nodes actually running on this server, which is what one can stop. */
 private fun runningNodeArgument(): RequiredArgumentBuilder<CommandSourceStack, ScriptId> =
     arg<ScriptId, CommandSourceStack>("path", ScriptPathArgument.scriptPath()).suggests { context, builder ->
-        SharedSuggestionProvider.suggest(context.source.server.runtimeContext.nodes.paths(), builder)
+        SharedSuggestionProvider.suggest(NodeScriptRuntime.paths(context.source.server.runtimeContext.scene), builder)
     }
 
 /** Only the nodes attached to the entity named earlier in the command. */
 private fun attachedNodeArgument(): RequiredArgumentBuilder<CommandSourceStack, ScriptId> =
     arg<ScriptId, CommandSourceStack>("path", ScriptPathArgument.scriptPath()).suggests { context, builder ->
-        val attached = runCatching { EntityNodeRuntime.paths(EntityArgument.getEntity(context, "entity")) }
+        val attached = runCatching { NodeScriptRuntime.paths(EntityArgument.getEntity(context, "entity")) }
             .getOrDefault(emptySet())
         SharedSuggestionProvider.suggest(attached, builder)
     }
@@ -489,7 +489,7 @@ private fun com.mojang.brigadier.context.CommandContext<CommandSourceStack>.atta
     if (!isNodeScriptPath(id.path)) {
         return sendFailure("hollowengine.commands.scripting_state_requires_node_script".mcTranslate(path))
     }
-    return if (EntityNodeRuntime.attach(entity, path, entry = state)) {
+    return if (NodeScriptRuntime.attach(entity, path, entry = state)) {
         sendSuccess(true) { "Attached node '$path' to ${entity.name.string}".literal }
     } else {
         sendFailure("Failed to attach node '$path' to ${entity.name.string}".literal)
@@ -497,7 +497,7 @@ private fun com.mojang.brigadier.context.CommandContext<CommandSourceStack>.atta
 }
 
 private fun listServerNodes(source: CommandSourceStack): Int {
-    val paths = source.server.runtimeContext.nodes.paths().sorted()
+    val paths = NodeScriptRuntime.paths(source.server.runtimeContext.scene).sorted()
     if (paths.isEmpty()) {
         source.sendFailure("No server nodes are running".literal)
         return 0
@@ -508,7 +508,7 @@ private fun listServerNodes(source: CommandSourceStack): Int {
 }
 
 private fun listEntityNodes(source: CommandSourceStack, entity: net.minecraft.world.entity.Entity): Int {
-    val paths = EntityNodeRuntime.paths(entity).sorted()
+    val paths = NodeScriptRuntime.paths(entity).sorted()
     if (paths.isEmpty()) {
         source.sendFailure("No nodes are attached to ${entity.name.string}".literal)
         return 0

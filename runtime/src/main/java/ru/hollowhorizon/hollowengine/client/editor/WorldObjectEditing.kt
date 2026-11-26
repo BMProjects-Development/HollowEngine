@@ -8,23 +8,28 @@ import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
-import org.joml.Quaternionf
 import org.joml.Vector3d
-import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.render.buildNodeRenderBounds
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.ui.entity.EntityEditorClient
+import ru.hollowhorizon.hollowengine.client.ui.ide.PartPath
+import ru.hollowhorizon.hollowengine.client.ui.ide.PartRef
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectParts
+import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectScene
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.entities.objects.*
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
+import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -57,40 +62,36 @@ object WorldObjectEditing {
     private const val LINK_ICON = "hollowengine:textures/gui/icons/link.svg"
     private const val DELETE_ICON = "hollowengine:textures/gui/icons/remove.svg"
 
+    private data class PendingBranchSelection(
+        val entityUuid: UUID,
+        val branchId: UUID?,
+        val selectEntity: Boolean,
+    )
+
+    private var pendingSelection: PendingBranchSelection? = null
+
+    @Volatile
+    private var selectionHookInstalled = false
+
     fun spawn(
         prefab: ScenePrefab,
         position: Vec3,
         name: String? = null,
-        parent: WorldObjectEntity? = null,
     ) {
-        SpawnPrefabPacket(prefab, position, name, parent?.uuid).send()
+        SpawnPrefabPacket(prefab, position, name).send()
     }
 
-    /** An empty object to group others under: at [parent], or in front of the player. */
-    fun spawnEmpty(parent: WorldObjectEntity?) {
-        val at = parent?.pose(1f)?.position?.let { Vec3(it.x, it.y, it.z) } ?: run {
-            val player = Minecraft.getInstance().player ?: return
-            player.eyePosition.add(player.lookAngle.scale(PLACE_DISTANCE))
-        }
-        spawn(ScenePrefab.empty(), at, parent = parent)
+    /** An empty world object placed in front of the player. */
+    fun spawnEmpty() {
+        val player = Minecraft.getInstance().player ?: return
+        val at = player.eyePosition.add(player.lookAngle.scale(PLACE_DISTANCE))
+        spawn(ScenePrefab.empty(), at)
     }
 
     fun delete(objects: Collection<WorldObjectEntity>) {
         if (objects.isEmpty()) return
         if (objects.any { WorldInspector.holds(it.id) }) WorldInspector.close()
         RemoveWorldObjectsPacket(objects.map { it.id }).send()
-    }
-
-    fun setParent(target: WorldObjectEntity, parent: WorldObjectEntity?) = WorldObjectHistory.reparent(target, parent)
-
-    /** Asks the server to put the object [entityId] under [parentId]; false when either is gone or it would make a loop. */
-    internal fun sendParent(entityId: Int, parentId: Int?): Boolean {
-        val level = Minecraft.getInstance().level ?: return false
-        val target = level.getEntity(entityId) as? WorldObjectEntity ?: return false
-        val parent = parentId?.let { level.getEntity(it) as? WorldObjectEntity ?: return false }
-        if (parent != null && (parent === target || parent.isDescendantOf(target))) return false
-        WorldObjectParentPacket(target.id, parent?.id).send()
-        return true
     }
 
     /** Puts the object into the inspector and under the gizmo. */
@@ -141,13 +142,68 @@ object WorldObjectEditing {
         HollowNotifications.info("$LANG.edit_conflict".lang)
     }
 
+    internal fun onBranchOpResult(result: WorldBranchOpResultPacket) {
+        ensureSelectionHook()
+        if (result.recordHistory) WorldObjectHistory.recordBranchOp(result)
+        WorldObjectParts.clear()
+        WorldObjectScene.expand(result.targetEntityUuid.toString())
+        val selectEntity = result.kind == WorldBranchOpKind.EXTRACT && result.selectExtractedEntity
+        pendingSelection = PendingBranchSelection(
+            entityUuid = result.targetEntityUuid,
+            branchId = result.selectedBranchId,
+            selectEntity = selectEntity,
+        )
+        flushPendingSelection()
+    }
+
+    private fun ensureSelectionHook() {
+        if (selectionHookInstalled) return
+        synchronized(this) {
+            if (selectionHookInstalled) return
+            selectionHookInstalled = true
+            WorldObjects.onChanged { level ->
+                if (level.isClientSide) flushPendingSelection()
+            }
+            EntityStateSync.onReceived { entity ->
+                if (entity.level().isClientSide && entity is WorldObjectEntity) flushPendingSelection()
+            }
+        }
+    }
+
+    private fun flushPendingSelection() {
+        val pending = pendingSelection ?: return
+        val level = Minecraft.getInstance().level ?: return
+        val entity = WorldObjects.find(level, pending.entityUuid) ?: return
+        if (pending.selectEntity) {
+            pendingSelection = null
+            select(entity.id)
+            return
+        }
+        val branchId = pending.branchId ?: run {
+            pendingSelection = null
+            return
+        }
+        val root = entity.sceneObjectOrNull ?: return
+        if (root.scene.resolve(SceneAddress(branchId)) == null) return
+        pendingSelection = null
+        WorldObjectScene.expand(entity.uuid.toString())
+        WorldObjectParts.select(
+            PartRef(entity.id, entity.uuid, PartPath(sceneAddress = SceneAddress(branchId))),
+            WorldObjectParts.of(entity),
+        )
+    }
+
     /** Lowers the object straight down until its origin rests on the first solid thing below it. */
     fun dropToGround(target: WorldObjectEntity) {
         val minecraft = Minecraft.getInstance()
         val level = minecraft.level ?: return
         val player = minecraft.player ?: return
-        val pose = target.pose(1f)
-        val from = Vec3(pose.position.x, pose.position.y + GROUND_PROBE_LIFT, pose.position.z)
+        val current = WorldObjectHistory.capture(target)
+        val local = current.localTransform
+        val worldX = current.position.x + local.translation.x
+        val worldY = current.position.y + local.translation.y
+        val worldZ = current.position.z + local.translation.z
+        val from = Vec3(worldX, worldY + GROUND_PROBE_LIFT, worldZ)
         val hit = level.clip(
             ClipContext(
                 from,
@@ -158,7 +214,12 @@ object WorldObjectEditing {
             )
         )
         if (hit.type == HitResult.Type.MISS) return
-        place(target, ObjectPose(Vector3d(pose.position.x, hit.location.y, pose.position.z), pose.rotation, pose.scale))
+        val next = WorldObjectTransform(
+            position = Vector3d(worldX, hit.location.y, worldZ),
+            localTransform = TrsTransformF().setCompositionOf(Vec3f.ZERO, local.rotation, local.scale),
+        )
+        place(target, next)
+        WorldObjectHistory.recordPose(target, current)
     }
 
     /**
@@ -173,12 +234,6 @@ object WorldObjectEditing {
                 mark = UiMenuParts.icon(COPY_ICON),
                 tail = UiMenuParts.shortcut(HollowKeys.DUPLICATE.shortcut)
             ) { duplicate(target) })
-        add(UiDropdownItem("$LANG.create_child".lang, mark = UiMenuParts.icon(EMPTY_ICON)) { spawnEmpty(target) })
-        if (target.parentId != null) add(UiDropdownItem("$LANG.unparent".lang, mark = UiMenuParts.icon(WORLD_ICON)) {
-            setParent(
-                target, null
-            )
-        })
 
         add(
             UiDropdownItem(
@@ -217,11 +272,13 @@ object WorldObjectEditing {
 
     /** World pose that gizmo handles. */
     internal fun gizmoTransform(target: WorldObjectEntity, partialTick: Float): TrsTransformF {
-        val pose = target.pose(partialTick)
+        val pos = target.positionAt(partialTick)
+        val local = target.sceneObjectOrNull?.localTransform
+        val offset = local?.translation ?: Vec3f.ZERO
         return TrsTransformF().setCompositionOf(
-            Vec3f(pose.position.x.toFloat(), pose.position.y.toFloat(), pose.position.z.toFloat()),
-            QuatF(pose.rotation.x, pose.rotation.y, pose.rotation.z, pose.rotation.w),
-            Vec3f(pose.scale.x, pose.scale.y, pose.scale.z),
+            Vec3f((pos.x + offset.x).toFloat(), (pos.y + offset.y).toFloat(), (pos.z + offset.z).toFloat()),
+            local?.rotation ?: QuatF.IDENTITY,
+            local?.scale ?: Vec3f.ONES,
         )
     }
 
@@ -236,7 +293,7 @@ object WorldObjectEditing {
             it.calculateBounds()?.let { local -> buildNodeRenderBounds(local, placement) }
         }
         if (bounds == null) {
-            val position = target.pose(partialTick).position
+            val position = target.positionAt(partialTick)
             return target.boundingBox.move(position.x - target.x, position.y - target.y, position.z - target.z)
         }
         return bounds
@@ -244,21 +301,27 @@ object WorldObjectEditing {
 
     /** Moves the object to where the gizmo left it. */
     internal fun applyGizmo(target: WorldObjectEntity, values: GizmoTransformValues) {
-        val pose = ObjectPose(
+        val next = WorldObjectTransform(
             position = Vector3d(
-                values.translation.x.toDouble(), values.translation.y.toDouble(), values.translation.z.toDouble()
+                values.translation.x.toDouble(),
+                values.translation.y.toDouble(),
+                values.translation.z.toDouble(),
             ),
-            rotation = Quaternionf(values.rotation.x, values.rotation.y, values.rotation.z, values.rotation.w),
-            scale = Vector3f(values.scale.x, values.scale.y, values.scale.z),
+            localTransform = TrsTransformF().setCompositionOf(Vec3f.ZERO, values.rotation, values.scale),
         )
-        place(target, pose)
+        place(target, next)
     }
 
-    /** Clears the object's own rotation and scale, keeping where it stands under its parent. */
+    /** Clears the object's own rotation and scale, keeping its position in the world. */
     internal fun resetRotationAndScale(target: WorldObjectEntity) {
         val before = WorldObjectHistory.capture(target)
-        val local = ObjectPose(target.localPose.position, Quaternionf(), Vector3f(1f))
-        place(target, target.parent?.pose(1f)?.compose(local) ?: local)
+        val offset = before.localTransform.translation
+        val worldOrigin = Vector3d(
+            before.position.x + offset.x,
+            before.position.y + offset.y,
+            before.position.z + offset.z,
+        )
+        place(target, WorldObjectTransform(worldOrigin, TrsTransformF()))
         WorldObjectHistory.recordPose(target, before)
     }
 
@@ -274,8 +337,21 @@ object WorldObjectEditing {
         )
     }
 
-    internal fun place(target: WorldObjectEntity, world: ObjectPose) {
-        target.setWorldPose(world, snap = true)
-        WorldObjectPosePacket(target.id, world).send()
+    internal fun place(target: WorldObjectEntity, transform: WorldObjectTransform) {
+        target.snapPosition(transform.position.x, transform.position.y, transform.position.z)
+        val validated = transform.localTransform.copyValidatedPoseTo(target.sceneObject.localTransform)
+            ?: TrsTransformF()
+        target.onComponentsChanged()
+        val sequence = AttachmentRegistry.attachments(target).nextSceneEditSequence()
+        WorldObjectPosePacket(
+            entityId = target.id,
+            x = transform.position.x,
+            y = transform.position.y,
+            z = transform.position.z,
+            rotation = listOf(validated.rotation.x, validated.rotation.y, validated.rotation.z, validated.rotation.w),
+            scale = listOf(validated.scale.x, validated.scale.y, validated.scale.z),
+            translation = listOf(validated.translation.x, validated.translation.y, validated.translation.z),
+            sequence = sequence,
+        ).send()
     }
 }

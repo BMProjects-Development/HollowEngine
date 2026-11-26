@@ -4,6 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
+import net.minecraft.nbt.CompoundTag
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import ru.hollowhorizon.hollowengine.common.attachments.api.HollowAttachments
@@ -15,6 +16,8 @@ import ru.hollowhorizon.hollowengine.common.montages.MontagePlayback
 import ru.hollowhorizon.hollowengine.common.npcs.NpcAnimationRuntime
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.scene.sceneModels
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.canonicalNodePath
 
 @Serializable
 @SerialName("hollowengine:animations")
@@ -122,6 +125,21 @@ internal object LegacyEntityComponentsMigration {
             val merged = legacy.montages.fold(base) { acc, montage -> acc.withMontage(montage) }
             if (existing != null) root.setComponent(existing.key, merged)
             else root.attach(merged, id = MontagePlayback.ENTITY_MONTAGE_ID)
+        }
+    }
+
+    fun migrateNodes(state: HollowAttachments, nodes: CompoundTag) {
+        if (nodes.isEmpty) return
+        val root = state.sceneObject
+        for (rawPath in nodes.allKeys) {
+            if (rawPath.isBlank()) continue
+            val canonicalPath = canonicalNodePath(rawPath)
+            val exists = root.components.values.any { value ->
+                value is NodeScriptComponent && value.path.isNotBlank() && canonicalNodePath(value.path) == canonicalPath
+            }
+            if (!exists) {
+                root.attach(NodeScriptComponent(canonicalPath, nodes.getCompound(rawPath).copy()))
+            }
         }
     }
 
