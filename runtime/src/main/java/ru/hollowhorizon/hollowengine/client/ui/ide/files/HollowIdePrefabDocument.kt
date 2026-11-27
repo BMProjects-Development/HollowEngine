@@ -16,7 +16,7 @@ import java.util.*
 
 internal class HollowIdePrefabDocument(
     bytes: ByteArray,
-    private val context: SceneContext = ClientSceneContext(),
+    private val context: SceneContext = ClientSceneContext(preserveUnresolvedBindings = true),
 ) : HollowIdeFileDocument, UndoOwner {
     private var scene = Scene(context)
     var root = scene.create("prefab")
@@ -273,15 +273,25 @@ internal class HollowIdePrefabDocument(
 
     private fun reloadFromBase() {
         if (reloadingBase || readOnly || root.isRemoved || root.scene.isClosed) return
-        if (prefab.base.isNullOrBlank()) return
         reloadingBase = true
         try {
-            clearAuthoredOverrides(root, isRoot = true)
-            diagnostics = PrefabEvaluator.mountForEditing(root, prefab)
+            if (!prefab.base.isNullOrBlank()) {
+                clearAuthoredOverrides(root, isRoot = true)
+                diagnostics = PrefabEvaluator.mountForEditing(root, prefab)
+            } else {
+                for (child in root.children.toList()) reloadNestedSources(child)
+                refreshDiagnostics()
+            }
             revision++
         } finally {
             reloadingBase = false
         }
+    }
+
+    private fun reloadNestedSources(node: SceneObject) {
+        if (node.isRemoved) return
+        if (node.sceneSource != null && !node.sourceManagedSources) node.reloadSceneSource()
+        for (child in node.children.toList()) reloadNestedSources(child)
     }
 
     private fun clearAuthoredOverrides(node: SceneObject, isRoot: Boolean) {

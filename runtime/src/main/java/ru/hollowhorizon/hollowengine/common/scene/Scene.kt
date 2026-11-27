@@ -26,6 +26,7 @@ interface SceneContext {
     val side: LogicalSide
     val runsLifecycles: Boolean get() = true
     val enforcesCapabilities: Boolean get() = false
+    val preserveUnresolvedBindings: Boolean get() = !runsLifecycles
     fun <T : Any> capability(type: KClass<T>): T? = null
     fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? =
         if (!runsLifecycles) null
@@ -169,6 +170,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         persistent: Boolean,
     ): UUID = componentSet.add(value, id, enabled, persistent)
     internal fun restoreUnknown(value: Any, id: UUID) = componentSet.restoreUnknown(value, id)
+    internal fun unknownComponents(): Map<UUID, Any> = componentSet.unknownComponents()
     internal fun isComponentPersistent(id: UUID): Boolean = componentSet.isPersistent(id)
     internal fun persistedComponent(id: UUID): Any? = componentSet.persistedComponent(id)
     internal fun persistedComponentEnabled(id: UUID): Boolean = componentSet.persistedComponentEnabled(id)
@@ -236,6 +238,10 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         checkOpen()
         fun visit(node: SceneObject) {
             if (node.isRemoved) return
+            if (node.customSourceReloader != null) {
+                node.reloadSceneSource()
+                return
+            }
             if (node.sceneSource != null && !node.sourceManagedSources) node.reloadSceneSource()
             for (child in node.children.toList()) visit(child)
         }
@@ -245,8 +251,17 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     /** Reloads mounted [SceneSource] subtrees in this scene whose dependency graph includes [dependency]. */
     fun reloadSources(dependency: ResourceLocation) {
         checkOpen()
+        fun branchDependsOn(node: SceneObject): Boolean {
+            if (node.isRemoved) return false
+            if (node.sceneSource != null && node.dependsOn(dependency)) return true
+            return node.children.any(::branchDependsOn)
+        }
         fun visit(node: SceneObject) {
             if (node.isRemoved) return
+            if (node.customSourceReloader != null) {
+                if (branchDependsOn(node)) node.reloadSceneSource()
+                return
+            }
             if (node.sceneSource != null && node.dependsOn(dependency)) {
                 node.reloadSceneSource()
                 for (child in node.children.toList()) {
@@ -330,6 +345,11 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         private fun untrackLive(scene: Scene) {
             val map = liveMap(scene.context.side)
             synchronized(map) { map.remove(scene) }
+        }
+
+        internal fun liveScenes(side: LogicalSide): List<Scene> {
+            val map = liveMap(side)
+            return synchronized(map) { map.keys.filterNot { it.isClosed } }
         }
 
         /** Reloads every mounted [SceneSource] across all live scenes on [side] (called on F3+T and project reloads). */

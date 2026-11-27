@@ -12,6 +12,13 @@ import java.util.UUID
 internal object SceneComponentData {
     private data class Unresolved(val raw: CompoundTag)
 
+    fun isUnknown(value: Any): Boolean = value is Unresolved
+
+    fun unknownTypeId(value: Any): String? =
+        (value as? Unresolved)?.raw?.getString("type")?.ifBlank { "<unknown>" }
+
+    fun unknownRawTag(value: Any): CompoundTag? = (value as? Unresolved)?.raw?.copy()
+
     data class Value(val data: Any, val enabled: Boolean)
 
     fun write(owner: ComponentOwner, syncOnly: Boolean = false) = CompoundTag().apply {

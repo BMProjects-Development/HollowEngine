@@ -38,6 +38,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
+import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import java.util.*
 
@@ -180,7 +181,7 @@ internal fun SceneSourceSection(
                     label = title,
                     id = id,
                     candidates = { host ->
-                        host.assets(HollowModelManager.allSupportedFormats + ScenePrefab.EXTENSION)
+                        host.assets(HollowModelManager.allSupportedFormats + ScenePrefab.EXTENSION + VfxFormat.EXTENSION)
                     },
                     exists = ::hasPrefabOrModel,
                     placeholder = placeholder,

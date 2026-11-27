@@ -217,6 +217,8 @@ class ClientModelMount : AutoCloseable {
                     }
                     if (previousDirect.isNotEmpty() || onModelRebuilt != null) {
                         currentInstance.clearImported()
+                    } else {
+                        currentInstance.detach()
                     }
                 } else {
                     currentInstance.close()

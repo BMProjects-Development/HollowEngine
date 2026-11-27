@@ -497,33 +497,34 @@ internal object PrefabEvaluator {
             }
         }
 
-        val hasNestedSource = applyPlacement && target.sourceManagedSources
-        val retainedChildren = LinkedHashSet<SceneObject>(
-            if (hasNestedSource) target.sourceImportedChildren.orEmpty() else emptySet(),
-        )
+        val retainedChildren = LinkedHashSet<SceneObject>()
         for ((segment, childEval) in node.children) {
             val child = target.importedChild(segment) ?: target.importModelChild(segment)
             mountNode(child, childEval, applyPlacement = true, selfRoot = selfRoot)
             retainedChildren += child
         }
-        target.sourceImportedChildren?.toList()?.forEach { oldChild ->
+        val previousChildren = if (applyPlacement) target.enclosingImportedChildren else target.sourceImportedChildren
+        previousChildren?.toList()?.forEach { oldChild ->
             if (oldChild !in retainedChildren && !oldChild.isRemoved) oldChild.remove()
         }
-        target.sourceImportedChildren = retainedChildren.takeIf { it.isNotEmpty() }
+        val storedChildren = retainedChildren.takeIf { it.isNotEmpty() }
+        if (applyPlacement) target.enclosingImportedChildren = storedChildren
+        else target.sourceImportedChildren = storedChildren
 
-        val retainedDefaults = LinkedHashSet<UUID>(
-            if (hasNestedSource) target.sourceDefaultComponents.orEmpty() else emptySet(),
-        )
+        val retainedDefaults = LinkedHashSet<UUID>()
         for ((id, rawTag) in node.components) {
             val value = readComponentResolvingSelf(rawTag, selfRoot) ?: continue
             if (!target.accepts(value.data)) continue
             target.setDefaultComponent(id, value.data, value.enabled)
             retainedDefaults += id
         }
-        target.sourceDefaultComponents?.toList()?.forEach { oldId ->
+        val previousDefaults = if (applyPlacement) target.enclosingDefaultComponents else target.sourceDefaultComponents
+        previousDefaults?.toList()?.forEach { oldId ->
             if (oldId !in retainedDefaults) target.removeDefaultComponent(oldId)
         }
-        target.sourceDefaultComponents = retainedDefaults.takeIf { it.isNotEmpty() }
+        val storedDefaults = retainedDefaults.takeIf { it.isNotEmpty() }
+        if (applyPlacement) target.enclosingDefaultComponents = storedDefaults
+        else target.sourceDefaultComponents = storedDefaults
     }
 
     /** Mounts a [ScenePrefab] for IDE authoring: `base` as inherited defaults, [prefab.ops] as authored edits. */

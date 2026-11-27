@@ -135,6 +135,15 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         }
     }
 
+    fun unknownComponents(): Map<UUID, Any> {
+        if (entries.isEmpty()) return emptyMap()
+        return buildMap {
+            for ((id, entry) in this@SceneComponentStore.entries) {
+                if (entry.unknown) put(id, entry.persistedData ?: entry.data)
+            }
+        }
+    }
+
     fun lifecycle(id: UUID): ComponentLifecycle? = entries[id]?.lifecycle
 
     val isolatesChildren: Boolean

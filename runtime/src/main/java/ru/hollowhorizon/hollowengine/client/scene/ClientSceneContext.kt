@@ -37,6 +37,7 @@ interface SceneDrawSystem : SceneComponentSystem {
 
 class ClientSceneContext(
     internal var hostEntity: Entity? = null,
+    override val preserveUnresolvedBindings: Boolean = false,
 ) : SceneContext {
     override val side = LogicalSide.CLIENT
     override val enforcesCapabilities: Boolean get() = hostEntity != null

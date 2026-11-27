@@ -38,6 +38,8 @@ import ru.hollowhorizon.hollowengine.common.items.PrefabSpawnEggItem
 import ru.hollowhorizon.hollowengine.common.registry.ModEntities
 import ru.hollowhorizon.hollowengine.common.registry.ModItems
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneBindingCleanup
+import ru.hollowhorizon.hollowengine.common.scene.SceneBindingsLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
@@ -79,6 +81,8 @@ object HollowCoreClient {
             ScenePrefabs.reloadResourcePrefabs(LogicalSide.CLIENT, manager)
             VfxAssets.onAssetsReloaded()
             Scene.reloadAll(LogicalSide.CLIENT)
+            SceneBindingsLifecycle.markResourcesLoaded(LogicalSide.CLIENT)
+            SceneBindingCleanup.cleanupAll(LogicalSide.CLIENT)
         })
     }
 

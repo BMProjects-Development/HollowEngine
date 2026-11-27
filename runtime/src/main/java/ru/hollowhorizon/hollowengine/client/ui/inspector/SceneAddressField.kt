@@ -106,12 +106,13 @@ internal fun SceneAddressField(
     var open by remember(id) { mutableStateOf(false) }
     var anchor by remember(id) { mutableStateOf(UiRect.Zero) }
     val display = SceneAddressPicker.formatDisplay(owner, value)
+    val isMissing = value != null && owner != null && owner.resolveAddress(value) == null
 
     Column(tags = listOf("insp-field")) {
         FieldLabel(label, description)
         Row(
             id = "$id-trigger",
-            tags = listOf("insp-bone", if (value == null) "empty" else "set"),
+            tags = listOfNotNull("insp-bone", if (value == null) "empty" else "set", "missing".takeIf { isMissing }),
             modifier = Modifier.size(100.percent, 22.px).input(hoverable = true, clickable = true)
                 .cursor(UiCursorShape.HAND).alignItems(vertical = UiAlign.CENTER).onPlaced { anchor = it }
                 .onClick { event ->
@@ -122,7 +123,7 @@ internal fun SceneAddressField(
             Text(
                 display,
                 tags = listOf("insp-bone-label"),
-                modifier = Modifier.grow(1f),
+                modifier = Modifier.size(0.px, UiLength.Fit).grow(1f),
             )
             Box(tags = listOf("dropdown-button-arrow"))
         }

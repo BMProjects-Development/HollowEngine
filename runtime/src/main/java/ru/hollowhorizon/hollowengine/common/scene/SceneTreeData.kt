@@ -130,6 +130,12 @@ internal object SceneTreeData {
         }
         failures.throwIfAny()
         applyNode(state, syncOnly)
+        if (!syncOnly &&
+            !root.scene.context.preserveUnresolvedBindings &&
+            SceneBindingsLifecycle.areResourcesLoaded(root.scene.context.side)
+        ) {
+            SceneBindingCleanup.cleanupBranch(root, log = true)
+        }
     }
 
     private class NodeState(
@@ -177,6 +183,7 @@ internal object SceneTreeData {
         val incomingSource = readSource(data)
         val sourceMatches = incomingSource == node?.sceneSource
         val sourceLoaded = node != null && sourceMatches && (node.enclosingSourceReady() || node.modelSource != null)
+        val droppedPaths = if (sourceLoaded) ArrayList<String>() else null
         for (entry in data.compounds("overrides")) {
             val path = entry.get("path")?.let { raw ->
                 runCatching { NBTFormat.deserialize(importedPathSerializer, raw) }.getOrNull()
@@ -205,15 +212,19 @@ internal object SceneTreeData {
                     bucket.put("overrides", nested)
                 }
             } else if (sourceLoaded) {
-                HollowEngine.LOGGER.warn(
-                    "Dropping unresolved override {} under '{}': target node no longer exists",
-                    path ?: entry.get("path"),
-                    node.name,
-                )
+                droppedPaths?.add(if (path != null) formatOverridePath(path) else entry.get("path")?.toString() ?: "<unknown>")
             } else {
                 val unresolved = state.deferredOverrides ?: ListTag().also { state.deferredOverrides = it }
                 unresolved.add(entry.copy())
             }
+        }
+        if (!droppedPaths.isNullOrEmpty() && node != null) {
+            HollowEngine.LOGGER.warn(
+                "Dropping {} unresolved override(s) under '{}': target node(s) no longer exist [{}]",
+                droppedPaths.size,
+                node.name,
+                droppedPaths.joinToString(", "),
+            )
         }
         if (node == null) return state
         for (child in node.children) {
@@ -319,6 +330,7 @@ internal object SceneTreeData {
         val pending = owner.unresolvedOverrides ?: return
         owner.unresolvedOverrides = null
         val remaining = ListTag()
+        val droppedPaths = if (owner.sourceReady) ArrayList<String>() else null
         for (raw in pending) {
             val entry = raw as? CompoundTag ?: continue
             val path = entry.get("path")?.let {
@@ -329,17 +341,24 @@ internal object SceneTreeData {
             if (imported != null) {
                 apply(imported, entry, syncOnly)
             } else if (owner.sourceReady) {
-                HollowEngine.LOGGER.warn(
-                    "Dropping unresolved override {} under '{}': target node no longer exists",
-                    path ?: entry.get("path"),
-                    owner.name,
-                )
+                droppedPaths?.add(if (path != null) formatOverridePath(path) else entry.get("path")?.toString() ?: "<unknown>")
             } else {
                 remaining.add(entry.copy())
             }
         }
+        if (!droppedPaths.isNullOrEmpty()) {
+            HollowEngine.LOGGER.warn(
+                "Dropping {} unresolved override(s) under '{}': target node(s) no longer exist [{}]",
+                droppedPaths.size,
+                owner.name,
+                droppedPaths.joinToString(", "),
+            )
+        }
         owner.unresolvedOverrides = remaining.takeIf { it.isNotEmpty() }
     }
+
+    internal fun formatOverridePath(path: List<ScenePathSegment>): String =
+        path.joinToString("/") { seg -> if (seg.occurrence == 1) seg.name else "${seg.name}#${seg.occurrence}" }
 
     private fun CompoundTag.compounds(key: String): List<CompoundTag> =
         getList(key, Tag.TAG_COMPOUND.toInt()).map { it as CompoundTag }
