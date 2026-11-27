@@ -6,37 +6,33 @@ import org.joml.Matrix4f
 import org.joml.Matrix4fc
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
-import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
-import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelAssetScene
-import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
+import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.renderModel
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
-import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
-import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
-import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
-import ru.hollowhorizon.hollowengine.client.scene.SceneDrawSystem
-import ru.hollowhorizon.hollowengine.client.scene.testModelFlowResolver
+import ru.hollowhorizon.hollowengine.client.scene.*
 import ru.hollowhorizon.hollowengine.client.sounds.SceneSounds
+import ru.hollowhorizon.hollowengine.client.ui.inspector.SceneAddressPicker
+import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.vfx.SceneVfx
 import ru.hollowhorizon.hollowengine.client.vfx.vfx
 import ru.hollowhorizon.hollowengine.client.vfx.vfxOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
-import ru.hollowhorizon.hollowengine.common.scene.ComponentActivity
-import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
-import ru.hollowhorizon.hollowengine.common.scene.SceneSource
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
 import java.util.*
 import kotlin.test.*
+import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as AssetMesh
+import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
+import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelAssetScene
 
-class WorldObjectPartTreeTest {
+class WorldObjectSceneTreeTest {
     @Serializable
     private data class Marker(val label: String)
 
@@ -85,7 +81,7 @@ class WorldObjectPartTreeTest {
                 val other = scene.create("other")
                 other.attach(Marker("second"), id = id)
                 assertTrue(context.hasDraws)
-                assertEquals(id, PartsReader().read(owner).roots.single().path.componentId)
+                assertEquals(id, WorldObjectParts.visibleComponents(owner).single().key)
                 owner.setComponent(id, Marker("edited"))
                 val frame = RenderFrame(isPreview = true)
                 context.collect(frame, Matrix4f(), 1)
@@ -97,8 +93,10 @@ class WorldObjectPartTreeTest {
             }
         }
         assertEquals(
-            listOf("empty ACTIVE", "other ACTIVE", "draw edited 1", "draw second 1", "empty SUSPENDED",
-                "draw second 2", "empty REMOVED", "other SUSPENDED", "other REMOVED"),
+            listOf(
+                "empty ACTIVE", "other ACTIVE", "draw edited 1", "draw second 1", "empty SUSPENDED",
+                "draw second 2", "empty REMOVED", "other SUSPENDED", "other REMOVED",
+            ),
             events,
         )
     }
@@ -147,20 +145,31 @@ class WorldObjectPartTreeTest {
     }
 
     @Test
-    fun `root attachments are direct children even without a model`() {
+    fun `root attachments are direct rows with root SceneAddress even without a model`() {
         Scene(ClientSceneContext()).use { scene ->
+            val entityUuid = UUID.randomUUID()
             val root = scene.create("root")
-            root.attach(Sound())
-            root.attach(VfxComponent())
-            val parts = PartsReader().read(root)
-            assertFalse(parts.loading)
-            assertEquals(listOf(PartKind.COMPONENT, PartKind.COMPONENT), parts.roots.map { it.kind })
-            assertTrue(parts.roots.all { it.children.isEmpty() })
-            for (row in parts.roots) {
-                assertTrue(row.path.componentId != null)
-                assertEquals(row.path, PartPath.decode(row.path.encode()))
-                assertSame(row, parts.find(row.path))
+            val soundId = root.attach(Sound())
+            val vfxId = root.attach(VfxComponent())
+            assertFalse(WorldObjectParts.isModelLoading(root))
+
+            val rows = buildList {
+                WorldObjectParts.appendRows(this, entityUuid, entityId = 42, root, depth = 2, open = { true })
             }
+            assertEquals(2, rows.size)
+            assertTrue(rows.none { it.hasChildren })
+            val decoded = rows.map { checkNotNull(WorldObjectParts.parse(it.id)) }
+            assertEquals(
+                listOf(
+                    Triple(entityUuid, root.address, soundId),
+                    Triple(entityUuid, root.address, vfxId),
+                ),
+                decoded,
+            )
+            assertEquals(
+                root.address to soundId,
+                WorldObjectParts.decodePartKey(WorldObjectParts.encodePartKey(root.address, soundId)),
+            )
         }
     }
 
@@ -172,10 +181,14 @@ class WorldObjectPartTreeTest {
             val owner = instance.sceneRoot.children.single().children.single()
             owner.observer?.let(owner::unobserve)
             assertNull(owner.observer)
-            val parts = PartsReader().read(instance.sceneRoot)
-            val root = parts.roots.single { it.kind == PartKind.BONE }
-            assertEquals("parent", root.label)
-            assertEquals("joint", root.children.single().label)
+
+            val rows = buildList {
+                WorldObjectParts.appendRows(this, UUID.randomUUID(), 1, instance.sceneRoot, 2, open = { true })
+            }
+            val parentRow = rows.single { it.depth == 2 && it.label == "parent" }
+            val jointRow = rows.single { it.depth == 3 }
+            assertEquals("joint", jointRow.label)
+            assertTrue(parentRow.hasChildren)
         }
     }
 
@@ -186,42 +199,63 @@ class WorldObjectPartTreeTest {
         ClientSceneContext.registerSystem(Sound::class, ::SceneSounds).use {
             ClientSceneContext.registerSystem(VfxComponent::class, ::SceneVfx).use {
                 renderModel(NodeDefinition(0, "speaker", mutableListOf(), TrsTransformF())).use { instance ->
+                    val entityUuid = UUID.randomUUID()
                     val rootSoundId = instance.sceneRoot.attach(sound)
                     val bone = instance.sceneRoot.children.single()
                     val vfxId = bone.attach(vfx)
                     assertTrue(instance.meshesOf(instance.nodes.single()).isEmpty())
 
-                    val parts = PartsReader().read(instance.sceneRoot)
-                    val rootSound = parts.roots.single { it.kind == PartKind.COMPONENT && it.path.componentId == rootSoundId }
-                    val boneRow = parts.roots.single { it.kind == PartKind.BONE }
-                    assertNotEquals(rootSound.path.encode(), boneRow.children.single().path.encode())
-                    assertEquals(vfxId, boneRow.children.single().path.componentId)
-                    assertEquals(bone.address, boneRow.children.single().path.sceneAddress)
+                    val rows = buildList {
+                        WorldObjectParts.appendRows(this, entityUuid, 1, instance.sceneRoot, 2, open = { true })
+                    }
+                    val rootSoundRow =
+                        rows.single { it.depth == 2 && WorldObjectParts.parse(it.id)?.third == rootSoundId }
+                    val vfxRow = rows.single { it.depth == 3 && WorldObjectParts.parse(it.id)?.third == vfxId }
+                    assertNotEquals(rootSoundRow.id, vfxRow.id)
+                    assertEquals(Triple(entityUuid, bone.address, vfxId), WorldObjectParts.parse(vfxRow.id))
                 }
             }
         }
     }
 
     @Test
-    fun `nested SceneSource models expand inline with native bone paths and scoped lookups`() {
-        val matBody = ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial().apply { name = "body_mat" }
-        val matBlade = ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial().apply { name = "blade_mat" }
-        val bodyMesh = ru.hollowhorizon.hollowengine.client.models.internal.Mesh(
-            listOf(ru.hollowhorizon.hollowengine.client.models.internal.Primitive(material = matBody)),
-            floatArrayOf(),
-        )
-        val bladeMesh = ru.hollowhorizon.hollowengine.client.models.internal.Mesh(
-            listOf(ru.hollowhorizon.hollowengine.client.models.internal.Primitive(material = matBlade)),
-            floatArrayOf(),
-        )
+    fun `nested SceneSource models expand inline with native SceneAddress rows and scoped lookups`() {
+        val matBody = PbrMaterial().apply { name = "body_mat" }
+        val matBlade = PbrMaterial().apply { name = "blade_mat" }
+        val bodyMesh = AssetMesh(listOf(Primitive(material = matBody)), floatArrayOf())
+        val bladeMesh = AssetMesh(listOf(Primitive(material = matBlade)), floatArrayOf())
         val asset1 = AssetModel(
             0,
-            listOf(ModelAssetScene(listOf(NodeDefinition(0, "hand", mutableListOf(), TrsTransformF(), mesh = bodyMesh)))),
+            listOf(
+                ModelAssetScene(
+                    listOf(
+                        NodeDefinition(
+                            0,
+                            "hand",
+                            mutableListOf(),
+                            TrsTransformF(),
+                            mesh = bodyMesh
+                        )
+                    )
+                )
+            ),
             setOf(matBody),
         )
         val asset2 = AssetModel(
             0,
-            listOf(ModelAssetScene(listOf(NodeDefinition(0, "blade", mutableListOf(), TrsTransformF(), mesh = bladeMesh)))),
+            listOf(
+                ModelAssetScene(
+                    listOf(
+                        NodeDefinition(
+                            0,
+                            "blade",
+                            mutableListOf(),
+                            TrsTransformF(),
+                            mesh = bladeMesh
+                        )
+                    )
+                )
+            ),
             setOf(matBlade),
         )
         val flows = mapOf(
@@ -232,6 +266,7 @@ class WorldObjectPartTreeTest {
         ModelPrefabImporter.invalidate()
         try {
             Scene(ClientSceneContext()).use { scene ->
+                val entityUuid = UUID.randomUUID()
                 val worldRoot = scene.create("object")
                 worldRoot.setSceneSource(SceneSource("test:models/body.gltf"))
                 val handBone = worldRoot.children.single { it.name == "hand" }
@@ -240,15 +275,21 @@ class WorldObjectPartTreeTest {
                 weapon.setSceneSource(SceneSource("test:models/blade.gltf"))
                 val bladeBone = weapon.children.single { it.name == "blade" }
 
-                val parts = PartsReader().read(worldRoot)
+                val rows = buildList {
+                    WorldObjectParts.appendRows(this, entityUuid, 1, worldRoot, 2, open = { true })
+                }
 
-                val handRow = parts.roots.single { it.kind == PartKind.BONE }
-                assertEquals(PartPath(sceneAddress = handBone.address), handRow.path)
+                fun findAddress(address: SceneAddress): UiTreeItem<Any?> =
+                    rows.single { WorldObjectParts.parse(it.id) == Triple(entityUuid, address, null) }
 
-                val weaponRow = handRow.children.single { it.kind == PartKind.SCENE_NODE }
-                assertEquals(PartPath(sceneAddress = weapon.address), weaponRow.path)
-                val bladeRow = weaponRow.children.single { it.kind == PartKind.BONE }
-                assertEquals(PartPath(sceneAddress = bladeBone.address), bladeRow.path)
+                val handRow = findAddress(handBone.address)
+                val weaponRow = findAddress(weapon.address)
+                val bladeRow = findAddress(bladeBone.address)
+                assertEquals(2, handRow.depth)
+                assertEquals(3, weaponRow.depth)
+                assertEquals(4, bladeRow.depth)
+                assertEquals(PartIcons.MODEL, weaponRow.icon)
+                assertEquals(PartIcons.MESH, bladeRow.icon)
             }
         } finally {
             testModelFlowResolver = null
@@ -270,6 +311,7 @@ class WorldObjectPartTreeTest {
                 extension: String,
                 content: (String) -> ByteArray,
             ) = Unit
+
             override fun openPanel(id: String) = false
             override fun closePanel(id: String) = false
             override fun isPanelOpen(id: String) = false
@@ -277,11 +319,13 @@ class WorldObjectPartTreeTest {
             override fun refreshProject() = Unit
             override fun setStatus(message: String) = Unit
         }
-        fun actionsFor(targetPath: String, directory: Boolean) = provider.actions(object : HollowIdeProjectActionContext {
-            override val ide = fakeIde
-            override val path = targetPath
-            override val isDirectory = directory
-        }).map { it.id }
+
+        fun actionsFor(targetPath: String, directory: Boolean) =
+            provider.actions(object : HollowIdeProjectActionContext {
+                override val ide = fakeIde
+                override val path = targetPath
+                override val isDirectory = directory
+            }).map { it.id }
 
         assertEquals(listOf("new_prefab"), actionsFor("prefabs", directory = true))
         assertEquals(listOf("new_prefab"), actionsFor("prefabs/npcs", directory = true))
@@ -292,7 +336,7 @@ class WorldObjectPartTreeTest {
     }
 
     @Test
-    fun `PartsReader walks arbitrary SceneObject hierarchies including root and nested SceneSource models`() {
+    fun `WorldObjectParts walks arbitrary SceneObject hierarchies including root and nested SceneSource models`() {
         val rootAsset = AssetModel(
             0,
             listOf(ModelAssetScene(listOf(NodeDefinition(0, "spine", mutableListOf(), TrsTransformF())))),
@@ -311,6 +355,7 @@ class WorldObjectPartTreeTest {
         ModelPrefabImporter.invalidate()
         try {
             Scene(ClientSceneContext()).use { scene ->
+                val entityUuid = UUID.randomUUID()
                 val root = scene.create("root")
                 root.setSceneSource(SceneSource("test:models/root.gltf"))
                 val rootMount = assertNotNull(ClientModelMount.ofRoot(root))
@@ -320,23 +365,124 @@ class WorldObjectPartTreeTest {
                 val propMount = assertNotNull(ClientModelMount.ofRoot(prop))
                 val soundId = prop.attach(Sound(source = "minecraft:block.bell.use"))
 
-                val parts = PartsReader().read(root) { owner ->
-                    when {
-                        owner === root -> rootMount
-                        owner === prop -> propMount
-                        else -> null
-                    }
-                }
+                assertFalse(
+                    WorldObjectParts.isModelLoading(root) { owner ->
+                        when {
+                            owner === root -> rootMount
+                            owner === prop -> propMount
+                            else -> null
+                        }
+                    },
+                )
 
+                val rows = buildList {
+                    WorldObjectParts.appendRows(this, entityUuid, 1, root, 2, open = { true })
+                }
                 val spineBone = root.children.single { it.name == "spine" }
                 val barrelBone = prop.children.single { it.name == "barrel" }
-                assertEquals(setOf("spine", "prop"), parts.roots.map { it.label }.toSet())
-                val propRow = parts.roots.single { it.path.sceneAddress == prop.address }
-                assertEquals(PartKind.SCENE_NODE, propRow.kind)
-                assertEquals(setOf("barrel", componentLabel(Sound(source = "minecraft:block.bell.use"))), propRow.children.map { it.label }.toSet())
-                assertNotNull(parts.find(PartPath(sceneAddress = spineBone.address)))
-                assertNotNull(parts.find(PartPath(sceneAddress = barrelBone.address)))
-                assertNotNull(parts.find(PartPath(componentId = soundId, sceneAddress = prop.address)))
+                assertEquals(setOf("spine", "prop"), rows.filter { it.depth == 2 }.map { it.label }.toSet())
+                val propRow = rows.single { WorldObjectParts.parse(it.id) == Triple(entityUuid, prop.address, null) }
+                assertEquals(PartIcons.MODEL, propRow.icon)
+                assertEquals(
+                    setOf("barrel", componentLabel(Sound(source = "minecraft:block.bell.use"))),
+                    rows.filter { it.depth == 3 }.map { it.label }.toSet(),
+                )
+                assertTrue(rows.any { WorldObjectParts.parse(it.id) == Triple(entityUuid, spineBone.address, null) })
+                assertTrue(rows.any { WorldObjectParts.parse(it.id) == Triple(entityUuid, barrelBone.address, null) })
+                assertTrue(rows.any { WorldObjectParts.parse(it.id) == Triple(entityUuid, prop.address, soundId) })
+            }
+        } finally {
+            testModelFlowResolver = null
+        }
+    }
+
+    @Test
+    fun `SceneAddressPicker collects hierarchical options uses portable SELF within source scope and formats paths`() {
+        val mainAsset = AssetModel(
+            0,
+            listOf(
+                ModelAssetScene(
+                    listOf(
+                        NodeDefinition(
+                            0,
+                            "hand",
+                            mutableListOf(NodeDefinition(1, "wrist", mutableListOf(), TrsTransformF())),
+                            TrsTransformF(),
+                        ),
+                    ),
+                ),
+            ),
+            emptySet(),
+        )
+        val turretAsset = AssetModel(
+            0,
+            listOf(ModelAssetScene(listOf(NodeDefinition(0, "barrel", mutableListOf(), TrsTransformF())))),
+            emptySet(),
+        )
+        val flows = mapOf(
+            "test:models/picker.gltf" to MutableStateFlow(mainAsset),
+            "test:models/picker_turret.gltf" to MutableStateFlow(turretAsset),
+        )
+        testModelFlowResolver = flows::get
+        ModelPrefabImporter.invalidate()
+        try {
+            Scene(ClientSceneContext()).use { scene ->
+                val root = scene.create("actor")
+                root.setSceneSource(SceneSource("test:models/picker.gltf"))
+                val hand = root.children.single { it.name == "hand" }
+                val wrist = hand.children.single { it.name == "wrist" }
+                val external = root.create("turret")
+                external.setSceneSource(SceneSource("test:models/picker_turret.gltf"))
+                val barrel = external.children.single { it.name == "barrel" }
+
+                val options = SceneAddressPicker.collectOptions(hand)
+                assertEquals(listOf("actor", "hand", "wrist", "turret", "barrel"), options.map { it.displayName })
+                val handOption = options[1]
+                assertTrue(handOption.isSelf)
+                assertEquals(1, handOption.depth)
+                assertEquals(SceneAddress(SceneAddress.SELF, listOf(ScenePathSegment("hand"))), handOption.address)
+
+                val wristOption = options[2]
+                assertFalse(wristOption.isSelf)
+                assertEquals("actor / hand / wrist", wristOption.pathLabel)
+                assertEquals(
+                    SceneAddress(SceneAddress.SELF, listOf(ScenePathSegment("hand"), ScenePathSegment("wrist"))),
+                    wristOption.address,
+                )
+
+                // Node inside a child source root is resolved relative to `hand`'s enclosing source scope (`actor`),
+                // whereas `SceneAddressPicker` inside `barrel` uses `SELF` relative to `turret` and falls back to absolute outside.
+                val externalOption = options[4]
+                assertEquals(barrel, hand.resolveAddress(externalOption.address))
+                val barrelOptions = SceneAddressPicker.collectOptions(barrel)
+                assertEquals(
+                    SceneAddress(SceneAddress.SELF, listOf(ScenePathSegment("barrel"))),
+                    barrelOptions.single { it.isSelf }.address,
+                )
+                assertEquals(hand.address, barrelOptions.first { it.displayName == "hand" }.address)
+
+                assertEquals(
+                    "none",
+                    SceneAddressPicker.formatDisplay(hand, null, "none", "self", "missing"),
+                )
+                assertEquals(
+                    "actor / hand (self)",
+                    SceneAddressPicker.formatDisplay(hand, handOption.address, "none", "self", "missing"),
+                )
+                assertEquals(
+                    "actor / hand / wrist",
+                    SceneAddressPicker.formatDisplay(hand, wristOption.address, "none", "self", "missing"),
+                )
+                assertEquals(
+                    "ghost#2 (missing)",
+                    SceneAddressPicker.formatDisplay(
+                        hand,
+                        SceneAddress(SceneAddress.SELF, listOf(ScenePathSegment("ghost", 2))),
+                        "none",
+                        "self",
+                        "missing",
+                    ),
+                )
             }
         } finally {
             testModelFlowResolver = null

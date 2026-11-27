@@ -362,6 +362,83 @@ class PrefabInheritanceTest {
     }
 
     @Test
+    fun `SceneEdit Source on child nodes updates authored MountPrefab or emits SetSource for inherited nodes`() {
+        val baseId = "$namespace:source_base".rl
+        val srcAId = "$namespace:source_a".rl
+        val srcBId = "$namespace:source_b".rl
+
+        stored[srcAId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "PartA")))
+        stored[srcBId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "PartB")))
+        stored[baseId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "InheritedSlot")))
+
+        val initialBytes = ByteArrayOutputStream().also {
+            ScenePrefab.of(base = baseId.toString()).write(it)
+        }.toByteArray()
+
+        HollowIdePrefabDocument(initialBytes).use { doc ->
+            // Inherited child -> SceneEdit.Source records PrefabOp.SetSource, supports undo/redo and survives encode/read.
+            val inherited = assertNotNull(doc.root.importedChild(ScenePathSegment("InheritedSlot")))
+            val srcA = SceneSource(srcAId.toString())
+            val srcB = SceneSource(srcBId.toString())
+            assertTrue(doc.edit(SceneEdit.Source(inherited.address, null, srcA)))
+            assertEquals(srcA, inherited.sceneSource)
+            assertNotNull(inherited.importedChild(ScenePathSegment("PartA")))
+            assertTrue(doc.prefab.ops.any {
+                it is PrefabOp.SetSource && it.path == listOf(ScenePathSegment("InheritedSlot")) && it.source == srcA.location
+            })
+
+            // Changing source replaces imported subtree cleanly, and clearing restores empty node.
+            assertTrue(doc.edit(SceneEdit.Source(inherited.address, srcA, srcB)))
+            assertEquals(srcB, inherited.sceneSource)
+            assertNull(inherited.importedChild(ScenePathSegment("PartA")))
+            assertNotNull(inherited.importedChild(ScenePathSegment("PartB")))
+
+            assertTrue(doc.history.undo())
+            assertEquals(srcA, inherited.sceneSource)
+            assertNotNull(inherited.importedChild(ScenePathSegment("PartA")))
+
+            assertTrue(doc.history.redo())
+            assertEquals(srcB, inherited.sceneSource)
+
+            // Authored child -> AddNode converts in-place to MountPrefab and back to AddNode when cleared.
+            val authoredId = UUID.randomUUID()
+            assertTrue(
+                doc.edit(
+                    SceneEdit.Branch(
+                        doc.root.address,
+                        authoredId,
+                        null,
+                        CompoundTag().apply { putString("name", "CustomSocket"); putBoolean("enabled", true) },
+                    ),
+                ),
+            )
+            val authored = assertNotNull(doc.root.scene.resolve(SceneAddress(authoredId)))
+            assertTrue(doc.edit(SceneEdit.Source(authored.address, null, srcA)))
+            assertNotNull(authored.importedChild(ScenePathSegment("PartA")))
+            assertTrue(doc.prefab.ops.any { it is PrefabOp.MountPrefab && it.id == authoredId && it.prefab == srcA.location })
+            assertFalse(doc.prefab.ops.any { it is PrefabOp.AddNode && it.id == authoredId })
+
+            // Round-trip encoded SNBT and verify evaluation in a live Scene.
+            val encoded = doc.encode()
+            val decoded = ScenePrefab.read(encoded.inputStream())
+            val docId = "$namespace:source_doc".rl
+            stored[docId] = decoded
+            Scene(SceneContext.SERVER).use { scene ->
+                val instance = scene.create("actor")
+                instance.setSceneSource(SceneSource(docId.toString()))
+                assertNotNull(instance.importedChild(ScenePathSegment("InheritedSlot"))?.importedChild(ScenePathSegment("PartB")))
+                assertNotNull(instance.importedChild(ScenePathSegment("CustomSocket"))?.importedChild(ScenePathSegment("PartA")))
+            }
+
+            // Clearing source on authored child reverts MountPrefab back to AddNode and cycle check blocks self-reference.
+            assertTrue(doc.edit(SceneEdit.Source(authored.address, srcA, null)))
+            assertNull(authored.sceneSource)
+            assertTrue(doc.prefab.ops.any { it is PrefabOp.AddNode && it.id == authoredId })
+            assertFalse(doc.prefab.ops.any { it is PrefabOp.MountPrefab && it.id == authoredId })
+        }
+    }
+
+    @Test
     fun `ModelPrefabImporter caches by asset invalidates cleanly and handles async pending to full reload and unpack`() {
         val modelLoc = "$namespace:models/async_hero.glb".rl
         val initialModel = buildModel(

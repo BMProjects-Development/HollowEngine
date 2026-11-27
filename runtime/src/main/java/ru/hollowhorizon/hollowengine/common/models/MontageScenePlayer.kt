@@ -177,6 +177,8 @@ internal class MontageScenePlayer {
                             frameComponentEnabled += key
                         }
                     }
+
+                    is PrefabOp.SetSource -> Unit
                 }
             }
         }

@@ -253,6 +253,9 @@ class ScenePrefab private constructor(
             if (node.persistedNodeEnabled != node.defaultEnabled) {
                 ops += PrefabOp.SetEnabled(path, node.persistedNodeEnabled)
             }
+            if (!node.sourceManagedSources && node.sceneSource != null) {
+                ops += PrefabOp.SetSource(path, node.sceneSource?.location)
+            }
             for (removedId in node.removedDefaults.orEmpty()) {
                 ops += PrefabOp.RemoveComponent(path, removedId)
             }
@@ -293,6 +296,9 @@ class ScenePrefab private constructor(
                 }
                 if (nodeTag.contains("enabled")) {
                     ops += PrefabOp.SetEnabled(path, nodeTag.getBoolean("enabled"))
+                }
+                SceneTreeData.readSource(nodeTag)?.let { source ->
+                    ops += PrefabOp.SetSource(path, source.location)
                 }
             }
             val removed = nodeTag.getList("removedComponents", Tag.TAG_STRING.toInt())
@@ -558,6 +564,32 @@ class ScenePrefab private constructor(
                                 }
                             }
                             node.detach(op.id)
+                        }
+
+                        is PrefabOp.SetSource -> {
+                            val node = lookupTarget(op.path)
+                            if (node == null) {
+                                if (owner.sceneSource != null && !owner.sourceReady) continue
+                                if (owner.sceneSource != null) {
+                                    HollowEngine.LOGGER.warn("Dropping SetSource for missing node {} under '{}'", op.path, owner.name)
+                                    continue
+                                }
+                                requireNotNull(node) { "Cannot resolve prefab override ${op.path} under ${owner.address}" }
+                            }
+                            if (!node.isSynthetic) {
+                                val nextSource = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
+                                if (nextSource != null && node.hasSourceCycle(nextSource)) continue
+                                if (node.sceneSource != nextSource) {
+                                    val prevSource = node.sceneSource
+                                    val prevSyncOnly = node.deferredSyncOnly
+                                    rollback.addFirst {
+                                        node.deferredSyncOnly = prevSyncOnly
+                                        node.setSceneSource(prevSource)
+                                    }
+                                    node.deferredSyncOnly = syncOnly
+                                    node.setSceneSource(nextSource)
+                                }
+                            }
                         }
                     }
                 }

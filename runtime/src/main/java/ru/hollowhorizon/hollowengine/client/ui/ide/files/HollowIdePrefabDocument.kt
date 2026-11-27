@@ -316,6 +316,7 @@ internal class HollowIdePrefabDocument(
         } else {
             if (node.importedRestTransform != null) node.setImportedRestTransform(null)
             node.setEnabled(node.defaultEnabled)
+            if (!node.sourceManagedSources && node.sceneSource != null) node.setSceneSource(null)
         }
     }
 
