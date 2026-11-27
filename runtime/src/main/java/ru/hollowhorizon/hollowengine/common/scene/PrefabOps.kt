@@ -461,10 +461,13 @@ internal object PrefabEvaluator {
             childEval.enabled?.let(child::setDefaultEnabled)
             if (childEval.source != null) {
                 val src = SceneSource(childEval.source!!)
+                val nextOps = childEval.mountedOps.takeIf { it.isNotEmpty() }?.toList()
+                child.sourceManagedSources = true
+                child.pendingSourceOps = nextOps
                 if (child.sceneSource != src) {
-                    child.sourceManagedSources = true
-                    child.pendingSourceOps = childEval.mountedOps.takeIf { it.isNotEmpty() }?.toList()
                     child.setSceneSource(src)
+                } else if (nextOps != null) {
+                    child.reloadSceneSource()
                 }
             }
             applyOverlayToScene(child, childEval, selfRoot)

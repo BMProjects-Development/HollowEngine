@@ -353,6 +353,7 @@ class SceneObject internal constructor(
         clearPrefabSourceContents(failures)
         failures.throwIfAny()
         sceneSource = source
+        if (source == null) pendingSourceOps = null
         resolvedDependencies = emptySet()
         sourceReady = false
         markBranchChanged()

@@ -10,9 +10,6 @@ import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
-import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as AssetMesh
-import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
-import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelArmature
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.testModelFlowResolver
@@ -22,7 +19,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.Mesh
-import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
@@ -34,11 +30,15 @@ import java.util.UUID
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as AssetMesh
+import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
+import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 
 class SceneReloadAndCleanupTest {
     @Serializable
@@ -405,6 +405,145 @@ class SceneReloadAndCleanupTest {
 
             assertNull(socket.importedChild(ScenePathSegment("PartV1")))
             assertNotNull(socket.importedChild(ScenePathSegment("PartV2")))
+        }
+    }
+
+    @Test
+    fun `targeted reloadDependentSources on nested MountPrefab mounts once and preserves enclosing mountedOps`() {
+        val noteId = UUID.nameUUIDFromBytes("sword-overlay-note".toByteArray())
+        var swordReads = 0
+        val countingNs = "${namespace}_once"
+        val countingSwordId = "$countingNs:sword".rl
+        val countingHeroId = "$countingNs:hero".rl
+        val countingStored = LinkedHashMap<ResourceLocation, ScenePrefab>().apply {
+            put(
+                countingSwordId,
+                ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Blade"))),
+            )
+            put(
+                countingHeroId,
+                ScenePrefab.of(
+                    ops = listOf(
+                        PrefabOp.MountPrefab(name = "HandSocket", prefab = countingSwordId.toString()),
+                        PrefabOp.SetComponent(
+                            listOf(ScenePathSegment("HandSocket"), ScenePathSegment("Blade")),
+                            noteId,
+                            encode(ReloadNote("enchanted-blade")),
+                        ),
+                        PrefabOp.AddNode(
+                            parent = listOf(ScenePathSegment("HandSocket"), ScenePathSegment("Blade")),
+                            name = "Gem",
+                        ),
+                    ),
+                ),
+            )
+        }
+        ScenePrefabs.register(
+            object : PrefabSource {
+                override val namespace: String = countingNs
+                override fun list(): List<ResourceLocation> = countingStored.keys.toList()
+                override fun read(id: ResourceLocation): ScenePrefab? {
+                    if (id == countingSwordId) swordReads++
+                    return countingStored[id]
+                }
+            },
+        )
+
+        try {
+            Scene(SceneContext.SERVER).use { scene ->
+                val root = scene.create("hero")
+                root.setSceneSource(SceneSource(countingHeroId.toString()))
+
+                // evaluate(hero) reads swordId once while building scratch + mount(HandSocket) reads once for HandSocket's own mount (never doubled).
+                assertEquals(2, swordReads)
+                val handSocket = assertNotNull(root.importedChild(ScenePathSegment("HandSocket")))
+                val blade = assertNotNull(handSocket.importedChild(ScenePathSegment("Blade")))
+                assertEquals(ReloadNote("enchanted-blade"), blade.component(noteId))
+                assertNotNull(blade.importedChild(ScenePathSegment("Gem")))
+
+                // Now update ONLY countingSwordId (adding Guard) and reload only dependent sources of countingSwordId.
+                swordReads = 0
+                countingStored[countingSwordId] = ScenePrefab.of(
+                    ops = listOf(
+                        PrefabOp.AddNode(name = "Blade"),
+                        PrefabOp.AddNode(name = "Guard"),
+                    ),
+                )
+                Scene.reloadDependentSources(LogicalSide.SERVER, countingSwordId)
+
+                assertEquals(1, swordReads)
+                assertNotNull(handSocket.importedChild(ScenePathSegment("Guard")))
+                assertSame(blade, handSocket.importedChild(ScenePathSegment("Blade")))
+                assertEquals(ReloadNote("enchanted-blade"), blade.component(noteId))
+                assertNotNull(blade.importedChild(ScenePathSegment("Gem")))
+            }
+        } finally {
+            ScenePrefabs.unregister(countingNs)
+        }
+    }
+
+    @Test
+    fun `exception during deferred override application preserves unprocessed unresolvedOverrides`() {
+        val baseId = "$namespace:failing_override_base".rl
+        val noteId = UUID.nameUUIDFromBytes("failing-override-note".toByteArray())
+        stored[baseId] = ScenePrefab.of(
+            ops = listOf(
+                PrefabOp.AddNode(name = "First"),
+                PrefabOp.AddNode(name = "Second"),
+                PrefabOp.AddNode(name = "Third"),
+            ),
+        )
+
+        fun overrideTag(boneName: String, text: String): CompoundTag = CompoundTag().apply {
+            put("path", NBTFormat.serialize(SceneTreeData.importedPathSerializer, listOf(ScenePathSegment(boneName))))
+            put("components", CompoundTag().apply {
+                put(noteId.toString(), encode(ReloadNote(text)))
+            })
+        }
+
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("actor")
+            root.setSceneSource(SceneSource(baseId.toString()))
+            val first = assertNotNull(root.importedChild(ScenePathSegment("First")))
+            val second = assertNotNull(root.importedChild(ScenePathSegment("Second")))
+            val third = assertNotNull(root.importedChild(ScenePathSegment("Third")))
+
+            var shouldThrowOnSecond = true
+            second.observe(object : SceneObjectObserver {
+                override fun onActivityChanged(active: Boolean) {
+                    if (shouldThrowOnSecond && !active) error("Simulated failure on Second")
+                }
+            })
+
+            root.unresolvedOverrides = ListTag().apply {
+                add(overrideTag("First", "one"))
+                add(CompoundTag().apply {
+                    put("path", NBTFormat.serialize(SceneTreeData.importedPathSerializer, listOf(ScenePathSegment("Second"))))
+                    putBoolean("enabled", false)
+                    put("components", CompoundTag().apply {
+                        put(noteId.toString(), encode(ReloadNote("two")))
+                    })
+                })
+                add(overrideTag("Third", "three"))
+            }
+
+            assertFailsWith<IllegalStateException> {
+                SceneTreeData.applyDeferredOverrides(root, syncOnly = false)
+            }
+
+            // First was applied and removed from pending; Second and Third must still be preserved.
+            assertEquals(ReloadNote("one"), first.component(noteId))
+            val remaining = assertNotNull(root.unresolvedOverrides)
+            assertEquals(2, remaining.size)
+            assertNull(third.component(noteId))
+
+            // Clearing the failure allows retrying cleanup / applyDeferredOverrides to apply Second & Third cleanly.
+            shouldThrowOnSecond = false
+            SceneTreeData.applyDeferredOverrides(root, syncOnly = false)
+            assertNull(root.unresolvedOverrides)
+            assertFalse(second.enabled)
+            assertEquals(ReloadNote("two"), second.component(noteId))
+            assertEquals(ReloadNote("three"), third.component(noteId))
         }
     }
 }
