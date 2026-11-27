@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.prefab
 import androidx.compose.runtime.*
 import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.SceneGenerators
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
@@ -14,7 +13,6 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.*
 
@@ -148,44 +146,17 @@ private class PrefabEditorState(
         val rootId = document.root.address.toString()
         return InspectorTarget(rootId, title, PartIcons.BONE, history = document.history) {
             document.revision
-            val currentBase = document.prefab.base.orEmpty()
-            var draft by remember(currentBase) { mutableStateOf(currentBase) }
             val diagnostics = document.diagnostics
             Column(tags = listOf("insp-body")) {
-                Section("hollowengine.gui.ide.objects.prefab_base".lang, id = "$rootId-base") {
-                    Row(tags = listOf("insp-input-row")) {
-                        Box(modifier = Modifier.size(0.px, UiLength.Fit).grow(1f)) {
-                            AssetPathField(
-                                value = draft,
-                                label = "hollowengine.gui.ide.objects.prefab_base".lang,
-                                id = "$rootId/base",
-                                candidates = { host ->
-                                    host.assets(HollowModelManager.allSupportedFormats + ScenePrefab.EXTENSION)
-                                },
-                                exists = ::hasPrefabOrModel,
-                                placeholder = "hollowengine.gui.ide.objects.prefab_base_placeholder".lang,
-                            ) { next ->
-                                draft = next
-                                val trimmed = next.trim()
-                                if (trimmed.isEmpty()) {
-                                    document.setBase(null)
-                                } else if (hasPrefabOrModel(trimmed)) {
-                                    document.setBase(trimmed)
-                                }
-                            }
-                        }
-                        if (currentBase.isNotEmpty()) {
-                            InspectorIconButton(
-                                InspectorIcons.REMOVE,
-                                "hollowengine.gui.ide.objects.prefab_base_clear".lang,
-                                id = "$rootId/base-clear",
-                                tags = listOf("insp-pick-button"),
-                            ) {
-                                draft = ""
-                                document.setBase(null)
-                            }
-                        }
-                    }
+                SceneSourceSection(
+                    id = "$rootId/base",
+                    title = "hollowengine.gui.ide.objects.prefab_base".lang,
+                    placeholder = "hollowengine.gui.ide.objects.prefab_base_placeholder".lang,
+                    clearTooltip = "hollowengine.gui.ide.objects.prefab_base_clear".lang,
+                    current = document.prefab.base.orEmpty(),
+                    canUse = { path -> !document.root.hasSourceCycle(SceneSource(path)) },
+                ) { next ->
+                    document.setBase(next)
                 }
                 if (diagnostics.isNotEmpty()) {
                     Section(
@@ -230,9 +201,6 @@ private class PrefabEditorState(
             }
         }
     }
-
-    private fun hasPrefabOrModel(path: String): Boolean =
-        ScenePrefabs.parse(path)?.let { ScenePrefabs.get(it, LogicalSide.CLIENT) != null } == true
 
     private fun menu(row: Row): List<UiDropdownItem> {
         val node = row.owner

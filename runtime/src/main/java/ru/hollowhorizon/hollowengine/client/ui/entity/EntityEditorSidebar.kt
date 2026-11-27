@@ -6,12 +6,17 @@ import androidx.compose.runtime.*
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.JsonObject
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.SceneSourceSection
+import ru.hollowhorizon.hollowengine.client.ui.ide.WorldSceneComponentEditor
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextFieldMode
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorInfo
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorJson
 import ru.hollowhorizon.hollowengine.common.attachments.editor.toDescriptor
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
+import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 
 @Composable
 internal fun EntitySidebar(session: EntityEditorSession, width: Float?) {
@@ -99,6 +104,22 @@ private fun SidebarSearch(session: EntityEditorSession) {
 private fun ComponentsTab(session: EntityEditorSession) {
     val query = session.query
     val entries = session.entries.filter { entry -> matchesComponent(entry, query) }
+    val worldObject = session.entity as? WorldObjectEntity
+    val worldRoot = worldObject?.sceneObjectOrNull
+
+    if (worldObject != null && worldRoot != null && query.isBlank()) {
+        WorldSceneComponentEditor.revision
+        SceneSourceSection(
+            id = "entity-${session.entityId}-source",
+            title = "hollowengine.gui.ide.objects.scene_source".lang,
+            placeholder = "hollowengine.gui.ide.objects.scene_source_placeholder".lang,
+            clearTooltip = "hollowengine.gui.ide.objects.scene_source_clear".lang,
+            current = worldRoot.sceneSource?.location.orEmpty(),
+            canUse = { path -> !worldRoot.hasSourceCycle(SceneSource(path)) },
+        ) { next ->
+            WorldSceneComponentEditor.setSource(worldObject, worldRoot, next?.let(::SceneSource))
+        }
+    }
 
     if (session.hasSlots) {
         InspectorButton(
@@ -109,7 +130,7 @@ private fun ComponentsTab(session: EntityEditorSession) {
     }
 
     if (entries.isEmpty()) {
-        Text(EntityEditorLang.nothingFound, tags = listOf("insp-hint"))
+        if (worldObject == null || query.isNotBlank()) Text(EntityEditorLang.nothingFound, tags = listOf("insp-hint"))
         return
     }
 

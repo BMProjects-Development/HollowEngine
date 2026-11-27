@@ -169,6 +169,14 @@ private object PrefabOpMontageSerializer : KSerializer<PrefabOp> {
                     }
                     put("id", value.id.toString())
                 }
+
+                is PrefabOp.SetSource -> {
+                    put("type", "set_source")
+                    put("path", json.encodeToJsonElement(pathSerializer, value.path))
+                    if (encodeDefaults || value.source != null) {
+                        if (value.source != null) put("source", value.source) else put("source", JsonNull)
+                    }
+                }
             }
         }
         encoder.encodeJsonElement(obj)
@@ -218,6 +226,11 @@ private object PrefabOpMontageSerializer : KSerializer<PrefabOp> {
             "remove_component" -> PrefabOp.RemoveComponent(
                 path = decodePath(json, obj, "path", required = false),
                 id = decodeUuid(obj, "id", defaultRandom = false),
+            )
+
+            "set_source" -> PrefabOp.SetSource(
+                path = decodePath(json, obj, "path", required = true),
+                source = decodeStringOrNull(obj, "source"),
             )
 
             else -> throw SerializationException("Unknown PrefabOp type '$type'")

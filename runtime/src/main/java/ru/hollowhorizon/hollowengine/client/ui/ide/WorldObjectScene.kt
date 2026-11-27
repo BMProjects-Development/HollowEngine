@@ -29,7 +29,6 @@ private data class WorldObjectRow(
     val label: String,
     val icon: String,
     val hasParts: Boolean,
-    val parts: ObjectParts?,
     /** Whether the object itself falls within the chosen [WorldSceneScope]. */
     val inScope: Boolean,
     val sceneRevision: Int,
@@ -100,18 +99,18 @@ internal object WorldObjectScene {
     }
 
     private fun rowOf(entity: WorldObjectEntity): WorldObjectRow {
+        val root = entity.sceneObjectOrNull
         val models = entity.sceneModels()
         val model = models.firstOrNull { !it.isEmpty } ?: models.firstOrNull()
-        val components = entity.sceneObjectOrNull?.components.orEmpty()
-        val hasChildren = entity.sceneObjectOrNull?.children?.isNotEmpty() == true
+        val components = root?.components.orEmpty()
         val icon = if (model?.isEmpty == false) MODEL_ICON else
             components.values.firstOrNull()?.let(::componentIcon)
                 ?: WorldObjectEditing.EMPTY_ICON
-        val parts = if (entity.uuid.toString() in expanded) WorldObjectParts.of(entity) else null
-        if (parts?.loading == true) dirty = true
+        if (entity.uuid.toString() in expanded && root != null && WorldObjectParts.isModelLoading(root)) dirty = true
+        val hasParts = model != null || (root != null && WorldObjectParts.hasVisibleParts(root))
         return WorldObjectRow(
-            entity.id, entity.uuid, entity.name.string, icon, model != null || components.isNotEmpty() || hasChildren,
-            parts, inScope(entity), entity.sceneObjectOrNull?.scene?.revision ?: 0,
+            entity.id, entity.uuid, entity.name.string, icon, hasParts,
+            inScope(entity), root?.scene?.revision ?: 0,
         )
     }
 
@@ -155,13 +154,12 @@ internal object WorldObjectScene {
             onMove = ::move,
             canMove = { dragged, target -> canMove(dragged, target, byId) },
             canDropAsset = { target, file ->
-                SceneAssetDrop.accepts(file) &&
-                        (objectOf(target) != null || partOf(target)?.first?.path?.let { it.sceneAddress != null && it.componentId == null } == true)
+                SceneAssetDrop.accepts(file) && (objectOf(target) != null || selectionOf(target)?.isNode == true)
             },
             onAssetDrop = { target, file ->
-                val part = partOf(target)?.first
-                val entity = objectOf(target) ?: part?.let { objectOf(it.uuid.toString()) }
-                entity != null && WorldSceneComponentEditor.placeAsset(file, entity, part?.path)
+                val selection = selectionOf(target)
+                val entity = objectOf(target) ?: selection?.let { objectOf(it.uuid.toString()) }
+                entity != null && WorldSceneComponentEditor.placeAsset(file, entity, selection?.address)
             },
             search = { query ->
                 val matches = all.filter { it.label.contains(query, ignoreCase = true) }
@@ -229,7 +227,9 @@ internal object WorldObjectScene {
                     selected = row.entityId == selected && WorldObjectParts.selected == null,
                 )
                 if (!open(id)) return@forEach
-                row.parts?.let { parts -> WorldObjectParts.appendRows(items, row.uuid, row.entityId, parts, 2, ::open) }
+                objectOf(id)?.sceneObjectOrNull?.let { root ->
+                    WorldObjectParts.appendRows(items, row.uuid, row.entityId, root, 2, ::open)
+                }
             }
         }
         return items
@@ -262,8 +262,8 @@ internal object WorldObjectScene {
     }
 
     private fun select(id: String?) {
-        partOf(id)?.let { (ref, parts) ->
-            WorldObjectParts.select(ref, parts)
+        selectionOf(id)?.let { selection ->
+            WorldObjectParts.select(selection)
             return
         }
         WorldObjectParts.clear()
@@ -283,17 +283,17 @@ internal object WorldObjectScene {
         dirty = true
     }
 
-    fun partsOf(uuid: UUID): ObjectParts? = rows.firstOrNull { it.uuid == uuid }?.parts
+    fun revisionOf(uuid: UUID): Int = rows.firstOrNull { it.uuid == uuid }?.sceneRevision ?: 0
 
-    /** The part a row stands for, with the parts of its object as last read. */
-    private fun partOf(id: String?): Pair<PartRef, ObjectParts>? {
-        val (uuid, path) = id?.let(WorldObjectParts::parse) ?: return null
-        val row = rows.firstOrNull { it.uuid == uuid } ?: return null
-        return PartRef(row.entityId, uuid, path) to (row.parts ?: return null)
+    /** The scene node or component a tree row stands for. */
+    private fun selectionOf(id: String?): WorldSceneSelection? {
+        val (uuid, address, componentId) = id?.let(WorldObjectParts::parse) ?: return null
+        val entityId = rows.firstOrNull { it.uuid == uuid }?.entityId ?: objectOf(uuid.toString())?.id ?: return null
+        return WorldSceneSelection(entityId, uuid, address, componentId)
     }
 
     private fun menu(id: String?, byId: Map<UUID, WorldObjectRow>, context: HollowIdeContext?): List<UiDropdownItem> {
-        partOf(id)?.let { (ref, parts) -> return WorldObjectParts.menu(ref, parts) }
+        selectionOf(id)?.let { return WorldObjectParts.menu(it) }
         if (id == null || id == ROOT) {
             return listOf(
                 UiDropdownItem(
@@ -318,18 +318,18 @@ internal object WorldObjectScene {
 
     private fun handleKey(input: UiKeyInput): Boolean {
         if (input.repeat) return false
-        if (WorldObjectParts.handleKey(input.key, input.modifiers) { uuid -> rows.firstOrNull { it.uuid == uuid }?.parts }) return true
+        if (WorldObjectParts.handleKey(input.key, input.modifiers)) return true
         return WorldObjectEditing.handleShortcut(input.key, input.modifiers)
     }
 
     private fun move(dragged: String, target: String): Boolean {
-        partOf(dragged)?.first?.let { source ->
+        selectionOf(dragged)?.let { source ->
             if (target == ROOT) return WorldSceneComponentEditor.extractBranch(source)
-            val targetPart = partOf(target)?.first
-            if (targetPart != null) {
-                return if (targetPart.uuid == source.uuid) WorldSceneComponentEditor.move(source, targetPart)
-                else objectOf(targetPart.uuid.toString())?.let {
-                    WorldSceneComponentEditor.transferBranch(source, it, targetPart)
+            val targetSelection = selectionOf(target)
+            if (targetSelection != null) {
+                return if (targetSelection.uuid == source.uuid) WorldSceneComponentEditor.move(source, targetSelection)
+                else objectOf(targetSelection.uuid.toString())?.let {
+                    WorldSceneComponentEditor.transferBranch(source, it, targetSelection)
                 } == true
             }
             val targetEntity = objectOf(target) ?: return false
@@ -346,13 +346,13 @@ internal object WorldObjectScene {
 
     /** Whether [dragged] can move to [target] (reparent within scene, transfer to another object, extract to world, or favorite). */
     private fun canMove(dragged: String, target: String, byId: Map<UUID, WorldObjectRow>): Boolean {
-        partOf(dragged)?.first?.let { source ->
+        selectionOf(dragged)?.let { source ->
             if (target == ROOT) return WorldSceneComponentEditor.canExtractBranch(source)
-            val targetPart = partOf(target)?.first
-            if (targetPart != null) {
-                return if (targetPart.uuid == source.uuid) WorldSceneComponentEditor.canMove(source, targetPart)
-                else objectOf(targetPart.uuid.toString())?.let {
-                    WorldSceneComponentEditor.canTransferBranch(source, it, targetPart)
+            val targetSelection = selectionOf(target)
+            if (targetSelection != null) {
+                return if (targetSelection.uuid == source.uuid) WorldSceneComponentEditor.canMove(source, targetSelection)
+                else objectOf(targetSelection.uuid.toString())?.let {
+                    WorldSceneComponentEditor.canTransferBranch(source, it, targetSelection)
                 } == true
             }
             val targetEntity = objectOf(target) ?: return false

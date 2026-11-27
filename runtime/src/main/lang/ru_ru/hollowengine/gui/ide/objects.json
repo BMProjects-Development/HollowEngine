@@ -28,6 +28,9 @@
   "prefab_base_clear": "Очистить основу",
   "prefab_diagnostics": "Предупреждения (%s)",
   "prefab_remove_broken_op": "Удалить проблемную операцию",
+  "scene_source": "Источник сцены",
+  "scene_source_placeholder": "Нет (пустая нода)",
+  "scene_source_clear": "Очистить источник сцены",
   "new_prefab": "Новый префаб",
   "delete": "Удалить"
 }

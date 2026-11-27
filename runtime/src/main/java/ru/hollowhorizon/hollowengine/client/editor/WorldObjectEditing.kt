@@ -13,10 +13,10 @@ import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.render.buildNodeRenderBounds
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.ui.entity.EntityEditorClient
-import ru.hollowhorizon.hollowengine.client.ui.ide.PartPath
-import ru.hollowhorizon.hollowengine.client.ui.ide.PartRef
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectParts
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectScene
+import ru.hollowhorizon.hollowengine.client.ui.ide.WorldSceneComponentEditor
+import ru.hollowhorizon.hollowengine.client.ui.ide.WorldSceneSelection
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
@@ -187,10 +187,7 @@ object WorldObjectEditing {
         if (root.scene.resolve(SceneAddress(branchId)) == null) return
         pendingSelection = null
         WorldObjectScene.expand(entity.uuid.toString())
-        WorldObjectParts.select(
-            PartRef(entity.id, entity.uuid, PartPath(sceneAddress = SceneAddress(branchId))),
-            WorldObjectParts.of(entity),
-        )
+        WorldObjectParts.select(WorldSceneSelection(entity.id, entity.uuid, SceneAddress(branchId)))
     }
 
     /** Lowers the object straight down until its origin rests on the first solid thing below it. */
@@ -227,7 +224,7 @@ object WorldObjectEditing {
      * makes sense from a list, like going to an object that is not in view.
      */
     fun menu(target: WorldObjectEntity, inScene: Boolean): List<UiDropdownItem> = buildList {
-        addAll(WorldObjectParts.rootMenu(target))
+        addAll(WorldSceneComponentEditor.addMenu(target))
         add(
             UiDropdownItem(
                 "$LANG.duplicate".lang,

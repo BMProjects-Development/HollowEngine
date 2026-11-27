@@ -10,6 +10,7 @@ import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.VectorDescriptors
 
@@ -191,6 +192,18 @@ internal fun ValueEditor(
     path: String,
     onChange: (JsonElement) -> Unit,
 ) {
+    if (descriptor.nonNullOriginal.serialName == SceneAddress.serializer().descriptor.serialName) {
+        val current = if (value is JsonNull) null else runCatching {
+            ComponentJson.format.decodeFromJsonElement(SceneAddress.serializer(), value)
+        }.getOrNull()
+        SceneAddressField(label, description, current, nullable = descriptor.isNullable, id = path) { next ->
+            val encoded = if (next == null) JsonNull else ComponentJson.format.encodeToJsonElement(
+                SceneAddress.serializer(), next,
+            )
+            onChange(encoded)
+        }
+        return
+    }
     if (descriptor.isNullable) {
         NullableEditor(label, description, owner, descriptor, hints, value, path, onChange)
         return

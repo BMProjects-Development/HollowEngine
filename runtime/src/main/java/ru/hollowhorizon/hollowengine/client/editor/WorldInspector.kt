@@ -18,6 +18,8 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.AssetPickerDialog
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorSelection
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorTarget
 import ru.hollowhorizon.hollowengine.client.ui.inspector.LocalInspectorHost
+import ru.hollowhorizon.hollowengine.client.ui.inspector.LocalInspectorSceneOwner
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EntityEditorSnapshot
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
@@ -171,6 +173,7 @@ object WorldInspector {
         CompositionLocalProvider(
             LocalEntityEditorSession provides session,
             LocalInspectorHost provides session,
+            LocalInspectorSceneOwner provides session.entity?.sceneObjectOrNull,
         ) {
             EntitySidebar(session, width = null)
             session.pendingPicker?.let { picker -> AssetPickerDialog(picker) { session.pendingPicker = null } }

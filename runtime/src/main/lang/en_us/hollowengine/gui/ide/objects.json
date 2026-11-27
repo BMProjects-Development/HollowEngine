@@ -28,6 +28,9 @@
   "prefab_base_clear": "Clear base",
   "prefab_diagnostics": "Warnings (%s)",
   "prefab_remove_broken_op": "Remove broken operation",
+  "scene_source": "Scene Source",
+  "scene_source_placeholder": "None (empty node)",
+  "scene_source_clear": "Clear scene source",
   "new_prefab": "New Prefab",
   "delete": "Delete"
 }

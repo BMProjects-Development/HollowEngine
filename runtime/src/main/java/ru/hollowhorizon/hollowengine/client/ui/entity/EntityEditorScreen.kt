@@ -11,11 +11,13 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AssetPickerDialog
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorStylesheet
 import ru.hollowhorizon.hollowengine.client.ui.inspector.LocalInspectorHost
+import ru.hollowhorizon.hollowengine.client.ui.inspector.LocalInspectorSceneOwner
 import ru.hollowhorizon.hollowengine.client.ui.screen.HollowComposeUiScreen
 import ru.hollowhorizon.hollowengine.client.ui.style.CompiledHss
 import ru.hollowhorizon.hollowengine.client.ui.style.MinecraftHssResourceLoader
 import ru.hollowhorizon.hollowengine.client.ui.widgets.formatUiNumber
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 
 internal const val EntityEditorStylesheet = "hollowengine:ui/styles/entity-editor.hss"
 internal const val WidgetStylesheet = "hollowengine:ui/styles/widgets.hss"
@@ -47,6 +49,7 @@ internal class EntityEditorScreen(
         CompositionLocalProvider(
             LocalEntityEditorSession provides session,
             LocalInspectorHost provides session,
+            LocalInspectorSceneOwner provides session.entity?.sceneObjectOrNull,
         ) {
             var sidebarWidth by remember { mutableStateOf(320f) }
 

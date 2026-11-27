@@ -155,6 +155,7 @@ internal fun reorderBranches(prefab: ScenePrefab, paths: List<List<ScenePathSegm
             is PrefabOp.SetEnabled -> op.path
             is PrefabOp.SetComponent -> op.path
             is PrefabOp.RemoveComponent -> op.path
+            is PrefabOp.SetSource -> op.path
         }
         return paths.firstOrNull { path.take(it.size) == it }
     }

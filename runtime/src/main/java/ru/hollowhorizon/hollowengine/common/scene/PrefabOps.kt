@@ -69,6 +69,13 @@ sealed interface PrefabOp {
         val path: List<ScenePathSegment> = emptyList(),
         val id: UUID,
     ) : PrefabOp
+
+    @Serializable
+    @SerialName("set_source")
+    data class SetSource(
+        val path: List<ScenePathSegment>,
+        val source: String? = null,
+    ) : PrefabOp
 }
 
 enum class PrefabDiagnosticKind {
@@ -215,6 +222,7 @@ internal object PrefabEvaluator {
             is PrefabOp.SetEnabled -> op.path
             is PrefabOp.SetComponent -> op.path
             is PrefabOp.RemoveComponent -> op.path
+            is PrefabOp.SetSource -> op.path
         }
 
         val walk = resolveInEvaluated(root, targetPath)
@@ -261,6 +269,14 @@ internal object PrefabEvaluator {
                                 PrefabDiagnosticKind.MISSING_COMPONENT,
                                 "Prefab '$layerId' removes missing component ${op.id} at $targetPath",
                             )
+                        }
+                    }
+
+                    is PrefabOp.SetSource -> {
+                        val nextSource = op.source?.takeIf(String::isNotBlank)
+                        if (target.source != nextSource) {
+                            target.source = nextSource
+                            target.mountedOps.clear()
                         }
                     }
                 }
@@ -351,6 +367,7 @@ internal object PrefabEvaluator {
         is PrefabOp.SetEnabled -> op.copy(path = relativePath)
         is PrefabOp.SetComponent -> op.copy(path = relativePath)
         is PrefabOp.RemoveComponent -> op.copy(path = relativePath)
+        is PrefabOp.SetSource -> op.copy(path = relativePath)
     }
 
     private fun nextOccurrence(parent: EvaluatedNode, name: String): Int =
@@ -674,6 +691,26 @@ internal object PrefabOpApplier {
                         )
                     }
                 }
+
+                is PrefabOp.SetSource -> {
+                    val target = resolveNode(owner, op.path, createdByPath)
+                    if (target == null) {
+                        if (!isAwaitingPendingSource(owner, op.path, createdByPath, deferMissing)) {
+                            diagnostics += PrefabDiagnostic(
+                                "<editor>",
+                                index,
+                                op,
+                                PrefabDiagnosticKind.MISSING_TARGET_NODE,
+                                "Missing node ${op.path}",
+                            )
+                        }
+                        continue
+                    }
+                    val nextSource = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
+                    if (!target.isSynthetic && (nextSource == null || !target.hasSourceCycle(nextSource))) {
+                        target.setSceneSource(nextSource)
+                    }
+                }
             }
         }
         return diagnostics
@@ -738,7 +775,7 @@ internal object PrefabOpEditor {
             is SceneEdit.Source -> if (targetNode === root) {
                 prefab.withBase(edit.after?.location)
             } else {
-                prefab
+                setSource(prefab, targetNode, path, edit.after?.location)
             }
 
             is SceneEdit.Pose -> {
@@ -801,6 +838,37 @@ internal object PrefabOpEditor {
 
     fun setEnabled(prefab: ScenePrefab, path: List<ScenePathSegment>, enabled: Boolean): ScenePrefab =
         setOp(prefab, PrefabOp.SetEnabled(path, enabled)) { it is PrefabOp.SetEnabled && it.path == path }
+
+    fun setSource(
+        prefab: ScenePrefab,
+        targetNode: SceneObject,
+        path: List<ScenePathSegment>,
+        source: String?,
+    ): ScenePrefab {
+        val normalized = source?.takeIf(String::isNotBlank)
+        val createdId = targetNode.createdId
+        val hasCreationOp = createdId != null && prefab.ops.any {
+            (it is PrefabOp.AddNode && it.id == createdId) || (it is PrefabOp.MountPrefab && it.id == createdId)
+        }
+        if (hasCreationOp) {
+            val updated = prefab.ops.mapNotNull { op ->
+                when {
+                    op is PrefabOp.SetSource && op.path == path -> null
+                    op is PrefabOp.AddNode && op.id == createdId && normalized != null ->
+                        PrefabOp.MountPrefab(op.parent, op.name, normalized, op.pose, op.enabled, op.id)
+                    op is PrefabOp.MountPrefab && op.id == createdId && normalized != null ->
+                        op.copy(prefab = normalized)
+                    op is PrefabOp.MountPrefab && op.id == createdId ->
+                        PrefabOp.AddNode(op.parent, op.name, op.pose, op.enabled, op.id)
+                    else -> op
+                }
+            }
+            return prefab.withOps(updated)
+        }
+        return setOp(prefab, PrefabOp.SetSource(path, normalized)) {
+            it is PrefabOp.SetSource && it.path == path
+        }
+    }
 
     fun setComponent(prefab: ScenePrefab, path: List<ScenePathSegment>, id: UUID, encoded: CompoundTag): ScenePrefab {
         val cleaned = prefab.ops.filterNot {
@@ -904,6 +972,7 @@ internal object PrefabOpEditor {
             is PrefabOp.SetEnabled -> op.copy(path = newPath)
             is PrefabOp.SetComponent -> op.copy(path = newPath)
             is PrefabOp.RemoveComponent -> op.copy(path = newPath)
+            is PrefabOp.SetSource -> op.copy(path = newPath)
         }
         return prefab.withOps(prefab.ops.mapIndexed { i, existing -> if (i == index) rebound else existing })
     }
@@ -928,6 +997,7 @@ internal object PrefabOpEditor {
             is PrefabOp.SetEnabled -> op.path
             is PrefabOp.SetComponent -> op.path
             is PrefabOp.RemoveComponent -> op.path
+            is PrefabOp.SetSource -> op.path
         }
         return path.size >= prefix.size && path.subList(0, prefix.size) == prefix
     }
@@ -950,6 +1020,7 @@ internal object PrefabOpEditor {
             is PrefabOp.SetEnabled -> op.copy(path = remap(op.path))
             is PrefabOp.SetComponent -> op.copy(path = remap(op.path))
             is PrefabOp.RemoveComponent -> op.copy(path = remap(op.path))
+            is PrefabOp.SetSource -> op.copy(path = remap(op.path))
         }
     }
 

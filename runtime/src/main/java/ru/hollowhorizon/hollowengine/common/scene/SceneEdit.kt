@@ -94,7 +94,7 @@ fun SceneEdit.applyTo(root: SceneObject, syncOnly: Boolean = false): Boolean {
             }
         }
         is SceneEdit.Branch -> applyBranch(node, syncOnly)
-        is SceneEdit.Source -> if (node.isSynthetic || node.sceneSource != before) false else {
+        is SceneEdit.Source -> if (node.isSynthetic || node.sceneSource != before || (after != null && node.hasSourceCycle(after))) false else {
             node.setSceneSource(after)
             true
         }
