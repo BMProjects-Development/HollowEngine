@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.scene
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.models.ModelNodeSource
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
@@ -668,6 +669,14 @@ class SceneObject internal constructor(
             if (removed.add(id)) markBranchChanged()
         }
         return true
+    }
+
+    /** Detaches every `@LooseOnDeath` component on this node and its descendants. */
+    internal fun stripLooseOnDeath() {
+        for ((id, value) in components.entries.toList()) {
+            if (ComponentDescriptorRegistry.isLooseOnDeath(value)) detach(id)
+        }
+        ownChildren?.toList()?.forEach { it.stripLooseOnDeath() }
     }
 
     internal fun defaultComponentEntry(id: UUID): DefaultComponent? = defaultComponents?.get(id)

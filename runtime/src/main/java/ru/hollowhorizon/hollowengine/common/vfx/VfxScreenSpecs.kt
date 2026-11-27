@@ -6,8 +6,6 @@ import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
 
@@ -21,7 +19,6 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
 @Serializable
 @Registerable
 @Syncable
-@Attach(SceneObject::class)
 @EditorName("hollowengine.gui.vfx.node_post_effect")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_post_effect.svg")
 @SerialName("hollowengine:vfx/post_effect")
@@ -48,7 +45,6 @@ data class VfxPostEffectSpec(
 @Serializable
 @Registerable
 @Syncable
-@Attach(SceneObject::class)
 @EditorName("hollowengine.gui.vfx.node_camera_shake")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_camera_shake.svg")
 @SerialName("hollowengine:vfx/camera_shake")
@@ -74,7 +70,6 @@ data class VfxCameraShakeSpec(
 @Serializable
 @Registerable
 @Syncable
-@Attach(SceneObject::class)
 @EditorName("hollowengine.gui.vfx.node_sky")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_sky.svg")
 @SerialName("hollowengine:vfx/sky")

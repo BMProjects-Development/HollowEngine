@@ -6,9 +6,12 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
-import net.minecraft.world.entity.LivingEntity
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.components.BodyComponent
+import ru.hollowhorizon.hollowengine.common.colliders.CollidersComponent
+import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
+import ru.hollowhorizon.hollowengine.common.entities.EntityBodies
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.ServerModelArmature
@@ -22,6 +25,7 @@ import kotlin.reflect.KClass
 interface SceneContext {
     val side: LogicalSide
     val runsLifecycles: Boolean get() = true
+    val enforcesCapabilities: Boolean get() = false
     fun <T : Any> capability(type: KClass<T>): T? = null
     fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? =
         if (!runsLifecycles) null
@@ -36,20 +40,37 @@ interface SceneContext {
         private val hostScope: CoroutineScope? = null,
     ) : SceneContext {
         override val side = LogicalSide.SERVER
+        override val enforcesCapabilities: Boolean get() = hostEntity != null
 
         @Suppress("UNCHECKED_CAST")
-        override fun <T : Any> capability(type: KClass<T>): T? = when (type) {
-            Entity::class -> hostEntity as T?
-            LivingEntity::class -> (hostEntity as? LivingEntity) as T?
-            MinecraftServer::class -> hostEntity?.server as T?
-            ServerLevel::class -> (hostEntity?.level() as? ServerLevel) as T?
-            CoroutineScope::class -> (hostScope ?: hostEntity?.let { AttachmentRegistry.attachmentsOrNull(it)?.scope }) as T?
-            else -> null
+        override fun <T : Any> capability(type: KClass<T>): T? {
+            val entity = hostEntity
+            if (entity != null && type.java.isInstance(entity)) return entity as T
+            return when (type) {
+                MinecraftServer::class -> entity?.server as T?
+                ServerLevel::class -> (entity?.level() as? ServerLevel) as T?
+                CoroutineScope::class -> (hostScope ?: entity?.let { AttachmentRegistry.attachmentsOrNull(it)?.scope }) as T?
+                else -> null
+            }
         }
 
         override fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? =
             if (runsLifecycles && owner is SceneObject && value is ModelArmature) ServerModelArmature(owner, value)
             else super.createLifecycle(owner, id, value)
+
+        override fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) {
+            notifyHostEntity(value)
+        }
+
+        override fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) {
+            notifyHostEntity(value)
+        }
+
+        private fun notifyHostEntity(value: Any) {
+            val host = hostEntity ?: return
+            if (value is BodyComponent) EntityBodies.onComponentsChanged(host)
+            if (value is CollidersComponent) EntityColliders.forget(host)
+        }
     }
 
     companion object {

@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.attachments.sync
 
 import net.minecraft.nbt.CompoundTag
-import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.Entity
@@ -9,8 +8,6 @@ import net.minecraft.world.level.Level
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.data.Sync
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
@@ -74,19 +71,17 @@ object EntityStateSync {
     }
 
     private fun sendBaseline(player: ServerPlayer, entity: Entity) {
-        val components = syncableOf(entity)
         val data = dataOf(entity, owner = player === entity)
         val attachments = AttachmentRegistry.attachmentsOrNull(entity)
         if (attachments != null && attachments.observeModelSceneChange()) markDirty(entity)
         val scene = attachments?.modelSceneData(syncOnly = true)
         val sceneRevision = if (scene != null) attachments.sceneRevision else 0
-        if (components.isEmpty() && data.isEmpty && scene == null) return
+        if (data.isEmpty && scene == null) return
 
         EntityStateSyncPacket(
             entityId = entity.id,
             version = AttachmentRegistry.syncVersion(entity),
             full = true,
-            changed = EntitySnapshot(components.values.toList()),
             dataChanged = data,
             modelScene = scene,
             modelSceneRevision = sceneRevision,
@@ -108,8 +103,6 @@ object EntityStateSync {
 
     private fun flushEntity(entity: Entity) {
         val attachments = AttachmentRegistry.attachmentsOrNull(entity) ?: return
-        val components = syncableOf(entity)
-        val batch = batchOf(components, AttachmentRegistry.lastSyncedComponents(entity))
         val scene = attachments.takeModelSceneChange()
         val sceneRevision = if (scene != null) attachments.sceneRevision else 0
 
@@ -120,20 +113,16 @@ object EntityStateSync {
         val owned = if (owner == null) CompoundTag() else ownerDataOf(entity)
         val ownedBatch = dataBatchOf(owned, AttachmentRegistry.lastSyncedOwnerData(entity))
 
-        if (batch.isEmpty && trackedBatch.isEmpty && ownedBatch.isEmpty && scene == null) return
+        if (trackedBatch.isEmpty && ownedBatch.isEmpty && scene == null) return
 
         val version = AttachmentRegistry.nextSyncVersion(entity)
-        AttachmentRegistry.setLastSyncedComponents(entity, components)
         AttachmentRegistry.setLastSyncedData(entity, tracked)
         AttachmentRegistry.setLastSyncedOwnerData(entity, owned)
 
-        val snapshot = EntitySnapshot(batch.changed.values.toList())
-        if (!batch.isEmpty || !trackedBatch.isEmpty || scene != null) {
+        if (!trackedBatch.isEmpty || scene != null) {
             EntityStateSyncPacket(
                 entityId = entity.id,
                 version = version,
-                changed = snapshot,
-                removed = batch.removed,
                 dataChanged = trackedBatch.changed,
                 dataRemoved = trackedBatch.removed,
                 modelScene = scene,
@@ -145,8 +134,6 @@ object EntityStateSync {
         EntityStateSyncPacket(
             entityId = entity.id,
             version = version,
-            changed = snapshot,
-            removed = batch.removed,
             dataChanged = merged(trackedBatch.changed, ownedBatch.changed),
             dataRemoved = trackedBatch.removed + ownedBatch.removed,
             modelScene = scene,
@@ -173,17 +160,6 @@ object EntityStateSync {
         val attachments = AttachmentRegistry.attachments(entity)
         if (packet.full || packet.modelScene != null) {
             attachments.receiveSyncedScene(packet.modelScene, packet.modelSceneRevision)
-        }
-        if (packet.modelScene == null && packet.changed.modelPose != null) {
-            attachments.setModelPose(packet.changed.modelPose)
-        }
-        val components = AttachmentRegistry.componentsById(entity)
-        if (packet.full) {
-            components.clear()
-            packet.changed.components.forEach { component -> components[idOf(component)] = component }
-        } else {
-            packet.removed.forEach { id -> components.remove(id) }
-            packet.changed.components.forEach { component -> components[idOf(component)] = component }
         }
 
         applyData(entity, packet)
@@ -256,9 +232,6 @@ object EntityStateSync {
         fun drain(): List<EntityStateSyncPacket> = packets.toList().also { packets.clear() }
     }
 
-    private fun syncableOf(entity: Entity): Map<ResourceLocation, Any> =
-        AttachmentRegistry.syncableComponents(entity)
-
     private fun storeOf(entity: Entity): NbtDataStore? = AttachmentRegistry.entityDataOrNull(entity)
 
     private fun dataOf(entity: Entity, owner: Boolean): CompoundTag {
@@ -268,15 +241,6 @@ object EntityStateSync {
 
     private fun ownerDataOf(entity: Entity): CompoundTag =
         storeOf(entity)?.syncedSnapshot(Sync.OWNER) ?: CompoundTag()
-
-    /** What a delta has to carry to turn [previous] into [current] on the client. */
-    internal fun batchOf(
-        current: Map<ResourceLocation, Any>,
-        previous: Map<ResourceLocation, Any>,
-    ): ComponentBatch = ComponentBatch(
-        changed = current.filter { (id, component) -> previous[id] != component },
-        removed = previous.keys.filterNot { it in current },
-    )
 
     /** The same, over the raw NBT of the synced data keys, where tag equality already is value equality. */
     internal fun dataBatchOf(current: CompoundTag, previous: CompoundTag): DataBatch = DataBatch(
@@ -297,23 +261,12 @@ object EntityStateSync {
     internal fun shouldApply(version: Long, applied: Long, full: Boolean): Boolean =
         if (full) version >= applied else version > applied
 
-    internal data class ComponentBatch(
-        val changed: Map<ResourceLocation, Any>,
-        val removed: List<ResourceLocation>,
-    ) {
-        val isEmpty: Boolean get() = changed.isEmpty() && removed.isEmpty()
-    }
-
     internal data class DataBatch(
         val changed: CompoundTag,
         val removed: List<String>,
     ) {
         val isEmpty: Boolean get() = changed.isEmpty && removed.isEmpty()
     }
-
-    private fun idOf(component: Any): ResourceLocation =
-        ComponentDescriptorRegistry.idFor(component::class)
-            ?: error("Component descriptor not found for ${component::class.qualifiedName}")
 
     @SubscribeEvent
     @ClientOnly

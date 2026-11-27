@@ -1,7 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import java.util.UUID
 import kotlin.reflect.KClass
 
@@ -26,18 +26,48 @@ interface ComponentOwner {
 inline fun <reified T : Any> ComponentOwner.componentsOfType(): List<T> =
     components.values.filterIsInstance<T>()
 
-private val componentOwnerTypes = object : ClassValue<Class<*>>() {
-    override fun computeValue(type: Class<*>): Class<*> =
-        type.getAnnotation(Attach::class.java)?.value?.java ?: Any::class.java
+inline fun <reified T : Any> ComponentOwner.componentOfType(includeDisabled: Boolean = false): T? {
+    for ((id, value) in components) {
+        if (value is T && (includeDisabled || componentEnabled(id))) return value
+    }
+    return null
 }
 
-internal fun KClass<*>.acceptsComponentOwner(owner: Class<*>): Boolean =
-    componentOwnerTypes.get(java).isAssignableFrom(owner)
+inline fun <reified T : Any> ComponentOwner.hasEnabledComponent(): Boolean = componentOfType<T>() != null
+
+fun ComponentOwner.setUniqueComponent(value: Any, enabled: Boolean = true): UUID {
+    val type = value::class
+    val existing = components.entries.firstOrNull { (_, current) -> current::class == type }
+    if (existing != null) {
+        setComponent(existing.key, value)
+        if (componentEnabled(existing.key) != enabled) setComponentEnabled(existing.key, enabled)
+        return existing.key
+    }
+    return attach(value, enabled = enabled)
+}
+
+fun ComponentOwner.removeComponentOfType(type: KClass<*>): Boolean {
+    var removed = false
+    for ((id, value) in components.entries.toList()) {
+        if (value::class == type && detach(id)) removed = true
+    }
+    return removed
+}
+
+inline fun <reified T : Any> ComponentOwner.removeComponentOfType(): Boolean = removeComponentOfType(T::class)
 
 /** Used by the editor, loading, and direct attachment to validate the same owner constraint. */
 fun ComponentOwner.accepts(value: Any, persistent: Boolean = true): Boolean =
-    value::class.acceptsComponentOwner(javaClass) &&
+    ComponentRules.of(value.javaClass).acceptsOwner(this) &&
         (!persistent || ComponentDescriptorRegistry.descriptorOrNull(value::class) != null)
+
+/** Whether the editor's "Add component" menu may offer [descriptor] on this owner. */
+fun ComponentOwner.canOfferInEditor(descriptor: ComponentDescriptor<*>): Boolean {
+    val rules = descriptor.rules
+    if (!rules.acceptsOwner(this)) return false
+    if (rules.isUnique && components.values.any { it::class == descriptor.value }) return false
+    return rules.requires.all { required -> components.values.any { required.java.isInstance(it) } }
+}
 
 internal class SceneComponentStore(private val owner: ComponentOwner) {
     private class Entry(
@@ -119,6 +149,11 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     fun add(value: Any, id: UUID, enabled: Boolean, persistent: Boolean = true): UUID {
         require(owner.accepts(value, persistent)) {
             "Component ${value::class.simpleName} is unavailable on this owner"
+        }
+        if (ComponentRules.of(value.javaClass).isUnique) {
+            require(entries.values.none { it.data::class == value::class }) {
+                "Duplicate unique component ${value::class.simpleName} on owner"
+            }
         }
         return insert(value, id, enabled, persistent, unknown = false)
     }

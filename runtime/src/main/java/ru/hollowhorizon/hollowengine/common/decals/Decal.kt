@@ -12,10 +12,10 @@ import ru.hollowhorizon.hollowengine.client.decals.decals
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
+import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Bounded
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.BoundsBuilder
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -45,8 +45,8 @@ private const val LANG = "hollowengine.gui.decal"
 @Serializable
 @SerialName(Decal.TYPE_ID)
 @Registerable
+@AllowMultiple
 @Syncable
-@Attach(SceneObject::class)
 @EditorName("hollowengine.gui.rig_editor.kind_decal")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_decal.svg")
 data class Decal(

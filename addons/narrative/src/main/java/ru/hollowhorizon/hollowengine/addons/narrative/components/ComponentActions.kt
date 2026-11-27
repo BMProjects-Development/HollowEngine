@@ -10,10 +10,13 @@ import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.addons.narrative.story.Action
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryException
 import ru.hollowhorizon.hollowengine.addons.narrative.story.action
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
+import ru.hollowhorizon.hollowengine.common.scene.removeComponentOfType
+import ru.hollowhorizon.hollowengine.common.scene.setUniqueComponent
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
@@ -27,14 +30,17 @@ fun componentFields(vararg fields: Pair<String, Any?>): Map<String, Any?> = mapO
 fun <T> componentField(value: T): T = value
 
 /** Whether [who] has the component [component]. */
-fun hasComponent(who: Entity, component: String): Boolean =
-    ResourceLocation.parse(component) in AttachmentRegistry.attachments(who).components.readOnly
+fun hasComponent(who: Entity, component: String): Boolean {
+    val type = ComponentPatches.descriptorOf(component).value
+    return who.sceneObjectOrNull?.components?.values?.any { it::class == type } == true
+}
 
 /** The component [component] of [who] as it is, or as a new one would be when [who] has none. */
 @Suppress("UNCHECKED_CAST")
 fun <T : Any> componentOf(who: Entity, component: String): T {
-    val id = ResourceLocation.parse(component)
-    return (AttachmentRegistry.attachments(who).components.readOnly[id] ?: ComponentPatches.descriptorOf(component).create()) as T
+    val descriptor = ComponentPatches.descriptorOf(component)
+    val existing = who.sceneObjectOrNull?.components?.values?.firstOrNull { it::class == descriptor.value }
+    return (existing ?: descriptor.create()) as T
 }
 
 suspend fun Entity.configureComponent(component: String, fields: Map<String, Any?> = emptyMap()) =
@@ -43,21 +49,25 @@ suspend fun Entity.configureComponent(component: String, fields: Map<String, Any
 @EditorHidden
 @Action("configure-component")
 suspend fun Entity.patchComponent(component: String, patch: CompoundTag) = action(this, component, patch) {
-    val id = ResourceLocation.parse(component)
     val descriptor = ComponentPatches.descriptorOf(component)
-    val store = AttachmentRegistry.attachments(this@patchComponent).components
+    val type = descriptor.value
     val before = capture {
-        CompoundTag().apply { store.readOnly[id]?.let { put("value", ComponentPatches.write(descriptor, it)) } }
+        CompoundTag().apply {
+            this@patchComponent.sceneObjectOrNull?.components?.values?.firstOrNull { it::class == type }
+                ?.let { put("value", ComponentPatches.write(descriptor, it)) }
+        }
     }
     undo {
         val saved = before.get("value")
-        if (saved != null) store.put(ComponentPatches.read(descriptor, saved)) else store.asMutableMap().remove(id)
+        if (saved != null) sceneObject.setUniqueComponent(ComponentPatches.read(descriptor, saved))
+        else sceneObjectOrNull?.removeComponentOfType(type)
     }
     perform {
-        val current = store.readOnly[id] ?: descriptor.create()
+        val root = sceneObject
+        val current = root.components.values.firstOrNull { it::class == type } ?: descriptor.create()
         val written = ComponentPatches.write(descriptor, current) as? CompoundTag
             ?: throw StoryException("Component '$component' is not written as a compound, so its fields cannot be set")
-        store.put(ComponentPatches.read(descriptor, written.copy().merge(patch)))
+        root.setUniqueComponent(ComponentPatches.read(descriptor, written.copy().merge(patch)))
     }
 }
 
@@ -84,8 +94,7 @@ internal object ComponentPatches {
             val type = propertiesOf(owner)[path.last()]?.returnType
                 ?: throw StoryException("Component '$component' has no field '$name'")
             target.put(
-                path.last(),
-                NBTFormat.serialize(NBTFormat.serializersModule.serializer(type), coerce(value, type))
+                path.last(), NBTFormat.serialize(NBTFormat.serializersModule.serializer(type), coerce(value, type))
             )
         }
         return root

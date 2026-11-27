@@ -1,26 +1,16 @@
 import net.minecraft.nbt.CompoundTag
-import net.minecraft.resources.ResourceLocation
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSyncPacket
-import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
  * The two rules that decide what goes over the wire and what is applied on arrival. Both used to be
- * absent: every change resent every component, and batches were applied in whatever order they landed.
+ * absent: every change resent every entry, and batches were applied in whatever order they landed.
  */
 class EntityStateSyncTests {
-    private val model = "test:model".rl
-    private val animator = "test:animator".rl
-
-    private fun batch(
-        current: Map<ResourceLocation, Any>,
-        previous: Map<ResourceLocation, Any>,
-    ) = EntityStateSync.batchOf(current, previous)
-
     private fun data(vararg entries: Pair<String, Int>) = CompoundTag().apply {
         entries.forEach { (name, value) -> putInt(name, value) }
     }
@@ -48,46 +38,6 @@ class EntityStateSyncTests {
     @Test
     fun `an unchanged document produces no batch`() {
         assertTrue(EntityStateSync.dataBatchOf(data("stage" to 1), data("stage" to 1)).isEmpty)
-    }
-
-    @Test
-    fun `an unchanged component is not resent`() {
-        val result = batch(
-            current = mapOf(model to "player.gltf", animator to "wave"),
-            previous = mapOf(model to "player.gltf", animator to "idle"),
-        )
-
-        assertEquals(setOf(animator), result.changed.keys)
-        assertTrue(result.removed.isEmpty())
-    }
-
-    @Test
-    fun `a dropped component is reported as removed`() {
-        val result = batch(
-            current = mapOf(model to "player.gltf"),
-            previous = mapOf(model to "player.gltf", animator to "wave"),
-        )
-
-        assertTrue(result.changed.isEmpty())
-        assertEquals(listOf(animator), result.removed)
-    }
-
-    @Test
-    fun `a first batch carries everything`() {
-        val result = batch(
-            current = mapOf(model to "player.gltf", animator to "idle"),
-            previous = emptyMap(),
-        )
-
-        assertEquals(setOf(model, animator), result.changed.keys)
-        assertTrue(result.removed.isEmpty())
-    }
-
-    @Test
-    fun `nothing to say produces an empty batch`() {
-        val components = mapOf<ResourceLocation, Any>(model to "player.gltf")
-
-        assertTrue(batch(components, components).isEmpty)
     }
 
     @Test

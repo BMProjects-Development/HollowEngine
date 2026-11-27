@@ -77,7 +77,7 @@ object ClientColliderTickPoses {
 
     fun tick(level: ClientLevel?) {
         val entities = level?.let {
-            (AttachmentRegistry.entitySnapshots(it).map { entry -> entry.first } + WorldObjects.all(it)).distinct()
+            (AttachmentRegistry.entitiesWithScene(it) + WorldObjects.all(it)).distinct()
         }.orEmpty()
         val posed =
             entities.filter { EntityColliders.hasTargets(it) { true } || it.sceneObjectOrNull?.hasActiveMontages() == true }

@@ -10,10 +10,12 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.interpola
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.definition
 import ru.hollowhorizon.hollowengine.common.attachments.components.*
-import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySerialization
-import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
+import ru.hollowhorizon.hollowengine.common.scene.componentOfType
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -198,32 +200,35 @@ class AnimatorRuntimeTests {
     }
 
     @Test
-    fun `animator component roundtrips through snapshot serializers`() {
+    fun `animator component roundtrips through scene serializers`() {
         registerAnimatorDescriptor()
         registerHideVanillaModelDescriptor()
-        val snapshot = EntitySnapshot(
-            components = listOf(
-                AnimatorComponent(
-                    layers = listOf(
-                        clip(
-                            id = "manual:wave",
-                            animation = "wave",
-                            priority = 7,
-                            weight = AnimationExpression("weight_value"),
-                            blendMode = LayerBlendMode.Additive,
-                            playMode = AnimationPlayMode.PingPong,
-                        )
-                    ),
-                ),
-                HideVanillaEntityModelComponent(),
+        val expectedAnimator = AnimatorComponent(
+            layers = listOf(
+                clip(
+                    id = "manual:wave",
+                    animation = "wave",
+                    priority = 7,
+                    weight = AnimationExpression("weight_value"),
+                    blendMode = LayerBlendMode.Additive,
+                    playMode = AnimationPlayMode.PingPong,
+                )
             ),
         )
+        val expectedHide = HideVanillaEntityModelComponent()
+        val saved = Scene(SceneContext.CLIENT_DATA).use { scene ->
+            val root = scene.create("root")
+            root.attach(expectedAnimator)
+            root.attach(expectedHide)
+            SceneTreeData.writeNode(root, syncOnly = false)
+        }
 
-        val yamlDecoded = EntitySerialization.deserializeFromYaml(EntitySerialization.serializeToYaml(snapshot))
-        val nbtDecoded = EntitySerialization.deserializeFromNbt(EntitySerialization.serializeToNbt(snapshot))
-
-        assertEquals(snapshot, yamlDecoded)
-        assertEquals(snapshot, nbtDecoded)
+        Scene(SceneContext.CLIENT_DATA).use { scene ->
+            val restored = scene.create("root")
+            SceneTreeData.apply(restored, saved, syncOnly = false)
+            assertEquals(expectedAnimator, restored.componentOfType<AnimatorComponent>())
+            assertEquals(expectedHide, restored.componentOfType<HideVanillaEntityModelComponent>())
+        }
     }
 
     @Test

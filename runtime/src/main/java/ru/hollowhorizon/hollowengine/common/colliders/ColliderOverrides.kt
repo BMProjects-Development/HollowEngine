@@ -6,14 +6,15 @@ import net.minecraft.world.damagesource.DamageSource
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.HitResult
 import ru.hollowhorizon.hollowengine.api.Registerable
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
+import ru.hollowhorizon.hollowengine.common.attachments.api.removeComponent
 import ru.hollowhorizon.hollowengine.common.attachments.api.set
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
+import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
+import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 
 private const val LANG = "hollowengine.component.hollowengine.entity.colliders"
 private const val RIG_LANG = "hollowengine.gui.rig_editor.collider"
@@ -23,7 +24,8 @@ private const val RIG_LANG = "hollowengine.gui.rig_editor.collider"
  * and sent to the clients, which aim at the colliders and bump into them themselves.
  */
 @Registerable
-@Attach(Entity::class)
+@RootOnly
+@RequiresCapability(Entity::class)
 @Syncable
 @Serializable
 @SerialName("hollowengine:entity/colliders")
@@ -59,7 +61,7 @@ data class ColliderOverride(
 }
 
 val Entity.collidersComponent: CollidersComponent?
-    get() = AttachmentRegistry.attachmentsOrNull(this)?.components?.readOnly?.values?.firstNotNullOfOrNull { it as? CollidersComponent }
+    get() = componentOrNull()
 
 /** [placed], the colliders of [entity] as its rig places them, with what scripts changed about them. */
 internal fun applyOverrides(entity: Entity, placed: List<EntityCollider>): List<EntityCollider> {
@@ -135,8 +137,7 @@ class ColliderHandle internal constructor(val entity: Entity, val name: String) 
         if (overrides.isNotEmpty()) {
             entity set CollidersComponent(overrides)
         } else {
-            ComponentDescriptorRegistry.idFor(CollidersComponent::class)
-                ?.let { AttachmentRegistry.attachmentsOrNull(entity)?.components?.asMutableMap()?.remove(it) }
+            entity.removeComponent<CollidersComponent>()
         }
         EntityColliders.forget(entity)
     }

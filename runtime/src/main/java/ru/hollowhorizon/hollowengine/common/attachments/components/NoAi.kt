@@ -2,14 +2,16 @@ package ru.hollowhorizon.hollowengine.common.attachments.components
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.Mob
 import ru.hollowhorizon.hollowengine.api.Registerable
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
-import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
+import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 import java.util.*
 
 @Registerable
-@Attach(Entity::class)
+@RootOnly
+@RequiresCapability(Entity::class)
 @Serializable
 @SerialName("hollowengine:no_ai")
 class NoAi

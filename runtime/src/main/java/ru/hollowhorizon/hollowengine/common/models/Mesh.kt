@@ -9,10 +9,10 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientMesh
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Bounded
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -104,12 +104,12 @@ sealed interface MeshSource {
  * Unified geometry component on a [SceneObject], covering both registered procedural meshes and imported model primitives.
  */
 @Registerable
+@AllowMultiple
 @Syncable
 @Serializable
 @SerialName("hollowengine:mesh")
 @EditorName("hollowengine.gui.scene_mesh.name")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_cube.svg")
-@Attach(SceneObject::class)
 @Runtime(ClientMesh::class, LogicalSide.CLIENT)
 data class Mesh(
     val source: MeshSource = MeshSource.Procedural(),

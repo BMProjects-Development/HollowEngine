@@ -9,7 +9,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.nio.charset.StandardCharsets
 import java.util.*
@@ -19,7 +18,6 @@ import java.util.*
  * (animations, skinning, materials, and morph targets).
  */
 @Registerable
-@Attach(SceneObject::class)
 @Syncable
 @Serializable
 @SerialName("hollowengine:model_armature")

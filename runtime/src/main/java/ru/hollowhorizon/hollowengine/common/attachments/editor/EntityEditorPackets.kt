@@ -10,27 +10,29 @@ import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.Entity
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.acceptsComponentOwner
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.player.Player
 import ru.hollowhorizon.hollowengine.client.ui.entity.EntityEditorClient
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scripting.NODE_SCRIPT_EXTENSION
 import ru.hollowhorizon.hollowengine.common.scripting.execution.ServerScriptAccessDenied
 import ru.hollowhorizon.hollowengine.common.scripting.execution.canControlServerScripts
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeAttachTargets
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import ru.hollowhorizon.hollowengine.common.slots.*
 import ru.hollowhorizon.hollowengine.common.ui.net.UiSessionManager
 import ru.hollowhorizon.hollowengine.common.utils.PlayerPermissions
 import ru.hollowhorizon.hollowengine.common.utils.mcTranslate
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForResourceLocation
+import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 
 /**
  * Everything the editor needs about one entity, in one packet.
@@ -54,19 +56,24 @@ fun Player.canEditEntities(): Boolean = hasPermissions(PlayerPermissions.GAMEMAS
 object EntityEditorService {
     fun snapshot(entity: Entity): EntityEditorSnapshot {
         val files = ScriptRegistry.list()
+        val stored = entity.sceneObjectOrNull?.persistedComponents()?.values.orEmpty().filter { component ->
+            if (component is NodeScriptComponent || component is VfxNodeSpec) return@filter false
+            val descriptor = ComponentDescriptorRegistry.descriptorOrNull(component::class) ?: return@filter false
+            descriptor.rules.targetsEntity && !descriptor.value.java.isAnnotationPresent(EditorHidden::class.java)
+        }
 
         return EntityEditorSnapshot(
             entityId = entity.id,
             title = entity.displayName?.string ?: entity.name.string,
             typeId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.type).toString(),
             isPlayer = entity is Player,
-            stored = AttachmentRegistry.entitySnapshot(entity.level(), entity.uuid)?.components.orEmpty(),
+            stored = stored,
             virtual = VirtualComponentRegistry.read(entity),
             attachedScripts = NodeScriptRuntime.editors(entity),
             availableScripts = files.filter {
-                    it.path.endsWith(".$NODE_SCRIPT_EXTENSION") &&
-                        (NodeAttachTargets.accepts(it, entity.javaClass) || NodeAttachTargets.accepts(it, SceneObject::class.java))
-                }.map(ScriptRegistry::display).sorted(),
+                it.path.endsWith(".$NODE_SCRIPT_EXTENSION") &&
+                    (NodeAttachTargets.accepts(it, entity.javaClass) || NodeAttachTargets.accepts(it, SceneObject::class.java))
+            }.map(ScriptRegistry::display).sorted(),
             scriptFiles = files.map(ScriptRegistry::display).sorted(),
             hasSlots = entity is LivingEntity,
         )
@@ -77,15 +84,16 @@ object EntityEditorService {
     }
 
     fun apply(entity: Entity, component: Any) {
-        if (!component::class.acceptsComponentOwner(entity.javaClass)) return
         if (VirtualComponentRegistry.apply(entity, component)) return
-        val id = ComponentDescriptorRegistry.idFor(component::class) ?: return
-        AttachmentRegistry.componentsById(entity)[id] = component
+        val root = entity.sceneObject
+        if (!root.accepts(component)) return
+        root.setUniqueComponent(component)
     }
 
     fun remove(entity: Entity, id: ResourceLocation) {
         if (VirtualComponentRegistry.isVirtual(id)) return
-        AttachmentRegistry.componentsById(entity).remove(id)
+        val type = ComponentDescriptorRegistry.descriptorOrNull(id)?.value ?: return
+        entity.sceneObjectOrNull?.removeComponentOfType(type)
     }
 }
 

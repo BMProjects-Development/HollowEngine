@@ -31,6 +31,7 @@ class ServerRuntimeContext(
     internal val nodeStops = NodeStopRegistry()
     private val sceneState: Scene = Scene(object : SceneContext {
         override val side = LogicalSide.SERVER
+        override val enforcesCapabilities: Boolean get() = true
 
         @Suppress("UNCHECKED_CAST")
         override fun <T : Any> capability(type: KClass<T>): T? = when {

@@ -8,18 +8,16 @@ import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
-import ru.hollowhorizon.hollowengine.common.attachments.components.*
+import ru.hollowhorizon.hollowengine.common.attachments.components.BodyComponent
 import ru.hollowhorizon.hollowengine.common.colliders.fitEntityBox
-import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
-import ru.hollowhorizon.hollowengine.common.utils.isValidRL
+import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.*
@@ -34,7 +32,6 @@ internal object BuiltinComponentEditors {
         if (registered) return
         registered = true
 
-        ComponentEditors.register("hollowengine:model".rl) { scope -> ModelExtras(scope) }
         ComponentEditors.register("hollowengine:animator".rl) { scope -> AnimatorExtras(scope) }
         ComponentEditors.register("hollowengine:entity/body".rl) { scope -> BodyExtras(scope) }
         ComponentEditors.register("hollowengine:editor/attributes".rl, replacesFields = true) { scope ->
@@ -42,30 +39,6 @@ internal object BuiltinComponentEditors {
         }
     }
 
-}
-
-/** The model's animator is declared in its `.hemeta`, so the editor can jump straight to that file. */
-@Composable
-private fun ModelExtras(scope: ComponentEditorScope) {
-    val model = scope.component as? Model ?: return
-    val animator = model.model.takeIf { it.isValidRL() }?.let { HollowModelManager.metadata(it.rl).animationController }
-
-    if (animator == null) {
-        Text(EntityEditorComponentLang.noAnimator, tags = listOf("insp-hint"))
-        return
-    }
-
-    Text(animator.toString(), tags = listOf("insp-hint"))
-    val path = "assets/${animator.namespace}/${animator.path}"
-    if (!path.fromReadablePath().isFile) return
-
-    InspectorButton(
-        label = EntityEditorComponentLang.editAnimator,
-        icon = EntityEditorIcons.STATE,
-        modifier = Modifier.size(100.percent, 24.px),
-    ) {
-        HollowIdeOverlay.openPath(path)
-    }
 }
 
 /** Sizes the body around the enabled `Collider` components in the entity's scene tree; nothing without colliders. */
@@ -96,7 +69,7 @@ private fun formatSize(value: Float): String = "%.2f".format(Locale.ROOT, value)
 private fun AnimatorExtras(scope: ComponentEditorScope) {
     val session = LocalEntityEditorSession.current ?: return
     val component = scope.component as? AnimatorComponent ?: return
-    val modelPath = session.entries.firstNotNullOfOrNull { (it.value as? Model)?.model } ?: return
+    val modelPath = session.entity?.sceneObjectOrNull?.sceneModels()?.firstOrNull()?.model ?: return
     val location = remember(modelPath) { ResourceLocation.tryParse(modelPath) } ?: return
     val model by remember(location) { HollowModelManager.getOrCreate(location) }.collectAsState()
     val names = model.animations.map { it.name }.sorted()

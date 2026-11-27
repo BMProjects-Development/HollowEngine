@@ -11,13 +11,13 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.client.ui.UiEntityView
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentJson
+import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
 import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetSources
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorAssetRequest
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorHost
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
-import ru.hollowhorizon.hollowengine.common.scene.acceptsComponentOwner
 import ru.hollowhorizon.hollowengine.common.ui.net.CloseUiPacket
 
 internal enum class EntityEditorTab { COMPONENTS, SCRIPTS }
@@ -73,10 +73,13 @@ internal class EntityEditorSession(initial: EntityEditorSnapshot) : InspectorHos
         get() {
             val present = snapshot.stored.mapNotNull(ComponentJson::idOf).toSet()
             val ownerType = entity?.javaClass ?: Entity::class.java
-            return ComponentDescriptorRegistry.map { it.value }.filter {
-                it.id !in present && it.value.acceptsComponentOwner(ownerType)
-            }
-                .sortedBy { it.id.toString() }
+            return ComponentDescriptorRegistry.map { it.value }.filter { descriptor ->
+                descriptor.rules.targetsEntity &&
+                    descriptor.rules.matchesHostType(ownerType) &&
+                    descriptor.id !in present &&
+                    !ComponentLabels.isHidden(descriptor.serializer.descriptor) &&
+                    descriptor.rules.requires.all { req -> snapshot.stored.any { req.java.isInstance(it) } }
+            }.sortedBy { it.id.toString() }
         }
 
     val attachedScripts: List<ScriptEditorInfo> get() = snapshot.attachedScripts

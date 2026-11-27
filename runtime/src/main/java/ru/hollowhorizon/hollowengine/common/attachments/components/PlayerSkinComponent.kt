@@ -6,7 +6,8 @@ import net.minecraft.world.entity.player.Player
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
+import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
+import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 
 /** Arm shape of a vanilla player model: three pixels wide, or four. */
 @Serializable
@@ -17,7 +18,8 @@ enum class PlayerArms { WIDE, SLIM }
  * `#skin`/`#cape`/`#elytra` texture presets) and arm shape.
  */
 @Registerable
-@Attach(Player::class)
+@RootOnly
+@RequiresCapability(Player::class)
 @Syncable
 @Serializable
 @SerialName("hollowengine:player_skin")

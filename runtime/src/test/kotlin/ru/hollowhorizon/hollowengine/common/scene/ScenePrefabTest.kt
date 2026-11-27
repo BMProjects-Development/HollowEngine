@@ -23,6 +23,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ScenePrefabTest {
+    @AllowMultiple
     @Serializable
     private data class Label(val text: String)
 

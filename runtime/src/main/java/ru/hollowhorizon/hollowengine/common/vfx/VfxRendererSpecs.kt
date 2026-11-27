@@ -10,8 +10,6 @@ import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.color
 import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
@@ -60,7 +58,6 @@ enum class VfxFacing {
 @Serializable
 @Registerable
 @Syncable
-@Attach(SceneObject::class)
 @EditorName("hollowengine.gui.vfx.node_plane")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_plane.svg")
 @SerialName("hollowengine:vfx/plane")
@@ -98,7 +95,6 @@ abstract class VfxMeshSpec : VfxSurfaceSpec(), VfxParticleRendererSpec {
 @Serializable
 @Registerable
 @Syncable
-@Attach(SceneObject::class)
 @EditorName("hollowengine.gui.vfx.node_cube")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_cube.svg")
 @SerialName("hollowengine:vfx/cube")
@@ -118,7 +114,6 @@ data class VfxCubeSpec(
 @Serializable
 @Registerable
 @Syncable
-@Attach(SceneObject::class)
 @EditorName("hollowengine.gui.vfx.node_sphere")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_sphere.svg")
 @SerialName("hollowengine:vfx/sphere")
@@ -140,7 +135,6 @@ data class VfxSphereSpec(
 @Serializable
 @Registerable
 @Syncable
-@Attach(SceneObject::class)
 @EditorName("hollowengine.gui.vfx.node_cylinder")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_cylinder.svg")
 @SerialName("hollowengine:vfx/cylinder")
@@ -166,7 +160,6 @@ data class VfxCylinderSpec(
 @Serializable
 @Registerable
 @Syncable
-@Attach(SceneObject::class)
 @EditorName("hollowengine.gui.vfx.node_model")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_model.svg")
 @SerialName("hollowengine:vfx/model")
@@ -201,7 +194,6 @@ enum class VfxRibbonUv {
 @Serializable
 @Registerable
 @Syncable
-@Attach(SceneObject::class)
 @EditorName("hollowengine.gui.vfx.node_trail")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_trail.svg")
 @SerialName("hollowengine:vfx/trail")
@@ -242,7 +234,6 @@ data class VfxTrailSpec(
 @Serializable
 @Registerable
 @Syncable
-@Attach(SceneObject::class)
 @EditorName("hollowengine.gui.vfx.node_beam")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_beam.svg")
 @SerialName("hollowengine:vfx/beam")

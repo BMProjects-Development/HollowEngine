@@ -3,17 +3,13 @@ package ru.hollowhorizon.hollowengine.common.attachments.api
 import androidx.compose.runtime.mutableStateMapOf
 import kotlinx.coroutines.CoroutineScope
 import net.minecraft.nbt.CompoundTag
-import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.common.attachments.binding.ROOT_COMPONENT_ID
-import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneSyncGuard
 import ru.hollowhorizon.hollowengine.common.coroutines.EntityScope
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.data.Sync
-import ru.hollowhorizon.hollowengine.common.entities.EntityBodies
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Scene
@@ -24,22 +20,20 @@ import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
 import ru.hollowhorizon.hollowengine.common.scene.hasIdentityPose
 import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import java.util.UUID
+
+internal val ENTITY_SCENE_ROOT_ID: UUID = UUID(0L, 1L)
 
 /**
- * Everything attached to one entity, under one owner.
- *
- * The split between them is deliberate and stays:
- * - [components] are *data* other systems read - the renderer, the AI runtime, the client. They are the
- *   only part that goes over the network, and only when the descriptor says so.
- * - [data] is the script-owned storage, addressed by entity rather than by script on purpose, so one script
- *   can read what another left on an NPC.
- * - [runtime] is whatever should live exactly as long as the entity and never be saved or sent.
+ * Everything attached to one entity, under one owner:
+ * - [sceneObject] holds the entity's scene tree and components (including synced `@Syncable` state).
+ * - [data] is the script-owned storage, addressed by entity so one script can read what another left.
+ * - [runtime] is transient runtime state tied to this entity instance and never saved or synced.
  */
 class HollowAttachments internal constructor(entity: Entity) {
     var entity: Entity = entity
         internal set
 
-    val components = ComponentStore()
     val scope: CoroutineScope = EntityScope(entity)
 
     private var dataStore: NbtDataStore? = null
@@ -67,7 +61,7 @@ class HollowAttachments internal constructor(entity: Entity) {
             val created = if (entity is WorldObjectEntity) {
                 Scene(context).create("object", id = entity.uuid)
             } else {
-                Scene(context).create("model", ROOT_COMPONENT_ID)
+                Scene(context).create("model", ENTITY_SCENE_ROOT_ID)
             }
             return created.also {
                 sceneRoot = it
@@ -156,8 +150,6 @@ class HollowAttachments internal constructor(entity: Entity) {
         (entity as? WorldObjectEntity)?.onComponentsChanged()
     }
 
-    internal fun snapshot(): EntitySnapshot? = components.snapshot(entity, modelTransformOrNull)
-
     /** The script storage, or null when nothing has ever been written to it. Creates nothing. */
     val dataOrNull: NbtDataStore? get() = dataStore
 
@@ -199,23 +191,11 @@ class HollowAttachments internal constructor(entity: Entity) {
      */
     var syncVersion: Long = 0L
 
-    /** What the clients tracking this entity were last told, so a batch can carry only the difference. */
-    var lastSyncedComponents: Map<ResourceLocation, Any> = emptyMap()
-
-    /** The [Sync.TRACKING] data every tracking client was last told, for the same reason. */
+    /** The [Sync.TRACKING] data every tracking client was last told, so a batch can carry only the difference. */
     var lastSyncedData: CompoundTag = CompoundTag()
 
     /** The [Sync.OWNER] data the entity itself was last told, sent to nobody else. */
     var lastSyncedOwnerData: CompoundTag = CompoundTag()
-
-    init {
-        components.onChange = {
-            runtimeState?.pruneInvalid()
-            EntityStateSync.markDirty(entity)
-            EntityBodies.onComponentsChanged(entity)
-            (entity as? WorldObjectEntity)?.onComponentsChanged()
-        }
-    }
 
     /**
      * The client copy holds each key in Compose state, so a screen that reads `entity.data[Key]`
@@ -236,11 +216,9 @@ class HollowAttachments internal constructor(entity: Entity) {
      */
     internal fun rebindTo(newEntity: Entity, scene: CompoundTag?): HollowAttachments =
         HollowAttachments(newEntity).also { target ->
-            target.components.putAll(components.copyOf())
             target.applyModelScene(scene, syncOnly = false)
             target.adoptData(dataStore)
             target.syncVersion = syncVersion
-            target.lastSyncedComponents = lastSyncedComponents
             target.lastSyncedData = lastSyncedData
             target.lastSyncedOwnerData = lastSyncedOwnerData
         }

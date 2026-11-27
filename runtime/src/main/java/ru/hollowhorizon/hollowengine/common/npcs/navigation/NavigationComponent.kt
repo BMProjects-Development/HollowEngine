@@ -7,11 +7,12 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.ai.attributes.Attributes
 import ru.hollowhorizon.hollowengine.api.Registerable
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
+import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
+import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 import kotlin.math.floor
 import kotlin.math.min
 
@@ -22,7 +23,8 @@ private const val LANG = "hollowengine.component.hollowengine.entity.navigation"
  * the NPC move and needs nothing of this.
  */
 @Registerable
-@Attach(Entity::class)
+@RootOnly
+@RequiresCapability(Entity::class)
 @Serializable
 @SerialName("hollowengine:entity/navigation")
 @EditorIcon("hollowengine:textures/gui/icons/curve.svg")
@@ -152,5 +154,4 @@ private const val MAX_FALL = 64.0
 
 /** The navigation component of this entity, read without creating any attachments for it. */
 val Entity.navigationComponent: NavigationComponent?
-    get() = AttachmentRegistry.attachmentsOrNull(this)?.components?.readOnly?.values
-        ?.firstNotNullOfOrNull { it as? NavigationComponent }
+    get() = componentOrNull()
