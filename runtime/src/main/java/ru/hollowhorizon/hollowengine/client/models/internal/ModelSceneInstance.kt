@@ -176,6 +176,38 @@ class ModelSceneInstance private constructor(
         reload(Model.EMPTY)
     }
 
+    /** Detaches binary model bindings while preserving non-synthetic imported nodes for source remounts. */
+    internal fun detach() {
+        if (root.isRemoved || root.scene.isClosed) {
+            imported.clear()
+            target = null
+            model = Model.EMPTY
+            authoredConstraintsApplied = false
+            return
+        }
+        val nodes = imported.values.toList()
+        val failures = SceneFailures()
+        for (node in nodes) {
+            if (node.isRemoved || node.isSynthetic) continue
+            val logicalParent = node.parent
+            if (node.physicalParent?.isSynthetic == true && logicalParent != null && !logicalParent.isRemoved) {
+                failures.capture { node.moveWithinLogicalParent(logicalParent) }
+            }
+            node.clearModelSource()
+        }
+        for (node in nodes.asReversed()) {
+            if (node.isSynthetic && !node.isRemoved) {
+                failures.capture(node::remove)
+            }
+        }
+        imported.clear()
+        target = null
+        model = Model.EMPTY
+        authoredConstraintsApplied = false
+        root.hasMountedModel = false
+        failures.throwIfAny()
+    }
+
     override fun close() {
         if (!root.isRemoved) root.hasMountedModel = false
         root.remove()

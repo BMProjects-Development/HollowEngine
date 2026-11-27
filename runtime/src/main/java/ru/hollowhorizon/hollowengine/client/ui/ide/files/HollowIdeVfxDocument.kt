@@ -25,7 +25,7 @@ class HollowIdeVfxDocument private constructor(
     private val ownsDocument: Boolean,
 ) : HollowIdeFileDocument {
     constructor(bytes: ByteArray) : this(
-        HollowIdePrefabDocument(byteArrayOf(), ClientSceneContext()),
+        HollowIdePrefabDocument(byteArrayOf(), ClientSceneContext(preserveUnresolvedBindings = true)),
         ownsDocument = true,
     ) {
         load(bytes)

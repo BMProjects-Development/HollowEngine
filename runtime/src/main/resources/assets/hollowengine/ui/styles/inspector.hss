@@ -538,12 +538,19 @@
 
 .insp-bone.empty .insp-bone-label { foreground: $text-faint; }
 
+.insp-bone.missing { border: 1px $warning; }
+
+.insp-bone.missing .insp-bone-label { foreground: $warning; }
+
 .insp-bone-label {
+    size: 0px fit;
     font-size: $font-size-small;
+    wrap: false;
+    text-overflow: dots;
 }
 
 .insp-bone-popup {
-    size: 190px fit;
+    size: 220px fit;
     max-height: 220px;
     padding: 4px;
     gap: 4px;

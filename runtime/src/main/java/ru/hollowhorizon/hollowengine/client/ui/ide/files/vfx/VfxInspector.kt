@@ -80,11 +80,11 @@ internal fun NodeHead(
         TextField(
             value = draft,
             readOnly = !canRename,
-            id = "vfx-node-name-$fieldKey",
+            id = "scene-node-name-$fieldKey",
             fontSize = 9f,
             placeholder = vfxText("name"),
             tags = listOf("insp-input", "insp-inline-input"),
-            modifier = Modifier.size(0.px, UiLength.Fit).grow(1f),
+            modifier = Modifier.size(0.px, 22.px).grow(1f),
             onChange = { typed ->
                 draft = typed
                 val trimmed = typed.trim()

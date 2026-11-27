@@ -54,6 +54,8 @@ class SceneObject internal constructor(
     internal var sourceReady = false
     internal var sourceImportedChildren: MutableSet<SceneObject>? = null
     internal var sourceDefaultComponents: MutableSet<UUID>? = null
+    internal var enclosingImportedChildren: MutableSet<SceneObject>? = null
+    internal var enclosingDefaultComponents: MutableSet<UUID>? = null
     internal var sourceManagedSources = false
     internal var hasMountedModel = false
     internal var defaultComponents: MutableMap<UUID, DefaultComponent>? = null
@@ -147,6 +149,10 @@ class SceneObject internal constructor(
         require(source.restTransform !== localTransform) { "The rest transform must not alias the scene object's pose" }
         modelState = ModelState(source, weights)
         (importedRestTransform ?: defaultRestTransform)?.let(localTransform::set)
+    }
+
+    internal fun clearModelSource() {
+        modelState = null
     }
 
     internal fun setDefaultRestTransform(transform: TrsTransformF?) {
@@ -362,12 +368,11 @@ class SceneObject internal constructor(
     /** Reloads the currently linked [sceneSource] from disk/registry while retaining local overrides. */
     fun reloadSceneSource() {
         checkAttached()
-        if (sceneSource == null) return
+        if (sceneSource == null && customSourceReloader == null) return
         customSourceReloader?.let { reloader ->
             reloader()
             return
         }
-        if (sourceReady) SceneTreeData.retainSourceOverrides(this)
         if (scene.context.runsLifecycles) {
             mountSceneSource()
         }
@@ -382,6 +387,8 @@ class SceneObject internal constructor(
         sourceReady = false
         sourceImportedChildren = null
         sourceDefaultComponents = null
+        enclosingImportedChildren = null
+        enclosingDefaultComponents = null
         sourceManagedSources = false
         unresolvedOverrides = null
         pendingSourceOps = null
@@ -397,6 +404,7 @@ class SceneObject internal constructor(
         val current = sceneSource ?: return
         val targetId = ScenePrefabs.parse(current.location) ?: return
         val evaluated = ScenePrefabs.evaluate(targetId, collectAncestorDependencies(), scene.context.side) ?: return
+        if (sourceReady) SceneTreeData.retainSourceOverrides(this)
         PrefabEvaluator.mount(this, evaluated)
     }
 
@@ -516,6 +524,8 @@ class SceneObject internal constructor(
                 child.removedDefaults = null
                 child.sourceImportedChildren = null
                 child.sourceDefaultComponents = null
+                child.enclosingImportedChildren = null
+                child.enclosingDefaultComponents = null
                 child.sourceManagedSources = false
                 child.unresolvedOverrides = null
                 if (child.sceneSource == null) child.pendingSourceOps = null
@@ -650,6 +660,7 @@ class SceneObject internal constructor(
     }
 
     internal fun restoreUnknown(value: Any, id: UUID) = componentSet.restoreUnknown(value, id)
+    internal fun unknownComponents(): Map<UUID, Any> = componentState?.unknownComponents() ?: emptyMap()
     internal fun isComponentPersistent(id: UUID): Boolean = componentSet.isPersistent(id)
     internal fun persistedComponent(id: UUID): Any? = componentSet.persistedComponent(id)
     internal fun persistedComponentEnabled(id: UUID): Boolean = componentSet.persistedComponentEnabled(id)

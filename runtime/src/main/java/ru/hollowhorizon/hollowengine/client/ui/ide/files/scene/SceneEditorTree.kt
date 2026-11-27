@@ -81,11 +81,7 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
                     val comp = componentsByKey[id]
                     if (comp != null) {
                         val (owner, compId) = comp
-                        if (owner === document.root) {
-                            state.selectComponent(owner.address, compId)
-                        } else {
-                            state.selectComponent(owner.address, compId)
-                        }
+                        state.selectComponent(owner.address, compId)
                     } else {
                         nodesByKey[id]?.let { state.selectNode(it.address) }
                     }
@@ -319,12 +315,14 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
                     state.vfxDocument.duplicateNode(address)?.let(state::selectNode)
                 },
             )
+        }
+        if (canEdit) {
             add(
                 UiDropdownItem(
                     vfxText("rename"),
-                    enabled = canEdit,
                     mark = UiMenuParts.icon(VfxIcons.RENAME),
                     tail = UiMenuParts.shortcut(HollowKeys.RENAME.shortcut),
+                    separatorBefore = !state.hasVfxTimeline,
                 ) { focusRename(state, address) },
             )
         }

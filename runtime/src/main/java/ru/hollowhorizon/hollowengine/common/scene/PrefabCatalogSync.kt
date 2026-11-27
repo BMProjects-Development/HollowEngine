@@ -22,6 +22,8 @@ object ServerPrefabsReloadListener : ResourceManagerReloadListener {
         ScenePrefabs.reloadSandbox()
         ScenePrefabs.reloadResourcePrefabs(LogicalSide.SERVER, manager)
         Scene.reloadAll(LogicalSide.SERVER)
+        SceneBindingsLifecycle.markResourcesLoaded(LogicalSide.SERVER)
+        SceneBindingCleanup.cleanupAll(LogicalSide.SERVER)
         currentServerOrNull()?.let(::syncPrefabCatalogToAll)
     }
 }

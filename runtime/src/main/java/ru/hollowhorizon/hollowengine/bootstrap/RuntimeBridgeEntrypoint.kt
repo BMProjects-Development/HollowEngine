@@ -122,6 +122,7 @@ import ru.hollowhorizon.hollowengine.common.events.entity.ItemEntityEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.LivingEntityDeathEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.player.PlayerEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.player.PlayerInteractEvent
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.factory.post
 import ru.hollowhorizon.hollowengine.common.events.item.ArrowEvent
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
@@ -135,6 +136,8 @@ import ru.hollowhorizon.hollowengine.common.registry.CommonRegistryHelper
 import ru.hollowhorizon.hollowengine.common.registry.CommonRegistryProvider
 import ru.hollowhorizon.hollowengine.common.runtime.EmptyRuntimeAnnotationIndex
 import ru.hollowhorizon.hollowengine.common.runtime.RuntimeAnnotationEnvironment
+import ru.hollowhorizon.hollowengine.common.scene.SceneBindingCleanup
+import ru.hollowhorizon.hollowengine.common.scene.SceneBindingsLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.scene.syncPrefabCatalogToAll
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptReload
@@ -595,6 +598,9 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onServerLevelsCreated(server: MinecraftServer) {
         ServerRuntimeState.load(server)
+        if (SceneBindingsLifecycle.areResourcesLoaded(LogicalSide.SERVER)) {
+            SceneBindingCleanup.cleanupAll(LogicalSide.SERVER)
+        }
         server.allLevels.forEach { level -> LevelEvent.Load.post(LevelEvent.Load(level)) }
     }
 
@@ -631,6 +637,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
             runSafely("Failed to remove server runtime state") { ServerRuntimeState.remove(server) }
             runSafely("Failed to stop runtime dispatcher") { RuntimeDispatcherState.stopServer(server) }
             runSafely("Failed to clear synced prefab catalog") { ScenePrefabs.clearSyncedCatalog() }
+            runSafely("Failed to reset server scene binding lifecycle") { SceneBindingsLifecycle.resetResourcesLoaded(LogicalSide.SERVER) }
             runSafely("Failed to clear current server") { clearCurrentServer(server) }
         }
     }
