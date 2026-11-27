@@ -422,7 +422,7 @@ private fun montageSceneTarget(state: MontageEditorState, filePath: String): Sce
             label = label,
             depth = depth,
             payload = node,
-            icon = PartIcons.BONE,
+            icon = if (path.isEmpty()) PartIcons.MODEL else WorldObjectParts.nodeIcon(node),
             hasChildren = hasChildren,
             expanded = open,
             selected = isSelected,
@@ -444,7 +444,7 @@ private fun montageSceneTarget(state: MontageEditorState, filePath: String): Sce
         }
         children.forEach { child ->
             val childPath = path + ScenePathSegment(child.name, child.importedOccurrence ?: 1)
-            appendNode(child, childPath, child.name, depth + 1)
+            appendNode(child, childPath, WorldObjectParts.nodeLabel(child), depth + 1)
         }
     }
 

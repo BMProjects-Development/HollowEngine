@@ -6,6 +6,8 @@ import org.joml.Matrix4f
 import org.joml.Matrix4fc
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
+import ru.hollowhorizon.hollowengine.client.editor.GizmoEditMode
+import ru.hollowhorizon.hollowengine.client.editor.GizmoTransformValues
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
@@ -13,6 +15,12 @@ import ru.hollowhorizon.hollowengine.client.models.renderModel
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.scene.*
 import ru.hollowhorizon.hollowengine.client.sounds.SceneSounds
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.bytes
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.BrokenOpRebindPicker
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorState
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneObjectGizmoTarget
 import ru.hollowhorizon.hollowengine.client.ui.inspector.SceneAddressPicker
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.vfx.SceneVfx
@@ -23,8 +31,11 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
+import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
 import java.util.*
 import kotlin.test.*
@@ -230,11 +241,7 @@ class WorldObjectSceneTreeTest {
                 ModelAssetScene(
                     listOf(
                         NodeDefinition(
-                            0,
-                            "hand",
-                            mutableListOf(),
-                            TrsTransformF(),
-                            mesh = bodyMesh
+                            0, "hand", mutableListOf(), TrsTransformF(), mesh = bodyMesh
                         )
                     )
                 )
@@ -247,11 +254,7 @@ class WorldObjectSceneTreeTest {
                 ModelAssetScene(
                     listOf(
                         NodeDefinition(
-                            0,
-                            "blade",
-                            mutableListOf(),
-                            TrsTransformF(),
-                            mesh = bladeMesh
+                            0, "blade", mutableListOf(), TrsTransformF(), mesh = bladeMesh
                         )
                     )
                 )
@@ -486,6 +489,79 @@ class WorldObjectSceneTreeTest {
             }
         } finally {
             testModelFlowResolver = null
+        }
+    }
+
+    @Test
+    fun `unified SceneEditorState shares prefab document activates contextual VFX timeline and supports SceneObjectGizmoTarget`() {
+        HollowIdePrefabDocument(ScenePrefab.empty().bytes()).use { prefabDoc ->
+            val vfxDoc = HollowIdeVfxDocument(prefabDoc)
+            val state = SceneEditorState(prefabDoc, vfxDoc, isVfxFile = false)
+
+            assertFalse(state.hasVfxTimeline)
+            assertFalse(prefabDoc.root.isRemoved)
+
+            // Closing the non-owning VFX wrapper keeps the underlying prefab document open.
+            vfxDoc.close()
+            assertFalse(prefabDoc.root.isRemoved)
+
+            val socket = prefabDoc.addNode(prefabDoc.root, "Socket", TrsTransformF().translate(1f, 0f, 0f))
+            val mount = prefabDoc.addNode(socket, "Mount", TrsTransformF().translate(0f, 2f, 0f))
+
+            // SceneObjectGizmoTarget converts world-space edits to local pose and supports reset/undo/redo.
+            val gizmoTarget = SceneObjectGizmoTarget(prefabDoc, mount)
+            assertEquals(1f, gizmoTarget.values.translation.x, 0.001f)
+            assertEquals(2f, gizmoTarget.values.translation.y, 0.001f)
+
+            gizmoTarget.beginEdit()
+            gizmoTarget.place(
+                GizmoTransformValues(Vec3f(4f, 5f, 0f), QuatF.IDENTITY, Vec3f.ONES),
+                GizmoEditMode.TRANSLATE,
+            )
+            gizmoTarget.endEdit()
+            assertEquals(3f, mount.localTransform.translation.x, 0.001f)
+            assertEquals(5f, mount.localTransform.translation.y, 0.001f)
+
+            val rotateTarget = SceneObjectGizmoTarget(prefabDoc, mount)
+            rotateTarget.reset(GizmoEditMode.TRANSLATE)
+            assertEquals(0f, mount.localTransform.translation.x, 0.001f)
+            assertEquals(0f, mount.localTransform.translation.y, 0.001f)
+
+            assertTrue(prefabDoc.history.undo())
+            assertEquals(3f, mount.localTransform.translation.x, 0.001f)
+            assertEquals(5f, mount.localTransform.translation.y, 0.001f)
+
+            // Attaching VfxComponent activates the contextual VFX timeline in place.
+            val clockTag = checkNotNull(SceneComponentData.encode(VfxComponent(), enabled = true))
+            assertTrue(prefabDoc.edit(SceneEdit.Component(prefabDoc.root.address, VfxBranch.clockId, null, clockTag)))
+            assertTrue(state.hasVfxTimeline)
+
+            // BrokenOpRebindPicker collects persistent nodes for rebinding broken prefab operations.
+            val targets = BrokenOpRebindPicker.collectTargets(prefabDoc.root)
+            assertEquals(listOf("prefab", "Socket", "Mount"), targets.map { it.displayName })
+            assertEquals(
+                listOf(
+                    emptyList(),
+                    listOf(ScenePathSegment("Socket")),
+                    listOf(ScenePathSegment("Socket"), ScenePathSegment("Mount"))
+                ), targets.map { it.path })
+
+            val brokenPrefab = ScenePrefab.of(
+                ops = listOf(
+                    PrefabOp.AddNode(name = "Mount"),
+                    PrefabOp.SetPose(
+                        listOf(ScenePathSegment("MissingNode")),
+                        SceneTreeData.writePose(prefabDoc.root.localTransform)
+                    ),
+                ),
+            )
+            HollowIdePrefabDocument(brokenPrefab.bytes()).use { brokenDoc ->
+                val diag = brokenDoc.diagnostics.single()
+                assertEquals(PrefabDiagnosticKind.MISSING_TARGET_NODE, diag.kind)
+                val target = BrokenOpRebindPicker.collectTargets(brokenDoc.root).single { it.displayName == "Mount" }
+                assertTrue(brokenDoc.rebindBrokenOp(diag, target.path))
+                assertTrue(brokenDoc.diagnostics.isEmpty())
+            }
         }
     }
 }

@@ -84,7 +84,6 @@ class HollowIdeFileTypeRegistryTest {
                 videoEditor = {},
                 audioEditor = {},
                 animatorEditor = {},
-                vfxEditor = {},
                 montageEditor = {},
                 shaderGraphEditor = {},
                 textEditor = {},

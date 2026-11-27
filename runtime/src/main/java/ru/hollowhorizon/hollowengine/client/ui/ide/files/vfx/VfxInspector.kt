@@ -1,93 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
 import androidx.compose.runtime.*
-import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.componentIcon
-import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
-import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PreviewDataSection
 import ru.hollowhorizon.hollowengine.client.ui.inspector.CollapsibleSection
-import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorTarget
-import ru.hollowhorizon.hollowengine.client.ui.inspector.Readonly
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ToggleRow
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
-import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.vfx.*
-
-/** What the shared inspector shows for the selected node at [address]. */
-internal fun vfxNodeInspector(
-    document: HollowIdeVfxDocument,
-    state: VfxEditorState,
-    address: SceneAddress,
-): InspectorTarget {
-    val initial = document.node(address)
-    val spec = initial?.let(VfxBranch::surfaceSpec)
-    val key = address.keyString()
-    return InspectorTarget(
-        id = "vfx-node-$key",
-        title = initial?.name ?: key,
-        subtitle = spec?.let(::componentLabel) ?: vfxText("node_group"),
-        icon = spec?.let(::componentIcon) ?: VfxIcons.GROUP,
-    ) {
-        val live = document.node(address) ?: return@InspectorTarget
-        val liveSpec = VfxBranch.surfaceSpec(live)
-        val liveTransform = VfxBranch.nodeTransform(live)
-        val siblings = live.parent?.let(VfxBranch::children).orEmpty()
-        val canRename = document.canEditStructure(address)
-        val adapter = remember(document, address) { AddressNodeEditing(document, address, key) }
-        CompositionLocalProvider(
-            LocalVfxFieldFocus provides { property -> state.focusProperty(address, property) },
-            LocalVfxDriven provides vfxDrivenLookup(document, state, address),
-        ) {
-            val underEmitter = live.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true
-            NodeHead(
-                name = live.name,
-                enabled = live.enabled,
-                canRename = canRename,
-                rendererBadge = liveSpec is VfxParticleRendererSpec,
-                underEmitter = underEmitter,
-                siblingNames = siblings.filter { it !== live }.mapTo(HashSet()) { it.name },
-                fieldKey = key,
-                onEnabled = { document.setNodeEnabled(address, it) },
-                onRename = { document.renameNode(address, it) },
-            )
-            Folding(state, "transform", vfxText("section_transform"), VfxIcons.TRANSFORM) {
-                VfxFloat3Row(vfxText("position"), liveTransform.position, VfxProperty.POSITION) {
-                    document.editNodePose(address, liveTransform.copy(position = it), mergeKey = "pose-pos:$key")
-                }
-                VfxFloat3Row(vfxText("rotation"), liveTransform.rotation, VfxProperty.ROTATION, step = 1.0) {
-                    document.editNodePose(address, liveTransform.copy(rotation = it), mergeKey = "pose-rot:$key")
-                }
-                VfxFloat3Row(vfxText("scale"), liveTransform.scale, VfxProperty.SCALE) {
-                    document.editNodePose(address, liveTransform.copy(scale = it), mergeKey = "pose-scale:$key")
-                }
-            }
-            if (liveSpec != null) {
-                VfxNodeSpecFields(adapter, state, liveSpec, underEmitter = underEmitter)
-            }
-        }
-    }
-}
-
-private class AddressNodeEditing(
-    private val document: HollowIdeVfxDocument,
-    private val address: SceneAddress,
-    override val fieldKey: String,
-) : VfxNodeEditing {
-    override val history get() = document.history
-    override fun beginGesture() = document.beginGesture()
-    override fun endGesture() = document.endGesture()
-    override fun editSpec(spec: VfxNodeSpec, mergeKey: String?, label: UndoLabel?) =
-        document.editNodeSpec(address, spec, mergeKey = mergeKey, label = label)
-
-    override fun beamTargets(): List<Pair<SceneAddress, String>> {
-        val exclude = document.node(address)
-        return collectVfxBeamTargets(document.root, exclude = exclude)
-    }
-}
 
 internal fun collectVfxBeamTargets(
     root: SceneObject,
@@ -137,7 +57,7 @@ internal fun VfxNodeSpecFields(
  * whether it draws on particles or once, which depends on where it sits in the tree.
  */
 @Composable
-private fun NodeHead(
+internal fun NodeHead(
     name: String,
     enabled: Boolean,
     canRename: Boolean,
@@ -232,33 +152,6 @@ internal fun Folding(
         content()
     }
 }
-
-/** What the inspector shows for the effect itself, the root of the tree. */
-internal fun vfxEffectInspector(document: HollowIdeVfxDocument, state: VfxEditorState): InspectorTarget =
-    InspectorTarget(id = "vfx-effect", title = vfxText("effect"), icon = VfxIcons.EFFECT) {
-        val timeline = document.timelineSpec()
-        Folding(state, "timeline", vfxText("section_timeline"), VfxIcons.TIMELINE) {
-            VfxNumberRow(
-                vfxText("timeline_duration"),
-                timeline.duration,
-                vfxText("timeline_duration_hint"),
-                min = 0.1f
-            ) { duration ->
-                document.editTimeline { it.copy(duration = duration) }
-            }
-            ToggleRow(vfxText("timeline_loop"), timeline.loop) { loop ->
-                document.editTimeline { it.copy(loop = loop) }
-            }
-        }
-        PreviewDataSection(state.playbackPreview)
-        Folding(state, "stats", vfxText("section_stats"), VfxIcons.STATS) {
-            Readonly(vfxText("nodes"), countVfxNodes(document.root).toString())
-            Readonly(vfxText("expressions"), VfxBranch.expressions(document.root).size.toString())
-        }
-    }
-
-private fun countVfxNodes(root: SceneObject): Int =
-    VfxBranch.children(root).sumOf { 1 + countVfxNodes(it) }
 
 /** The icons of the effect editor, one family drawn for it. */
 internal object VfxIcons {

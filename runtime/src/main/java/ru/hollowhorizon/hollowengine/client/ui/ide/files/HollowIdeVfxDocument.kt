@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import ru.hollowhorizon.hollowengine.client.history.SnapshotStep
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -18,25 +19,32 @@ internal data class VfxNodeSnapshot(
     val spec: VfxNodeSpec?,
 )
 
-/** Edits a `.vfx` [ScenePrefab] directly via [HollowIdePrefabDocument] operations. */
-class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
-    private val document = HollowIdePrefabDocument(byteArrayOf(), SceneContext.CLIENT_DATA)
-    internal val root: SceneObject get() = document.root
-    internal val diagnostics get() = document.diagnostics
-    internal val prefab get() = document.prefab
+/** Edits a `.vfx` [ScenePrefab] or wraps an open `.prefab` [HollowIdePrefabDocument] for VFX authoring. */
+class HollowIdeVfxDocument private constructor(
+    internal val prefabDocument: HollowIdePrefabDocument,
+    private val ownsDocument: Boolean,
+) : HollowIdeFileDocument {
+    constructor(bytes: ByteArray) : this(
+        HollowIdePrefabDocument(byteArrayOf(), ClientSceneContext()),
+        ownsDocument = true,
+    ) {
+        load(bytes)
+    }
+
+    internal constructor(document: HollowIdePrefabDocument) : this(document, ownsDocument = false)
+
+    internal val root: SceneObject get() = prefabDocument.root
+    internal val diagnostics get() = prefabDocument.diagnostics
+    internal val prefab get() = prefabDocument.prefab
 
     var error by mutableStateOf<String?>(null)
         private set
-    private var original = bytes.copyOf()
-    override val readOnly: Boolean get() = error != null || document.readOnly
-    val history get() = document.history
+    private var original = ByteArray(0)
+    override val readOnly: Boolean get() = error != null || prefabDocument.readOnly
+    val history get() = prefabDocument.history
     override val isModified: Boolean get() = !history.isAtSaved
-    val revision: Int get() = document.revision
+    val revision: Int get() = prefabDocument.revision
     private var editorState: Any? = null
-
-    init {
-        load(bytes)
-    }
 
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> editorState(create: () -> T): T = (editorState as? T) ?: create().also { editorState = it }
@@ -46,7 +54,7 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
 
     fun beginGesture() = history.begin()
     fun endGesture() = history.commit()
-    override fun encode(): ByteArray = if (readOnly) original.copyOf() else document.encode()
+    override fun encode(): ByteArray = if (readOnly) original.copyOf() else prefabDocument.encode()
 
     internal fun editScene(edit: SceneEdit, mergeKey: String? = null): Boolean {
         if (readOnly) return false
@@ -59,7 +67,7 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
             else -> null
         }
         val before = if (listener != null && address != null) node(address)?.let(::snapshotNode) else null
-        if (!document.edit(edit, mergeKey)) return false
+        if (!prefabDocument.edit(edit, mergeKey)) return false
         if (listener != null && address != null && before != null) {
             val after = node(address)?.let(::snapshotNode) ?: return true
             if (after != before) listener(address, before, after)
@@ -86,10 +94,10 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
         val beforeTimeline = clock.timeline
         val nextTimeline = change(beforeTimeline)
         if (existing != null && nextTimeline == beforeTimeline) return
-        val beforePrefab = document.prefab
+        val beforePrefab = prefabDocument.prefab
         val enabled = existing?.let { root.componentEnabled(it.first) } ?: true
-        document.setComponent(root, clockId, clock.copy(timeline = nextTimeline), enabled)
-        if (recorded && document.prefab != beforePrefab) {
+        prefabDocument.setComponent(root, clockId, clock.copy(timeline = nextTimeline), enabled)
+        if (recorded && prefabDocument.prefab != beforePrefab) {
             recordSnapshot(beforePrefab, label, mergeKey)
         }
     }
@@ -101,7 +109,7 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
     ) {
         if (readOnly) return
         val target = node(address) ?: return
-        document.writeNodeCurves(target, settingsBinding, curves)
+        prefabDocument.writeNodeCurves(target, settingsBinding, curves)
     }
 
     internal fun renameNode(address: SceneAddress, name: String): Boolean {
@@ -131,15 +139,15 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
         val target = node(address) ?: return
         val before = snapshotNode(target)
         if (before.transform == transform) return
-        val beforePrefab = document.prefab
+        val beforePrefab = prefabDocument.prefab
         try {
-            document.batch { document.applyNodePose(target, transform) }
+            prefabDocument.batch { prefabDocument.applyNodePose(target, transform) }
         } catch (failure: Exception) {
-            document.rebuildFromPrefab(beforePrefab)
+            prefabDocument.rebuildFromPrefab(beforePrefab)
             throw failure
         }
         val after = node(address)?.let(::snapshotNode) ?: before.copy(transform = transform)
-        if (document.prefab != beforePrefab) {
+        if (prefabDocument.prefab != beforePrefab) {
             recordSnapshot(beforePrefab, label, mergeKey)
             onNodeEdit?.invoke(address, before, after)
         }
@@ -154,15 +162,15 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
         if (readOnly) return
         val target = node(address) ?: return
         val before = snapshotNode(target)
-        val beforePrefab = document.prefab
+        val beforePrefab = prefabDocument.prefab
         try {
-            document.batch { document.applyNodeSpec(target, before.spec, spec) }
+            prefabDocument.batch { prefabDocument.applyNodeSpec(target, before.spec, spec) }
         } catch (failure: Exception) {
-            document.rebuildFromPrefab(beforePrefab)
+            prefabDocument.rebuildFromPrefab(beforePrefab)
             throw failure
         }
         val after = node(address)?.let(::snapshotNode) ?: before.copy(spec = spec)
-        if (document.prefab != beforePrefab) {
+        if (prefabDocument.prefab != beforePrefab) {
             recordSnapshot(beforePrefab, label, mergeKey)
             onNodeEdit?.invoke(address, before, after)
         }
@@ -171,17 +179,17 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
     internal fun addGroupNode(parent: SceneAddress?, preferredName: String = "Group"): SceneAddress? {
         if (readOnly) return null
         val owner = parent?.let(::node) ?: root
-        val beforePrefab = document.prefab
+        val beforePrefab = prefabDocument.prefab
         val created = try {
-            document.batch {
+            prefabDocument.batch {
                 ensureClock()
-                document.createVfxGroup(owner, preferredName)
+                prefabDocument.createVfxGroup(owner, preferredName)
             }
         } catch (_: Exception) {
-            document.rebuildFromPrefab(beforePrefab)
+            prefabDocument.rebuildFromPrefab(beforePrefab)
             return null
         }
-        if (document.prefab != beforePrefab) recordSnapshot(beforePrefab)
+        if (prefabDocument.prefab != beforePrefab) recordSnapshot(beforePrefab)
         return created.address
     }
 
@@ -194,17 +202,17 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
     ): SceneAddress? {
         if (readOnly) return null
         val owner = parent?.let(::node) ?: root
-        val beforePrefab = document.prefab
+        val beforePrefab = prefabDocument.prefab
         val created = try {
-            document.batch {
+            prefabDocument.batch {
                 ensureClock()
-                document.createVfxBranch(owner, spec, name, transform, defaultChildren)
+                prefabDocument.createVfxBranch(owner, spec, name, transform, defaultChildren)
             }
         } catch (_: Exception) {
-            document.rebuildFromPrefab(beforePrefab)
+            prefabDocument.rebuildFromPrefab(beforePrefab)
             return null
         }
-        if (document.prefab != beforePrefab) recordSnapshot(beforePrefab)
+        if (prefabDocument.prefab != beforePrefab) recordSnapshot(beforePrefab)
         return created.address
     }
 
@@ -216,11 +224,11 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
         if (readOnly) return null
         val source = node(address) ?: return null
         val owner = source.parent ?: return null
-        val beforePrefab = document.prefab
+        val beforePrefab = prefabDocument.prefab
         val copyNode = try {
-            document.batch { document.cloneVfxBranch(owner, source) }
+            prefabDocument.batch { prefabDocument.cloneVfxBranch(owner, source) }
         } catch (_: Exception) {
-            document.rebuildFromPrefab(beforePrefab)
+            prefabDocument.rebuildFromPrefab(beforePrefab)
             return null
         }
         val copyAddress = copyNode.address
@@ -230,10 +238,10 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
             val reordered = authored.filter { it !== copyNode }.toMutableList()
             val insertAt = if (anchorIndex >= 0) (anchorIndex + 1).coerceAtMost(reordered.size) else reordered.size
             reordered.add(insertAt, copyNode)
-            val nextPrefab = reorderBranches(document.prefab, reordered.map { PrefabOpEditor.relativePath(root, it) })
-            if (nextPrefab != document.prefab) document.rebuildFromPrefab(nextPrefab)
+            val nextPrefab = reorderBranches(prefabDocument.prefab, reordered.map { PrefabOpEditor.relativePath(root, it) })
+            if (nextPrefab != prefabDocument.prefab) prefabDocument.rebuildFromPrefab(nextPrefab)
         }
-        if (document.prefab != beforePrefab) recordSnapshot(beforePrefab)
+        if (prefabDocument.prefab != beforePrefab) recordSnapshot(beforePrefab)
         return copyAddress
     }
 
@@ -248,10 +256,10 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
         val reordered = authored.toMutableList()
         reordered.removeAt(from)
         reordered.add(to, target)
-        val beforePrefab = document.prefab
+        val beforePrefab = prefabDocument.prefab
         val nextPrefab = reorderBranches(beforePrefab, reordered.map { PrefabOpEditor.relativePath(root, it) })
         if (nextPrefab == beforePrefab) return false
-        document.rebuildFromPrefab(nextPrefab)
+        prefabDocument.rebuildFromPrefab(nextPrefab)
         recordSnapshot(beforePrefab)
         return true
     }
@@ -266,18 +274,18 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
             if (ancestor === target) return false
             ancestor = ancestor.parent
         }
-        val beforePrefab = document.prefab
+        val beforePrefab = prefabDocument.prefab
         try {
-            document.batch {
+            prefabDocument.batch {
                 if (oldParent !== nextParent) {
                     if (nextParent.children.any { it !== target && it.name == target.name }) {
                         val taken = HashSet<String>()
                         nextParent.children.mapTo(taken) { it.name }
                         oldParent.children.filter { it !== target }.mapTo(taken) { it.name }
-                        document.renameNode(target, uniqueName(target.name, taken))
+                        prefabDocument.renameNode(target, uniqueName(target.name, taken))
                     }
-                    if (!document.moveNode(target, nextParent)) {
-                        document.rebuildFromPrefab(beforePrefab)
+                    if (!prefabDocument.moveNode(target, nextParent)) {
+                        prefabDocument.rebuildFromPrefab(beforePrefab)
                         return@batch false
                     }
                 }
@@ -291,17 +299,17 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
                     authored.removeAt(from)
                     authored.add(clamped, target)
                     val reordered = reorderBranches(
-                        document.prefab,
+                        prefabDocument.prefab,
                         authored.map { PrefabOpEditor.relativePath(root, it) },
                     )
-                    if (reordered != document.prefab) document.rebuildFromPrefab(reordered)
+                    if (reordered != prefabDocument.prefab) prefabDocument.rebuildFromPrefab(reordered)
                 }
             }
         } catch (_: Exception) {
-            document.rebuildFromPrefab(beforePrefab)
+            prefabDocument.rebuildFromPrefab(beforePrefab)
             return false
         }
-        if (document.prefab == beforePrefab) return false
+        if (prefabDocument.prefab == beforePrefab) return false
         recordSnapshot(beforePrefab)
         return true
     }
@@ -309,8 +317,8 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
     internal fun removeNode(address: SceneAddress): Boolean {
         if (readOnly) return false
         val target = node(address)?.takeIf { it.createdId != null } ?: return false
-        val beforePrefab = document.prefab
-        if (!document.removeNode(target)) return false
+        val beforePrefab = prefabDocument.prefab
+        if (!prefabDocument.removeNode(target)) return false
         recordSnapshot(beforePrefab)
         return true
     }
@@ -320,7 +328,7 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
 
     private fun recordSnapshot(beforePrefab: ScenePrefab, label: UndoLabel? = null, mergeKey: String? = null) {
         history.record(
-            SnapshotStep(this, label ?: UndoLabel.EDIT, beforePrefab, { document.prefab }, document::rebuildFromPrefab),
+            SnapshotStep(this, label ?: UndoLabel.EDIT, beforePrefab, { prefabDocument.prefab }, prefabDocument::rebuildFromPrefab),
             mergeKey,
         )
     }
@@ -335,13 +343,15 @@ class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument {
         history.markSaved()
     }
 
-    override fun close() = document.close()
+    override fun close() {
+        if (ownsDocument) prefabDocument.close()
+    }
 
     private fun load(bytes: ByteArray) {
         original = bytes.copyOf()
         error = runCatching {
             val prefab = VfxBranch.read(bytes)
-            document.reload(prefab.bytes())
+            prefabDocument.reload(prefab.bytes())
             history.clear()
             history.markSaved()
         }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }

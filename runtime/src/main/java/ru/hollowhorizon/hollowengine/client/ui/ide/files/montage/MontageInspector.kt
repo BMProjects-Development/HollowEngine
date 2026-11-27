@@ -70,7 +70,10 @@ internal fun montageInspectorTarget(
         icon = if (bone == null) MontageIcon else BoneIcon,
         subtitle = montageText(if (bone == null) "section_montage" else "section_bone"),
     ) {
-        CompositionLocalProvider(LocalEditorBones provides bones) {
+        CompositionLocalProvider(
+            LocalEditorBones provides bones,
+            LocalInspectorSceneOwner provides (state.nodeAt(path) ?: state.viewer.mount.sceneRoot),
+        ) {
             if (bone == null) MontageFields(document, state.preview) else BoneFields(state, bone)
             NodeComponentsSection(state, path)
         }
@@ -91,7 +94,10 @@ private fun componentInspectorTarget(
         icon = icon,
         subtitle = key.boneName() ?: montageText("model"),
     ) {
-        CompositionLocalProvider(LocalEditorBones provides bones) {
+        CompositionLocalProvider(
+            LocalEditorBones provides bones,
+            LocalInspectorSceneOwner provides (state.nodeAt(key.path) ?: state.viewer.mount.sceneRoot),
+        ) {
             Column(tags = listOf("insp-body")) {
                 ComponentEditorSection(state, key)
             }

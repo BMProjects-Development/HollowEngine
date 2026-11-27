@@ -1,0 +1,250 @@
+package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
+
+import com.mojang.blaze3d.pipeline.TextureTarget
+import com.mojang.blaze3d.systems.RenderSystem
+import com.mojang.blaze3d.vertex.*
+import net.minecraft.client.Minecraft
+import net.minecraft.client.renderer.GameRenderer
+import net.minecraft.client.renderer.LightTexture
+import net.minecraft.world.phys.Vec3
+import org.joml.Matrix4f
+import org.joml.Vector3f
+import org.joml.Vector4f
+import org.lwjgl.opengl.GL33
+import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
+import ru.hollowhorizon.hollowengine.client.decals.DecalGround
+import ru.hollowhorizon.hollowengine.client.decals.DecalRenderer
+import ru.hollowhorizon.hollowengine.client.decals.decalsOrNull
+import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
+import ru.hollowhorizon.hollowengine.client.render.*
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
+import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.render.withOwnRenderTarget
+import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
+import ru.hollowhorizon.hollowengine.client.vfx.VfxInstance
+import ru.hollowhorizon.hollowengine.client.vfx.render.*
+import ru.hollowhorizon.hollowengine.client.vfx.vfx
+import ru.hollowhorizon.hollowengine.client.vfx.vfxOrNull
+import ru.hollowhorizon.hollowengine.common.colliders.placeSceneColliders
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Shared offscreen 3D viewport renderer for scenes (`.prefab`, `.vfx`), drawing both the [ClientSceneContext]
+ * scene hierarchy (models, meshes, decals, debug overlays) and optional timeline-driven [VfxInstance]
+ * into an offscreen [TextureTarget] with full post-processing support.
+ */
+internal class SceneViewportRenderer {
+    private var target: TextureTarget? = null
+    private val renderFrame = RenderFrame(isPreview = true)
+    private val vfxFrame = VfxDrawList()
+    private val started = System.nanoTime()
+
+    val shake = FloatArray(3)
+    var texture = 0
+        private set
+
+    fun render(
+        preview: VfxPreviewState,
+        sceneRoot: SceneObject?,
+        vfxInstance: VfxInstance?,
+        rect: UiRect,
+        stack: PoseStack,
+    ) {
+        val size = pixelSize(rect, stack) ?: return
+
+        withOwnRenderTarget {
+            val offscreen = targetOf(size.first, size.second)
+            texture = offscreen.colorTextureId
+            offscreen.setClearColor(Background.red, Background.green, Background.blue, 1f)
+            offscreen.clear(Minecraft.ON_OSX)
+            offscreen.bindWrite(true)
+
+            GL33.glDepthFunc(GL33.GL_LEQUAL)
+            val view = preview.viewMatrix(shake)
+            val projection = preview.perspective(size.first.toFloat(), size.second.toFloat())
+            RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN)
+            RenderSystem.getModelViewStack().set(view)
+            RenderSystem.applyModelViewMatrix()
+            RenderSystem.setShaderLights(PREVIEW_LIGHT_0, PREVIEW_LIGHT_1)
+
+            val buffers = Minecraft.getInstance().renderBuffers().bufferSource()
+            val eye = preview.cameraBasis().eye
+            val time = (System.nanoTime() - started) / NANOS_PER_SECOND
+            val vfxView = VfxView(
+                modelView = view,
+                projection = projection,
+                right = Vector3f(view.m00(), view.m10(), view.m20()),
+                up = Vector3f(view.m01(), view.m11(), view.m21()),
+                eye = eye,
+                time = time,
+                decalGround = DecalGround.floor(),
+            )
+
+            renderFrame.clear()
+            vfxFrame.clear()
+            try {
+                if (preview.showFloor) {
+                    drawFloor(DebugLines.batch(buffers, PoseStack(), DebugLines.PANEL_DEPTH))
+                    buffers.endBatch(DebugLines.PANEL_DEPTH)
+                }
+
+                var sceneDecals: List<DecalDraw> = emptyList()
+                if (sceneRoot != null && !sceneRoot.isRemoved && !sceneRoot.scene.isClosed) {
+                    val context = sceneRoot.scene.context as? ClientSceneContext
+                    if (context != null) {
+                        sceneRoot.ensureModelsReady()
+                        if (vfxInstance == null) context.vfx?.updatePreview(null, null)
+                        context.collect(renderFrame, Matrix4f(), LightTexture.FULL_BRIGHT)
+                        val opaqueView = RenderView(
+                            modelView = Matrix4f(view),
+                            projection = Matrix4f(projection),
+                            isPreview = true,
+                        )
+                        renderFrame.execute(opaqueView) { it == RenderPasses.OPAQUE }
+                        buffers.endBatch()
+
+                        sceneDecals = renderFrame.decalsOrNull()?.draws.orEmpty()
+                        renderFrame.meshesOrNull()?.draws?.let(vfxFrame.meshes::addAll)
+                        if (vfxInstance == null) {
+                            renderFrame.vfxOrNull()?.bindings?.forEach { binding ->
+                                binding.instance.collect(vfxFrame, binding.placement)
+                            }
+                        }
+
+                        drawDebugOverlays(preview, sceneRoot, buffers)
+                    }
+                }
+
+                if (vfxInstance != null) {
+                    vfxInstance.camera.set(eye.x, eye.y, eye.z)
+                    vfxInstance.updateFrame()
+                    vfxInstance.collect(vfxFrame, Matrix4f())
+                    vfxFrame.shake.copyInto(shake)
+                } else {
+                    shake.fill(0f)
+                }
+
+                if (vfxFrame.decals.isNotEmpty() || sceneDecals.isNotEmpty()) drawFloorDepth()
+                if (sceneDecals.isNotEmpty()) DecalRenderer.render(sceneDecals, vfxView)
+                if (!vfxFrame.isEmpty) VfxFrameRenderer.render(vfxFrame, vfxView, offscreen)
+
+                val remainingPasses =
+                    renderFrame.activePasses(isPreview = true) { it.order > RenderPasses.OPAQUE.order }
+                if (remainingPasses.isNotEmpty()) {
+                    val sceneTime = TickHandler.gameTime / TICKS_PER_SECOND
+                    renderFrame.execute(
+                        RenderView(view, projection, sceneTime, isPreview = true).with(VFX_VIEW_KEY, vfxView),
+                    ) { it.order > RenderPasses.OPAQUE.order }
+                }
+                VfxPostProcessor.apply(vfxFrame.posts, offscreen, vfxView)
+            } finally {
+                renderFrame.clear()
+                vfxFrame.clear()
+            }
+        }
+    }
+
+    private fun drawDebugOverlays(
+        preview: VfxPreviewState,
+        sceneRoot: SceneObject,
+        buffers: net.minecraft.client.renderer.MultiBufferSource.BufferSource,
+    ) {
+        if (!preview.showSkeleton && !preview.showColliders) return
+        val selected = preview.selectedNode()
+        if (preview.showSkeleton) {
+            val colors = SceneDebugOverlays.boneColors(sceneRoot)
+            val selectedBone = selected?.takeIf { it.modelSource != null }?.poseName
+            DebugSkeletonRenderer.fill(sceneRoot, DebugShapes.batch(buffers, PoseStack()), selectedBone, colors::get)
+            buffers.endBatch(DebugShapes.PANEL)
+            SceneDebugOverlays.ikOverlay(DebugLines.batch(buffers, PoseStack(), DebugLines.PANEL), sceneRoot, selected)
+            buffers.endBatch(DebugLines.PANEL)
+        }
+        if (preview.showColliders) {
+            val lines = DebugLines.batch(buffers, PoseStack(), DebugLines.PANEL)
+            SceneDebugOverlays.colliders(lines, sceneRoot.placeSceneColliders(Mat4f.IDENTITY, Vec3.ZERO))
+            SceneDebugOverlays.soundAreas(lines, sceneRoot, null)
+            SceneDebugOverlays.decalShapes(lines, sceneRoot, null)
+            buffers.endBatch(DebugLines.PANEL)
+        }
+    }
+
+    private fun drawFloorDepth() {
+        RenderSystem.colorMask(false, false, false, false)
+        RenderSystem.enableDepthTest()
+        RenderSystem.depthMask(true)
+        RenderSystem.disableCull()
+        RenderSystem.setShader(GameRenderer::getPositionShader)
+        val builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION)
+        builder.addVertex(-FLOOR_DEPTH_SIZE, 0f, -FLOOR_DEPTH_SIZE)
+        builder.addVertex(-FLOOR_DEPTH_SIZE, 0f, FLOOR_DEPTH_SIZE)
+        builder.addVertex(FLOOR_DEPTH_SIZE, 0f, FLOOR_DEPTH_SIZE)
+        builder.addVertex(FLOOR_DEPTH_SIZE, 0f, -FLOOR_DEPTH_SIZE)
+        BufferUploader.drawWithShader(builder.buildOrThrow())
+        RenderSystem.enableCull()
+        RenderSystem.colorMask(true, true, true, true)
+    }
+
+    fun close() {
+        target?.destroyBuffers()
+        target = null
+        texture = 0
+    }
+
+    private fun pixelSize(rect: UiRect, stack: PoseStack): Pair<Int, Int>? {
+        val toClip =
+            Matrix4f(RenderSystem.getProjectionMatrix()).mul(RenderSystem.getModelViewMatrix()).mul(stack.last().pose())
+        val from = toClip.transform(Vector4f(0f, 0f, 0f, 1f))
+        val to = toClip.transform(Vector4f(rect.width, rect.height, 0f, 1f))
+        val viewport = IntArray(4).also { GL33.glGetIntegerv(GL33.GL_VIEWPORT, it) }
+        val width = (abs(to.x / to.w - from.x / from.w) * 0.5f * viewport[2]).roundToInt()
+        val height = (abs(to.y / to.w - from.y / from.w) * 0.5f * viewport[3]).roundToInt()
+        if (width < 2 || height < 2) return null
+        return width.coerceAtMost(MAX_SIZE) to height.coerceAtMost(MAX_SIZE)
+    }
+
+    private fun targetOf(width: Int, height: Int): TextureTarget {
+        val current = target
+        if (current != null && current.width == width && current.height == height) return current
+        current?.destroyBuffers()
+        return TextureTarget(width, height, true, Minecraft.ON_OSX).also { target = it }
+    }
+
+    private fun drawFloor(lines: DebugLines.Batch) {
+        val half = FLOOR_HALF_SIZE
+        val radius = half.toFloat()
+        for (step in -half..half) {
+            val offset = step.toFloat()
+            if (step != 0) {
+                lines.line(Vec3f(-radius, 0f, offset), Vec3f(radius, 0f, offset), GRID_COLOR)
+                lines.line(Vec3f(offset, 0f, -radius), Vec3f(offset, 0f, radius), GRID_COLOR)
+            }
+        }
+        lines.line(Vec3f(-radius, 0f, 0f), Vec3f(0f, 0f, 0f), GRID_COLOR)
+        lines.line(Vec3f(0f, 0f, -radius), Vec3f(0f, 0f, 0f), GRID_COLOR)
+        lines.line(Vec3f.ZERO, Vec3f(radius, 0f, 0f), AXIS_X_COLOR)
+        lines.line(Vec3f.ZERO, Vec3f(0f, 1.5f, 0f), AXIS_Y_COLOR)
+        lines.line(Vec3f.ZERO, Vec3f(0f, 0f, radius), AXIS_Z_COLOR)
+    }
+
+    private companion object {
+        const val FLOOR_DEPTH_SIZE = 256f
+        val Background = AnimatorColors.Canvas
+        const val MAX_SIZE = 8192
+        const val NANOS_PER_SECOND = 1_000_000_000f
+        const val TICKS_PER_SECOND = 20f
+        const val FLOOR_HALF_SIZE = 6
+        const val GRID_COLOR = 0x40AFC4E0
+        const val AXIS_X_COLOR = 0xFFE05252.toInt()
+        const val AXIS_Y_COLOR = 0xFF52C46B.toInt()
+        const val AXIS_Z_COLOR = 0xFF4D8FE8.toInt()
+        val PREVIEW_LIGHT_0 = Vector3f(0.2f, 1.0f, -0.7f).normalize()
+        val PREVIEW_LIGHT_1 = Vector3f(-0.2f, -1.0f, 0.7f).normalize()
+    }
+}
