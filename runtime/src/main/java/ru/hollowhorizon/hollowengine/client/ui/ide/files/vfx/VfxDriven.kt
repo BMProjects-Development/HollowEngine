@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorState
 import ru.hollowhorizon.hollowengine.client.vfx.VfxNodeRuntime
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -12,7 +13,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
  */
 internal fun vfxDrivenLookup(
     document: HollowIdeVfxDocument,
-    state: VfxEditorState,
+    state: SceneEditorState,
     address: SceneAddress,
 ): (VfxProperty) -> VfxDrivenValue? = lookup@{ property ->
     val sceneObj = document.node(address) ?: return@lookup null

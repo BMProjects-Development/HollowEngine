@@ -1,8 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorPanel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.AudioFileExtensions
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.prefab.PrefabEditorPanel
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
@@ -38,7 +38,6 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
     videoEditor: HollowIdeFileEditor,
     audioEditor: HollowIdeFileEditor,
     animatorEditor: HollowIdeFileEditor,
-    vfxEditor: HollowIdeFileEditor,
     montageEditor: HollowIdeFileEditor,
     shaderGraphEditor: HollowIdeFileEditor,
     textEditor: HollowIdeFileEditor,
@@ -49,7 +48,7 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
             extensions = listOf(ScenePrefab.EXTENSION),
             priority = 278,
             loader = { _, bytes -> HollowIdePrefabDocument(bytes) },
-            editor = { PrefabEditorPanel(it) },
+            editor = { SceneEditorPanel(it) },
         ),
     )
     register(
@@ -67,7 +66,7 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
             extensions = listOf(".vfx"),
             priority = 280,
             loader = { _, bytes -> HollowIdeVfxDocument(bytes) },
-            editor = vfxEditor,
+            editor = { SceneEditorPanel(it) },
         ),
     )
     register(

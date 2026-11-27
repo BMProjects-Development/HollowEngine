@@ -20,7 +20,6 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.HollowIdeAnima
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.MontageEditorPanel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.ShaderGraphEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.AudioFilePanel
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxEditorPanel
 import ru.hollowhorizon.hollowengine.client.ui.ide.history.HistoryDock
 import ru.hollowhorizon.hollowengine.client.ui.ide.history.IdeHistories
 import ru.hollowhorizon.hollowengine.client.ui.ide.panels.*
@@ -112,7 +111,6 @@ object HollowIdeOverlay {
             },
             audioEditor = { file -> HollowIdeMediaFile(file) { AudioFilePanel(it) } },
             animatorEditor = { file -> HollowIdeAnimatorEditor(file) },
-            vfxEditor = { file -> VfxEditorPanel(file) },
             montageEditor = { file -> MontageEditorPanel(file) },
             shaderGraphEditor = { file -> ShaderGraphEditor(file) },
             textEditor = { file -> FileEditor(file) },

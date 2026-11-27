@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.editor.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorState
 import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
 import ru.hollowhorizon.hollowengine.client.vfx.VfxFrame
@@ -42,7 +43,7 @@ internal class VfxTransformGizmo {
  */
 internal class VfxNodeTarget(
     private val document: HollowIdeVfxDocument,
-    private val state: VfxEditorState,
+    private val state: SceneEditorState,
     private val address: SceneAddress,
     frame: VfxFrame,
     parent: VfxFrame?,

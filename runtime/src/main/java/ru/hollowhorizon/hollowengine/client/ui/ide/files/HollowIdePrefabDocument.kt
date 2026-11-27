@@ -30,6 +30,10 @@ internal class HollowIdePrefabDocument(
     private var original = bytes.copyOf()
     private var reloadingBase = false
     private var batchDepth = 0
+    private var editorState: Any? = null
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> editorState(create: () -> T): T = (editorState as? T) ?: create().also { editorState = it }
 
     override val history = UndoHistory()
     var revision by mutableIntStateOf(0)

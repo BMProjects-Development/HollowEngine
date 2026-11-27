@@ -11,6 +11,7 @@ import org.joml.Vector4f
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.ui.SpringZoom
 import ru.hollowhorizon.hollowengine.client.ui.UiCanvasDrawScope
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneViewportRenderer
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitCamera
 import ru.hollowhorizon.hollowengine.client.ui.widgets.anglesAround
@@ -21,6 +22,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.VfxInstance
 import ru.hollowhorizon.hollowengine.client.vfx.VfxPlaneEnvironment
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import kotlin.math.cos
@@ -46,6 +48,17 @@ class VfxPreviewState(initialDistance: Float = 4.5f) : OrbitCamera {
 
     var showFloor by mutableStateOf(true)
     var showShape by mutableStateOf(true)
+    var showSkeleton by mutableStateOf(false)
+    var showColliders by mutableStateOf(false)
+    var selectedNode: () -> SceneObject? = { null }
+
+    fun frameBounds(root: SceneObject): Boolean {
+        val bounds = root.calculateBounds() ?: return false
+        focus(bounds.center)
+        val span = bounds.span.coerceAtLeast(1f)
+        zoomSpring.snapTo((span * 1.8f).coerceIn(MIN_DISTANCE, MAX_DISTANCE))
+        return true
+    }
 
     /** The viewport size in panel pixels, which gizmo projects into. */
     var viewportWidth by mutableStateOf(0f)
@@ -305,22 +318,24 @@ class VfxPreviewState(initialDistance: Float = 4.5f) : OrbitCamera {
         return Vector3f(clip.x / clip.w, clip.y / clip.w, clip.w)
     }
 
-    private val renderer = VfxPreviewRenderer()
+    private val renderer = SceneViewportRenderer()
 
     /**
-     * Draws the floor and the effect into the preview's own target, then that target onto the node,
-     * rounded as the node is, so the preview sits in a rounded panel like the rest of the IDE.
+     * Draws the floor, scene hierarchy, and active effect into the preview's own target, then that target
+     * onto the node with rounded corners matching the IDE panel.
      */
-    fun draw(scope: UiCanvasDrawScope) {
-        scope.drawGl { render(rect, poseStack) }
+    fun drawScene(scope: UiCanvasDrawScope, root: SceneObject?, renderVfxInstance: Boolean = instance != null) {
+        val activeInstance = if (renderVfxInstance) instance else null
+        if (activeInstance == null && root == null) return
+        scope.drawGl {
+            if (rect.width > 1f && rect.height > 1f) {
+                renderer.render(this@VfxPreviewState, root, activeInstance, rect, poseStack)
+            }
+        }
         scope.drawTexture(scope.bounds, { renderer.texture }, flipY = true, opaque = true, radius = scope.cornerRadius)
     }
 
-    private fun render(rect: UiRect, stack: PoseStack) {
-        val playing = instance ?: return
-        if (rect.width <= 1f || rect.height <= 1f) return
-        renderer.render(this, playing, rect, stack)
-    }
+    fun draw(scope: UiCanvasDrawScope) = drawScene(scope, root = null, renderVfxInstance = true)
 
     /** Frees the target the preview draws into. */
     fun close() {
