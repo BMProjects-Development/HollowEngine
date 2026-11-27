@@ -138,7 +138,6 @@ import ru.hollowhorizon.hollowengine.common.runtime.RuntimeAnnotationEnvironment
 import ru.hollowhorizon.hollowengine.common.scene.SceneBindingCleanup
 import ru.hollowhorizon.hollowengine.common.scene.SceneBindingsLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
-import ru.hollowhorizon.hollowengine.common.scene.syncPrefabCatalogToAll
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptReload
 import ru.hollowhorizon.hollowengine.common.scripting.reload.ServerReloadScripts
 import ru.hollowhorizon.hollowengine.common.ui.HudPlacement
@@ -608,7 +607,6 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onServerResourcesReloaded(server: MinecraftServer) {
         NodeScriptReload.reloadChanged(server)
-        syncPrefabCatalogToAll(server)
     }
 
     override fun onServerStopping(server: MinecraftServer) {

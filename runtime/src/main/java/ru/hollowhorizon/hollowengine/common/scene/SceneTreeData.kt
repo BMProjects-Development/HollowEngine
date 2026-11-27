@@ -328,33 +328,45 @@ internal object SceneTreeData {
 
     internal fun applyDeferredOverrides(owner: SceneObject, syncOnly: Boolean) {
         val pending = owner.unresolvedOverrides ?: return
-        owner.unresolvedOverrides = null
         val remaining = ListTag()
         val droppedPaths = if (owner.sourceReady) ArrayList<String>() else null
-        for (raw in pending) {
-            val entry = raw as? CompoundTag ?: continue
-            val path = entry.get("path")?.let {
-                runCatching { NBTFormat.deserialize(importedPathSerializer, it) }.getOrNull()
+        var nextIndex = 0
+        try {
+            while (nextIndex < pending.size) {
+                val entry = pending[nextIndex] as? CompoundTag
+                if (entry == null) {
+                    nextIndex++
+                    continue
+                }
+                val path = entry.get("path")?.let {
+                    runCatching { NBTFormat.deserialize(importedPathSerializer, it) }.getOrNull()
+                }
+                val imported = path?.takeIf { it.isNotEmpty() }
+                    ?.fold<ScenePathSegment, SceneObject?>(owner) { current, segment -> current?.importedChild(segment) }
+                if (imported != null) {
+                    apply(imported, entry, syncOnly)
+                } else if (owner.sourceReady) {
+                    droppedPaths?.add(if (path != null) formatOverridePath(path) else entry.get("path")?.toString() ?: "<unknown>")
+                } else {
+                    remaining.add(entry.copy())
+                }
+                nextIndex++
             }
-            val imported = path?.takeIf { it.isNotEmpty() }
-                ?.fold<ScenePathSegment, SceneObject?>(owner) { current, segment -> current?.importedChild(segment) }
-            if (imported != null) {
-                apply(imported, entry, syncOnly)
-            } else if (owner.sourceReady) {
-                droppedPaths?.add(if (path != null) formatOverridePath(path) else entry.get("path")?.toString() ?: "<unknown>")
-            } else {
-                remaining.add(entry.copy())
+        } finally {
+            while (nextIndex < pending.size) {
+                (pending[nextIndex] as? CompoundTag)?.let { remaining.add(it.copy()) }
+                nextIndex++
+            }
+            owner.unresolvedOverrides = remaining.takeIf { it.isNotEmpty() }
+            if (!droppedPaths.isNullOrEmpty()) {
+                HollowEngine.LOGGER.warn(
+                    "Dropping {} unresolved override(s) under '{}': target node(s) no longer exist [{}]",
+                    droppedPaths.size,
+                    owner.name,
+                    droppedPaths.joinToString(", "),
+                )
             }
         }
-        if (!droppedPaths.isNullOrEmpty()) {
-            HollowEngine.LOGGER.warn(
-                "Dropping {} unresolved override(s) under '{}': target node(s) no longer exist [{}]",
-                droppedPaths.size,
-                owner.name,
-                droppedPaths.joinToString(", "),
-            )
-        }
-        owner.unresolvedOverrides = remaining.takeIf { it.isNotEmpty() }
     }
 
     internal fun formatOverridePath(path: List<ScenePathSegment>): String =

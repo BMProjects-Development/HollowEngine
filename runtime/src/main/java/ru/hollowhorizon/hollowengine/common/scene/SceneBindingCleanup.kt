@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.Tag
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
@@ -162,31 +163,44 @@ object SceneBindingCleanup {
     private fun cleanupOverrides(node: SceneObject, side: LogicalSide, collector: Collector) {
         val pending = node.unresolvedOverrides ?: return
         if (node.sourceReady) {
-            node.unresolvedOverrides = null
             var changed = false
-            for (raw in pending) {
-                val entry = raw as? CompoundTag ?: continue
-                val path = entry.get("path")?.let {
-                    runCatching { NBTFormat.deserialize(SceneTreeData.importedPathSerializer, it) }.getOrNull()
+            val remaining = ListTag()
+            var nextIndex = 0
+            try {
+                while (nextIndex < pending.size) {
+                    val entry = pending[nextIndex] as? CompoundTag
+                    if (entry == null) {
+                        nextIndex++
+                        continue
+                    }
+                    val path = entry.get("path")?.let {
+                        runCatching { NBTFormat.deserialize(SceneTreeData.importedPathSerializer, it) }.getOrNull()
+                    }
+                    val imported = path?.takeIf { it.isNotEmpty() }
+                        ?.fold<ScenePathSegment, SceneObject?>(node) { current, segment -> current?.importedChild(segment) }
+                    if (imported != null) {
+                        SceneTreeData.apply(imported, entry, node.deferredSyncOnly)
+                    } else {
+                        collector.recordOverride(describeOverride(node, path, entry.get("path")))
+                        changed = true
+                    }
+                    nextIndex++
                 }
-                val imported = path?.takeIf { it.isNotEmpty() }
-                    ?.fold<ScenePathSegment, SceneObject?>(node) { current, segment -> current?.importedChild(segment) }
-                if (imported != null) {
-                    SceneTreeData.apply(imported, entry, node.deferredSyncOnly)
-                } else {
-                    collector.recordOverride(describeOverride(node, path, entry.get("path")))
-                    changed = true
+            } finally {
+                while (nextIndex < pending.size) {
+                    (pending[nextIndex] as? CompoundTag)?.let { remaining.add(it.copy()) }
+                    nextIndex++
                 }
+                node.unresolvedOverrides = remaining.takeIf { it.isNotEmpty() }
+                if (remaining.isEmpty()) node.deferredSyncOnly = false
+                if (changed) node.markBranchChanged()
             }
-            node.deferredSyncOnly = false
-            if (changed) node.markBranchChanged()
             return
         }
 
         val source = node.sceneSource
         if (source == null) {
             if (node.hasMountedModel) return
-            node.unresolvedOverrides = null
             for (raw in pending) {
                 val entry = raw as? CompoundTag ?: continue
                 val path = entry.get("path")?.let {
@@ -194,6 +208,7 @@ object SceneBindingCleanup {
                 }
                 collector.recordOverride(describeOverride(node, path, entry.get("path")))
             }
+            node.unresolvedOverrides = null
             node.markBranchChanged()
             return
         }
@@ -202,7 +217,6 @@ object SceneBindingCleanup {
         val evaluated = parsed?.let { ScenePrefabs.evaluate(it, side = side) }
         if (evaluated?.pending == true) return
         if (evaluated == null) {
-            node.unresolvedOverrides = null
             for (raw in pending) {
                 val entry = raw as? CompoundTag ?: continue
                 val path = entry.get("path")?.let {
@@ -210,6 +224,7 @@ object SceneBindingCleanup {
                 }
                 collector.recordOverride(describeOverride(node, path, entry.get("path")))
             }
+            node.unresolvedOverrides = null
             node.markBranchChanged()
         }
     }
