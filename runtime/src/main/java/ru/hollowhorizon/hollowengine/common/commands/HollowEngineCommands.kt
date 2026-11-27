@@ -25,11 +25,9 @@ import ru.hollowhorizon.hollowengine.client.particles.ParticleEffect
 import ru.hollowhorizon.hollowengine.client.particles.Transform
 import ru.hollowhorizon.hollowengine.client.utils.mc
 import ru.hollowhorizon.hollowengine.client.vfx.VfxAssets
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.binding.NodeRuntimeState
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.removeComponent
+import ru.hollowhorizon.hollowengine.common.attachments.api.set
 import ru.hollowhorizon.hollowengine.common.attachments.components.HideVanillaEntityModelComponent
-import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.scene.setModel
 import ru.hollowhorizon.hollowengine.common.commands.arguments.ScriptPathArgument
 import ru.hollowhorizon.hollowengine.common.coroutines.runtimeContext
@@ -684,12 +682,10 @@ private fun animationPlayModeNames(): List<String> =
     AnimationPlayMode.entries.map { it.name.lowercase() }
 
 private fun setHideVanillaEntityModel(entity: net.minecraft.world.entity.Entity, hidden: Boolean): Boolean {
-    val componentId = ComponentDescriptorRegistry.idFor(HideVanillaEntityModelComponent::class) ?: return false
-    val components = AttachmentRegistry.componentsById(entity)
     if (hidden) {
-        components[componentId] = HideVanillaEntityModelComponent()
+        entity set HideVanillaEntityModelComponent()
     } else {
-        components.remove(componentId)
+        entity.removeComponent<HideVanillaEntityModelComponent>()
     }
     return true
 }
@@ -702,11 +698,7 @@ private fun attachNodeModel(
     extraComponents: List<Any> = emptyList(),
 ): UUID {
     host.setModel(modelName)
-    if (extraComponents.isNotEmpty()) {
-        val service = NodeRuntimeState.service(host.level())
-        val snapshot = EntitySnapshot(components = extraComponents).withEntity(host)
-        service.materialize(snapshot)
-    }
+    extraComponents.forEach { host set it }
     return host.uuid
 }
 

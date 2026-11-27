@@ -20,6 +20,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import ru.hollowhorizon.hollowengine.common.registry.system.MutableRegistry
 import ru.hollowhorizon.hollowengine.common.registry.system.RegistryManager
 import ru.hollowhorizon.hollowengine.common.registry.system.RegistryState
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRules
 import ru.hollowhorizon.hollowengine.common.utils.JavaHacks
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -45,6 +46,8 @@ data class ComponentDescriptor<T : Any>(
     val syncPolicy: ComponentSyncPolicy = ComponentSyncPolicy.NONE,
     val defaultFactory: (() -> T)? = null,
 ) {
+    val rules: ComponentRules get() = ComponentRules.of(value.java)
+
     fun create(): T = defaultFactory?.invoke() ?: value.createInstance()
 }
 

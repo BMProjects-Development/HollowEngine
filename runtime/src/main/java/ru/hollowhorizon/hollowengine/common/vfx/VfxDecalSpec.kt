@@ -7,8 +7,6 @@ import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.decals.Decal
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.color
 import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
 
@@ -21,7 +19,6 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
 @Serializable
 @Registerable
 @Syncable
-@Attach(SceneObject::class)
 @EditorName("hollowengine.gui.vfx.node_decal")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_decal.svg")
 @SerialName("hollowengine:vfx/decal")

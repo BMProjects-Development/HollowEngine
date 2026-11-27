@@ -10,7 +10,7 @@ import kotlin.reflect.KClass
 
 /**
  * A component that is only ever assembled for the editor: it reads straight off the entity and writes
- * straight back into it, and nothing of it is stored in the entity's [ru.hollowhorizon.hollowengine.common.attachments.api.ComponentStore] or saved to NBT.
+ * straight back into it, and nothing of it is stored in the entity's [ru.hollowhorizon.hollowengine.common.scene.SceneObject] or saved to NBT.
  */
 class VirtualComponentDescriptor<T : Any>(
     val id: ResourceLocation,

@@ -5,12 +5,13 @@ import kotlinx.serialization.Serializable
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityDimensions
 import ru.hollowhorizon.hollowengine.api.Registerable
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
+import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
+import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 
 private const val LANG = "hollowengine.component.hollowengine.entity.body"
 
@@ -31,7 +32,8 @@ enum class BodyMode {
 }
 
 @Registerable
-@Attach(Entity::class)
+@RootOnly
+@RequiresCapability(Entity::class)
 @Syncable
 @Serializable
 @SerialName("hollowengine:entity/body")
@@ -66,4 +68,4 @@ data class BodyComponent(
 
 /** The body component of this entity, read without creating any attachments for it. */
 val Entity.bodyComponent: BodyComponent?
-    get() = AttachmentRegistry.attachmentsOrNull(this)?.components?.readOnly?.values?.firstNotNullOfOrNull { it as? BodyComponent }
+    get() = componentOrNull()

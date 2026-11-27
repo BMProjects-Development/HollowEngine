@@ -53,9 +53,10 @@ internal fun componentIcon(value: Any): String {
 internal fun sceneComponentChoices(owner: SceneObject, syncOnly: Boolean): List<Any> =
     ComponentDescriptorRegistry.mapNotNull { holder ->
         val type = holder.value
-        if (syncOnly && type.syncPolicy != ComponentSyncPolicy.SYNC || ComponentLabels.isHidden(type.serializer.descriptor) || VfxNodeSpec::class.java.isAssignableFrom(
-                type.value.java
-            )
+        if (syncOnly && type.syncPolicy != ComponentSyncPolicy.SYNC ||
+            ComponentLabels.isHidden(type.serializer.descriptor) ||
+            VfxNodeSpec::class.java.isAssignableFrom(type.value.java) ||
+            !owner.canOfferInEditor(type)
         ) {
             return@mapNotNull null
         }

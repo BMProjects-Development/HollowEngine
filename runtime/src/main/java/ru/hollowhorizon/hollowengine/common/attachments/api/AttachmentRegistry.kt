@@ -5,7 +5,6 @@ import kotlinx.coroutines.cancel
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.Tag
-import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
@@ -15,19 +14,15 @@ import ru.hollowhorizon.hollowengine.api.extensions.EntityExtension
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry.DATA_NBT
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry.ROOT_NBT
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry.cacheForTransfer
-import ru.hollowhorizon.hollowengine.common.attachments.binding.NodeRuntimeState
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.attachments.components.NoAi
 import ru.hollowhorizon.hollowengine.common.attachments.components.NoAiRuntime
 import ru.hollowhorizon.hollowengine.common.attachments.components.ai.AIComponentSystems
-import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySerialization
-import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.data.Sync
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.hasEnabledComponent
 import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyEntityComponentsMigration
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
 import java.util.*
@@ -38,7 +33,6 @@ private data class LevelEntityState(
 
 /** The pieces of a [HollowAttachments] that outlive the entity instance they were attached to. */
 private class PendingTransfer(
-    val components: Map<ResourceLocation, Any>?,
     val data: NbtDataStore?,
     val modelScene: CompoundTag?,
 )
@@ -81,13 +75,7 @@ object AttachmentRegistry {
         get() = (this as EntityExtension).`hollowengine$detachedAttachments`() as HollowAttachments?
         set(value) = (this as EntityExtension).`hollowengine$setDetachedAttachments`(value)
 
-    private val noAiId by lazy {
-        ComponentDescriptorRegistry.idFor(NoAi::class)
-            ?: error("Component descriptor not found for ${NoAi::class.qualifiedName}")
-    }
-
     fun initLevel(level: Level) {
-        NodeRuntimeState.init(level)
         levelState(level)
     }
 
@@ -99,9 +87,9 @@ object AttachmentRegistry {
             val entity = state.entity
             if (entity.level() != level) return@forEach
             if (!level.isClientSide && entity.isInLevel) NodeScriptRuntime.activatePending(entity)
-            val components = state.components.readOnly
-            NoAiRuntime.apply(entity, components.containsKey(noAiId))
-            AIComponentSystems.tickEntity(entity, components)
+            val root = state.sceneObjectOrNull
+            NoAiRuntime.apply(entity, root?.hasEnabledComponent<NoAi>() == true)
+            AIComponentSystems.tickEntity(entity, root)
             if (level.isClientSide) {
                 state.tickSceneSyncGuard()
             } else if (state.observeModelSceneChange()) {
@@ -111,7 +99,6 @@ object AttachmentRegistry {
     }
 
     fun close(level: Level) {
-        NodeRuntimeState.close(level)
         val lastOfItsSide = synchronized(levelStates) {
             levelStates.remove(level)?.byUuid?.values?.forEach {
                 it.scope.cancel()
@@ -135,6 +122,17 @@ object AttachmentRegistry {
     /** Every live attachment set, for engine-wide passes such as an addon being reloaded. */
     fun allAttachments(): List<HollowAttachments> = synchronized(levelStates) {
         levelStates.values.flatMap { it.byUuid.values }
+    }
+
+    /** Returns all live entities in [level] that currently have a root [SceneObject]. */
+    fun entitiesWithScene(level: Level): List<Entity> {
+        val states = synchronized(levelStates) {
+            levelStates[level]?.byUuid?.values?.toList().orEmpty()
+        }
+        return states.mapNotNull { state ->
+            val entity = state.entity
+            if (entity.level() !== level || entity.isRemoved || state.sceneObjectOrNull == null) null else entity
+        }
     }
 
     /** Visits every entity in [level] that currently has an active root [SceneObject]. */
@@ -164,16 +162,6 @@ object AttachmentRegistry {
     internal fun isPromoted(entity: Entity): Boolean =
         stateOrNull(entity.level(), entity.uuid)?.entity === entity
 
-    fun componentsById(entity: Entity): MutableMap<ResourceLocation, Any> = state(entity).components.asMutableMap()
-
-    /** The components that are allowed over the network, i.e. the ones whose descriptor is `@Syncable`. */
-    fun syncableComponents(entity: Entity): Map<ResourceLocation, Any> {
-        val state = existingState(entity) ?: return emptyMap()
-        return state.components.readOnly.filterKeys { id ->
-            ComponentDescriptorRegistry.descriptorOrNull(id)?.syncPolicy == ComponentSyncPolicy.SYNC
-        }
-    }
-
     fun syncVersion(entity: Entity): Long = existingState(entity)?.syncVersion ?: 0L
 
     fun setSyncVersion(entity: Entity, version: Long) {
@@ -181,13 +169,6 @@ object AttachmentRegistry {
     }
 
     fun nextSyncVersion(entity: Entity): Long = state(entity).let { ++it.syncVersion }
-
-    fun lastSyncedComponents(entity: Entity): Map<ResourceLocation, Any> =
-        existingState(entity)?.lastSyncedComponents ?: emptyMap()
-
-    fun setLastSyncedComponents(entity: Entity, components: Map<ResourceLocation, Any>) {
-        state(entity).lastSyncedComponents = components
-    }
 
     fun lastSyncedData(entity: Entity): CompoundTag =
         existingState(entity)?.lastSyncedData ?: CompoundTag()
@@ -218,7 +199,6 @@ object AttachmentRegistry {
             val root = CompoundTag()
             root.putInt(VERSION_NBT, CURRENT_VERSION)
 
-            state.components.snapshot(entity)?.let { root.put(COMPONENTS_NBT, EntitySerialization.serializeToNbt(it)) }
             state.modelSceneData(syncOnly = false)?.let { root.put(MODEL_SCENE_NBT, it) }
 
             state.dataOrNull?.takeUnless { it.isEmpty() }?.let {
@@ -275,9 +255,7 @@ object AttachmentRegistry {
             (entity as? WorldObjectEntity)?.clearPendingLegacyTransform()
         }
         components?.let {
-            val saved = EntitySerialization.deserializeFromNbt(it)
-            if (modelScene == null) state.setModelPose(saved.modelPose)
-            state.components.replaceAll(LegacyEntityComponentsMigration.migrate(entity, state, saved.components))
+            LegacyEntityComponentsMigration.migrateNbt(entity, state, it, applyPose = modelScene == null)
         }
         data?.let {
             state.data.load(it)
@@ -327,46 +305,13 @@ object AttachmentRegistry {
         val cached = if (source == null) takePendingTransfer(old.level(), old.uuid) else null
         if (source == null && cached == null) return
 
-        val components = source?.components?.copyOf() ?: cached?.components.orEmpty()
         val data = source?.dataOrNull ?: cached?.data
+        val scene = source?.modelSceneData(syncOnly = false) ?: cached?.modelScene
 
         val target = state(new)
-        target.applyModelScene(source?.modelSceneData(syncOnly = false) ?: cached?.modelScene, syncOnly = false)
-        target.components.clear()
-        target.components.putAll(if (dropLooseOnDeath) components.withoutLooseOnDeath() else components)
+        target.applyModelScene(scene, syncOnly = false)
+        if (dropLooseOnDeath) target.sceneObjectOrNull?.stripLooseOnDeath()
         data?.takeUnless { it.isEmpty() }?.let(target::adoptData)
-    }
-
-    fun entitySnapshot(level: Level, entityUuid: UUID): EntitySnapshot? {
-        val state = stateOrNull(level, entityUuid) ?: return null
-        return state.snapshot()
-    }
-
-    fun entitySnapshots(level: Level): List<Pair<Entity, EntitySnapshot>> = synchronized(levelStates) {
-        levelStates[level]?.byUuid?.values?.mapNotNull { state ->
-            val entity = state.entity
-            val snapshot = state.snapshot() ?: return@mapNotNull null
-            entity to snapshot
-        }.orEmpty()
-    }
-
-    fun updateEntitySnapshot(entity: Entity, snapshot: EntitySnapshot) {
-        val state = state(entity)
-        state.setModelPose(snapshot.modelPose)
-        state.components.replaceAll(snapshot.components)
-    }
-
-    fun removeEntitySnapshot(level: Level, entityUuid: UUID): Entity? {
-        val pending = sideState(level).pendingByEntityUuid
-        pending[entityUuid]?.let { cached ->
-            val scene = cached.modelScene?.copy()?.apply { remove("pose") }
-            if (cached.data == null && scene == null) pending.remove(entityUuid)
-            else pending[entityUuid] = PendingTransfer(null, cached.data, scene)
-        }
-        val state = stateOrNull(level, entityUuid) ?: return null
-        state.setModelPose(null)
-        state.components.clear()
-        return state.entity
     }
 
     fun onDimensionChanged(old: Entity, new: Entity, from: Level, to: Level) {
@@ -386,11 +331,10 @@ object AttachmentRegistry {
     }
 
     private fun cacheForTransfer(level: Level, uuid: UUID, state: HollowAttachments) {
-        val components = state.components.copyOf().takeUnless { it.isEmpty() }
         val data = state.dataOrNull?.takeUnless { it.isEmpty() }
         val scene = state.modelSceneData(syncOnly = false)
-        if (components == null && data == null && scene == null) sideState(level).pendingByEntityUuid.remove(uuid)
-        else sideState(level).pendingByEntityUuid[uuid] = PendingTransfer(components, data, scene)
+        if (data == null && scene == null) sideState(level).pendingByEntityUuid.remove(uuid)
+        else sideState(level).pendingByEntityUuid[uuid] = PendingTransfer(data, scene)
     }
 
     /** Takes what [cacheForTransfer] left for [uuid], so only one instance can claim it. */
@@ -400,10 +344,6 @@ object AttachmentRegistry {
     private fun restoreFromTransfer(level: Level, uuid: UUID, target: HollowAttachments) {
         takePendingTransfer(level, uuid)?.let { cached ->
             target.applyModelScene(cached.modelScene, syncOnly = false)
-            cached.components?.let {
-                target.components.clear()
-                target.components.putAll(it)
-            }
             cached.data?.let(target::adoptData)
         }
         sideState(level).transferringEntityUuids.remove(uuid)

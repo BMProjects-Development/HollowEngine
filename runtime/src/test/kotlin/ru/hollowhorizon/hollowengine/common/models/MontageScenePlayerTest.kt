@@ -19,7 +19,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.sounds.LowPassFilter
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
@@ -499,7 +498,6 @@ class MontageScenePlayerTest {
     fun `non-persistent components accept arbitrary unregistered runtime objects with full lifecycle`() {
         val events = ArrayList<String>()
 
-        @Attach(SceneObject::class)
         class RuntimeHitbox(val radius: Float) : ComponentLifecycle {
             override fun attach(owner: ComponentOwner, id: UUID) {
                 events += "attach:$radius"

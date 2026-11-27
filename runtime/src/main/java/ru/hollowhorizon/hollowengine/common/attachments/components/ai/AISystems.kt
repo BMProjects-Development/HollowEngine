@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.common.attachments.components.ai
 
-import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
@@ -8,10 +7,11 @@ import net.minecraft.world.entity.Mob
 import net.minecraft.world.entity.PathfinderMob
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.phys.Vec3
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.removeComponent
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.NpcPathNavigation
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.faceTowards
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.componentOfType
 import java.util.*
 
 private object AIRuntimeState {
@@ -25,20 +25,17 @@ object AIComponentSystems {
     /** How many points ahead a patrol plans its pace along. */
     private const val PATROL_LOOKAHEAD = 4
 
-    private val attackId by lazy { descriptorId(AttackTargetComponent::class) }
-    private val followId by lazy { descriptorId(FollowTargetComponent::class) }
-    private val moveToId by lazy { descriptorId(MoveToPositionComponent::class) }
-    private val patrolId by lazy { descriptorId(PatrolPathComponent::class) }
-    private val lookAtId by lazy { descriptorId(LookAtTargetComponent::class) }
-    private val pickupId by lazy { descriptorId(PickupLootComponent::class) }
-
-    fun tickEntity(entity: Entity, components: Map<ResourceLocation, Any>) {
-        val attack = components[attackId] as? AttackTargetComponent
-        val follow = components[followId] as? FollowTargetComponent
-        val moveTo = components[moveToId] as? MoveToPositionComponent
-        val patrol = components[patrolId] as? PatrolPathComponent
-        val lookAt = components[lookAtId] as? LookAtTargetComponent
-        val pickup = components[pickupId] as? PickupLootComponent
+    fun tickEntity(entity: Entity, root: SceneObject?) {
+        if (root == null) {
+            cleanupMissing(entity.uuid, null, null, null)
+            return
+        }
+        val attack = root.componentOfType<AttackTargetComponent>()
+        val follow = root.componentOfType<FollowTargetComponent>()
+        val moveTo = root.componentOfType<MoveToPositionComponent>()
+        val patrol = root.componentOfType<PatrolPathComponent>()
+        val lookAt = root.componentOfType<LookAtTargetComponent>()
+        val pickup = root.componentOfType<PickupLootComponent>()
 
         handleAttack(entity, attack)
         handleFollow(entity, follow, attack)
@@ -142,8 +139,7 @@ object AIComponentSystems {
                 move.speed.toDouble()
             ) && move.stopOnArrival
         ) {
-            AttachmentRegistry.componentsById(entity)
-                .remove(ComponentDescriptorRegistry.idFor(MoveToPositionComponent::class))
+            entity.removeComponent<MoveToPositionComponent>()
         }
     }
 
@@ -259,8 +255,4 @@ object AIComponentSystems {
         }
         if (pickup == null) AIRuntimeState.lootScanCooldowns.remove(entityId)
     }
-
-    private fun descriptorId(type: kotlin.reflect.KClass<*>): ResourceLocation =
-        ComponentDescriptorRegistry.idFor(type)
-            ?: error("Component descriptor not found for ${type.qualifiedName}")
 }

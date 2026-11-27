@@ -11,7 +11,6 @@ import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyVfxMigration
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
@@ -23,7 +22,6 @@ import kotlin.reflect.full.findAnnotation
 @Registerable
 @Syncable
 @Serializable
-@Attach(SceneObject::class)
 @EditorHidden
 @SerialName("hollowengine:vfx/curves")
 data class VfxCurves(val tracks: List<VfxNodeCurve> = emptyList())

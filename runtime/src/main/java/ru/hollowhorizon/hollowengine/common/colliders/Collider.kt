@@ -8,8 +8,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
+import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 private const val LANG = "hollowengine.gui.rig_editor.collider"
@@ -73,7 +72,7 @@ enum class ColliderContact {
  * A box on a bone, or on the model when it hangs on no bone.
  */
 @Registerable
-@Attach(SceneObject::class)
+@AllowMultiple
 @Syncable
 @Serializable
 @SerialName(Collider.TYPE_ID)

@@ -101,6 +101,7 @@ import ru.hollowhorizon.hollowengine.client.utils.HollowCoreLoader
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxWorldRenderer
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonRuntimeEnvironment
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerArms
 import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerSkinComponent
@@ -978,9 +979,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     }
 
     override fun customizePlayerSkin(player: AbstractClientPlayer, vanilla: PlayerSkin): PlayerSkin? {
-        val components = AttachmentRegistry.componentsById(player)
-        val skinId = ComponentDescriptorRegistry.idFor(PlayerSkinComponent::class) ?: return null
-        val appearance = components[skinId] as? PlayerSkinComponent ?: return null
+        val appearance = player.componentOrNull<PlayerSkinComponent>() ?: return null
 
         val skin = MaterialSources.resolveTexture(appearance.skin)
         val cape = MaterialSources.resolveTexture(appearance.cape)

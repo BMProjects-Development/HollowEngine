@@ -2,9 +2,12 @@ package ru.hollowhorizon.hollowengine.client.scene
 
 import net.minecraft.client.renderer.LightTexture
 import net.minecraft.world.entity.Entity
-import net.minecraft.world.entity.LivingEntity
 import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.common.attachments.components.BodyComponent
+import ru.hollowhorizon.hollowengine.common.colliders.CollidersComponent
+import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
+import ru.hollowhorizon.hollowengine.common.entities.EntityBodies
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.ComponentActivity
 import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
@@ -36,6 +39,7 @@ class ClientSceneContext(
     internal var hostEntity: Entity? = null,
 ) : SceneContext {
     override val side = LogicalSide.CLIENT
+    override val enforcesCapabilities: Boolean get() = hostEntity != null
     private var systems: MutableMap<KClass<*>, SceneComponentSystem>? = null
     private var drawSystems: MutableList<SceneDrawSystem>? = null
     private var renderables: LinkedHashMap<SceneComponentKey, Renderable>? = null
@@ -48,14 +52,15 @@ class ClientSceneContext(
         get() = drawSystems?.any { it.hasDraws } == true || renderables?.values?.any { it.hasDraws } == true
 
     @Suppress("UNCHECKED_CAST")
-    override fun <T : Any> capability(type: KClass<T>): T? = when (type) {
-        Entity::class -> hostEntity as T?
-        LivingEntity::class -> (hostEntity as? LivingEntity) as T?
-        else -> null
+    override fun <T : Any> capability(type: KClass<T>): T? {
+        val entity = hostEntity
+        if (entity != null && type.java.isInstance(entity)) return entity as T
+        return null
     }
 
     override fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) {
         if (owner !is SceneObject) return
+        notifyHostEntity(value)
         val key = SceneComponentKey(owner, id)
         val renderable = (value as? Renderable) ?: (owner.componentLifecycle(id) as? Renderable)
         if (renderable != null) {
@@ -87,6 +92,7 @@ class ClientSceneContext(
 
     override fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) {
         if (owner !is SceneObject) return
+        notifyHostEntity(value)
         val key = SceneComponentKey(owner, id)
         val renderable = (value as? Renderable) ?: (owner.componentLifecycle(id) as? Renderable)
         if (renderable != null) {
@@ -96,6 +102,12 @@ class ClientSceneContext(
             renderables?.remove(key)
         }
         systems?.get(value::class)?.onValueChanged(key, value)
+    }
+
+    private fun notifyHostEntity(value: Any) {
+        val host = hostEntity ?: return
+        if (value is BodyComponent) EntityBodies.onComponentsChanged(host)
+        if (value is CollidersComponent) EntityColliders.forget(host)
     }
 
     /** Returns the system initialized for [type] in this scene, if any binding has activated it. */

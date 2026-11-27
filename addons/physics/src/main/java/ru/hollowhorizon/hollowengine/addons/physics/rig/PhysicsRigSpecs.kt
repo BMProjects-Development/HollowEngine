@@ -11,9 +11,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
+import ru.hollowhorizon.hollowengine.common.scene.Requires
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.math.abs
 
@@ -56,7 +55,6 @@ data class BodyCollision(
  */
 @Registerable
 @Syncable
-@Attach(SceneObject::class)
 @Serializable
 @SerialName(RigidBody.TYPE_ID)
 data class RigidBody(
@@ -152,7 +150,7 @@ data class JointLimits(
  */
 @Registerable
 @Syncable
-@Attach(SceneObject::class)
+@Requires(RigidBody::class)
 @Serializable
 @SerialName(Joint.TYPE_ID)
 data class Joint(

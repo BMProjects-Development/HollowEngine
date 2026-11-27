@@ -19,7 +19,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorInfo
 import ru.hollowhorizon.hollowengine.common.coroutines.runtimeContext
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.CompiledScript
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
@@ -37,7 +36,8 @@ import java.util.concurrent.CopyOnWriteArraySet
  * coroutine scope and runs `onStop`.
  */
 @Registerable
-@Attach(ComponentOwner::class)
+@AllowMultiple
+@RequiresCapability(ComponentOwner::class)
 @Serializable
 @SerialName("hollowengine:node_script")
 @EditorHidden

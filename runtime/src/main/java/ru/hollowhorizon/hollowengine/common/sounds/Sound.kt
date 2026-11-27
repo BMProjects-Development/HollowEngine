@@ -5,8 +5,7 @@ import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
+import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 
 private const val LANG = "hollowengine.gui.sound_attachment"
 
@@ -16,11 +15,11 @@ private const val LANG = "hollowengine.gui.sound_attachment"
  */
 @Serializable
 @Registerable
+@AllowMultiple
 @Syncable
 @SerialName("hollowengine:rig/sound")
 @EditorName("hollowengine.gui.rig_editor.kind_sound")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_sound.svg")
-@Attach(SceneObject::class)
 data class Sound(
     @EditorName("$LANG.source")
     @EditorWidget(EditorWidgets.SOUND_SOURCE)

@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -38,6 +37,7 @@ class SceneTest {
         override val side = side
     })
 
+    @AllowMultiple
     @Serializable
     private data class TestComponent(
         val value: String,
@@ -46,7 +46,7 @@ class SceneTest {
         override fun bind(owner: ComponentOwner, id: UUID) = makeLifecycle(owner)
     }
 
-    @Attach(Scene::class)
+    @RequiresCapability(Scene::class)
     @Serializable
     private class RootComponent
 

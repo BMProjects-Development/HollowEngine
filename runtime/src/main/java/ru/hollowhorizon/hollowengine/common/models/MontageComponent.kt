@@ -8,17 +8,17 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientModelMontage
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 
 /**
  * Plays one or more [MontageLayerSpec]s on a target model referenced by [target]
  * (or on its own [SceneObject] when [target] is null).
  */
 @Registerable
-@Attach(SceneObject::class)
+@AllowMultiple
 @Syncable
 @Serializable
 @SerialName("hollowengine:montage")

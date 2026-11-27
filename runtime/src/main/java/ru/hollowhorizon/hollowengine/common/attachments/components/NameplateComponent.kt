@@ -4,9 +4,10 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.api.Registerable
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
+import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
+import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 
 @Serializable
 enum class NameplateMode {
@@ -16,11 +17,12 @@ enum class NameplateMode {
 }
 
 @Registerable
-@Attach(Entity::class)
+@RootOnly
+@RequiresCapability(Entity::class)
 @Syncable
 @Serializable
 @SerialName("hollowengine:entity/nameplate")
 data class NameplateComponent(val mode: NameplateMode)
 
 val Entity.nameplateComponent: NameplateComponent?
-    get() = AttachmentRegistry.componentsById(this).values.filterIsInstance<NameplateComponent>().firstOrNull()
+    get() = componentOrNull()

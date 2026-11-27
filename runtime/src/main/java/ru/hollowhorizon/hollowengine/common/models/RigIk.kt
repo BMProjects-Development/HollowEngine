@@ -5,14 +5,13 @@ import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
+import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 
 private const val LANG = "hollowengine.gui.rig_editor.ik"
 
 @Registerable
-@Attach(SceneObject::class)
+@AllowMultiple
 @Syncable
 @Serializable
 @SerialName(IkChain.TYPE_ID)

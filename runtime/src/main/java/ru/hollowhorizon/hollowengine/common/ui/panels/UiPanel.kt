@@ -7,9 +7,8 @@ import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.ui.panels.ClientUiPanel
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 
 private const val LANG = "hollowengine.gui.ui_panel"
 
@@ -18,8 +17,8 @@ private const val LANG = "hollowengine.gui.ui_panel"
  * place, [width] blocks across and as tall as the proportions of the panel make it.
  */
 @Registerable
+@AllowMultiple
 @Syncable
-@Attach(SceneObject::class)
 @Serializable
 @SerialName(UiPanel.TYPE_ID)
 @EditorName("hollowengine.gui.rig_editor.kind_ui_panel")

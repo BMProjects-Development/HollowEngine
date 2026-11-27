@@ -30,11 +30,11 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.ENTITY_SCENE_ROOT_ID
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
-import ru.hollowhorizon.hollowengine.common.attachments.binding.*
-import ru.hollowhorizon.hollowengine.common.attachments.snapshot.Snapshot
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
+import ru.hollowhorizon.hollowengine.common.entities.objects.EditWorldScenePacket
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
@@ -42,7 +42,12 @@ import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
+import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
+import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
+import ru.hollowhorizon.hollowengine.common.scene.applyTo
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
+import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
+import ru.hollowhorizon.hollowengine.common.scene.editPoseData
 import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
 import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 import ru.hollowhorizon.hollowengine.common.utils.isProduction
@@ -462,9 +467,9 @@ object TransformGizmoEditor {
         UiDropdownItem("Reset Transform", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/general.svg")) {
             resetTransform(entryId)
         },
-        UiDropdownItem("Copy Snapshot ID", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/copy.svg")) {
-            Minecraft.getInstance().keyboardHandler.clipboard = entryId.snapshotId.toString()
-            Minecraft.getInstance().player?.displayClientMessage(Component.literal("Snapshot id copied"), true)
+        UiDropdownItem("Copy Entity ID", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/copy.svg")) {
+            Minecraft.getInstance().keyboardHandler.clipboard = entryId.entityUuid.toString()
+            Minecraft.getInstance().player?.displayClientMessage(Component.literal("Entity id copied"), true)
             contextMenuState = null
         },
         UiDropdownItem("Clear Selection", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/remove.svg")) {
@@ -585,21 +590,18 @@ object TransformGizmoEditor {
         val minecraft = Minecraft.getInstance()
         val level = minecraft.level ?: run { entries.clear(); return }
         val seen = linkedSetOf<GizmoEntryId>()
-        val service = NodeRuntimeState.service(level)
         val partialTick = TickHandler.partialTick
 
         AttachmentRegistry.forEachSceneRoot(level) { host, root ->
             if (host is WorldObjectEntity) return@forEachSceneRoot
-            val primary = root.sceneModels().firstOrNull() ?: return@forEachSceneRoot
-            val snapshot = service.snapshot(host.uuid)
-            val pose = AttachmentRegistry.attachmentsOrNull(host)?.modelTransformOrNull
+            root.sceneModels().firstOrNull() ?: return@forEachSceneRoot
+            val pose = root.localTransform
             val resolved = resolveNodeTransform(level, host.uuid, pose, partialTick) ?: return@forEachSceneRoot
-            val entryId = GizmoEntryId(host.uuid, ROOT_COMPONENT_ID)
+            val entryId = GizmoEntryId(host.uuid, ENTITY_SCENE_ROOT_ID)
             val entry = entries.getOrPut(entryId) { GizmoEntry(entryId) }
             val target = resolveTarget(hasModel = true)
             entry.hostEntityUuid = host.uuid
             entry.entityId = host.id
-            entry.snapshot = snapshot
             entry.target = target
             entry.visible = true
             val dragging = draggingKey == entryId
@@ -613,7 +615,7 @@ object TransformGizmoEditor {
         val reach = WorldObjectEditing.GIZMO_REACH * WorldObjectEditing.GIZMO_REACH
         WorldObjects.all(level).forEach { target ->
             if (target.distanceToSqr(camera) > reach) return@forEach
-            val entryId = GizmoEntryId(target.uuid, ROOT_COMPONENT_ID)
+            val entryId = GizmoEntryId(target.uuid, ENTITY_SCENE_ROOT_ID)
             val entry = entries.getOrPut(entryId) { GizmoEntry(entryId) }
             entry.hostEntityUuid = target.uuid
             entry.entityId = target.id
@@ -672,13 +674,12 @@ object TransformGizmoEditor {
         }
         val level = Minecraft.getInstance().level ?: return
         val host = entry.entityId?.let(level::getEntity) ?: return
-        val primary = host.sceneModels().firstOrNull()
-        val snapshot = NodeRuntimeState.service(level).snapshot(entry.snapshotId)
-        val pose = AttachmentRegistry.attachmentsOrNull(host)?.modelTransformOrNull
+        val root = host.sceneObjectOrNull
+        val primary = root?.sceneModels()?.firstOrNull()
+        val pose = root?.localTransform
         val target = resolveTarget(hasModel = primary != null)
         val resolved = resolveNodeTransform(level, host.uuid, pose, TickHandler.partialTick) ?: return
         entry.hostEntityUuid = host.uuid
-        entry.snapshot = snapshot
         entry.target = target
         entry.lastAppliedTransform = pose?.let { TrsTransformF().set(it) }
         val bounds = worldBoundsOf(host, TickHandler.partialTick)
@@ -758,10 +759,14 @@ object TransformGizmoEditor {
     /** Applies the node's local pose immediately and sends the edit to its server owner. */
     private fun commitLocalTransform(entry: GizmoEntry, pose: TrsTransformF) {
         val level = Minecraft.getInstance().level ?: return
-        val service = NodeRuntimeState.service(level)
-        if (!service.updateTransform(entry.snapshotId, pose, entry.nodeId)) return
-        entry.lastAppliedTransform = pose
-        NodeTransformUpdatePacket(entry.snapshotId, entry.nodeId, pose).send()
+        val host = entry.entityId?.let(level::getEntity) ?: return
+        val root = host.sceneObjectOrNull ?: return
+        val normalized = pose.copyValidatedPoseTo(TrsTransformF()) ?: return
+        val edit = SceneEdit.Pose(root.address, root.editPoseData(), SceneTreeData.writePose(normalized))
+        if (!runCatching { edit.applyTo(root, syncOnly = true) }.getOrDefault(false)) return
+        entry.lastAppliedTransform = normalized
+        val sequence = AttachmentRegistry.attachments(host).nextSceneEditSequence()
+        EditWorldScenePacket(host.id, host.uuid, edit, sequence = sequence).send()
     }
 
     private fun resetTransform(entryId: GizmoEntryId) {
@@ -772,19 +777,12 @@ object TransformGizmoEditor {
             contextMenuState = null
             return
         }
-        val level = Minecraft.getInstance().level ?: return
-        val snapshot = NodeRuntimeState.service(level).snapshot(entry.snapshotId) ?: return
-        val reset = TrsTransformF()
-        if (entry.hostEntityUuid == null) snapshot.modelPose?.let { reset.translate(it.translation) }
-        commitLocalTransform(entry, reset)
+        commitLocalTransform(entry, TrsTransformF())
         refreshFromRuntime(entry)
         contextMenuState = null
     }
 
     private class GizmoEntry(val entryId: GizmoEntryId) {
-        val snapshotId: UUID get() = entryId.snapshotId
-        val nodeId: UUID get() = entryId.nodeId
-
         var hostEntityUuid: UUID? = null
         var entityId: Int? = null
 
@@ -794,7 +792,6 @@ object TransformGizmoEditor {
         /** Set when the entry is a part of a model selected in the scene window: a bone, or something placed on one. */
         var part: PartGizmo? = null
         var lastAppliedValues: GizmoTransformValues? = null
-        var snapshot: Snapshot? = null
         var target: TransformGizmoTarget? = null
         var visible: Boolean = false
         var lastResolved: ResolvedNodeTransform? = null
@@ -815,7 +812,7 @@ object TransformGizmoEditor {
         }
     }
 
-    private data class GizmoEntryId(val snapshotId: UUID, val nodeId: UUID)
+    private data class GizmoEntryId(val entityUuid: UUID, val nodeId: UUID)
     private data class ContextMenuState(val entryId: GizmoEntryId, val anchor: UiRect)
     private data class OverlayLabelState(val x: Float, val y: Float, val value: Double)
 }

@@ -1,8 +1,9 @@
 package ru.hollowhorizon.hollowengine.common.scripting.story.functions.player
 
 import net.minecraft.world.entity.player.Player
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
+import ru.hollowhorizon.hollowengine.common.attachments.api.removeComponent
+import ru.hollowhorizon.hollowengine.common.attachments.api.set
 import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerArms
 import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerSkinComponent
 
@@ -39,16 +40,11 @@ var Player.elytra: String?
     get() = skinComponent()?.elytra?.takeIf(String::isNotBlank)
     set(value) = editSkinComponent { it.copy(elytra = value.orEmpty()) }
 
-private fun Player.skinComponent(): PlayerSkinComponent? {
-    val id = ComponentDescriptorRegistry.idFor(PlayerSkinComponent::class) ?: return null
-    return AttachmentRegistry.componentsById(this)[id] as? PlayerSkinComponent
-}
+private fun Player.skinComponent(): PlayerSkinComponent? = componentOrNull()
 
 private fun Player.editSkinComponent(change: (PlayerSkinComponent) -> PlayerSkinComponent) {
-    val id = ComponentDescriptorRegistry.idFor(PlayerSkinComponent::class) ?: return
-    val components = AttachmentRegistry.componentsById(this)
-    val current = components[id] as? PlayerSkinComponent ?: PlayerSkinComponent()
+    val current = skinComponent() ?: PlayerSkinComponent()
     val updated = change(current)
     if (updated == current) return
-    if (updated.isEmpty) components.remove(id) else components[id] = updated
+    if (updated.isEmpty) removeComponent<PlayerSkinComponent>() else this set updated
 }

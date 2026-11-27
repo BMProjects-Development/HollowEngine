@@ -10,9 +10,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.Requires
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 
 private const val DEFAULT_THICKNESS = 1.0f / 32.0f
 private const val MAX_THICKNESS = 1.0
@@ -20,7 +19,7 @@ private const val MAX_THICKNESS = 1.0
 /** Extrudes the visible texels along the surface normals, or against them when [thickness] is negative. */
 @Registerable
 @Syncable
-@Attach(SceneObject::class)
+@Requires(Mesh::class)
 @Serializable
 @SerialName(MeshExtrusionSpec.TYPE_ID)
 @EditorName("hollowengine.gui.rig_editor.kind_mesh_extrusion")

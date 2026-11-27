@@ -6,8 +6,6 @@ import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.models.AnimationExpression
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 
 /**
  * Scene-branch controller for a VFX prefab: holds the playback clock, timeline sections/events,
@@ -19,7 +17,6 @@ import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 @SerialName(VfxComponent.TYPE_ID)
 @EditorName("hollowengine.gui.rig_editor.kind_vfx")
 @EditorIcon("hollowengine:textures/gui/icons/files/effect.svg")
-@Attach(SceneObject::class)
 data class VfxComponent(
     /** Whether it starts as soon as the model is drawn; otherwise a script starts it. */
     @EditorName("hollowengine.gui.vfx.auto_play")

@@ -25,9 +25,9 @@ annotation class SharedScript
  * (`onInteract`, `onHurt`, `onDie`, ...) become available. Such a node must be started via
  * `/he scripting attach <entity> ...`.
  *
- * [value] is the host class. On component data, it restricts the component's owner type.
+ * [value] is the host class.
  */
-@Target(AnnotationTarget.FILE, AnnotationTarget.CLASS)
+@Target(AnnotationTarget.FILE)
 annotation class Attach(val value: KClass<*>)
 
 /**

@@ -70,6 +70,11 @@ internal object SceneComponentData {
         val value = runCatching { NBTFormat.deserialize(type.serializer, data) }.getOrNull() ?: return false
         if (!owner.accepts(value)) return false
         val current = owner.persistedComponent(id)
+        if (current == null && ComponentRules.of(value.javaClass).isUnique &&
+            owner.components.values.any { it::class == value::class }
+        ) {
+            return false
+        }
         if (syncOnly && current != null && !synced(current)) return false
         val enabled = tag.getBoolean("enabled")
         if (!replace && current != null && current::class != value::class) return false
@@ -87,8 +92,8 @@ internal object SceneComponentData {
 
     fun validatePrefab(owner: SceneObject?, id: UUID, value: Value) {
         if (value.data !is Unresolved) {
-            require(value.data::class.acceptsComponentOwner(SceneObject::class.java)) {
-                "Component ${value.data::class.simpleName} cannot be attached to a scene object"
+            require(ComponentRules.of(value.data.javaClass).acceptsPrefabOwner(owner)) {
+                "Component ${value.data::class.simpleName} cannot be attached to this scene object"
             }
         }
         val current = owner?.persistedComponent(id) ?: return
