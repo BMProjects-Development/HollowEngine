@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshe
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.meshSurfaces
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.scene.findEnclosingModelMount
 import ru.hollowhorizon.hollowengine.common.models.MeshExtrusionSpec
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
@@ -35,6 +36,7 @@ internal class ClientMeshExtrusion(
 
     override fun activate() {
         active = true
+        SceneRenderables.register(owner, id, this)
         notifyMountAppearance()
     }
 
@@ -46,11 +48,13 @@ internal class ClientMeshExtrusion(
 
     override fun suspend() {
         active = false
+        SceneRenderables.unregister(owner, id)
         releaseAll()
     }
 
     override fun remove() {
         active = false
+        SceneRenderables.unregister(owner, id)
         releaseAll()
         layers = emptyList()
     }

@@ -138,7 +138,7 @@ fun SoundEmitterSpec.createEmitter(): SoundEmitter = when (this) {
                 current.isFinished -> SoundEmitterState.Removed
                 else -> {
                     observed = current
-                    SoundEmitterState.Available(current.instance.origin)
+                    SoundEmitterState.Available(current.effect.origin)
                 }
             }
         }

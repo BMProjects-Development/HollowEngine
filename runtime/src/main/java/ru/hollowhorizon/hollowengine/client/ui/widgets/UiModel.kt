@@ -33,7 +33,7 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.ModelPoseDriver
 import ru.hollowhorizon.hollowengine.client.scene.mountModelAsset
 import ru.hollowhorizon.hollowengine.client.sounds.sounds
-import ru.hollowhorizon.hollowengine.client.vfx.vfx
+import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
@@ -323,7 +323,7 @@ class ModelViewerState(model: String) : OrbitCamera {
         poseDriver.update(mount, animationContext)
         val sceneContext = mount.sceneRoot.scene.context as? ClientSceneContext
         sceneContext?.sounds?.updateAudition(playsSounds)
-        sceneContext?.vfx?.updatePreview(effectClock?.invoke(), effectEmitting)
+        mount.sceneRoot.scene.vfxEffects?.updatePreview(effectClock?.invoke(), effectEmitting)
 
         GL33.glDepthFunc(GL33.GL_LEQUAL)
 
@@ -349,7 +349,7 @@ class ModelViewerState(model: String) : OrbitCamera {
         panelToModel.set(modelToPanel).invert()
         previewFrame.clear()
         try {
-            sceneContext?.collect(previewFrame, modelToPanel, LightTexture.FULL_BRIGHT)
+            mount.sceneRoot.scene.collectDraws(previewFrame, modelToPanel, LightTexture.FULL_BRIGHT)
             val opaqueView = RenderView(
                 modelView = Matrix4f(RenderSystem.getModelViewMatrix()),
                 projection = Matrix4f(RenderSystem.getProjectionMatrix()),
@@ -428,7 +428,7 @@ class ModelViewerState(model: String) : OrbitCamera {
     private fun drawEffects(modelToPanel: Matrix4f) {
         previewFrame.meshesOrNull()?.draws?.let(effectFrame.meshes::addAll)
         previewFrame.vfxOrNull()?.bindings?.forEach { binding ->
-            binding.instance.collect(effectFrame, binding.placement.mulLocal(panelToModel))
+            binding.effect.collect(effectFrame, binding.placement.mulLocal(panelToModel))
         }
         val remainingPasses = previewFrame.activePasses(isPreview = true) { it.order > RenderPasses.OPAQUE.order }
         if (effectFrame.isEmpty && remainingPasses.isEmpty()) return

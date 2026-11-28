@@ -2,12 +2,11 @@ package ru.hollowhorizon.hollowengine.client.scene
 
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
-import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.models.MontageComponent
 import ru.hollowhorizon.hollowengine.common.models.MontageLayerSpec
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import java.util.*
+import java.util.UUID
 
 /**
  * Client-side runtime lifecycle for [MontageComponent] on a [SceneObject].
@@ -23,12 +22,17 @@ internal class ClientModelMontage(
     private val montageAnimator = ModelAnimator()
     private var boundMount: ClientModelMount? = null
     private var active = false
+    private val mountBinder = ModelMountBinder { mount ->
+        if (!owner.isRemoved && owner.isActive && !isTargeting(mount) && resolveTargetMount() === mount) {
+            bindResolved(mount)
+        }
+    }
 
     val montages: List<MontageLayerSpec> get() = if (active) spec.montages else emptyList()
 
     override fun activate() {
         active = true
-        SceneMontages.register(this)
+        ClientModelMount.registerBinder(owner.scene, mountBinder)
         bindMount(resolveTargetMount())
     }
 
@@ -44,13 +48,13 @@ internal class ClientModelMontage(
 
     override fun suspend() {
         active = false
-        SceneMontages.unregister(this)
+        ClientModelMount.unregisterBinder(owner.scene, mountBinder)
         bindMount(null)
     }
 
     override fun remove() {
         active = false
-        SceneMontages.unregister(this)
+        ClientModelMount.unregisterBinder(owner.scene, mountBinder)
         bindMount(null)
     }
 
@@ -62,87 +66,29 @@ internal class ClientModelMontage(
         if (active) bindMount(mount)
     }
 
+    internal fun detachFromMount(mount: ClientModelMount) {
+        if (boundMount !== mount) return
+        mount.detachMontage(this)
+        mount.posePipeline.unregister(this)
+        boundMount = null
+        montageAnimator.configureLayers(emptyList())
+    }
+
     private fun bindMount(mount: ClientModelMount?) {
         val previous = boundMount
         if (previous === mount && (mount == null || mount.isMounted)) return
         if (previous != null) {
-            SceneMontages.unbind(this, previous)
+            previous.detachMontage(this)
             previous.posePipeline.unregister(this)
         }
         boundMount = mount
         if (active && mount != null) {
-            SceneMontages.bind(this, mount)
+            mount.attachMontage(this)
             montageAnimator.configureLayers(spec.montages)
             mount.posePipeline.register(this, montageAnimator.asContributor(PosePriorities.MONTAGE))
         } else {
             montageAnimator.configureLayers(emptyList())
         }
-    }
-}
-
-/**
- * Tracks active [ClientModelMontage] components and binds montage pipeline stages per [ClientModelMount].
- */
-@ClientOnly
-internal object SceneMontages {
-    private val active = Collections.newSetFromMap(IdentityHashMap<ClientModelMontage, Boolean>())
-    private val byMount = IdentityHashMap<ClientModelMount, LinkedHashSet<ClientModelMontage>>()
-
-    fun register(montage: ClientModelMontage) {
-        active.add(montage)
-    }
-
-    fun unregister(montage: ClientModelMontage) {
-        active.remove(montage)
-        val iterator = byMount.entries.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            entry.value.remove(montage)
-            if (entry.value.isEmpty()) iterator.remove()
-        }
-    }
-
-    internal fun bind(montage: ClientModelMontage, mount: ClientModelMount) {
-        byMount.getOrPut(mount) { LinkedHashSet() }.add(montage)
-    }
-
-    internal fun unbind(montage: ClientModelMontage, mount: ClientModelMount) {
-        val set = byMount[mount] ?: return
-        set.remove(montage)
-        if (set.isEmpty()) byMount.remove(mount)
-    }
-
-    /** Ensures every active [ClientModelMontage] targeting [mount] is registered in [mount]'s [PosePipeline]. */
-    fun syncMount(mount: ClientModelMount) {
-        if (active.isEmpty()) return
-        val root = mount.sceneRoot
-        if (root.isRemoved || root.scene.isClosed) return
-        val scene = root.scene
-        for (candidate in active.toList()) {
-            if (candidate.owner.isRemoved || !candidate.owner.isActive || candidate.owner.scene !== scene) continue
-            if (!candidate.isTargeting(mount) && candidate.resolveTargetMount() === mount) {
-                candidate.bindResolved(mount)
-            }
-        }
-    }
-
-    /** Returns all active [MontageLayerSpec]s targeting [mount] from anywhere in the hierarchy. */
-    fun layersFor(mount: ClientModelMount): List<MontageLayerSpec> {
-        if (active.isEmpty()) return emptyList()
-        syncMount(mount)
-        val bound = byMount[mount] ?: return emptyList()
-        val result = ArrayList<MontageLayerSpec>()
-        val iterator = bound.iterator()
-        while (iterator.hasNext()) {
-            val component = iterator.next()
-            if (!component.isTargeting(mount)) {
-                iterator.remove()
-                continue
-            }
-            result.addAll(component.montages)
-        }
-        if (bound.isEmpty()) byMount.remove(mount)
-        return result
     }
 }
 

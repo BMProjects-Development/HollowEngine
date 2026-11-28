@@ -9,7 +9,7 @@ import kotlin.random.Random
 /**
  * Where on its shape an emitter puts a newborn particle, and which way it sends it, in node space.
  */
-internal class VfxEmitterShape(private val shape: VfxShape, node: VfxNodeRuntime) {
+internal class VfxEmitterShape(private val shape: VfxShape, node: VfxBehaviorComponent<*>) {
     private val radius = scalar(node, VfxProperty.SHAPE_RADIUS, shape.radius, 0f)
     private val angle = scalar(node, VfxProperty.SHAPE_ANGLE, shape.angle, 0f)
     private val thickness = scalar(node, VfxProperty.SHAPE_THICKNESS, shape.thickness, 1f)
@@ -94,7 +94,7 @@ internal class VfxEmitterShape(private val shape: VfxShape, node: VfxNodeRuntime
         const val TAU = (PI * 2.0).toFloat()
         const val DEG_TO_RAD = (PI / 180.0).toFloat()
 
-        fun scalar(node: VfxNodeRuntime, property: VfxProperty, value: VfxValue, default: Float) =
+        fun scalar(node: VfxBehaviorComponent<*>, property: VfxProperty, value: VfxValue, default: Float) =
             VfxSamplers.driven(
                 VfxSamplers.scalar(value, node.expressions, default, VfxRangeMode.FRESH, property.hashCode()),
                 node.drive(property),

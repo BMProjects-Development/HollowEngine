@@ -5,23 +5,38 @@ import net.minecraft.util.Mth
 import org.joml.Matrix4f
 import org.joml.Quaternionf
 import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
-import ru.hollowhorizon.hollowengine.client.vfx.VfxNodeRuntime
 import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
 import ru.hollowhorizon.hollowengine.client.vfx.VfxRangeMode
 import ru.hollowhorizon.hollowengine.client.vfx.VfxSamplers
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.vfx.VfxDecalSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
+import java.util.UUID
 
 /** Casts the decal of a [VfxDecalSpec] node, once in its place or on each particle of its emitter. */
-class VfxDecalNode(private val spec: VfxDecalSpec, node: VfxNodeRuntime) : VfxRendererNode(node, spec.tint, spec.particle) {
-    private val opacity = VfxSamplers.driven(
-        VfxSamplers.scalar(spec.opacity, node.expressions, 1f, VfxRangeMode.PER_PARTICLE),
-        node.drive(VfxProperty.DECAL_OPACITY),
+class VfxDecalNode(
+    owner: SceneObject,
+    componentId: UUID,
+    spec: VfxDecalSpec,
+) : VfxRendererNode<VfxDecalSpec>(owner, componentId, spec, spec.tint, spec.particle) {
+    private var opacity = VfxSamplers.driven(
+        VfxSamplers.scalar(spec.opacity, expressions, 1f, VfxRangeMode.PER_PARTICLE),
+        drive(VfxProperty.DECAL_OPACITY),
     )
+
+    override val readsLight: Boolean get() = !spec.decal.emissive
+
+    override fun bindRenderer() {
+        super.bindRenderer()
+        opacity = VfxSamplers.driven(
+            VfxSamplers.scalar(spec.opacity, expressions, 1f, VfxRangeMode.PER_PARTICLE),
+            drive(VfxProperty.DECAL_OPACITY),
+        )
+    }
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {
         val batch = batch(placement) ?: return
-        val alpha = opacity.eval(node.context).coerceIn(0f, 1f)
+        val alpha = opacity.eval(context).coerceIn(0f, 1f)
         if (alpha <= 0f) return
         val particles = batch.particles
         val look = batch.look

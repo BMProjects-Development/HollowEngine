@@ -4,11 +4,17 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxBeamRenderer
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxModelNode
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxPrimitiveNode
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxTrailRenderer
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
+import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.color
@@ -58,6 +64,7 @@ enum class VfxFacing {
 @Serializable
 @Registerable
 @Syncable
+@Runtime(VfxPrimitiveNode::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_plane")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_plane.svg")
 @SerialName("hollowengine:vfx/plane")
@@ -95,6 +102,7 @@ abstract class VfxMeshSpec : VfxSurfaceSpec(), VfxParticleRendererSpec {
 @Serializable
 @Registerable
 @Syncable
+@Runtime(VfxPrimitiveNode::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_cube")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_cube.svg")
 @SerialName("hollowengine:vfx/cube")
@@ -114,6 +122,7 @@ data class VfxCubeSpec(
 @Serializable
 @Registerable
 @Syncable
+@Runtime(VfxPrimitiveNode::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_sphere")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_sphere.svg")
 @SerialName("hollowengine:vfx/sphere")
@@ -135,6 +144,7 @@ data class VfxSphereSpec(
 @Serializable
 @Registerable
 @Syncable
+@Runtime(VfxPrimitiveNode::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_cylinder")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_cylinder.svg")
 @SerialName("hollowengine:vfx/cylinder")
@@ -160,6 +170,7 @@ data class VfxCylinderSpec(
 @Serializable
 @Registerable
 @Syncable
+@Runtime(VfxModelNode::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_model")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_model.svg")
 @SerialName("hollowengine:vfx/model")
@@ -194,6 +205,7 @@ enum class VfxRibbonUv {
 @Serializable
 @Registerable
 @Syncable
+@Runtime(VfxTrailRenderer::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_trail")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_trail.svg")
 @SerialName("hollowengine:vfx/trail")
@@ -234,6 +246,7 @@ data class VfxTrailSpec(
 @Serializable
 @Registerable
 @Syncable
+@Runtime(VfxBeamRenderer::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_beam")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_beam.svg")
 @SerialName("hollowengine:vfx/beam")

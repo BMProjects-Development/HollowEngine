@@ -2,15 +2,15 @@ package ru.hollowhorizon.hollowengine.client.vfx
 
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
-import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
-import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.applyTo
 import ru.hollowhorizon.hollowengine.common.scene.editComponentData
 import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyVfxMigration
@@ -19,8 +19,12 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
 import ru.hollowhorizon.hollowengine.common.vfx.VfxCurves
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmission
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
+import ru.hollowhorizon.hollowengine.common.vfx.VfxKey
+import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeCurve
 import ru.hollowhorizon.hollowengine.common.vfx.VfxPlaneSpec
+import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import ru.hollowhorizon.hollowengine.common.vfx.VfxSpawn
+import ru.hollowhorizon.hollowengine.common.vfx.VfxTrackCurve
 import ru.hollowhorizon.hollowengine.common.vfx.VfxValue
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -83,49 +87,50 @@ class VfxSceneHierarchyTest {
             }
         """.trimIndent()
         val prefab = LegacyVfxMigration.readLegacyPrefab(legacyJson.encodeToByteArray())
-        VfxInstance.fromPrefab(prefab, "scene-test").use { instance ->
-            instance.update(0f)
-            val parent = instance.allNodes.first { it.sceneObject.name == "group" }
-            val plane = instance.allNodes.first { it.sceneObject.name == "plane" }
-            val owner = plane.sceneObject
-            val address = owner.address
-            assertSame(parent.sceneObject, owner.parent)
-            assertSame(plane, instance.node(address))
-            assertEquals(6f, plane.frame.matrix.m03)
-            assertEquals(0f, owner.localTransform.translation.x)
-            val version = owner.worldVersion
+        VfxEffect.fromPrefab(prefab, "scene-test").use { effect ->
+            effect.update(0f)
+            val parent = effect.branchNodes.first { it.name == "group" }
+            val plane = effect.branchNodes.first { it.name == "plane" }
+            val planeBehavior = assertNotNull(plane.vfxBehavior())
+            val address = plane.address
+            assertSame(parent, plane.parent)
+            assertSame(plane, effect.owner.scene.resolve(address))
+            assertEquals(6f, planeBehavior.worldMatrix.m03)
+            assertEquals(0f, plane.persistedPose.translation.x)
+            assertEquals(3f, plane.localTransform.translation.x)
+            val version = plane.worldVersion
             val draws = VfxDrawList()
-            instance.collect(draws, Matrix4f())
-            assertEquals(plane.frame.matrix.copyTo(Matrix4f()), draws.quads.single().batch.matrix)
-            val binding = assertNotNull(VfxBranch.meshBinding(owner))
-            val mesh = owner.component(binding) as Mesh
+            effect.collect(draws, Matrix4f())
+            assertEquals(planeBehavior.worldMatrix.m03, draws.quads.single().batch.matrix.m30())
+            val binding = assertNotNull(VfxBranch.meshBinding(plane))
+            val mesh = plane.component(binding) as Mesh
             assertEquals(BuiltInMeshIds.PLANE, mesh.meshId)
             val edit = SceneEdit.Component(
-                owner.address, binding, owner.editComponentData(binding, syncOnly = false),
+                plane.address, binding, plane.editComponentData(binding, syncOnly = false),
                 SceneComponentData.encode(mesh.copy(source = MeshSource.Procedural(BuiltInMeshIds.CUBE.toString())), enabled = true),
             )
-            assertTrue(edit.applyTo(instance.sceneRoot))
+            assertTrue(edit.applyTo(effect.owner))
             draws.clear()
-            instance.collect(draws, Matrix4f())
+            effect.collect(draws, Matrix4f())
             assertTrue(draws.quads.isEmpty())
             assertEquals(BuiltInMeshIds.CUBE, draws.meshes.single().geometry.id)
-            assertTrue(edit.inverse().applyTo(instance.sceneRoot))
-            assertEquals(BuiltInMeshIds.PLANE, (owner.component(binding) as Mesh).meshId)
+            assertTrue(edit.inverse().applyTo(effect.owner))
+            assertEquals(BuiltInMeshIds.PLANE, (plane.component(binding) as Mesh).meshId)
 
-            val stableRevision = owner.scene.revision
-            instance.update(0f)
-            assertEquals(version, owner.worldVersion)
-            assertEquals(stableRevision, owner.scene.revision)
-            parent.sceneObject.localTransform.translate(2f, 0f, 0f)
-            assertTrue(instance.adoptScenePlacement(instance.sceneRoot))
-            assertSame(owner, instance.node(address)?.sceneObject)
-            assertEquals(8f, plane.frame.matrix.m03)
+            val stableRevision = plane.scene.revision
+            effect.update(0f)
+            assertEquals(version, plane.worldVersion)
+            assertEquals(stableRevision, plane.scene.revision)
+            parent.localTransform.translate(2f, 0f, 0f)
+            effect.repose()
+            assertSame(plane, effect.owner.scene.resolve(address))
+            assertEquals(8f, planeBehavior.worldMatrix.m03)
         }
     }
 
     @Test
     fun `disabling a group pauses its emitter and particles keep a single template node`() {
-        Scene(SceneContext.CLIENT_DATA).use { scene ->
+        Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("effect")
             root.attach(VfxComponent(), id = VfxBranch.clockId)
             val group = root.create("group")
@@ -141,29 +146,115 @@ class VfxSceneHierarchyTest {
             planeNode.attach(VfxPlaneSpec(), id = VfxBranch.settingsId)
             planeNode.attach(Mesh(BuiltInMeshIds.PLANE), id = VfxBranch.meshId)
 
-            VfxInstance(root, "scene-particles").use { instance ->
-                instance.update(0.25f)
-                val runtime = instance.allNodes.first { it.sceneObject === emitterNode }
-                val plane = instance.allNodes.first { it.sceneObject === planeNode }
-                val particleCount = instance.particleCount
-                assertTrue(particleCount > 0)
-                assertSame(runtime.sceneObject, plane.sceneObject.parent)
-                assertSame(plane.sceneObject, runtime.sceneObject.children.single())
-                assertEquals(3, instance.allNodes.size)
+            val effect = assertNotNull(root.vfxEffect())
+            effect.update(0.25f)
+            val emitter = assertNotNull(emitterNode.vfxEmitter())
+            val plane = assertNotNull(planeNode.vfxBehavior())
+            val particleCount = effect.particleCount
+            assertTrue(particleCount > 0)
+            assertSame(emitterNode, planeNode.parent)
+            assertSame(planeNode, emitterNode.children.single())
+            assertEquals(3, effect.branchNodes.size)
 
-                group.setEnabled(false)
-                assertTrue(instance.adoptScenePlacement(root))
-                assertFalse(plane.isActive)
-                val age = checkNotNull(runtime.emitter).age
-                instance.update(0.5f)
-                assertEquals(age, runtime.emitter?.age)
-                assertEquals(particleCount, instance.particleCount)
-                group.setEnabled(true)
-                assertTrue(instance.adoptScenePlacement(root))
-                instance.update(0.5f)
-                assertTrue(instance.particleCount > particleCount)
-                assertEquals(3, instance.allNodes.size)
-            }
+            group.setEnabled(false)
+            effect.repose()
+            assertFalse(plane.isNodeActive)
+            val age = emitter.age
+            effect.update(0.5f)
+            assertEquals(age, emitter.age)
+            assertEquals(particleCount, effect.particleCount)
+            group.setEnabled(true)
+            effect.repose()
+            effect.update(0.5f)
+            assertTrue(effect.particleCount > particleCount)
+            assertEquals(3, effect.branchNodes.size)
+        }
+    }
+
+    @Test
+    fun `editing one VFX child spec preserves live particles on unrelated sibling emitters`() {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("effect")
+            root.attach(VfxComponent(), id = VfxBranch.clockId)
+
+            val firstNode = root.create("first")
+            firstNode.attach(
+                VfxEmitterSpec(
+                    emission = VfxEmission(rate = VfxValue.Const(40f), maxParticles = 128),
+                    spawn = VfxSpawn(lifetime = VfxValue.Const(3f)),
+                ),
+                id = VfxBranch.settingsId,
+            )
+
+            val secondNode = root.create("second")
+            val secondId = secondNode.attach(
+                VfxEmitterSpec(
+                    emission = VfxEmission(rate = VfxValue.Const(10f), maxParticles = 128),
+                    spawn = VfxSpawn(lifetime = VfxValue.Const(3f)),
+                ),
+                id = VfxBranch.settingsId,
+            )
+
+            val effect = assertNotNull(root.vfxEffect())
+            effect.update(0.25f)
+            val firstEmitter = assertNotNull(firstNode.vfxEmitter())
+            val beforeParticles = firstEmitter.particles.count
+            val beforeAge = firstEmitter.age
+            assertTrue(beforeParticles > 0)
+
+            secondNode.setComponent(
+                secondId,
+                VfxEmitterSpec(
+                    emission = VfxEmission(rate = VfxValue.Const(80f), maxParticles = 128),
+                    spawn = VfxSpawn(lifetime = VfxValue.Const(3f)),
+                ),
+            )
+            effect.update(0.1f)
+            assertSame(firstEmitter, firstNode.vfxEmitter())
+            assertTrue(firstEmitter.particles.count >= beforeParticles)
+            assertTrue(firstEmitter.age > beforeAge)
+        }
+    }
+
+    @Test
+    fun `non-persisted timeline driving updates SceneObject without changing captured prefab and reverts on detach`() {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("effect")
+            val clockId = root.attach(VfxComponent(), id = VfxBranch.clockId)
+            val marker = root.create("marker")
+            marker.localTransform.translate(1f, 0f, 0f)
+            marker.attach(VfxPlaneSpec(), id = VfxBranch.settingsId)
+            marker.attach(
+                VfxCurves(
+                    listOf(
+                        VfxNodeCurve(
+                            VfxProperty.POSITION,
+                            listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 5f)))),
+                        ),
+                        VfxNodeCurve(
+                            VfxProperty.ENABLED,
+                            listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 0f)))),
+                        ),
+                    ),
+                ),
+                id = VfxBranch.curvesId,
+            )
+
+            val initialCaptured = ScenePrefab.capture(root)
+            val effect = assertNotNull(root.vfxEffect())
+            effect.update(0f)
+
+            assertEquals(5f, marker.worldTransform.getTranslation().x, 1e-4f)
+            assertFalse(marker.enabled)
+            assertEquals(1f, marker.persistedPose.translation.x, 1e-4f)
+            assertTrue(marker.persistedNodeEnabled)
+            val afterCaptured = ScenePrefab.capture(root)
+            assertEquals(initialCaptured.base, afterCaptured.base)
+            assertEquals(initialCaptured.ops, afterCaptured.ops)
+
+            root.detach(clockId)
+            assertEquals(1f, marker.worldTransform.getTranslation().x, 1e-4f)
+            assertTrue(marker.enabled)
         }
     }
 }

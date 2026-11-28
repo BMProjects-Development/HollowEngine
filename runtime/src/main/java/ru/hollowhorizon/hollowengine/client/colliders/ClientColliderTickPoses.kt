@@ -8,8 +8,6 @@ import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
-import ru.hollowhorizon.hollowengine.client.scene.SceneAnimators
-import ru.hollowhorizon.hollowengine.client.scene.SceneMontages
 import ru.hollowhorizon.hollowengine.client.scene.activeModelMounts
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
@@ -100,7 +98,8 @@ object ClientColliderTickPoses {
         val gameTime = entity.level().gameTime
         root.ensureModelsReady()
         for (mount in root.activeModelMounts()) {
-            val animator = SceneAnimators.animatorFor(mount)
+            mount.syncBindings()
+            val animator = mount.activeAnimator()
             if (animator != null) {
                 if (!mount.poseDriver.hasPose) {
                     fillAnimationVariables(clientEvalContext, entity, 0f, gameTime)
@@ -111,7 +110,6 @@ object ClientColliderTickPoses {
             }
             if (!mount.poseDriver.hasPose || mount.poseDriver.posePeriod != gameTime) {
                 mount.poseDriver.posePeriod = gameTime
-                SceneMontages.syncMount(mount)
                 mount.poseDriver.animator.configure(HollowModelManager.animatorOf(mount.location))
                 fillAnimationVariables(clientEvalContext, entity, 0f, gameTime)
                 clientEvalContext.modelToWorld = resolveNodeWorldTransform(entity, 0f)

@@ -9,10 +9,10 @@ import ru.hollowhorizon.hollowengine.client.decals.decalsOrNull
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.renderModel
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.render.collectDraws
 import ru.hollowhorizon.hollowengine.client.sounds.*
 import ru.hollowhorizon.hollowengine.client.vfx.ActiveSceneVfx
-import ru.hollowhorizon.hollowengine.client.vfx.SceneVfx
-import ru.hollowhorizon.hollowengine.client.vfx.vfx
+import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.decals.Decal
@@ -35,7 +35,7 @@ class SceneEffectSystemsTest {
             val value = Decal(width = 2f)
             val id = empty.attach(value)
             val prefab = ScenePrefab.capture(empty)
-            assertEquals(2f, collect(standalone, 0f).single().spec.width)
+            assertEquals(2f, collect(scene, 0f).single().spec.width)
 
             renderModel(
                 NodeDefinition(
@@ -46,14 +46,14 @@ class SceneEffectSystemsTest {
                 )
             ).use { model ->
                 val bone = model.sceneRoot.children.single()
-                val context = model.sceneRoot.scene.context as ClientSceneContext
+                val modelScene = model.sceneRoot.scene
                 val defaultDecalId = bone.attach(Decal(texture = "hollowengine:textures/default_decal.png"))
                 assertTrue(bone.components.values.any { it is Decal })
                 prefab.applyTo(bone)
                 bone.setComponent(id, value.copy(width = 4f))
 
-                val first = collect(context, 0f).single { it.key == "hand/$id" }
-                val second = collect(context, 5f).single { it.key == "hand/$id" }
+                val first = collect(modelScene, 0f).single { it.key == "hand/$id" }
+                val second = collect(modelScene, 5f).single { it.key == "hand/$id" }
                 assertEquals(4f, first.spec.width)
                 assertEquals(3f, first.placement.m30())
                 assertEquals(8f, second.placement.m30())
@@ -61,12 +61,12 @@ class SceneEffectSystemsTest {
                 assertEquals("hand/$id", second.key)
 
                 bone.setEnabled(false)
-                assertTrue(collect(context, 0f).isEmpty())
+                assertTrue(collect(modelScene, 0f).isEmpty())
                 bone.setEnabled(true)
                 bone.detach(id)
-                assertEquals("hollowengine:textures/default_decal.png", collect(context, 0f).single().spec.texture)
+                assertEquals("hollowengine:textures/default_decal.png", collect(modelScene, 0f).single().spec.texture)
                 bone.detach(defaultDecalId)
-                assertTrue(collect(context, 0f).isEmpty())
+                assertTrue(collect(modelScene, 0f).isEmpty())
             }
         }
     }
@@ -105,30 +105,28 @@ class SceneEffectSystemsTest {
 
     @Test
     fun `vfx system registers itself while active and unregisters on suspend or close`() {
-        ClientSceneContext.registerSystem(VfxComponent::class, ::SceneVfx).use {
-            val before = ActiveSceneVfx.activeCount
-            val context = ClientSceneContext()
-            Scene(context).use { scene ->
-                val node = scene.create("vfx")
-                assertEquals(before, ActiveSceneVfx.activeCount)
-                val id = node.attach(VfxComponent())
-                val system = checkNotNull(context.vfx)
-                assertTrue(system.hasDraws)
-                assertEquals(before + 1, ActiveSceneVfx.activeCount)
-                node.setEnabled(false)
-                assertFalse(system.hasDraws)
-                assertEquals(before, ActiveSceneVfx.activeCount)
-                node.setEnabled(true)
-                assertTrue(system.hasDraws)
-                assertEquals(before + 1, ActiveSceneVfx.activeCount)
-                node.detach(id)
-                assertFalse(system.hasDraws)
-                assertEquals(before, ActiveSceneVfx.activeCount)
-                node.attach(VfxComponent())
-                assertEquals(before + 1, ActiveSceneVfx.activeCount)
-            }
+        val before = ActiveSceneVfx.activeCount
+        val context = ClientSceneContext()
+        Scene(context).use { scene ->
+            val node = scene.create("vfx")
             assertEquals(before, ActiveSceneVfx.activeCount)
+            val id = node.attach(VfxComponent())
+            val system = checkNotNull(scene.vfxEffects)
+            assertTrue(system.hasDraws)
+            assertEquals(before + 1, ActiveSceneVfx.activeCount)
+            node.setEnabled(false)
+            assertFalse(system.hasDraws)
+            assertEquals(before, ActiveSceneVfx.activeCount)
+            node.setEnabled(true)
+            assertTrue(system.hasDraws)
+            assertEquals(before + 1, ActiveSceneVfx.activeCount)
+            node.detach(id)
+            assertFalse(system.hasDraws)
+            assertEquals(before, ActiveSceneVfx.activeCount)
+            node.attach(VfxComponent())
+            assertEquals(before + 1, ActiveSceneVfx.activeCount)
         }
+        assertEquals(before, ActiveSceneVfx.activeCount)
     }
 
     @Test
@@ -144,10 +142,10 @@ class SceneEffectSystemsTest {
         }
     }
 
-    private fun collect(context: ClientSceneContext, offset: Float): List<DecalDraw> {
+    private fun collect(scene: Scene, offset: Float): List<DecalDraw> {
         val frame = RenderFrame(isPreview = true)
         val view = Matrix4f().translation(offset, 0f, 0f)
-        context.collect(frame, view, 77)
+        scene.collectDraws(frame, view, 77)
         return frame.decalsOrNull()?.draws.orEmpty()
     }
 

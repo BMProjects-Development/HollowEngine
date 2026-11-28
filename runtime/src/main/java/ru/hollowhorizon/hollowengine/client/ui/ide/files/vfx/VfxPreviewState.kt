@@ -17,9 +17,9 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitCamera
 import ru.hollowhorizon.hollowengine.client.ui.widgets.anglesAround
 import ru.hollowhorizon.hollowengine.client.ui.widgets.orbitTo
 import ru.hollowhorizon.hollowengine.client.vfx.VfxBudget
-import ru.hollowhorizon.hollowengine.client.vfx.VfxEnvironment
-import ru.hollowhorizon.hollowengine.client.vfx.VfxInstance
+import ru.hollowhorizon.hollowengine.client.vfx.VfxEffect
 import ru.hollowhorizon.hollowengine.client.vfx.VfxPlaneEnvironment
+import ru.hollowhorizon.hollowengine.client.vfx.vfxEffect
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
@@ -76,54 +76,52 @@ class VfxPreviewState(initialDistance: Float = 4.5f) : OrbitCamera {
     var data: Map<String, Float> = emptyMap()
         set(value) {
             field = value
-            instance?.useData(value)
+            effect?.useData(value)
         }
 
-    /** Bumped whenever [instance] is replaced, so what reads its nodes knows to look again. */
+    /** Bumped whenever [effect] changes or refreshes, so observers know to look again. */
     var revision by mutableStateOf(0)
         private set
 
-    /** Particles alive, refreshed by the editor clock rather than read from the instance by the UI. */
+    /** Particles alive, refreshed by the editor clock rather than read from the effect by the UI. */
     var liveParticles by mutableStateOf(0)
         private set
 
-    var instance: VfxInstance? = null
+    var effect: VfxEffect? = null
         private set
 
-    /** What the editor holds over the timeline; see [VfxInstance.held]. */
+    /** What the editor holds over the timeline; see [VfxEffect.held]. */
     var held: (SceneAddress, VfxProperty) -> FloatArray? = { _, _ -> null }
 
     /** Places the effect again, after what is held changed. */
     fun repose() {
-        instance?.repose()
+        effect?.repose()
     }
 
-    private var builtSource: SceneObject? = null
-    private var builtRevision = 0
     private var lastFrameNanos = 0L
 
     internal fun sync(source: SceneObject, asset: String): Boolean {
-        val sourceRevision = source.branchRevision
-        if (builtSource === source && builtRevision == sourceRevision) return false
-        val playing = instance
-        builtSource = source
-        builtRevision = sourceRevision
-        if (playing != null && playing.adoptScenePlacement(source)) {
-            revision++
+        val next = source.vfxEffect()
+        if (next == null) {
+            if (effect != null) {
+                effect = null
+                time = 0f
+                timelineTime = 0f
+                liveParticles = 0
+                revision++
+            }
             return false
         }
-        return rebuild(asset) { env -> VfxInstance(source, asset, env, PREVIEW_SEED) }
-    }
+        val replaced = next !== effect
+        effect = next
+        next.usePreviewDefaults(asset, VfxPlaneEnvironment(0.0), PREVIEW_SEED)
+        next.held = { target, property -> held(target, property) }
+        next.useData(data)
+        if (!replaced) return false
 
-    private inline fun rebuild(asset: String, create: (VfxEnvironment) -> VfxInstance): Boolean {
         val at = timelineTime
-        val environment = VfxPlaneEnvironment(0.0)
-        instance?.close()
-        instance = create(environment).also {
-            it.held = { target, property -> held(target, property) }
-            it.useData(data)
-            it.update(0f)
-        }
+        next.restart()
+        next.update(0f)
         revision++
         time = 0f
         lastFrameNanos = 0L
@@ -132,7 +130,7 @@ class VfxPreviewState(initialDistance: Float = 4.5f) : OrbitCamera {
     }
 
     fun restart() {
-        instance?.restart()
+        effect?.restart()
         time = 0f
         timelineTime = 0f
         lastFrameNanos = 0L
@@ -154,9 +152,9 @@ class VfxPreviewState(initialDistance: Float = 4.5f) : OrbitCamera {
      */
     fun seek(seconds: Float) {
         val target = seconds.coerceAtLeast(0f)
-        instance?.seek(time, target, MAX_CATCH_UP_STEPS, advance = ::advanceBy)
+        effect?.seek(time, target, MAX_CATCH_UP_STEPS, advance = ::advanceBy)
         time = target
-        timelineTime = instance?.timelineTime ?: target
+        timelineTime = effect?.timelineTime ?: target
         refreshCount()
     }
 
@@ -180,7 +178,7 @@ class VfxPreviewState(initialDistance: Float = 4.5f) : OrbitCamera {
 
     /** Advances the effect by [dt] seconds. */
     fun advanceBy(dt: Float) {
-        val playing = instance ?: return
+        val playing = effect ?: return
 
         val eye = cameraBasis().eye
         playing.camera.set(eye.x, eye.y, eye.z)
@@ -188,13 +186,14 @@ class VfxPreviewState(initialDistance: Float = 4.5f) : OrbitCamera {
         playing.gameTime = TickHandler.clientFrame + TickHandler.partialTick
         playing.budget = VfxBudget.share(1)
         playing.update(dt)
+        playing.updateFrame()
         time = playing.time
         timelineTime = playing.timelineTime
         refreshCount()
     }
 
     private fun refreshCount() {
-        val count = instance?.particleCount ?: 0
+        val count = effect?.particleCount ?: 0
         if (count != liveParticles) liveParticles = count
     }
 
@@ -324,23 +323,23 @@ class VfxPreviewState(initialDistance: Float = 4.5f) : OrbitCamera {
      * Draws the floor, scene hierarchy, and active effect into the preview's own target, then that target
      * onto the node with rounded corners matching the IDE panel.
      */
-    fun drawScene(scope: UiCanvasDrawScope, root: SceneObject?, renderVfxInstance: Boolean = instance != null) {
-        val activeInstance = if (renderVfxInstance) instance else null
-        if (activeInstance == null && root == null) return
+    fun drawScene(scope: UiCanvasDrawScope, root: SceneObject?, renderVfxEffect: Boolean = effect != null) {
+        val activeEffect = if (renderVfxEffect) effect else null
+        if (activeEffect == null && root == null) return
         scope.drawGl {
             if (rect.width > 1f && rect.height > 1f) {
-                renderer.render(this@VfxPreviewState, root, activeInstance, rect, poseStack)
+                renderer.render(this@VfxPreviewState, root, activeEffect, rect, poseStack)
             }
         }
         scope.drawTexture(scope.bounds, { renderer.texture }, flipY = true, opaque = true, radius = scope.cornerRadius)
     }
 
-    fun draw(scope: UiCanvasDrawScope) = drawScene(scope, root = null, renderVfxInstance = true)
+    fun draw(scope: UiCanvasDrawScope) = drawScene(scope, root = null, renderVfxEffect = true)
 
     /** Frees the target the preview draws into. */
     fun close() {
-        instance?.close()
-        instance = null
+        effect?.previewControlled = false
+        effect = null
         renderer.close()
     }
 

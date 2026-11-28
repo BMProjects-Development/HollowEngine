@@ -25,7 +25,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MODEL_REND
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelRenderParams
 import ru.hollowhorizon.hollowengine.client.scene.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
-import ru.hollowhorizon.hollowengine.client.vfx.vfx
+import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
@@ -125,11 +125,11 @@ object RenderManager {
             val context = root.scene.context as? ClientSceneContext
             if (context != null && context.hostEntity == null) context.hostEntity = entity
             val worldTransform = resolveNodeWorldTransform(entity, partialTick)
-            val carriesVfx = context?.vfx?.hasDraws == true
+            val carriesVfx = root.scene.vfxEffects?.hasDraws == true
             poseSceneMounts(entity, root, partialTick, worldTransform, frustum, culled = !carriesVfx)
 
             val localBounds = root.calculateBounds()
-            if (carriesVfx || (context?.hasDraws == true && localBounds == null)) {
+            if (carriesVfx || (root.scene.hasDraws && localBounds == null)) {
                 frustumCullingDisabledHosts.add(entity)
                 return@forEachSceneRoot
             }
@@ -149,9 +149,12 @@ object RenderManager {
     ) {
         val frame = TickHandler.renderFrame
         for (mount in root.activeModelMounts()) {
-            SceneMontages.syncMount(mount)
+            mount.syncBindings()
             val driver = mount.poseDriver
-            if (SceneAnimators.animatorFor(mount) == null) {
+            val animator = mount.activeAnimator()
+            if (animator != null) {
+                animator.preparePipeline(mount)
+            } else {
                 driver.animator.configure(HollowModelManager.animatorOf(mount.location))
             }
             if (driver.posedFrame == frame) continue
@@ -224,18 +227,18 @@ object RenderManager {
         val context = root.scene.context as? ClientSceneContext
         if (context != null && context.hostEntity == null) context.hostEntity = entity
 
-        val thinned = isWorldPass && context?.vfx?.hasDraws != true
+        val thinned = isWorldPass && root.scene.vfxEffects?.hasDraws != true
         poseSceneMounts(entity, root, partialTick, worldTransform, frustum = null, culled = thinned)
 
-        val drawnContext = context?.takeIf { it.hasDraws }
+        val drawnScene = root.scene.takeIf { it.hasDraws }
         val showSkeleton = DebugSkeletonRenderer.isEnabled
-        if (drawnContext == null && !showSkeleton) return
+        if (drawnScene == null && !showSkeleton) return
 
         val hostRotation = hostRotation(entity, partialTick)
         poseStack.pushPose()
         poseStack.mulPose(Quaternionf(hostRotation.x, hostRotation.y, hostRotation.z, hostRotation.w))
 
-        if (drawnContext != null) {
+        if (drawnScene != null) {
             val light = if (isWorldPass) {
                 root.worldTransform.getTranslation(modelOrigin)
                 worldTransform.matrixF.transform(modelOrigin, 1f, modelOrigin)
@@ -248,7 +251,7 @@ object RenderManager {
 
             entityFrame.clear()
             try {
-                drawnContext.collect(entityFrame, sceneToView, light)
+                drawnScene.collectDraws(entityFrame, sceneToView, light)
                 val view = RenderView(
                     modelView = Matrix4f(RenderSystem.getModelViewMatrix()),
                     projection = Matrix4f(RenderSystem.getProjectionMatrix()),

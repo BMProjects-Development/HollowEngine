@@ -4,8 +4,11 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.client.vfx.VfxEffect
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.AnimationExpression
+import ru.hollowhorizon.hollowengine.common.scene.Runtime
 
 /**
  * Scene-branch controller for a VFX prefab: holds the playback clock, timeline sections/events,
@@ -14,6 +17,7 @@ import ru.hollowhorizon.hollowengine.common.models.AnimationExpression
 @Serializable
 @Registerable
 @Syncable
+@Runtime(VfxEffect::class, LogicalSide.CLIENT)
 @SerialName(VfxComponent.TYPE_ID)
 @EditorName("hollowengine.gui.rig_editor.kind_vfx")
 @EditorIcon("hollowengine:textures/gui/icons/files/effect.svg")

@@ -145,6 +145,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     private var rootSnapshot: List<SceneObject>? = null
     private val created = mutableMapOf<UUID, SceneObject>()
     private val componentSet = SceneComponentStore(this)
+    private var extensions: HashMap<KClass<*>, Any>? = null
     private var mutating = false
     private var flushingDeferred = false
     private var deferred: ArrayDeque<() -> Unit>? = null
@@ -200,6 +201,15 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         return current
     }
 
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> extensionOrNull(type: KClass<T>): T? = extensions?.get(type) as T?
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> extension(type: KClass<T>, create: () -> T): T {
+        val map = extensions ?: HashMap<KClass<*>, Any>().also { extensions = it }
+        return map.getOrPut(type, create) as T
+    }
+
     override fun close() = mutate {
         if (!isClosed) {
             isClosed = true
@@ -210,6 +220,10 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
             roots.clear()
             rootSnapshot = null
             componentSet.finish(failures)
+            extensions?.values?.toList()?.forEach { ext ->
+                if (ext is AutoCloseable) failures.capture { ext.close() }
+            }
+            extensions = null
             failures.throwIfAny()
         }
     }
@@ -376,3 +390,7 @@ internal fun requireUniqueName(siblings: List<SceneObject>, name: String, except
     require(name.isNotBlank()) { "Scene object name cannot be blank" }
     require(siblings.none { it !== except && it.name == name }) { "Duplicate sibling name: $name" }
 }
+
+inline fun <reified T : Any> Scene.extensionOrNull(): T? = extensionOrNull(T::class)
+
+inline fun <reified T : Any> Scene.extension(noinline create: () -> T): T = extension(T::class, create)

@@ -617,4 +617,20 @@ class SceneTest {
             ComponentRuntimeRegistry.unregister(CodecSpec::class.java)
         }
     }
+
+    @Test
+    fun `scene extensions close AutoCloseable values when the scene closes`() {
+        var closedCount = 0
+        class CloseableExt : AutoCloseable {
+            override fun close() {
+                closedCount++
+            }
+        }
+        Scene(SceneContext.CLIENT_DATA).use { scene ->
+            val ext = scene.extension { CloseableExt() }
+            assertEquals(ext, scene.extensionOrNull<CloseableExt>())
+            assertEquals(0, closedCount)
+        }
+        assertEquals(1, closedCount)
+    }
 }

@@ -3,9 +3,9 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
+import ru.hollowhorizon.hollowengine.client.vfx.VfxEffect
 import ru.hollowhorizon.hollowengine.client.vfx.VfxEnvironment
 import ru.hollowhorizon.hollowengine.client.vfx.VfxExpressionLanguage
-import ru.hollowhorizon.hollowengine.client.vfx.VfxInstance
 import ru.hollowhorizon.hollowengine.client.vfx.registerVfxDescriptorsForTest
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
@@ -68,19 +68,19 @@ class VfxFormatTests {
         val parsed = ScenePrefab.readTag(TagParser.parseTag(encoded))
         assertEquals(encoded, canonicalSnbt(parsed))
 
-        VfxInstance.fromPrefab(parsed, "test:sample", VfxEnvironment.EMPTY).use { instance ->
-            val core = assertNotNull(instance.sceneRoot.findNamed("Core"))
+        VfxEffect.fromPrefab(parsed, "test:sample", VfxEnvironment.EMPTY).use { instance ->
+            val core = assertNotNull(instance.owner.findNamed("Core"))
             assertNull(VfxBranch.settings(core))
 
-            val beam = assertNotNull(instance.sceneRoot.findNamed("Beam"))
+            val beam = assertNotNull(instance.owner.findNamed("Beam"))
             val beamSpec = assertNotNull(VfxBranch.settings(beam) as? VfxBeamSpec)
             val resolvedTarget = assertNotNull(beamSpec.target?.let { beam.resolveAddress(it) })
             assertEquals("Field", resolvedTarget.name)
 
-            val field = assertNotNull(instance.sceneRoot.findNamed("Field"))
+            val field = assertNotNull(instance.owner.findNamed("Field"))
             assertTrue(VfxBranch.curves(field).any { it.property == VfxProperty.uniform("FieldColor") })
 
-            val sources = VfxBranch.expressions(instance.sceneRoot)
+            val sources = VfxBranch.expressions(instance.owner)
             val diagnostics = VfxExpressionLanguage.compile(sources).diagnostics
             assertTrue(diagnostics.isEmpty(), "Sample expressions failed to compile: $diagnostics")
         }
@@ -108,12 +108,12 @@ class VfxFormatTests {
             val prefab = ScenePrefab.readTag(tag)
             assertEquals(text.trim(), canonicalSnbt(prefab).trim(), "${file.name} is not in canonical SNBT form")
 
-            VfxInstance.fromPrefab(prefab, "hollowengine:vfx/${file.name}", VfxEnvironment.EMPTY).use { instance ->
-                assertTrue(instance.allNodes.isNotEmpty(), "${file.name} has no nodes")
-                val clock = assertNotNull(VfxBranch.clock(instance.sceneRoot), "${file.name} has no VfxComponent")
+            VfxEffect.fromPrefab(prefab, "hollowengine:vfx/${file.name}", VfxEnvironment.EMPTY).use { instance ->
+                assertTrue(instance.branchNodes.isNotEmpty(), "${file.name} has no nodes")
+                val clock = assertNotNull(VfxBranch.clock(instance.owner), "${file.name} has no VfxComponent")
                 assertTrue(clock.timeline.tracks.isEmpty(), "${file.name} has unmatched legacy tracks: ${clock.timeline.tracks}")
 
-                val sources = VfxBranch.expressions(instance.sceneRoot)
+                val sources = VfxBranch.expressions(instance.owner)
                 if (sources.isNotEmpty()) {
                     val diagnostics = VfxExpressionLanguage.compile(sources).diagnostics
                     assertTrue(diagnostics.isEmpty(), "${file.name} has expressions that do not compile: $diagnostics")
@@ -121,13 +121,13 @@ class VfxFormatTests {
 
                 instance.update(0.1f)
                 if (file.name == "lightning.vfx" || file.name == "magic_shield.vfx") {
-                    val beams = instance.sceneRoot.collectAll { VfxBranch.settings(it) as? VfxBeamSpec }
+                    val beams = instance.owner.collectAll { VfxBranch.settings(it) as? VfxBeamSpec }
                     val targeted = beams.filter { (_, spec) -> spec.target != null }
                     assertTrue(targeted.isNotEmpty(), "${file.name} expected targeted beam nodes")
                     for ((node, spec) in targeted) {
                         val targetAddress = checkNotNull(spec.target)
                         assertNotNull(
-                            instance.sceneRoot.resolveRelative(targetAddress.importedPath) ?: node.resolveAddress(targetAddress),
+                            instance.owner.resolveRelative(targetAddress.importedPath) ?: node.resolveAddress(targetAddress),
                             "${file.name} beam ${node.name} could not resolve $targetAddress",
                         )
                     }
@@ -139,9 +139,9 @@ class VfxFormatTests {
     @Test
     fun `legacy migration imports empty input, groups, relative beam targets, and matched curves`() {
         val empty = LegacyVfxMigration.readLegacyPrefab(ByteArray(0))
-        VfxInstance.fromPrefab(empty, "test:empty", VfxEnvironment.EMPTY).use { instance ->
-            assertNotNull(VfxBranch.clock(instance.sceneRoot))
-            assertTrue(instance.allNodes.isEmpty())
+        VfxEffect.fromPrefab(empty, "test:empty", VfxEnvironment.EMPTY).use { instance ->
+            assertNotNull(VfxBranch.clock(instance.owner))
+            assertTrue(instance.branchNodes.isEmpty())
         }
 
         val legacyJson = """
@@ -188,19 +188,19 @@ class VfxFormatTests {
             }
         """.trimIndent()
         val imported = LegacyVfxMigration.readLegacyPrefab(legacyJson.encodeToByteArray())
-        VfxInstance.fromPrefab(imported, "test:migrated", VfxEnvironment.EMPTY).use { instance ->
-            val group = assertNotNull(instance.sceneRoot.findNamed("Anchor"))
+        VfxEffect.fromPrefab(imported, "test:migrated", VfxEnvironment.EMPTY).use { instance ->
+            val group = assertNotNull(instance.owner.findNamed("Anchor"))
             assertNull(VfxBranch.settings(group))
 
-            val target = assertNotNull(instance.sceneRoot.findNamed("Target"))
+            val target = assertNotNull(instance.owner.findNamed("Target"))
             assertSame(group, target.parent)
             assertEquals(2.5f, VfxBranch.curves(target).single().curves.single().keys.single().value)
 
-            val arc = assertNotNull(instance.sceneRoot.findNamed("Arc"))
+            val arc = assertNotNull(instance.owner.findNamed("Arc"))
             val beam = assertNotNull(VfxBranch.settings(arc) as? VfxBeamSpec)
-            assertEquals(instance.sceneRoot.selfAddressOf(target), beam.target)
+            assertEquals(instance.owner.selfAddressOf(target), beam.target)
 
-            val clock = assertNotNull(VfxBranch.clock(instance.sceneRoot))
+            val clock = assertNotNull(VfxBranch.clock(instance.owner))
             assertEquals(1, clock.timeline.tracks.size)
             assertEquals("missing_legacy", clock.timeline.tracks.single().node)
         }

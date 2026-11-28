@@ -50,7 +50,7 @@ object LambdaGenerator {
                 privateLookup,
                 SceneObjectRuntimeFactory::class.java,
                 SceneObject::class.java,
-                specType,
+                sceneObjectConstructor.type().parameterType(2),
                 sceneObjectConstructor,
             )
             return ComponentRuntimeFactory { owner, id, spec ->
@@ -66,7 +66,7 @@ object LambdaGenerator {
             privateLookup,
             ComponentRuntimeFactory::class.java,
             ComponentOwner::class.java,
-            specType,
+            ownerConstructor.type().parameterType(2),
             ownerConstructor,
         )
     }
@@ -76,10 +76,18 @@ object LambdaGenerator {
         implementation: Class<out ComponentLifecycle>,
         ownerType: Class<*>,
         specType: Class<*>,
-    ): MethodHandle? = runCatching {
-        lookup.findConstructor(implementation, MethodType.methodType(Void.TYPE, ownerType, UUID::class.java, specType))
-    }.getOrElse { failure ->
-        if (failure is NoSuchMethodException) null else throw failure
+    ): MethodHandle? {
+        var current: Class<*>? = specType
+        while (current != null && current != Any::class.java) {
+            val match = runCatching {
+                lookup.findConstructor(implementation, MethodType.methodType(Void.TYPE, ownerType, UUID::class.java, current))
+            }.getOrElse { failure ->
+                if (failure is NoSuchMethodException) null else throw failure
+            }
+            if (match != null) return match
+            current = current.superclass
+        }
+        return null
     }
 
     @Suppress("UNCHECKED_CAST")

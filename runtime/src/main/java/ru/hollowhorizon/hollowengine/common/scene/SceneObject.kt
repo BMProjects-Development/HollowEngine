@@ -239,13 +239,9 @@ class SceneObject internal constructor(
         override fun markDirty() {
             super.markDirty()
             worldTransformDirty = true
-            if (modelState == null) {
-                if (!suppressingPoseRevision && isPersistent) {
-                    persistedLocalTransform = null
-                    markBranchChanged()
-                } else if (suppressingPoseRevision) {
-                    markBranchChanged(bumpSceneRevision = false)
-                }
+            if (modelState == null && !suppressingPoseRevision && isPersistent) {
+                persistedLocalTransform = null
+                markBranchChanged()
             }
         }
     }
@@ -282,6 +278,16 @@ class SceneObject internal constructor(
         } finally {
             suppressingPoseRevision = false
         }
+    }
+
+    internal fun restorePersistedTransform() {
+        val saved = persistedLocalTransform ?: return
+        setLocalTransform(saved, persist = false)
+    }
+
+    internal fun restorePersistedEnabled() {
+        val saved = persistedEnabled ?: return
+        setEnabled(saved, persist = false)
     }
 
     /** Cached live view; copy it when the matrix must remain unchanged after later scene updates. */
@@ -580,7 +586,7 @@ class SceneObject internal constructor(
             bumpSceneRevision = false
         }
         enabled = value
-        markBranchChanged(bumpSceneRevision = bumpSceneRevision)
+        if (persist || !isPersistent) markBranchChanged(bumpSceneRevision = bumpSceneRevision)
         val failures = SceneFailures()
         updateBranchActivity()
         notifyBranchActivity(failures)

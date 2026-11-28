@@ -1,8 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -36,13 +36,15 @@ class VfxSeekTest {
         spawn = VfxSpawn(lifetime = VfxValue.Const(1f), speed = VfxValue.ZERO),
     )
 
-    private inline fun withEmitter(spec: VfxEmitterSpec, seed: Int = 0, block: (VfxInstance) -> Unit) {
-        Scene(SceneContext.CLIENT_DATA).use { scene ->
+    private inline fun withEmitter(spec: VfxEmitterSpec, seed: Int = 0, block: (VfxEffect) -> Unit) {
+        Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("effect")
             root.attach(VfxComponent(), id = VfxBranch.clockId)
             val emitter = root.create("emitter")
             emitter.attach(spec, id = VfxBranch.settingsId)
-            VfxInstance(root, "test", seed = seed).use(block)
+            val effect = checkNotNull(root.vfxEffect())
+            effect.useSeed(seed)
+            effect.use(block)
         }
     }
 

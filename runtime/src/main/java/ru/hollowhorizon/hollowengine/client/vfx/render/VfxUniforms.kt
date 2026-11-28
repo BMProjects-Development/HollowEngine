@@ -66,7 +66,7 @@ class VfxUniformBinding(
     private val shader: String,
     uniforms: List<VfxUniformSpec>,
     private val samplers: List<VfxSamplerSpec>,
-    node: VfxNodeRuntime,
+    node: VfxBehaviorComponent<*>,
 ) {
     private val names: Array<String> = uniforms.map { it.name }.filter { it.isNotBlank() }.toTypedArray()
 
@@ -83,7 +83,7 @@ class VfxUniformBinding(
         return VfxUniformValues(shader, names, values, samplers)
     }
 
-    private fun reader(uniform: VfxUniformSpec, node: VfxNodeRuntime): Reader {
+    private fun reader(uniform: VfxUniformSpec, node: VfxBehaviorComponent<*>): Reader {
         val property = VfxProperty.uniform(uniform.name)
         val drive = node.drive(property)
         val salt = property.hashCode()

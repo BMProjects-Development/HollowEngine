@@ -13,6 +13,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.renderModel
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.render.collectDraws
+import ru.hollowhorizon.hollowengine.client.render.hasDraws
 import ru.hollowhorizon.hollowengine.client.scene.*
 import ru.hollowhorizon.hollowengine.client.sounds.SceneSounds
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
@@ -23,8 +25,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorState
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneObjectGizmoTarget
 import ru.hollowhorizon.hollowengine.client.ui.inspector.SceneAddressPicker
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
-import ru.hollowhorizon.hollowengine.client.vfx.SceneVfx
-import ru.hollowhorizon.hollowengine.client.vfx.vfx
+import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.client.vfx.vfxOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
@@ -91,16 +92,16 @@ class WorldObjectSceneTreeTest {
                 val id = owner.attach(Marker("active"))
                 val other = scene.create("other")
                 other.attach(Marker("second"), id = id)
-                assertTrue(context.hasDraws)
+                assertTrue(scene.hasDraws)
                 assertEquals(id, WorldObjectParts.visibleComponents(owner).single().key)
                 owner.setComponent(id, Marker("edited"))
                 val frame = RenderFrame(isPreview = true)
-                context.collect(frame, Matrix4f(), 1)
+                scene.collectDraws(frame, Matrix4f(), 1)
                 owner.setEnabled(false)
-                context.collect(frame, Matrix4f(), 2)
+                scene.collectDraws(frame, Matrix4f(), 2)
                 owner.detach(id)
                 other.detach(id)
-                assertFalse(context.hasDraws)
+                assertFalse(scene.hasDraws)
             }
         }
         assertEquals(
@@ -114,44 +115,42 @@ class WorldObjectSceneTreeTest {
 
     @Test
     fun `effect collection uses the same playback state for several views`() {
-        ClientSceneContext.registerSystem(VfxComponent::class, ::SceneVfx).use {
-            val context = ClientSceneContext()
-            Scene(context).use { scene ->
-                val node = scene.create("effect")
-                node.localTransform.translate(2f, 0f, 0f)
-                val spec = VfxComponent()
-                val id = node.attach(spec)
-                val system = checkNotNull(context.vfx)
-                system.updatePreview(0.25f, null)
-                val firstFrame = RenderFrame(isPreview = true)
-                context.collect(firstFrame, Matrix4f())
-                val first = firstFrame.vfxOrNull()!!.bindings.single()
-                assertEquals(0.25f, first.instance.time, 0.001f)
-                assertEquals(2f, first.placement.m30())
+        val context = ClientSceneContext()
+        Scene(context).use { scene ->
+            val node = scene.create("effect")
+            node.localTransform.translate(2f, 0f, 0f)
+            val spec = VfxComponent()
+            val id = node.attach(spec)
+            val system = checkNotNull(scene.vfxEffects)
+            system.updatePreview(0.25f, null)
+            val firstFrame = RenderFrame(isPreview = true)
+            scene.collectDraws(firstFrame, Matrix4f())
+            val first = firstFrame.vfxOrNull()!!.bindings.single()
+            assertEquals(0.25f, first.effect.time, 0.001f)
+            assertEquals(2f, first.placement.m30())
 
-                val secondFrame = RenderFrame(isPreview = true)
-                context.collect(secondFrame, Matrix4f().translate(5f, 0f, 0f))
-                val second = secondFrame.vfxOrNull()!!.bindings.single()
-                assertSame(first.instance, second.instance)
-                assertEquals(0.25f, second.instance.time, 0.001f)
-                assertEquals(7f, second.placement.m30())
-                assertEquals(2f, first.placement.m30())
+            val secondFrame = RenderFrame(isPreview = true)
+            scene.collectDraws(secondFrame, Matrix4f().translate(5f, 0f, 0f))
+            val second = secondFrame.vfxOrNull()!!.bindings.single()
+            assertSame(first.effect, second.effect)
+            assertEquals(0.25f, second.effect.time, 0.001f)
+            assertEquals(7f, second.placement.m30())
+            assertEquals(2f, first.placement.m30())
 
-                node.setComponent(id, spec.copy(autoPlay = false))
-                val pausedFrame = RenderFrame(isPreview = true)
-                context.collect(pausedFrame, Matrix4f())
-                assertTrue(pausedFrame.vfxOrNull()?.bindings.orEmpty().isEmpty())
-                node.setComponent(id, spec)
-                node.setEnabled(false)
-                assertFalse(context.hasDraws)
-                node.setEnabled(true)
-                system.updatePreview(0.25f, null)
-                val resumedFrame = RenderFrame(isPreview = true)
-                context.collect(resumedFrame, Matrix4f())
-                assertSame(first.instance, resumedFrame.vfxOrNull()!!.bindings.single().instance)
-                node.detach(id)
-                assertFalse(context.hasDraws)
-            }
+            node.setComponent(id, spec.copy(autoPlay = false))
+            val pausedFrame = RenderFrame(isPreview = true)
+            scene.collectDraws(pausedFrame, Matrix4f())
+            assertTrue(pausedFrame.vfxOrNull()?.bindings.orEmpty().isEmpty())
+            node.setComponent(id, spec)
+            node.setEnabled(false)
+            assertFalse(scene.hasDraws)
+            node.setEnabled(true)
+            system.updatePreview(0.25f, null)
+            val resumedFrame = RenderFrame(isPreview = true)
+            scene.collectDraws(resumedFrame, Matrix4f())
+            assertSame(first.effect, resumedFrame.vfxOrNull()!!.bindings.single().effect)
+            node.detach(id)
+            assertFalse(scene.hasDraws)
         }
     }
 
@@ -208,23 +207,21 @@ class WorldObjectSceneTreeTest {
         val sound = Sound()
         val vfx = VfxComponent()
         ClientSceneContext.registerSystem(Sound::class, ::SceneSounds).use {
-            ClientSceneContext.registerSystem(VfxComponent::class, ::SceneVfx).use {
-                renderModel(NodeDefinition(0, "speaker", mutableListOf(), TrsTransformF())).use { instance ->
-                    val entityUuid = UUID.randomUUID()
-                    val rootSoundId = instance.sceneRoot.attach(sound)
-                    val bone = instance.sceneRoot.children.single()
-                    val vfxId = bone.attach(vfx)
-                    assertTrue(instance.meshesOf(instance.nodes.single()).isEmpty())
+            renderModel(NodeDefinition(0, "speaker", mutableListOf(), TrsTransformF())).use { instance ->
+                val entityUuid = UUID.randomUUID()
+                val rootSoundId = instance.sceneRoot.attach(sound)
+                val bone = instance.sceneRoot.children.single()
+                val vfxId = bone.attach(vfx)
+                assertTrue(instance.meshesOf(instance.nodes.single()).isEmpty())
 
-                    val rows = buildList {
-                        WorldObjectParts.appendRows(this, entityUuid, 1, instance.sceneRoot, 2, open = { true })
-                    }
-                    val rootSoundRow =
-                        rows.single { it.depth == 2 && WorldObjectParts.parse(it.id)?.third == rootSoundId }
-                    val vfxRow = rows.single { it.depth == 3 && WorldObjectParts.parse(it.id)?.third == vfxId }
-                    assertNotEquals(rootSoundRow.id, vfxRow.id)
-                    assertEquals(Triple(entityUuid, bone.address, vfxId), WorldObjectParts.parse(vfxRow.id))
+                val rows = buildList {
+                    WorldObjectParts.appendRows(this, entityUuid, 1, instance.sceneRoot, 2, open = { true })
                 }
+                val rootSoundRow =
+                    rows.single { it.depth == 2 && WorldObjectParts.parse(it.id)?.third == rootSoundId }
+                val vfxRow = rows.single { it.depth == 3 && WorldObjectParts.parse(it.id)?.third == vfxId }
+                assertNotEquals(rootSoundRow.id, vfxRow.id)
+                assertEquals(Triple(entityUuid, bone.address, vfxId), WorldObjectParts.parse(vfxRow.id))
             }
         }
     }

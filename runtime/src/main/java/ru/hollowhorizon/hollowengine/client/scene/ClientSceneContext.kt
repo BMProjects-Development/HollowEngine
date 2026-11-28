@@ -11,7 +11,6 @@ import ru.hollowhorizon.hollowengine.common.entities.EntityBodies
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.ComponentActivity
 import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
-import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import java.util.UUID
@@ -43,14 +42,13 @@ class ClientSceneContext(
     override val enforcesCapabilities: Boolean get() = hostEntity != null
     private var systems: MutableMap<KClass<*>, SceneComponentSystem>? = null
     private var drawSystems: MutableList<SceneDrawSystem>? = null
-    private var renderables: LinkedHashMap<SceneComponentKey, Renderable>? = null
 
     init {
         ClientModelMount.ensureClientImporterProvider()
     }
 
-    val hasDraws: Boolean
-        get() = drawSystems?.any { it.hasDraws } == true || renderables?.values?.any { it.hasDraws } == true
+    val hasDrawSystems: Boolean
+        get() = drawSystems?.any { it.hasDraws } == true
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Any> capability(type: KClass<T>): T? {
@@ -63,18 +61,6 @@ class ClientSceneContext(
         if (owner !is SceneObject) return
         notifyHostEntity(value)
         val key = SceneComponentKey(owner, id)
-        val renderable = (value as? Renderable) ?: (owner.componentLifecycle(id) as? Renderable)
-        if (renderable != null) {
-            if (state == ComponentActivity.ACTIVE) {
-                val map = renderables ?: LinkedHashMap<SceneComponentKey, Renderable>().also { renderables = it }
-                map[key] = renderable
-            } else {
-                renderables?.remove(key)
-            }
-        } else if (state != ComponentActivity.ACTIVE) {
-            renderables?.remove(key)
-        }
-
         val type = value::class
         val system = systems?.get(type) ?: run {
             if (state != ComponentActivity.ACTIVE) return
@@ -94,15 +80,7 @@ class ClientSceneContext(
     override fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) {
         if (owner !is SceneObject) return
         notifyHostEntity(value)
-        val key = SceneComponentKey(owner, id)
-        val renderable = (value as? Renderable) ?: (owner.componentLifecycle(id) as? Renderable)
-        if (renderable != null) {
-            val map = renderables ?: LinkedHashMap<SceneComponentKey, Renderable>().also { renderables = it }
-            map[key] = renderable
-        } else {
-            renderables?.remove(key)
-        }
-        systems?.get(value::class)?.onValueChanged(key, value)
+        systems?.get(value::class)?.onValueChanged(SceneComponentKey(owner, id), value)
     }
 
     private fun notifyHostEntity(value: Any) {
@@ -114,13 +92,9 @@ class ClientSceneContext(
     /** Returns the system initialized for [type] in this scene, if any binding has activated it. */
     fun systemFor(type: KClass<*>): SceneComponentSystem? = systems?.get(type)
 
-    fun collect(frame: RenderFrame, sceneToView: Matrix4fc, light: Int = LightTexture.FULL_BRIGHT) {
+    fun collectDrawSystems(frame: RenderFrame, sceneToView: Matrix4fc, light: Int = LightTexture.FULL_BRIGHT) {
         for (system in drawSystems.orEmpty()) {
             if (system.hasDraws) system.collect(frame, sceneToView, light)
-        }
-        val activeRenderables = renderables ?: return
-        for ((key, renderable) in activeRenderables) {
-            if (renderable.hasDraws) renderable.collect(key.owner, key.id, frame, sceneToView, light)
         }
     }
 

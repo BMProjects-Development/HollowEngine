@@ -3,94 +3,227 @@ package ru.hollowhorizon.hollowengine.client.vfx
 import net.minecraft.client.Minecraft
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec3
-import org.joml.*
+import org.joml.Matrix4d
+import org.joml.Matrix4dc
+import org.joml.Matrix4f
+import org.joml.Quaternionf
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
-import ru.hollowhorizon.hollowengine.client.render.RenderFrame
-import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
-import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
-import ru.hollowhorizon.hollowengine.client.scene.SceneDrawSystem
-import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
 import ru.hollowhorizon.hollowengine.common.colliders.hostPosition
 import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
-import ru.hollowhorizon.hollowengine.common.scene.ComponentActivity
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
+import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 import java.util.*
 
-internal val ClientSceneContext.vfx: SceneVfx?
-    get() = systemFor(VfxComponent::class) as? SceneVfx
+internal val Scene.vfxEffects: SceneVfxEffects?
+    get() = extensionOrNull()
 
-/** Owns playback for all VFX bindings in a scene. */
-internal class SceneVfx : SceneDrawSystem {
-    private val effects = HashMap<SceneComponentKey, VfxBoundEffect>()
-    private val active = LinkedHashSet<VfxBoundEffect>()
+/** Per-scene coordinator for active [VfxEffect] runtimes (world & preview clock/playback loop). */
+internal class SceneVfxEffects : AutoCloseable {
+    private val effects = LinkedHashSet<VfxEffect>()
+    private val active = LinkedHashSet<VfxEffect>()
+    private val clocks = IdentityHashMap<VfxEffect, Clock>()
 
-    override val hasDraws: Boolean get() = active.isNotEmpty()
+    val hasDraws: Boolean get() = effects.any { it.hasDraws }
     val needsAnimationVariables: Boolean get() = active.any { it.needsAnimationVariables }
 
-    internal fun scene(): Scene? = active.firstOrNull()?.scene
+    internal fun scene(): Scene? = active.firstOrNull()?.owner?.scene
 
-    override fun onStateChanged(binding: SceneComponentKey, state: ComponentActivity) {
-        when (state) {
-            ComponentActivity.ACTIVE -> {
-                val wasEmpty = active.isEmpty()
-                active.add(effects.getOrPut(binding) { VfxBoundEffect(binding) })
-                if (wasEmpty && active.isNotEmpty()) ActiveSceneVfx.register(this)
-            }
-
-            ComponentActivity.SUSPENDED -> effects[binding]?.let {
-                active.remove(it)
-                it.pause()
-                if (active.isEmpty()) ActiveSceneVfx.unregister(this)
-            }
-
-            ComponentActivity.REMOVED -> effects.remove(binding)?.let {
-                active.remove(it)
-                it.close()
-                if (active.isEmpty()) ActiveSceneVfx.unregister(this)
-            }
+    fun register(effect: VfxEffect) {
+        effects.add(effect)
+        if (effect.spec.autoPlay && effect.owner.modelVisible) {
+            val wasEmpty = active.isEmpty()
+            active.add(effect)
+            if (wasEmpty && active.isNotEmpty()) ActiveSceneVfx.register(this)
         }
     }
 
+    fun refreshRegistration() {
+        var anyActive = false
+        for (effect in effects) {
+            if (!effect.isClosed && effect.spec.autoPlay && effect.owner.modelVisible) {
+                active.add(effect)
+                anyActive = true
+            } else {
+                active.remove(effect)
+                clocks.remove(effect)
+            }
+        }
+        if (anyActive) ActiveSceneVfx.register(this) else ActiveSceneVfx.unregister(this)
+    }
+
+    fun unregister(effect: VfxEffect) {
+        effects.remove(effect)
+        active.remove(effect)
+        clocks.remove(effect)
+        if (active.isEmpty()) ActiveSceneVfx.unregister(this)
+    }
+
     fun updateWorld(sceneToWorld: Matrix4dc, camera: Vec3, animation: AnimatorEvaluationContext?) {
-        for (effect in active) effect.updateWorld(sceneToWorld, camera, animation)
+        refreshRegistration()
+        for (effect in active.toList()) {
+            clocks.getOrPut(effect) { Clock() }.updateWorld(effect, sceneToWorld, camera, animation)
+        }
     }
 
     fun updatePreview(
         seconds: Float?,
         emittingAt: ((owner: SceneObject, bindingId: UUID, time: Float) -> Boolean)?,
     ) {
-        for (effect in active) effect.updatePreview(seconds, emittingAt)
+        refreshRegistration()
+        for (effect in active.toList()) {
+            clocks.getOrPut(effect) { Clock() }.updatePreview(effect, seconds, emittingAt)
+        }
     }
 
-    override fun collect(frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
-        for (effect in active) effect.collect(frame, sceneToView)
+    override fun close() {
+        ActiveSceneVfx.unregister(this)
+        active.clear()
+        effects.clear()
+        clocks.clear()
+    }
+
+    private class Clock {
+        private val local = Matrix4f()
+        private var worldPlacement: Matrix4d? = null
+        private var lastGameTime = Float.NaN
+        private var simulationFrame = Long.MIN_VALUE
+        private var conditionMet = true
+        private var played = 0f
+
+        fun updateWorld(
+            effect: VfxEffect,
+            sceneToWorld: Matrix4dc,
+            camera: Vec3,
+            animation: AnimatorEvaluationContext?,
+        ) {
+            val spec = effect.spec
+            if (!effect.owner.modelVisible || !spec.autoPlay) {
+                lastGameTime = Float.NaN
+                simulationFrame = Long.MIN_VALUE
+                effect.pause()
+                return
+            }
+            val frame = TickHandler.renderFrame
+            if (simulationFrame == frame) return
+            simulationFrame = frame
+
+            val condition = spec.activeWhile.source
+            if (condition.isBlank()) conditionMet = true
+            else if (animation != null) {
+                conditionMet = animation.entity == null || AnimatorExpressionEvaluator.condition(condition, animation)
+            }
+            val emitting = spec.emitting && conditionMet
+            val placement = worldPlacement ?: Matrix4d().also { worldPlacement = it }
+            placement.set(sceneToWorld).mul(local.set(
+                effect.owner.worldTransform.m00, effect.owner.worldTransform.m10, effect.owner.worldTransform.m20, effect.owner.worldTransform.m30,
+                effect.owner.worldTransform.m01, effect.owner.worldTransform.m11, effect.owner.worldTransform.m21, effect.owner.worldTransform.m31,
+                effect.owner.worldTransform.m02, effect.owner.worldTransform.m12, effect.owner.worldTransform.m22, effect.owner.worldTransform.m32,
+                effect.owner.worldTransform.m03, effect.owner.worldTransform.m13, effect.owner.worldTransform.m23, effect.owner.worldTransform.m33,
+            ))
+            val origin = Vec3(placement.m30(), placement.m31(), placement.m32())
+            advance(effect, emitting, camera, origin, null, TickHandler.gameTime)
+        }
+
+        fun updatePreview(
+            effect: VfxEffect,
+            seconds: Float?,
+            emittingAt: ((owner: SceneObject, bindingId: UUID, time: Float) -> Boolean)?,
+        ) {
+            val spec = effect.spec
+            if (!effect.owner.modelVisible || !spec.autoPlay) {
+                lastGameTime = Float.NaN
+                effect.pause()
+                return
+            }
+            val pos = effect.owner.worldTransform.getTranslation()
+            val origin = Vec3(pos.x.toDouble(), pos.y.toDouble(), pos.z.toDouble())
+            if (seconds == null) {
+                val now = (System.nanoTime() - PreviewEpoch) / NANOS_PER_TICK
+                advance(effect, spec.emitting, Vec3.ZERO, origin, PreviewFloor, now)
+            } else {
+                seek(effect, origin, PreviewFloor, seconds) { at ->
+                    emittingAt?.invoke(effect.owner, effect.id, at) ?: spec.emitting
+                }
+            }
+        }
+
+        private fun advance(
+            effect: VfxEffect,
+            emitting: Boolean,
+            cameraPosition: Vec3,
+            origin: Vec3,
+            environment: VfxEnvironment?,
+            now: Float,
+        ) {
+            effect.environment = environment ?: VfxWorldEnvironment(Minecraft.getInstance().level ?: return)
+            val dt = when {
+                lastGameTime.isNaN() -> 0f
+                else -> ((now - lastGameTime) / TICKS_PER_SECOND).coerceIn(0f, MAX_STEP_SECONDS)
+            }
+            lastGameTime = now
+            val partialTick = if (environment == null) TickHandler.partialTick else now.mod(1f)
+            place(effect, cameraPosition, origin, now, partialTick)
+            effect.emit(emitting)
+            effect.update(dt)
+            effect.updateFrame()
+        }
+
+        private fun seek(
+            effect: VfxEffect,
+            origin: Vec3,
+            environment: VfxEnvironment,
+            seconds: Float,
+            emittingAt: (Float) -> Boolean,
+        ) {
+            effect.environment = environment
+            val now = seconds * TICKS_PER_SECOND
+            place(effect, Vec3.ZERO, origin, now, now.mod(1f))
+            effect.seek(played, seconds, emittingAt = emittingAt) { dt ->
+                effect.budget = VfxBudget.share(1)
+                effect.update(dt)
+            }
+            played = seconds.coerceAtLeast(0f)
+            effect.updateFrame()
+        }
+
+        private fun place(effect: VfxEffect, cameraPosition: Vec3, origin: Vec3, now: Float, partialTick: Float) {
+            effect.moveTo(origin)
+            effect.setCamera(cameraPosition)
+            effect.partialTick = partialTick
+            effect.gameTime = now
+            effect.budget = VfxBudget.share(1)
+        }
+    }
+
+    private companion object {
+        const val TICKS_PER_SECOND = 20f
+        const val MAX_STEP_SECONDS = 0.25f
     }
 }
 
-/** Self-contained update loop for all active world [SceneVfx] systems. */
+/** Self-contained update loop for all active world [SceneVfxEffects]. */
 @ClientOnly
 internal object ActiveSceneVfx {
-    private val systems = Collections.newSetFromMap(IdentityHashMap<SceneVfx, Boolean>())
+    private val systems = Collections.newSetFromMap(IdentityHashMap<SceneVfxEffects, Boolean>())
     private val sceneToWorld = Matrix4d()
     private val rotation = Quaternionf()
     private val animation = AnimatorEvaluationContext()
 
     val activeCount: Int get() = systems.size
 
-    fun register(vfx: SceneVfx) {
+    fun register(vfx: SceneVfxEffects) {
         systems.add(vfx)
     }
 
-    fun unregister(vfx: SceneVfx) {
+    fun unregister(vfx: SceneVfxEffects) {
         systems.remove(vfx)
     }
 
@@ -122,164 +255,8 @@ internal object ActiveSceneVfx {
     }
 }
 
-private class VfxBoundEffect(private val key: SceneComponentKey) {
-    val scene: Scene get() = key.owner.scene
-    private val node get() = key.owner
-    private val value get() = key.value as? VfxComponent
-    private var authoredRevision = 0
-    private val local = Matrix4f()
-    private var worldPlacement: Matrix4d? = null
-
-    private var lastGameTime = Float.NaN
-    private var simulationFrame = Long.MIN_VALUE
-
-    private var binding: VfxBoneBinding? = null
-
-    private var emitting = true
-    private var conditionMet = true
-
-    val needsAnimationVariables: Boolean
-        get() = node.modelVisible && value?.activeWhile?.source?.isNotBlank() == true
-
-    fun pause() {
-        lastGameTime = Float.NaN
-        simulationFrame = Long.MIN_VALUE
-        binding?.instance?.pause()
-    }
-
-    fun close() {
-        pause()
-        binding?.instance?.close()
-        binding = null
-    }
-
-    /** Advance once even if the level prepares several views of the same scene in a frame. */
-    fun updateWorld(sceneToWorld: Matrix4dc, camera: Vec3, animation: AnimatorEvaluationContext?) {
-        val spec = playableValue() ?: return pause()
-        val frame = TickHandler.renderFrame
-        if (simulationFrame == frame) return
-        simulationFrame = frame
-
-        syncBinding()
-        val condition = spec.activeWhile.source
-        if (condition.isBlank()) conditionMet = true
-        else if (animation != null) {
-            conditionMet = animation.entity == null || AnimatorExpressionEvaluator.condition(condition, animation)
-        }
-        emitting = spec.emitting && conditionMet
-        val placement = worldPlacement ?: Matrix4d().also { worldPlacement = it }
-        placement.set(sceneToWorld).mul(node.worldTransform.copyTo(local))
-        val origin = Vec3(placement.m30(), placement.m31(), placement.m32())
-        advance(camera, origin, null, TickHandler.gameTime)
-    }
-
-    fun updatePreview(
-        seconds: Float?,
-        emittingAt: ((owner: SceneObject, bindingId: UUID, time: Float) -> Boolean)?,
-    ) {
-        val spec = playableValue() ?: return pause()
-        syncBinding()
-        emitting = spec.emitting
-        node.worldTransform.copyTo(local)
-        val origin = Vec3(local.m30().toDouble(), local.m31().toDouble(), local.m32().toDouble())
-        if (seconds == null) {
-            val now = (System.nanoTime() - PreviewEpoch) / NANOS_PER_TICK
-            advance(Vec3.ZERO, origin, PreviewFloor, now)
-        } else {
-            seek(origin, PreviewFloor, seconds) { at -> emittingAt?.invoke(node, key.id, at) ?: spec.emitting }
-        }
-    }
-
-    fun collect(frame: RenderFrame, sceneToView: Matrix4fc) {
-        val playing = binding ?: return
-        playableValue() ?: return
-        val placement = frame.vfx().submit(frame, playing)
-        node.worldTransform.copyTo(placement).mulLocal(sceneToView)
-    }
-
-    private fun playableValue() = value?.takeIf { node.modelVisible && it.autoPlay }
-
-    private fun advance(
-        cameraPosition: Vec3,
-        origin: Vec3,
-        environment: VfxEnvironment?,
-        now: Float,
-    ) {
-        val playing = binding?.instance ?: create(environment) ?: return
-        val dt = when {
-            lastGameTime.isNaN() -> 0f
-            else -> ((now - lastGameTime) / TICKS_PER_SECOND).coerceIn(0f, MAX_STEP_SECONDS)
-        }
-        lastGameTime = now
-
-        val partialTick = if (environment == null) TickHandler.partialTick else now.mod(1f)
-        place(playing, cameraPosition, origin, now, partialTick)
-        playing.emit(emitting)
-        playing.update(dt)
-        playing.updateFrame()
-    }
-
-    /** Seconds into the clock [seek] is given that the effect has been played to. */
-    private var played = 0f
-
-    /**
-     * Puts the effect where it is [seconds] into a clock it does not keep, as a preview does that follows a
-     * timeline; see [VfxInstance.seek]. [emittingAt] says when on that clock the effect makes particles.
-     */
-    private fun seek(origin: Vec3, environment: VfxEnvironment, seconds: Float, emittingAt: (Float) -> Boolean) {
-        val playing = binding?.instance ?: create(environment)?.also { played = 0f } ?: return
-        val now = seconds * TICKS_PER_SECOND
-        place(playing, Vec3.ZERO, origin, now, now.mod(1f))
-        playing.seek(played, seconds, emittingAt = emittingAt) { dt ->
-            playing.budget = VfxBudget.share(1)
-            playing.update(dt)
-        }
-        played = seconds.coerceAtLeast(0f)
-        playing.updateFrame()
-    }
-
-    /** Supplies the origin and camera in the same coordinate space. */
-    private fun place(playing: VfxInstance, cameraPosition: Vec3, origin: Vec3, now: Float, partialTick: Float) {
-        playing.moveTo(origin)
-        playing.setCamera(cameraPosition)
-        playing.partialTick = partialTick
-        playing.gameTime = now
-        playing.budget = VfxBudget.share(1)
-    }
-
-    /**
-     * Reuses the live effect instance when only transforms/enabled state changed; rebuilds when topology,
-     * specs, timeline, or curves changed.
-     */
-    private fun syncBinding() {
-        val revision = node.branchRevision
-        if (authoredRevision == revision) return
-        val playing = binding?.instance
-        val keeps = playing != null && playing.adoptScenePlacement(node)
-        authoredRevision = revision
-        if (!keeps) {
-            binding?.instance?.close()
-            binding = null
-        }
-    }
-
-    /** Starts the effect in [environment], or in the world when none is given. */
-    private fun create(environment: VfxEnvironment?): VfxInstance? {
-        val surroundings = environment ?: VfxWorldEnvironment(Minecraft.getInstance().level ?: return null)
-        val instance = VfxInstance(node, node.address.toString(), surroundings)
-        authoredRevision = node.branchRevision
-        binding = VfxBoneBinding(instance, Matrix4f())
-        return instance
-    }
-
-    private companion object {
-        const val TICKS_PER_SECOND = 20f
-        const val MAX_STEP_SECONDS = 0.25f
-    }
-}
-
 /** One placed effect, already advanced, with the matrix that places it in front of the camera. */
-class VfxBoneBinding(val instance: VfxInstance, val placement: Matrix4f)
+class VfxBoneBinding(val effect: VfxEffect, val placement: Matrix4f)
 
 /** The ground of an effect played in a preview: the floor the model stands on, at its origin. */
 private val PreviewFloor = VfxPlaneEnvironment()

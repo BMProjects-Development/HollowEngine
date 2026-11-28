@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
 import ru.hollowhorizon.hollowengine.client.render.RenderPasses
+import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.common.scene.Bounded
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
@@ -40,6 +41,7 @@ internal class ClientUiPanel(
 
     override fun activate() {
         active = true
+        SceneRenderables.register(owner, id, this)
     }
 
     override fun change(value: Any) {
@@ -49,11 +51,13 @@ internal class ClientUiPanel(
 
     override fun suspend() {
         active = false
+        SceneRenderables.unregister(owner, id)
         drop()
     }
 
     override fun remove() {
         active = false
+        SceneRenderables.unregister(owner, id)
         drop()
     }
 

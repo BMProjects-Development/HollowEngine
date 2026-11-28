@@ -10,7 +10,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxVec3Value
 /**
  * The size, turn and color one renderer gives the particles of the emitter it sits under.
  */
-class VfxParticleLook(spec: VfxAppearance, node: VfxNodeRuntime, particles: VfxParticles) {
+class VfxParticleLook(spec: VfxAppearance, node: VfxBehaviorComponent<*>, particles: VfxParticles) {
     /** [STRIDE] floats per particle: size, rotation in degrees, then color. */
     val data: FloatArray = particles.channel("look:${node.key}", STRIDE)
 
@@ -79,7 +79,7 @@ class VfxParticleLook(spec: VfxAppearance, node: VfxNodeRuntime, particles: VfxP
         /** The look of the one particle a renderer draws when it is not under an emitter. */
         fun unit(): FloatArray = floatArrayOf(1f, 1f, 1f, 0f, 0f, 0f, 1f, 1f, 1f, 1f)
 
-        private fun vector(node: VfxNodeRuntime, property: VfxProperty, value: VfxVec3Value, default: Float) =
+        private fun vector(node: VfxBehaviorComponent<*>, property: VfxProperty, value: VfxVec3Value, default: Float) =
             VfxSamplers.vec3(
                 value,
                 node.expressions,
@@ -89,7 +89,7 @@ class VfxParticleLook(spec: VfxAppearance, node: VfxNodeRuntime, particles: VfxP
                 node.drive(property),
             )
 
-        private fun isLive(node: VfxNodeRuntime, property: VfxProperty, value: VfxVec3Value): Boolean =
+        private fun isLive(node: VfxBehaviorComponent<*>, property: VfxProperty, value: VfxVec3Value): Boolean =
             !VfxSamplers.isFixedPerParticle(value) || node.drive(property) != null
     }
 }

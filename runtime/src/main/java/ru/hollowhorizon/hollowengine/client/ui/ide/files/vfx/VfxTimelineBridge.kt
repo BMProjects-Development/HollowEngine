@@ -251,7 +251,6 @@ class VfxTimelineSession(
     fun insertKeys(address: SceneAddress, parts: KeyParts) {
         val node = document.node(address) ?: return
         val spec = VfxBranch.surfaceSpec(node)
-        val runtime = preview.instance?.node(address)
         val placement = when (parts) {
             KeyParts.LOCATION -> listOf(VfxProperty.POSITION)
             KeyParts.ROTATION -> listOf(VfxProperty.ROTATION)
@@ -266,7 +265,7 @@ class VfxTimelineSession(
         timeline.beginHistoryTransaction(TimelineEdits.ADD_KEY)
         properties.forEach { (property, track) ->
             focus(address, property)
-            timeline.addKeyframes(track, timeline.currentTime, runtime?.let { currentValues(it, property) })
+            timeline.addKeyframes(track, timeline.currentTime, currentValues(node, property))
         }
         timeline.commitHistoryTransaction()
     }

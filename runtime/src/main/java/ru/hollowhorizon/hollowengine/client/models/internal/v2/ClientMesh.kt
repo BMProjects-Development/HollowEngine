@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelM
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshes
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.scene.findEnclosingModelMount
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
@@ -62,6 +63,7 @@ internal class ClientMesh(
 
     override fun activate() {
         active = true
+        SceneRenderables.register(owner, id, this)
         notifyMountAppearance()
     }
 
@@ -75,11 +77,13 @@ internal class ClientMesh(
 
     override fun suspend() {
         active = false
+        SceneRenderables.unregister(owner, id)
         notifyMountAppearance()
     }
 
     override fun remove() {
         active = false
+        SceneRenderables.unregister(owner, id)
         notifyMountAppearance()
         invalidateSurface()
     }
