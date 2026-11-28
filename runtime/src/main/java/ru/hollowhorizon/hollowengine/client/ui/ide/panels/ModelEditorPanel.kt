@@ -45,6 +45,10 @@ internal fun ModelEditorPanel(path: String) {
     var sidebarWidth by remember { mutableStateOf(260f) }
 
     val loaded by viewer.modelFlow.collectAsState()
+    var framed by remember(path) { mutableStateOf(false) }
+    LaunchedEffect(loaded, path) {
+        if (!framed) framed = viewer.frame()
+    }
 
     Row(
         tags = listOf("model-editor-root"),

@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.setValue
+import ru.hollowhorizon.hollowengine.client.editor.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
@@ -13,17 +14,17 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackPic
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackPreview
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitCameraTurn
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
+import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import ru.hollowhorizon.hollowengine.common.vfx.keyString
 import java.util.*
 
 /**
  * Unified editor state for both `.prefab` and `.vfx` scenes: owns the offscreen preview camera,
- * tree selection/expansion, gizmos, and contextual VFX timeline/playback state.
+ * tree selection/expansion, unified [GizmoSession], and contextual VFX timeline/playback state.
  */
 internal class SceneEditorState(
     val prefabDocument: HollowIdePrefabDocument,
@@ -48,15 +49,14 @@ internal class SceneEditorState(
     val expanded = mutableStateSetOf<String>()
     var rootExpanded by mutableStateOf(true)
 
-    val transformGizmo = VfxTransformGizmo()
+    val gizmo = GizmoSession(GizmoProjector(), GizmoSnapping.MODEL)
     val cameraTurn = OrbitCameraTurn(preview)
 
     var viewportBounds = UiRect.Zero
     var keyMenu by mutableStateOf<UiRect?>(null)
     var pointerX = 0f
     var pointerY = 0f
-    var drag: VfxGizmoHandle? = null
-    var readout by mutableStateOf<VfxGizmoReadout?>(null)
+    var readout by mutableStateOf<GizmoReadout?>(null)
 
     private var framedRoot: SceneObject? = null
 
@@ -68,6 +68,7 @@ internal class SceneEditorState(
             if (hasVfxTimeline) session.held(address, property) else null
         }
         preview.selectedNode = { selectedAddress?.let(vfxDocument::node) }
+        preview.viewport.selectedComponentId = { selectedComponent }
         preview.selection = {
             selectedAddress?.let { address ->
                 vfxDocument.node(address)?.let { node -> Vec3f(node.worldTransform.getTranslation()) }
@@ -79,6 +80,13 @@ internal class SceneEditorState(
             preview.restart()
             session.timeline.followPlayhead(0f)
         }
+    }
+
+    /** Returns the [SceneGizmoHost] driving component handles for [selected], or null when nothing is selected. */
+    fun gizmoHost(selected: SceneAddress?): SceneGizmoHost? {
+        val address = selected ?: return null
+        val node = vfxDocument.node(address) ?: return null
+        return EditorGizmoHost(node)
     }
 
     fun beginGesture() {
@@ -94,7 +102,7 @@ internal class SceneEditorState(
     }
 
     fun selectNode(address: SceneAddress?) {
-        transformGizmo.session.settle()
+        gizmo.settle()
         selectedAddress = address
         selectedComponent = null
         selectedLane = null
@@ -106,7 +114,7 @@ internal class SceneEditorState(
     }
 
     fun selectComponent(address: SceneAddress, componentId: UUID) {
-        transformGizmo.session.settle()
+        gizmo.settle()
         selectedAddress = address
         selectedComponent = componentId
         selectedLane = null
@@ -132,5 +140,41 @@ internal class SceneEditorState(
     fun frameIfNeeded() {
         if (isVfxFile || framedRoot === root) return
         if (preview.frameBounds(root)) framedRoot = root
+    }
+
+    private inner class EditorGizmoHost(
+        override val selectedNode: SceneObject,
+    ) : SceneGizmoHost, VfxDrivenLookup {
+        override val root: SceneObject get() = this@SceneEditorState.root
+        override val selectedComponentId: UUID? get() = this@SceneEditorState.selectedComponent
+        override val showComponentHandles: Boolean get() = preview.showShape
+
+        override fun beginEdit() = beginGesture()
+
+        override fun endEdit() = endGesture()
+
+        override fun <T : Any> editComponent(node: SceneObject, componentId: UUID, next: T, mergeKey: String?) {
+            if (node.isRemoved) return
+            if (hasVfxTimeline && next is VfxNodeSpec && VfxBranch.settingsBinding(node) == componentId) {
+                vfxDocument.editNodeSpec(node.address, next)
+                return
+            }
+            val encoded =
+                SceneComponentData.encode(next, node.componentEnabled(componentId), syncOnly = false) ?: return
+            prefabDocument.edit(
+                SceneEdit.Component(
+                    node.address,
+                    componentId,
+                    node.editComponentData(componentId, syncOnly = false),
+                    encoded
+                ),
+                mergeKey = mergeKey,
+            )
+        }
+
+        override fun driven(node: SceneObject, property: VfxProperty): VfxDrivenValue? {
+            if (!hasVfxTimeline || node.isRemoved) return null
+            return vfxDrivenLookup(vfxDocument, this@SceneEditorState, node.address)(property)
+        }
     }
 }

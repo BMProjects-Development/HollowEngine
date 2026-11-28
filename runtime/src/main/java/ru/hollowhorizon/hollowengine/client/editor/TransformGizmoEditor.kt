@@ -21,6 +21,7 @@ import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectParts
+import ru.hollowhorizon.hollowengine.client.ui.ide.WorldSceneComponentEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.hollowIdeModifierMask
 import ru.hollowhorizon.hollowengine.client.ui.ide.hollowIdeWorldPoint
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
@@ -85,7 +86,7 @@ object TransformGizmoEditor {
     private var lastPhysX = 0f
     private var lastPhysY = 0f
 
-    private var labelState by mutableStateOf<OverlayLabelState?>(null)
+    private var labelState by mutableStateOf<GizmoReadout?>(null)
 
     /** Where the hint of a transform from the keyboard is shown: where the pointer was when it began. */
     private var contextMenuState by mutableStateOf<ContextMenuState?>(null)
@@ -204,7 +205,8 @@ object TransformGizmoEditor {
             UiCursorManager.release(window, this)
             return
         }
-        val hovering = session.hovered != null || hoveredKey != null || overlay.isMouseOver(lastPhysX, lastPhysY)
+        val hovering = session.hovered != null || session.hoveredCustom != null || hoveredKey != null ||
+            overlay.isMouseOver(lastPhysX, lastPhysY)
         UiCursorManager.claim(
             window = window,
             owner = this,
@@ -255,7 +257,7 @@ object TransformGizmoEditor {
             return false
         }
         updateHover(x, y)
-        return session.hovered != null
+        return session.hovered != null || session.hoveredCustom != null
     }
 
     fun handleMouseScroll(physX: Float, physY: Float, scrollX: Double, scrollY: Double): Boolean {
@@ -292,26 +294,20 @@ object TransformGizmoEditor {
             if (overlay.isMouseOver(physX, physY)) return true
         }
         val (x, y) = pointerLogical(physX, physY)
-        return activeEntryHandleAt(x, y) != null || pickBounds(x, y) != null
+        return activeEntryHandleAt(x, y) || pickBounds(x, y) != null
     }
 
     private fun onPress(x: Float, y: Float, button: Int): Boolean {
         if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && crosshairMode()) return false
-        val handle = activeEntryHandleAt(x, y)
-        if (handle != null) {
-            val entry = activeKey?.let(entries::get) ?: return false
-            when (button) {
-                GLFW.GLFW_MOUSE_BUTTON_LEFT -> {
-                    if (!session.press(activeTarget(), x, y, button)) return false
-                    contextMenuState = null
-                    return true
-                }
-
-                GLFW.GLFW_MOUSE_BUTTON_RIGHT -> {
-                    openContextMenu(entry.entryId, x, y)
-                    return true
-                }
-            }
+        val sceneHost = activeSceneHost()
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && session.press(activeTarget(), x, y, button, sceneHost)) {
+            contextMenuState = null
+            return true
+        }
+        val activeEntry = activeKey?.let(entries::get)
+        if (activeEntry != null && button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && activeEntryHandleAt(x, y)) {
+            openContextMenu(activeEntry.entryId, x, y)
+            return true
         }
 
         val hit = pickBounds(x, y)
@@ -366,11 +362,15 @@ object TransformGizmoEditor {
     }
 
     private fun updateHover(x: Float, y: Float) {
-        session.hover(activeTarget(), x, y)
-        hoveredKey = if (session.hovered != null) activeKey else pickBounds(x, y)
+        session.hover(activeTarget(), x, y, activeSceneHost())
+        hoveredKey = if (session.hovered != null || session.hoveredCustom != null) activeKey else pickBounds(x, y)
     }
 
-    private fun activeEntryHandleAt(x: Float, y: Float): GizmoHandle? = session.handleAt(activeTarget(), x, y)
+    private fun activeEntryHandleAt(x: Float, y: Float): Boolean =
+        session.hasHandleAt(activeTarget(), x, y, activeSceneHost())
+
+    private fun activeSceneHost(): SceneGizmoHost? =
+        WorldObjectParts.selected?.let { WorldSceneComponentEditor.gizmoHost(it, TickHandler.partialTick) }
 
     /** The selected node as the gizmo moves it, when it is on screen; made anew for each event. */
     private fun activeTarget(): EntryTarget? =
@@ -439,7 +439,7 @@ object TransformGizmoEditor {
         ) {
             labelState?.let { label ->
                 Text(
-                    formatLabelValue(label.value),
+                    label.text,
                     modifier = Modifier.position((label.x - 36f).px, (label.y - 18f).px).padding(9.px, 5.px)
                         .background(UiColor(0.08f, 0.10f, 0.14f, 0.95f))
                         .border(1.px, UiColor(0.45f, 0.55f, 0.70f, 0.75f), 7f).shadow(
@@ -494,9 +494,10 @@ object TransformGizmoEditor {
             }
         }
 
-        val active = activeKey?.let(entries::get)?.takeIf { it.visible } ?: return
-        DecalPartOverlay.drawGuide(scope)
-        session.draw(scope, if (active.working != null) EntryTarget(active) else null)
+        val active = activeKey?.let(entries::get)?.takeIf { it.visible }
+        val sceneHost = activeSceneHost()
+        if (active == null && sceneHost == null) return
+        session.draw(scope, active?.working?.let { EntryTarget(active) }, sceneHost)
     }
 
     /** Thinner bounding-box lines when the box is small/distant on screen. */
@@ -525,15 +526,19 @@ object TransformGizmoEditor {
     }
 
 
-    /** The value of the drag under way, next to where the dragged node is now. */
+    /** The value of the drag under way, next to where the dragged node or custom handle is now. */
     private fun updateLabel() {
-        val drag = session.drag ?: return
-        val origin = draggingKey?.let(entries::get)?.working?.translation ?: return
-        val screen = WorldToScreenProjector.project(
-            origin.x.toDouble(), origin.y.toDouble(), origin.z.toDouble(),
-        ) ?: return
-        if (!screen.onScreen) return
-        labelState = OverlayLabelState(screen.x, screen.y, drag.labelValue)
+        val activeDrag = session.drag
+        if (activeDrag != null) {
+            val origin = draggingKey?.let(entries::get)?.working?.translation ?: return
+            val screen = WorldToScreenProjector.project(
+                origin.x.toDouble(), origin.y.toDouble(), origin.z.toDouble(),
+            )
+            if (!screen.onScreen) return
+            labelState = GizmoReadout(screen.x, screen.y, formatGizmoNumber(activeDrag.labelValue))
+            return
+        }
+        session.readout()?.let { labelState = it }
     }
 
     private fun crosshairMode(): Boolean = Minecraft.getInstance().screen == null
@@ -814,19 +819,6 @@ object TransformGizmoEditor {
 
     private data class GizmoEntryId(val entityUuid: UUID, val nodeId: UUID)
     private data class ContextMenuState(val entryId: GizmoEntryId, val anchor: UiRect)
-    private data class OverlayLabelState(val x: Float, val y: Float, val value: Double)
-}
-
-private fun formatLabelValue(value: Double): String {
-    val absValue = abs(value)
-    val precision = when {
-        absValue >= 1000.0 -> 0
-        absValue >= 100.0 -> 1
-        absValue >= 1.0 -> 2
-        absValue >= 0.01 -> 3
-        else -> 4
-    }
-    return "%.${precision}f".format(Locale.ROOT, value)
 }
 
 private fun buildGenericBounds(transform: TrsTransformF): AABB {

@@ -45,6 +45,42 @@ object GizmoRenderer {
         }
     }
 
+    /** Non-interactive 3D-projected guide lines drawn under active gizmo handles. */
+    fun drawGuides(scope: UiCanvasDrawScope, guides: List<GizmoGuide>) {
+        for (guide in guides) {
+            strokeLine(scope, guide.points, guide.color, guide.width, guide.closed)
+        }
+    }
+
+    /** Renders custom tool and component handles far-to-near, highlighting the hovered or dragged knob. */
+    fun drawCustomHandles(
+        scope: UiCanvasDrawScope,
+        handles: List<CustomGizmoHandle>,
+        hovered: String?,
+        dragging: String?,
+    ) {
+        for (handle in handles.sortedByDescending { it.depth }) {
+            val highlighted = handle.id == dragging || (dragging == null && handle.id == hovered)
+            val base = if (highlighted) GizmoColors.highlighted(handle.color) else handle.color
+            val emphasis = if (highlighted) 1f else handle.emphasis
+            handle.fillPolygon?.let { fill ->
+                fillPolygon(scope, fill, base.withAlpha(base.alpha * emphasis))
+            }
+            for (stroke in handle.renderLines) {
+                val strokeEmphasis = if (highlighted) 1f else emphasis * stroke.emphasis
+                strokeLine(
+                    scope,
+                    stroke.points,
+                    CustomHandleOutline.withAlpha(CustomHandleOutline.alpha * strokeEmphasis),
+                    if (highlighted) handle.width * 1.25f else handle.width,
+                    stroke.closed,
+                )
+            }
+        }
+    }
+
+    private val CustomHandleOutline = UiColor(0.05f, 0.05f, 0.06f, 0.9f)
+
     /** The angle a rotation drag has swept so far, as a filled sector on its ring. */
     fun drawRotationSector(scope: UiCanvasDrawScope, geometry: GizmoGeometry, projector: GizmoProjector, drag: GizmoDrag) {
         if (!drag.handleId.isRotation()) return

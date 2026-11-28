@@ -1,31 +1,43 @@
 package ru.hollowhorizon.hollowengine.client.editor
 
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * Screen-space picking for gizmo handles.
- * Given the pointer position (real mouse, or the crosshair for world interaction)
+ * Screen-space picking for standard and custom gizmo handles.
  */
 object GizmoPicker {
     private const val LINE_THRESHOLD_PX = 7f
 
-    fun pick(handles: List<GizmoHandle>, x: Float, y: Float): GizmoHandle? {
-        var best: GizmoHandle? = null
+    fun pick(handles: List<GizmoHandle>, x: Float, y: Float): GizmoHandle? =
+        pickNearest(handles, x, y, GizmoHandle::pick, GizmoHandle::depth)
+
+    fun pickCustom(handles: List<CustomGizmoHandle>, x: Float, y: Float): CustomGizmoHandle? =
+        pickNearest(handles, x, y, CustomGizmoHandle::pick, CustomGizmoHandle::depth)
+
+    private inline fun <T> pickNearest(
+        handles: List<T>,
+        x: Float,
+        y: Float,
+        primitiveOf: (T) -> PickPrimitive,
+        depthOf: (T) -> Float,
+    ): T? {
+        var best: T? = null
         var bestScore = Float.POSITIVE_INFINITY
         var bestDepth = Float.POSITIVE_INFINITY
         for (handle in handles) {
-            val distance = distanceTo(handle.pick, x, y) ?: continue
-            val score = distance
-            if (score < bestScore - 0.001f || (kotlin.math.abs(score - bestScore) <= 0.001f && handle.depth < bestDepth)) {
+            val distance = distanceTo(primitiveOf(handle), x, y) ?: continue
+            val depth = depthOf(handle)
+            if (distance < bestScore - 0.001f || (abs(distance - bestScore) <= 0.001f && depth < bestDepth)) {
                 best = handle
-                bestScore = score
-                bestDepth = handle.depth
+                bestScore = distance
+                bestDepth = depth
             }
         }
         return best
     }
 
-    private fun distanceTo(primitive: PickPrimitive, x: Float, y: Float): Float? = when (primitive) {
+    internal fun distanceTo(primitive: PickPrimitive, x: Float, y: Float): Float? = when (primitive) {
         is PickPrimitive.Line -> {
             val d = polylineDistance(primitive.points, x, y)
             if (d <= LINE_THRESHOLD_PX) d else null

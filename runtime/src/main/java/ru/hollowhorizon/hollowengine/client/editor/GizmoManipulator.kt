@@ -95,7 +95,7 @@ class GizmoDrag internal constructor(
  */
 class GizmoManipulator(
     private val projector: GizmoProjector,
-    private val snapping: GizmoSnapping = GizmoSnapping.WORLD,
+    internal val snapping: GizmoSnapping = GizmoSnapping.WORLD,
 ) {
     internal fun trackball(start: GizmoTransformValues, x: Float, y: Float) =
         GizmoTrackballRotation(projector, start, x, y, snapping)
@@ -291,25 +291,6 @@ class GizmoManipulator(
         return drag.start.copy(scale = scale)
     }
 
-    private fun closestParamOnAxis(ray: WorldRay, origin: Vec3, axis: Vec3): Double? {
-        val d1 = ray.direction
-        val r = ray.origin.subtract(origin)
-        val b = d1.dot(axis)
-        val denom = 1.0 - b * b
-        if (abs(denom) < 1e-6) return null
-        val d = d1.dot(r)
-        val e = axis.dot(r)
-        return (e - b * d) / denom
-    }
-
-    private fun rayPlane(ray: WorldRay, origin: Vec3, normal: Vec3): Vec3? {
-        val denom = ray.direction.dot(normal)
-        if (abs(denom) < 1e-6) return null
-        val t = origin.subtract(ray.origin).dot(normal) / denom
-        if (t < 0) return null
-        return ray.origin.add(ray.direction.scale(t))
-    }
-
     private fun anglePlane(ray: WorldRay, origin: Vec3, normal: Vec3): Double? {
         val hit = rayPlane(ray, origin, normal) ?: return null
         val radial = hit.subtract(origin)
@@ -339,4 +320,23 @@ class GizmoManipulator(
         return sqrt(dx * dx + dy * dy)
     }
 
+}
+
+internal fun closestParamOnAxis(ray: WorldRay, origin: Vec3, axis: Vec3): Double? {
+    val d1 = ray.direction
+    val r = ray.origin.subtract(origin)
+    val b = d1.dot(axis)
+    val denom = 1.0 - b * b
+    if (abs(denom) < 1e-6) return null
+    val d = d1.dot(r)
+    val e = axis.dot(r)
+    return (e - b * d) / denom
+}
+
+internal fun rayPlane(ray: WorldRay, origin: Vec3, normal: Vec3): Vec3? {
+    val denom = ray.direction.dot(normal)
+    if (abs(denom) < 1e-6) return null
+    val t = origin.subtract(ray.origin).dot(normal) / denom
+    if (t < 0) return null
+    return ray.origin.add(ray.direction.scale(t))
 }
