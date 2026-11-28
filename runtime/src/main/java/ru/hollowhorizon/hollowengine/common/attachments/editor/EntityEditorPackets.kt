@@ -19,7 +19,10 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
-import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.accepts
+import ru.hollowhorizon.hollowengine.common.scene.removeComponentOfType
+import ru.hollowhorizon.hollowengine.common.scene.setUniqueComponent
 import ru.hollowhorizon.hollowengine.common.scripting.NODE_SCRIPT_EXTENSION
 import ru.hollowhorizon.hollowengine.common.scripting.execution.ServerScriptAccessDenied
 import ru.hollowhorizon.hollowengine.common.scripting.execution.canControlServerScripts
@@ -71,8 +74,10 @@ object EntityEditorService {
             virtual = VirtualComponentRegistry.read(entity),
             attachedScripts = NodeScriptRuntime.editors(entity),
             availableScripts = files.filter {
-                it.path.endsWith(".$NODE_SCRIPT_EXTENSION") &&
-                    (NodeAttachTargets.accepts(it, entity.javaClass) || NodeAttachTargets.accepts(it, SceneObject::class.java))
+                it.path.endsWith(".$NODE_SCRIPT_EXTENSION") && (NodeAttachTargets.accepts(
+                    it,
+                    entity.javaClass
+                ) || NodeAttachTargets.accepts(it, SceneObject::class.java))
             }.map(ScriptRegistry::display).sorted(),
             scriptFiles = files.map(ScriptRegistry::display).sorted(),
             hasSlots = entity is LivingEntity,
