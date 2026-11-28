@@ -15,7 +15,8 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorStylesheet
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.vfxText
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.KeyInsertMenu
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineKeys
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.playbackText
@@ -24,8 +25,6 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineTarget
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.hasInspectableSelection
 import ru.hollowhorizon.hollowengine.client.ui.inspector.PublishInspector
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
-import ru.hollowhorizon.hollowengine.client.ui.shape.GenericShape
-import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.IconButton
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ViewAxes
 import ru.hollowhorizon.hollowengine.client.utils.lang
@@ -175,9 +174,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         modifier = Modifier.style(AnimatorStylesheet).background(AnimatorColors.Canvas).focusScope()
             .onKeyInput { input ->
                 if (!input.repeat && hasTimeline && TimelineKeys.handlePlayback(
-                        state.session.timeline,
-                        input.key,
-                        input.modifiers
+                        state.session.timeline, input.key, input.modifiers
                     )
                 ) {
                     input.consume()
@@ -216,9 +213,9 @@ private fun SceneToolbar(state: SceneEditorState, hasTimeline: Boolean) {
             IconButton(RestartIcon, playbackText("preview_reset"), iconSize = 12f) {
                 state.playbackPreview.reset()
             }
-            IconButton(ShapeIcon, vfxText("toggle_shape"), iconSize = 12f, active = preview.showShape) {
-                preview.showShape = !preview.showShape
-            }
+        }
+        IconButton(ShapeIcon, vfxText("toggle_shape"), iconSize = 12f, active = preview.showShape) {
+            preview.showShape = !preview.showShape
         }
         IconButton(FloorIcon, vfxText("toggle_floor"), iconSize = 12f, active = preview.showFloor) {
             preview.showFloor = !preview.showFloor
@@ -244,32 +241,16 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
     val preview = state.preview
     val prefabDoc = state.prefabDocument
     val vfxDoc = state.vfxDocument
-    val sceneObj = selected?.let(vfxDoc::node)
-    val spec = sceneObj?.let(VfxBranch::surfaceSpec)
-    val driven = if (hasTimeline && selected != null) vfxDrivenLookup(vfxDoc, state, selected) else {
-        { null }
-    }
-
-    val gizmoKey = listOf(
-        preview.yaw, preview.pitch, preview.distance, preview.targetX, preview.targetY, preview.targetZ,
-        preview.viewportWidth, preview.viewportHeight, preview.time, preview.showShape, preview.revision,
-        prefabDoc.revision, spec, selected, hasTimeline,
-        GizmoSettings.modes, GizmoSettings.orientation, state.session.timeline.isRecording,
-    )
-    val gizmo = remember(gizmoKey) {
-        if (!hasTimeline || spec == null || sceneObj == null) VfxGizmo.EMPTY
-        else VfxGizmos.build(preview, spec, state.root, sceneObj, preview.showShape, driven)
-    }
-    val transform = state.transformGizmo
-    val session = transform.session
+    val session = state.gizmo
     GizmoPointerWrap(session, state.viewportBounds, state.pointerX, state.pointerY)
 
+    val sceneHost = state.gizmoHost(selected)
     val target: () -> GizmoTarget? = {
         val selectedNode = selected?.let(vfxDoc::node)
         if (selected == null || selectedNode == null || selectedNode === state.root || preview.viewportWidth <= 1f) {
             null
         } else {
-            transform.capture(preview)
+            preview.captureProjector(session.projector)
             if (hasTimeline) {
                 VfxNodeTarget(
                     vfxDoc,
@@ -284,6 +265,14 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
             }
         }
     }
+
+    val gizmoKey = listOf(
+        preview.yaw, preview.pitch, preview.distance, preview.targetX, preview.targetY, preview.targetZ,
+        preview.viewportWidth, preview.viewportHeight, preview.time, preview.showShape, preview.revision,
+        prefabDoc.revision, selected, state.selectedComponent, hasTimeline,
+        GizmoSettings.modes, GizmoSettings.orientation, state.session.timeline.isRecording,
+        session.hovered, session.hoveredCustom, session.drag, session.customDrag, session.keyboard,
+    )
 
     Box(
         id = "scene-viewport-${System.identityHashCode(state)}",
@@ -302,46 +291,36 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
                 return@onKeyInput
             }
             val idle = !session.isBusy
+            preview.captureProjector(session.projector)
             val taken = idle && UndoKeys.handle(
                 prefabDoc.history,
                 input.key,
-                input.modifiers
+                input.modifiers,
             ) || idle && state.cameraTurn.handleKey(input.key, input.modifiers) || session.key(
                 target(),
                 input.key,
                 input.modifiers,
                 state.pointerX,
-                state.pointerY
+                state.pointerY,
             )
+            if (!session.isBusy) state.readout = null
             if (taken) input.consume()
         }.onPress { event ->
             state.pointerX = event.localX
             state.pointerY = event.localY
             state.readout = null
-            val left = event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT
-            val handle = if (left && session.keyboard == null) gizmo.handleAt(event.localX, event.localY) else null
-            if (handle == null && session.press(target(), event.localX, event.localY, event.button)) {
+            preview.captureProjector(session.projector)
+            if (session.press(target(), event.localX, event.localY, event.button, state.gizmoHost(selected))) {
                 event.consume()
                 return@onPress
             }
-            state.drag = handle
-            if (handle != null) state.beginGesture() else preview.beginCameraDrag()
+            preview.beginCameraDrag()
         }.onDrag { event ->
-            val handle = state.drag
-            val currentSpec = if (hasTimeline) selected?.let(vfxDoc::node)?.let(VfxBranch::surfaceSpec) else null
             when {
-                session.drag != null -> {
-                    transform.capture(preview)
+                session.drag != null || session.customDrag != null -> {
+                    preview.captureProjector(session.projector)
                     session.dragTo(event.localX, event.localY, event.modifiers)
-                    state.readout = session.readout()?.let { (x, y, value) -> VfxGizmoReadout(x, y, value.toFloat()) }
-                }
-
-                handle != null && selected != null && currentSpec != null -> {
-                    val fine = event.modifiers and GLFW.GLFW_MOD_SHIFT != 0
-                    val snap = event.modifiers and GLFW.GLFW_MOD_CONTROL != 0
-                    val distance = VfxGizmos.dragDistance(handle, event.dragTotalX, event.dragTotalY, fine, snap)
-                    vfxDoc.editNodeSpec(selected, handle.apply(currentSpec, distance))
-                    state.readout = VfxGizmoReadout(handle.x, handle.y, handle.readout(distance))
+                    state.readout = session.readout()
                 }
 
                 event.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT -> preview.pan(event.dragTotalX, event.dragTotalY)
@@ -349,16 +328,16 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
             }
             event.consume()
         }.onRelease {
-            if (state.drag != null) state.endGesture()
             session.release()
-            state.drag = null
             state.readout = null
         }.onHover { event ->
             state.pointerX = event.localX
             state.pointerY = event.localY
-            transform.capture(preview)
-            if (!session.moveTo(event.localX, event.localY, event.modifiers)) {
-                session.hover(target(), event.localX, event.localY)
+            preview.captureProjector(session.projector)
+            if (session.moveTo(event.localX, event.localY, event.modifiers)) {
+                state.readout = session.readout()
+            } else {
+                session.hover(target(), event.localX, event.localY, state.gizmoHost(selected))
             }
         }.onScroll { event ->
             preview.zoom(event.scrollY)
@@ -369,10 +348,9 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
             },
     ) {
         Box(
-            modifier = Modifier.size(100.percent, 100.percent).inputTransparent()
-                .drawBehind(key = listOf(gizmoKey, state.drag?.id, session.hovered, session.drag, session.keyboard)) {
-                    drawVfxGizmo(gizmo, state.drag?.id)
-                    session.draw(this, target())
+            modifier = Modifier.size(100.percent, 100.percent).inputTransparent().drawBehind(key = gizmoKey) {
+                    preview.captureProjector(session.projector)
+                    session.draw(this, target(), sceneHost)
                 },
         )
         ViewAxes(state.cameraTurn, Modifier.align(UiAlign.END, UiAlign.START).margin(8.px).focusScope())
@@ -382,38 +360,11 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
         }
         state.readout?.let { readout ->
             Text(
-                formatNumber(readout.value),
+                readout.text,
                 tags = listOf("vfx-gizmo-readout"),
                 modifier = Modifier.position((readout.x + 10f).px, (readout.y - 20f).px).inputTransparent(),
             )
         }
-    }
-}
-
-internal class VfxGizmoReadout(val x: Float, val y: Float, val value: Float)
-
-private fun UiCanvasDrawScope.drawVfxGizmo(gizmo: VfxGizmo, active: String?) {
-    gizmo.lines.groupBy { it.color }.forEach { (color, lines) ->
-        val path = GenericShape {
-            lines.forEach { line ->
-                moveTo(line.x0, line.y0)
-                lineTo(line.x1, line.y1)
-            }
-        }
-        drawShape(path, bounds, UiPaint.Color(color), UiDrawStyle.Stroke(width = 1.4f))
-    }
-    gizmo.handles.forEach { handle ->
-        val half = if (handle.id == active) 5f else 4f
-        drawRect(
-            UiRect(handle.x - half - 1f, handle.y - half - 1f, half * 2f + 2f, half * 2f + 2f),
-            UiPaint.Color(HandleOutline),
-            radius = 2f,
-        )
-        drawRect(
-            UiRect(handle.x - half, handle.y - half, half * 2f, half * 2f),
-            UiPaint.Color(handle.color),
-            radius = 1.5f,
-        )
     }
 }
 
@@ -428,5 +379,4 @@ private fun ParticleCounter(preview: VfxPreviewState) {
     )
 }
 
-private val HandleOutline = UiColor(0.05f, 0.05f, 0.06f, 0.9f)
 private val CounterBackground = UiColor(0.06f, 0.07f, 0.08f, 0.7f)

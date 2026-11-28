@@ -6,6 +6,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.JsonObject
 import net.minecraft.client.Minecraft
 import net.minecraft.nbt.CompoundTag
+import ru.hollowhorizon.hollowengine.client.editor.SceneGizmoHost
 import ru.hollowhorizon.hollowengine.client.editor.SceneNodeGizmo
 import ru.hollowhorizon.hollowengine.client.editor.WorldHistory
 import ru.hollowhorizon.hollowengine.client.editor.WorldObjectEditing
@@ -27,6 +28,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
+import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.entities.objects.EditWorldScenePacket
 import ru.hollowhorizon.hollowengine.common.entities.objects.ExtractWorldSceneBranchPacket
 import ru.hollowhorizon.hollowengine.common.entities.objects.SceneBranchTransfer
@@ -482,6 +484,32 @@ internal object WorldSceneComponentEditor {
                 )
             }
         }, WorldObjectParts.encodePartKey(selection.address))
+    }
+
+    /** Returns a [SceneGizmoHost] editing [selection]'s world component state through undoable edits. */
+    fun gizmoHost(selection: WorldSceneSelection, partialTick: Float): SceneGizmoHost? {
+        val entity = entity(selection) ?: return null
+        val root = entity.sceneObjectOrNull ?: return null
+        val node = owner(entity, selection.address) ?: return null
+        val worldTransform = resolveNodeWorldTransform(entity, partialTick).matrixF
+        return object : SceneGizmoHost {
+            override val root: SceneObject get() = root
+            override val selectedNode: SceneObject get() = node
+            override val selectedComponentId: UUID? get() = selection.componentId
+            override val sceneToWorld = worldTransform
+
+            override fun beginEdit() = WorldHistory.history.begin()
+
+            override fun endEdit() {
+                WorldHistory.history.commit()
+                WorldObjectEditing.finishGizmo(entity)
+            }
+
+            override fun <T : Any> editComponent(node: SceneObject, componentId: UUID, next: T, mergeKey: String?) {
+                if (node.isRemoved || entity.isRemoved) return
+                rewrite(entity, node, componentId, next, mergeKey)
+            }
+        }
     }
 
     private fun rewrite(

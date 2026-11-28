@@ -1,16 +1,12 @@
 package ru.hollowhorizon.hollowengine.client.editor
 
-import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
-
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
-import org.joml.Vector3f
-import ru.hollowhorizon.hollowengine.client.decals.*
-import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
+import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
+import ru.hollowhorizon.hollowengine.client.decals.decals
 import ru.hollowhorizon.hollowengine.client.render.RenderFrames
-import ru.hollowhorizon.hollowengine.client.ui.UiCanvasDrawScope
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectParts
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
@@ -18,8 +14,8 @@ import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStag
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 
 /**
- * How the decal picked in the scene is cast, shown in the world while it is edited: the surfaces it lands on lit up,
- * and over the frame the volume it reaches, the face it is cast from with the top of its picture, and its direction.
+ * Highlights the currently selected decal in the world render pass so its projected surfaces are
+ * clearly visible while editing; wireframe guides and handles are provided by [DecalGizmoProvider].
  */
 @ClientOnly
 internal object DecalPartOverlay {
@@ -37,32 +33,4 @@ internal object DecalPartOverlay {
         )
         RenderFrames.worldTarget()?.decals()?.add(DecalDraw(decal, placement, overlay = true))
     }
-
-    /** Draws the selected decal in the space of [WorldToScreenProjector]. */
-    fun drawGuide(scope: UiCanvasDrawScope) {
-        val (decal, matrix) = WorldObjectParts.selectedDecal(TickHandler.partialTick) ?: return
-        val placement = matrix.asMatrix4f()
-        val extent = DecalExtents.of(decal, placement, DecalGround.world(Vec3.ZERO))
-        val shape = Matrix4f(placement).mul(DecalShapes.unitCube(decal, extent))
-        DecalShapes.guide(shape) { start, end, kind ->
-            val from = screenOf(start) ?: return@guide
-            val to = screenOf(end) ?: return@guide
-            GizmoRenderer.strokeLine(scope, listOf(from, to), colorOf(kind), if (kind == DecalGuidePart.VOLUME) 1.2f else 1.8f)
-        }
-    }
-
-    private fun screenOf(point: Vector3f): Pt? {
-        val screen = WorldToScreenProjector.project(point.x.toDouble(), point.y.toDouble(), point.z.toDouble())
-        return if (screen.onScreen) Pt(screen.x, screen.y) else null
-    }
-
-    private fun colorOf(kind: DecalGuidePart): UiColor = when (kind) {
-        DecalGuidePart.VOLUME -> VolumeColor
-        DecalGuidePart.SOURCE -> SourceColor
-        DecalGuidePart.DIRECTION -> DirectionColor
-    }
-
-    private val VolumeColor = UiColor(1f, 0.64f, 0.2f, 0.8f)
-    private val SourceColor = UiColor(1f, 0.88f, 0.54f, 1f)
-    private val DirectionColor = UiColor(0.5f, 0.83f, 1f, 1f)
 }

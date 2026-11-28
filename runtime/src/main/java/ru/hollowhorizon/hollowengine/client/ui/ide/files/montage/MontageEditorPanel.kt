@@ -3,12 +3,9 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.montage
 import androidx.compose.runtime.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
-import ru.hollowhorizon.hollowengine.client.render.DebugSkeletonRenderer
-import ru.hollowhorizon.hollowengine.client.render.SceneDebugOverlays
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeMontageDocument
@@ -27,7 +24,6 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.PublishInspector
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.colliders.placeSceneColliders
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.models.MontageAssets
@@ -35,7 +31,6 @@ import ru.hollowhorizon.hollowengine.common.models.MontageLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.MontageMoment
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
-import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val AutoSaveDelayMillis = 900L
@@ -80,28 +75,17 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
 
     val selectedEntry = state.selectedComponent?.let { session.componentEntry(it) }
     val selectedNode = state.nodeAt(state.selectedPath)
-    viewer.debugBackdrop = { lines -> SceneDebugOverlays.floor(lines) }
-    viewer.debugFill = { shapes ->
-        if (state.showSkeleton) {
-            val colors = SceneDebugOverlays.boneColors(viewer.mount.sceneRoot)
-            DebugSkeletonRenderer.fill(viewer.mount.sceneRoot, shapes, state.selectedBoneName, colors::get)
-        }
+    viewer.viewport.showSkeleton = state.showSkeleton
+    viewer.viewport.showColliders = state.showColliders
+    viewer.viewport.selectedNode = { selectedNode }
+    viewer.viewport.selectedComponentId = {
+        selectedEntry?.takeIf { it.spec is Sound || it.spec is Decal }?.key?.id
     }
     viewer.decalOverlay = { key ->
         val entry = selectedEntry
         val decal = entry?.spec as? Decal
         val expectedBone = entry?.key?.boneName().orEmpty()
         decal != null && key == "$expectedBone/${entry.key.id}"
-    }
-    viewer.debugDraw = { lines ->
-        val root = viewer.mount.sceneRoot
-        val selectedId = selectedEntry?.takeIf { it.spec is Sound || it.spec is Decal }?.key?.id
-        if (state.showSkeleton) SceneDebugOverlays.ikOverlay(lines, root, selectedNode)
-        if (state.showColliders) {
-            SceneDebugOverlays.colliders(lines, root.placeSceneColliders(Mat4f.IDENTITY, Vec3.ZERO))
-            SceneDebugOverlays.soundAreas(lines, root, selectedId)
-            SceneDebugOverlays.decalShapes(lines, root, selectedId)
-        }
     }
 
     LaunchedEffect(state.selectedPath, state.selectedComponent, document.revision) {
