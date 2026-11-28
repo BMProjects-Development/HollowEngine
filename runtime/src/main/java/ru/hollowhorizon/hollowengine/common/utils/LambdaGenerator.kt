@@ -1,13 +1,12 @@
 package ru.hollowhorizon.hollowengine.common.utils
 
-import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
-import ru.hollowhorizon.hollowengine.common.scene.ComponentRuntimeFactory
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.*
 import java.lang.invoke.LambdaMetafactory
+import java.lang.invoke.MethodHandle
 import java.lang.invoke.MethodHandles
 import java.lang.invoke.MethodType
 import java.lang.reflect.Method
-import java.util.UUID
+import java.util.*
 import kotlin.coroutines.Continuation
 
 object LambdaGenerator {
@@ -35,8 +34,8 @@ object LambdaGenerator {
     }
 
     /**
-     * Generates a direct [ComponentRuntimeFactory] via [LambdaMetafactory] targeting the canonical
-     * `(SceneObject, UUID, Spec)` constructor of [implementation].
+     * Generates a direct [ComponentRuntimeFactory] via [LambdaMetafactory] targeting either the
+     * `(SceneObject, UUID, Spec)` or `(ComponentOwner, UUID, Spec)` constructor of [implementation].
      */
     fun createComponentRuntimeFactory(
         lookup: MethodHandles.Lookup,
@@ -44,30 +43,73 @@ object LambdaGenerator {
         specType: Class<*>,
     ): ComponentRuntimeFactory {
         val privateLookup = MethodHandles.privateLookupIn(implementation, lookup)
-        val constructor = privateLookup.findConstructor(
-            implementation,
-            MethodType.methodType(Void.TYPE, SceneObject::class.java, UUID::class.java, specType),
+        val sceneObjectConstructor =
+            findRuntimeConstructor(privateLookup, implementation, SceneObject::class.java, specType)
+        if (sceneObjectConstructor != null) {
+            val factory = bindRuntimeConstructor(
+                privateLookup,
+                SceneObjectRuntimeFactory::class.java,
+                SceneObject::class.java,
+                specType,
+                sceneObjectConstructor,
+            )
+            return ComponentRuntimeFactory { owner, id, spec ->
+                if (owner is SceneObject) factory.create(owner, id, spec) else null
+            }
+        }
+        val ownerConstructor =
+            findRuntimeConstructor(privateLookup, implementation, ComponentOwner::class.java, specType)
+                ?: throw IllegalStateException(
+                    "${implementation.name} must expose constructor (${SceneObject::class.simpleName}, UUID, ${specType.simpleName}) " + "or (${ComponentOwner::class.simpleName}, UUID, ${specType.simpleName})",
+                )
+        return bindRuntimeConstructor(
+            privateLookup,
+            ComponentRuntimeFactory::class.java,
+            ComponentOwner::class.java,
+            specType,
+            ownerConstructor,
         )
+    }
+
+    private fun findRuntimeConstructor(
+        lookup: MethodHandles.Lookup,
+        implementation: Class<out ComponentLifecycle>,
+        ownerType: Class<*>,
+        specType: Class<*>,
+    ): MethodHandle? = runCatching {
+        lookup.findConstructor(implementation, MethodType.methodType(Void.TYPE, ownerType, UUID::class.java, specType))
+    }.getOrElse { failure ->
+        if (failure is NoSuchMethodException) null else throw failure
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <F> bindRuntimeConstructor(
+        lookup: MethodHandles.Lookup,
+        factoryInterface: Class<F>,
+        ownerType: Class<*>,
+        specType: Class<*>,
+        constructor: MethodHandle,
+    ): F {
         val samMethodType = MethodType.methodType(
             ComponentLifecycle::class.java,
-            SceneObject::class.java,
+            ownerType,
             UUID::class.java,
             Any::class.java,
         )
         val instantiatedMethodType = MethodType.methodType(
             ComponentLifecycle::class.java,
-            SceneObject::class.java,
+            ownerType,
             UUID::class.java,
             specType,
         )
         val callSite = LambdaMetafactory.metafactory(
-            privateLookup,
+            lookup,
             "create",
-            MethodType.methodType(ComponentRuntimeFactory::class.java),
+            MethodType.methodType(factoryInterface),
             samMethodType,
             constructor,
             instantiatedMethodType,
         )
-        return callSite.target.invokeExact() as ComponentRuntimeFactory
+        return callSite.target.invoke() as F
     }
 }

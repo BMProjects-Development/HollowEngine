@@ -19,21 +19,19 @@ import kotlin.script.experimental.api.ScriptEvaluationConfiguration
 import kotlin.script.experimental.api.constructorArgs
 import kotlin.script.experimental.api.implicitReceivers
 
-internal class RunningNode(val script: NodeScript) {
-    /** The tag this node would be written to the world save as. */
-    fun persist(server: MinecraftServer): CompoundTag {
-        val serialization = SerializationContext(server, CompoundTag())
-        script.onSaveHandlers.forEach { it(serialization) }
-        val sections = CompoundTag()
-        script.sections.forEach { (key, section) -> section.save()?.let { sections.put(key, it) } }
-        return CompoundTag().apply {
-            put(EXTRAS, serialization.tag)
-            if (!sections.isEmpty) put(SECTIONS, sections)
-        }.copy()
-    }
+/** Serializes this node's `onSave` handlers and registered [NodeSection] entries into NBT. */
+internal fun NodeScript.persist(): CompoundTag {
+    val serialization = SerializationContext(server, CompoundTag())
+    onSaveHandlers.forEach { it(serialization) }
+    val savedSections = CompoundTag()
+    sections.forEach { (key, section) -> section.save()?.let { savedSections.put(key, it) } }
+    return CompoundTag().apply {
+        put(EXTRAS, serialization.tag)
+        if (!savedSections.isEmpty) put(SECTIONS, savedSections)
+    }.copy()
 }
 
-/** A node save written by [RunningNode.persist] that holds only the script's own [extras]. */
+/** A node save written by [persist] that holds only the script's own [extras]. */
 internal fun nodeSave(extras: CompoundTag?): CompoundTag =
     CompoundTag().apply { extras?.let { put(EXTRAS, it.copy()) } }
 
@@ -44,7 +42,7 @@ internal fun nodeSave(extras: CompoundTag?): CompoundTag =
  *
  * The bound [NodeScript] is returned; `null` is returned when compilation is unavailable or fails.
  *
- * @param saved what [RunningNode.persist] wrote for the node.
+ * @param saved what [persist] wrote for the node.
  * @param entry what to start with, passed on to [ScriptStartedEvent].
  */
 internal fun buildNode(

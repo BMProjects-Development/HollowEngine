@@ -9,8 +9,8 @@ import kotlin.reflect.KClass
 /**
  * Declares a runtime [ComponentLifecycle] implementation bound to a data-only component on [side].
  *
- * The runtime class must expose the canonical `(owner: SceneObject, id: UUID, spec: T)` constructor,
- * compiled once via `LambdaMetafactory` during annotation processing.
+ * The runtime class must expose one of the canonical constructors compiled via `LambdaMetafactory`:
+ * `(owner: SceneObject, id: UUID, spec: T)` or `(owner: ComponentOwner, id: UUID, spec: T)`.
  */
 @Target(AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.RUNTIME)
@@ -21,6 +21,10 @@ annotation class Runtime(
 
 /** Functional factory generated via `LambdaMetafactory` for `@Runtime` components. */
 fun interface ComponentRuntimeFactory {
+    fun create(owner: ComponentOwner, id: UUID, spec: Any): ComponentLifecycle?
+}
+
+internal fun interface SceneObjectRuntimeFactory {
     fun create(owner: SceneObject, id: UUID, spec: Any): ComponentLifecycle
 }
 
@@ -47,7 +51,8 @@ interface ComponentLifecycle {
     fun change(value: Any) = Unit
     fun suspend() = Unit
     fun remove() = Unit
-    fun persistValue(current: Any): Any = current
+    fun onSerialize(current: Any): Any = current
+    fun onDeserialize(value: Any) = Unit
 }
 
 /**
@@ -81,7 +86,6 @@ object ComponentRuntimeRegistry {
     }
 
     internal fun create(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? {
-        if (owner !is SceneObject) return null
         val type = value.javaClass
         val entry = entries[type] ?: resolveFallback(type, owner.scene.context.side) ?: return null
         if (owner.scene.context.side != entry.side) return null

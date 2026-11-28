@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
@@ -50,12 +51,46 @@ class SceneTest {
     @Serializable
     private class RootComponent
 
+    @Runtime(ObjectOnlyRuntime::class, LogicalSide.SERVER)
+    @Serializable
+    private data class ObjectOnlySpec(val label: String = "obj")
+
+    private class ObjectOnlyRuntime(
+        val owner: SceneObject,
+        val id: UUID,
+        val spec: ObjectOnlySpec,
+    ) : ComponentLifecycle
+
+    @RequiresCapability(ComponentOwner::class)
+    @Runtime(OwnerRuntime::class, LogicalSide.SERVER)
+    @Serializable
+    private data class OwnerSpec(val label: String = "owner")
+
+    private class OwnerRuntime(
+        val owner: ComponentOwner,
+        val id: UUID,
+        val spec: OwnerSpec,
+    ) : ComponentLifecycle
+
+    @Serializable
+    private data class CodecSpec(val value: String = "initial")
+
     companion object {
         @JvmStatic
         @BeforeAll
         fun registerComponents() {
             ComponentDescriptorRegistry.register(ComponentDescriptor("test:scene_fixture".rl, TestComponent::class, TestComponent.serializer()))
             ComponentDescriptorRegistry.register(ComponentDescriptor("test:scene_root_only".rl, RootComponent::class, RootComponent.serializer()))
+            ComponentDescriptorRegistry.register(ComponentDescriptor("test:object_only_runtime".rl, ObjectOnlySpec::class, ObjectOnlySpec.serializer()))
+            ComponentDescriptorRegistry.register(ComponentDescriptor("test:owner_runtime".rl, OwnerSpec::class, OwnerSpec.serializer()))
+            ComponentDescriptorRegistry.register(
+                ComponentDescriptor(
+                    "test:codec_lifecycle".rl,
+                    CodecSpec::class,
+                    CodecSpec.serializer(),
+                    syncPolicy = ComponentSyncPolicy.SYNC,
+                ),
+            )
         }
 
         @JvmStatic
@@ -63,6 +98,11 @@ class SceneTest {
         fun unregisterComponents() {
             ComponentDescriptorRegistry.unregisterDescriptor("test:scene_fixture".rl)
             ComponentDescriptorRegistry.unregisterDescriptor("test:scene_root_only".rl)
+            ComponentDescriptorRegistry.unregisterDescriptor("test:object_only_runtime".rl)
+            ComponentDescriptorRegistry.unregisterDescriptor("test:owner_runtime".rl)
+            ComponentDescriptorRegistry.unregisterDescriptor("test:codec_lifecycle".rl)
+            ComponentRuntimeRegistry.unregister(ObjectOnlySpec::class.java)
+            ComponentRuntimeRegistry.unregister(OwnerSpec::class.java)
         }
     }
 
@@ -473,5 +513,108 @@ class SceneTest {
         assertSame(edited, owner.components[id])
         assertFalse(owner.componentEnabled(id))
         assertEquals(1, suspensions)
+    }
+
+    @Test
+    fun `runtime annotation supports both SceneObject and ComponentOwner constructors`() {
+        Scene(object : SceneContext { override val side = LogicalSide.SERVER }).use { scene ->
+            val obj = scene.create("obj")
+
+            assertNull(ComponentRuntimeRegistry.create(scene, UUID.randomUUID(), ObjectOnlySpec("on-scene")))
+
+            val objOnlyId = obj.attach(ObjectOnlySpec("on-obj"))
+            assertTrue(obj.componentLifecycle(objOnlyId) is ObjectOnlyRuntime)
+
+            val sceneOwnerId = scene.attach(OwnerSpec("scene-owner"))
+            assertTrue(scene.componentLifecycle(sceneOwnerId) is OwnerRuntime)
+
+            val objOwnerId = obj.attach(OwnerSpec("obj-owner"))
+            assertTrue(obj.componentLifecycle(objOwnerId) is OwnerRuntime)
+        }
+    }
+
+    @Test
+    fun `component lifecycle onSerialize and onDeserialize run only for persisted writes and loads`() {
+        val events = mutableListOf<String>()
+        var loadedValue: CodecSpec? = null
+        val specId = UUID.randomUUID()
+        val syncId = UUID.randomUUID()
+
+        val serializedTag = Scene(object : SceneContext { override val side = LogicalSide.SERVER }).use { scene ->
+            val owner = scene.create("owner")
+            val lifecycle = object : ComponentLifecycle {
+                override fun onSerialize(current: Any): Any {
+                    events += "serialize:${(current as CodecSpec).value}"
+                    return current.copy(value = "persisted")
+                }
+
+                override fun onDeserialize(value: Any) {
+                    events += "deserialize:${(value as CodecSpec).value}"
+                }
+            }
+            val behavior = TestComponent("holder") { lifecycle }
+            val syncedBehaviorId = owner.attach(behavior, id = syncId)
+            assertNotNull(owner.componentLifecycle(syncedBehaviorId))
+
+            owner.attach(CodecSpec("live"), id = specId)
+            // Attach lifecycle via ComponentBehavior-backed wrapper vs direct test fixture:
+            val syncOnlyTag = SceneComponentData.write(owner, syncOnly = true)
+            assertEquals("live", syncOnlyTag.getCompound(specId.toString()).getCompound("data").getString("value"))
+            assertFalse("serialize:live" in events)
+
+            // Now test direct ComponentLifecycle onSerialize / onDeserialize via ComponentRuntimeRegistry:
+            syncOnlyTag
+        }
+
+        val codecRuntimeCalls = mutableListOf<String>()
+        ComponentRuntimeRegistry.register(
+            CodecSpec::class.java,
+            LogicalSide.SERVER,
+            ComponentRuntimeFactory { _, _, _ ->
+                object : ComponentLifecycle {
+                    override fun onSerialize(current: Any): Any {
+                        val typed = current as CodecSpec
+                        codecRuntimeCalls += "onSerialize:${typed.value}"
+                        return typed.copy(value = "saved:${typed.value}")
+                    }
+
+                    override fun onDeserialize(value: Any) {
+                        val typed = value as CodecSpec
+                        loadedValue = typed
+                        codecRuntimeCalls += "onDeserialize:${typed.value}"
+                    }
+                }
+            },
+        )
+        try {
+            val savedTag = Scene(object : SceneContext { override val side = LogicalSide.SERVER }).use { scene ->
+                val owner = scene.create("owner")
+                owner.attach(CodecSpec("runtime"), id = specId)
+
+                val syncWrite = SceneComponentData.write(owner, syncOnly = true)
+                assertEquals("runtime", syncWrite.getCompound(specId.toString()).getCompound("data").getString("value"))
+                assertTrue(codecRuntimeCalls.isEmpty())
+
+                val fullWrite = SceneComponentData.write(owner, syncOnly = false)
+                assertEquals("saved:runtime", fullWrite.getCompound(specId.toString()).getCompound("data").getString("value"))
+                assertEquals(listOf("onSerialize:runtime"), codecRuntimeCalls)
+                fullWrite
+            }
+
+            Scene(object : SceneContext { override val side = LogicalSide.SERVER }).use { synced ->
+                val owner = synced.create("client_mirror")
+                SceneComponentData.apply(owner, serializedTag, syncOnly = true)
+                assertEquals(listOf("onSerialize:runtime"), codecRuntimeCalls)
+            }
+
+            Scene(object : SceneContext { override val side = LogicalSide.SERVER }).use { restored ->
+                val owner = restored.create("restored")
+                SceneComponentData.apply(owner, savedTag, syncOnly = false)
+                assertEquals(CodecSpec("saved:runtime"), loadedValue)
+                assertEquals(listOf("onSerialize:runtime", "onDeserialize:saved:runtime"), codecRuntimeCalls)
+            }
+        } finally {
+            ComponentRuntimeRegistry.unregister(CodecSpec::class.java)
+        }
     }
 }

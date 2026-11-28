@@ -23,7 +23,7 @@ internal object SceneComponentData {
 
     fun write(owner: ComponentOwner, syncOnly: Boolean = false) = CompoundTag().apply {
         for ((id, value) in owner.persistedComponents()) {
-            val persisted = if (!syncOnly) owner.componentLifecycle(id)?.persistValue(value) ?: value else value
+            val persisted = if (!syncOnly) owner.componentLifecycle(id)?.onSerialize(value) ?: value else value
             if (owner is SceneObject && owner.isUnchangedDefault(id, persisted)) continue
             encode(persisted, owner.persistedComponentEnabled(id), syncOnly)?.let { put(id.toString(), it) }
         }
@@ -86,6 +86,7 @@ internal object SceneComponentData {
         val enabled = tag.getBoolean("enabled")
         if (!replace && current != null && current::class != value::class) return false
         put(owner, id, Value(value, enabled))
+        if (!syncOnly) owner.componentLifecycle(id)?.onDeserialize(value)
         return true
     }
 
