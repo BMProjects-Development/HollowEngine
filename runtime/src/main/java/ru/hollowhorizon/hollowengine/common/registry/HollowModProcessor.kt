@@ -28,6 +28,29 @@ object HollowModProcessor {
     init {
         val handles = MethodHandles.lookup()
 
+        registerClassHandler<ConfigName> { type, _ ->
+            (type.kotlin.objectInstance as Config).initialize()
+        }
+
+        registerClassHandler<Polymorphic> { type, annotation ->
+            NBT_TAGS.computeIfAbsent(annotation.baseClass) { ArrayList() }.add(type.kotlin)
+        }
+
+        registerClassHandler<Registerable> { type, _ ->
+            ComponentDescriptorRegistry.registerAnnotated(type)
+        }
+
+        registerClassHandler<Runtime> { type, annotation ->
+            if (annotation.side == LogicalSide.CLIENT && !isPhysicalClient) return@registerClassHandler
+            ComponentRuntimeRegistry.registerAnnotated(type, annotation, handles)
+        }
+
+        registerClassHandler<HollowPacketHandler> { type, _ ->
+            @Suppress("UNCHECKED_CAST")
+            if (HollowPacket::class.java.isAssignableFrom(type)) registerPacket(type as Class<HollowPacket>)
+            else HollowEngine.LOGGER.warn("Unsupported packet: ${type.simpleName}")
+        }
+
         registerMethodHandler<SubscribeEvent> { method, _ ->
             val listener = if (method.isStatic()) {
                 handles.createStaticEventListener(method)
@@ -47,20 +70,6 @@ object HollowModProcessor {
         }
 
         AnnotationProcessorEvent.post(AnnotationProcessorEvent(getAnnotatedClasses, getSubTypes, getAnnotatedMethods))
-
-        registerClassHandler<ConfigName> { type, _ ->
-            (type.kotlin.objectInstance as Config).initialize()
-        }
-
-        registerClassHandler<HollowPacketHandler> { type, _ ->
-            @Suppress("UNCHECKED_CAST")
-            if (HollowPacket::class.java.isAssignableFrom(type)) registerPacket(type as Class<HollowPacket>)
-            else HollowEngine.LOGGER.warn("Unsupported packet: ${type.simpleName}")
-        }
-
-        registerClassHandler<Polymorphic> { type, annotation ->
-            NBT_TAGS.computeIfAbsent(annotation.baseClass) { ArrayList() }.add(type.kotlin)
-        }
 
         registerClassHandler<Init> { type, _ ->
             type.kotlin.objectInstance ?: throw IllegalArgumentException("${type.simpleName} must be an object!")
@@ -93,13 +102,6 @@ object HollowModProcessor {
                     }
                 }
             }
-        }
-        registerClassHandler<Registerable> { type, _ ->
-            ComponentDescriptorRegistry.registerAnnotated(type)
-        }
-        registerClassHandler<Runtime> { type, annotation ->
-            if (annotation.side == LogicalSide.CLIENT && !isPhysicalClient) return@registerClassHandler
-            ComponentRuntimeRegistry.registerAnnotated(type, annotation, handles)
         }
         registerMethodHandler<Init> { method, _ ->
             if (method.isStatic()) {
