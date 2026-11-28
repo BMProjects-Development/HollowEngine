@@ -1,0 +1,172 @@
+package ru.hollowhorizon.hollowengine.client.ui.entity
+
+import androidx.compose.runtime.*
+import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.SceneSourceSection
+import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectParts
+import ru.hollowhorizon.hollowengine.client.ui.inspector.DisclosureArrow
+import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
+import ru.hollowhorizon.hollowengine.client.ui.inspector.TextRow
+import ru.hollowhorizon.hollowengine.client.ui.inspector.Vec3Row
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneSource
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
+import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
+
+/**
+ * Displays and edits the selected entity's live [SceneObject] hierarchy inside [EntitySidebar]:
+ * tree navigation, child node creation/removal, `SceneSource` mounting, and child transforms.
+ */
+@Composable
+internal fun EntitySceneTreeSection(session: EntityEditorSession) {
+    session.sceneRevision
+    var expanded by remember(session.entityId) { mutableStateOf(true) }
+    val selected = session.selectedNode
+    val root = session.sceneRoot
+
+    Column(tags = listOf("ee-card")) {
+        Row(
+            tags = listOf("ee-card-head"),
+            modifier = Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
+                .onClick { expanded = !expanded },
+        ) {
+            Image(WorldObjectParts.nodeIcon(root), tags = listOf("ee-card-icon"))
+            Text(EntityEditorLang.sceneTree, tags = listOf("ee-card-title"), modifier = Modifier.grow(1f))
+            InspectorIconButton(EntityEditorIcons.ADD, EntityEditorLang.addNode) {
+                session.addChildNode(selected)
+                expanded = true
+            }
+            DisclosureArrow(expanded)
+        }
+
+        if (!expanded) return@Column
+
+        Column(tags = listOf("ee-tree-list")) {
+            SceneNodeRows(session, root, depth = 0)
+        }
+
+        if (!selected.isSynthetic) {
+            SceneSourceSection(
+                id = "entity-${session.entityId}-${selected.address}-source",
+                title = "hollowengine.gui.ide.objects.scene_source".lang,
+                placeholder = "hollowengine.gui.ide.objects.scene_source_placeholder".lang,
+                clearTooltip = "hollowengine.gui.ide.objects.scene_source_clear".lang,
+                current = selected.sceneSource?.location.orEmpty(),
+                canUse = { path -> !selected.hasSourceCycle(SceneSource(path)) },
+            ) { next ->
+                session.setSceneSource(selected, next?.let(::SceneSource))
+            }
+        }
+
+        if (selected !== root) {
+            SelectedNodeProperties(session, selected)
+        }
+    }
+}
+
+@Composable
+private fun SceneNodeRows(session: EntityEditorSession, node: SceneObject, depth: Int) {
+    if (node.isRemoved || !node.isPersistent || node.isSynthetic) return
+    val visibleChildren = node.children.filter { !it.isRemoved && it.isPersistent && !it.isSynthetic }
+    val isExpanded = node.address in session.expandedNodes
+    val isSelected = node === session.selectedNode
+    val isRoot = node === session.sceneRoot
+    val rowTags = buildList {
+        add("ee-tree-row")
+        if (isSelected) add("selected")
+        if (!node.enabled) add("disabled")
+    }
+
+    Row(
+        id = "ee-node-${node.address}",
+        tags = rowTags,
+        modifier = Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
+            .onClick { session.selectNode(node.address) },
+    ) {
+        if (depth > 0) Box(modifier = Modifier.size((depth * 12).px, 1.px))
+        if (visibleChildren.isNotEmpty()) {
+            Box(
+                id = "ee-node-toggle-${node.address}",
+                modifier = Modifier.size(14.px, 14.px).input(hoverable = true, clickable = true)
+                    .cursor(UiCursorShape.HAND)
+                    .onClick { session.toggleExpanded(node.address) },
+            ) {
+                DisclosureArrow(isExpanded)
+            }
+        } else {
+            Box(modifier = Modifier.size(14.px, 14.px))
+        }
+        Image(WorldObjectParts.nodeIcon(node), tags = listOf("ee-tree-icon"))
+        Text(
+            if (isRoot) EntityEditorLang.rootNode else WorldObjectParts.nodeLabel(node),
+            tags = listOf("ee-tree-label"),
+            modifier = Modifier.grow(1f),
+        )
+        if (!isRoot && node.createdId != null) {
+            InspectorIconButton(
+                if (node.enabled) EntityEditorIcons.EYE else EntityEditorIcons.EYE_OFF,
+                EntityEditorLang.nodeEnabled,
+            ) {
+                session.setNodeEnabled(node, !node.enabled)
+            }
+            InspectorIconButton(EntityEditorIcons.REMOVE, EntityEditorLang.removeNode, tags = listOf("ee-card-remove")) {
+                session.removeNode(node)
+            }
+        }
+    }
+
+    if (isExpanded) {
+        visibleChildren.forEach { child ->
+            key(child.address.toString()) {
+                SceneNodeRows(session, child, depth + 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectedNodeProperties(session: EntityEditorSession, node: SceneObject) {
+    val pose = session.nodePose(node)
+    val address = node.address.toString()
+
+    Column(tags = listOf("ee-card-body")) {
+        if (node.createdId != null) {
+            TextRow(
+                label = EntityEditorLang.nodeName,
+                value = node.name,
+                id = "ee-node-name-$address",
+            ) { updated ->
+                session.renameNode(node, updated)
+            }
+        }
+        Text(EntityEditorLang.nodeTransform, tags = listOf("insp-hint"))
+        Vec3Row(
+            label = EntityEditorLang.nodePosition,
+            value = Vec3f(pose.translation),
+            path = "/entity/node/$address/pos",
+        ) { next ->
+            session.setNodePose(node, TrsTransformF().setCompositionOf(next, pose.rotation, pose.scale))
+        }
+        Vec3Row(
+            label = EntityEditorLang.nodeRotation,
+            value = pose.rotation.eulerDegreesXyz(),
+            path = "/entity/node/$address/rot",
+            step = 1.0,
+        ) { next ->
+            session.setNodePose(
+                node,
+                TrsTransformF().setCompositionOf(pose.translation, eulerRotationXyz(next), pose.scale),
+            )
+        }
+        Vec3Row(
+            label = EntityEditorLang.nodeScale,
+            value = Vec3f(pose.scale),
+            path = "/entity/node/$address/scale",
+        ) { next ->
+            session.setNodePose(node, TrsTransformF().setCompositionOf(pose.translation, pose.rotation, next))
+        }
+    }
+}

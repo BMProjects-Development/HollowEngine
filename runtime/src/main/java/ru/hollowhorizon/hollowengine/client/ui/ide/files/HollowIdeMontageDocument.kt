@@ -62,7 +62,7 @@ class HollowIdeMontageDocument(bytes: ByteArray) : HollowIdeFileDocument {
 
     fun endGesture() = history.commit()
 
-    private fun restore(snapshot: Montage) = apply(snapshot.copy(tracks = montage.tracks))
+    private fun restore(snapshot: Montage) = apply(snapshot.copy(tracks = montage.tracks, bones = montage.bones))
 
     private fun apply(next: Montage) {
         montage = next

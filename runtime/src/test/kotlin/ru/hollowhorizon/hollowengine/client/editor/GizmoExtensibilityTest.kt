@@ -15,18 +15,9 @@ import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.vfx.VfxEmission
-import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxShape
-import ru.hollowhorizon.hollowengine.common.vfx.VfxShapeKind
-import ru.hollowhorizon.hollowengine.common.vfx.VfxValue
+import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.*
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import kotlin.test.*
 
 class GizmoExtensibilityTest {
     private val registeredHandles = ArrayList<ExtensionHandle>()

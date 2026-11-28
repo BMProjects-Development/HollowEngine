@@ -125,6 +125,7 @@ object WorldInspector {
             current.accept(state)
             current
         } else {
+            current?.close()
             WorldObjectParts.clear()
             EntityEditorSession(state).also { session = it }
         }
@@ -151,7 +152,7 @@ object WorldInspector {
 
     fun close() {
         val previous = session
-        previous?.closeSlots()
+        previous?.close()
         previous?.let { EntityEditorClient.forget(it.entityId) }
         session = null
         InspectorSelection.release(Source)
@@ -173,7 +174,7 @@ object WorldInspector {
         CompositionLocalProvider(
             LocalEntityEditorSession provides session,
             LocalInspectorHost provides session,
-            LocalInspectorSceneOwner provides session.entity?.sceneObjectOrNull,
+            LocalInspectorSceneOwner provides (session.entity?.sceneObjectOrNull ?: session.sceneRoot),
         ) {
             EntitySidebar(session, width = null)
             session.pendingPicker?.let { picker -> AssetPickerDialog(picker) { session.pendingPicker = null } }

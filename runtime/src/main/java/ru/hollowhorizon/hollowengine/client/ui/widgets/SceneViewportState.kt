@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.widgets
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import net.minecraft.world.phys.Vec3
@@ -43,25 +44,113 @@ class SceneViewportState(
     initialTargetY: Float = 0.7f,
     initialAxesFrame: QuatF = QuatF.IDENTITY,
 ) : OrbitCamera {
-    override var yaw by mutableStateOf(initialYaw)
-    override var pitch by mutableStateOf(initialPitch)
+    var viewRevision by mutableIntStateOf(0)
+        private set
+
+    private var yawValue by mutableStateOf(initialYaw)
+    private var pitchValue by mutableStateOf(initialPitch)
+    override var yaw: Float
+        get() = yawValue
+        set(value) {
+            if (yawValue == value) return
+            yawValue = value
+            viewRevision++
+        }
+    override var pitch: Float
+        get() = pitchValue
+        set(value) {
+            if (pitchValue == value) return
+            pitchValue = value
+            viewRevision++
+        }
     override val pitchLimit: Float get() = PITCH_LIMIT
     override var axesFrame: QuatF = initialAxesFrame
 
     private val zoomSpring = SpringZoom(initialDistance, MIN_DISTANCE, MAX_DISTANCE, perNotch = ZOOM_PER_NOTCH)
     val distance: Float get() = zoomSpring.value
 
-    var targetX by mutableStateOf(0f)
-    var targetY by mutableStateOf(initialTargetY)
-    var targetZ by mutableStateOf(0f)
+    private var targetXValue by mutableStateOf(0f)
+    private var targetYValue by mutableStateOf(initialTargetY)
+    private var targetZValue by mutableStateOf(0f)
+    var targetX: Float
+        get() = targetXValue
+        set(value) {
+            if (targetXValue == value) return
+            targetXValue = value
+            viewRevision++
+        }
+    var targetY: Float
+        get() = targetYValue
+        set(value) {
+            if (targetYValue == value) return
+            targetYValue = value
+            viewRevision++
+        }
+    var targetZ: Float
+        get() = targetZValue
+        set(value) {
+            if (targetZValue == value) return
+            targetZValue = value
+            viewRevision++
+        }
 
-    var showFloor by mutableStateOf(true)
-    var showWireframe by mutableStateOf(false)
-    var showBoundingBox by mutableStateOf(false)
-    var showSkeleton by mutableStateOf(false)
-    var showColliders by mutableStateOf(false)
-    var showComponentGizmos by mutableStateOf(true)
-    var autoRotate by mutableStateOf(false)
+    private var showFloorValue by mutableStateOf(true)
+    private var showWireframeValue by mutableStateOf(false)
+    private var showBoundingBoxValue by mutableStateOf(false)
+    private var showSkeletonValue by mutableStateOf(false)
+    private var showCollidersValue by mutableStateOf(false)
+    private var showComponentGizmosValue by mutableStateOf(true)
+    private var autoRotateValue by mutableStateOf(false)
+
+    var showFloor: Boolean
+        get() = showFloorValue
+        set(value) {
+            if (showFloorValue == value) return
+            showFloorValue = value
+            viewRevision++
+        }
+    var showWireframe: Boolean
+        get() = showWireframeValue
+        set(value) {
+            if (showWireframeValue == value) return
+            showWireframeValue = value
+            viewRevision++
+        }
+    var showBoundingBox: Boolean
+        get() = showBoundingBoxValue
+        set(value) {
+            if (showBoundingBoxValue == value) return
+            showBoundingBoxValue = value
+            viewRevision++
+        }
+    var showSkeleton: Boolean
+        get() = showSkeletonValue
+        set(value) {
+            if (showSkeletonValue == value) return
+            showSkeletonValue = value
+            viewRevision++
+        }
+    var showColliders: Boolean
+        get() = showCollidersValue
+        set(value) {
+            if (showCollidersValue == value) return
+            showCollidersValue = value
+            viewRevision++
+        }
+    var showComponentGizmos: Boolean
+        get() = showComponentGizmosValue
+        set(value) {
+            if (showComponentGizmosValue == value) return
+            showComponentGizmosValue = value
+            viewRevision++
+        }
+    var autoRotate: Boolean
+        get() = autoRotateValue
+        set(value) {
+            if (autoRotateValue == value) return
+            autoRotateValue = value
+            viewRevision++
+        }
 
     var selectedNode: () -> SceneObject? = { null }
     var selectedComponentId: () -> UUID? = { null }
@@ -88,9 +177,24 @@ class SceneViewportState(
     /** Optional emission gate predicate `(owner, bindingId, seconds)` for timeline-driven effects. */
     var effectEmitting: ((owner: SceneObject, bindingId: UUID, seconds: Float) -> Boolean)? = null
 
+    private var viewportWidthValue by mutableStateOf(0f)
+    private var viewportHeightValue by mutableStateOf(0f)
+
     /** Logical viewport size in panel pixels, updated when laid out or drawn. */
-    var viewportWidth by mutableStateOf(0f)
-    var viewportHeight by mutableStateOf(0f)
+    var viewportWidth: Float
+        get() = viewportWidthValue
+        set(value) {
+            if (viewportWidthValue == value) return
+            viewportWidthValue = value
+            viewRevision++
+        }
+    var viewportHeight: Float
+        get() = viewportHeightValue
+        set(value) {
+            if (viewportHeightValue == value) return
+            viewportHeightValue = value
+            viewRevision++
+        }
 
     private var dragYaw = 0f
     private var dragPitch = 0f
@@ -107,7 +211,9 @@ class SceneViewportState(
         val span = bounds.span.coerceAtLeast(MIN_FRAME_SPAN)
         val halfFov = tan(FIELD_OF_VIEW * 0.5f)
         val idealDistance = (span * 0.5f) / (share.coerceAtLeast(0.1f) * halfFov)
+        val before = zoomSpring.value
         zoomSpring.snapTo(idealDistance.coerceIn(MIN_DISTANCE, MAX_DISTANCE))
+        if (zoomSpring.value != before) viewRevision++
         return true
     }
 
@@ -134,11 +240,17 @@ class SceneViewportState(
     }
 
     /** Applies one mouse-wheel zoom notch through the smooth zoom spring. */
-    fun zoom(scrollY: Float) = zoomSpring.scroll(scrollY)
+    fun zoom(scrollY: Float) {
+        val before = zoomSpring.value
+        zoomSpring.scroll(scrollY)
+        if (zoomSpring.value != before) viewRevision++
+    }
 
     /** Advances zoom spring and optional turntable auto-rotation for [frameNanos]. */
     fun advanceCamera(frameNanos: Long) {
+        val before = zoomSpring.value
         zoomSpring.advance(frameNanos)
+        if (zoomSpring.value != before) viewRevision++
     }
 
     internal fun tickAutoRotate() {

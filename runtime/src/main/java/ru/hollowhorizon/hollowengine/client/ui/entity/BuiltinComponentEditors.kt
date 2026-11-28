@@ -46,7 +46,7 @@ internal object BuiltinComponentEditors {
 private fun BodyExtras(scope: ComponentEditorScope) {
     val session = LocalEntityEditorSession.current ?: return
     val body = scope.component as? BodyComponent ?: return
-    val root = session.entity?.sceneObjectOrNull ?: return
+    val root = session.entity?.sceneObjectOrNull ?: session.sceneRoot
     val pose = session.entity?.let { AttachmentRegistry.attachmentsOrNull(it)?.modelTransformOrNull }
     val fit = remember(root, root.branchRevision, pose, pose?.modCount) {
         fitEntityBox(root, pose?.matrixF ?: Mat4f.IDENTITY)
@@ -63,13 +63,15 @@ private fun BodyExtras(scope: ComponentEditorScope) {
 private fun formatSize(value: Float): String = "%.2f".format(Locale.ROOT, value)
 
 /**
- * The clips the entity's own model offers, as switches on an [AnimatorComponent].
+ * The clips the selected node's model offers, as switches on an [AnimatorComponent].
  */
 @Composable
 private fun AnimatorExtras(scope: ComponentEditorScope) {
     val session = LocalEntityEditorSession.current ?: return
     val component = scope.component as? AnimatorComponent ?: return
-    val modelPath = session.entity?.sceneObjectOrNull?.sceneModels()?.firstOrNull()?.model ?: return
+    val modelPath = session.selectedNode.sceneModels().firstOrNull()?.model
+        ?: session.entity?.sceneObjectOrNull?.sceneModels()?.firstOrNull()?.model
+        ?: return
     val location = remember(modelPath) { ResourceLocation.tryParse(modelPath) } ?: return
     val model by remember(location) { HollowModelManager.getOrCreate(location) }.collectAsState()
     val names = model.animations.map { it.name }.sorted()

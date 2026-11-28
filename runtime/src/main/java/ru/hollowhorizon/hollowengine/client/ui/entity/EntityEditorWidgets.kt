@@ -21,6 +21,8 @@ internal object EntityEditorIcons {
     const val COMPONENT = "hollowengine:textures/gui/icons/box.svg"
     const val CLOSE = "hollowengine:textures/gui/icons/cross.svg"
     const val STATE = "hollowengine:textures/gui/icons/state.svg"
+    const val EYE = "hollowengine:textures/gui/icons/timeline/eye.svg"
+    const val EYE_OFF = "hollowengine:textures/gui/icons/timeline/eye_off.svg"
 }
 
 internal object EntityEditorLang {
@@ -31,7 +33,9 @@ internal object EntityEditorLang {
     val scripts: String get() = (ROOT + "scripts").lang
     val addComponent: String get() = (ROOT + "add_component").lang
     val add: String get() = (ROOT + "add").lang
+    val addNode: String get() = (ROOT + "add_node").lang
     val remove: String get() = (ROOT + "remove").lang
+    val removeNode: String get() = (ROOT + "remove_node").lang
     val refresh: String get() = (ROOT + "refresh").lang
     val search: String get() = (ROOT + "search").lang
     val searchHint: String get() = (ROOT + "search_hint").lang
@@ -56,10 +60,20 @@ internal object EntityEditorLang {
     val statComponents: String get() = (ROOT + "stat_components").lang
     val statScripts: String get() = (ROOT + "stat_scripts").lang
     val statHealth: String get() = (ROOT + "stat_health").lang
+    val statNodes: String get() = (ROOT + "stat_nodes").lang
     val autoRotate: String get() = (ROOT + "auto_rotate").lang
     val resetView: String get() = (ROOT + "reset_view").lang
     val busy: String get() = (ROOT + "busy").lang
     val playerItems: String get() = (ROOT + "player_items").lang
+    val sceneTree: String get() = (ROOT + "scene_tree").lang
+    val rootNode: String get() = (ROOT + "root_node").lang
+    val nodeEnabled: String get() = (ROOT + "node_enabled").lang
+    val nodeName: String get() = (ROOT + "node_name").lang
+    val nodeTransform: String get() = (ROOT + "node_transform").lang
+    val nodePosition: String get() = (ROOT + "node_position").lang
+    val nodeRotation: String get() = (ROOT + "node_rotation").lang
+    val nodeScale: String get() = (ROOT + "node_scale").lang
+    val toggleEnabled: String get() = (ROOT + "toggle_enabled").lang
 }
 
 /** Spins while the editor waits for the server to answer. */

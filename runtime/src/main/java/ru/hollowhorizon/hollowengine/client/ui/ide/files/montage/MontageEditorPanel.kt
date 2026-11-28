@@ -1,8 +1,12 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.montage
 
 import androidx.compose.runtime.*
+import com.mojang.blaze3d.systems.RenderSystem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.client.editor.*
+import ru.hollowhorizon.hollowengine.client.history.UndoKeys
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
@@ -34,9 +38,11 @@ import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val AutoSaveDelayMillis = 900L
+private const val BONE_PICK_DRAG_THRESHOLD_SQ = 16f
 
 private const val PlayIcon = "hollowengine:textures/gui/icons/timeline/play.svg"
 private const val PauseIcon = "hollowengine:textures/gui/icons/timeline/pause.svg"
+private const val RecordIcon = "hollowengine:textures/gui/icons/timeline/record.svg"
 private const val SkeletonIcon = "hollowengine:textures/gui/icons/rig/skeleton.svg"
 private const val ColliderIcon = "hollowengine:textures/gui/icons/rig/colliders.svg"
 private const val KeyIcon = "hollowengine:textures/gui/icons/timeline/key_add.svg"
@@ -55,10 +61,17 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
     LaunchedEffect(document.revision, model) {
         file.updateDirty(document.isModified)
         state.syncModel()
+        state.frameIfNeeded(model)
         session.sync(model)
         if (!document.isModified) return@LaunchedEffect
         delay(AutoSaveDelayMillis.milliseconds)
         if (document.isModified && file.save() && !file.isRemote) state.publish()
+    }
+
+    DisposableEffect(state) {
+        onDispose {
+            RenderSystem.recordRenderCall { state.close() }
+        }
     }
 
     LaunchedEffect(document) {
@@ -67,6 +80,7 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
             withFrameNanos { now ->
                 val delta = if (last == 0L) 0f else ((now - last) / 1e9f).coerceIn(0f, 0.1f)
                 last = now
+                viewer.viewport.advanceCamera(now)
                 if (session.timeline.isPlaying) session.timeline.onUpdate(delta)
                 state.frame++
             }
@@ -88,12 +102,15 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
         decal != null && key == "$expectedBone/${entry.key.id}"
     }
 
-    LaunchedEffect(state.selectedPath, state.selectedComponent, document.revision) {
+    LaunchedEffect(state.selectedPath, state.selectedComponent) {
         if (state.pick is MontagePick.Clip || state.pick is MontagePick.Playback) {
             session.timeline.selectSegment(null, null)
         }
-        if (state.selectedPath.isEmpty() && state.selectedComponent == null && state.sceneLane != null) return@LaunchedEffect
         state.sceneLane = null
+    }
+
+    LaunchedEffect(state.selectedPath, state.selectedComponent, document.revision) {
+        if (state.selectedPath.isEmpty() && state.selectedComponent == null && state.sceneLane != null) return@LaunchedEffect
         val path = state.selectedPath
         val components = session.componentEntries().filter { it.key.path == path }.map { it.key }
         val activeComponent = state.selectedComponent?.takeIf { key -> components.any { it == key } }
@@ -141,6 +158,22 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
         )
     }
 
+    val gizmo = state.gizmo
+    val gizmoHost = remember(state) { MontageSceneGizmoHost(state) }
+    val gizmoTarget: () -> GizmoTarget? = {
+        val node = state.nodeAt(state.selectedPath)
+        if (node == null || node === viewer.mount.sceneRoot || state.selectedPath.isEmpty() || viewer.viewport.viewportWidth <= 1f) {
+            null
+        } else {
+            viewer.viewport.captureProjector(gizmo.projector)
+            MontageBoneGizmoTarget(session, node)
+        }
+    }
+    val cameraTurn = remember(viewer) { OrbitCameraTurn(viewer) }
+    var pressX by remember(viewer) { mutableStateOf(0f) }
+    var pressY by remember(viewer) { mutableStateOf(0f) }
+    var pressButton by remember(viewer) { mutableStateOf(-1) }
+
     Column(
         tags = listOf("ide-file-panel"),
         modifier = Modifier.style(AnimatorStylesheet).background(AnimatorColors.Canvas).focusScope()
@@ -161,32 +194,154 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
             )
         }
         Box(
+            id = "montage-viewport-${file.path}",
             mode = UiBoxMode.STACK,
-            modifier = Modifier.size(100.percent, 0.px).grow(1f).onPlaced { state.viewportRect = it }.onHover { event ->
-                    state.pointerX = event.x
-                    state.pointerY = event.y
+            modifier = Modifier.size(100.percent, 0.px).grow(1f).clip()
+                .onPlaced { rect ->
+                    state.viewportRect = rect
+                    viewer.viewport.viewportWidth = rect.width
+                    viewer.viewport.viewportHeight = rect.height
+                }
+                .input(hoverable = true, draggable = true)
+                .cursor(UiCursorShape.HAND)
+                .focus()
+                .onKeyInput { input ->
+                    if (input.repeat) return@onKeyInput
+                    if (!gizmo.isBusy && HollowKeys.INSERT_KEY.matches(input)) {
+                        state.keyMenu = state.pointerMenuRect()
+                        input.consume()
+                        return@onKeyInput
+                    }
+                    val idle = !gizmo.isBusy
+                    viewer.viewport.captureProjector(gizmo.projector)
+                    val taken = idle && UndoKeys.handle(
+                        document.history,
+                        input.key,
+                        input.modifiers,
+                    ) || idle && cameraTurn.handleKey(input.key, input.modifiers) || gizmo.key(
+                        gizmoTarget(),
+                        input.key,
+                        input.modifiers,
+                        state.pointerX,
+                        state.pointerY,
+                    )
+                    if (!gizmo.isBusy) state.readout = null
+                    if (taken) input.consume()
+                }
+                .onPress { event ->
+                    state.pointerX = event.localX
+                    state.pointerY = event.localY
+                    state.readout = null
+                    pressX = event.localX
+                    pressY = event.localY
+                    pressButton = event.button
+                    viewer.viewport.captureProjector(gizmo.projector)
+                    if (gizmo.press(gizmoTarget(), event.localX, event.localY, event.button, gizmoHost)) {
+                        event.consume()
+                        return@onPress
+                    }
+                    viewer.viewport.beginCameraDrag()
+                }
+                .onDrag { event ->
+                    when {
+                        gizmo.drag != null || gizmo.customDrag != null -> {
+                            viewer.viewport.captureProjector(gizmo.projector)
+                            gizmo.dragTo(event.localX, event.localY, event.modifiers)
+                            state.readout = gizmo.readout()
+                        }
+
+                        event.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT -> {
+                            viewer.viewport.pan(event.dragTotalX, event.dragTotalY)
+                        }
+
+                        else -> {
+                            viewer.viewport.orbit(event.dragTotalX, event.dragTotalY)
+                        }
+                    }
+                    event.consume()
+                }
+                .onRelease { event ->
+                    val releasedGizmo = gizmo.release()
+                    state.readout = null
+                    if (!releasedGizmo && pressButton == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                        val dx = event.localX - pressX
+                        val dy = event.localY - pressY
+                        if (dx * dx + dy * dy <= BONE_PICK_DRAG_THRESHOLD_SQ) {
+                            val hits = viewer.bonesAt(event.localX, event.localY)
+                            val picked = if (hits.isEmpty()) {
+                                null
+                            } else {
+                                val current = state.nodeAt(state.selectedPath)
+                                val currentIdx = hits.indexOfFirst { it === current }
+                                if (currentIdx >= 0 && hits.size > 1) hits[(currentIdx + 1) % hits.size] else hits.first()
+                            }
+                            val path = picked?.let { PrefabOpEditor.relativePath(viewer.mount.sceneRoot, it) }.orEmpty()
+                            state.pick = null
+                            state.select(path, null)
+                        }
+                    }
+                    pressButton = -1
+                }
+                .onHover { event ->
+                    state.pointerX = event.localX
+                    state.pointerY = event.localY
+                    viewer.viewport.captureProjector(gizmo.projector)
+                    if (gizmo.moveTo(event.localX, event.localY, event.modifiers)) {
+                        state.readout = gizmo.readout()
+                    } else {
+                        gizmo.hover(gizmoTarget(), event.localX, event.localY, gizmoHost)
+                    }
+                }
+                .onExit {
+                    gizmo.clearHover()
+                }
+                .onScroll { event ->
+                    viewer.zoomBy(event.scrollY)
+                    event.consume()
+                }
+                .drawBehind(
+                    key = listOf(
+                        viewer.viewport.viewRevision,
+                        document.revision,
+                        state.frame,
+                        model,
+                        viewer.nodeVisibilityRevision,
+                    ),
+                ) {
+                    viewer.draw(this)
                 },
         ) {
-            key(viewer) {
-                Model(
-                    state = viewer,
-                    id = "montage-viewport-${file.path}",
-                    modifier = Modifier.size(100.percent, 100.percent).input(hoverable = true, clickable = true)
-                        .onClick { event ->
-                            if (event.button != 0) return@onClick
-                            val hit = viewer.bonesAt(event.localX, event.localY).firstOrNull()
-                            val path = hit?.let { PrefabOpEditor.relativePath(viewer.mount.sceneRoot, it) }.orEmpty()
-                            state.select(path, null)
-                        },
-                )
-            }
-            val cameraTurn = remember(viewer) { OrbitCameraTurn(viewer) }
+            GizmoPointerWrap(gizmo, state.viewportRect, state.pointerX, state.pointerY)
+            val gizmoKey = listOf(
+                viewer.viewport.viewRevision,
+                gizmo.drawRevision,
+                document.revision,
+                state.frame,
+                state.selectedPath,
+                state.selectedComponent,
+                state.showColliders,
+                session.timeline.isRecording,
+            )
+            Box(
+                modifier = Modifier.size(100.percent, 100.percent).inputTransparent().drawBehind(key = gizmoKey) {
+                    viewer.viewport.captureProjector(gizmo.projector)
+                    gizmo.draw(this, gizmoTarget(), gizmoHost)
+                },
+            )
             ViewAxes(cameraTurn, Modifier.align(UiAlign.END, UiAlign.START).margin(8.px).focusScope())
+            GizmoRotationHint(gizmo, Modifier.align(UiAlign.START, UiAlign.END).margin(8.px))
             Toolbar(state)
             KeyInsertMenu(
                 state.keyMenu,
                 onPick = { parts -> session.keyPicked(state.selectedPath, state.selectedComponent, parts) }) {
                 state.keyMenu = null
+            }
+            state.readout?.let { readout ->
+                Text(
+                    readout.text,
+                    tags = listOf("vfx-gizmo-readout"),
+                    modifier = Modifier.position((readout.x + 10f).px, (readout.y - 20f).px).inputTransparent(),
+                )
             }
             if (document.montage.previewModel.isBlank()) Text(
                 montageText("no_preview_model"),
@@ -207,6 +362,12 @@ private fun Toolbar(state: MontageEditorState) {
             iconSize = 12f,
             active = timeline.isPlaying,
         ) { timeline.isPlaying = !timeline.isPlaying }
+        IconButton(
+            icon = RecordIcon,
+            tooltip = montageText("record_auto_key"),
+            iconSize = 12f,
+            active = timeline.isRecording,
+        ) { timeline.isRecording = !timeline.isRecording }
         IconButton(PREVIEW_RESET_ICON, playbackText("preview_reset"), iconSize = 12f) { state.preview.reset() }
         IconButton(KeyIcon, HollowKeys.INSERT_KEY.hint(montageText("key_picked")), iconSize = 12f) {
             state.session.keyPicked(state.selectedPath, state.selectedComponent)
@@ -227,6 +388,7 @@ private fun Toolbar(state: MontageEditorState) {
         ) {
             state.showColliders = !state.showColliders
         }
+        GizmoToolbarButtons("montage-gizmo-${System.identityHashCode(state)}")
     }
 }
 
@@ -245,6 +407,9 @@ internal class MontageEditorState(val document: HollowIdeMontageDocument, privat
     var viewportRect: UiRect = UiRect.Zero
     var pointerX: Float = Float.NaN
     var pointerY: Float = Float.NaN
+    var readout by mutableStateOf<GizmoReadout?>(null)
+    val gizmo = GizmoSession(GizmoProjector(), GizmoSnapping.MODEL)
+    private var framedModel: String? = null
 
     var selectedPath by mutableStateOf<List<ScenePathSegment>>(emptyList())
         private set
@@ -289,9 +454,20 @@ internal class MontageEditorState(val document: HollowIdeMontageDocument, privat
     var frame by mutableStateOf(0L)
 
     fun select(path: List<ScenePathSegment>, component: MontageComponentKey? = null) {
+        gizmo.settle()
         selectedPath = path
         selectedComponent = component
         sceneLane = null
+    }
+
+    fun frameIfNeeded(model: Any?) {
+        if (model == null || framedModel == previewModel) return
+        if (viewer.frame()) framedModel = previewModel
+    }
+
+    fun close() {
+        gizmo.cancel()
+        viewer.close()
     }
 
     fun nodeAt(path: List<ScenePathSegment>): SceneObject? {
@@ -313,8 +489,12 @@ internal class MontageEditorState(val document: HollowIdeMontageDocument, privat
     fun syncModel() {
         val wanted = document.montage.previewModel
         if (wanted == previewModel) return
+        val previous = viewer
         previewModel = wanted
+        framedModel = null
+        gizmo.cancel()
         viewer = viewerFor(wanted)
+        RenderSystem.recordRenderCall { previous.close() }
     }
 
     /** Hands the saved montage to both sides, so what plays it in the world plays it as it is now. */
