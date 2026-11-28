@@ -444,3 +444,57 @@
 .ee-attribute-choice { size: 100% fit; min-height: 22px; padding: 4px 6px; border-radius: $radius-small; }
 .ee-attribute-choice:hover { background: $bg-hover; }
 .ee-attribute-choice-label { size: 100% fit; font-size: 9px; foreground: $text; wrap: false; text-overflow: dots; }
+
+/* ---- scene hierarchy ---- */
+
+.ee-tree-list {
+    size: 100% fit;
+    gap: 2px;
+}
+
+.ee-tree-row {
+    size: 100% fit;
+    min-height: 22px;
+    gap: 4px;
+    padding: 2px 5px;
+    align-items: start center;
+    border-radius: $radius;
+    border: 1px transparent;
+    hoverable: true;
+    clickable: true;
+    transition: background 120ms ease-out, border 120ms ease-out;
+}
+
+.ee-tree-row:hover {
+    background: $bg-hover;
+}
+
+.ee-tree-row.selected {
+    background: $row-selected;
+    border: 1px $accent;
+}
+
+.ee-tree-row.disabled .ee-tree-label {
+    foreground: $text-muted;
+}
+
+.ee-tree-icon {
+    size: 12px 12px;
+    tint: $text-muted;
+}
+
+.ee-tree-row.selected .ee-tree-icon {
+    tint: $accent;
+}
+
+.ee-tree-label {
+    size: fit fit;
+    font-size: 9px;
+    foreground: $text;
+    wrap: false;
+    text-overflow: dots;
+}
+
+.ee-tree-row.selected .ee-tree-label {
+    foreground: $text-strong;
+}

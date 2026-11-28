@@ -6,17 +6,12 @@ import androidx.compose.runtime.*
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.JsonObject
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.SceneSourceSection
-import ru.hollowhorizon.hollowengine.client.ui.ide.WorldSceneComponentEditor
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextFieldMode
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
-import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorInfo
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorJson
 import ru.hollowhorizon.hollowengine.common.attachments.editor.toDescriptor
-import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
-import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 
 @Composable
 internal fun EntitySidebar(session: EntityEditorSession, width: Float?) {
@@ -104,24 +99,12 @@ private fun SidebarSearch(session: EntityEditorSession) {
 private fun ComponentsTab(session: EntityEditorSession) {
     val query = session.query
     val entries = session.entries.filter { entry -> matchesComponent(entry, query) }
-    val worldObject = session.entity as? WorldObjectEntity
-    val worldRoot = worldObject?.sceneObjectOrNull
 
-    if (worldObject != null && worldRoot != null && query.isBlank()) {
-        WorldSceneComponentEditor.revision
-        SceneSourceSection(
-            id = "entity-${session.entityId}-source",
-            title = "hollowengine.gui.ide.objects.scene_source".lang,
-            placeholder = "hollowengine.gui.ide.objects.scene_source_placeholder".lang,
-            clearTooltip = "hollowengine.gui.ide.objects.scene_source_clear".lang,
-            current = worldRoot.sceneSource?.location.orEmpty(),
-            canUse = { path -> !worldRoot.hasSourceCycle(SceneSource(path)) },
-        ) { next ->
-            WorldSceneComponentEditor.setSource(worldObject, worldRoot, next?.let(::SceneSource))
-        }
+    if (query.isBlank()) {
+        EntitySceneTreeSection(session)
     }
 
-    if (session.hasSlots) {
+    if (session.hasSlots && session.isRootSelected) {
         InspectorButton(
             label = EntityEditorLang.inventory,
             icon = EntityEditorIcons.COMPONENT,
@@ -130,12 +113,15 @@ private fun ComponentsTab(session: EntityEditorSession) {
     }
 
     if (entries.isEmpty()) {
-        if (worldObject == null || query.isNotBlank()) Text(EntityEditorLang.nothingFound, tags = listOf("insp-hint"))
+        if (query.isNotBlank() || session.sceneRoot.sceneSource == null) {
+            Text(EntityEditorLang.nothingFound, tags = listOf("insp-hint"))
+        }
         return
     }
 
     entries.forEach { entry ->
-        key(entry.id.toString()) { ComponentCard(session, entry, query) }
+        val entryKey = entry.instanceId?.toString() ?: entry.id.toString()
+        key(entryKey) { ComponentCard(session, entry, query) }
     }
 }
 
@@ -155,8 +141,9 @@ private fun ComponentCard(session: EntityEditorSession, entry: ComponentEntry, q
     val descriptor = entry.serializer.descriptor
     if (ComponentLabels.isHidden(descriptor)) return
 
-    var expanded by remember(entry.id) { mutableStateOf(false) }
-    var draft by remember(entry.id) { mutableStateOf<JsonObject?>(null) }
+    val entryKey = entry.instanceId?.toString() ?: entry.id.toString()
+    var expanded by remember(entryKey) { mutableStateOf(false) }
+    var draft by remember(entryKey) { mutableStateOf<JsonObject?>(null) }
 
     val document = draft ?: entry.json ?: return
     val name = ComponentLabels.componentName(entry.id, descriptor)
@@ -189,6 +176,12 @@ private fun ComponentCard(session: EntityEditorSession, entry: ComponentEntry, q
                     modifier = Modifier.input(hoverable = true).tooltipOnHover(EntityEditorLang.virtualHint))
             } else {
                 InspectorIconButton(
+                    if (entry.enabled) EntityEditorIcons.EYE else EntityEditorIcons.EYE_OFF,
+                    EntityEditorLang.toggleEnabled,
+                ) {
+                    session.setComponentEnabled(entry, !entry.enabled)
+                }
+                InspectorIconButton(
                     EntityEditorIcons.REMOVE,
                     EntityEditorLang.remove,
                     tags = listOf("ee-card-remove")
@@ -204,7 +197,7 @@ private fun ComponentCard(session: EntityEditorSession, entry: ComponentEntry, q
         ComponentLabels.componentDescription(descriptor)?.let { Text(it, tags = listOf("insp-hint")) }
 
         val extras = ComponentEditors.of(entry.id)
-        val scope = remember(entry.id, document) { ComponentEditorScope(entry, document, apply) }
+        val scope = remember(entryKey, document) { ComponentEditorScope(entry, document, apply) }
 
         Column(tags = listOf("ee-card-body")) {
             if (extras != null && extras.before) extras.content(scope)
@@ -213,7 +206,7 @@ private fun ComponentCard(session: EntityEditorSession, entry: ComponentEntry, q
                     owner = entry.id,
                     descriptor = descriptor,
                     value = document,
-                    path = "/${entry.id}",
+                    path = "/$entryKey",
                     query = if (nameMatches) "" else query,
                     onChange = apply,
                 )

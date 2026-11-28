@@ -510,7 +510,38 @@ internal class MontageTimelineSession(
      * Starts animating [field], with a key at the playhead holding what it is now, so it is written by the
      * timeline from then on; or, when it is animated, takes its keys away and lets the authored value back.
      */
-    fun toggle(key: MontageComponentKey, field: String) = toggle(fieldId(key, field))
+    fun toggle(key: MontageComponentKey, field: String) {
+        val shown = componentEntry(key)?.let { shownSpec(key, it.spec) }
+        val values = shown?.let { ComponentFields.read(it, field) }
+        toggle(fieldId(key, field), values)
+        if (isAnimated(key, field)) releaseField(key, field)
+    }
+
+    /** Whether [bone] has held pose or visibility edits waiting at the playhead. */
+    fun hasHeldBone(bone: String): Boolean {
+        if (!holding) return false
+        if (bone in heldVisibility) return true
+        val held = heldBones[bone] ?: return false
+        return PoseParts.any { property ->
+            val heldValue = when (property) {
+                MontageBoneProperty.POSITION -> held.position
+                MontageBoneProperty.ROTATION -> held.rotation.eulerDegreesXyz()
+                MontageBoneProperty.SCALE -> held.scale
+                MontageBoneProperty.VISIBLE -> Vec3f.ZERO
+            }
+            val keyed = keyedValue(bone, property)
+            abs(heldValue.x - keyed.x) > EPSILON ||
+                abs(heldValue.y - keyed.y) > EPSILON ||
+                abs(heldValue.z - keyed.z) > EPSILON
+        }
+    }
+
+    /** Whether component [key] has held animatable field edits waiting at the playhead. */
+    fun hasHeldComponent(key: MontageComponentKey): Boolean = holding && key in heldFields
+
+    fun beginEditGesture() = document.beginGesture()
+
+    fun endEditGesture() = document.endGesture()
 
     /** Keys [value] for [field] at the playhead, in the channels it changes; [shown] is what it held before. */
     fun keyField(key: MontageComponentKey, field: String, value: FloatArray, shown: FloatArray) {
@@ -533,7 +564,18 @@ internal class MontageTimelineSession(
 
     fun toggleBone(bone: String, property: MontageBoneProperty) {
         touchBone(bone)
-        toggle(boneId(bone, property))
+        val values = if (property == MontageBoneProperty.VISIBLE) {
+            floatArrayOf(if (isBoneShown(bone)) 1f else 0f)
+        } else {
+            val current = boneValue(bone, property)
+            floatArrayOf(current.x, current.y, current.z)
+        }
+        toggle(boneId(bone, property), values)
+        if (property == MontageBoneProperty.VISIBLE && isBoneAnimated(bone, property)) {
+            heldVisibility.remove(bone)
+        } else if (!hasHeldBone(bone)) {
+            heldBones.remove(bone)
+        }
     }
 
     /** Where the montage has [property] of [bone] at the playhead: what is held there, what its keys say, or the rest. */
@@ -746,6 +788,11 @@ internal class MontageTimelineSession(
             pinned += property.id
             hidden -= property.id
             timeline.addKeyframes(property, timeline.currentTime, values)
+            fieldTargets[property.id]?.let { (fieldKey, fieldName) -> releaseField(fieldKey, fieldName) }
+        }
+        if (entry == null && path.isNotEmpty()) {
+            val bone = path.last().name
+            if (!hasHeldBone(bone)) heldBones.remove(bone)
         }
         document.endGesture()
         commit()
@@ -756,7 +803,7 @@ internal class MontageTimelineSession(
 
     fun toggleWeight(clip: String) = toggle(weightId(clip))
 
-    private fun toggle(id: String) {
+    private fun toggle(id: String, values: FloatArray? = null) {
         val property = propertyOf(id) ?: return
         if (property.isKeyed()) {
             timeline.clearSelection()
@@ -765,7 +812,7 @@ internal class MontageTimelineSession(
         } else {
             pinned += property.id
             hidden -= property.id
-            timeline.addKeyframes(property, timeline.currentTime)
+            timeline.addKeyframes(property, timeline.currentTime, values)
         }
         commit()
         applyListing()
@@ -781,8 +828,9 @@ internal class MontageTimelineSession(
         group.children.forEach(::applyListing)
         val key = groupKeys[group]
         val shown = key == null || !onlySelectedState || key in selection
+        val isPicked = pickedGroup != null && key == pickedGroup
         group.properties.forEach { property ->
-            property.isListed = shown && property.id !in hidden && (property.isKeyed() || property.id in pinned)
+            property.isListed = shown && property.id !in hidden && (property.isKeyed() || property.id in pinned || isPicked)
         }
         group.isListed = shown && key != null && key in touched
         group.lanes.forEach { it.isListed = group.isListed }
@@ -1131,10 +1179,10 @@ private fun KeyParts.covers(property: MontageBoneProperty): Boolean = when (this
     KeyParts.ALL -> true
 }
 
-/** Whether these parts take the component field [name]; everything means what is placed and what is animated. */
+/** Whether these parts take the component field [name]; everything means all animatable fields. */
 private fun KeyParts.covers(name: String, keyed: Boolean): Boolean = when (this) {
     KeyParts.LOCATION -> name == "offset"
     KeyParts.ROTATION -> name == "rotation"
     KeyParts.SCALE -> name == "scale"
-    KeyParts.ALL -> keyed || name in PLACEMENT
+    KeyParts.ALL -> true
 }

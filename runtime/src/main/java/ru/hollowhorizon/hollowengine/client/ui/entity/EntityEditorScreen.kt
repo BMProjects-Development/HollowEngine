@@ -46,10 +46,14 @@ internal class EntityEditorScreen(
 
     @Composable
     override fun Content() {
+        DisposableEffect(session) {
+            onDispose { session.close() }
+        }
+        session.sceneRevision
         CompositionLocalProvider(
             LocalEntityEditorSession provides session,
             LocalInspectorHost provides session,
-            LocalInspectorSceneOwner provides session.entity?.sceneObjectOrNull,
+            LocalInspectorSceneOwner provides (session.entity?.sceneObjectOrNull ?: session.sceneRoot),
         ) {
             var sidebarWidth by remember { mutableStateOf(320f) }
 
@@ -88,7 +92,7 @@ internal class EntityEditorScreen(
     }
 
     override fun removed() {
-        session.closeSlots()
+        session.close()
         super.removed()
     }
 
@@ -119,6 +123,7 @@ private fun SidebarSplitter(width: Float, onWidthChange: (Float) -> Unit) {
 private fun EntityViewport(session: EntityEditorSession) {
     val entity = session.entity
     val view = session.view
+    var dragStart by remember(session) { mutableStateOf<UiEntityView?>(null) }
 
     LaunchedEffect(session) {
         while (true) {
@@ -130,22 +135,31 @@ private fun EntityViewport(session: EntityEditorSession) {
     }
 
     Box(
+        id = "ee-viewport-${session.entityId}",
         tags = listOf("ee-viewport"),
         modifier = Modifier.input(hoverable = true, draggable = true)
-            .onDrag { event ->
+            .onPress {
                 session.autoRotate = false
-                if (event.button == 1) {
-                    session.view = session.view.copy(
-                        offsetX = session.view.offsetX + event.deltaX,
-                        offsetY = session.view.offsetY + event.deltaY,
+                dragStart = session.view
+            }
+            .onDrag { event ->
+                val start = dragStart ?: return@onDrag
+                session.autoRotate = false
+                session.view = if (event.button == 1) {
+                    start.copy(
+                        offsetX = start.offsetX + event.dragTotalX,
+                        offsetY = start.offsetY + event.dragTotalY,
                     )
                 } else {
-                    session.view = session.view.copy(
-                        yaw = (session.view.yaw - event.deltaX / 2f) % 360f,
-                        pitch = (session.view.pitch - event.deltaY / 2f).coerceIn(-75f, 75f),
+                    start.copy(
+                        yaw = (start.yaw - event.dragTotalX / 2f) % 360f,
+                        pitch = (start.pitch - event.dragTotalY / 2f).coerceIn(-75f, 75f),
                     )
                 }
                 event.consume()
+            }
+            .onRelease {
+                dragStart = null
             }
             .onScroll { event ->
                 val factor = if (event.scrollY > 0f) 0.9f else 1.1f
@@ -198,6 +212,9 @@ private fun ToolbarToggle(icon: String, tooltip: String, active: Boolean, onTogg
 private fun ViewportStats(session: EntityEditorSession) {
     val entity = session.entity
     Column(tags = listOf("ee-stats")) {
+        if (session.totalSceneNodes > 1) {
+            StatRow(EntityEditorLang.statNodes, session.totalSceneNodes.toString())
+        }
         StatRow(EntityEditorLang.statComponents, session.entries.size.toString())
         StatRow(EntityEditorLang.statScripts, session.attachedScripts.size.toString())
         (entity as? LivingEntity)?.let { living ->

@@ -267,11 +267,16 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
     }
 
     val gizmoKey = listOf(
-        preview.yaw, preview.pitch, preview.distance, preview.targetX, preview.targetY, preview.targetZ,
-        preview.viewportWidth, preview.viewportHeight, preview.time, preview.showShape, preview.revision,
-        prefabDoc.revision, selected, state.selectedComponent, hasTimeline,
-        GizmoSettings.modes, GizmoSettings.orientation, state.session.timeline.isRecording,
-        session.hovered, session.hoveredCustom, session.drag, session.customDrag, session.keyboard,
+        preview.viewport.viewRevision,
+        session.drawRevision,
+        prefabDoc.revision,
+        preview.revision,
+        preview.time,
+        preview.showShape,
+        selected,
+        state.selectedComponent,
+        hasTimeline,
+        state.session.timeline.isRecording,
     )
 
     Box(

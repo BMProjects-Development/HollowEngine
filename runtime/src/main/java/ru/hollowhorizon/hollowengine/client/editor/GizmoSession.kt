@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.editor
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.lwjgl.glfw.GLFW
@@ -63,6 +64,12 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
     var keyboard by mutableStateOf<GizmoKeyboardTransform?>(null)
         private set
 
+    var interactionRevision by mutableIntStateOf(0)
+        private set
+
+    /** Combined revision of pointer/keyboard interaction and shared [GizmoSettings], for draw keys. */
+    val drawRevision: Int get() = interactionRevision * 31 + GizmoSettings.revision
+
     private var held: GizmoTarget? = null
 
     /** How far the pointer of a keyboard transform was moved by wrapping around the view, added back to it. */
@@ -98,6 +105,8 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
 
     fun hover(target: GizmoTarget?, x: Float, y: Float, sceneHost: SceneGizmoHost? = null) {
         if (isBusy) return
+        val prevHovered = hovered
+        val prevCustom = hoveredCustom
         val custom = GizmoPicker.pickCustom(customFrame(sceneHost).handles, x, y)
         if (custom != null) {
             hoveredCustom = custom.id
@@ -106,11 +115,14 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
             hoveredCustom = null
             hovered = handleAt(target, x, y)?.id
         }
+        if (hovered != prevHovered || hoveredCustom != prevCustom) interactionRevision++
     }
 
     fun clearHover() {
+        if (hovered == null && hoveredCustom == null) return
         hovered = null
         hoveredCustom = null
+        interactionRevision++
     }
 
     /**
@@ -131,6 +143,7 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
             val started = customHandle.beginDrag(projector, x, y)
             if (started != null) {
                 customDrag = started
+                interactionRevision++
                 return true
             }
         }
@@ -139,17 +152,23 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
         held = target
         target.beginEdit()
         drag = manipulator.begin(handle, target.values, x, y)
+        interactionRevision++
         return true
     }
 
     /** The dragged handle follows the pointer; false when nothing is dragged. */
     fun dragTo(x: Float, y: Float, modifiers: Int): Boolean {
         customDrag?.let { active ->
-            return active.update(projector, manipulator.snapping, x, y, modifiers)
+            val moved = active.update(projector, manipulator.snapping, x, y, modifiers)
+            if (moved) interactionRevision++
+            return moved
         }
         val activeDrag = drag ?: return false
         val target = held ?: return false
-        manipulator.update(activeDrag, x, y, modifiers)?.let { target.place(it, activeDrag.handleId.editMode) }
+        manipulator.update(activeDrag, x, y, modifiers)?.let {
+            target.place(it, activeDrag.handleId.editMode)
+            interactionRevision++
+        }
         return true
     }
 
@@ -157,12 +176,14 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
         customDrag?.let { active ->
             customDrag = null
             active.end()
+            interactionRevision++
             return true
         }
         if (drag == null) return false
         drag = null
         held?.endEdit()
         held = null
+        interactionRevision++
         return true
     }
 
@@ -170,6 +191,7 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
     fun moveTo(x: Float, y: Float, modifiers: Int): Boolean {
         val transform = keyboard ?: return false
         transform.update(x + shiftX, y + shiftY, modifiers)?.let { held?.place(it, transform.mode) }
+        interactionRevision++
         return true
     }
 
@@ -178,6 +200,7 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
         if (keyboard == null) return
         shiftX += dx
         shiftY += dy
+        interactionRevision++
     }
 
     /**
@@ -189,6 +212,7 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
             if (key == GLFW.GLFW_KEY_ESCAPE) {
                 customDrag = null
                 active.cancel()
+                interactionRevision++
                 return true
             }
             return false
@@ -202,6 +226,7 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
                 shiftX = 0f
                 shiftY = 0f
                 keyboard = GizmoKeyboardTransform(mode, transform.start, x, y, projector, geometry, manipulator)
+                interactionRevision++
                 return true
             }
             val result = transform.key(key, modifiers)
@@ -225,6 +250,7 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
         shiftY = 0f
         target.beginEdit()
         keyboard = GizmoKeyboardTransform(mode, target.values, x, y, projector, geometry, manipulator)
+        interactionRevision++
         return true
     }
 
@@ -241,6 +267,7 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
         customDrag?.let { active ->
             customDrag = null
             active.cancel()
+            interactionRevision++
         }
         release()
         clearHover()
@@ -273,6 +300,7 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
         target.beginEdit()
         val done = target.reset(mode)
         target.endEdit()
+        if (done) interactionRevision++
         return done
     }
 
@@ -286,6 +314,7 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
         keyboard = null
         held?.endEdit()
         held = null
+        interactionRevision++
         return true
     }
 

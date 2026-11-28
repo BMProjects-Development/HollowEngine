@@ -135,7 +135,9 @@ private fun SceneEdit.Component.applyComponent(node: SceneObject, syncOnly: Bool
         node.detach(id)
         return true
     }
-    if (syncOnly) return SceneComponentData.set(node, id, data, syncOnly = true)
+    if (syncOnly || node.scene.context.enforcesCapabilities) {
+        return SceneComponentData.set(node, id, data, syncOnly = syncOnly)
+    }
     val value = SceneComponentData.readPrefab(data)
     SceneComponentData.validatePrefab(node, id, value)
     SceneComponentData.put(node, id, value)

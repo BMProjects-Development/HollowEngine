@@ -20,6 +20,7 @@ import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.models.MontageBoneProperty
 import ru.hollowhorizon.hollowengine.common.models.MontageClip
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
+import java.util.Locale
 
 private const val MontageIcon = "hollowengine:textures/gui/icons/files/rig.svg"
 private const val ClipIcon = "hollowengine:textures/gui/icons/timeline/film.svg"
@@ -134,6 +135,12 @@ private fun BoneFields(state: MontageEditorState, bone: String) {
     val session = state.session
     session.timeline.currentTime
     Column(tags = listOf("insp-body")) {
+        MontageKeyStatusBanner(
+            isRecording = session.isRecording,
+            hasHeld = session.hasHeldBone(bone),
+            time = session.time,
+            onKeyNow = { session.keyPicked(state.selectedPath, null) },
+        )
         Section(montageText("section_bone_keys"), help = montageText("bone_keys_hint")) {
             PoseParts.forEach { property ->
                 key(property) {
@@ -214,6 +221,12 @@ private fun ComponentEditorBody(state: MontageEditorState, entry: MontageCompone
     val serializer = ComponentJson.serializerOf(shown) ?: return
     val json = ComponentJson.encode(shown) ?: return
 
+    MontageKeyStatusBanner(
+        isRecording = session.isRecording,
+        hasHeld = session.hasHeldComponent(key),
+        time = session.time,
+        onKeyNow = { session.keyPicked(key.path, key) },
+    )
     ComponentWindowsHeader(state, key, entry.owned)
 
     val names = ComponentFields.animatable(shown).mapTo(HashSet()) { it.name }
@@ -327,3 +340,22 @@ private fun ClipFields(document: HollowIdeMontageDocument, state: MontageEditorS
 }
 
 private fun BoneMask.text(): String = (includes + excludes.map { "!$it" }).joinToString(", ")
+
+@Composable
+private fun MontageKeyStatusBanner(
+    isRecording: Boolean,
+    hasHeld: Boolean,
+    time: Float,
+    onKeyNow: () -> Unit,
+) {
+    if (!isRecording && !hasHeld) return
+    val seconds = "%.2f".format(Locale.ROOT, time)
+    if (isRecording) {
+        Hint(montageKey("recording_status").lang(seconds))
+        return
+    }
+    Column(tags = listOf("insp-section")) {
+        Hint(montageKey("held_status").lang(seconds))
+        InspectorButton(montageText("key_now"), tags = listOf("primary")) { onKeyNow() }
+    }
+}
