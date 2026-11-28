@@ -17,7 +17,7 @@ internal class SceneObjectGizmoTarget(
     private val node: SceneObject,
 ) : GizmoTarget {
     private val startLocal = TrsTransformF().set(
-        if (node.modelSource == null) node.localTransform else node.restTransform,
+        if (node.modelSource == null) node.persistedPose else node.restTransform,
     )
     private val parentWorldRotation = node.parent?.let(::worldRotationOf) ?: QuatF.IDENTITY
     private val worldToParent = node.parent?.worldTransform?.let { parentMatrix ->

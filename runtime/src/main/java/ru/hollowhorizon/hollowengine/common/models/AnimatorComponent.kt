@@ -51,7 +51,7 @@ internal fun SceneObject.activeAnimatorLayersFor(target: SceneObject): List<Anim
             if (component !is AnimatorComponent || !node.componentEnabled(id) || component.layers.isEmpty()) continue
             val matches = when (val address = component.target) {
                 null -> node === target
-                else -> node.scene.resolve(address) === target
+                else -> node.resolveAddress(address) === target
             }
             if (matches) result.addAll(component.layers)
         }

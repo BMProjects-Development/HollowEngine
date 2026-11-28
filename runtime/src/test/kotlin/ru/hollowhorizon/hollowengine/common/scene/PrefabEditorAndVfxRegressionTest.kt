@@ -11,8 +11,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelM
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.testModelFlowResolver
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
-import ru.hollowhorizon.hollowengine.client.vfx.SceneVfx
-import ru.hollowhorizon.hollowengine.client.vfx.vfx
+import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
@@ -203,28 +202,26 @@ class PrefabEditorAndVfxRegressionTest {
 
         val flow = MutableStateFlow(AssetModel.EMPTY)
         testModelFlowResolver = { loc -> if (loc == modelLoc) flow else null }
-        ClientSceneContext.registerSystem(VfxComponent::class, ::SceneVfx).use {
-            val clientContext = ClientSceneContext()
-            Scene(clientContext).use { clientScene ->
-                val entityRoot = clientScene.create("entity")
-                entityRoot.setSceneSource(SceneSource(prefabId.toString()))
-                assertFalse(entityRoot.sourceReady)
-                assertFalse(clientContext.vfx?.hasDraws == true)
+        val clientContext = ClientSceneContext()
+        Scene(clientContext).use { clientScene ->
+            val entityRoot = clientScene.create("entity")
+            entityRoot.setSceneSource(SceneSource(prefabId.toString()))
+            assertFalse(entityRoot.sourceReady)
+            assertFalse(clientScene.vfxEffects?.hasDraws == true)
 
-                flow.value = model
-                HollowModelManager.notifyModelPublished(modelLoc.rl)
+            flow.value = model
+            HollowModelManager.notifyModelPublished(modelLoc.rl)
 
-                assertTrue(entityRoot.sourceReady)
-                assertTrue(clientContext.vfx?.hasDraws == true)
-                val rightNode = assertNotNull(entityRoot.resolveRelative(rightPath))
-                val leftNode = assertNotNull(entityRoot.resolveRelative(leftPath))
-                assertTrue(rightNode.modelVisible)
-                assertTrue(leftNode.modelVisible)
-                assertTrue(rightNode.enabledInHierarchy)
-                assertTrue(leftNode.enabledInHierarchy)
-                assertEquals(rightSpec, rightNode.component(rightId))
-                assertEquals(leftSpec, leftNode.component(leftId))
-            }
+            assertTrue(entityRoot.sourceReady)
+            assertTrue(clientScene.vfxEffects?.hasDraws == true)
+            val rightNode = assertNotNull(entityRoot.resolveRelative(rightPath))
+            val leftNode = assertNotNull(entityRoot.resolveRelative(leftPath))
+            assertTrue(rightNode.modelVisible)
+            assertTrue(leftNode.modelVisible)
+            assertTrue(rightNode.enabledInHierarchy)
+            assertTrue(leftNode.enabledInHierarchy)
+            assertEquals(rightSpec, rightNode.component(rightId))
+            assertEquals(leftSpec, leftNode.component(leftId))
         }
     }
 

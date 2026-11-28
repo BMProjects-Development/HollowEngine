@@ -7,7 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePipelin
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.RigGroundingState
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.setMeshStretchScale
-import ru.hollowhorizon.hollowengine.client.vfx.vfx
+import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -54,8 +54,7 @@ internal class ModelPoseDriver(
         effectAnimation = null
 
         val root = mount.sceneRoot
-        val clientContext = root.scene.context as? ClientSceneContext
-        val readsEffectAnim = clientContext?.vfx?.needsAnimationVariables == true
+        val readsEffectAnim = root.scene.vfxEffects?.needsAnimationVariables == true
         val parentRevision = parentWorldVersion(root)
 
         if (isSettled(mount)) {
@@ -83,7 +82,7 @@ internal class ModelPoseDriver(
         mount.sceneInstance.applyAuthoredConstraints()
         mount.markPosed()
 
-        val hasEffects = clientContext?.vfx?.hasDraws == true
+        val hasEffects = mount.sceneRoot.scene.vfxEffects?.hasDraws == true
         val still = pipeline.isEmpty && !hasEffects && !hasNativeIkChains(mount) && !montagePlayer.isActive
         settled = still
         settledModel = mount.model

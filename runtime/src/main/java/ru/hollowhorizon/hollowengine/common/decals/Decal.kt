@@ -3,23 +3,18 @@ package ru.hollowhorizon.hollowengine.common.decals
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import net.minecraft.util.Mth
-import org.joml.Matrix4f
-import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
-import ru.hollowhorizon.hollowengine.client.decals.decals
-import ru.hollowhorizon.hollowengine.client.render.RenderFrame
-import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
+import ru.hollowhorizon.hollowengine.client.decals.ClientDecal
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Bounded
-import ru.hollowhorizon.hollowengine.common.scene.Renderable
+import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.BoundsBuilder
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import java.util.UUID
 import kotlin.math.tan
 
 /** How a decal casts its picture onto what is under it. */
@@ -47,6 +42,7 @@ private const val LANG = "hollowengine.gui.decal"
 @Registerable
 @AllowMultiple
 @Syncable
+@Runtime(ClientDecal::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.rig_editor.kind_decal")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_decal.svg")
 data class Decal(
@@ -94,7 +90,7 @@ data class Decal(
     /** Whether the picture shines on its own rather than being lit by the world where it lies. */
     @EditorName("$LANG.emissive")
     val emissive: Boolean = false,
-) : Renderable, Bounded {
+) : Bounded {
     val isVideo: Boolean get() = VideoExtensions.any { texture.endsWith(it, ignoreCase = true) }
 
     override fun includeBounds(owner: SceneObject, builder: BoundsBuilder) {
@@ -116,16 +112,6 @@ data class Decal(
             }
         }
         return Bounds3f(Vec3f(-halfW, -depth, -halfL), Vec3f(halfW, SURFACE_BOUNDS_TOP, halfL))
-    }
-
-    override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
-        if (!owner.modelVisible) return
-        val placement = owner.worldTransform.copyTo(Matrix4f()).mulLocal(sceneToView)
-        val key = if (frame.isPreview) {
-            val bone = if (owner.modelSource != null) owner.poseName else ""
-            "$bone/$id"
-        } else null
-        frame.decals().add(DecalDraw(this, placement, light, key = key))
     }
 
     companion object {

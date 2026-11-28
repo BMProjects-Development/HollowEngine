@@ -54,7 +54,7 @@ internal class VfxSubEvents {
 internal class VfxSubEmitterInput(
     private val spec: VfxSubEmission,
     val source: VfxEmitter,
-    node: VfxNodeRuntime,
+    node: VfxBehaviorComponent<*>,
 ) {
     val events = VfxSubEvents()
 

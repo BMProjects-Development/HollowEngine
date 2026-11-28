@@ -246,7 +246,6 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
     val vfxDoc = state.vfxDocument
     val sceneObj = selected?.let(vfxDoc::node)
     val spec = sceneObj?.let(VfxBranch::surfaceSpec)
-    val runtime = if (hasTimeline) selected?.let { preview.instance?.node(it) } else null
     val driven = if (hasTimeline && selected != null) vfxDrivenLookup(vfxDoc, state, selected) else {
         { null }
     }
@@ -258,8 +257,8 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
         GizmoSettings.modes, GizmoSettings.orientation, state.session.timeline.isRecording,
     )
     val gizmo = remember(gizmoKey) {
-        if (!hasTimeline || spec == null) VfxGizmo.EMPTY
-        else VfxGizmos.build(preview, spec, runtime, preview.showShape, driven)
+        if (!hasTimeline || spec == null || sceneObj == null) VfxGizmo.EMPTY
+        else VfxGizmos.build(preview, spec, state.root, sceneObj, preview.showShape, driven)
     }
     val transform = state.transformGizmo
     val session = transform.session
@@ -271,15 +270,13 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
             null
         } else {
             transform.capture(preview)
-            val placed = if (hasTimeline) preview.instance?.node(selected) else null
-            if (placed != null) {
+            if (hasTimeline) {
                 VfxNodeTarget(
                     vfxDoc,
                     state,
                     selected,
-                    placed.frame,
-                    placed.parent?.frame,
-                    placed.parent?.frame?.matrix,
+                    state.root,
+                    selectedNode,
                     VfxBranch.nodeTransform(selectedNode),
                 )
             } else {
@@ -368,7 +365,7 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
             event.consume()
         }
             .drawBehind(key = "${preview.revision}-${prefabDoc.root.scene.revision}-$hasTimeline-${preview.showSkeleton}-${preview.showColliders}") {
-                preview.drawScene(this, prefabDoc.root, renderVfxInstance = hasTimeline)
+                preview.drawScene(this, prefabDoc.root, renderVfxEffect = hasTimeline)
             },
     ) {
         Box(

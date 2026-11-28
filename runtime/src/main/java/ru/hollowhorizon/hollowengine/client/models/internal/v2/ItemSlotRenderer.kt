@@ -12,6 +12,7 @@ import org.joml.Matrix4fc
 import org.joml.Quaternionf
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.RenderPasses
+import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.common.models.ItemSlot
 import ru.hollowhorizon.hollowengine.common.models.RigItemSlot
@@ -33,6 +34,7 @@ internal class ClientItemSlot(
 
     override fun activate() {
         active = true
+        SceneRenderables.register(owner, id, this)
     }
 
     override fun change(value: Any) {
@@ -42,10 +44,12 @@ internal class ClientItemSlot(
 
     override fun suspend() {
         active = false
+        SceneRenderables.unregister(owner, id)
     }
 
     override fun remove() {
         active = false
+        SceneRenderables.unregister(owner, id)
     }
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {

@@ -4,9 +4,12 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDecalNode
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.color
 import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
 
@@ -19,6 +22,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
 @Serializable
 @Registerable
 @Syncable
+@Runtime(VfxDecalNode::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_decal")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_decal.svg")
 @SerialName("hollowengine:vfx/decal")

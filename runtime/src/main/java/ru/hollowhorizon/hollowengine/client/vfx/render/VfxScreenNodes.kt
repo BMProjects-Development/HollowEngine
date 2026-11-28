@@ -9,38 +9,56 @@ import org.joml.Matrix4f
 import org.joml.Vector3f
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.vfx.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.vfx.VfxCameraShakeSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxPostEffectSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import ru.hollowhorizon.hollowengine.common.vfx.VfxSkySpec
+import java.util.UUID
 
 /** Hands the frame its full-screen pass while the node is on. */
-class VfxPostEffectNode(private val spec: VfxPostEffectSpec, private val node: VfxNodeRuntime) : VfxNodeBehavior {
-    private val uniforms = VfxUniformBinding(spec.shader, spec.uniforms, spec.samplers, node)
+class VfxPostEffectNode(
+    owner: SceneObject,
+    componentId: UUID,
+    spec: VfxPostEffectSpec,
+) : VfxBehaviorComponent<VfxPostEffectSpec>(owner, componentId, spec) {
+    private var uniforms = VfxUniformBinding(spec.shader, spec.uniforms, spec.samplers, this)
+
+    override fun onBind() {
+        uniforms = VfxUniformBinding(spec.shader, spec.uniforms, spec.samplers, this)
+    }
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {
-        if (!node.isActive || spec.shader.isBlank()) return
-        val origin = node.frame.position
+        if (!isNodeActive || spec.shader.isBlank()) return
+        val origin = position
         into.posts += VfxPostDraw(
             shader = spec.shader,
-            uniforms = uniforms.evaluate(node.context),
+            uniforms = uniforms.evaluate(context),
             position = placement.transformPosition(Vector3f(origin.x, origin.y, origin.z)),
         )
     }
 }
 
 /** Hands the frame its sky pass while the node is on. */
-class VfxSkyNode(private val spec: VfxSkySpec, private val node: VfxNodeRuntime) : VfxNodeBehavior {
-    private val uniforms = VfxUniformBinding(spec.shader, spec.uniforms, spec.samplers, node)
+class VfxSkyNode(
+    owner: SceneObject,
+    componentId: UUID,
+    spec: VfxSkySpec,
+) : VfxBehaviorComponent<VfxSkySpec>(owner, componentId, spec) {
+    private var uniforms = VfxUniformBinding(spec.shader, spec.uniforms, spec.samplers, this)
+
+    override fun onBind() {
+        uniforms = VfxUniformBinding(spec.shader, spec.uniforms, spec.samplers, this)
+    }
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {
-        if (!node.isActive || spec.shader.isBlank()) return
-        val origin = node.frame.position
+        if (!isNodeActive || spec.shader.isBlank()) return
+        val origin = position
         into.skies += VfxSkyDraw(
             shader = spec.shader,
-            uniforms = uniforms.evaluate(node.context),
+            uniforms = uniforms.evaluate(context),
             position = placement.transformPosition(Vector3f(origin.x, origin.y, origin.z)),
-            time = node.context.effectTime,
+            time = context.effectTime,
         )
     }
 }
@@ -49,21 +67,30 @@ class VfxSkyNode(private val spec: VfxSkySpec, private val node: VfxNodeRuntime)
  * Adds its swing to the camera shake of the frame. The swing follows smooth noise, one channel per
  * axis, so it never repeats and never jumps.
  */
-class VfxCameraShake(private val spec: VfxCameraShakeSpec, private val node: VfxNodeRuntime) : VfxNodeBehavior {
-    private val strength = VfxSamplers.driven(
-        VfxSamplers.scalar(spec.strength, node.expressions, 1f, VfxRangeMode.PER_PARTICLE),
-        node.drive(VfxProperty.SHAKE_STRENGTH),
-    )
-    private val frequency = VfxSamplers.driven(
-        VfxSamplers.scalar(spec.frequency, node.expressions, 14f, VfxRangeMode.PER_PARTICLE),
-        node.drive(VfxProperty.SHAKE_FREQUENCY),
-    )
+class VfxCameraShake(
+    owner: SceneObject,
+    componentId: UUID,
+    spec: VfxCameraShakeSpec,
+) : VfxBehaviorComponent<VfxCameraShakeSpec>(owner, componentId, spec) {
+    private var strength = VfxSamplers.driven(VfxSamplers.scalar(spec.strength, expressions, 1f, VfxRangeMode.PER_PARTICLE), drive(VfxProperty.SHAKE_STRENGTH))
+    private var frequency = VfxSamplers.driven(VfxSamplers.scalar(spec.frequency, expressions, 14f, VfxRangeMode.PER_PARTICLE), drive(VfxProperty.SHAKE_FREQUENCY))
 
     /** How far through the noise the shake has run; frequency changes speed it up, never jump it. */
     private var phase = 0f
 
+    override fun onBind() {
+        strength = VfxSamplers.driven(
+            VfxSamplers.scalar(spec.strength, expressions, 1f, VfxRangeMode.PER_PARTICLE),
+            drive(VfxProperty.SHAKE_STRENGTH),
+        )
+        frequency = VfxSamplers.driven(
+            VfxSamplers.scalar(spec.frequency, expressions, 14f, VfxRangeMode.PER_PARTICLE),
+            drive(VfxProperty.SHAKE_FREQUENCY),
+        )
+    }
+
     override fun update(dt: Float) {
-        if (dt > 0f) phase += frequency.eval(node.context).coerceAtLeast(0f) * dt
+        if (dt > 0f) phase += frequency.eval(context).coerceAtLeast(0f) * dt
     }
 
     override fun restart() {
@@ -71,13 +98,13 @@ class VfxCameraShake(private val spec: VfxCameraShakeSpec, private val node: Vfx
     }
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {
-        if (!node.isActive) return
-        val scale = strength.eval(node.context).coerceAtLeast(0f)
+        if (!isNodeActive) return
+        val scale = strength.eval(context).coerceAtLeast(0f)
         if (scale == 0f) return
         val amplitude = spec.amplitude
-        into.shake[0] += VfxNoise.sample(phase, 0f, 0f, node.seed) * amplitude.x * scale
-        into.shake[1] += VfxNoise.sample(phase, AXIS_OFFSET, 0f, node.seed) * amplitude.y * scale
-        into.shake[2] += VfxNoise.sample(phase, AXIS_OFFSET * 2f, 0f, node.seed) * amplitude.z * scale
+        into.shake[0] += VfxNoise.sample(phase, 0f, 0f, seed) * amplitude.x * scale
+        into.shake[1] += VfxNoise.sample(phase, AXIS_OFFSET, 0f, seed) * amplitude.y * scale
+        into.shake[2] += VfxNoise.sample(phase, AXIS_OFFSET * 2f, 0f, seed) * amplitude.z * scale
     }
 
     private companion object {

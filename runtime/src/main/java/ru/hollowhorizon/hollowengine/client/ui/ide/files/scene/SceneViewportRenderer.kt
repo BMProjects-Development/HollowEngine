@@ -24,9 +24,9 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.render.withOwnRenderTarget
 import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
-import ru.hollowhorizon.hollowengine.client.vfx.VfxInstance
+import ru.hollowhorizon.hollowengine.client.vfx.VfxEffect
 import ru.hollowhorizon.hollowengine.client.vfx.render.*
-import ru.hollowhorizon.hollowengine.client.vfx.vfx
+import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.client.vfx.vfxOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.placeSceneColliders
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -37,7 +37,7 @@ import kotlin.math.roundToInt
 
 /**
  * Shared offscreen 3D viewport renderer for scenes (`.prefab`, `.vfx`), drawing both the [ClientSceneContext]
- * scene hierarchy (models, meshes, decals, debug overlays) and optional timeline-driven [VfxInstance]
+ * scene hierarchy (models, meshes, decals, debug overlays) and optional timeline-driven [VfxEffect]
  * into an offscreen [TextureTarget] with full post-processing support.
  */
 internal class SceneViewportRenderer {
@@ -53,7 +53,7 @@ internal class SceneViewportRenderer {
     fun render(
         preview: VfxPreviewState,
         sceneRoot: SceneObject?,
-        vfxInstance: VfxInstance?,
+        vfxEffect: VfxEffect?,
         rect: UiRect,
         stack: PoseStack,
     ) {
@@ -97,35 +97,32 @@ internal class SceneViewportRenderer {
 
                 var sceneDecals: List<DecalDraw> = emptyList()
                 if (sceneRoot != null && !sceneRoot.isRemoved && !sceneRoot.scene.isClosed) {
-                    val context = sceneRoot.scene.context as? ClientSceneContext
-                    if (context != null) {
-                        sceneRoot.ensureModelsReady()
-                        if (vfxInstance == null) context.vfx?.updatePreview(null, null)
-                        context.collect(renderFrame, Matrix4f(), LightTexture.FULL_BRIGHT)
-                        val opaqueView = RenderView(
-                            modelView = Matrix4f(view),
-                            projection = Matrix4f(projection),
-                            isPreview = true,
-                        )
-                        renderFrame.execute(opaqueView) { it == RenderPasses.OPAQUE }
-                        buffers.endBatch()
+                    sceneRoot.ensureModelsReady()
+                    if (vfxEffect == null) sceneRoot.scene.vfxEffects?.updatePreview(null, null)
+                    sceneRoot.scene.collectDraws(renderFrame, Matrix4f(), LightTexture.FULL_BRIGHT)
+                    val opaqueView = RenderView(
+                        modelView = Matrix4f(view),
+                        projection = Matrix4f(projection),
+                        isPreview = true,
+                    )
+                    renderFrame.execute(opaqueView) { it == RenderPasses.OPAQUE }
+                    buffers.endBatch()
 
-                        sceneDecals = renderFrame.decalsOrNull()?.draws.orEmpty()
-                        renderFrame.meshesOrNull()?.draws?.let(vfxFrame.meshes::addAll)
-                        if (vfxInstance == null) {
-                            renderFrame.vfxOrNull()?.bindings?.forEach { binding ->
-                                binding.instance.collect(vfxFrame, binding.placement)
-                            }
+                    sceneDecals = renderFrame.decalsOrNull()?.draws.orEmpty()
+                    renderFrame.meshesOrNull()?.draws?.let(vfxFrame.meshes::addAll)
+                    renderFrame.vfxOrNull()?.bindings?.forEach { binding ->
+                        if (binding.effect !== vfxEffect) {
+                            binding.effect.collect(vfxFrame, binding.placement)
                         }
-
-                        drawDebugOverlays(preview, sceneRoot, buffers)
                     }
+
+                    drawDebugOverlays(preview, sceneRoot, buffers)
                 }
 
-                if (vfxInstance != null) {
-                    vfxInstance.camera.set(eye.x, eye.y, eye.z)
-                    vfxInstance.updateFrame()
-                    vfxInstance.collect(vfxFrame, Matrix4f())
+                if (vfxEffect != null) {
+                    vfxEffect.camera.set(eye.x, eye.y, eye.z)
+                    vfxEffect.updateFrame()
+                    vfxEffect.collect(vfxFrame, Matrix4f())
                     vfxFrame.shake.copyInto(shake)
                 } else {
                     shake.fill(0f)

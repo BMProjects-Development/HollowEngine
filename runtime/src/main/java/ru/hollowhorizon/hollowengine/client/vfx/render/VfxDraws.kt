@@ -16,7 +16,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelRende
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.RenderPasses
 import ru.hollowhorizon.hollowengine.client.render.RenderView
-import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.render.collectDraws
 import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
 import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
 
@@ -129,7 +129,6 @@ object VfxFrameRenderer {
             mount.sceneInstance.resetPose()
             mount.sceneInstance.applyAuthoredConstraints()
             mount.markPosed()
-            val context = mount.sceneRoot.scene.context as? ClientSceneContext ?: return@forEach
 
             val batch = draw.batch
             val particles = batch.particles
@@ -165,7 +164,7 @@ object VfxFrameRenderer {
                 )
                 val light = if (draw.spec.emissive) LightTexture.FULL_BRIGHT else particles.light[slot]
                 vfxModelFrame.clear()
-                context.collect(vfxModelFrame, particleMatrix, light)
+                mount.sceneRoot.scene.collectDraws(vfxModelFrame, particleMatrix, light)
                 vfxModelFrame.execute(view) { it == RenderPasses.OPAQUE }
                 vfxModelFrame.clear()
             }

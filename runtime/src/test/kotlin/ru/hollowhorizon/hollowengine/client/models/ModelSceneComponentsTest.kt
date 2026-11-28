@@ -19,6 +19,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshe
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientMesh
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.render.collectDraws
+import ru.hollowhorizon.hollowengine.client.render.hasDraws
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.modelAnimatorComponent
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
@@ -116,7 +118,7 @@ class ModelSceneComponentsTest {
                 assertEquals(MeshSource.Asset("", "head", 1), mesh1.source)
                 assertEquals(MaterialRef.Model("body"), mesh0.material)
                 assertEquals(MaterialRef.Model("eyes"), mesh1.material)
-                assertTrue(context.hasDraws)
+                assertTrue(model.sceneRoot.scene.hasDraws)
                 assertIs<Renderable>(bone.componentLifecycle(id0))
 
                 val versionBefore = model.appearanceVersion
@@ -173,7 +175,7 @@ class ModelSceneComponentsTest {
                 assertTrue(surfaces[0].isVisible)
 
                 val frame = RenderFrame(isPreview = true)
-                context.collect(frame, Matrix4f())
+                model.sceneRoot.scene.collectDraws(frame, Matrix4f())
                 assertFalse(frame.modelMeshesOrNull()?.isEmpty ?: true)
 
                 val empty = model.sceneRoot.create("empty")

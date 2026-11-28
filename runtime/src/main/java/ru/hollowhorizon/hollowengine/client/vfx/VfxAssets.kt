@@ -31,9 +31,9 @@ object VfxAssets {
 
     internal fun resolveId(id: String): ResourceLocation? = ResourceLocation.tryParse(normalize(id))
 
-    internal fun instantiate(id: String, environment: VfxEnvironment): VfxInstance? =
+    internal fun instantiate(id: String, environment: VfxEnvironment): VfxEffect? =
         resolveId(id)?.let(::prefab)?.let { loaded ->
-            VfxInstance.fromPrefab(loaded, id, environment)
+            VfxEffect.fromPrefab(loaded, id, environment)
         }
 
     internal fun onEffectReloaded(id: ResourceLocation) {

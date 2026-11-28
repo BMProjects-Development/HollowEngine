@@ -5,6 +5,8 @@ import org.joml.Matrix4f
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.decals.decalsOrNull
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.render.collectDraws
+import ru.hollowhorizon.hollowengine.client.render.hasDraws
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
@@ -158,10 +160,10 @@ class SceneSourceAndTemplateTest {
             assertTrue(particle.isTemplate)
             assertTrue(particle.enabledInHierarchy)
             assertFalse(particle.isActive)
-            assertFalse(context.hasDraws)
+            assertFalse(scene.hasDraws)
 
             val frame = RenderFrame(isPreview = true)
-            context.collect(frame, Matrix4f())
+            scene.collectDraws(frame, Matrix4f())
             assertTrue(frame.decalsOrNull()?.draws.orEmpty().isEmpty())
 
             // Disabling the emitter component releases template isolation on its children.
@@ -169,7 +171,7 @@ class SceneSourceAndTemplateTest {
             assertFalse(emitter.isolatesChildren)
             assertFalse(particle.isTemplate)
             assertTrue(particle.isActive)
-            assertTrue(context.hasDraws)
+            assertTrue(scene.hasDraws)
         }
     }
 

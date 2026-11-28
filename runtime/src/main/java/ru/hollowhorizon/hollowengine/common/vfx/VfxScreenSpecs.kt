@@ -4,8 +4,13 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxCameraShake
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxPostEffectNode
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxSkyNode
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
 
@@ -19,6 +24,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
 @Serializable
 @Registerable
 @Syncable
+@Runtime(VfxPostEffectNode::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_post_effect")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_post_effect.svg")
 @SerialName("hollowengine:vfx/post_effect")
@@ -45,6 +51,7 @@ data class VfxPostEffectSpec(
 @Serializable
 @Registerable
 @Syncable
+@Runtime(VfxCameraShake::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_camera_shake")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_camera_shake.svg")
 @SerialName("hollowengine:vfx/camera_shake")
@@ -70,6 +77,7 @@ data class VfxCameraShakeSpec(
 @Serializable
 @Registerable
 @Syncable
+@Runtime(VfxSkyNode::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_sky")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_sky.svg")
 @SerialName("hollowengine:vfx/sky")

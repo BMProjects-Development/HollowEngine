@@ -1,13 +1,14 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class VfxSubEmitterTest {
@@ -28,9 +29,9 @@ class VfxSubEmitterTest {
         event: VfxParticleEvent,
         count: Float,
         rocketLifetime: Float = 0.1f,
-        block: (VfxInstance) -> Unit,
+        block: (VfxEffect) -> Unit,
     ) {
-        Scene(SceneContext.CLIENT_DATA).use { scene ->
+        Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("effect")
             root.attach(VfxComponent(), id = VfxBranch.clockId)
             val rockets = root.create("rockets")
@@ -53,11 +54,13 @@ class VfxSubEmitterTest {
                 ),
                 id = VfxBranch.settingsId,
             )
-            VfxInstance(root, "test").use(block)
+            val effect = assertNotNull(root.vfxEffect())
+            effect.ensureSynced()
+            block(effect)
         }
     }
 
-    private fun VfxInstance.run(seconds: Float) {
+    private fun VfxEffect.run(seconds: Float) {
         repeat((seconds * 60f).toInt()) { update(1f / 60f) }
     }
 

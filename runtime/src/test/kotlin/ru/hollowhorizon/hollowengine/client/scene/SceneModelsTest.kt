@@ -183,7 +183,7 @@ class SceneModelsTest {
                     val ownAnimatorId = ownNode.attach(AnimatorComponent(animator = animatorAssetId.toString()))
                     val ownRuntime = assertNotNull(ownNode.modelAnimatorComponent())
 
-                    assertSame(ownRuntime, SceneAnimators.animatorFor(ownMount))
+                    assertSame(ownRuntime, ownMount.activeAnimator())
                     ownRuntime.advance(AnimatorEvaluationContext().apply { gameTime = 0.25f }, frame = 1L)
                     assertEquals(1L, ownRuntime.driver.posedFrame)
 
@@ -197,8 +197,8 @@ class SceneModelsTest {
                             )
                             val animRuntime = assertNotNull(sibling.modelAnimatorComponent())
 
-                            assertSame(animRuntime, SceneAnimators.animatorFor(flowA))
-                            assertNull(SceneAnimators.animatorFor(flowB))
+                            assertSame(animRuntime, flowA.activeAnimator())
+                            assertNull(flowB.activeAnimator())
 
                             val context = AnimatorEvaluationContext().apply { gameTime = 0.5f }
                             animRuntime.advance(context, frame = 2L)
@@ -210,8 +210,8 @@ class SceneModelsTest {
                                 animId,
                                 AnimatorComponent(animator = animatorAssetId.toString(), target = rootB.address),
                             )
-                            assertNull(SceneAnimators.animatorFor(flowA))
-                            assertSame(animRuntime, SceneAnimators.animatorFor(flowB))
+                            assertNull(flowA.activeAnimator())
+                            assertSame(animRuntime, flowB.activeAnimator())
                             assertEquals(Long.MIN_VALUE, animRuntime.driver.posedFrame)
 
                             animRuntime.advance(context, frame = 3L)
@@ -220,7 +220,19 @@ class SceneModelsTest {
                         }
                     }
                     ownNode.detach(ownAnimatorId)
-                    assertNull(SceneAnimators.animatorFor(ownMount))
+                    assertNull(ownMount.activeAnimator())
+
+                    // Deferred target mounting: AnimatorComponent attached before mount binds automatically once mounted.
+                    val deferredTarget = scene.create("deferred_target")
+                    val deferredCtrl = scene.create("deferred_ctrl")
+                    deferredCtrl.attach(
+                        AnimatorComponent(animator = animatorAssetId.toString(), target = deferredTarget.address),
+                    )
+                    val deferredRuntime = assertNotNull(deferredCtrl.modelAnimatorComponent())
+                    mountModelFlow(MutableStateFlow(assetA), root = deferredTarget).use { deferredMount ->
+                        assertSame(deferredRuntime, deferredMount.activeAnimator())
+                    }
+                    assertEquals(Long.MIN_VALUE, deferredRuntime.driver.posedFrame)
                 }
             }
         } finally {
@@ -282,13 +294,13 @@ class SceneModelsTest {
                             target = modelNode.address
                         )
                     )
-                    assertEquals(listOf(montageLayer), SceneMontages.layersFor(mount))
+                    assertEquals(listOf(montageLayer), mount.activeMontageLayers())
 
                     animRuntime.advance(AnimatorEvaluationContext().apply { gameTime = 0.5f }, frame = 1L)
                     assertEquals(3f, mount.findNode("bone")!!.localTransform.translation.y, 0.05f)
 
                     montageNode.detach(montageId)
-                    assertTrue(SceneMontages.layersFor(mount).isEmpty())
+                    assertTrue(mount.activeMontageLayers().isEmpty())
                 }
             }
         } finally {

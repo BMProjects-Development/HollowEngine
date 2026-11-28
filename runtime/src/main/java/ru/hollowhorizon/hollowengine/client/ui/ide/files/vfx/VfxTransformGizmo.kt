@@ -5,9 +5,9 @@ import ru.hollowhorizon.hollowengine.client.editor.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorState
 import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
-import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
-import ru.hollowhorizon.hollowengine.client.vfx.VfxFrame
+import ru.hollowhorizon.hollowengine.client.vfx.VfxSpace
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import ru.hollowhorizon.hollowengine.common.vfx.VfxTransform
@@ -37,7 +37,7 @@ internal class VfxTransformGizmo {
 }
 
 /**
- * A node of the effect as the gizmo moves it, placed where [frame] has it now inside [parent]. Each move writes only the
+ * A node of the effect as the gizmo moves it, placed inside [branchRoot]. Each move writes only the
  * part of the placement it changed, in the parent's space; on a part the timeline drives it becomes a key while the
  * timeline records, and is held until the playhead moves otherwise.
  */
@@ -45,25 +45,42 @@ internal class VfxNodeTarget(
     private val document: HollowIdeVfxDocument,
     private val state: SceneEditorState,
     private val address: SceneAddress,
-    frame: VfxFrame,
-    parent: VfxFrame?,
-    parentMatrix: Mat4f?,
+    private val branchRoot: SceneObject,
+    node: SceneObject,
     private val start: VfxTransform,
 ) : GizmoTarget {
-    private val parent = parent?.let { VfxFrame().set(it) } ?: VfxFrame()
-    private val worldToParent = parentMatrix?.let { matrix -> MutableMat4f().takeIf(matrix::invert) }
+    private val parentNode = node.parent?.takeIf { it !== branchRoot }
+    private val parentRotation = MutableQuatF()
+    private val worldToParent: MutableMat4f?
+    override val values: GizmoTransformValues
 
-    override val values = GizmoTransformValues(frame.position.copy(), frame.rotation.copy(), start.scale)
+    init {
+        val nodeMatrix = MutableMat4f()
+        val nodePos = MutableVec3f()
+        val nodeRot = MutableQuatF()
+        val nodeScale = MutableVec3f(Vec3f.ONES)
+        VfxSpace.computePose(branchRoot, node, nodeMatrix, nodePos, nodeRot, nodeScale)
+        values = GizmoTransformValues(Vec3f(nodePos.x, nodePos.y, nodePos.z), nodeRot.copy(), start.scale)
+
+        val parentMatrix = MutableMat4f()
+        val parentPos = MutableVec3f()
+        val parentScale = MutableVec3f(Vec3f.ONES)
+        if (parentNode != null) {
+            VfxSpace.computePose(branchRoot, parentNode, parentMatrix, parentPos, parentRotation, parentScale)
+            worldToParent = MutableMat4f().takeIf(parentMatrix::invert)
+        } else {
+            worldToParent = null
+        }
+    }
 
     override fun place(values: GizmoTransformValues, mode: GizmoEditMode) = write(
         when (mode) {
             GizmoEditMode.TRANSLATE -> start.copy(
-                position = worldToParent?.transform(values.translation, 1f, MutableVec3f()) ?: parent.toLocalPoint(
-                    values.translation
-                ),
+                position = worldToParent?.transform(values.translation, 1f, MutableVec3f())
+                    ?: VfxSpace.toLocalPoint(branchRoot, parentNode, values.translation),
             )
 
-            GizmoEditMode.ROTATE -> start.copy(rotation = (parent.rotation.conjugate() * values.rotation).eulerDegreesXyz())
+            GizmoEditMode.ROTATE -> start.copy(rotation = (parentRotation.conjugate() * values.rotation).eulerDegreesXyz())
             GizmoEditMode.SCALE -> start.copy(scale = values.scale)
         },
     )
@@ -92,16 +109,6 @@ internal class VfxNodeTarget(
     override fun endEdit() = state.endGesture()
 
     private fun write(placed: VfxTransform) = document.editNodePose(address, placed)
-
-    private fun VfxFrame.toLocalPoint(world: Vec3f): Vec3f {
-        val relative =
-            Vec3f(world.x - position.x, world.y - position.y, world.z - position.z).rotateBy(rotation.conjugate())
-        return Vec3f(relative.x / safe(scale.x), relative.y / safe(scale.y), relative.z / safe(scale.z))
-    }
-
-    private fun safe(value: Float): Float = if (value in -1.0e-6f..1.0e-6f) 1f else value
-
-    private fun Vec3f.copy(): Vec3f = Vec3f(x, y, z)
 
     private fun QuatF.copy(): QuatF = QuatF(x, y, z, w)
 }

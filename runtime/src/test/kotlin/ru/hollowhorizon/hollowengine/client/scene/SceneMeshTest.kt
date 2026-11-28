@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMes
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMeshes
 import ru.hollowhorizon.hollowengine.client.models.renderModel
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.render.collectDraws
 import ru.hollowhorizon.hollowengine.client.vfx.render.SceneMeshDraw
 import ru.hollowhorizon.hollowengine.client.vfx.render.meshesOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
@@ -54,15 +55,15 @@ class SceneMeshTest {
                 val binding = node.attach(mesh)
                 val bytes = ByteArrayOutputStream().also(ScenePrefab.capture(node)::write).toByteArray()
                 val prefab = ScenePrefab.read(bytes.inputStream())
-                assertEquals(BuiltInMeshIds.PLANE, collect(context).single().geometry.id)
+                assertEquals(BuiltInMeshIds.PLANE, collect(scene).single().geometry.id)
 
                 renderModel(NodeDefinition(0, "hand", mutableListOf(), TrsTransformF().translate(3f, 0f, 0f))).use { model ->
                     val bone = model.sceneRoot.children.single()
-                    val modelContext = model.sceneRoot.scene.context as ClientSceneContext
+                    val modelScene = model.sceneRoot.scene
                     prefab.applyTo(bone)
                     assertEquals(mesh, bone.component(binding))
 
-                    val first = collect(modelContext).single()
+                    val first = collect(modelScene).single()
                     assertEquals(3f, first.matrix.m30())
                     assertEquals(71, first.light)
 
@@ -74,16 +75,16 @@ class SceneMeshTest {
                     )
                     val edit = SceneEdit.Component(bone.address, binding, bone.editComponentData(binding, true), next)
                     assertTrue(edit.applyTo(model.sceneRoot, syncOnly = true))
-                    assertEquals(tint, collect(modelContext).single().color)
+                    assertEquals(tint, collect(modelScene).single().color)
                     assertTrue(edit.inverse().applyTo(model.sceneRoot, syncOnly = true))
-                    assertEquals(Color.WHITE, collect(modelContext).single().color)
+                    assertEquals(Color.WHITE, collect(modelScene).single().color)
 
                     bone.setEnabled(false)
-                    assertTrue(collect(modelContext).isEmpty())
+                    assertTrue(collect(modelScene).isEmpty())
                     bone.setEnabled(true)
-                    assertEquals(1, collect(modelContext).size)
+                    assertEquals(1, collect(modelScene).size)
                     bone.detach(binding)
-                    assertTrue(collect(modelContext).isEmpty())
+                    assertTrue(collect(modelScene).isEmpty())
                 }
             }
         } finally {
@@ -141,7 +142,7 @@ class SceneMeshTest {
             Scene(context).use { scene ->
                 val node = scene.create("bar")
                 node.attach(Mesh(BuiltInMeshIds.CUBE, material = MaterialRef.Pbr(matId.toString())))
-                val draw = collect(context).single()
+                val draw = collect(scene).single()
                 assertEquals("test:textures/gold.png", draw.material.texture)
                 assertEquals(1f, draw.color.r, 0.01f)
                 assertEquals(0f, draw.color.b, 0.01f)
@@ -153,10 +154,10 @@ class SceneMeshTest {
         }
     }
 
-    private fun collect(context: ClientSceneContext): List<SceneMeshDraw> {
+    private fun collect(scene: Scene): List<SceneMeshDraw> {
         val toPanel = Matrix4f().translation(2f, 0f, 0f)
         val frame = RenderFrame(isPreview = true, viewToPreview = Matrix4f(toPanel).invert())
-        context.collect(frame, toPanel, 71)
+        scene.collectDraws(frame, toPanel, 71)
         return frame.meshesOrNull()?.draws.orEmpty().filterIsInstance<SceneMeshDraw>()
     }
 }

@@ -17,7 +17,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxPlayPacket
  */
 class VfxPlayback(
     val handle: Int,
-    instance: VfxInstance,
+    effect: VfxEffect,
     private val entity: Entity?,
     val asset: String = "",
     val assetId: ResourceLocation? = null,
@@ -29,14 +29,14 @@ class VfxPlayback(
     private var lastY = Double.NaN
     private var lastZ = Double.NaN
 
-    var instance: VfxInstance = instance
+    var effect: VfxEffect = effect
         private set
 
     var position: Vec3 = Vec3.ZERO
         private set
 
     val isFinished: Boolean
-        get() = instance.isFinished || (entity != null && !entity.isAlive)
+        get() = effect.isFinished || (entity != null && !entity.isAlive)
 
     fun moveTo(next: Vec3) {
         position = next
@@ -45,7 +45,7 @@ class VfxPlayback(
     fun applyData(tag: CompoundTag) {
         hasData = true
         data.load(tag)
-        instance.readData(data)
+        effect.readData(data)
     }
 
     internal fun reload(environment: VfxEnvironment): Boolean {
@@ -53,20 +53,20 @@ class VfxPlayback(
         val replacement = VfxAssets.instantiate(asset, environment) ?: return false
         replacement.moveTo(position, resetAnchor = true)
         if (hasData) replacement.readData(data)
-        instance.close()
-        instance = replacement
+        effect.close()
+        effect = replacement
         return true
     }
 
-    fun stop(immediate: Boolean) = instance.stop(immediate)
+    fun stop(immediate: Boolean) = effect.stop(immediate)
 
-    fun close() = instance.close()
+    fun close() = effect.close()
 
     /** Follows whatever it is bound to, then advances the simulation. */
     fun update(dt: Float, partialTick: Float, gameTime: Float, camera: Vec3) {
         val next = entity?.getPosition(partialTick)?.add(0.0, entity.bbHeight * 0.5, 0.0) ?: position
         if (dt > 0f && !lastX.isNaN()) {
-            instance.setVelocity(
+            effect.setVelocity(
                 ((next.x - lastX) / dt).toFloat(),
                 ((next.y - lastY) / dt).toFloat(),
                 ((next.z - lastZ) / dt).toFloat(),
@@ -77,12 +77,12 @@ class VfxPlayback(
         lastZ = next.z
 
         position = next
-        instance.moveTo(next)
-        instance.setCamera(camera)
-        instance.partialTick = partialTick
-        instance.gameTime = gameTime
-        instance.update(dt)
-        instance.updateFrame()
+        effect.moveTo(next)
+        effect.setCamera(camera)
+        effect.partialTick = partialTick
+        effect.gameTime = gameTime
+        effect.update(dt)
+        effect.updateFrame()
     }
 }
 
@@ -96,10 +96,10 @@ class VfxScene(private val environment: VfxEnvironment) {
     val isEmpty: Boolean get() = playbacks.isEmpty()
 
     fun play(handle: Int, asset: String, position: Vec3, entity: Entity?, data: CompoundTag): VfxPlayback? {
-        val instance = VfxAssets.instantiate(asset, environment) ?: return null
-        instance.moveTo(position, resetAnchor = true)
+        val effect = VfxAssets.instantiate(asset, environment) ?: return null
+        effect.moveTo(position, resetAnchor = true)
 
-        val playback = VfxPlayback(handle, instance, entity, asset, VfxAssets.resolveId(asset))
+        val playback = VfxPlayback(handle, effect, entity, asset, VfxAssets.resolveId(asset))
         playback.moveTo(position)
         if (!data.isEmpty) playback.applyData(data)
 
@@ -150,7 +150,7 @@ class VfxScene(private val environment: VfxEnvironment) {
         val budget = VfxBudget.share(playbacks.size)
         val partialTick = TickHandler.partialTick
         playbacks.forEach { playback ->
-            playback.instance.budget = budget
+            playback.effect.budget = budget
             playback.update(dt, partialTick, now, camera)
         }
         val iter = playbacks.iterator()
@@ -163,8 +163,8 @@ class VfxScene(private val environment: VfxEnvironment) {
         }
     }
 
-    fun forEachInstance(action: (VfxInstance, Vec3) -> Unit) {
-        playbacks.forEach { action(it.instance, it.position) }
+    fun forEachEffect(action: (VfxEffect, Vec3) -> Unit) {
+        playbacks.forEach { action(it.effect, it.position) }
     }
 
     private companion object {
@@ -213,7 +213,7 @@ object VfxScenes {
     }
 
     fun jump(handle: Int, event: String) {
-        scene?.of(handle)?.instance?.jumpTo(event)
+        scene?.of(handle)?.effect?.jumpTo(event)
     }
 
     fun move(handle: Int, position: Vec3) {

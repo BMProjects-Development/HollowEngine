@@ -70,11 +70,7 @@ internal class SceneEditorState(
         preview.selectedNode = { selectedAddress?.let(vfxDocument::node) }
         preview.selection = {
             selectedAddress?.let { address ->
-                if (hasVfxTimeline) {
-                    preview.instance?.node(address)?.frame?.position
-                } else {
-                    vfxDocument.node(address)?.let { node -> Vec3f(node.worldTransform.getTranslation()) }
-                }
+                vfxDocument.node(address)?.let { node -> Vec3f(node.worldTransform.getTranslation()) }
             }
         }
         session.playback.onPick = { pick -> playbackPick = pick }

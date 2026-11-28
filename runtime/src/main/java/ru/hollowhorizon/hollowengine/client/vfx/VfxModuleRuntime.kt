@@ -95,7 +95,7 @@ private class VfxVelocityOverLifetimeModule(
 
     override fun onStep(emitter: VfxEmitter, slot: Int, dt: Float) {
         velocity.eval(emitter.context, scratch)
-        val offset = if (sameSpace) scratch else emitter.frame.transformDirection(scratch, turned)
+        val offset = if (sameSpace) scratch else emitter.transformDirection(scratch, turned)
         emitter.stepVelocityX += offset.x
         emitter.stepVelocityY += offset.y
         emitter.stepVelocityZ += offset.z
@@ -192,7 +192,7 @@ private class VfxNoiseModule(spec: VfxNoiseSpec, context: VfxModuleContext) : Vf
         val x = particles.positionX[slot] * cells
         val y = particles.positionY[slot] * cells
         val z = particles.positionZ[slot] * cells
-        val scroll = emitter.instance.time * scrollSpeed
+        val scroll = (emitter.effect?.time ?: 0f) * scrollSpeed
 
         val push = force * dt
         particles.velocityX[slot] += VfxNoise.fractal(x + scroll, y, z, emitter.noiseSeed(0), octaves) * push
@@ -259,11 +259,12 @@ private class VfxCollisionModule(private val spec: VfxCollisionSpec) : VfxModule
         if (spec.action == VfxCollisionAction.BOUNCE) -velocity * spec.bounce else 0f
 
     private fun isSolidAt(emitter: VfxEmitter, x: Float, y: Float, z: Float, scratch: MutableVec3f): Boolean {
+        val activeEffect = emitter.effect ?: return false
         scratch.set(x, y, z)
         emitter.simToRender.transform(scratch, 1f)
-        val origin = emitter.instance.origin
+        val origin = activeEffect.origin
         val radius = spec.radius
-        return emitter.instance.environment.isSolid(
+        return activeEffect.environment.isSolid(
             origin.x + scratch.x,
             origin.y + scratch.y - radius,
             origin.z + scratch.z,

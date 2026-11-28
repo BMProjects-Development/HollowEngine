@@ -3,8 +3,10 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 import org.joml.Matrix4f
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.ui.UiColor
-import ru.hollowhorizon.hollowengine.client.vfx.VfxFrame
-import ru.hollowhorizon.hollowengine.client.vfx.VfxNodeRuntime
+import ru.hollowhorizon.hollowengine.client.vfx.VfxSpace
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
+import ru.hollowhorizon.hollowengine.common.utils.math.MutableQuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.*
@@ -46,17 +48,20 @@ object VfxGizmos {
     fun build(
         preview: VfxPreviewState,
         node: VfxNodeSpec?,
-        runtime: VfxNodeRuntime?,
+        branchRoot: SceneObject?,
+        targetNode: SceneObject?,
         showShape: Boolean,
         driven: (VfxProperty) -> VfxDrivenValue?,
     ): VfxGizmo {
         val width = preview.viewportWidth
         val height = preview.viewportHeight
-        if (width <= 1f || height <= 1f || runtime == null || !showShape || node !is VfxEmitterSpec) {
+        if (width <= 1f || height <= 1f || branchRoot == null || targetNode == null || !showShape || node !is VfxEmitterSpec) {
             return VfxGizmo.EMPTY
         }
 
-        val builder = Builder(preview, preview.panelMatrix(width, height), runtime.frame, driven)
+        val nodeMatrix = MutableMat4f()
+        VfxSpace.computePose(branchRoot, targetNode, nodeMatrix, MutableVec3f(), MutableQuatF(), MutableVec3f(Vec3f.ONES))
+        val builder = Builder(preview, preview.panelMatrix(width, height), nodeMatrix, driven)
         builder.shape(node.shape)
         return VfxGizmo(builder.lines, builder.handles)
     }
@@ -79,7 +84,7 @@ object VfxGizmos {
     private class Builder(
         private val preview: VfxPreviewState,
         private val matrix: Matrix4f,
-        private val frame: VfxFrame,
+        private val nodeMatrix: MutableMat4f,
         private val driven: (VfxProperty) -> VfxDrivenValue?,
     ) {
         val lines = ArrayList<VfxGizmoLine>()
@@ -89,7 +94,7 @@ object VfxGizmos {
         private val basis = preview.cameraBasis()
 
         private fun world(x: Float, y: Float, z: Float): Vector3f {
-            frame.transformPoint(Vec3f(x, y, z), point)
+            VfxSpace.transformPoint(nodeMatrix, Vec3f(x, y, z), point)
             return Vector3f(point.x, point.y, point.z)
         }
 

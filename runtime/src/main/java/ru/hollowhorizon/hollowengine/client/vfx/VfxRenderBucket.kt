@@ -16,13 +16,13 @@ class VfxRenderBucket : RenderBucket {
 
     override val isEmpty: Boolean get() = bindings.isEmpty()
 
-    fun submit(frame: RenderFrame, source: VfxBoneBinding): Matrix4f {
+    fun submit(frame: RenderFrame, effect: VfxEffect, sourcePlacement: Matrix4f): Matrix4f {
         if (!frame.isPreview) {
-            bindings += source
-            return source.placement
+            bindings += VfxBoneBinding(effect, sourcePlacement)
+            return sourcePlacement
         }
         val placement = Matrix4f()
-        bindings += VfxBoneBinding(source.instance, placement)
+        bindings += VfxBoneBinding(effect, placement)
         return placement
     }
 

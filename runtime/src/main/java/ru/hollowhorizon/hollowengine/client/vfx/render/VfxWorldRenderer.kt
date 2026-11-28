@@ -10,7 +10,7 @@ import ru.hollowhorizon.hollowengine.client.render.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
 import ru.hollowhorizon.hollowengine.client.utils.shouldOverrideShaders
 import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
-import ru.hollowhorizon.hollowengine.client.vfx.VfxInstance
+import ru.hollowhorizon.hollowengine.client.vfx.VfxEffect
 import ru.hollowhorizon.hollowengine.client.vfx.VfxScenes
 import ru.hollowhorizon.hollowengine.client.vfx.vfxOrNull
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
@@ -101,10 +101,10 @@ object VfxWorldRenderer {
         }
 
         val levelPose = event.poseStack.last().pose()
-        scene?.forEachInstance { instance, _ ->
-            instance.collectInWorld(frame, placeInWorld(instance, levelPose, camera.x, camera.y, camera.z), camera)
+        scene?.forEachEffect { effect, _ ->
+            effect.collectInWorld(frame, placeInWorld(effect, levelPose, camera.x, camera.y, camera.z), camera)
         }
-        boundEffects.forEach { binding -> binding.instance.collectInWorld(frame, binding.placement, camera) }
+        boundEffects.forEach { binding -> binding.effect.collectInWorld(frame, binding.placement, camera) }
         if (!WorldCameraPreviewRenderer.isRendering) frame.shake.copyInto(shake)
         if (frame.isEmpty && activePasses.isEmpty) return
 
@@ -141,14 +141,14 @@ object VfxWorldRenderer {
     }
 
     private fun placeInWorld(
-        instance: VfxInstance,
+        effect: VfxEffect,
         levelPose: Matrix4f,
         cameraX: Double,
         cameraY: Double,
         cameraZ: Double,
     ): Matrix4f = Matrix4f(levelPose).translate(
-        (instance.origin.x - cameraX).toFloat(),
-        (instance.origin.y - cameraY).toFloat(),
-        (instance.origin.z - cameraZ).toFloat(),
+        (effect.origin.x - cameraX).toFloat(),
+        (effect.origin.y - cameraY).toFloat(),
+        (effect.origin.z - cameraZ).toFloat(),
     )
 }
