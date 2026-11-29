@@ -62,7 +62,7 @@ internal class HollowIdePrefabDocument(
         val nextPrefab = if (structuralBefore || canonical == edit) precomputed
         else PrefabOpEditor.applySceneEdit(previousPrefab, root, canonical)
         prefab = nextPrefab
-        refreshDiagnostics()
+        if (batchDepth == 0) refreshDiagnostics()
         if (recorded) history.record(
             PrefabEditStep(
                 SceneEditStep(this, UndoLabel.EDIT, canonical, ::apply),
@@ -90,14 +90,6 @@ internal class HollowIdePrefabDocument(
         if (node.createdId == null) node.setRestTransformOverride(pose)
         else node.localTransform.set(pose)
         commitDirectOp(PrefabOpEditor.setPose(prefab, path, pose))
-        return true
-    }
-
-    fun setEnabled(node: SceneObject, enabled: Boolean): Boolean {
-        if (readOnly || !belongsToRoot(node) || node.enabled == enabled) return false
-        val path = PrefabOpEditor.relativePath(root, node)
-        node.setEnabled(enabled)
-        commitDirectOp(PrefabOpEditor.setEnabled(prefab, path, enabled))
         return true
     }
 
@@ -133,18 +125,6 @@ internal class HollowIdePrefabDocument(
         if (!enabled) created.setEnabled(false)
         commitDirectOp(PrefabOpEditor.addNode(prefab, parentPath, id, name, pose, enabled))
         return created
-    }
-
-    fun renameNode(node: SceneObject, newName: String): Boolean {
-        if (readOnly || !belongsToRoot(node) || node === root || node.createdId == null || newName.isBlank()) return false
-        if (node.name == newName) return false
-        val owner = node.parent ?: return false
-        if (owner.children.any { it !== node && it.name == newName }) return false
-        val id = checkNotNull(node.createdId)
-        val oldPath = PrefabOpEditor.relativePath(root, node)
-        node.rename(newName)
-        commitDirectOp(PrefabOpEditor.renameNode(prefab, oldPath, id, newName))
-        return true
     }
 
     fun moveNode(node: SceneObject, newParent: SceneObject): Boolean {
@@ -330,7 +310,7 @@ internal class HollowIdePrefabDocument(
         } else {
             if (node.isRestTransformOverridden()) node.setRestTransformOverride(null)
             node.setEnabled(node.defaultEnabled)
-            if (!node.sourceManagedSources && node.sceneSource != null) node.setSceneSource(null)
+            node.resetSceneSourceOverride()
         }
     }
 

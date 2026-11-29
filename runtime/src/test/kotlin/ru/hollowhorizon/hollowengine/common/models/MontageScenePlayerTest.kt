@@ -199,7 +199,7 @@ class MontageScenePlayerTest {
                         windows = listOf(MontageWindow(1f, 2f)),
                     ),
                     MontageSceneOp(
-                        PrefabOp.MountPrefab(parent = handPath, name = "cup", prefab = "test:models/cup.gltf", id = cupNodeId),
+                        PrefabOp.AddNode(parent = handPath, name = "cup", source = "test:models/cup.gltf", id = cupNodeId),
                         windows = listOf(MontageWindow(1f, 2f)),
                     ),
                 ),
@@ -625,10 +625,10 @@ class MontageScenePlayerTest {
                         windows = listOf(MontageWindow(1f, 2f)),
                     ),
                     MontageSceneOp(
-                        op = PrefabOp.MountPrefab(
+                        op = PrefabOp.AddNode(
                             parent = listOf(ScenePathSegment("hand"), ScenePathSegment("socket")),
                             name = "blade",
-                            prefab = bladeId.toString(),
+                            source = bladeId.toString(),
                             id = mountId,
                         ),
                         windows = listOf(MontageWindow(1f, 2f)),

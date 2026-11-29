@@ -16,15 +16,17 @@ import ru.hollowhorizon.hollowengine.common.utils.literal
 import java.io.InputStream
 import java.util.*
 
+internal const val HOLLOW_ENGINE_FOLDER_PACK_ID = "HollowEngine Folder Resources"
+
 object HollowEnginePack : PathPackResources(
     PackLocationInfo(
-        "HollowEngine Folder Resources", "HollowEngine Folder Resources".literal, PackSource.BUILT_IN,
+        HOLLOW_ENGINE_FOLDER_PACK_ID, HOLLOW_ENGINE_FOLDER_PACK_ID.literal, PackSource.BUILT_IN,
         Optional.empty()
     ), DirectoryManager.HOLLOW_ENGINE
 ) {
     private val packMetadata: String = JsonObject().apply {
         add("pack", JsonObject().apply {
-            addProperty("description", "HollowEngine Folder Resources")
+            addProperty("description", HOLLOW_ENGINE_FOLDER_PACK_ID)
             addProperty("pack_format", SharedConstants.getCurrentVersion().getPackVersion(PackType.CLIENT_RESOURCES))
             // in new version pack_format not supported
             /*

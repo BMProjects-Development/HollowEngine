@@ -142,7 +142,6 @@ class ScenePrefabTest {
             assertTrue(first.components.isEmpty())
             assertEquals(Label("held object"), second.component(label))
             assertEquals(3f, second.localTransform.translation.x)
-            assertEquals(3f, second.localTransform.translation.x)
             assertEquals(0f, asset.restTransform.translation.x)
 
             val incomplete = scene.create("incomplete")

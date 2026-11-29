@@ -1,15 +1,17 @@
-@file:UseSerializers(ForUuid::class, ForCompoundNBT::class)
+@file:UseSerializers(ForPrefabOpUuid::class, ForCompoundNBT::class)
 
 package ru.hollowhorizon.hollowengine.common.scene
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import kotlinx.serialization.builtins.ListSerializer
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.ListTag
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
-import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.*
 
 /** Explicit layered operation recorded in a [ScenePrefab] or scene instance without snapshot diffing. */
@@ -17,36 +19,27 @@ import java.util.*
 sealed interface PrefabOp {
     @Serializable
     @SerialName("add_node")
+    @OptIn(ExperimentalSerializationApi::class)
     data class AddNode(
         val parent: List<ScenePathSegment> = emptyList(),
         val name: String,
         val pose: CompoundTag? = null,
         val enabled: Boolean = true,
-        val id: UUID = UUID.randomUUID(),
-    ) : PrefabOp
-
-    @Serializable
-    @SerialName("mount_prefab")
-    data class MountPrefab(
-        val parent: List<ScenePathSegment> = emptyList(),
-        val name: String,
-        val prefab: String,
-        val pose: CompoundTag? = null,
-        val enabled: Boolean = true,
-        val id: UUID = UUID.randomUUID(),
+        @EncodeDefault val id: UUID = UUID.randomUUID(),
+        val source: String? = null,
     ) : PrefabOp
 
     @Serializable
     @SerialName("set_pose")
     data class SetPose(
-        val path: List<ScenePathSegment>,
+        val path: List<ScenePathSegment> = emptyList(),
         val pose: CompoundTag,
     ) : PrefabOp
 
     @Serializable
     @SerialName("set_enabled")
     data class SetEnabled(
-        val path: List<ScenePathSegment>,
+        val path: List<ScenePathSegment> = emptyList(),
         val enabled: Boolean,
     ) : PrefabOp
 
@@ -68,7 +61,7 @@ sealed interface PrefabOp {
     @Serializable
     @SerialName("set_source")
     data class SetSource(
-        val path: List<ScenePathSegment>,
+        val path: List<ScenePathSegment> = emptyList(),
         val source: String? = null,
     ) : PrefabOp
 }
@@ -89,10 +82,31 @@ internal val prefabOpListSerializer: KSerializer<List<PrefabOp>> by lazy {
     ListSerializer(PrefabOp.serializer())
 }
 
+/** Upgrades the old creation operation before decoding the current schema. */
+internal fun CompoundTag.upgradeLegacyMount(): CompoundTag? {
+    val mount = get("mount_prefab") as? CompoundTag ?: return null
+    val params = CompoundTag()
+    for (key in mount.allKeys) params.put(if (key == "prefab") "source" else key, checkNotNull(mount[key]))
+    return CompoundTag().apply { put("add_node", params) }
+}
+
+internal fun ListTag.upgradeLegacyMounts(): ListTag? {
+    var upgraded: ListTag? = null
+    for (index in indices) {
+        val entry = this[index]
+        val mount = (entry as? CompoundTag)?.upgradeLegacyMount()
+        if (mount != null && upgraded == null) {
+            upgraded = ListTag()
+            for (previous in 0 until index) upgraded.add(this[previous])
+        }
+        upgraded?.add(mount ?: entry)
+    }
+    return upgraded
+}
+
 internal val PrefabOp.targetPath: List<ScenePathSegment>
     get() = when (this) {
         is PrefabOp.AddNode -> parent
-        is PrefabOp.MountPrefab -> parent
         is PrefabOp.SetPose -> path
         is PrefabOp.SetEnabled -> path
         is PrefabOp.SetComponent -> path
@@ -102,7 +116,6 @@ internal val PrefabOp.targetPath: List<ScenePathSegment>
 
 internal fun PrefabOp.reroot(path: List<ScenePathSegment>): PrefabOp = when (this) {
     is PrefabOp.AddNode -> copy(parent = path)
-    is PrefabOp.MountPrefab -> copy(parent = path)
     is PrefabOp.SetPose -> copy(path = path)
     is PrefabOp.SetEnabled -> copy(path = path)
     is PrefabOp.SetComponent -> copy(path = path)

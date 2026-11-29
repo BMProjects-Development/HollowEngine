@@ -123,7 +123,12 @@ object TagModuleRevision {
     }
 }
 
-open class NBTFormat(private val context: SerializersModule = EmptySerializersModule()) : SerialFormat, Format<Tag> {
+open class NBTFormat private constructor(
+    private val context: SerializersModule,
+    internal val encodeDefaults: Boolean,
+) : SerialFormat, Format<Tag> {
+    constructor(context: SerializersModule = EmptySerializersModule()) : this(context, encodeDefaults = true)
+
     @Volatile
     private var cachedModule: SerializersModule? = null
 
@@ -142,6 +147,8 @@ open class NBTFormat(private val context: SerializersModule = EmptySerializersMo
         }
 
     companion object Default : NBTFormat() {
+        internal val omittingDefaults: NBTFormat = NBTFormat(EmptySerializersModule(), encodeDefaults = false)
+
         @JvmField
         val LOGGER: Logger = LogManager.getLogger(NBTFormat::class.java)
 

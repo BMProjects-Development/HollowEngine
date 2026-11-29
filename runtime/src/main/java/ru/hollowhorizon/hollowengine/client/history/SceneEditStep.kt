@@ -20,6 +20,8 @@ internal class SceneEditStep(
             is SceneEdit.Pose if subsequent is SceneEdit.Pose && edit.after == subsequent.before -> edit.copy(after = subsequent.after)
             is SceneEdit.Component if subsequent is SceneEdit.Component &&
                     edit.id == subsequent.id && edit.after == subsequent.before -> edit.copy(after = subsequent.after)
+            is SceneEdit.Rename if subsequent is SceneEdit.Rename && edit.after == subsequent.before ->
+                edit.copy(after = subsequent.after)
             else -> return null
         }
         return SceneEditStep(owner, label, combined, apply)

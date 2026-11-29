@@ -329,7 +329,7 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
 
         add(
             sceneNodeActivityItem(node) { edit ->
-                if (state.hasVfxTimeline) state.vfxDocument.editScene(edit) else document.edit(edit)
+                state.vfxDocument.setNodeEnabled(edit.target, edit.after)
             },
         )
 

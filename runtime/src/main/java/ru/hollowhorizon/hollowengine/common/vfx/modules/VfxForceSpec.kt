@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.vfx.modules
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -10,7 +12,9 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
  */
 @Serializable
 @SerialName("hollowengine:vfx/force")
+@OptIn(ExperimentalSerializationApi::class)
 data class VfxForceSpec(
+    @EncodeDefault
     override val id: String = newVfxNodeId("force"),
     override val enabled: Boolean = true,
     val kind: VfxForceKind = VfxForceKind.DIRECTIONAL,

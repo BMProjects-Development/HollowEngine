@@ -31,6 +31,9 @@ private sealed class AbstractNBTWriter(
     final override val serializersModule: SerializersModule
         get() = format.serializersModule
 
+    final override val encodeDefaults: Boolean get() = format.encodeDefaults
+
+    final override fun shouldEncodeElementDefault(descriptor: SerialDescriptor, index: Int): Boolean = encodeDefaults
 
     private var writePolymorphic = false
 

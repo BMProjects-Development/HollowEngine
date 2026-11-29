@@ -14,13 +14,13 @@ internal object PrefabOpApplier {
         owner.sourceReady = !evaluated.pending
         mountNode(owner, evaluated.root, applyPlacement = false, selfRoot = owner)
         if (owner.sourceReady) {
-            owner.pendingSourceOps?.let { ops -> applyDefaultOps(owner, ops) }
+            if (!owner.isSceneSourceOverridden) owner.pendingSourceOps?.let { ops -> applyDefaultOps(owner, ops) }
             SceneTreeData.applyDeferredOverrides(owner, owner.deferredSyncOnly)
             owner.deferredSyncOnly = false
         }
     }
 
-    /** Mounts relative operations overriding children inside a nested [PrefabOp.MountPrefab] holder. */
+    /** Applies relative operations to children of a nested prefab source. */
     fun applyDefaultOps(holder: SceneObject, ops: List<PrefabOp>) {
         if (ops.isEmpty() || holder.isRemoved || holder.scene.isClosed) return
         val scratch = EvaluatedNode()
@@ -38,7 +38,7 @@ internal object PrefabOpApplier {
                 SceneAddressRewriter.remapSelfAddresses(copy.getCompound("data"), selfRoot.address, emptyMap())
             }
         } ?: rawTag
-        return runCatching { SceneComponentData.readPrefab(tag) }.getOrNull()
+        return runCatching { SceneComponentData.readPrefab(tag, copyPayload = tag === rawTag) }.getOrNull()
     }
 
     /** Mounts a [ScenePrefab] for IDE authoring: `base` as inherited defaults, [prefab.ops] as authored edits. */
@@ -84,17 +84,7 @@ internal object PrefabOpApplier {
                         ?: parent.create(uniqueChildName(parent, op.name), op.id)
                     op.pose?.let { SceneTreeData.readPose(it)?.let(child.localTransform::set) }
                     child.setEnabled(op.enabled)
-                    createdByPath[op.parent + ScenePathSegment(child.name, 1)] = child
-                }
-
-                is PrefabOp.MountPrefab -> {
-                    val parent = resolveOrReport(owner, op.parent, op, index, createdByPath, deferMissing, diagnostics, "Missing parent ${op.parent}")
-                        ?: continue
-                    val child = parent.children.firstOrNull { it.createdId == op.id }
-                        ?: parent.create(uniqueChildName(parent, op.name), op.id)
-                    op.pose?.let { SceneTreeData.readPose(it)?.let(child.localTransform::set) }
-                    child.setEnabled(op.enabled)
-                    child.setSceneSource(SceneSource(op.prefab))
+                    op.source?.let { child.setSceneSource(SceneSource(it)) }
                     createdByPath[op.parent + ScenePathSegment(child.name, 1)] = child
                 }
 
@@ -117,7 +107,7 @@ internal object PrefabOpApplier {
                         val childIds = createdByPath.mapNotNull { (p, node) -> node.createdId?.let { p to it } }.toMap()
                         SceneAddressRewriter.remapSelfAddresses(data, owner.address, childIds)
                     }
-                    val value = runCatching { SceneComponentData.readPrefab(remapped) }.getOrNull() ?: continue
+                    val value = runCatching { SceneComponentData.readPrefab(remapped, copyPayload = false) }.getOrNull() ?: continue
                     if (target.accepts(value.data)) SceneComponentData.put(target, op.id, value)
                 }
 
@@ -137,8 +127,8 @@ internal object PrefabOpApplier {
                 is PrefabOp.SetSource -> {
                     val target = resolveOrReport(owner, op.path, op, index, createdByPath, deferMissing, diagnostics) ?: continue
                     val nextSource = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
-                    if (!target.isSynthetic && (nextSource == null || !target.hasSourceCycle(nextSource))) {
-                        target.setSceneSource(nextSource)
+                    if (!target.isSynthetic && (nextSource == null || nextSource == target.sceneSource || !target.hasSourceCycle(nextSource))) {
+                        target.setSceneSourceOverride(nextSource)
                     }
                 }
             }
@@ -159,7 +149,7 @@ internal object PrefabOpApplier {
             if (!child.isPersistent || child.createdId != null) continue
             val occ = child.importedOccurrence ?: continue
             val seg = ScenePathSegment(child.name, occ)
-            val next = EvaluatedNode(source = child.sceneSource?.location)
+            val next = EvaluatedNode(source = child.defaultSceneSource?.location)
             for ((cid, comp) in child.persistedComponents()) {
                 SceneComponentData.encode(comp, child.persistedComponentEnabled(cid), syncOnly = false)?.let {
                     next.components[cid] = it
@@ -185,16 +175,10 @@ internal object PrefabOpApplier {
             val child = target.importedChild(segment) ?: target.importModelChild(segment)
             childEval.pose?.let { SceneTreeData.readPose(it)?.let(child::setDefaultRestTransform) }
             childEval.enabled?.let(child::setDefaultEnabled)
-            if (childEval.source != null) {
-                val src = SceneSource(childEval.source!!)
-                val nextOps = childEval.mountedOps.takeIf { it.isNotEmpty() }?.toList()
-                child.sourceManagedSources = true
-                child.pendingSourceOps = nextOps
-                if (child.sceneSource != src) {
-                    child.setSceneSource(src)
-                } else if (nextOps != null) {
-                    child.reloadSceneSource()
-                }
+            val nextSource = childEval.source?.let(::SceneSource)
+            val nextOps = childEval.mountedOps.takeIf { it.isNotEmpty() }?.toList()
+            if (nextSource != child.defaultSceneSource || nextOps != null) {
+                child.setDefaultSceneSource(nextSource, nextOps, reload = nextOps != null)
             }
             applyOverlayToScene(child, childEval, selfRoot)
         }
@@ -210,20 +194,7 @@ internal object PrefabOpApplier {
             }
             target.setDefaultEnabled(node.enabled ?: true)
 
-            val desiredSource = node.source?.let(::SceneSource)
-            if (desiredSource != null) {
-                target.sourceManagedSources = true
-                target.pendingSourceOps = node.mountedOps.takeIf { it.isNotEmpty() }?.toList()
-                if (target.sceneSource != desiredSource) {
-                    target.setSceneSource(desiredSource)
-                } else {
-                    target.reloadSceneSource()
-                }
-            } else if (target.sourceManagedSources) {
-                target.sourceManagedSources = false
-                target.pendingSourceOps = null
-                target.setSceneSource(null)
-            }
+            target.setDefaultSceneSource(node.source?.let(::SceneSource), node.mountedOps.takeIf { it.isNotEmpty() }?.toList())
         }
 
         val retainedChildren = LinkedHashSet<SceneObject>()

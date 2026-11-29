@@ -44,7 +44,7 @@ class VfxEffect(
 
     private var expressions: VfxExpressions = VfxExpressions.EMPTY
     private var expressionSources: List<String> = emptyList()
-    private var timeline = VfxTimelinePlayer(owner)
+    private var timeline: VfxTimelinePlayer? = null
 
     private var branchNodesList: List<SceneObject> = emptyList()
     private var behaviorsList: List<VfxBehaviorComponent<*>> = emptyList()
@@ -455,11 +455,13 @@ class VfxEffect(
 
         if (nextSignature != branchSignature) {
             val previousNodes = branchNodesList
-            val nextNodeSet = collectedNodes.toHashSet()
-            for (node in previousNodes) {
-                if (node !in nextNodeSet && !node.isRemoved) {
-                    savedNodePoses.remove(node)?.let(node::setRuntimeTransform)
-                    node.setRuntimeEnabled(null)
+            if (previousNodes.isNotEmpty()) {
+                val nextNodeSet = collectedNodes.toHashSet()
+                for (node in previousNodes) {
+                    if (node !in nextNodeSet && !node.isRemoved) {
+                        savedNodePoses.remove(node)?.let(node::setRuntimeTransform)
+                        node.setRuntimeEnabled(null)
+                    }
                 }
             }
 
@@ -478,7 +480,10 @@ class VfxEffect(
             readsLightFlag = collectedBehaviors.any { it.readsLight }
 
             collectedBehaviors.forEach(VfxBehaviorComponent<*>::clearDriveFlags)
-            timeline = VfxTimelinePlayer(owner, savedNodePoses)
+            timeline = if (collectedCurves.any { it.isNotEmpty() }) {
+                VfxTimelinePlayer(collectedNodes, collectedSpecs, collectedCurves, savedNodePoses)
+                    .takeUnless(VfxTimelinePlayer::isEmpty)
+            } else null
             for (i in collectedBehaviors.indices) {
                 collectedBehaviors[i].syncEffect(this, expressions, collectedSeeds[i])
             }
@@ -497,10 +502,11 @@ class VfxEffect(
 
     private fun pose() {
         if (owner.isRemoved || owner.scene.isClosed) return
-        if (timeline.isEmpty) {
+        val player = timeline
+        if (player == null) {
             restoreNodesOverrides(branchNodesList)
         } else {
-            timeline.apply(branchNodesList, timelineTime, held)
+            player.apply(branchNodesList, timelineTime, held)
         }
         syncedBranchRevision = owner.branchRevision
         behaviorsList.forEach {
@@ -610,9 +616,11 @@ class VfxEffect(
  * Plays the timeline of an effect directly onto its [SceneObject] hierarchy (`persist = false`) and
  * [VfxBehaviorComponent] property drives.
  */
-internal class VfxTimelinePlayer(
-    branchRoot: SceneObject,
-    private val savedNodePoses: MutableMap<SceneObject, TrsTransformF> = LinkedHashMap(),
+private class VfxTimelinePlayer(
+    nodes: List<SceneObject>,
+    specs: List<VfxNodeSpec?>,
+    nodeCurves: List<List<VfxNodeCurve>>,
+    private val savedNodePoses: MutableMap<SceneObject, TrsTransformF>,
 ) {
     private class PreparedTrack(
         val node: SceneObject,
@@ -636,27 +644,22 @@ internal class VfxTimelinePlayer(
         val prepared = ArrayList<PreparedTrack>()
         val poseNodes = LinkedHashSet<SceneObject>()
         val enabledNodes = LinkedHashSet<SceneObject>()
-        fun visit(parent: SceneObject) {
-            for (node in VfxBranch.children(parent)) {
-                val settingsId = VfxBranch.settingsBinding(node)
-                val spec = VfxBranch.surfaceSpec(node)
-                for (curve in VfxBranch.curves(node, settingsId)) {
-                    val track = prepare(node, spec, curve.property, curve.curves) ?: continue
-                    if (seen.add(node to curve.property)) {
-                        prepared += track
-                        when (curve.property) {
-                            VfxProperty.POSITION, VfxProperty.ROTATION, VfxProperty.SCALE -> poseNodes += node
-                            VfxProperty.ENABLED -> enabledNodes += node
-                            else -> node.vfxBehavior()?.ensureDrive(curve.property, track.channels)?.let { drive ->
-                                track.curves.forEach { (channel, _) -> drive.active[channel] = true }
-                            }
+        for (index in nodes.indices) {
+            val node = nodes[index]
+            for (curve in nodeCurves[index]) {
+                val track = prepare(node, specs[index], curve.property, curve.curves) ?: continue
+                if (seen.add(node to curve.property)) {
+                    prepared += track
+                    when (curve.property) {
+                        VfxProperty.POSITION, VfxProperty.ROTATION, VfxProperty.SCALE -> poseNodes += node
+                        VfxProperty.ENABLED -> enabledNodes += node
+                        else -> node.vfxBehavior()?.ensureDrive(curve.property, track.channels)?.let { drive ->
+                            track.curves.forEach { (channel, _) -> drive.active[channel] = true }
                         }
                     }
                 }
-                visit(node)
             }
         }
-        visit(branchRoot)
         tracks = prepared
         drivenPoseNodes = poseNodes
         drivenEnabledNodes = enabledNodes

@@ -454,11 +454,17 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
      * Keys [values] (channel to value) of [property] at the playhead, the way auto-keying records an
      * edit. A channel keyed for the first time away from the start also gets a key at zero holding
      * [previous], what it was before the edit, so the edit animates from there rather than jumping.
+     * Set [recorded] to false when the owner has its own undo step for the keys.
      */
-    fun recordKeys(property: AnimProperty<*>, values: Map<Int, Float>, previous: FloatArray? = null) {
+    fun recordKeys(
+        property: AnimProperty<*>,
+        values: Map<Int, Float>,
+        previous: FloatArray? = null,
+        recorded: Boolean = true,
+    ) {
         if (values.isEmpty() || isLocked(property)) return
         val time = currentTime
-        edit(TimelineEdits.RECORD_KEYS) {
+        fun writeKeys() {
             values.forEach { (channel, value) ->
                 val curve = property.curves.getOrNull(channel) ?: return@forEach
                 val before = previous?.getOrNull(channel) ?: curve.valueAt(time, defaultChannel(property, channel))
@@ -468,6 +474,11 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
                 val at = curve.keyframes.minByOrNull { abs(it.time - time) }?.time?.takeIf { abs(it - time) <= RECORD_REUSE } ?: time
                 setKey(curve, at, curve.spec.unwrap(value, curve.valueAt(at, before)), selectKey = false)
             }
+        }
+        if (recorded) edit(TimelineEdits.RECORD_KEYS, ::writeKeys)
+        else {
+            writeKeys()
+            notifyKeysChanged()
         }
     }
 

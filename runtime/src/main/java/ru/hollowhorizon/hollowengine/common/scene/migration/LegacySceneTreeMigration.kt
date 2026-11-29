@@ -135,11 +135,7 @@ internal object LegacySceneTreeMigration {
                     var candidate = baseName
                     var suffix = 2
                     while (!childNames.add(candidate)) candidate = "$baseName (${suffix++})"
-                    if (model.model.isNotBlank()) {
-                        ops += PrefabOp.MountPrefab(path, candidate, model.model, id = id)
-                    } else {
-                        ops += PrefabOp.AddNode(path, candidate, id = id)
-                    }
+                    ops += PrefabOp.AddNode(path, candidate, id = id, source = model.model.takeIf(String::isNotBlank))
                 }
             }
             copy
@@ -161,11 +157,7 @@ internal object LegacySceneTreeMigration {
             val childSource = readSource(childTag)
             val pose = childTag.get("pose") as? CompoundTag
             val enabled = !childTag.contains("enabled") || childTag.getBoolean("enabled")
-            ops += if (childSource != null) {
-                PrefabOp.MountPrefab(path, childName, childSource.location, pose, enabled, childId)
-            } else {
-                PrefabOp.AddNode(path, childName, pose, enabled, childId)
-            }
+            ops += PrefabOp.AddNode(path, childName, pose, enabled, childId, childSource?.location)
             collectLegacyOps(path + ScenePathSegment(childName, 1), childTag, ops, includePlacement = false)
         }
         val overrides = nodeTag.getList("overrides", Tag.TAG_COMPOUND.toInt())

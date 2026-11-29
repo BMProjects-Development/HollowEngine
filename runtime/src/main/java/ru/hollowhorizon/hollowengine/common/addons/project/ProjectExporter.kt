@@ -4,7 +4,7 @@ import ru.hollowhorizon.hollowengine.HollowEngineBuild
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonLayout
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonMappingNamespace
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonRuntimeEnvironment
-import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptingEnvironment
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptCache
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
@@ -14,6 +14,8 @@ import ru.hollowhorizon.hollowengine.common.scripting.ide.ScriptCompilationExcep
 import ru.hollowhorizon.hollowengine.common.scripting.source.DEFAULT_SANDBOX_NAMESPACE
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
+import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
+import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 import ru.hollowhorizon.hollowengine.runtime.remap.*
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -148,12 +150,13 @@ object ProjectExporter {
         return restored
     }
 
-    private fun writeAddon(
+    internal fun writeAddon(
         options: ProjectExportOptions,
         properties: ProjectProperties,
-        icon: File?,
-        compiled: File?,
-        table: PayloadRemapTable?,
+        icon: File? = null,
+        compiled: File? = null,
+        table: PayloadRemapTable? = null,
+        projectRoot: File = HollowProject.root,
     ) {
         val manifest = Manifest().apply {
             mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
@@ -162,38 +165,61 @@ object ProjectExporter {
         }
         val output = options.output.absoluteFile
         output.parentFile?.mkdirs()
-        val temporary = File(output.parentFile, output.name + ".tmp")
-        JarOutputStream(temporary.outputStream().buffered(), manifest).use { jar ->
-            val written = HashSet<String>()
-            fun put(name: String, write: (JarOutputStream) -> Unit) {
-                if (!written.add(name)) return
-                jar.putNextEntry(JarEntry(name))
-                write(jar)
-                jar.closeEntry()
-            }
+        val temporary = Files.createTempFile(output.parentFile.toPath(), "hollowengine-export-", ".tmp")
+        try {
+            JarOutputStream(Files.newOutputStream(temporary).buffered(), manifest).use { jar ->
+                val written = HashSet<String>()
+                fun put(name: String, write: (JarOutputStream) -> Unit) {
+                    if (!written.add(name)) return
+                    jar.putNextEntry(JarEntry(name))
+                    write(jar)
+                    jar.closeEntry()
+                }
 
-            fun put(name: String, file: File) = put(name) { out -> file.inputStream().use { it.copyTo(out) } }
+                fun put(name: String, file: File) = put(name) { out -> file.inputStream().use { it.copyTo(out) } }
 
-            put(ProjectProperties.PATH) { it.write(properties.encode()) }
-            HollowModMetadata.files(properties).forEach { (name, text) -> put(name) { it.write(text.toByteArray()) } }
-            if (icon != null) put(properties.icon.replace('\\', '/').trimStart('/'), icon)
+                put(ProjectProperties.PATH) { it.write(properties.encode()) }
+                HollowModMetadata.files(properties)
+                    .forEach { (name, text) -> put(name) { it.write(text.toByteArray()) } }
+                if (icon != null) put(properties.icon.replace('\\', '/').trimStart('/'), icon)
 
-            HollowProject.files("scripts").filter { (path, _) -> options.includeSources || !path.endsWith(".kts") }
-                .forEach { (path, file) -> put(path, file) }
-            compiled?.let { content ->
-                JarFile(content).use { archive ->
-                    archive.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
-                        put(entry.name) { out -> archive.getInputStream(entry).use { it.copyTo(out) } }
+                HollowProject.files("scripts", projectRoot)
+                    .filter { (path, _) -> options.includeSources || !path.endsWith(".kts") }
+                    .forEach { (path, file) -> put(path, file) }
+                compiled?.let { content ->
+                    JarFile(content).use { archive ->
+                        archive.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
+                            put(entry.name) { out -> archive.getInputStream(entry).use { it.copyTo(out) } }
+                        }
+                    }
+                }
+                table?.let { remapTable ->
+                    val bytes = ByteArrayOutputStream().also(remapTable::write).toByteArray()
+                    put(HollowAddonLayout.REMAP_TABLE) { it.write(bytes) }
+                }
+                for (directory in HollowProject.sceneAssetDirectories) {
+                    HollowProject.files(directory, projectRoot).forEach { (path, file) ->
+                        if (HollowProject.isSceneAsset(path)) {
+                            put(path) { out -> packScene(path, file).writeBinary(out) }
+                        } else {
+                            put(path, file)
+                        }
                     }
                 }
             }
-            table?.let { remapTable ->
-                val bytes = ByteArrayOutputStream().also(remapTable::write).toByteArray()
-                put(HollowAddonLayout.REMAP_TABLE) { it.write(bytes) }
-            }
-            (HollowProject.files(ScenePrefabs.DIRECTORY) + HollowProject.files("assets") + HollowProject.files("data"))
-                .forEach { (path, file) -> put(path, file) }
+            Files.move(temporary, output.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(temporary)
         }
-        Files.move(temporary.toPath(), output.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    }
+
+    private fun packScene(path: String, file: File): ScenePrefab = try {
+        val bytes = file.readBytes()
+        if (path.endsWith(VfxFormat.EXTENSION, ignoreCase = true)) VfxBranch.read(bytes)
+        else ScenePrefab.read(bytes)
+    } catch (failure: Exception) {
+        throw ProjectException(
+            ProjectMessage(ProjectLang.EXPORT_SCENE_FAILED, path, describe(failure))
+        ).apply { initCause(failure) }
     }
 }

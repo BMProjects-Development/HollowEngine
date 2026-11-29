@@ -492,6 +492,42 @@ class WorldObjectSceneTreeTest {
     }
 
     @Test
+    fun `prefab inspector validates merges and saves rename and enable without a VFX timeline`() {
+        HollowIdePrefabDocument(byteArrayOf()).use { prefab ->
+            val document = HollowIdeVfxDocument(prefab)
+            val state = SceneEditorState(prefab, document, isVfxFile = false)
+            val node = prefab.addNode(prefab.root, "Socket")
+            prefab.addNode(prefab.root, "Occupied")
+            assertFalse(state.hasVfxTimeline)
+            assertFalse(document.renameNode(node.address, "  "))
+            assertFalse(document.renameNode(node.address, " Occupied "))
+            assertFalse(document.setNodeEnabled(node.address, true))
+            assertEquals(0, prefab.history.position)
+
+            assertTrue(document.renameNode(node.address, "Joi"))
+            assertTrue(document.renameNode(node.address, " Joint "))
+            assertTrue(document.setNodeEnabled(node.address, false))
+            assertEquals(2, prefab.history.position)
+            assertTrue(prefab.history.undo())
+            assertTrue(node.enabled)
+            assertEquals("Joint", node.name)
+            assertTrue(prefab.history.undo())
+            assertEquals("Socket", node.name)
+            assertTrue(prefab.history.redo())
+            assertEquals("Joint", node.name)
+            assertTrue(prefab.history.redo())
+            assertFalse(node.enabled)
+
+            HollowIdePrefabDocument(prefab.encode()).use { reopened ->
+                val saved = assertNotNull(reopened.root.scene.resolve(node.address))
+                assertEquals("Joint", saved.name)
+                assertFalse(saved.enabled)
+                assertNull(VfxBranch.clock(reopened.root))
+            }
+        }
+    }
+
+    @Test
     fun `unified SceneEditorState shares prefab document activates contextual VFX timeline and supports SceneObjectGizmoTarget`() {
         HollowIdePrefabDocument(ScenePrefab.empty().bytes()).use { prefabDoc ->
             val vfxDoc = HollowIdeVfxDocument(prefabDoc)

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
+import net.minecraft.resources.ResourceLocation
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
@@ -7,14 +8,20 @@ import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
+import ru.hollowhorizon.hollowengine.common.playback.PlaybackSection
+import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 import ru.hollowhorizon.hollowengine.common.scene.PrefabOp
+import ru.hollowhorizon.hollowengine.common.scene.PrefabSource
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
+import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.scene.applyTo
 import ru.hollowhorizon.hollowengine.common.scene.editComponentData
 import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyVfxMigration
+import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
 import ru.hollowhorizon.hollowengine.common.vfx.VfxCurves
@@ -25,8 +32,11 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeCurve
 import ru.hollowhorizon.hollowengine.common.vfx.VfxPlaneSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import ru.hollowhorizon.hollowengine.common.vfx.VfxSpawn
+import ru.hollowhorizon.hollowengine.common.vfx.VfxTimelineSpec
+import ru.hollowhorizon.hollowengine.common.vfx.VfxTrack
 import ru.hollowhorizon.hollowengine.common.vfx.VfxTrackCurve
 import ru.hollowhorizon.hollowengine.common.vfx.VfxValue
+import java.io.ByteArrayOutputStream
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -52,6 +62,52 @@ class VfxSceneHierarchyTest {
     fun unregisterDescriptors() {
         registeredHandles.forEach(ExtensionHandle::close)
         registeredHandles.clear()
+    }
+
+    @Test
+    fun `compact timeline replacement clears inherited collections on reopen`() {
+        fun clock(spec: VfxTimelineSpec) = PrefabOp.SetComponent(
+            id = VfxBranch.clockId,
+            component = checkNotNull(SceneComponentData.encode(VfxComponent(timeline = spec), enabled = true)),
+        )
+
+        val inherited = VfxTimelineSpec(
+            duration = 10f,
+            loop = false,
+            tracks = listOf(VfxTrack(node = "missing")),
+            events = listOf(TimelineEvent(name = "start", time = 2f)),
+            sections = listOf(PlaybackSection(id = "intro", start = 1f, end = 5f)),
+        )
+        val base = ScenePrefab.of(ops = listOf(clock(inherited)))
+        val baseId = "test_vfx_defaults:base".rl
+        val source = object : PrefabSource {
+            override val namespace = baseId.namespace
+            override fun list() = listOf(baseId)
+            override fun read(id: ResourceLocation): ScenePrefab? = base.takeIf { id == baseId }
+        }
+
+        ScenePrefabs.register(source)
+        try {
+            val child = ScenePrefab.of(base = baseId.toString())
+            val replacement = VfxTimelineSpec(duration = 7f)
+            val override = clock(replacement)
+            val data = override.component.getCompound("data")
+            assertEquals(setOf("timeline"), data.allKeys)
+            assertEquals(setOf("duration"), data.getCompound("timeline").allKeys)
+            val saved = ByteArrayOutputStream().also { child.withOp(override).write(it) }
+            val reopened = VfxBranch.read(saved.toByteArray())
+
+            Scene(SceneContext.CLIENT_DATA).use { scene ->
+                val inheriting = scene.create("inheriting")
+                val overriding = scene.create("overriding")
+                child.applyTo(inheriting, syncOnly = false, preserveIds = true)
+                reopened.applyTo(overriding, syncOnly = false, preserveIds = true)
+                assertEquals(inherited, VfxBranch.clock(inheriting)?.timeline)
+                assertEquals(replacement, VfxBranch.clock(overriding)?.timeline)
+            }
+        } finally {
+            ScenePrefabs.unregister(source.namespace)
+        }
     }
 
     @Test

@@ -150,7 +150,6 @@ internal fun reorderBranches(prefab: ScenePrefab, paths: List<List<ScenePathSegm
     fun branch(op: PrefabOp): List<ScenePathSegment>? {
         val path = when (op) {
             is PrefabOp.AddNode -> op.parent + ScenePathSegment(op.name)
-            is PrefabOp.MountPrefab -> op.parent + ScenePathSegment(op.name)
             is PrefabOp.SetPose -> op.path
             is PrefabOp.SetEnabled -> op.path
             is PrefabOp.SetComponent -> op.path

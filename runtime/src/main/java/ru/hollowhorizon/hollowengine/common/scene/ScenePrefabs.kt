@@ -66,7 +66,7 @@ class SandboxPrefabSource(
     }
 }
 
-/** Prefabs shipped inside an addon jar under `prefabs/`. */
+/** Prefabs and effects shipped inside an addon jar. */
 class AddonPrefabSource(
     override val namespace: String,
     private val archive: File,
@@ -99,11 +99,20 @@ class AddonPrefabSource(
             "data/$namespace/${ScenePrefabs.PREFIX}" to 1,
             "assets/$namespace/${ScenePrefabs.PREFIX}" to 2,
         )
+        val assetPrefix = "assets/$namespace/"
+        val dataPrefix = "data/$namespace/"
         jar.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
             val name = entry.name
-            if (name.startsWith("assets/$namespace/") && name.endsWith(VfxFormat.EXTENSION)) {
-                val path = name.removePrefix("assets/$namespace/")
-                if (ResourceLocation.tryBuild(namespace, path) != null) prioritized[path] = -1 to name
+            if (name.endsWith(VfxFormat.EXTENSION)) {
+                val (prefix, priority) = when {
+                    name.startsWith(assetPrefix) -> assetPrefix to -2
+                    name.startsWith(dataPrefix) -> dataPrefix to -1
+                    else -> return@forEach
+                }
+                val path = name.removePrefix(prefix)
+                if (ResourceLocation.tryBuild(namespace, path) != null &&
+                    priority < (prioritized[path]?.first ?: Int.MAX_VALUE)
+                ) prioritized[path] = priority to name
                 return@forEach
             }
             if (!name.endsWith(ScenePrefab.EXTENSION, ignoreCase = true)) return@forEach

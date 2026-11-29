@@ -17,7 +17,8 @@ internal class SceneSourceMount {
     var sourceReady: Boolean = false
     var sourceImportedChildren: MutableSet<SceneObject>? = null
     var sourceDefaultComponents: MutableSet<UUID>? = null
-    var sourceManagedSources: Boolean = false
+    var defaultSource: SceneSource? = null
+    var sourceOverridden: Boolean = false
     var hasMountedModel: Boolean = false
 
     fun isEmpty(): Boolean =
@@ -30,7 +31,8 @@ internal class SceneSourceMount {
             !sourceReady &&
             sourceImportedChildren == null &&
             sourceDefaultComponents == null &&
-            !sourceManagedSources &&
+            defaultSource == null &&
+            !sourceOverridden &&
             !hasMountedModel
 }
 
@@ -127,16 +129,14 @@ internal var SceneObject.sourceDefaultComponents: MutableSet<UUID>?
         }
     }
 
-internal var SceneObject.sourceManagedSources: Boolean
-    get() = sourceMount?.sourceManagedSources == true
-    set(value) {
-        if (!value) {
-            sourceMount?.sourceManagedSources = false
-            pruneMount()
-        } else {
-            mount().sourceManagedSources = true
-        }
-    }
+internal val SceneObject.defaultSceneSource: SceneSource?
+    get() = sourceMount?.defaultSource
+
+internal val SceneObject.isSceneSourceOverridden: Boolean
+    get() = sourceMount?.sourceOverridden == true
+
+internal val SceneObject.sourceManagedSources: Boolean
+    get() = defaultSceneSource != null && !isSceneSourceOverridden
 
 internal var SceneObject.hasMountedModel: Boolean
     get() = sourceMount?.hasMountedModel == true
@@ -173,15 +173,44 @@ internal fun SceneObject.setMountSource(source: SceneSource?) {
     }
 }
 
-internal fun SceneObject.updateSceneSource(source: SceneSource?) = scene.mutate {
+internal fun SceneObject.updateSceneSource(source: SceneSource?) = setSceneSourceState(source)
+
+internal fun SceneObject.setSceneSourceOverride(source: SceneSource?) =
+    setSceneSourceState(source, overridden = true)
+
+internal fun SceneObject.resetSceneSourceOverride() {
+    if (isSceneSourceOverridden) setSceneSourceState(defaultSceneSource, overridden = false)
+}
+
+internal fun SceneObject.setDefaultSceneSource(source: SceneSource?, ops: List<PrefabOp>?, reload: Boolean = true) {
+    if (source == null && defaultSceneSource == null) return
+    mount().defaultSource = source
+    pendingSourceOps = ops
+    if (!isSceneSourceOverridden) {
+        if (sceneSource != source) setSceneSourceState(source, overridden = false)
+        else if (source != null && reload) reloadSceneSource()
+    }
+}
+
+internal fun SceneObject.setSceneSourceState(source: SceneSource?, overridden: Boolean? = null) = scene.mutate {
     checkAttached()
     require(!isSynthetic) { "Cannot assign a scene source to a synthetic node" }
-    if (sceneSource == source) return@mutate
-    val failures = SceneFailures()
-    clearPrefabSourceContents(failures)
-    failures.throwIfAny()
+    val changed = sceneSource != source
+    if (!changed && overridden == null) return@mutate
+    if (changed) {
+        val failures = SceneFailures()
+        clearPrefabSourceContents(failures)
+        failures.throwIfAny()
+    }
+    val authoredOverride = createdId == null && (overridden ?: (source != defaultSceneSource))
+    if (isSceneSourceOverridden != authoredOverride) {
+        mount().sourceOverridden = authoredOverride
+        pruneMount()
+        if (!changed) markBranchChanged()
+    }
+    if (!changed) return@mutate
     setMountSource(source)
-    if (source == null) pendingSourceOps = null
+    if (createdId != null) pendingSourceOps = null
     resolvedDependencies = emptySet()
     sourceReady = false
     markBranchChanged()
@@ -275,7 +304,9 @@ private fun SceneObject.promoteImportedDescendants() {
             else {
                 child.sourceImportedChildren = null
                 child.sourceDefaultComponents = null
-                child.sourceManagedSources = false
+                if (child.isSceneSourceOverridden) child.pendingSourceOps = null
+                child.sourceMount?.defaultSource = null
+                child.sourceMount?.sourceOverridden = false
                 child.unresolvedOps = null
             }
             child.promoteImportedToAuthored(id, targetName)

@@ -8,9 +8,11 @@ import ru.hollowhorizon.hollowengine.common.coroutines.ServerRuntimeState
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
+import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 import java.io.File
 
 /**
@@ -23,6 +25,12 @@ object HollowProject {
 
     /** Folders that make up the project, relative to [root]. */
     val contentDirectories = listOf("scripts", ScenePrefabs.DIRECTORY, "assets", "data", "META-INF")
+
+    internal val sceneAssetDirectories = listOf(ScenePrefabs.DIRECTORY, "assets", "data")
+
+    internal fun isSceneAsset(path: String): Boolean =
+        path.substringBefore('/') in sceneAssetDirectories &&
+            (path.endsWith(ScenePrefab.EXTENSION, ignoreCase = true) || path.endsWith(VfxFormat.EXTENSION, ignoreCase = true))
 
     val propertiesFile: File get() = root.resolve(ProjectProperties.PATH)
 
@@ -47,8 +55,10 @@ object HollowProject {
     }
 
     /** Every regular file under the project folder [directory], with its path relative to [root]. */
-    fun files(directory: String): Sequence<Pair<String, File>> {
-        val base = root.resolve(directory)
+    fun files(directory: String): Sequence<Pair<String, File>> = files(directory, root)
+
+    internal fun files(directory: String, projectRoot: File): Sequence<Pair<String, File>> {
+        val base = projectRoot.resolve(directory)
         if (!base.isDirectory) return emptySequence()
         return base.walkTopDown()
             .onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }

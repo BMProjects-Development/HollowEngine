@@ -5,6 +5,7 @@ import net.minecraft.server.packs.PackResources
 import net.minecraft.server.packs.PackType
 import net.minecraft.server.packs.VanillaPackResources
 import net.minecraft.server.packs.resources.ResourceManager
+import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 
 fun ResourceManager.walk(path: String, suffix: String = ""): Set<ResourceLocation> =
     this.listResources(path) { location ->
@@ -83,6 +84,7 @@ private val CLIENT_RESOURCE_ROOTS = listOf(
     "texts",
     "textures",
     "ui",
+    VfxFormat.RESOURCE_FOLDER,
 )
 
 private val SERVER_RESOURCE_ROOTS = listOf(
@@ -116,6 +118,7 @@ private val SERVER_RESOURCE_ROOTS = listOf(
     "tags",
     "trim_material",
     "trim_pattern",
+    VfxFormat.RESOURCE_FOLDER,
     "wolf_variant",
     "worldgen",
 )

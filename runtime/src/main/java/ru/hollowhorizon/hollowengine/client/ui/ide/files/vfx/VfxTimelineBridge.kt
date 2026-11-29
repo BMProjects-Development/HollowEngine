@@ -168,8 +168,11 @@ class VfxTimelineSession(
      * with keys holds the edit until the playhead moves.
      */
     internal fun recordNodeEdit(address: SceneAddress, before: VfxNodeSnapshot, after: VfxNodeSnapshot) {
-        if (before == after) return
+        val toggled = before.enabled != after.enabled
+        if (!toggled && before.transform == after.transform && before.spec == after.spec) return
+        if (toggled) sync()
         val time = timeline.currentTime
+        val beforeKeys = document.prefab.takeIf { toggled && timeline.isRecording }
         VfxAnimatables.forSnapshot(after.enabled, after.transform, after.spec).forEach animatable@{ animatable ->
             val was = VfxAnimatables.of(before.enabled, before.transform, before.spec, animatable.property)?.read()
                 ?: return@animatable
@@ -195,8 +198,9 @@ class VfxTimelineSession(
             heldValues.remove(property.id)
             if (changed.isEmpty()) return@animatable
             focus(address, animatable.property)
-            timeline.recordKeys(property, changed.associateWith { now[it] }, shown)
+            timeline.recordKeys(property, changed.associateWith { now[it] }, shown, recorded = beforeKeys == null)
         }
+        if (beforeKeys != null) document.attachAutoKeys(beforeKeys)
     }
 
     /**

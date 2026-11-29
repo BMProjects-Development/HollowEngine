@@ -12,8 +12,9 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.*
 
-/** Author-time state of one VFX [SceneObject] used for diffing timeline auto-keys. */
+/** Author-time state of one [SceneObject] reported to the timeline after an edit. */
 internal data class VfxNodeSnapshot(
+    val name: String,
     val enabled: Boolean,
     val transform: VfxTransform,
     val spec: VfxNodeSpec?,
@@ -56,21 +57,19 @@ class HollowIdeVfxDocument private constructor(
     fun endGesture() = history.commit()
     override fun encode(): ByteArray = if (readOnly) original.copyOf() else prefabDocument.encode()
 
-    internal fun editScene(edit: SceneEdit, mergeKey: String? = null): Boolean {
+    internal fun editScene(edit: SceneEdit, mergeKey: String? = null, recorded: Boolean = true): Boolean {
         if (readOnly) return false
-        val listener = onNodeEdit
-        val address = when (edit) {
-            is SceneEdit.Pose -> edit.target
-            is SceneEdit.Enable -> edit.target
-            is SceneEdit.Rename -> edit.target
-            is SceneEdit.Component -> edit.target
+        val listener = onNodeEdit.takeIf { recorded }
+        val target = when (edit) {
+            is SceneEdit.Pose, is SceneEdit.Enable, is SceneEdit.Rename, is SceneEdit.Component ->
+                if (listener != null) node(edit.target) else null
             else -> null
         }
-        val before = if (listener != null && address != null) node(address)?.let(::snapshotNode) else null
-        if (!prefabDocument.edit(edit, mergeKey)) return false
-        if (listener != null && address != null && before != null) {
-            val after = node(address)?.let(::snapshotNode) ?: return true
-            if (after != before) listener(address, before, after)
+        val before = target?.let(::snapshotNode)
+        if (!prefabDocument.edit(edit, mergeKey, recorded)) return false
+        if (listener != null && before != null) {
+            val after = node(edit.target)?.let(::snapshotNode) ?: return true
+            if (after != before) listener(edit.target, before, after)
         }
         return true
     }
@@ -112,14 +111,18 @@ class HollowIdeVfxDocument private constructor(
         prefabDocument.writeNodeCurves(target, settingsBinding, curves)
     }
 
-    internal fun renameNode(address: SceneAddress, name: String): Boolean {
+    internal fun renameNode(address: SceneAddress, name: String, recorded: Boolean = true): Boolean {
         if (readOnly) return false
         val trimmed = name.trim()
         val target = node(address)?.takeIf { it.createdId != null } ?: return false
         if (trimmed.isEmpty() || trimmed == target.name) return false
-        val owner = target.parent ?: root
-        if (owner.children.any { it !== target && it.name == trimmed }) return false
-        return editScene(SceneEdit.Rename(address, target.name, trimmed), mergeKey = "rename:${address.keyString()}")
+        val owner = target.parent ?: return false
+        if (owner.children.any { it !== target && it.isPersistent == target.isPersistent && it.name == trimmed }) return false
+        return editScene(
+            SceneEdit.Rename(address, target.name, trimmed),
+            mergeKey = "rename:${address.keyString()}",
+            recorded = recorded,
+        )
     }
 
     internal fun setNodeEnabled(address: SceneAddress, enabled: Boolean): Boolean {
@@ -282,7 +285,7 @@ class HollowIdeVfxDocument private constructor(
                         val taken = HashSet<String>()
                         nextParent.children.mapTo(taken) { it.name }
                         oldParent.children.filter { it !== target }.mapTo(taken) { it.name }
-                        prefabDocument.renameNode(target, uniqueName(target.name, taken))
+                        renameNode(address, uniqueName(target.name, taken), recorded = false)
                     }
                     if (!prefabDocument.moveNode(target, nextParent)) {
                         prefabDocument.rebuildFromPrefab(beforePrefab)
@@ -324,14 +327,18 @@ class HollowIdeVfxDocument private constructor(
     }
 
     private fun snapshotNode(node: SceneObject): VfxNodeSnapshot =
-        VfxNodeSnapshot(node.enabled, VfxBranch.nodeTransform(node), VfxBranch.surfaceSpec(node))
+        VfxNodeSnapshot(node.name, node.enabled, VfxBranch.nodeTransform(node), VfxBranch.surfaceSpec(node))
+
+    internal fun attachAutoKeys(before: ScenePrefab) {
+        if (prefab != before) history.attach(prefabSnapshot(before, UndoLabel.EDIT))
+    }
 
     private fun recordSnapshot(beforePrefab: ScenePrefab, label: UndoLabel? = null, mergeKey: String? = null) {
-        history.record(
-            SnapshotStep(this, label ?: UndoLabel.EDIT, beforePrefab, { prefabDocument.prefab }, prefabDocument::rebuildFromPrefab),
-            mergeKey,
-        )
+        history.record(prefabSnapshot(beforePrefab, label ?: UndoLabel.EDIT), mergeKey)
     }
+
+    private fun prefabSnapshot(before: ScenePrefab, label: UndoLabel) =
+        SnapshotStep(this, label, before, { prefab }, prefabDocument::rebuildFromPrefab)
 
     override fun reload(bytes: ByteArray) {
         if (!readOnly && bytes.contentEquals(encode())) return

@@ -125,7 +125,6 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
         document.revision
         val live = vfxDocument.node(address) ?: return@InspectorTarget
         val liveSpec = VfxBranch.surfaceSpec(live)
-        val siblings = live.parent?.children.orEmpty().filter { it.isPersistent }
         val canRename = vfxDocument.canEditStructure(address)
         val adapter = remember(vfxDocument, address) { SceneVfxNodeAdapter(vfxDocument, address, key) }
 
@@ -141,16 +140,9 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                     canRename = canRename,
                     rendererBadge = liveSpec is VfxParticleRendererSpec,
                     underEmitter = live.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true,
-                    siblingNames = siblings.filter { it !== live }.mapTo(HashSet()) { it.name },
                     fieldKey = key,
-                    onEnabled = { next ->
-                        if (state.hasVfxTimeline) vfxDocument.setNodeEnabled(address, next)
-                        else document.edit(SceneEdit.Enable(address, live.enabled, next))
-                    },
-                    onRename = { next ->
-                        if (state.hasVfxTimeline) vfxDocument.renameNode(address, next)
-                        else document.edit(SceneEdit.Rename(address, live.name, next))
-                    },
+                    onEnabled = { next -> vfxDocument.setNodeEnabled(address, next) },
+                    onRename = { next -> vfxDocument.renameNode(address, next) },
                 )
 
                 if (!live.isSynthetic) {

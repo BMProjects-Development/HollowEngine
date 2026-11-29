@@ -21,6 +21,8 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.VfxNodeSnapshot
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorState
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxTimelineSession
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
@@ -79,34 +81,6 @@ class VfxNativeAuthoringTest {
             assertTrue(missing in document.timelineSpec().tracks)
             HollowIdeVfxDocument(document.encode()).use { reopened ->
                 assertTrue(missing in reopened.timelineSpec().tracks)
-            }
-        }
-    }
-
-    @Test
-    fun `specialized node insertion reorder and removal survive prefab reopening`() {
-        HollowIdeVfxDocument(legacy()).use { document ->
-            val extra = assertNotNull(document.addChildNode(parent = null, spec = VfxPlaneSpec(), name = "extra"))
-            document.history.breakMerge()
-            assertTrue(document.shiftNode(extra, -1))
-            assertEquals("extra", VfxBranch.children(document.root).first().name)
-            HollowIdeVfxDocument(document.encode()).use { reopened ->
-                assertEquals("extra", VfxBranch.children(reopened.root).first().name)
-                val reopenedExtra = assertNotNull(reopened.root.findNamed("extra")).address
-                assertTrue(reopened.removeNode(reopenedExtra))
-                assertNull(reopened.root.findNamed("extra"))
-                assertTrue(reopened.history.undo())
-                assertNotNull(reopened.root.findNamed("extra"))
-                assertTrue(reopened.history.redo())
-                assertNull(reopened.root.findNamed("extra"))
-                val emitter = assertNotNull(reopened.root.findNamed("emitter"))
-                val second =
-                    assertNotNull(reopened.addChildNode(parent = null, spec = VfxEmitterSpec(), name = emitter.name))
-                val names = VfxBranch.children(reopened.root).map { it.name }
-                assertEquals(names.size, names.distinct().size)
-                HollowIdeVfxDocument(reopened.encode()).use { again ->
-                    assertNotNull(again.node(second))
-                }
             }
         }
     }
@@ -227,7 +201,7 @@ class VfxNativeAuthoringTest {
                 val emitter = ScenePathSegment(linked.children.single().name, 1)
                 val variantPrefab = ScenePrefab.of(
                     base = location.toString(), ops = listOf(
-                        PrefabOp.MountPrefab(name = nested.name, prefab = nestedId.toString()),
+                        PrefabOp.AddNode(name = nested.name, source = nestedId.toString()),
                         PrefabOp.SetEnabled(listOf(nested, emitter), false),
                     )
                 )
@@ -723,16 +697,11 @@ class VfxNativeAuthoringTest {
             assertTrue(document.node(childAddress)?.parent === document.root)
             val moved = assertNotNull(document.node(childAddress))
             assertEquals("shared (2)", moved.name)
-            val allNodes = collectTreeNodes(document.root)
-            assertEquals(allNodes.size, allNodes.map { it.name }.distinct().size)
 
             val emitterNode = assertNotNull(document.node(emitterBAddress))
             document.editNodeCurves(emitterBAddress, VfxBranch.settingsBinding(emitterNode), emptyList())
-            assertTrue(emitterNode.components.values.none { it is VfxCurves })
-            assertTrue(document.prefab.ops.none {
-                it is PrefabOp.SetComponent && it.id !in emitterNode.components && it.component.toString()
-                    .contains("VfxCurves")
-            })
+            assertNull(emitterNode.component(VfxBranch.curvesId))
+            assertTrue(document.prefab.ops.none { it is PrefabOp.SetComponent && it.id == VfxBranch.curvesId })
 
             HollowIdeVfxDocument(document.encode()).use { reopened ->
                 assertTrue(assertNotNull(reopened.node(emitterBAddress)).components.values.none { it is VfxCurves })
@@ -921,45 +890,107 @@ class VfxNativeAuthoringTest {
     }
 
     @Test
-    fun `HollowIdeVfxDocument direct SceneAddress operations create, edit, duplicate, reorder, move, and remove`() {
+    fun `authored node addresses order and parent survive reopening and removal undo`() {
         HollowIdeVfxDocument(legacy()).use { document ->
+            val emitter = assertNotNull(document.root.findNamed("emitter")).address
             val added = assertNotNull(
                 document.addChildNode(
                     parent = null,
                     spec = VfxPlaneSpec(),
-                    name = "added",
+                    name = "emitter",
                     transform = VfxTransform(position = Vec3f(1f, 2f, 3f)),
                 ),
             )
             val addedNode = assertNotNull(document.node(added))
             assertTrue(document.canEditStructure(added))
+            assertEquals("emitter (2)", addedNode.name)
             assertEquals(1f, addedNode.localTransform.translation.x)
 
-            assertTrue(document.renameNode(added, "spark"))
-            assertTrue(document.setNodeEnabled(added, false))
-            assertEquals("spark", assertNotNull(document.node(added)).name)
-            assertFalse(assertNotNull(document.node(added)).enabled)
-
             val duplicate = assertNotNull(document.duplicateNode(added))
-            val dupNode = assertNotNull(document.node(duplicate))
-            assertEquals("spark (2)", dupNode.name)
-
-            assertTrue(document.shiftNode(duplicate, -1))
-            val topChildren = VfxBranch.children(document.root)
-            assertTrue(topChildren.indexOf(document.node(duplicate)) < topChildren.indexOf(document.node(added)))
-
-            val emitterAddress = assertNotNull(document.root.findNamed("emitter")).address
-            assertTrue(document.moveNode(duplicate, emitterAddress))
-            assertTrue(document.node(duplicate)?.parent === document.node(emitterAddress))
-
-            assertTrue(document.removeNode(duplicate))
-            assertNull(document.node(duplicate))
-            assertTrue(document.history.undo())
-            assertNotNull(document.node(duplicate))
+            assertEquals("emitter (2) (2)", assertNotNull(document.node(duplicate)).name)
+            assertTrue(document.shiftNode(added, -1))
+            assertTrue(document.moveNode(duplicate, emitter))
 
             HollowIdeVfxDocument(document.encode()).use { reopened ->
-                assertNotNull(reopened.node(added))
-                assertNotNull(reopened.node(duplicate))
+                assertEquals(listOf(added, emitter), VfxBranch.children(reopened.root).map { it.address })
+                assertEquals(emitter, assertNotNull(reopened.node(duplicate)).parent?.address)
+                assertTrue(reopened.removeNode(duplicate))
+                assertNull(reopened.node(duplicate))
+                assertTrue(reopened.history.undo())
+                assertEquals(emitter, assertNotNull(reopened.node(duplicate)).parent?.address)
+                assertTrue(reopened.history.redo())
+                assertNull(reopened.node(duplicate))
+            }
+        }
+    }
+
+    @Test
+    fun `inspector auto-key toggle and rename undo and redo without recording preview or history changes`() {
+        HollowIdeVfxDocument(legacy()).use { document ->
+            val state = SceneEditorState(document.prefabDocument, document, isVfxFile = true)
+            val session = state.session
+            val timeline = session.timeline
+            val address = assertNotNull(document.root.findNamed("plane")).address
+            val observed = mutableListOf<Pair<VfxNodeSnapshot, VfxNodeSnapshot>>()
+            val listener = assertNotNull(document.onNodeEdit)
+            document.onNodeEdit = { target, before, after ->
+                assertEquals(address, target)
+                observed += before to after
+                listener(target, before, after)
+            }
+
+            fun node() = assertNotNull(document.node(address))
+            fun enableKeys() = VfxBranch.curves(node()).singleOrNull { it.property == VfxProperty.ENABLED }
+                ?.curves?.single()?.keys.orEmpty().map { it.time to it.value }
+
+            session.sync()
+            timeline.isRecording = true
+            timeline.applyCurrentTime(0.75f)
+            assertTrue(document.setNodeEnabled(address, false))
+            assertFalse(document.setNodeEnabled(address, false))
+            assertFalse(node().enabled)
+            val keys = listOf(0f to 1f, 0.75f to 0f)
+            assertEquals(keys, enableKeys())
+            assertEquals(1, document.history.position)
+            assertTrue(observed.single().first.enabled)
+            assertFalse(observed.single().second.enabled)
+
+            assertTrue(document.renameNode(address, "  spark  "))
+            assertEquals("plane", observed.last().first.name)
+            assertEquals("spark", observed.last().second.name)
+            session.sync()
+            assertTrue(state.preview.sync(document.root, "editor:auto_key"))
+            state.preview.advanceBy(0.25f)
+            state.preview.seek(0.5f)
+            assertEquals(keys, enableKeys())
+            assertEquals(2, document.history.position)
+
+            assertTrue(document.history.undo())
+            session.sync()
+            assertEquals("plane", node().name)
+            assertEquals(keys, enableKeys())
+            assertTrue(document.history.undo())
+            session.sync()
+            assertTrue(node().enabled)
+            assertTrue(enableKeys().isEmpty())
+
+            assertTrue(document.history.redo())
+            session.sync()
+            assertFalse(node().enabled)
+            assertEquals(keys, enableKeys())
+            assertTrue(document.history.redo())
+            session.sync()
+            assertEquals("spark", node().name)
+            assertEquals(keys, enableKeys())
+            assertEquals(2, observed.size)
+            assertEquals(2, document.history.steps.size)
+
+            HollowIdeVfxDocument(document.encode()).use { reopened ->
+                val saved = assertNotNull(reopened.node(address))
+                assertEquals("spark", saved.name)
+                assertFalse(saved.enabled)
+                val curve = VfxBranch.curves(saved).single { it.property == VfxProperty.ENABLED }
+                assertEquals(keys, curve.curves.single().keys.map { it.time to it.value })
             }
         }
     }
@@ -971,16 +1002,6 @@ class VfxNativeAuthoringTest {
             build(root)
             ScenePrefab.capture(root)
         }
-
-    private fun collectTreeNodes(root: SceneObject): List<SceneObject> = buildList {
-        fun visit(owner: SceneObject) {
-            for (child in VfxBranch.children(owner)) {
-                add(child)
-                visit(child)
-            }
-        }
-        visit(root)
-    }
 
     private fun SceneObject.findNamed(targetName: String): SceneObject? {
         for (child in children) {

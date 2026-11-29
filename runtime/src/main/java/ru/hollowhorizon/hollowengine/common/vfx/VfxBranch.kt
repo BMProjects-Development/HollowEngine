@@ -40,15 +40,13 @@ internal object VfxBranch {
     internal val meshId = bindingId("mesh")
 
     fun read(bytes: ByteArray): ScenePrefab {
-        if (!ScenePrefab.isBinaryNbt(bytes)) {
-            val text = bytes.decodeToString().removePrefix("\uFEFF")
-            val snbt = if (text.isBlank()) null else runCatching { TagParser.parseTag(text) }.getOrNull()
-            if (snbt != null && (snbt.contains("ops") || snbt.contains("contents") || snbt.contains("base"))) {
-                return ScenePrefab.readTag(snbt)
-            }
-            return LegacyVfxMigration.readLegacyPrefab(bytes, text)
+        if (ScenePrefab.isBinaryNbt(bytes)) return ScenePrefab.read(bytes)
+        val text = bytes.decodeToString().removePrefix("\uFEFF")
+        val snbt = if (text.isBlank()) null else runCatching { TagParser.parseTag(text) }.getOrNull()
+        if (snbt != null && (snbt.isEmpty || snbt.contains("ops") || snbt.contains("contents") || snbt.contains("base"))) {
+            return ScenePrefab.readTag(snbt)
         }
-        return LegacyVfxMigration.readLegacyPrefab(bytes)
+        return LegacyVfxMigration.readLegacyPrefab(bytes, text)
     }
 
     internal fun clockBinding(root: SceneObject): Pair<UUID, VfxComponent>? =
@@ -91,15 +89,18 @@ internal object VfxBranch {
         return if (mesh != null && usesMesh(spec)) surface(spec, mesh) else spec
     }
 
-    internal fun curves(node: SceneObject, settingsBinding: UUID? = settingsBinding(node)): List<VfxNodeCurve> =
-        buildList {
-            for (value in node.components.values) {
-                if (value !is VfxCurves) continue
-                for (track in value.tracks) {
-                    if (track.binding == null || track.binding == settingsBinding) add(track)
+    internal fun curves(node: SceneObject, settingsBinding: UUID? = settingsBinding(node)): List<VfxNodeCurve> {
+        var tracks: ArrayList<VfxNodeCurve>? = null
+        for (value in node.components.values) {
+            if (value !is VfxCurves) continue
+            for (track in value.tracks) {
+                if (track.binding == null || track.binding == settingsBinding) {
+                    (tracks ?: ArrayList<VfxNodeCurve>().also { tracks = it }).add(track)
                 }
             }
         }
+        return tracks ?: emptyList()
+    }
 
     internal fun expressions(root: SceneObject): List<String> = buildList {
         fun visit(node: SceneObject) {
