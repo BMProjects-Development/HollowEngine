@@ -1,0 +1,9 @@
+{
+  ops: [
+    {mount_prefab: {parent: [], name: "Socket", prefab: "test_inherit:legacy_source", enabled: 1b, id: {most: 1L, least: 2L}}},
+    {set_enabled: {path: [{name: "Socket", occurrence: 1}, {name: "Part", occurrence: 1}], enabled: 0b}},
+    {add_node: {parent: [{name: "Socket", occurrence: 1}], name: "OwnChild", id: {most: 3L, least: 4L}}},
+    {set_enabled: {path: [{name: "Socket", occurrence: 1}, {name: "OwnChild", occurrence: 1}], enabled: 0b}},
+    {add_node: {parent: [], name: "Destination", id: {most: 5L, least: 6L}}}
+  ]
+}

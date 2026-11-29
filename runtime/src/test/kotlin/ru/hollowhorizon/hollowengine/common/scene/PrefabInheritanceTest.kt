@@ -116,7 +116,7 @@ class PrefabInheritanceTest {
         checkNotNull(SceneComponentData.encode(value, enabled, syncOnly = false))
 
     @Test
-    fun `single base chain supports SetEnabled RemoveComponent MountPrefab and live Scene reload`() {
+    fun `single base chain supports overrides nested sources and live scene reload`() {
         val heroLoc = "$namespace:models/hero.glb"
         val roboArmLoc = "$namespace:models/robo_arm.glb"
         val swordId = "$namespace:weapon_sword".rl
@@ -157,12 +157,12 @@ class PrefabInheritanceTest {
                 PrefabOp.SetPose(listOf(ScenePathSegment("Arm_R")), SceneTreeData.writePose(TrsTransformF().translate(1f, 0f, 0f))),
                 PrefabOp.SetEnabled(listOf(ScenePathSegment("Cape")), false),
                 PrefabOp.RemoveComponent(listOf(ScenePathSegment("Cape")), mesh0Id),
-                PrefabOp.MountPrefab(
+                PrefabOp.AddNode(
                     name = "ArmSocket",
-                    prefab = roboArmLoc,
+                    source = roboArmLoc,
                     pose = SceneTreeData.writePose(TrsTransformF().translate(0.5f, 0f, 0f)),
                 ),
-                PrefabOp.MountPrefab(name = "HandSocket_R", prefab = swordId.toString()),
+                PrefabOp.AddNode(name = "HandSocket_R", source = swordId.toString()),
             ),
         )
         stored[cyborgId] = ScenePrefab.of(
@@ -364,7 +364,7 @@ class PrefabInheritanceTest {
     }
 
     @Test
-    fun `SceneEdit Source on child nodes updates authored MountPrefab or emits SetSource for inherited nodes`() {
+    fun `source edits on inherited children survive undo redo and saving`() {
         val baseId = "$namespace:source_base".rl
         val srcAId = "$namespace:source_a".rl
         val srcBId = "$namespace:source_b".rl
@@ -402,24 +402,6 @@ class PrefabInheritanceTest {
             assertTrue(doc.history.redo())
             assertEquals(srcB, inherited.sceneSource)
 
-            // Authored child -> AddNode converts in-place to MountPrefab and back to AddNode when cleared.
-            val authoredId = UUID.randomUUID()
-            assertTrue(
-                doc.edit(
-                    SceneEdit.Branch(
-                        doc.root.address,
-                        authoredId,
-                        null,
-                        CompoundTag().apply { putString("name", "CustomSocket"); putBoolean("enabled", true) },
-                    ),
-                ),
-            )
-            val authored = assertNotNull(doc.root.scene.resolve(SceneAddress(authoredId)))
-            assertTrue(doc.edit(SceneEdit.Source(authored.address, null, srcA)))
-            assertNotNull(authored.importedChild(ScenePathSegment("PartA")))
-            assertTrue(doc.prefab.ops.any { it is PrefabOp.MountPrefab && it.id == authoredId && it.prefab == srcA.location })
-            assertFalse(doc.prefab.ops.any { it is PrefabOp.AddNode && it.id == authoredId })
-
             // Round-trip encoded SNBT and verify evaluation in a live Scene.
             val encoded = doc.encode()
             val decoded = ScenePrefab.read(encoded.inputStream())
@@ -429,14 +411,120 @@ class PrefabInheritanceTest {
                 val instance = scene.create("actor")
                 instance.setSceneSource(SceneSource(docId.toString()))
                 assertNotNull(instance.importedChild(ScenePathSegment("InheritedSlot"))?.importedChild(ScenePathSegment("PartB")))
-                assertNotNull(instance.importedChild(ScenePathSegment("CustomSocket"))?.importedChild(ScenePathSegment("PartA")))
             }
+        }
+    }
 
-            // Clearing source on authored child reverts MountPrefab back to AddNode and cycle check blocks self-reference.
-            assertTrue(doc.edit(SceneEdit.Source(authored.address, srcA, null)))
-            assertNull(authored.sceneSource)
-            assertTrue(doc.prefab.ops.any { it is PrefabOp.AddNode && it.id == authoredId })
-            assertFalse(doc.prefab.ops.any { it is PrefabOp.MountPrefab && it.id == authoredId })
+    @Test
+    fun `old mounted prefab can change source and move with child overrides before reopening`() {
+        val sourceA = SceneSource("$namespace:legacy_source")
+        val sourceB = SceneSource("$namespace:replacement_source")
+        stored[sourceA.location.rl] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Part")))
+        stored[sourceB.location.rl] = ScenePrefab.of(
+            ops = listOf(PrefabOp.AddNode(name = "Part"), PrefabOp.AddNode(name = "Replacement")),
+        )
+        val fixture = assertNotNull(javaClass.getResourceAsStream("/prefabs/legacy-mount.prefab")).use { it.readBytes() }
+        val socketId = UUID(1L, 2L)
+        val saved = HollowIdePrefabDocument(fixture).use { doc ->
+            assertNull(doc.error)
+            val socket = assertNotNull(doc.root.scene.resolve(SceneAddress(socketId)))
+            val destination = doc.root.children.single { it.name == "Destination" }
+            assertEquals(sourceA, socket.sceneSource)
+            assertFalse(assertNotNull(socket.importedChild(ScenePathSegment("Part"))).enabled)
+
+            assertTrue(doc.edit(SceneEdit.Source(socket.address, sourceA, sourceB)))
+            assertNotNull(socket.importedChild(ScenePathSegment("Replacement")))
+            assertTrue(doc.edit(SceneEdit.Rename(socket.address, "Socket", "renamed")))
+            assertTrue(doc.edit(SceneEdit.Move(socket.address, doc.root.address, destination.address)))
+            doc.encode()
+        }
+
+        val cleared = HollowIdePrefabDocument(saved).use { doc ->
+            assertNull(doc.error)
+            assertTrue(doc.diagnostics.isEmpty(), doc.diagnostics.toString())
+            val socket = assertNotNull(doc.root.scene.resolve(SceneAddress(socketId)))
+            assertEquals("renamed", socket.name)
+            assertEquals("Destination", socket.parent?.name)
+            assertEquals(sourceB, socket.sceneSource)
+            assertNotNull(socket.importedChild(ScenePathSegment("Replacement")))
+            assertFalse(assertNotNull(socket.importedChild(ScenePathSegment("Part"))).enabled)
+            assertFalse(socket.children.single { it.name == "OwnChild" }.enabled)
+
+            assertTrue(doc.edit(SceneEdit.Source(socket.address, sourceB, null)))
+            doc.encode()
+        }
+        HollowIdePrefabDocument(cleared).use { doc ->
+            assertNull(doc.error)
+            val socket = assertNotNull(doc.root.scene.resolve(SceneAddress(socketId)))
+            assertNull(socket.sceneSource)
+            assertNull(socket.importedChild(ScenePathSegment("Part")))
+            assertFalse(socket.children.single { it.name == "OwnChild" }.enabled)
+        }
+    }
+
+    @Test
+    fun `live capture retains explicit inherited source clear and absent override restores the default`() {
+        val nested = SceneSource("$namespace:nested")
+        val base = SceneSource("$namespace:baseline")
+        val socketPath = listOf(ScenePathSegment("Socket"))
+        stored[nested.location.rl] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Part")))
+        stored[base.location.rl] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Socket", source = nested.location)))
+
+        val captured = Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("original")
+            root.setSceneSource(base)
+            val socket = assertNotNull(root.resolveRelative(socketPath))
+            assertNotNull(socket.importedChild(ScenePathSegment("Part")))
+            socket.setSceneSource(null)
+            assertNull(socket.sceneSource)
+            ScenePrefab.capture(root)
+        }
+        val saved = ByteArrayOutputStream().also(captured::write).toByteArray()
+        val loaded = ScenePrefab.read(saved.inputStream())
+        val sourceOp = loaded.ops.filterIsInstance<PrefabOp.SetSource>().single()
+        assertEquals(socketPath, sourceOp.path)
+        assertNull(sourceOp.source)
+
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("reopened")
+            loaded.applyTo(root)
+            val socket = assertNotNull(root.resolveRelative(socketPath))
+            assertNull(socket.sceneSource)
+            root.reloadSceneSource()
+            assertNull(socket.sceneSource)
+            SceneTreeData.apply(root, CompoundTag().apply { putString("base", base.location) }, syncOnly = false)
+            assertEquals(nested, socket.sceneSource)
+            assertNotNull(socket.importedChild(ScenePathSegment("Part")))
+        }
+    }
+
+    @Test
+    fun `overrides after inherited source replacement resolve against the new source`() {
+        val first = "$namespace:first_source".rl
+        val replacement = "$namespace:second_source".rl
+        val base = "$namespace:socket_base".rl
+        val variant = "$namespace:socket_variant".rl
+        val socket = listOf(ScenePathSegment("Socket"))
+        val firstPart = socket + ScenePathSegment("First")
+        val secondPart = socket + ScenePathSegment("Second")
+        stored[first] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "First")))
+        stored[replacement] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Second")))
+        stored[base] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Socket", source = first.toString())))
+        stored[variant] = ScenePrefab.of(
+            base = base.toString(),
+            ops = listOf(
+                PrefabOp.SetEnabled(firstPart, false),
+                PrefabOp.SetSource(socket, replacement.toString()),
+                PrefabOp.SetEnabled(secondPart, false),
+            ),
+        )
+        val evaluated = assertNotNull(ScenePrefabs.evaluate(variant, side = LogicalSide.SERVER))
+        assertTrue(evaluated.diagnostics.isEmpty(), evaluated.diagnostics.toString())
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("variant")
+            root.setSceneSource(SceneSource(variant.toString()))
+            assertNull(root.resolveRelative(firstPart))
+            assertFalse(assertNotNull(root.resolveRelative(secondPart)).enabled)
         }
     }
 

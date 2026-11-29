@@ -3,7 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.asset
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.packs.PackType
 import net.minecraft.server.packs.resources.ResourceManager
-import ru.hollowhorizon.hollowengine.common.data.HollowEnginePack
+import ru.hollowhorizon.hollowengine.common.data.HOLLOW_ENGINE_FOLDER_PACK_ID
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.utils.PackResourceEntry
 import ru.hollowhorizon.hollowengine.common.utils.listPackResources
@@ -150,14 +150,14 @@ internal class AssetIndex(
 private fun PackResourceEntry.localState(
     scope: AssetResourceScope,
 ): AssetResourceState {
-    if (sourcePackId != HollowEnginePack.packId()) return AssetResourceState.UNTOUCHED
+    if (sourcePackId != HOLLOW_ENGINE_FOLDER_PACK_ID) return AssetResourceState.UNTOUCHED
     val path = DirectoryManager.HOLLOW_ENGINE.resolve(scope.directory)
         .resolve(location.namespace)
         .resolve(location.path)
-    return if (runCatching { Files.size(path) }.getOrNull() == 0L) {
-        AssetResourceState.HIDDEN
-    } else {
-        AssetResourceState.OVERRIDDEN
+    return when (runCatching { Files.size(path) }.getOrNull()) {
+        null -> AssetResourceState.UNTOUCHED
+        0L -> AssetResourceState.HIDDEN
+        else -> AssetResourceState.OVERRIDDEN
     }
 }
 

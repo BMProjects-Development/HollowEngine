@@ -41,17 +41,11 @@ internal object PrefabOpEditor {
                 } else {
                     val payload = SceneTreeData.readPayload(edit.after)
                     val childName = payload.name.orEmpty()
-                    val nestedSource = payload.base
                     val pose = payload.pose?.let(SceneTreeData::writePose)
                     val enabled = payload.enabled ?: true
-                    val createdOp: PrefabOp = if (nestedSource != null) {
-                        PrefabOp.MountPrefab(path, childName, nestedSource.location, pose, enabled, edit.id)
-                    } else {
-                        PrefabOp.AddNode(path, childName, pose, enabled, edit.id)
-                    }
                     val childFullPath = path + ScenePathSegment(childName, 1)
                     val collected = ArrayList<PrefabOp>(1 + payload.ops.size)
-                    collected += createdOp
+                    collected += PrefabOp.AddNode(path, childName, pose, enabled, edit.id, payload.base?.location)
                     payload.ops.mapTo(collected) { it.replacePathPrefix(emptyList(), childFullPath) }
                     prefab.withOps(prefab.ops + collected)
                 }
@@ -90,30 +84,13 @@ internal object PrefabOpEditor {
         val normalized = source?.takeIf(String::isNotBlank)
         val createdId = targetNode.createdId
         val hasCreationOp = createdId != null && prefab.ops.any {
-            (it is PrefabOp.AddNode && it.id == createdId) || (it is PrefabOp.MountPrefab && it.id == createdId)
+            it is PrefabOp.AddNode && it.id == createdId
         }
         if (hasCreationOp) {
             val updated = prefab.ops.mapNotNull { op ->
                 when {
                     op is PrefabOp.SetSource && op.path == path -> null
-                    op is PrefabOp.AddNode && op.id == createdId && normalized != null -> PrefabOp.MountPrefab(
-                        op.parent,
-                        op.name,
-                        normalized,
-                        op.pose,
-                        op.enabled,
-                        op.id
-                    )
-
-                    op is PrefabOp.MountPrefab && op.id == createdId && normalized != null -> op.copy(prefab = normalized)
-                    op is PrefabOp.MountPrefab && op.id == createdId -> PrefabOp.AddNode(
-                        op.parent,
-                        op.name,
-                        op.pose,
-                        op.enabled,
-                        op.id
-                    )
-
+                    op is PrefabOp.AddNode && op.id == createdId -> op.copy(source = normalized)
                     else -> op
                 }
             }
@@ -166,14 +143,10 @@ internal object PrefabOpEditor {
         newName: String,
     ): ScenePrefab {
         val newPrefix = oldPath.dropLast(1) + ScenePathSegment(newName, 1)
-        val updated = prefab.ops.map { op ->
-            when {
-                op is PrefabOp.AddNode && op.id == id -> op.copy(name = newName)
-                op is PrefabOp.MountPrefab && op.id == id -> op.copy(name = newName)
-                else -> op.replacePathPrefix(oldPath, newPrefix)
-            }
-        }
-        return prefab.withOps(updated)
+        return prefab.withOps(prefab.ops.map { op ->
+            if (op is PrefabOp.AddNode && op.id == id) op.copy(name = newName)
+            else op.replacePathPrefix(oldPath, newPrefix)
+        })
     }
 
     fun moveNode(
@@ -184,21 +157,22 @@ internal object PrefabOpEditor {
         name: String,
     ): ScenePrefab {
         val newPrefix = newParentPath + ScenePathSegment(name, 1)
-        val updated = prefab.ops.map { op ->
+        val remaining = ArrayList<PrefabOp>(prefab.ops.size)
+        val moved = ArrayList<PrefabOp>()
+        for (op in prefab.ops) {
             when {
-                op is PrefabOp.AddNode && op.id == id -> op.copy(parent = newParentPath)
-                op is PrefabOp.MountPrefab && op.id == id -> op.copy(parent = newParentPath)
-                else -> op.replacePathPrefix(oldPath, newPrefix)
+                op is PrefabOp.AddNode && op.id == id -> moved += op.copy(parent = newParentPath)
+                op.affectsSubtree(oldPath) -> moved += op.replacePathPrefix(oldPath, newPrefix)
+                else -> remaining += op
             }
         }
-        return prefab.withOps(updated)
+        remaining.addAll(moved)
+        return prefab.withOps(remaining)
     }
 
     fun removeNode(prefab: ScenePrefab, id: UUID, path: List<ScenePathSegment>?): ScenePrefab = prefab.withOps(
         prefab.ops.filterNot { op ->
-            (op is PrefabOp.AddNode && op.id == id) || (op is PrefabOp.MountPrefab && op.id == id) || (path != null && op.affectsSubtree(
-                path
-            ))
+            (op is PrefabOp.AddNode && op.id == id) || (path != null && op.affectsSubtree(path))
         },
     )
 

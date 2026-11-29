@@ -6,6 +6,9 @@ import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
+import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
+import ru.hollowhorizon.hollowengine.common.vfx.VfxCurves
+import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import java.util.UUID
 
 /** The saved and tracked form of an owner's components. */
@@ -90,12 +93,14 @@ internal object SceneComponentData {
         return true
     }
 
-    fun readPrefab(tag: CompoundTag): Value {
+    /** A caller remapping a private copy of the tag may hand that copy off to the component. */
+    fun readPrefab(tag: CompoundTag, copyPayload: Boolean = true): Value {
         val key = requireNotNull(ResourceLocation.tryParse(tag.getString("type"))) { "Invalid component type" }
         val data = requireNotNull(tag.get("data")) { "Missing data for component '$key'" }
         val type = ComponentDescriptorRegistry.descriptorOrNull(key)
-            ?: return Value(Unresolved(tag.copy()), false)
-        return Value(NBTFormat.deserialize(type.serializer, data.copy()), tag.getBoolean("enabled"))
+            ?: return Value(Unresolved(if (copyPayload) tag.copy() else tag), false)
+        val payload = if (copyPayload) data.copy() else data
+        return Value(NBTFormat.deserialize(type.serializer, payload), tag.getBoolean("enabled"))
     }
 
     fun validatePrefab(owner: SceneObject?, id: UUID, value: Value) {
@@ -143,9 +148,12 @@ internal object SceneComponentData {
         if (syncOnly && type.syncPolicy != ComponentSyncPolicy.SYNC) return null
         @Suppress("UNCHECKED_CAST")
         val serializer = type.serializer as KSerializer<Any>
+        val format = if (value is VfxComponent || value is VfxCurves || value is VfxNodeSpec) {
+            NBTFormat.omittingDefaults
+        } else NBTFormat
         return CompoundTag().apply {
             putString("type", type.id.toString())
-            put("data", NBTFormat.serialize(serializer, value))
+            put("data", format.serialize(serializer, value))
             putBoolean("enabled", enabled)
         }
     }

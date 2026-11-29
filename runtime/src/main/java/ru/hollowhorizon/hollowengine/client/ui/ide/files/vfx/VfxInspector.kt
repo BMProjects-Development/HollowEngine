@@ -63,7 +63,6 @@ internal fun NodeHead(
     canRename: Boolean,
     rendererBadge: Boolean,
     underEmitter: Boolean,
-    siblingNames: Set<String>,
     fieldKey: String,
     onEnabled: (Boolean) -> Unit,
     onRename: (String) -> Unit,
@@ -87,10 +86,7 @@ internal fun NodeHead(
             modifier = Modifier.size(0.px, 22.px).grow(1f),
             onChange = { typed ->
                 draft = typed
-                val trimmed = typed.trim()
-                if (trimmed.isNotEmpty() && trimmed != name && trimmed !in siblingNames) {
-                    onRename(trimmed)
-                }
+                onRename(typed)
             },
         )
         if (rendererBadge) {

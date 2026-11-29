@@ -6,7 +6,6 @@ import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaders
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
-import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 
 /**
@@ -29,7 +28,16 @@ object VfxAssets {
         return ScenePrefabs.get(id, LogicalSide.CLIENT)
     }
 
-    internal fun resolveId(id: String): ResourceLocation? = ResourceLocation.tryParse(normalize(id))
+    /** Accepts full resource paths as well as names relative to the effect folder. */
+    internal fun resolveId(id: String): ResourceLocation? {
+        val resource = ResourceLocation.tryParse(id.trim()) ?: return null
+        val path = resource.path
+        val prefix = "${VfxFormat.RESOURCE_FOLDER}/"
+        if (!path.startsWith(prefix) && '/' in path && prefab(resource) != null) return resource
+        val qualified = if (path.startsWith(prefix)) path else prefix + path
+        val filename = if (qualified.endsWith(VfxFormat.EXTENSION)) qualified else qualified + VfxFormat.EXTENSION
+        return resource.withPath(filename)
+    }
 
     internal fun instantiate(id: String, environment: VfxEnvironment): VfxEffect? =
         resolveId(id)?.let(::prefab)?.let { loaded ->
@@ -47,15 +55,5 @@ object VfxAssets {
         VfxShaders.clear()
         DecalTextures.clearAspects()
         VfxModelSurfaces.clear()
-    }
-
-    /** Accepts both `pack:vfx/fire.vfx` and the bare `pack:fire` an author is likely to type. */
-    private fun normalize(id: String): String {
-        val trimmed = id.trim()
-        val resource = trimmed.rl
-        val path = resource.path
-        val withFolder = if (path.startsWith("${VfxFormat.RESOURCE_FOLDER}/")) path else "${VfxFormat.RESOURCE_FOLDER}/$path"
-        val withExtension = if (withFolder.endsWith(VfxFormat.EXTENSION)) withFolder else "$withFolder${VfxFormat.EXTENSION}"
-        return "${resource.namespace}:$withExtension"
     }
 }

@@ -171,7 +171,7 @@ internal object PrefabEvaluator {
         val targetPath = op.targetPath
         when (val walk = resolveInEvaluated(root, targetPath)) {
             is WalkResult.Found -> applyToEvaluatedNode(
-                walk.node, op, layerId, opIndex, allowDeferOnPending, targetPath, diagnostics,
+                walk.node, op, layerId, opIndex, allowDeferOnPending, targetPath, mountedScratch, diagnostics,
             )
 
             is WalkResult.EnteredMount -> {
@@ -230,6 +230,7 @@ internal object PrefabEvaluator {
         opIndex: Int,
         allowDeferOnPending: Boolean,
         targetPath: List<ScenePathSegment>,
+        mountedScratch: MutableMap<EvaluatedNode, EvaluatedPrefab>,
         diagnostics: MutableList<PrefabDiagnostic>,
     ) {
         when (op) {
@@ -239,17 +240,7 @@ internal object PrefabEvaluator {
                 target.children[segment] = EvaluatedNode(
                     pose = op.pose?.copy(),
                     enabled = op.enabled,
-                    authoredId = op.id,
-                )
-            }
-
-            is PrefabOp.MountPrefab -> {
-                if (op.name.isBlank()) return
-                val segment = ScenePathSegment(op.name, nextOccurrence(target, op.name))
-                target.children[segment] = EvaluatedNode(
-                    pose = op.pose?.copy(),
-                    enabled = op.enabled,
-                    source = op.prefab,
+                    source = op.source,
                     authoredId = op.id,
                 )
             }
@@ -279,6 +270,7 @@ internal object PrefabEvaluator {
                 if (target.source != nextSource) {
                     target.source = nextSource
                     target.mountedOps.clear()
+                    mountedScratch.remove(target)
                 }
             }
         }

@@ -1586,8 +1586,10 @@ object HollowIdeOverlay {
         val bytes = if (modelTypeId != null) {
             ByteArray(0)
         } else {
-            remoteBytes ?: runCatching {
-                requireNotNull(manager).getResource(asset.location).orElseThrow().open().use { it.readAllBytes() }
+            runCatching {
+                val content = remoteBytes ?: requireNotNull(manager)
+                    .getResource(asset.location).orElseThrow().open().use { it.readAllBytes() }
+                asset.decodeScene(content)
             }.getOrElse { failure ->
                 HollowNotifications.error(AssetManagerLang.CANNOT_READ.lang(asset.location, failure.message.orEmpty()))
                 return
@@ -1619,7 +1621,7 @@ object HollowIdeOverlay {
             return
         }
         val bytes = runCatching {
-            manager.readAsset(scope, asset, original = asset.state == AssetResourceState.HIDDEN)
+            asset.decodeScene(manager.readAsset(scope, asset, original = asset.state == AssetResourceState.HIDDEN))
         }.getOrElse { failure ->
             HollowNotifications.error(AssetManagerLang.CANNOT_OVERRIDE.lang(asset.location, failure.message.orEmpty()))
             return
@@ -1628,20 +1630,27 @@ object HollowIdeOverlay {
             HollowNotifications.error(AssetManagerLang.CANNOT_OVERRIDE.lang(asset.location, path))
             return
         }
+        if (scope == AssetResourceScope.CLIENT) SceneAssetDrop.onLocalFileSaved(path)
         openProjectAsset(path, asset)
     }
 
     private fun hideAssetFile(scope: AssetResourceScope, asset: AssetFile) {
-        val result = model.replaceFile(asset.projectPath(scope), ByteArray(0))
+        val path = asset.projectPath(scope)
+        val result = model.replaceFile(path, ByteArray(0))
         if (result != HollowIdeFileOperationResult.Success) {
             HollowNotifications.error(AssetManagerLang.CANNOT_HIDE.lang(asset.location, result.name))
+        } else if (scope == AssetResourceScope.CLIENT) {
+            SceneAssetDrop.onLocalFileSaved(path)
         }
     }
 
     private fun restoreAssetFile(scope: AssetResourceScope, asset: AssetFile) {
-        val result = model.delete(listOf(asset.projectPath(scope)))
+        val path = asset.projectPath(scope)
+        val result = model.delete(listOf(path))
         if (result != HollowIdeFileOperationResult.Success) {
             HollowNotifications.error(AssetManagerLang.CANNOT_RESTORE.lang(asset.location, result.name))
+        } else if (scope == AssetResourceScope.CLIENT) {
+            SceneAssetDrop.onLocalFileSaved(path)
         }
     }
 

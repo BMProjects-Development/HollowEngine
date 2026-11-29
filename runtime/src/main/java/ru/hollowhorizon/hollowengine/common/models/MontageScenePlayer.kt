@@ -98,23 +98,8 @@ internal class MontageScenePlayer {
                 when (val op = sceneOp.op) {
                     is PrefabOp.AddNode -> {
                         val parent = resolveOpNode(root, op.parent, createdByPath) ?: continue
-                        val pose = op.pose?.let(SceneTreeData::readPose)
-                        val node = ensureSpawnedNode(
-                            parent = parent,
-                            id = op.id,
-                            preferredName = op.name,
-                            source = null,
-                            pose = pose,
-                            enabled = op.enabled,
-                            frameSpawned = frameSpawned,
-                        ) ?: continue
-                        createdByPath[op.parent + ScenePathSegment(node.name, 1)] = node
-                    }
-
-                    is PrefabOp.MountPrefab -> {
-                        val parent = resolveOpNode(root, op.parent, createdByPath) ?: continue
-                        val source = SceneSource(op.prefab)
-                        if (parent.hasSourceCycle(source)) continue
+                        val source = op.source?.let(::SceneSource)
+                        if (source != null && parent.hasSourceCycle(source)) continue
                         val pose = op.pose?.let(SceneTreeData::readPose)
                         val node = ensureSpawnedNode(
                             parent = parent,

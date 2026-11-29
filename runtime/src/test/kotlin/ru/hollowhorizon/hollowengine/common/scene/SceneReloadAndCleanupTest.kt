@@ -378,13 +378,13 @@ class SceneReloadAndCleanupTest {
     }
 
     @Test
-    fun `open HollowIdePrefabDocument without base reloads nested MountPrefab on reloadAll`() {
+    fun `open HollowIdePrefabDocument without base reloads nested source on reloadAll`() {
         val mountedId = "$namespace:doc_nested_mount".rl
         stored[mountedId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "PartV1")))
 
         val bytes = ByteArrayOutputStream().also { out ->
             ScenePrefab.of(
-                ops = listOf(PrefabOp.MountPrefab(name = "Socket", prefab = mountedId.toString())),
+                ops = listOf(PrefabOp.AddNode(name = "Socket", source = mountedId.toString())),
             ).write(out)
         }.toByteArray()
 
@@ -401,7 +401,7 @@ class SceneReloadAndCleanupTest {
     }
 
     @Test
-    fun `targeted reloadDependentSources on nested MountPrefab mounts once and preserves enclosing mountedOps`() {
+    fun `targeted reload mounts nested source once and preserves enclosing overrides`() {
         val noteId = UUID.nameUUIDFromBytes("sword-overlay-note".toByteArray())
         var swordReads = 0
         val countingNs = "${namespace}_once"
@@ -416,7 +416,7 @@ class SceneReloadAndCleanupTest {
                 countingHeroId,
                 ScenePrefab.of(
                     ops = listOf(
-                        PrefabOp.MountPrefab(name = "HandSocket", prefab = countingSwordId.toString()),
+                        PrefabOp.AddNode(name = "HandSocket", source = countingSwordId.toString()),
                         PrefabOp.SetComponent(
                             listOf(ScenePathSegment("HandSocket"), ScenePathSegment("Blade")),
                             noteId,

@@ -19,9 +19,12 @@ import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 import ru.hollowhorizon.hollowengine.common.scene.PrefabOp
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
+import ru.hollowhorizon.hollowengine.common.scene.upgradeLegacyMount
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
+import ru.hollowhorizon.hollowengine.common.utils.nbt.ICanDecodeTag
+import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.*
@@ -124,21 +127,9 @@ private object PrefabOpMontageSerializer : KSerializer<PrefabOp> {
                     }
                     if (encodeDefaults || !value.enabled) put("enabled", value.enabled)
                     put("id", value.id.toString())
-                }
-
-                is PrefabOp.MountPrefab -> {
-                    put("type", "mount_prefab")
-                    if (encodeDefaults || value.parent.isNotEmpty()) {
-                        put("parent", json.encodeToJsonElement(pathSerializer, value.parent))
+                    if (encodeDefaults || value.source != null) {
+                        if (value.source != null) put("source", value.source) else put("source", JsonNull)
                     }
-                    put("name", value.name)
-                    put("prefab", value.prefab)
-                    if (encodeDefaults || value.pose != null) {
-                        if (value.pose != null) put("pose", value.pose.toString())
-                        else put("pose", JsonNull)
-                    }
-                    if (encodeDefaults || !value.enabled) put("enabled", value.enabled)
-                    put("id", value.id.toString())
                 }
 
                 is PrefabOp.SetPose -> {
@@ -183,27 +174,23 @@ private object PrefabOpMontageSerializer : KSerializer<PrefabOp> {
     }
 
     override fun deserialize(decoder: Decoder): PrefabOp {
+        if (decoder is ICanDecodeTag) {
+            val tag = decoder.decodeCompoundNBT()
+            return NBTFormat.deserialize(delegate, tag.upgradeLegacyMount() ?: tag)
+        }
         if (decoder !is JsonDecoder) return delegate.deserialize(decoder)
         val json = decoder.json
         val obj = decoder.decodeJsonElement() as? JsonObject
             ?: throw SerializationException("Expected JSON object for PrefabOp")
         val type = decodeStringOrNull(obj, "type") ?: throw SerializationException("Missing PrefabOp type")
         return when (type) {
-            "add_node" -> PrefabOp.AddNode(
+            "add_node", "mount_prefab" -> PrefabOp.AddNode(
                 parent = decodePath(json, obj, "parent", required = false),
                 name = decodeString(obj, "name"),
                 pose = decodeTag(obj, "pose", required = false),
                 enabled = decodeBooleanOrNull(obj, "enabled") ?: true,
                 id = decodeUuid(obj, "id", defaultRandom = true),
-            )
-
-            "mount_prefab" -> PrefabOp.MountPrefab(
-                parent = decodePath(json, obj, "parent", required = false),
-                name = decodeString(obj, "name"),
-                prefab = decodeString(obj, "prefab"),
-                pose = decodeTag(obj, "pose", required = false),
-                enabled = decodeBooleanOrNull(obj, "enabled") ?: true,
-                id = decodeUuid(obj, "id", defaultRandom = true),
+                source = if (type == "mount_prefab") decodeString(obj, "prefab") else decodeStringOrNull(obj, "source"),
             )
 
             "set_pose" -> PrefabOp.SetPose(

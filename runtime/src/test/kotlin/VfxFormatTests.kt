@@ -1,24 +1,34 @@
+import net.minecraft.SharedConstants
 import net.minecraft.nbt.TagParser
+import net.minecraft.network.chat.Component
+import net.minecraft.resources.ResourceLocation
+import net.minecraft.server.packs.PackLocationInfo
+import net.minecraft.server.packs.PackType
+import net.minecraft.server.packs.PathPackResources
+import net.minecraft.server.packs.repository.PackSource
+import net.minecraft.server.packs.resources.MultiPackResourceManager
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
-import ru.hollowhorizon.hollowengine.client.vfx.VfxEffect
-import ru.hollowhorizon.hollowengine.client.vfx.VfxEnvironment
-import ru.hollowhorizon.hollowengine.client.vfx.VfxExpressionLanguage
-import ru.hollowhorizon.hollowengine.client.vfx.registerVfxDescriptorsForTest
+import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
+import ru.hollowhorizon.hollowengine.client.ui.ide.asset.*
+import ru.hollowhorizon.hollowengine.client.vfx.*
+import ru.hollowhorizon.hollowengine.common.addons.project.ProjectExportOptions
+import ru.hollowhorizon.hollowengine.common.addons.project.ProjectExporter
+import ru.hollowhorizon.hollowengine.common.addons.project.ProjectImporter
+import ru.hollowhorizon.hollowengine.common.addons.project.ProjectProperties
+import ru.hollowhorizon.hollowengine.common.data.HOLLOW_ENGINE_FOLDER_PACK_ID
 import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackAction
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackRule
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSection
 import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
-import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneContext
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
-import ru.hollowhorizon.hollowengine.common.scene.resolveRelative
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyVfxMigration
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.*
@@ -28,16 +38,17 @@ import ru.hollowhorizon.hollowengine.common.vfx.modules.VfxNoiseSpec
 import ru.hollowhorizon.hollowengine.common.vfx.modules.VfxUvAnimationSpec
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.UUID
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.*
+import java.util.jar.JarFile
+import kotlin.io.path.createDirectories
+import kotlin.io.path.writeBytes
+import kotlin.io.path.writeText
+import kotlin.test.*
 
 /**
- * Verifies canonical SNBT `.vfx` [ScenePrefab] persistence, shipped resource effects, and legacy JSON import.
+ * Verifies scene-native VFX persistence, packaged resource effects, and legacy JSON import.
  */
 class VfxFormatTests {
     private val registeredHandles = ArrayList<ExtensionHandle>()
@@ -68,8 +79,127 @@ class VfxFormatTests {
 
         val parsed = ScenePrefab.readTag(TagParser.parseTag(encoded))
         assertEquals(encoded, canonicalSnbt(parsed))
+        assertSampleEffect(parsed, "test:sample")
+    }
 
-        VfxEffect.fromPrefab(parsed, "test:sample", VfxEnvironment.EMPTY).use { instance ->
+    @Test
+    fun `project export packs scenes and effects as binary under their original names`(@TempDir temp: Path) {
+        SharedConstants.tryDetectVersion()
+        val namespace = "vfx_export_test"
+        val project = temp.resolve("project")
+        val effectPath = "assets/$namespace/vfx/sample.vfx"
+        val authored = project.resolve(effectPath)
+        val authoredBytes = canonicalSnbt(samplePrefab()).encodeToByteArray()
+        authored.parent.createDirectories()
+        authored.writeBytes(authoredBytes)
+        val oldReference = "$namespace:vfx/sample.vfx"
+        val legacyPath = "assets/$namespace/effects/legacy.vfx"
+        val legacyFolder = project.resolve("assets/$namespace/effects").createDirectories()
+        legacyFolder.resolve("legacy.vfx").writeText("{base:\"$oldReference\"}")
+        val prefabFolder = project.resolve("prefabs").createDirectories()
+        val prefabPath = "prefabs/sample.prefab"
+        val prefabText = "{base:\"$namespace:effects/legacy.vfx\"}"
+        prefabFolder.resolve("sample.prefab").writeText(prefabText)
+        val unrelatedPath = "assets/$namespace/vfx/unrelated.nbt"
+        val unrelatedBytes = byteArrayOf(4, 5, 6)
+        project.resolve(unrelatedPath).writeBytes(unrelatedBytes)
+
+        val archive = temp.resolve("project.jar").toFile()
+        ProjectExporter.writeAddon(
+            ProjectExportOptions(archive, includeSources = true),
+            ProjectProperties(id = namespace),
+            projectRoot = project.toFile(),
+        )
+        assertTrue(authored.toFile().readBytes().contentEquals(authoredBytes))
+        assertEquals(prefabText, project.resolve(prefabPath).toFile().readText())
+        JarFile(archive).use { jar ->
+            val scenePaths = setOf(effectPath, legacyPath, prefabPath)
+            scenePaths.forEach { path ->
+                val entry = assertNotNull(jar.getEntry(path))
+                assertTrue(jar.getInputStream(entry).use { ScenePrefab.isBinaryNbt(it.readAllBytes()) }, path)
+            }
+            assertEquals(
+                listOf(unrelatedPath),
+                jar.entries().asSequence().map { it.name }.filter { it.endsWith(".nbt") }.toList()
+            )
+            val unrelated = assertNotNull(jar.getEntry(unrelatedPath))
+            assertTrue(jar.getInputStream(unrelated).use { it.readAllBytes().contentEquals(unrelatedBytes) })
+
+            val imported = ProjectImporter.readPackedScenes(jar)
+            assertEquals(scenePaths, imported.keys)
+            assertEquals(authoredBytes.decodeToString(), canonicalSnbt(imported.getValue(effectPath)))
+            assertEquals(oldReference, imported.getValue(legacyPath).base)
+            assertEquals("$namespace:effects/legacy.vfx", imported.getValue(prefabPath).base)
+        }
+        assertTrue(project.toFile().deleteRecursively())
+
+        ScenePrefabs.register(AddonPrefabSource(namespace, archive))
+        try {
+            assertNotNull(ScenePrefabs.get(oldReference, LogicalSide.CLIENT))
+            val legacyId = ResourceLocation.parse("$namespace:effects/legacy.vfx")
+            assertEquals(legacyId, VfxAssets.resolveId(legacyId.toString()))
+            val scenePrefab = assertNotNull(ScenePrefabs.get("$namespace:sample", LogicalSide.CLIENT))
+            assertSampleEffect(scenePrefab, "$namespace:sample")
+        } finally {
+            ScenePrefabs.unregister(namespace)
+            ScenePrefabs.clearResourcePrefabs()
+        }
+    }
+
+    @Test
+    fun `same effect filename accepts binary and text in either pack order`(@TempDir temp: Path) {
+        val namespace = "vfx_pack_test"
+        val binaryPack = temp.resolve("binary")
+        val textPack = temp.resolve("text")
+        val path = "assets/$namespace/vfx/nested"
+        val binary = binaryPack.resolve(path).createDirectories().resolve("spark.vfx")
+        val text = textPack.resolve(path).createDirectories().resolve("spark.vfx")
+        val binaryPrefab = ScenePrefab.of(base = "$namespace:binary")
+        val textPrefab = ScenePrefab.of(base = "$namespace:text")
+        Files.newOutputStream(binary).use(binaryPrefab::writeBinary)
+        Files.newOutputStream(text).use(textPrefab::write)
+        val id = ResourceLocation.parse("$namespace:vfx/nested/spark.vfx")
+
+        try {
+            for ((order, expectedBase) in listOf(
+                listOf(binaryPack, textPack) to textPrefab.base,
+                listOf(textPack, binaryPack) to binaryPrefab.base,
+            )) {
+                val packs = order.map {
+                    resourcePack(if (it == binaryPack) HOLLOW_ENGINE_FOLDER_PACK_ID else "text", it)
+                }
+                MultiPackResourceManager(PackType.CLIENT_RESOURCES, packs).use { manager ->
+                    ScenePrefabs.reloadResourcePrefabs(LogicalSide.CLIENT, manager)
+                    assertEquals(setOf(id), VfxAssets.ids)
+                    assertEquals(id, VfxAssets.resolveId("$namespace:nested/spark.vfx"))
+                    assertEquals(expectedBase, VfxAssets.prefab(id)?.base)
+                    val indexed = AssetIndex.load(manager, AssetResourceScope.CLIENT).files.single()
+                    assertEquals(id, indexed.location)
+                    assertEquals(AssetResourceState.UNTOUCHED, indexed.state)
+                    assertEquals(
+                        "assets/$namespace/vfx/nested/spark.vfx",
+                        indexed.projectPath(AssetResourceScope.CLIENT)
+                    )
+                    val editable = indexed.decodeScene(manager.readAsset(AssetResourceScope.CLIENT, indexed))
+                    assertFalse(ScenePrefab.isBinaryNbt(editable))
+                    assertEquals(expectedBase, VfxBranch.read(editable).base)
+
+                    ScenePrefabs.reloadEffect(id, LogicalSide.CLIENT, manager)
+                    assertEquals(expectedBase, VfxAssets.prefab(id)?.base)
+                }
+            }
+        } finally {
+            ScenePrefabs.clearResourcePrefabs()
+        }
+    }
+
+    private fun resourcePack(name: String, path: Path): PathPackResources = PathPackResources(
+        PackLocationInfo(name, Component.literal(name), PackSource.DEFAULT, Optional.empty()),
+        path,
+    )
+
+    private fun assertSampleEffect(prefab: ScenePrefab, asset: String) {
+        VfxEffect.fromPrefab(prefab, asset, VfxEnvironment.EMPTY).use { instance ->
             val core = assertNotNull(instance.owner.findNamed("Core"))
             assertNull(VfxBranch.settings(core))
 
@@ -79,7 +209,18 @@ class VfxFormatTests {
             assertEquals("Field", resolvedTarget.name)
 
             val field = assertNotNull(instance.owner.findNamed("Field"))
-            assertTrue(VfxBranch.curves(field).any { it.property == VfxProperty.uniform("FieldColor") })
+            val curve = VfxBranch.curves(field).single { it.property == VfxProperty.uniform("FieldColor") }
+            assertEquals(VfxBranch.settingsBinding(field), curve.binding)
+            assertEquals(listOf(VfxKey(0f, 1f), VfxKey(1f, 0f)), curve.curves.single().keys)
+
+            val timeline = assertNotNull(VfxBranch.clock(instance.owner)).timeline
+            assertEquals(3f, timeline.duration)
+            assertEquals(listOf(TimelineEvent(1f, "impact")), timeline.events)
+            val loop = timeline.sections.single()
+            assertEquals("loop", loop.id)
+            assertEquals(0.5f, loop.start)
+            assertEquals(2.5f, loop.end)
+            assertEquals(listOf(PlaybackRule("e.age > 0", PlaybackAction.REPEAT)), loop.after)
 
             val sources = VfxBranch.expressions(instance.owner)
             val diagnostics = VfxExpressionLanguage.compile(sources).diagnostics
@@ -88,50 +229,72 @@ class VfxFormatTests {
     }
 
     @Test
-    fun `the shipped effects are canonical SNBT ScenePrefabs, compile, and resolve beams`() {
+    fun `the seven binary built-in effects load through the resource manager and resolve old references`() {
         val folder = javaClass.classLoader.getResource(EXAMPLES_PATH)?.toURI()?.let(::File)
             ?: error("The example effects are missing from the resources: $EXAMPLES_PATH")
-        val files = folder.listFiles { file -> file.name.endsWith(VfxFormat.EXTENSION) }.orEmpty()
+        val files = folder.listFiles().orEmpty()
         assertEquals(
-            setOf("example.vfx", "explosion.vfx", "fireworks.vfx", "lightning.vfx", "magic_shield.vfx", "sky_strike.vfx", "soul.vfx"),
+            setOf(
+                "example.vfx",
+                "explosion.vfx",
+                "fireworks.vfx",
+                "lightning.vfx",
+                "magic_shield.vfx",
+                "sky_strike.vfx",
+                "soul.vfx"
+            ),
             files.map { it.name }.toSet(),
         )
 
-        files.forEach { file ->
-            val bytes = file.readBytes()
-            assertFalse(ScenePrefab.isBinaryNbt(bytes), "${file.name} should be stored as SNBT text")
-            val text = bytes.decodeToString().removePrefix("\uFEFF").replace("\r\n", "\n")
-            assertFalse(text.contains("hollowengine:vfx/group"), "${file.name} still references hollowengine:vfx/group")
-            assertFalse(text.contains("\"test:"), "${file.name} contains non-canonical test descriptor ids")
-            assertTrue(text.contains("hollowengine:vfx"), "${file.name} is missing canonical VfxComponent id")
+        val pack = resourcePack("hollowengine-vfx-test", folder.parentFile.parentFile.parentFile.toPath())
+        try {
+            MultiPackResourceManager(PackType.CLIENT_RESOURCES, listOf(pack)).use { manager ->
+                ScenePrefabs.reloadResourcePrefabs(LogicalSide.CLIENT, manager)
+                assertEquals(files.map { ResourceLocation.parse("hollowengine:vfx/${it.name}") }.toSet(), VfxAssets.ids)
+                files.forEach(::checkShippedEffect)
+            }
+        } finally {
+            ScenePrefabs.clearResourcePrefabs()
+        }
+    }
 
-            val tag = TagParser.parseTag(text)
-            val prefab = ScenePrefab.readTag(tag)
-            assertEquals(text.trim(), canonicalSnbt(prefab).trim(), "${file.name} is not in canonical SNBT form")
+    private fun checkShippedEffect(file: File) {
+        assertTrue(ScenePrefab.isBinaryNbt(file.readBytes()), "${file.name} should be binary NBT")
+        val assetId = ResourceLocation.parse("hollowengine:vfx/${file.name}")
+        val prefab = assertNotNull(VfxAssets.prefab(assetId))
+        assertEquals(assetId, VfxAssets.resolveId("hollowengine:${file.nameWithoutExtension}"))
+        assertEquals(assetId, SceneAssetDrop.effectReference("$EXAMPLES_PATH/${file.name}"))
+        val text = canonicalSnbt(prefab)
+        assertFalse(text.contains("hollowengine:vfx/group"), "${file.name} still references hollowengine:vfx/group")
+        assertFalse(text.contains("\"test:"), "${file.name} contains non-canonical test descriptor ids")
+        assertTrue(text.contains("hollowengine:vfx"), "${file.name} is missing canonical VfxComponent id")
 
-            VfxEffect.fromPrefab(prefab, "hollowengine:vfx/${file.name}", VfxEnvironment.EMPTY).use { instance ->
-                assertTrue(instance.branchNodes.isNotEmpty(), "${file.name} has no nodes")
-                val clock = assertNotNull(VfxBranch.clock(instance.owner), "${file.name} has no VfxComponent")
-                assertTrue(clock.timeline.tracks.isEmpty(), "${file.name} has unmatched legacy tracks: ${clock.timeline.tracks}")
+        VfxEffect.fromPrefab(prefab, assetId.toString(), VfxEnvironment.EMPTY).use { instance ->
+            assertTrue(instance.branchNodes.isNotEmpty(), "${file.name} has no nodes")
+            val clock = assertNotNull(VfxBranch.clock(instance.owner), "${file.name} has no VfxComponent")
+            assertTrue(
+                clock.timeline.tracks.isEmpty(),
+                "${file.name} has unmatched legacy tracks: ${clock.timeline.tracks}"
+            )
 
-                val sources = VfxBranch.expressions(instance.owner)
-                if (sources.isNotEmpty()) {
-                    val diagnostics = VfxExpressionLanguage.compile(sources).diagnostics
-                    assertTrue(diagnostics.isEmpty(), "${file.name} has expressions that do not compile: $diagnostics")
-                }
+            val sources = VfxBranch.expressions(instance.owner)
+            if (sources.isNotEmpty()) {
+                val diagnostics = VfxExpressionLanguage.compile(sources).diagnostics
+                assertTrue(diagnostics.isEmpty(), "${file.name} has expressions that do not compile: $diagnostics")
+            }
 
-                instance.update(0.1f)
-                if (file.name == "lightning.vfx" || file.name == "magic_shield.vfx") {
-                    val beams = instance.owner.collectAll { VfxBranch.settings(it) as? VfxBeamSpec }
-                    val targeted = beams.filter { (_, spec) -> spec.target != null }
-                    assertTrue(targeted.isNotEmpty(), "${file.name} expected targeted beam nodes")
-                    for ((node, spec) in targeted) {
-                        val targetAddress = checkNotNull(spec.target)
-                        assertNotNull(
-                            instance.owner.resolveRelative(targetAddress.importedPath) ?: node.resolveAddress(targetAddress),
-                            "${file.name} beam ${node.name} could not resolve $targetAddress",
-                        )
-                    }
+            instance.update(0.1f)
+            if (file.nameWithoutExtension in setOf("lightning", "magic_shield")) {
+                val beams = instance.owner.collectAll { VfxBranch.settings(it) as? VfxBeamSpec }
+                val targeted = beams.filter { (_, spec) -> spec.target != null }
+                assertTrue(targeted.isNotEmpty(), "${file.name} expected targeted beam nodes")
+                for ((node, spec) in targeted) {
+                    val targetAddress = checkNotNull(spec.target)
+                    assertNotNull(
+                        instance.owner.resolveRelative(targetAddress.importedPath)
+                            ?: node.resolveAddress(targetAddress),
+                        "${file.name} beam ${node.name} could not resolve $targetAddress",
+                    )
                 }
             }
         }

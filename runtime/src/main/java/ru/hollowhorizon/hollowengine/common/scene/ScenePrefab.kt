@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.UseSerializers
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.NbtIo
 import net.minecraft.nbt.SnbtPrinterTagVisitor
 import net.minecraft.nbt.Tag
@@ -17,6 +18,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.Collections
@@ -48,13 +50,15 @@ class ScenePrefab private constructor(
         else ScenePrefab(base, ops.filterIndexed { i, _ -> i != index }, pending)
 
     fun write(output: OutputStream) {
-        val tag = NBTFormat.serialize(serializer(), this)
-        if (tag is CompoundTag) {
-            if (base == null) tag.remove("base")
-        }
-        val text = SnbtPrinterTagVisitor("  ", 0, ArrayList()).visit(tag) + "\n"
+        val text = SnbtPrinterTagVisitor("  ", 0, ArrayList()).visit(writeTag()) + "\n"
         output.write(text.toByteArray(Charsets.UTF_8))
     }
+
+    internal fun writeBinary(output: OutputStream) {
+        NbtIo.write(writeTag(), DataOutputStream(output))
+    }
+
+    private fun writeTag(): CompoundTag = NBTFormat.omittingDefaults.serialize(serializer(), this) as CompoundTag
 
     fun applyTo(owner: SceneObject) = applyTo(owner, syncOnly = false)
 
@@ -96,12 +100,14 @@ class ScenePrefab private constructor(
             return
         }
         val previousSource = owner.sceneSource
+        val previousSourceOverride = owner.isSceneSourceOverridden
         val previousSyncOnly = owner.deferredSyncOnly
         val previousDeferredOps = owner.unresolvedOps?.toList()
         if (base != null && owner.sceneSource?.location != base) {
             owner.deferredSyncOnly = syncOnly
             owner.setSceneSource(SceneSource(base))
         }
+        if (ops.isEmpty()) return
         try {
             val shouldRemapSelf = !preserveIds && base == null
             Application(
@@ -115,7 +121,7 @@ class ScenePrefab private constructor(
             if (base != null && owner.sceneSource != previousSource) {
                 owner.unresolvedOps = previousDeferredOps
                 owner.deferredSyncOnly = previousSyncOnly
-                owner.setSceneSource(previousSource)
+                owner.setSceneSourceState(previousSource, overridden = previousSourceOverride)
             }
             throw failure
         }
@@ -135,8 +141,10 @@ class ScenePrefab private constructor(
         internal fun isBinaryNbt(bytes: ByteArray): Boolean =
             bytes.firstOrNull() == Tag.TAG_COMPOUND && bytes.getOrNull(1) == 0.toByte()
 
-        fun read(input: InputStream): ScenePrefab {
-            val bytes = input.readBytes()
+        fun read(input: InputStream): ScenePrefab = read(input.readBytes())
+
+        internal fun read(bytes: ByteArray): ScenePrefab {
+            if (bytes.isEmpty()) return empty()
             val tag = if (isBinaryNbt(bytes)) {
                 DataInputStream(bytes.inputStream()).use(NbtIo::read)
             } else {
@@ -149,7 +157,12 @@ class ScenePrefab private constructor(
             if (!tag.contains("ops") && tag.contains("contents", Tag.TAG_COMPOUND.toInt())) {
                 return LegacySceneTreeMigration.readLegacyPrefab(tag)
             }
-            return NBTFormat.deserialize(serializer(), tag)
+            val upgraded = (tag["ops"] as? ListTag)?.upgradeLegacyMounts()
+            val current = if (upgraded == null) tag else CompoundTag().apply {
+                for (key in tag.allKeys) put(key, checkNotNull(tag[key]))
+                put("ops", upgraded)
+            }
+            return NBTFormat.deserialize(serializer(), current)
         }
 
         fun capture(owner: SceneObject): ScenePrefab {
@@ -172,24 +185,13 @@ class ScenePrefab private constructor(
             val ops = ArrayList<PrefabOp>(1 + payload.ops.size)
             val poseTag = payload.pose?.let(SceneTreeData::writePose)
             val enabled = payload.enabled ?: true
-            ops += if (rootSource != null) {
-                PrefabOp.MountPrefab(
-                    parent = emptyList(),
-                    name = name,
-                    prefab = rootSource.location,
-                    pose = poseTag,
-                    enabled = enabled,
-                    id = id,
-                )
-            } else {
-                PrefabOp.AddNode(
-                    parent = emptyList(),
-                    name = name,
-                    pose = poseTag,
-                    enabled = enabled,
-                    id = id,
-                )
-            }
+            ops += PrefabOp.AddNode(
+                name = name,
+                pose = poseTag,
+                enabled = enabled,
+                id = id,
+                source = rootSource?.location,
+            )
             val rootSegment = ScenePathSegment(name, 1)
             payload.ops.mapTo(ops) { it.replacePathPrefix(emptyList(), listOf(rootSegment)) }
             Application(
@@ -224,35 +226,24 @@ class ScenePrefab private constructor(
             createdRootPath: List<ScenePathSegment>? = null,
         ) {
             val childIdsByPath = HashMap<List<ScenePathSegment>, UUID>()
-            val nodesByPath = HashMap<List<ScenePathSegment>, SceneObject>()
-            val newNodePaths = HashSet<List<ScenePathSegment>>()
-            if (createdRootPath == null) {
-                nodesByPath[emptyList()] = owner
-            } else {
-                // First op creates the branch root under `owner`.
-                nodesByPath[emptyList()] = owner
+            val nodesByPath = HashMap<List<ScenePathSegment>, SceneObject>().apply {
+                put(emptyList(), owner)
             }
 
-            // First validate & allocate IDs for AddNode / MountPrefab before mutating scene, matching atomic semantics.
+            // Validate and allocate every authored ID before mutating the scene.
             val seenIds = HashSet<UUID>()
             for (op in ops) {
-                val opId = when (op) {
-                    is PrefabOp.AddNode -> op.id
-                    is PrefabOp.MountPrefab -> op.id
-                    else -> continue
-                }
+                if (op !is PrefabOp.AddNode) continue
+                val opId = op.id
                 require(seenIds.add(opId)) { "Duplicate prefab object ID $opId" }
                 if (opId != anchor.instanceId) require(ids.add(opId) || preserveIds) { "Duplicate prefab object ID $opId" }
-                val opPath = (if (op is PrefabOp.AddNode) op.parent else (op as PrefabOp.MountPrefab).parent)
-                val opName = if (op is PrefabOp.AddNode) op.name else (op as PrefabOp.MountPrefab).name
-                val fullPath = opPath + ScenePathSegment(opName, 1)
+                val fullPath = op.parent + ScenePathSegment(op.name)
                 val mappedId = if (preserveIds) opId else {
-                    val parentNode = nodesByPath[opPath] ?: owner.resolveRelative(opPath)
+                    val parentNode = nodesByPath[op.parent] ?: owner.resolveRelative(op.parent)
                     val existing = scene.resolve(SceneAddress(opId))?.takeIf { parentNode != null && it.parent === parentNode }
                     existing?.createdId ?: instanceId(opId)
                 }
                 childIdsByPath[fullPath] = mappedId
-                newNodePaths += fullPath
             }
 
             val rollback = ArrayDeque<() -> Unit>()
@@ -282,15 +273,40 @@ class ScenePrefab private constructor(
                 return resolveAndMount(owner, path)?.also { nodesByPath[path] = it }
             }
 
+            fun lookupOverrideTarget(path: List<ScenePathSegment>, operation: String): SceneObject? {
+                lookupTarget(path)?.let { return it }
+                require(owner.sceneSource != null) { "Cannot resolve prefab override $path under ${owner.address}" }
+                if (owner.sourceReady) {
+                    HollowEngine.LOGGER.warn("Dropping {} for missing node {} under '{}'", operation, path, owner.name)
+                }
+                return null
+            }
+
+            fun updateSource(node: SceneObject, source: SceneSource?, explicit: Boolean = false) {
+                if (node.sceneSource == source && (!explicit || node.createdId != null || node.isSceneSourceOverridden)) return
+                val previous = node.sceneSource
+                val wasOverridden = node.isSceneSourceOverridden
+                val previousSyncOnly = node.deferredSyncOnly
+                rollback.addFirst {
+                    node.deferredSyncOnly = previousSyncOnly
+                    node.setSceneSourceState(previous, overridden = wasOverridden)
+                }
+                node.deferredSyncOnly = syncOnly
+                if (explicit) node.setSceneSourceOverride(source)
+                else node.setSceneSource(source)
+            }
+
+            val componentAnchor = if (remapSelf && createdRootPath != null) {
+                SceneAddress(checkNotNull(childIdsByPath[createdRootPath]))
+            } else anchor
+            var branchChildIds: Map<List<ScenePathSegment>, UUID>? = null
+
             try {
                 for (op in ops) {
                     when (op) {
-                        is PrefabOp.AddNode, is PrefabOp.MountPrefab -> {
-                            val isMount = op is PrefabOp.MountPrefab
-                            val parentPath = if (op is PrefabOp.AddNode) op.parent else (op as PrefabOp.MountPrefab).parent
-                            val name = if (op is PrefabOp.AddNode) op.name else (op as PrefabOp.MountPrefab).name
-                            val poseTag = if (op is PrefabOp.AddNode) op.pose else (op as PrefabOp.MountPrefab).pose
-                            val enabled = if (op is PrefabOp.AddNode) op.enabled else (op as PrefabOp.MountPrefab).enabled
+                        is PrefabOp.AddNode -> {
+                            val parentPath = op.parent
+                            val name = op.name
                             require(name.isNotBlank()) { "Invalid or blank prefab node name '$name'" }
                             val parentNode = requireNotNull(lookupTarget(parentPath)) {
                                 "Cannot resolve parent $parentPath for prefab node '$name'"
@@ -312,45 +328,25 @@ class ScenePrefab private constructor(
                                 rollback.addFirst { node.rename(prevName) }
                                 node.rename(name)
                             }
-                            poseTag?.let { raw ->
+                            op.pose?.let { raw ->
                                 val pose = requireNotNull(SceneTreeData.readPose(raw)) { "Invalid prefab pose" }
                                 val prevPose = TrsTransformF().set(node.localTransform)
                                 rollback.addFirst { node.localTransform.set(prevPose) }
                                 node.localTransform.set(pose)
                             }
-                            if (node.enabled != enabled) {
-                                if (enabled) pendingActivations += node
+                            if (node.enabled != op.enabled) {
+                                if (op.enabled) pendingActivations += node
                                 else {
                                     rollback.addFirst { node.setEnabled(true) }
                                     node.setEnabled(false)
                                 }
                             }
-                            if (isMount) {
-                                val nextSource = SceneSource(op.prefab)
-                                if (node.sceneSource != nextSource) {
-                                    val prevSource = node.sceneSource
-                                    val prevSyncOnly = node.deferredSyncOnly
-                                    rollback.addFirst {
-                                        node.deferredSyncOnly = prevSyncOnly
-                                        node.setSceneSource(prevSource)
-                                    }
-                                    node.deferredSyncOnly = syncOnly
-                                    node.setSceneSource(nextSource)
-                                }
-                            }
+                            op.source?.let { updateSource(node, SceneSource(it)) }
                             nodesByPath[fullPath] = node
                         }
 
                         is PrefabOp.SetPose -> {
-                            val node = lookupTarget(op.path)
-                            if (node == null) {
-                                if (owner.sceneSource != null && !owner.sourceReady) continue
-                                if (owner.sceneSource != null) {
-                                    HollowEngine.LOGGER.warn("Dropping SetPose for missing node {} under '{}'", op.path, owner.name)
-                                    continue
-                                }
-                                requireNotNull(node) { "Cannot resolve prefab override ${op.path} under ${owner.address}" }
-                            }
+                            val node = lookupOverrideTarget(op.path, "SetPose") ?: continue
                             val pose = requireNotNull(SceneTreeData.readPose(op.pose)) { "Invalid prefab pose" }
                             val prevTransform = TrsTransformF().set(node.localTransform)
                             val prevOverridden = node.createdId == null && node.isRestTransformOverridden()
@@ -366,15 +362,7 @@ class ScenePrefab private constructor(
                         }
 
                         is PrefabOp.SetEnabled -> {
-                            val node = lookupTarget(op.path)
-                            if (node == null) {
-                                if (owner.sceneSource != null && !owner.sourceReady) continue
-                                if (owner.sceneSource != null) {
-                                    HollowEngine.LOGGER.warn("Dropping SetEnabled for missing node {} under '{}'", op.path, owner.name)
-                                    continue
-                                }
-                                requireNotNull(node) { "Cannot resolve prefab override ${op.path} under ${owner.address}" }
-                            }
+                            val node = lookupOverrideTarget(op.path, "SetEnabled") ?: continue
                             if (node.enabled != op.enabled) {
                                 if (op.enabled) pendingActivations += node
                                 else {
@@ -385,31 +373,20 @@ class ScenePrefab private constructor(
                         }
 
                         is PrefabOp.SetComponent -> {
-                            val node = lookupTarget(op.path)
-                            if (node == null) {
-                                if (owner.sceneSource != null && !owner.sourceReady) continue
-                                if (owner.sceneSource != null) {
-                                    HollowEngine.LOGGER.warn("Dropping SetComponent for missing node {} under '{}'", op.path, owner.name)
-                                    continue
-                                }
-                                requireNotNull(node) { "Cannot resolve prefab override ${op.path} under ${owner.address}" }
-                            }
+                            val node = lookupOverrideTarget(op.path, "SetComponent") ?: continue
                             val entryTag = if (remapSelf) {
                                 val remappedCopy = op.component.copy()
-                                val baseAnchor = if (createdRootPath != null) SceneAddress(checkNotNull(childIdsByPath[createdRootPath])) else anchor
-                                val adjustedIds = if (createdRootPath != null) {
-                                    childIdsByPath.mapKeys { (k, _) ->
-                                        if (k.size >= createdRootPath.size) k.subList(createdRootPath.size, k.size) else k
-                                    }
-                                } else {
-                                    childIdsByPath
+                                val componentChildIds = if (createdRootPath == null) childIdsByPath else {
+                                    branchChildIds ?: childIdsByPath.mapKeys { (path, _) ->
+                                        if (path.size >= createdRootPath.size) path.subList(createdRootPath.size, path.size) else path
+                                    }.also { branchChildIds = it }
                                 }
-                                SceneAddressRewriter.remapSelfAddresses(remappedCopy, baseAnchor, adjustedIds)
+                                SceneAddressRewriter.remapSelfAddresses(remappedCopy, componentAnchor, componentChildIds)
                                 remappedCopy
                             } else {
                                 op.component
                             }
-                            val value = SceneComponentData.readPrefab(entryTag)
+                            val value = SceneComponentData.readPrefab(entryTag, copyPayload = !remapSelf)
                             SceneComponentData.validatePrefab(node, op.id, value)
                             if (syncOnly) require(SceneComponentData.synced(value.data)) {
                                 "Component cannot be edited over the network"
@@ -433,28 +410,11 @@ class ScenePrefab private constructor(
                         }
 
                         is PrefabOp.SetSource -> {
-                            val node = lookupTarget(op.path)
-                            if (node == null) {
-                                if (owner.sceneSource != null && !owner.sourceReady) continue
-                                if (owner.sceneSource != null) {
-                                    HollowEngine.LOGGER.warn("Dropping SetSource for missing node {} under '{}'", op.path, owner.name)
-                                    continue
-                                }
-                                requireNotNull(node) { "Cannot resolve prefab override ${op.path} under ${owner.address}" }
-                            }
+                            val node = lookupOverrideTarget(op.path, "SetSource") ?: continue
                             if (!node.isSynthetic) {
                                 val nextSource = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
-                                if (nextSource != null && node.hasSourceCycle(nextSource)) continue
-                                if (node.sceneSource != nextSource) {
-                                    val prevSource = node.sceneSource
-                                    val prevSyncOnly = node.deferredSyncOnly
-                                    rollback.addFirst {
-                                        node.deferredSyncOnly = prevSyncOnly
-                                        node.setSceneSource(prevSource)
-                                    }
-                                    node.deferredSyncOnly = syncOnly
-                                    node.setSceneSource(nextSource)
-                                }
+                                if (nextSource != null && nextSource != node.sceneSource && node.hasSourceCycle(nextSource)) continue
+                                updateSource(node, nextSource, explicit = true)
                             }
                         }
                     }
