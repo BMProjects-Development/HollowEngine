@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 import ru.hollowhorizon.hollowengine.client.models.internal.Skin
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f

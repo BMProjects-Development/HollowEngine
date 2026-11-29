@@ -61,8 +61,13 @@ class MontageScenePlayerTest {
 
     @BeforeTest
     fun setUp() {
-        ModelPrefabImporter.ensureArmatureDescriptor()
-        for (descriptor in descriptors) {
+        val all = descriptors + ComponentDescriptor(
+            ModelArmature.TYPE_ID,
+            ModelArmature::class,
+            ModelArmature.serializer(),
+            syncPolicy = ComponentSyncPolicy.SYNC,
+        )
+        for (descriptor in all) {
             if (ComponentDescriptorRegistry.descriptorOrNull(descriptor.id) == null && ComponentDescriptorRegistry.descriptorOrNull(
                     descriptor.value
                 ) == null
@@ -134,7 +139,7 @@ class MontageScenePlayerTest {
             assertSame(resolvedPivot, hand.children.single())
             assertSame(resolvedTip, resolvedPivot.children.single())
             assertSame(resolvedPivot, scene.resolve(resolvedPivot.address))
-            assertEquals(Vec3f(2f, 0.5f, 0f), resolvedPivot.localTransform.translation)
+            assertEquals(Vec3f(2f, 0.5f, 0f), resolvedPivot.liveTransform.translation)
             assertEquals(Vec3f(3f, 1.5f, 0f), resolvedTip.worldTransform.getTranslation())
 
             // Scene revision, saves, and prefab capture are completely unaffected.
@@ -415,11 +420,11 @@ class MontageScenePlayerTest {
                 assertEquals(1, rightNode.components.values.filterIsInstance<Collider>().size)
                 assertEquals(0.1f, (leftNode.component(leftSoundId) as Sound).playback.volume, 1e-5f)
                 assertEquals(0.9f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
-                assertTrue(leftNode.modelVisible)
-                assertFalse(rightNode.modelVisible)
+                assertTrue(leftNode.visibleInHierarchy)
+                assertFalse(rightNode.visibleInHierarchy)
 
                 player.clear()
-                assertTrue(rightNode.modelVisible)
+                assertTrue(rightNode.visibleInHierarchy)
                 assertEquals(0.1f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
             }
         }
@@ -674,10 +679,10 @@ class MontageScenePlayerTest {
             assertNotNull(bladeTip)
             assertFalse(bladeTip.isPersistent)
             assertEquals(Collider(id = "edge"), bladeTip.component(bladeColliderId))
-            assertEquals(Vec3f(5f, 1f, 0f), prop.localTransform.translation)
+            assertEquals(Vec3f(5f, 1f, 0f), prop.liveTransform.translation)
             assertEquals(Vec3f(2f, 0f, 0f), (prop.component(propColliderId) as Collider).offset)
             assertFalse(hand.componentEnabled(soundId))
-            assertTrue(prop.enabled)
+            assertTrue(prop.effectiveEnabled)
 
             // Saves, prefab capture, and revision ignore non-persisted ops completely.
             assertEquals(revisionBefore, scene.revision)
@@ -686,18 +691,20 @@ class MontageScenePlayerTest {
 
             // Inside inner SetEnabled(false) window [1.25, 1.75]: prop becomes disabled, restores at 1.9f.
             player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 1.5f, weight = 1f)))
-            assertFalse(prop.enabled)
-            player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 1.9f, weight = 1f)))
+            assertFalse(prop.effectiveEnabled)
             assertTrue(prop.enabled)
+            player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 1.9f, weight = 1f)))
+            assertTrue(prop.effectiveEnabled)
 
             // After outer window: spawned prefab subtree removed, pose/collider/sound restored to persisted state.
             player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 2.5f, weight = 1f)))
             assertTrue(bladeTip.isRemoved)
             assertNull(root.resolveAddress(SceneAddress.self("hand", "socket")))
+            assertTrue(prop.liveTransform.hasSamePoseAs(originalPropPose))
             assertTrue(prop.localTransform.hasSamePoseAs(originalPropPose))
             assertEquals(originalCollider, prop.component(propColliderId))
             assertTrue(hand.componentEnabled(soundId))
-            assertTrue(prop.enabled)
+            assertTrue(prop.effectiveEnabled)
             assertEquals(revisionBefore, scene.revision)
             assertEquals(saveBefore, SceneTreeData.write(root, syncOnly = false))
             assertSamePrefab(prefabBefore, ScenePrefab.capture(root))

@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.TexturePresets
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.defaultComponents
 
 /** Returns a dynamic player skin texture preset (`#skin` for local player, or `#skin:<player>`). */
 fun skin(player: String? = null): String = TexturePresets.skin(player)

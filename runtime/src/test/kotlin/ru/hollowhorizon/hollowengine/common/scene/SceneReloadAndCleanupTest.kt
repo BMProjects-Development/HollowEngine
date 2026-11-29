@@ -58,8 +58,15 @@ class SceneReloadAndCleanupTest {
 
     @BeforeTest
     fun setUp() {
-        ModelPrefabImporter.ensureArmatureDescriptor()
         LogicalSide.entries.forEach(SceneBindingsLifecycle::resetResourcesLoaded)
+        registerIfMissing(
+            ComponentDescriptor(
+                ModelArmature.TYPE_ID,
+                ModelArmature::class,
+                ModelArmature.serializer(),
+                syncPolicy = ComponentSyncPolicy.SYNC,
+            )
+        )
         registerIfMissing(
             ComponentDescriptor(
                 "test:reload_note".rl,
@@ -136,7 +143,7 @@ class SceneReloadAndCleanupTest {
             val armL = assertNotNull(torso.importedChild(ScenePathSegment("Arm_L")))
             val legacyWing = assertNotNull(torso.importedChild(ScenePathSegment("LegacyWing")))
 
-            armL.setImportedRestTransform(TrsTransformF().translate(2f, 1f, 0f))
+            armL.setRestTransformOverride(TrsTransformF().translate(2f, 1f, 0f))
             armL.setEnabled(false)
             armL.attach(ReloadNote("custom-arm"), noteId)
             val handAnchor = armL.create("HandAnchor")
@@ -245,13 +252,13 @@ class SceneReloadAndCleanupTest {
             val bone = assertNotNull(root.importedChild(ScenePathSegment("Bone")))
             bone.setEnabled(false)
 
-            // Asset vanishes before reload: reloadSceneSource must not retain duplicate unresolvedOverrides.
+            // Asset vanishes before reload: reloadSceneSource must not retain duplicate unresolvedOps.
             stored.remove(baseId)
             Scene.reloadAll(LogicalSide.SERVER)
 
-            assertNull(root.unresolvedOverrides)
+            assertNull(root.unresolvedOps)
             val saved = SceneTreeData.write(root, syncOnly = false)
-            assertEquals(1, saved.getList("overrides", 10).size)
+            assertEquals(1, saved.getList("ops", 10).size)
         }
     }
 
@@ -331,30 +338,15 @@ class SceneReloadAndCleanupTest {
             SceneTreeData.apply(root, snapshotWithInvalid, syncOnly = false)
             // Keep an orphan unresolved override + a pending model unresolved override to verify both paths.
             val orphan = root.create("orphan")
-            orphan.unresolvedOverrides = ListTag().apply {
-                add(CompoundTag().apply {
-                    put(
-                        "path",
-                        NBTFormat.serialize(
-                            SceneTreeData.importedPathSerializer,
-                            listOf(ScenePathSegment("MissingChild"))
-                        )
-                    )
-                    putBoolean("enabled", false)
-                })
-            }
+            orphan.unresolvedOps = listOf(
+                PrefabOp.SetEnabled(listOf(ScenePathSegment("MissingChild")), false),
+            )
             val pendingNode = root.create("pending")
             pendingNode.setSceneSource(SceneSource(pendingModelLoc.toString()))
             assertFalse(pendingNode.sourceReady)
-            pendingNode.unresolvedOverrides = ListTag().apply {
-                add(CompoundTag().apply {
-                    put(
-                        "path",
-                        NBTFormat.serialize(SceneTreeData.importedPathSerializer, listOf(ScenePathSegment("AsyncBone")))
-                    )
-                    putBoolean("enabled", false)
-                })
-            }
+            pendingNode.unresolvedOps = listOf(
+                PrefabOp.SetEnabled(listOf(ScenePathSegment("AsyncBone")), false),
+            )
 
             // Re-register late descriptor, simulate SceneBindingsLifecycle + cleanupAll on reload.
             ComponentDescriptorRegistry.register(lateDescriptor)
@@ -369,10 +361,10 @@ class SceneReloadAndCleanupTest {
 
                 assertNull(root.component(unknownCompId))
                 assertEquals(RemovedAddonComp(99), root.component(rehydratableCompId))
-                assertNull(orphan.unresolvedOverrides)
+                assertNull(orphan.unresolvedOps)
                 assertNull(root.removedDefaults)
                 // Async-pending source must keep its deferred overrides!
-                assertNotNull(pendingNode.unresolvedOverrides)
+                assertNotNull(pendingNode.unresolvedOps)
             } finally {
                 ComponentDescriptorRegistry.unregisterDescriptor(rehydratableTypeId)
             }
@@ -483,7 +475,7 @@ class SceneReloadAndCleanupTest {
     }
 
     @Test
-    fun `exception during deferred override application preserves unprocessed unresolvedOverrides`() {
+    fun `exception during deferred override application preserves unprocessed unresolvedOps`() {
         val baseId = "$namespace:failing_override_base".rl
         val noteId = UUID.nameUUIDFromBytes("failing-override-note".toByteArray())
         stored[baseId] = ScenePrefab.of(
@@ -493,13 +485,6 @@ class SceneReloadAndCleanupTest {
                 PrefabOp.AddNode(name = "Third"),
             ),
         )
-
-        fun overrideTag(boneName: String, text: String): CompoundTag = CompoundTag().apply {
-            put("path", NBTFormat.serialize(SceneTreeData.importedPathSerializer, listOf(ScenePathSegment(boneName))))
-            put("components", CompoundTag().apply {
-                put(noteId.toString(), encode(ReloadNote(text)))
-            })
-        }
 
         Scene(SceneContext.SERVER).use { scene ->
             val root = scene.create("actor")
@@ -515,17 +500,12 @@ class SceneReloadAndCleanupTest {
                 }
             })
 
-            root.unresolvedOverrides = ListTag().apply {
-                add(overrideTag("First", "one"))
-                add(CompoundTag().apply {
-                    put("path", NBTFormat.serialize(SceneTreeData.importedPathSerializer, listOf(ScenePathSegment("Second"))))
-                    putBoolean("enabled", false)
-                    put("components", CompoundTag().apply {
-                        put(noteId.toString(), encode(ReloadNote("two")))
-                    })
-                })
-                add(overrideTag("Third", "three"))
-            }
+            root.unresolvedOps = listOf(
+                PrefabOp.SetComponent(listOf(ScenePathSegment("First")), noteId, encode(ReloadNote("one"))),
+                PrefabOp.SetEnabled(listOf(ScenePathSegment("Second")), false),
+                PrefabOp.SetComponent(listOf(ScenePathSegment("Second")), noteId, encode(ReloadNote("two"))),
+                PrefabOp.SetComponent(listOf(ScenePathSegment("Third")), noteId, encode(ReloadNote("three"))),
+            )
 
             assertFailsWith<IllegalStateException> {
                 SceneTreeData.applyDeferredOverrides(root, syncOnly = false)
@@ -533,14 +513,14 @@ class SceneReloadAndCleanupTest {
 
             // First was applied and removed from pending; Second and Third must still be preserved.
             assertEquals(ReloadNote("one"), first.component(noteId))
-            val remaining = assertNotNull(root.unresolvedOverrides)
-            assertEquals(2, remaining.size)
+            val remaining = assertNotNull(root.unresolvedOps)
+            assertEquals(3, remaining.size)
             assertNull(third.component(noteId))
 
             // Clearing the failure allows retrying cleanup / applyDeferredOverrides to apply Second & Third cleanly.
             shouldThrowOnSecond = false
             SceneTreeData.applyDeferredOverrides(root, syncOnly = false)
-            assertNull(root.unresolvedOverrides)
+            assertNull(root.unresolvedOps)
             assertFalse(second.enabled)
             assertEquals(ReloadNote("two"), second.component(noteId))
             assertEquals(ReloadNote("three"), third.component(noteId))

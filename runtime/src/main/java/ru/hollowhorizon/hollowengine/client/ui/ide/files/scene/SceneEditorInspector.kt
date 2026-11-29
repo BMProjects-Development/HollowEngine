@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PreviewDataSection
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.playbackInspectorTarget
@@ -136,7 +137,7 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
             Column(tags = listOf("insp-body")) {
                 NodeHead(
                     name = live.name,
-                    enabled = live.persistedNodeEnabled,
+                    enabled = live.enabled,
                     canRename = canRename,
                     rendererBadge = liveSpec is VfxParticleRendererSpec,
                     underEmitter = live.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true,
@@ -144,7 +145,7 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                     fieldKey = key,
                     onEnabled = { next ->
                         if (state.hasVfxTimeline) vfxDocument.setNodeEnabled(address, next)
-                        else document.edit(SceneEdit.Enable(address, live.persistedNodeEnabled, next))
+                        else document.edit(SceneEdit.Enable(address, live.enabled, next))
                     },
                     onRename = { next ->
                         if (state.hasVfxTimeline) vfxDocument.renameNode(address, next)
@@ -182,7 +183,7 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                         }
                     }
                 } else {
-                    val pose = if (live.modelSource == null) live.localTransform else live.restTransform
+                    val pose = live.localTransform
                     val serializer = SceneTransformSerializer
                     val json = ComponentJson.format.encodeToJsonElement(serializer, pose) as JsonObject
                     AutoFields("hollowengine:transform".rl, serializer.descriptor, json, "$key/pose") { changed ->

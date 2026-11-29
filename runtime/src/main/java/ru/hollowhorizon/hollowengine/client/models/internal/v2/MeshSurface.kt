@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.SkinPose
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
+import ru.hollowhorizon.hollowengine.common.models.source
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
@@ -60,10 +61,18 @@ class MeshSurface(
             return next
         }
 
-    val morphWeights: FloatArray get() = owner.morphWeights
+    val baseMorphWeights: FloatArray =
+        if (primitive.weights.isEmpty()) EMPTY_MORPH_WEIGHTS else primitive.weights.copyOf()
+
+    val morphWeights: FloatArray =
+        if (baseMorphWeights.isEmpty()) EMPTY_MORPH_WEIGHTS else baseMorphWeights.copyOf()
+
+    internal fun resetMorphWeights() {
+        if (morphWeights.isNotEmpty()) baseMorphWeights.copyInto(morphWeights)
+    }
 
     val isVisible: Boolean
-        get() = owner.isActive && owner.modelVisible && suppressedBy.isNullOrEmpty() && isMeshBindingEnabled()
+        get() = owner.isActive && owner.visibleInHierarchy && suppressedBy.isNullOrEmpty() && isMeshBindingEnabled()
 
     private var skinPose: SkinPose? = null
 
@@ -99,5 +108,9 @@ class MeshSurface(
     private fun isMeshBindingEnabled(): Boolean {
         val id = meshId ?: return true
         return owner.component(id) == null || owner.componentEnabled(id)
+    }
+
+    private companion object {
+        val EMPTY_MORPH_WEIGHTS = FloatArray(0)
     }
 }

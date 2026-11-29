@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.Animation
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.MontageLayer
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstanceMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.isNodeVisible
@@ -23,6 +24,7 @@ import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.models.Mesh as MeshComponent
+import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.Montage
 import ru.hollowhorizon.hollowengine.common.models.MontageAssets
 import ru.hollowhorizon.hollowengine.common.models.MontageBoneProperty
@@ -57,6 +59,7 @@ class ModelInstanceIsolationTests {
         syncPolicy = ComponentSyncPolicy.SYNC,
     )
     private var registeredMesh = false
+    private var registeredArmature = false
 
     @BeforeTest
     fun setUp() {
@@ -64,10 +67,17 @@ class ModelInstanceIsolationTests {
             ComponentDescriptorRegistry.register(meshDescriptor)
             registeredMesh = true
         }
+        if (ComponentDescriptorRegistry.descriptorOrNull(ModelArmature::class) == null) {
+            ComponentDescriptorRegistry.register(
+                ComponentDescriptor(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
+            )
+            registeredArmature = true
+        }
     }
 
     @AfterTest
     fun tearDown() {
+        if (registeredArmature) ComponentDescriptorRegistry.unregisterDescriptor(ModelArmature.TYPE_ID)
         if (registeredMesh) ComponentDescriptorRegistry.unregisterDescriptor(meshDescriptor.id)
     }
     @Test
@@ -104,13 +114,13 @@ class ModelInstanceIsolationTests {
         val layer = MontageLayer(MontageLayerSpec(montage = key, fadeIn = 0f, fadeOut = 0f))
         driver.animator.add(layer)
         driver.update(mount, contextAt(0f), frame = 0L)
-        assertFalse(node.modelVisible)
+        assertFalse(node.visibleInHierarchy)
         assertFalse(mount.findNode("Root")!!.isNodeVisible)
         assertTrue(node.isActive)
 
         driver.animator.remove(layer.id)
         driver.update(mount, contextAt(1f), frame = 1L)
-        assertTrue(node.modelVisible)
+        assertTrue(node.visibleInHierarchy)
         assertTrue(mount.findNode("Root")!!.isNodeVisible)
         mount.close()
     }
@@ -282,19 +292,21 @@ class ModelInstanceIsolationTests {
         val definition = modelWith(PbrMaterial(), sourceWeights).scenes.single().nodes.single()
         val first = renderModelNode(definition)
         val second = renderModelNode(definition)
+        val firstTarget = PoseTarget(mapOf(definition.index to first), emptyMap())
+        val secondTarget = PoseTarget(mapOf(definition.index to second), emptyMap())
         val pose = AnimationPose().apply {
             bone(definition.index).weights = floatArrayOf(1f, 0f)
         }
 
         applyAnimationPose(
             pose = pose,
-            nodes = mapOf(definition.index to first),
+            target = firstTarget,
             blendMode = LayerBlendMode.Override,
             weight = 1f,
         )
 
-        assertContentEquals(floatArrayOf(1f, 0f), first.morphWeights)
-        assertContentEquals(sourceWeights, second.morphWeights)
+        assertContentEquals(floatArrayOf(1f, 0f), firstTarget.morphWeights(definition.index))
+        assertContentEquals(sourceWeights, secondTarget.morphWeights(definition.index))
         assertContentEquals(sourceWeights, definition.mesh!!.primitives.single().weights)
     }
 

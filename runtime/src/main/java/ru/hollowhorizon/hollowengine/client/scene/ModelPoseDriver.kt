@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEva
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePipeline
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.poseContributor
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.RigGroundingState
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.setMeshStretchScale
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
@@ -23,12 +24,44 @@ internal class ModelPoseDriver(
     val animator: ModelAnimator = ModelAnimator(),
     val pipeline: PosePipeline = PosePipeline(),
 ) {
-    init {
-        pipeline.register(animator, animator.asContributor(PosePriorities.ANIMATOR))
-    }
-
     private val grounding = RigGroundingState()
     private val montagePlayer = MontageScenePlayer()
+    private var activeMount: ClientModelMount? = null
+
+    init {
+        pipeline.register(animator, animator.asContributor(PosePriorities.ANIMATOR))
+        pipeline.register(
+            montagePlayer,
+            poseContributor(
+                priority = PosePriorities.MONTAGE + 1,
+                isActive = { activeMount != null },
+                keepsPoseLive = { montagePlayer.isActive },
+            ) { target, context ->
+                val mount = activeMount ?: return@poseContributor
+                montagePlayer.apply(mount.sceneRoot, target, context.montages)
+            },
+        )
+        pipeline.register(
+            AUTHORED_CONSTRAINTS_KEY,
+            poseContributor(
+                priority = PosePriorities.CONSTRAINT,
+                isActive = { activeMount != null },
+                keepsPoseLive = { false },
+            ) { _, _ ->
+                activeMount?.sceneInstance?.applyAuthoredConstraints()
+            },
+        )
+        pipeline.register(
+            IK_CONSTRAINTS_KEY,
+            poseContributor(
+                priority = PosePriorities.IK,
+                isActive = { activeMount != null },
+                keepsPoseLive = { activeMount?.let(::hasNativeIkChains) == true },
+            ) { _, context ->
+                activeMount?.sceneInstance?.applyRigConstraints(context, grounding, ::scaleNodeMeshes)
+            },
+        )
+    }
 
     private var settled = false
     private var settledModel: AssetModel? = null
@@ -74,16 +107,14 @@ internal class ModelPoseDriver(
         for (node in mount.scenePoseNodes.values) node.setMeshStretchScale(null)
         mount.sceneInstance.resetPose()
 
+        activeMount = mount
         val poseTarget = mount.poseTarget()
         pipeline.evaluate(poseTarget, context)
-        montagePlayer.apply(root, poseTarget, context.montages)
         if (readsEffectAnim) effectAnimation = context
-        mount.sceneInstance.applyRigConstraints(context, grounding, ::scaleNodeMeshes)
-        mount.sceneInstance.applyAuthoredConstraints()
         mount.markPosed()
 
         val hasEffects = mount.sceneRoot.scene.vfxEffects?.hasDraws == true
-        val still = pipeline.isEmpty && !hasEffects && !hasNativeIkChains(mount) && !montagePlayer.isActive
+        val still = pipeline.isEmpty && !hasEffects
         settled = still
         settledModel = mount.model
         settledSceneRevision = root.branchRevision
@@ -94,6 +125,7 @@ internal class ModelPoseDriver(
     fun reset() {
         montagePlayer.clear()
         pipeline.resetTiming()
+        activeMount = null
         settled = false
         settledModel = null
         settledPipelineRevision = Int.MIN_VALUE
@@ -103,8 +135,8 @@ internal class ModelPoseDriver(
     }
 
     private fun isSettled(mount: ClientModelMount): Boolean =
-        settled &&
-            !montagePlayer.isActive &&
+        activeMount === mount &&
+            settled &&
             pipeline.isEmpty &&
             settledPipelineRevision == pipeline.revision &&
             settledModel === mount.flow.value
@@ -118,5 +150,10 @@ internal class ModelPoseDriver(
 
     private fun scaleNodeMeshes(pose: SceneObject, scale: Vec3f) {
         pose.setMeshStretchScale(scale)
+    }
+
+    private companion object {
+        val AUTHORED_CONSTRAINTS_KEY = Any()
+        val IK_CONSTRAINTS_KEY = Any()
     }
 }

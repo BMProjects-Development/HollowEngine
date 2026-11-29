@@ -3,9 +3,6 @@ package ru.hollowhorizon.hollowengine.common.models
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.nio.charset.StandardCharsets
@@ -120,7 +117,6 @@ object ModelPrefabImporter {
 
     fun getOrImport(location: ResourceLocation, side: LogicalSide = LogicalSide.SERVER): ScenePrefab? {
         if (!isModelAsset(location)) return null
-        ensureArmatureDescriptor()
 
         val sideCache = caches.getValue(side)
         val cache = sideCache.entries
@@ -165,7 +161,6 @@ object ModelPrefabImporter {
     }
 
     fun fromModel(location: ResourceLocation, model: Model): ScenePrefab {
-        ensureArmatureDescriptor()
         val assetId = location.toString()
         val paths = model.nodePaths
         val ops = ArrayList<PrefabOp>()
@@ -270,20 +265,4 @@ object ModelPrefabImporter {
 
     private fun encodeComponent(value: Any, enabled: Boolean) =
         SceneComponentData.encode(value, enabled, syncOnly = false)
-
-    internal fun ensureArmatureDescriptor() {
-        if (ComponentDescriptorRegistry.descriptorOrNull(ModelArmature::class) == null && ComponentDescriptorRegistry.descriptorOrNull(
-                ModelArmature.TYPE_ID
-            ) == null
-        ) {
-            ComponentDescriptorRegistry.register(
-                ComponentDescriptor(
-                    ModelArmature.TYPE_ID,
-                    ModelArmature::class,
-                    ModelArmature.serializer(),
-                    syncPolicy = ComponentSyncPolicy.SYNC,
-                ),
-            )
-        }
-    }
 }

@@ -21,6 +21,7 @@ import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.models.TexturePresets
+import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.scene.Bounded
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
@@ -146,14 +147,14 @@ internal class ClientMesh(
     }
 
     override fun includeBounds(owner: SceneObject, builder: BoundsBuilder) {
-        if (!active || !owner.modelVisible) return
+        if (!active || !owner.visibleInHierarchy) return
         if (spec.source !is MeshSource.Asset) return
         val local = surface()?.primitive?.localBounds ?: return
         builder.include(local, owner.worldTransform, owner.meshExtrusionBoundsMargin())
     }
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
-        if (!active || !owner.isActive || !owner.modelVisible) return
+        if (!active || !owner.isActive || !owner.visibleInHierarchy) return
         when (spec.source) {
             is MeshSource.Procedural -> collectProcedural(owner, id, frame, sceneToView, light)
             is MeshSource.Asset -> collectAsset(owner, id, frame, sceneToView, light)
@@ -264,5 +265,11 @@ internal fun SceneObject.setMeshStretchScale(scale: Vec3f?) {
     for (id in components.keys) {
         val surface = (componentLifecycle(id) as? ClientMesh)?.surface() ?: continue
         if (!surface.primitive.hasSkinning) surface.setStretchScale(scale)
+    }
+}
+
+internal fun SceneObject.resetMeshMorphWeights() {
+    for (id in components.keys) {
+        (componentLifecycle(id) as? ClientMesh)?.surface()?.resetMorphWeights()
     }
 }

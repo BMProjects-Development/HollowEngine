@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
 import ru.hollowhorizon.hollowengine.client.vfx.VfxSpace
+import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
@@ -20,9 +21,7 @@ internal class SceneObjectGizmoTarget(
     private val document: HollowIdePrefabDocument,
     private val node: SceneObject,
 ) : GizmoTarget {
-    private val startLocal = TrsTransformF().set(
-        if (node.modelSource == null) node.persistedPose else node.restTransform,
-    )
+    private val startLocal = TrsTransformF().set(node.localTransform)
     private val parentWorldRotation = node.parent?.let(::worldRotationOf) ?: QuatF.IDENTITY
     private val worldToParent = node.parent?.worldTransform?.let { parentMatrix ->
         MutableMat4f().takeIf(parentMatrix::invert)

@@ -10,6 +10,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.models.BoneMask
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
+import ru.hollowhorizon.hollowengine.common.models.poseIndex
+import ru.hollowhorizon.hollowengine.common.models.poseParent
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
@@ -42,7 +44,7 @@ class RagdollPoseTests {
     private fun globalsOf(target: PoseTarget): Map<Int, Mat4f> {
         val globals = HashMap<Int, Mat4f>()
         target.poseNodesByIndex.values.sortedBy { depthOf(it) }.forEach { node ->
-            val local = node.localTransform.matrixF
+            val local = node.liveTransform.matrixF
             val parent = node.poseParent?.let { globals[it.poseIndex] }
             globals[node.poseIndex] = parent?.mul(local, MutableMat4f()) ?: MutableMat4f().set(local)
         }

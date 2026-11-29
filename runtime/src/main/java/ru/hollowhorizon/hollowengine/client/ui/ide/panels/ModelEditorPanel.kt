@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.panels
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.isNodeVisible
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
+import ru.hollowhorizon.hollowengine.common.models.poseIndex
+import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay

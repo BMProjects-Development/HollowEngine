@@ -8,8 +8,10 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEva
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
 import ru.hollowhorizon.hollowengine.common.models.IkChain
 import ru.hollowhorizon.hollowengine.common.models.IkSolver
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.models.acceptsPose
 import ru.hollowhorizon.hollowengine.common.models.modelMatrix
+import ru.hollowhorizon.hollowengine.common.models.poseParent
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import java.util.UUID
 import kotlin.math.abs
@@ -139,8 +141,9 @@ private fun lower(node: SceneObject, drop: Float) {
         if (!inverse.invert()) return
         inverse.transform(down, 0f, MutableVec3f())
     } ?: down
-    node.localTransform.translation.set(Vec3f(node.localTransform.translation) + local)
-    node.localTransform.markDirty()
+    val pose = node.editPose()
+    pose.translation.set(Vec3f(pose.translation) + local)
+    pose.markDirty()
 }
 
 /** How far down a pelvis goes at most, as a share of the shortest leg standing on it. */

@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
+import ru.hollowhorizon.hollowengine.common.scene.hasMountedModel
 import java.nio.charset.StandardCharsets
 import java.util.IdentityHashMap
 import java.util.UUID

@@ -87,7 +87,7 @@ internal class HollowIdePrefabDocument(
     fun setPose(node: SceneObject, pose: TrsTransformF): Boolean {
         if (readOnly || !belongsToRoot(node)) return false
         val path = PrefabOpEditor.relativePath(root, node)
-        if (node.createdId == null) node.setImportedRestTransform(pose)
+        if (node.createdId == null) node.setRestTransformOverride(pose)
         else node.localTransform.set(pose)
         commitDirectOp(PrefabOpEditor.setPose(prefab, path, pose))
         return true
@@ -328,7 +328,7 @@ internal class HollowIdePrefabDocument(
             node.localTransform.setIdentity()
             node.setEnabled(true)
         } else {
-            if (node.importedRestTransform != null) node.setImportedRestTransform(null)
+            if (node.isRestTransformOverridden()) node.setRestTransformOverride(null)
             node.setEnabled(node.defaultEnabled)
             if (!node.sourceManagedSources && node.sceneSource != null) node.setSceneSource(null)
         }
@@ -339,7 +339,7 @@ internal class HollowIdePrefabDocument(
     }
 
     override fun encode(): ByteArray = if (readOnly) original.copyOf()
-    else prefab.withOps(PrefabOpEditor.normalizeInternalAddresses(root, prefab.ops)).bytes()
+    else prefab.withOps(SceneAddressRewriter.normalizeInternalAddresses(root, prefab.ops)).bytes()
 
     override fun reload(bytes: ByteArray) {
         if (bytes.contentEquals(encode())) return

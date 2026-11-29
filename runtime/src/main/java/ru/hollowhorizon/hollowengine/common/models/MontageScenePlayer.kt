@@ -25,7 +25,7 @@ internal class MontageScenePlayer {
     private val overriddenComponentEnabled = LinkedHashSet<ComponentKey>()
     private val overriddenNodeEnabled = LinkedHashSet<SceneObject>()
     private val overriddenNodePoses = LinkedHashSet<SceneObject>()
-    private val overriddenModelVisibility = LinkedHashMap<SceneObject, Boolean>()
+    private val overriddenModelVisibility = LinkedHashSet<SceneObject>()
 
     val isActive: Boolean
         get() = spawnedNodes.isNotEmpty() || attachedComponents.isNotEmpty() || modifiedComponents.isNotEmpty() || overriddenComponentEnabled.isNotEmpty() || overriddenNodeEnabled.isNotEmpty() || overriddenNodePoses.isNotEmpty() || overriddenModelVisibility.isNotEmpty()
@@ -131,14 +131,14 @@ internal class MontageScenePlayer {
                     is PrefabOp.SetPose -> {
                         val node = resolveOpNode(root, op.path, createdByPath) ?: continue
                         val pose = SceneTreeData.readPose(op.pose) ?: continue
-                        node.setLocalTransform(pose, persist = false)
-                        if (node.isPersistent && node.modelSource == null) frameNodePoses += node
+                        node.setPose(pose)
+                        if (node.isPersistent) frameNodePoses += node
                     }
 
                     is PrefabOp.SetEnabled -> {
                         val node = resolveOpNode(root, op.path, createdByPath) ?: continue
                         if (node.isPersistent) frameNodeEnabled += node
-                        node.setEnabled(op.enabled, persist = false)
+                        node.setRuntimeEnabled(op.enabled)
                     }
 
                     is PrefabOp.SetComponent -> {
@@ -243,12 +243,12 @@ internal class MontageScenePlayer {
             }
         }
         for ((node, visible) in keyedModels) {
-            overriddenModelVisibility.getOrPut(node) { node.modelVisible }
-            if (node.modelVisible != visible) node.setModelVisibility(visible)
+            overriddenModelVisibility.add(node)
+            node.setRuntimeVisible(visible)
         }
         for ((node, visible) in keyedNodes) {
             if (node.isPersistent) frameNodeEnabled += node
-            node.setEnabled(visible, persist = false)
+            node.setRuntimeEnabled(visible)
         }
         return keyedModels.keys
     }
@@ -277,11 +277,11 @@ internal class MontageScenePlayer {
             }
         }
         frameSpawned += id
-        if (pose != null && !pose.hasSamePoseAs(node.localTransform)) {
-            node.setLocalTransform(pose, persist = false)
+        if (pose != null) {
+            node.setPose(pose)
         }
-        if (enabled != null && node.enabled != enabled) {
-            node.setEnabled(enabled, persist = false)
+        if (enabled != null && node.effectiveEnabled != enabled) {
+            node.setRuntimeEnabled(enabled)
         }
         if (node.sceneSource != source) {
             node.setSceneSource(source)
@@ -301,9 +301,9 @@ internal class MontageScenePlayer {
 
     private fun restoreModelVisibility(keep: Set<SceneObject>) {
         if (overriddenModelVisibility.isEmpty()) return
-        for (node in overriddenModelVisibility.keys.filter { it !in keep }) {
-            val previous = overriddenModelVisibility.remove(node) ?: continue
-            if (!node.isRemoved && !node.scene.isClosed) node.setModelVisibility(previous)
+        for (node in overriddenModelVisibility.filter { it !in keep }.toList()) {
+            overriddenModelVisibility.remove(node)
+            if (!node.isRemoved && !node.scene.isClosed) node.setRuntimeVisible(null)
         }
     }
 
@@ -312,7 +312,7 @@ internal class MontageScenePlayer {
             for (node in overriddenNodeEnabled.filter { it !in keep }.toList()) {
                 overriddenNodeEnabled.remove(node)
                 if (!node.isRemoved && !node.scene.isClosed) {
-                    node.setEnabled(node.persistedNodeEnabled, persist = false)
+                    node.setRuntimeEnabled(null)
                 }
             }
         }
@@ -327,7 +327,7 @@ internal class MontageScenePlayer {
         for (node in overriddenNodePoses.filter { it !in keep }.toList()) {
             overriddenNodePoses.remove(node)
             if (!node.isRemoved && !node.scene.isClosed) {
-                node.setLocalTransform(node.persistedPose, persist = false)
+                node.clearPose()
             }
         }
         overriddenNodePoses.addAll(keep)

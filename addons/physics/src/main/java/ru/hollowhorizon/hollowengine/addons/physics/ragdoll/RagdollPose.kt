@@ -2,6 +2,9 @@ package ru.hollowhorizon.hollowengine.addons.physics.ragdoll
 
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
+import ru.hollowhorizon.hollowengine.common.models.poseIndex
+import ru.hollowhorizon.hollowengine.common.models.poseParent
+import ru.hollowhorizon.hollowengine.common.models.restTransform
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 

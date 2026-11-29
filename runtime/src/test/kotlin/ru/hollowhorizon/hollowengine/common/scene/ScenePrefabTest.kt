@@ -5,10 +5,12 @@ import net.minecraft.nbt.NbtIo
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ModelNodeSource
+import ru.hollowhorizon.hollowengine.common.models.setModelSource
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -117,7 +119,7 @@ class ScenePrefabTest {
             val template = scene.create("template")
             template.importChild("hand")
             val authored = template.importChild("hand")
-            authored.setImportedRestTransform(TrsTransformF().translate(3f, 0f, 0f))
+            authored.setRestTransformOverride(TrsTransformF().translate(3f, 0f, 0f))
             val label = authored.attach(Label("held object"))
             val prefab = roundTrip(template)
 
@@ -134,12 +136,13 @@ class ScenePrefabTest {
             }
             second.setModelSource(asset)
             prefab.applyTo(target)
-            second.localTransform.translate(5f, 0f, 0f)
-            second.resetPose()
+            second.editPose().translate(5f, 0f, 0f)
+            PoseTarget(mapOf(0 to second), emptyMap()).resetPose()
 
             assertTrue(first.components.isEmpty())
             assertEquals(Label("held object"), second.component(label))
             assertEquals(3f, second.localTransform.translation.x)
+            assertEquals(3f, second.liveTransform.translation.x)
             assertEquals(0f, asset.restTransform.translation.x)
 
             val incomplete = scene.create("incomplete")

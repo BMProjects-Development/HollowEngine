@@ -17,6 +17,7 @@ import ru.hollowhorizon.hollowengine.common.models.Mesh as MeshComponent
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
+import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF

@@ -6,12 +6,14 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Mesh
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimationPose
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.models.ModelNodeSource
 import ru.hollowhorizon.hollowengine.common.models.modelMatrix
 import ru.hollowhorizon.hollowengine.common.models.modelRotation
+import ru.hollowhorizon.hollowengine.common.models.setModelSource
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableQuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
@@ -28,18 +30,20 @@ class SceneModelPoseTest {
         val node = scene.create("bone")
         val rest = TrsTransformF().translate(1f, 0f, 0f)
         val definition = NodeDefinition(0, "bone", mutableListOf(), rest)
+        node.localTransform.set(rest)
         node.setModelSource(definition)
-        node.resetPose()
+        val target = PoseTarget(mapOf(0 to node), emptyMap())
+        target.resetPose()
         val version = node.localTransform.modCount
-        node.resetPose()
+        target.resetPose()
         assertEquals(version, node.localTransform.modCount)
 
-        node.localTransform.translate(4f, 0f, 0f)
-        node.resetPose()
-        assertEquals(Vec3f(1f, 0f, 0f), node.localTransform.translation)
-        definition.baseTransform.translate(0f, 2f, 0f)
-        node.resetPose()
-        assertEquals(Vec3f(1f, 2f, 0f), node.localTransform.translation)
+        node.editPose().translate(4f, 0f, 0f)
+        target.resetPose()
+        assertEquals(Vec3f(1f, 0f, 0f), node.liveTransform.translation)
+        node.localTransform.translate(0f, 2f, 0f)
+        target.resetPose()
+        assertEquals(Vec3f(1f, 2f, 0f), node.liveTransform.translation)
         scene.close()
     }
 
@@ -61,7 +65,9 @@ class SceneModelPoseTest {
             val rendered = renderModel(definition)
             val existing = rendered.nodes.single()
             node.localTransform.set(definition.baseTransform)
-            node.setModelSource(definition, weights)
+            node.setModelSource(definition)
+            val existingTarget = PoseTarget(mapOf(7 to existing), emptyMap())
+            val sceneTarget = PoseTarget(mapOf(7 to node), emptyMap())
             val pose = AnimationPose().apply {
                 bone(7).translation = Vec3f(2f, 3f, 0f)
                 bone(7).scale = Vec3f(2f, 1f, 1f)
@@ -72,12 +78,12 @@ class SceneModelPoseTest {
                 bone(7).weights = floatArrayOf(0.5f, 0.5f)
             }
 
-            applyAnimationPose(pose, mapOf(7 to existing), mode, 0.5f, reference)
-            applyAnimationPose(pose, mapOf(7 to node), mode, 0.5f, reference)
+            applyAnimationPose(pose, existingTarget, mode, 0.5f, reference)
+            applyAnimationPose(pose, sceneTarget, mode, 0.5f, reference)
 
-            assertEquals(existing.localTransform.translation, node.localTransform.translation)
-            assertEquals(existing.localTransform.scale, node.localTransform.scale)
-            assertContentEquals(existing.morphWeights, node.morphWeights)
+            assertEquals(existing.liveTransform.translation, node.liveTransform.translation)
+            assertEquals(existing.liveTransform.scale, node.liveTransform.scale)
+            assertContentEquals(existingTarget.morphWeights(7), sceneTarget.morphWeights(7))
             rendered.close()
             scene.close()
         }
@@ -94,9 +100,17 @@ class SceneModelPoseTest {
         first.localTransform.set(rest)
         second.localTransform.set(rest)
         val sourceWeights = floatArrayOf(0.25f, 0.75f)
-        val source = NodeDefinition(7, "bone", mutableListOf(), rest)
-        first.setModelSource(source, sourceWeights)
-        second.setModelSource(source, sourceWeights)
+        val source = NodeDefinition(
+            index = 7,
+            name = "bone",
+            children = mutableListOf(),
+            transform = rest,
+            mesh = Mesh(listOf(Primitive(material = PbrMaterial(), weights = sourceWeights)), sourceWeights),
+        )
+        first.setModelSource(source)
+        second.setModelSource(source)
+        val firstTarget = PoseTarget(mapOf(7 to first), emptyMap())
+        val secondTarget = PoseTarget(mapOf(7 to second), emptyMap())
         val aliasedSource = object : ModelNodeSource {
             override val index = 0
             override val name = "bone"
@@ -111,29 +125,30 @@ class SceneModelPoseTest {
             bone(7).weights = floatArrayOf(1f, 0f)
         }
 
-        applyAnimationPose(animation, mapOf(7 to first), LayerBlendMode.Override, 1f)
+        applyAnimationPose(animation, firstTarget, LayerBlendMode.Override, 1f)
 
-        assertEquals(Vec3f(3f, 3f, 0f), first.localTransform.translation)
-        assertEquals(Vec3f(1f, 0f, 0f), second.localTransform.translation)
-        assertContentEquals(floatArrayOf(1f, 0f), first.morphWeights)
-        assertContentEquals(sourceWeights, second.morphWeights)
-        assertTrue(first.isAnimated)
+        assertEquals(Vec3f(3f, 3f, 0f), first.liveTransform.translation)
+        assertEquals(Vec3f(1f, 0f, 0f), first.localTransform.translation)
+        assertEquals(Vec3f(1f, 0f, 0f), second.liveTransform.translation)
+        assertContentEquals(floatArrayOf(1f, 0f), firstTarget.morphWeights(7))
+        assertContentEquals(sourceWeights, secondTarget.morphWeights(7))
+        assertTrue(firstTarget.isNodeAnimated(7))
         val position = MutableVec3f()
         first.worldTransform.transform(position)
         assertEquals(Vec3f(3f, 3f, 0f), position)
 
         first.setEnabled(false)
-        first.resetPose()
-        assertEquals(Vec3f(3f, 3f, 0f), first.localTransform.translation)
+        firstTarget.resetPose()
+        assertEquals(Vec3f(3f, 3f, 0f), first.liveTransform.translation)
         animation.bone(7).translation = Vec3f(9f, 0f, 0f)
-        applyAnimationPose(animation, mapOf(7 to first), LayerBlendMode.Override, 1f)
-        assertEquals(Vec3f(3f, 3f, 0f), first.localTransform.translation)
+        applyAnimationPose(animation, firstTarget, LayerBlendMode.Override, 1f)
+        assertEquals(Vec3f(3f, 3f, 0f), first.liveTransform.translation)
         first.setEnabled(true)
-        first.resetPose()
-        assertEquals(Vec3f(1f, 0f, 0f), first.localTransform.translation)
-        assertContentEquals(sourceWeights, first.morphWeights)
-        applyAnimationPose(animation, mapOf(7 to first), LayerBlendMode.Override, 1f)
-        assertEquals(Vec3f(10f, 0f, 0f), first.localTransform.translation)
+        firstTarget.resetPose()
+        assertEquals(Vec3f(1f, 0f, 0f), first.liveTransform.translation)
+        assertContentEquals(sourceWeights, firstTarget.morphWeights(7))
+        applyAnimationPose(animation, firstTarget, LayerBlendMode.Override, 1f)
+        assertEquals(Vec3f(10f, 0f, 0f), first.liveTransform.translation)
     }
 
     @Test

@@ -53,7 +53,7 @@ internal class ClientItemSlot(
     }
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
-        if (!active || !owner.isActive || !owner.modelVisible) return
+        if (!active || !owner.isActive || !owner.visibleInHierarchy) return
         val holder = owner.scene.context.capability(LivingEntity::class) ?: return
         val stack = holder.getItemBySlot(spec.slot.vanilla())
         if (stack.isEmpty) return

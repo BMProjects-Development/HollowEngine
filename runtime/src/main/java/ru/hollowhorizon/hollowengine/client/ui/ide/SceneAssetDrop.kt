@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import net.minecraft.client.Minecraft
-import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
@@ -102,12 +101,7 @@ internal object SceneAssetDrop {
         while (owner.children.any { it.name == name }) {
             name = "$preferred (${suffix++})"
         }
-        val tag = CompoundTag().apply {
-            putString("name", name)
-            putBoolean("enabled", true)
-            put("components", CompoundTag())
-            SceneTreeData.writeSource(this, SceneSource(reference))
-        }
+        val tag = SceneTreeData.branchTag(name = name, base = reference)
         return SceneEdit.Branch(owner.address, UUID.randomUUID(), null, tag)
     }
 

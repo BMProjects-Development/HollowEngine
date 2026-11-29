@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.client.models.bbmodel.*
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
@@ -12,6 +13,8 @@ import ru.hollowhorizon.hollowengine.common.models.IkSolver
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.models.modelMatrix
 import ru.hollowhorizon.hollowengine.common.models.modelRotation
+import ru.hollowhorizon.hollowengine.common.models.poseIndex
+import ru.hollowhorizon.hollowengine.common.models.source
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -164,14 +167,15 @@ class BlockBenchRigTests {
             )
         )
         val runtime = skeleton(model)
+        val runtimeTarget = PoseTarget(runtime, emptyMap())
         val root = runtime.getValue(0)
         val mid = root.children.single()
         val end = mid.children.single()
         val control = runtime.values.single { it.name == "control" }
-        model.constraints.single().apply(runtime)
+        model.constraints.single().apply(runtimeTarget)
         assertEquals(1f, end.modelMatrix().getTranslation().y, 0.0001f) // Inactive without controller keys.
-        control.isAnimated = true
-        model.constraints.single().apply(runtime)
+        runtimeTarget.markNodeAnimated(control.poseIndex)
+        model.constraints.single().apply(runtimeTarget)
         assertTrue(end.modelMatrix().getTranslation().distance(control.modelMatrix().getTranslation()) < 0.001f)
         assertTrue(mid.modelMatrix().getTranslation().z > 0f)
         val rotation = end.modelRotation()
@@ -185,7 +189,7 @@ class BlockBenchRigTests {
         val instance = ModelSceneInstance.create(owner, "model", model)
         val sceneEnd = assertNotNull(instance.node(assertNotNull(model.nodePaths.path(end.source as NodeDefinition))))
         val sceneControl = assertNotNull(instance.node(assertNotNull(model.nodePaths.path(control.source as NodeDefinition))))
-        sceneControl.isAnimated = true
+        instance.poseTarget().markNodeAnimated(sceneControl.poseIndex)
         instance.applyAuthoredConstraints()
         assertTrue(
             sceneEnd.worldTransform.getTranslation().distance(sceneControl.worldTransform.getTranslation()) < 0.001f
@@ -195,7 +199,7 @@ class BlockBenchRigTests {
         val sceneRoot = assertNotNull(instance.node(assertNotNull(model.nodePaths.path(root.source as NodeDefinition))))
         val restEnd = Vec3f(sceneEnd.worldTransform.getTranslation())
         sceneRoot.setEnabled(false)
-        sceneControl.isAnimated = true
+        instance.poseTarget().markNodeAnimated(sceneControl.poseIndex)
         instance.applyAuthoredConstraints()
         assertEquals(restEnd, sceneEnd.worldTransform.getTranslation())
         scene.close()
@@ -224,7 +228,7 @@ class BlockBenchRigTests {
         )
         val runtime = skeleton(model)
         val pose = AnimationPose.sample(model.animations.single(), 0f)
-        applyAnimationPose(pose, runtime, LayerBlendMode.Override, 1f)
+        applyAnimationPose(pose, PoseTarget(runtime, emptyMap()), LayerBlendMode.Override, 1f)
         val child = runtime.values.single { it.name == "child" }
         assertEquals(1f, child.modelRotation().w, 0.0001f)
         val masked = AnimationPose.sample(model.animations.single(), 0f, setOf(child.poseIndex))

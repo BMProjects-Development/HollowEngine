@@ -16,6 +16,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSync
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldSceneUndo
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ModelNodeSource
+import ru.hollowhorizon.hollowengine.common.models.modelSource
+import ru.hollowhorizon.hollowengine.common.models.setModelSource
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
@@ -285,7 +287,7 @@ class SceneEditTest {
                 val joint = root.importChild("joint")
                 val component = joint.attach(Visible(1))
                 joint.setEnabled(false)
-                joint.setImportedRestTransform(TrsTransformF().translate(2f, 1f, 0f))
+                joint.setRestTransformOverride(TrsTransformF().translate(2f, 1f, 0f))
                 val replica = client.create("root", checkNotNull(root.createdId))
                 val first = replica.importChild("joint")
                 val second = replica.importChild("joint")
@@ -298,7 +300,7 @@ class SceneEditTest {
 
                 joint.detach(component)
                 joint.setEnabled(true)
-                joint.setImportedRestTransform(null)
+                joint.setRestTransformOverride(null)
                 SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
                 assertTrue(second.enabled)
                 assertNull(second.component(component))
@@ -414,20 +416,20 @@ class SceneEditTest {
             assertEquals(Visible(1), node.component(defaultId))
 
             val clean = SceneTreeData.write(node, syncOnly = false)
-            assertFalse(clean.getCompound("components").contains(defaultId.toString()))
-            assertFalse(clean.contains("removedComponents"))
+            assertFalse(clean.contains("ops"))
 
             node.setComponent(defaultId, Visible(2))
             val edited = SceneTreeData.write(node, syncOnly = false)
-            assertTrue(edited.getCompound("components").contains(defaultId.toString()))
+            val editedOps = SceneTreeData.readPayload(edited).ops
+            assertTrue(editedOps.any { it is PrefabOp.SetComponent && it.id == defaultId })
 
             node.setComponent(defaultId, Visible(1))
-            assertFalse(SceneTreeData.write(node, syncOnly = false).getCompound("components").contains(defaultId.toString()))
+            assertFalse(SceneTreeData.write(node, syncOnly = false).contains("ops"))
 
             assertTrue(node.detach(defaultId))
             assertNull(node.component(defaultId))
             val removed = SceneTreeData.write(node, syncOnly = false)
-            assertTrue(removed.contains("removedComponents"))
+            assertTrue(SceneTreeData.readPayload(removed).ops.any { it is PrefabOp.RemoveComponent && it.id == defaultId })
 
             val replica = root.create("replica")
             replica.setDefaultComponent(defaultId, Visible(1))
@@ -466,13 +468,13 @@ class SceneEditTest {
             }
             assertFalse(unloadedMount.sourceReady)
             SceneTreeData.apply(unloadedMount, savedBranch, syncOnly = false)
-            assertNotNull(unloadedMount.unresolvedOverrides)
+            assertNotNull(unloadedMount.unresolvedOps)
 
             val holder = scene.create("holder")
             SceneTreeData.apply(holder, savedBranch.copy(), syncOnly = false)
             assertEquals(SceneSource(prefabId.toString()), holder.sceneSource)
             assertFalse(holder.sourceReady)
-            assertNotNull(holder.unresolvedOverrides)
+            assertNotNull(holder.unresolvedOps)
 
             stored[prefabId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "hand")))
             Scene.reloadAll(LogicalSide.SERVER)
@@ -480,8 +482,8 @@ class SceneEditTest {
             assertTrue(holder.sourceReady)
             val loadedHand = holder.importedChild(ScenePathSegment("hand"))!!
             assertEquals(Visible(7), loadedHand.component(bindingId))
-            assertNull(unloadedMount.unresolvedOverrides)
-            assertNull(holder.unresolvedOverrides)
+            assertNull(unloadedMount.unresolvedOps)
+            assertNull(holder.unresolvedOps)
         }
     }
 
@@ -503,13 +505,13 @@ class SceneEditTest {
             val startBranchRevision = root.branchRevision
             val startWorldVersion = bone.worldVersion
 
-            bone.localTransform.translate(2f, 0f, 0f)
+            bone.editPose().translate(2f, 0f, 0f)
             assertEquals(2f, bone.worldTransform.getTranslation().x)
             assertNotEquals(startWorldVersion, bone.worldVersion)
             assertEquals(startBranchRevision, root.branchRevision)
             assertEquals(startSceneRevision, scene.revision)
 
-            bone.setImportedRestTransform(TrsTransformF().translate(0f, 5f, 0f))
+            bone.setRestTransformOverride(TrsTransformF().translate(0f, 5f, 0f))
             assertNotEquals(startBranchRevision, root.branchRevision)
             assertNotEquals(startSceneRevision, scene.revision)
         }

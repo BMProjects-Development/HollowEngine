@@ -101,7 +101,7 @@ abstract class VfxRendererNode<S : VfxNodeSpec>(
         val emitter = source
         if (emitter != null) {
             if (emitter.particles.count == 0) return null
-            val local = owner.localTransform
+            val local = owner.liveTransform
             return VfxParticleBatch(
                 particles = emitter.particles,
                 look = look,

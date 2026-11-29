@@ -6,6 +6,8 @@ import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
 import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.models.modelSource
+import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -42,7 +44,7 @@ internal class ClientDecal(
     }
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
-        if (!active || !owner.isActive || !owner.modelVisible) return
+        if (!active || !owner.isActive || !owner.visibleInHierarchy) return
         val placement = owner.worldTransform.copyTo(Matrix4f()).mulLocal(sceneToView)
         val key = if (frame.isPreview) {
             val bone = if (owner.modelSource != null) owner.poseName else ""

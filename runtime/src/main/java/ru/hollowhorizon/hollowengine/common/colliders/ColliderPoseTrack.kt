@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimat
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePipeline
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.poseContributor
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
@@ -29,11 +30,31 @@ internal class ServerModelPoseDriver {
     private val montageAnimator = ModelAnimator()
     private val montagePlayer = MontageScenePlayer()
     private val context = AnimatorEvaluationContext()
+    private var activeInstance: ModelSceneInstance? = null
 
     init {
         pipeline.register(baseAnimator, baseAnimator.asContributor(PosePriorities.ANIMATOR))
         pipeline.register(extraLayersAnimator, extraLayersAnimator.asContributor(PosePriorities.EXTRA_LAYERS))
         pipeline.register(montageAnimator, montageAnimator.asContributor(PosePriorities.MONTAGE))
+        pipeline.register(
+            montagePlayer,
+            poseContributor(PosePriorities.MONTAGE + 1) { target, evalContext ->
+                val modelRoot = target.root ?: return@poseContributor
+                montagePlayer.apply(modelRoot, target, evalContext.montages)
+            },
+        )
+        pipeline.register(
+            AUTHORED_CONSTRAINTS_KEY,
+            poseContributor(PosePriorities.CONSTRAINT, { activeInstance != null }) { _, _ ->
+                activeInstance?.applyAuthoredConstraints()
+            },
+        )
+        pipeline.register(
+            IK_CONSTRAINTS_KEY,
+            poseContributor(PosePriorities.IK, { activeInstance != null }) { _, evalContext ->
+                activeInstance?.let { applyRigConstraintsToPose(it.poseNodes, evalContext) }
+            },
+        )
     }
 
     fun update(
@@ -51,16 +72,21 @@ internal class ServerModelPoseDriver {
         montageAnimator.configureLayers(root.activeMontageLayersFor(modelRoot))
         fillAnimationVariables(context, entity, partialTick, gameTime)
         context.modelToWorld = entity?.let { resolveNodeWorldTransform(it, partialTick) }
+        activeInstance = instance
         val poseTarget = instance.poseTarget()
         pipeline.evaluate(poseTarget, context)
-        montagePlayer.apply(modelRoot, poseTarget, context.montages)
-        applyRigConstraintsToPose(instance.poseNodes, context)
-        instance.applyAuthoredConstraints()
+        activeInstance = null
     }
 
     fun reset() {
         montagePlayer.clear()
         pipeline.resetTiming()
+        activeInstance = null
+    }
+
+    private companion object {
+        val AUTHORED_CONSTRAINTS_KEY = Any()
+        val IK_CONSTRAINTS_KEY = Any()
     }
 }
 

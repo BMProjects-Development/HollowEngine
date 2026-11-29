@@ -20,6 +20,7 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxTimelineSession
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
@@ -823,8 +824,8 @@ class VfxNativeAuthoringTest {
             val binding = frame1.vfxOrNull()!!.bindings.single()
             val effect = binding.effect
             assertTrue(effect.owner.scene.resolve(marker.address) === marker)
-            assertEquals(0f, marker.persistedPose.translation.x)
-            assertEquals(2f, marker.localTransform.translation.x)
+            assertEquals(0f, marker.localTransform.translation.x)
+            assertEquals(2f, marker.liveTransform.translation.x)
             assertEquals(revisionBefore, scene.revision)
             assertEquals(initialChildrenCount, group.children.size)
 
@@ -834,8 +835,8 @@ class VfxNativeAuthoringTest {
             assertTrue(effect.particleCount > 0)
 
             // Move animated bone and confirm playback tracks without resetting or mutating holder.
-            bone.localTransform.translation.set(25f, 0f, 0f)
-            bone.localTransform.markDirty()
+            bone.editPose().translation.set(25f, 0f, 0f)
+            bone.editPose().markDirty()
             val countBeforeMove = effect.particleCount
             system.updatePreview(0.45f, null)
             val frame2 = RenderFrame(isPreview = true)

@@ -2,12 +2,17 @@ package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.resolveRelative
+import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientMesh
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.resetMeshMorphWeights
 import ru.hollowhorizon.hollowengine.client.models.bedrock.MolangDefaults
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.deg
+import java.util.BitSet
 import java.util.IdentityHashMap
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator as evaluator
 
@@ -24,7 +29,78 @@ class PoseTarget(
         }
     }
 
+    private class MorphState(val base: FloatArray, val current: FloatArray = base.copyOf())
+
     private val masks = HashMap<BoneMask, Set<Int>>()
+    private val animatedNodes = BitSet()
+    private val fallbackMorphs = HashMap<Int, MorphState>()
+
+    fun isNodeAnimated(index: Int): Boolean = index >= 0 && animatedNodes.get(index)
+
+    internal fun markNodeAnimated(index: Int) {
+        if (index >= 0) animatedNodes.set(index)
+    }
+
+    fun morphWeights(nodeIndex: Int): FloatArray {
+        val node = poseNodesByIndex[nodeIndex] ?: return EMPTY_MORPH_WEIGHTS
+        for (id in node.components.keys) {
+            val surface = (node.componentLifecycle(id) as? ClientMesh)?.surface() ?: continue
+            return surface.morphWeights
+        }
+        return fallbackMorphState(nodeIndex, node)?.current ?: EMPTY_MORPH_WEIGHTS
+    }
+
+    internal fun applyMorphWeights(
+        nodeIndex: Int,
+        sampled: FloatArray,
+        reference: FloatArray?,
+        blendMode: LayerBlendMode,
+        weight: Float,
+    ) {
+        val node = poseNodesByIndex[nodeIndex] ?: return
+        var appliedToSurface = false
+        for (id in node.components.keys) {
+            val surface = (node.componentLifecycle(id) as? ClientMesh)?.surface() ?: continue
+            blendWeights(
+                current = surface.morphWeights,
+                sampled = sampled,
+                reference = reference ?: surface.baseMorphWeights,
+                blendMode = blendMode,
+                weight = weight,
+            )
+            appliedToSurface = true
+        }
+        if (!appliedToSurface) {
+            val state = fallbackMorphState(nodeIndex, node) ?: return
+            blendWeights(
+                current = state.current,
+                sampled = sampled,
+                reference = reference ?: state.base,
+                blendMode = blendMode,
+                weight = weight,
+            )
+        }
+    }
+
+    fun resetPose() {
+        animatedNodes.clear()
+        for ((index, node) in poseNodesByIndex) {
+            if (!node.acceptsPose) continue
+            node.clearPose()
+            node.resetMeshMorphWeights()
+            fallbackMorphs[index]?.let { state ->
+                if (state.current.isNotEmpty()) state.base.copyInto(state.current)
+            }
+        }
+    }
+
+    private fun fallbackMorphState(nodeIndex: Int, node: SceneObject): MorphState? {
+        fallbackMorphs[nodeIndex]?.let { return it }
+        val base = (node.modelSource as? NodeDefinition)?.mesh?.primitives?.firstOrNull()?.weights
+            ?.takeIf { it.isNotEmpty() }
+            ?: return null
+        return MorphState(base).also { fallbackMorphs[nodeIndex] = it }
+    }
 
     private val indicesByNode: Map<SceneObject, Int> by lazy {
         IdentityHashMap<SceneObject, Int>(poseNodesByIndex.size).apply {
@@ -69,9 +145,12 @@ class PoseTarget(
     }
 
     fun apply(pose: AnimationPose, blendMode: LayerBlendMode, weight: Float, reference: AnimationPose? = null) {
-        applyAnimationPose(pose, poseNodesByIndex, blendMode, weight, reference)
+        applyAnimationPose(pose, this, blendMode, weight, reference)
     }
 
+    private companion object {
+        val EMPTY_MORPH_WEIGHTS = FloatArray(0)
+    }
 }
 
 /** What a layer contributes: a pose, an extra weight factor, and what to blend it against. */

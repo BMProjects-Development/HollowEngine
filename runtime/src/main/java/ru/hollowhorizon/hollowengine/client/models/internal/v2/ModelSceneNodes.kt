@@ -1,6 +1,9 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
+import ru.hollowhorizon.hollowengine.common.models.modelSource
+import ru.hollowhorizon.hollowengine.common.models.poseParent
+import ru.hollowhorizon.hollowengine.common.models.source
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 
 /** The loaded [NodeDefinition] backing an imported model [SceneObject]. */
@@ -13,8 +16,8 @@ val SceneObject.poseChildren: List<SceneObject>
 
 /** Whether this node is visible in model rendering and editor previews. */
 var SceneObject.isNodeVisible: Boolean
-    get() = modelVisible && isActive
-    set(value) { setModelVisibility(value) }
+    get() = visibleInHierarchy && isActive
+    set(value) { setVisible(value) }
 
 /** Whether this model node has textured mesh primitives eligible for texel extrusion. */
 val SceneObject.supportsMeshExtrusion: Boolean

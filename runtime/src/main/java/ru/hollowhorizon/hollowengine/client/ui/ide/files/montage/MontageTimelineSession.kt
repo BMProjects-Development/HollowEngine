@@ -1169,8 +1169,6 @@ private fun freeRow(montage: Montage, clip: MontageClip, from: Int = 0): Int {
 /** What of a bone is its pose: what the gizmo moves and the bone fields key, its visibility apart. */
 internal val PoseParts = listOf(MontageBoneProperty.POSITION, MontageBoneProperty.ROTATION, MontageBoneProperty.SCALE)
 
-internal val PLACEMENT = setOf("offset", "rotation", "scale")
-
 /** Whether these parts take the pose part [property] of a bone. */
 private fun KeyParts.covers(property: MontageBoneProperty): Boolean = when (this) {
     KeyParts.LOCATION -> property == MontageBoneProperty.POSITION

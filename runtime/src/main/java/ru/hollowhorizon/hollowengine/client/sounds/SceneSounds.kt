@@ -72,7 +72,7 @@ internal class SceneSounds : SceneComponentSystem {
         val velocity = host.soundVelocity()
         for (voice in active) {
             val value = voice.value ?: continue
-            if (!voice.key.owner.modelVisible) {
+            if (!voice.key.owner.visibleInHierarchy) {
                 voice.pause()
                 continue
             }
@@ -85,7 +85,7 @@ internal class SceneSounds : SceneComponentSystem {
     fun updateAudition(enabled: Boolean) {
         for (voice in active) {
             val value = voice.value ?: continue
-            if (!enabled || !voice.key.owner.modelVisible) voice.pause()
+            if (!enabled || !voice.key.owner.visibleInHierarchy) voice.pause()
             else if (value.clock == null) voice.stop()
             else voice.audition(value)
         }

@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -32,13 +33,13 @@ class ColliderScenePoseTest {
         ComponentDescriptor("test:col_pose_collider".rl, Collider::class, Collider.serializer()),
         ComponentDescriptor("test:col_pose_ik".rl, IkChain::class, IkChain.serializer()),
         ComponentDescriptor("test:col_pose_mesh".rl, MeshComponent::class, MeshComponent.serializer()),
+        ComponentDescriptor(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
         ComponentDescriptor("test:col_pose_montage".rl, MontageComponent::class, MontageComponent.serializer()),
     )
     private val registered = ArrayList<ResourceLocation>()
 
     @BeforeTest
     fun setUp() {
-        ModelPrefabImporter.ensureArmatureDescriptor()
         for (descriptor in descriptors) {
             if (ComponentDescriptorRegistry.descriptorOrNull(descriptor.id) == null && ComponentDescriptorRegistry.descriptorOrNull(
                     descriptor.value

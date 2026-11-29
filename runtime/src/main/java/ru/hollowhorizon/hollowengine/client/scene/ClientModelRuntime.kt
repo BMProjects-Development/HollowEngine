@@ -258,32 +258,29 @@ class ClientModelMount : AutoCloseable {
         ownPoseDriver?.reset()
         ownPoseDriver = null
         posePipeline.clear()
-        try {
-            clearObservers()
-        } finally {
-            if (root != null) unregisterMount(root, this)
-            rootNodes = emptyList()
-            allNodes = emptyList()
-            nodesByIndex = emptyMap()
-            directAssetComponents = emptyMap()
-            builtFor = null
-            cachedSubmissionsGeometry = null
-            cachedSubmissions = null
-            if (currentInstance != null && root != null && !root.isRemoved && !root.scene.isClosed) {
-                if (ownedScene == null) {
-                    for ((node, ids) in previousDirect) {
-                        if (!node.isRemoved) ids.forEach(node::removeDefaultComponent)
-                    }
-                    if (previousDirect.isNotEmpty() || onModelRebuilt != null) {
-                        currentInstance.clearImported()
-                    } else {
-                        currentInstance.detach()
-                    }
-                } else {
-                    currentInstance.close()
+        clearObservers()
+        if (root != null) unregisterMount(root, this)
+        rootNodes = emptyList()
+        allNodes = emptyList()
+        nodesByIndex = emptyMap()
+        directAssetComponents = emptyMap()
+        builtFor = null
+        cachedSubmissionsGeometry = null
+        cachedSubmissions = null
+        if (currentInstance != null && root != null && !root.isRemoved && !root.scene.isClosed) {
+            if (ownedScene == null) {
+                for ((node, ids) in previousDirect) {
+                    if (!node.isRemoved) ids.forEach(node::removeDefaultComponent)
                 }
-                root.hasMountedModel = false
+                if (previousDirect.isNotEmpty() || onModelRebuilt != null) {
+                    currentInstance.clearImported()
+                } else {
+                    currentInstance.detach()
+                }
+            } else {
+                currentInstance.close()
             }
+            root.hasMountedModel = false
         }
     }
 
@@ -325,7 +322,7 @@ class ClientModelMount : AutoCloseable {
         for (node in currentInstance.poseNodesByIndex.values) {
             val definition = node.source as NodeDefinition
             val parent = node.poseParent
-            node.setModelVisibility(definition.visible && parent?.modelVisible != false, includeChildren = false)
+            if (node.visible != definition.visible) node.setVisible(definition.visible)
             if (parent == null) add(node)
         }
     }

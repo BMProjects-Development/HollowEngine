@@ -13,9 +13,7 @@ import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.colliders.EntityCollider
 import ru.hollowhorizon.hollowengine.common.decals.Decal
-import ru.hollowhorizon.hollowengine.common.models.IkChain
-import ru.hollowhorizon.hollowengine.common.models.ItemSlot
-import ru.hollowhorizon.hollowengine.common.models.MeshExtrusionSpec
+import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.sounds.outline
@@ -25,7 +23,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
-import java.util.UUID
+import java.util.*
 
 internal object SceneDebugOverlays {
     private val IDENTITY: Mat4f = MutableMat4f().setIdentity()

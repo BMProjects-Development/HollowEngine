@@ -54,13 +54,13 @@ class PrefabEditorAndVfxRegressionTest {
     private val descriptors = listOf(
         ComponentDescriptor(VfxComponent.TYPE_ID.rl, VfxComponent::class, VfxComponent.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
         ComponentDescriptor("test:vfx_reg_mesh".rl, Mesh::class, Mesh.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
+        ComponentDescriptor(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
         ComponentDescriptor("test:vfx_reg_item_slot".rl, ItemSlot::class, ItemSlot.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
     )
     private val registered = ArrayList<ResourceLocation>()
 
     @BeforeTest
     fun setUp() {
-        ModelPrefabImporter.ensureArmatureDescriptor()
         for (descriptor in descriptors) {
             if (ComponentDescriptorRegistry.descriptorOrNull(descriptor.id) == null &&
                 ComponentDescriptorRegistry.descriptorOrNull(descriptor.value) == null
@@ -150,8 +150,8 @@ class PrefabEditorAndVfxRegressionTest {
 
             val rightNode = assertNotNull(doc.root.resolveRelative(rightPath))
             val leftNode = assertNotNull(doc.root.resolveRelative(leftPath))
-            assertTrue(rightNode.modelVisible)
-            assertTrue(leftNode.modelVisible)
+            assertTrue(rightNode.visibleInHierarchy)
+            assertTrue(leftNode.visibleInHierarchy)
             assertEquals(rightSpec, rightNode.component(rightId))
             assertEquals(leftSpec, leftNode.component(leftId))
 
@@ -216,8 +216,8 @@ class PrefabEditorAndVfxRegressionTest {
             assertTrue(clientScene.vfxEffects?.hasDraws == true)
             val rightNode = assertNotNull(entityRoot.resolveRelative(rightPath))
             val leftNode = assertNotNull(entityRoot.resolveRelative(leftPath))
-            assertTrue(rightNode.modelVisible)
-            assertTrue(leftNode.modelVisible)
+            assertTrue(rightNode.visibleInHierarchy)
+            assertTrue(leftNode.visibleInHierarchy)
             assertTrue(rightNode.enabledInHierarchy)
             assertTrue(leftNode.enabledInHierarchy)
             assertEquals(rightSpec, rightNode.component(rightId))
@@ -272,7 +272,7 @@ class PrefabEditorAndVfxRegressionTest {
 
                 // When a node already has its own SceneSource, a legacy Model migrates onto an authored child node.
                 val secondaryTag = CompoundTag().apply {
-                    SceneTreeData.writeSource(this, SceneSource(modelLoc))
+                    putString("source", modelLoc)
                     put("components", CompoundTag().apply {
                         put(
                             UUID.randomUUID().toString(),
