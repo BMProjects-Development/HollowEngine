@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.render.*
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.utils.shouldOverrideShaders
+import ru.hollowhorizon.hollowengine.common.models.poseIndex
 
 /** Per-view draw parameters for model meshes executed inside [RenderPasses.OPAQUE]. */
 data class ModelRenderParams(

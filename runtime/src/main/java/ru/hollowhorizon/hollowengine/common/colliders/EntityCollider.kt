@@ -7,8 +7,12 @@ import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.models.internal.hostYawDegrees
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
+import ru.hollowhorizon.hollowengine.common.models.acceptsPose
 import ru.hollowhorizon.hollowengine.common.models.hasModelArmature
+import ru.hollowhorizon.hollowengine.common.models.modelSource
+import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.hasMountedModel
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import kotlin.math.sqrt
 
@@ -97,8 +101,7 @@ internal fun Collider.place(holder: Mat4f, toEntity: Mat4f, origin: Vec3): Colli
 
 private fun Collider.frame(holder: Mat4f, toEntity: Mat4f, origin: Vec3): ColliderBox {
     if (alignment == ColliderAlignment.ORIENTED) return ColliderBox.of(
-        holder.mul(localMatrix(), MutableMat4f()),
-        origin
+        holder.mul(localMatrix(), MutableMat4f()), origin
     )
 
     val center = holder.transform(offset, 1f, MutableVec3f())

@@ -96,8 +96,8 @@ class VfxSceneHierarchyTest {
             assertSame(parent, plane.parent)
             assertSame(plane, effect.owner.scene.resolve(address))
             assertEquals(6f, planeBehavior.worldMatrix.m03)
-            assertEquals(0f, plane.persistedPose.translation.x)
-            assertEquals(3f, plane.localTransform.translation.x)
+            assertEquals(0f, plane.localTransform.translation.x)
+            assertEquals(3f, plane.liveTransform.translation.x)
             val version = plane.worldVersion
             val draws = VfxDrawList()
             effect.collect(draws, Matrix4f())
@@ -245,16 +245,16 @@ class VfxSceneHierarchyTest {
             effect.update(0f)
 
             assertEquals(5f, marker.worldTransform.getTranslation().x, 1e-4f)
-            assertFalse(marker.enabled)
-            assertEquals(1f, marker.persistedPose.translation.x, 1e-4f)
-            assertTrue(marker.persistedNodeEnabled)
+            assertFalse(marker.effectiveEnabled)
+            assertEquals(1f, marker.localTransform.translation.x, 1e-4f)
+            assertTrue(marker.enabled)
             val afterCaptured = ScenePrefab.capture(root)
             assertEquals(initialCaptured.base, afterCaptured.base)
             assertEquals(initialCaptured.ops, afterCaptured.ops)
 
             root.detach(clockId)
             assertEquals(1f, marker.worldTransform.getTranslation().x, 1e-4f)
-            assertTrue(marker.enabled)
+            assertTrue(marker.effectiveEnabled)
         }
     }
 }

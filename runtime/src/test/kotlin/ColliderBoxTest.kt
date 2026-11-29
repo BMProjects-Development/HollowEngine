@@ -5,7 +5,11 @@ import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.colliders.*
+import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
@@ -22,6 +26,24 @@ import kotlin.math.sqrt
 import kotlin.test.*
 
 class ColliderBoxTest {
+    private var registeredArmature = false
+
+    @BeforeTest
+    fun setUp() {
+        if (ComponentDescriptorRegistry.descriptorOrNull(ModelArmature::class) == null) {
+            ComponentDescriptorRegistry.register(
+                ComponentDescriptor(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
+            )
+            registeredArmature = true
+        }
+    }
+
+    @AfterTest
+    fun tearDown() {
+        ModelPrefabImporter.invalidate()
+        if (registeredArmature) ComponentDescriptorRegistry.unregisterDescriptor(ModelArmature.TYPE_ID)
+    }
+
     /** A unit cube turned 45 degrees about Y: its corner, not its face, faces the ray. */
     private val diamond = ColliderBox.of(MutableMat4f().rotate(45f.deg, Vec3f.Y_AXIS), Vec3.ZERO)
 

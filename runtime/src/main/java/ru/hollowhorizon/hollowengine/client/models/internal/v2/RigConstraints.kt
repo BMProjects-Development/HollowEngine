@@ -1,12 +1,12 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.*
-import java.util.UUID
+import java.util.*
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -27,7 +27,8 @@ fun applyRigConstraintsToPose(
         if (factor != 1f || scaleMeshes != null) stretchBranches(links, factor, scaleMeshes)
     }
     val grounded = chains.filter { it.chain.ground }
-    val planted = if (grounding != null && grounded.isNotEmpty()) plantFeet(grounded, nodes, context, grounding) else emptyMap()
+    val planted =
+        if (grounding != null && grounded.isNotEmpty()) plantFeet(grounded, nodes, context, grounding) else emptyMap()
 
     chains.forEach { (bone, bindingId, chain) ->
         val end = nodes[bone] ?: return@forEach
@@ -130,14 +131,14 @@ private fun solveChain(
     val stretch = 1f + (solution.stretch - 1f) * weight
     if (stretch != 1f) {
         for (i in 1..links.lastIndex) {
-            val translation = links[i].localTransform.translation
-            translation.set(Vec3f(translation) * stretch)
-            links[i].localTransform.markDirty()
+            val pose = links[i].editPose()
+            pose.translation.set(Vec3f(pose.translation) * stretch)
+            pose.markDirty()
         }
     }
     if (chain.stretch > 1f) stretchGeometry(links, stretch)
 
-    val original = links.map { MutableQuatF(it.localTransform.rotation) }
+    val original = links.map { MutableQuatF(it.liveTransform.rotation) }
     val endRotation = links.last().modelRotation()
     val solved = arrayOfNulls<QuatF>(links.size)
     val current = joints.map { MutableVec3f(it) }
@@ -158,8 +159,9 @@ private fun solveChain(
 
     links.forEachIndexed { i, node ->
         val turn = solved[i] ?: return@forEachIndexed
-        node.localTransform.rotation.set(original[i].mix(turn, weight).norm())
-        node.localTransform.markDirty()
+        val pose = node.editPose()
+        pose.rotation.set(original[i].mix(turn, weight).norm())
+        pose.markDirty()
     }
 }
 
@@ -213,7 +215,7 @@ private fun stretchBranches(
     for (i in 0 until links.lastIndex) {
         val bone = links[i]
         val next = links[i + 1]
-        val along = Vec3f(next.localTransform.translation)
+        val along = Vec3f(next.liveTransform.translation)
         if (along.length() < 1e-5f) continue
         val axis = along.normed()
         val scale =
@@ -223,7 +225,7 @@ private fun stretchBranches(
         if (factor == 1f) continue
         bone.physicalChildren.forEach { child ->
             if (child === next || !child.acceptsPose || child.physicalChildren.any { it.modelSource != null }) return@forEach
-            val transform = child.localTransform
+            val transform = child.editPose()
             transform.translation.set(Vec3f(transform.translation) * scale)
             transform.scale.set(Vec3f(transform.scale) * scale)
             transform.markDirty()

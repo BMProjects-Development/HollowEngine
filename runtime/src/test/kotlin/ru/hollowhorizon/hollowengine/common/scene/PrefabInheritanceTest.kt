@@ -16,11 +16,13 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.scene.testModelFlowResolver
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.migration.LegacySceneTreeMigration
 import ru.hollowhorizon.hollowengine.common.models.ItemSlot
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
@@ -73,13 +75,13 @@ class PrefabInheritanceTest {
         ComponentDescriptor("test:inherit_mesh".rl, Mesh::class, Mesh.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
         ComponentDescriptor("test:inherit_sound".rl, Sound::class, Sound.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
         ComponentDescriptor("test:inherit_collider".rl, Collider::class, Collider.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
+        ComponentDescriptor(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
         ComponentDescriptor("test:inherit_item_slot".rl, ItemSlot::class, ItemSlot.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
     )
     private val registered = ArrayList<net.minecraft.resources.ResourceLocation>()
 
     @BeforeTest
     fun setUp() {
-        ModelPrefabImporter.ensureArmatureDescriptor()
         for (descriptor in descriptors) {
             if (ComponentDescriptorRegistry.descriptorOrNull(descriptor.id) == null &&
                 ComponentDescriptorRegistry.descriptorOrNull(descriptor.value) == null
@@ -673,10 +675,10 @@ class PrefabInheritanceTest {
             assertNotNull(prop.importedChild(ScenePathSegment("PartA")))
         }
 
-        // Legacy compound { source: { location: "..." } } still deserializes via SceneTreeData.readSource.
+        // Legacy compound { source: { location: "..." } } still deserializes via LegacySceneTreeMigration.readSource.
         val legacySourceTag = CompoundTag().apply {
             put("source", CompoundTag().apply { putString("location", bId.toString()) })
         }
-        assertEquals(SceneSource(bId.toString()), SceneTreeData.readSource(legacySourceTag))
+        assertEquals(SceneSource(bId.toString()), LegacySceneTreeMigration.readSource(legacySourceTag))
     }
 }

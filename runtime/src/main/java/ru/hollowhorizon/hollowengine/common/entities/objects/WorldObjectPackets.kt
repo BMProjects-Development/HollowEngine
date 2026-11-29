@@ -24,7 +24,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.canEditEntities
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
-import ru.hollowhorizon.hollowengine.common.scene.PrefabOpEditor
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddressRewriter
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
@@ -181,7 +181,7 @@ class WorldObjectPosePacket(
         val transform = TrsTransformF().setCompositionOf(tr, quat, scl).copyValidatedPoseTo(TrsTransformF()) ?: return
         target.snapPosition(x, y, z)
         val root = target.sceneObject
-        root.setLocalTransform(transform, persist = true)
+        root.localTransform.set(transform)
         EntityStateSync.markDirty(target)
         target.onComponentsChanged()
         if (sequence > 0) {
@@ -327,7 +327,7 @@ class DuplicateWorldObjectPacket(val entityId: Int) : HollowPacket {
         if (tag.contains("HollowEngine", Tag.TAG_COMPOUND.toInt())) {
             val engineTag = tag.getCompound("HollowEngine")
             if (engineTag.contains("scene", Tag.TAG_COMPOUND.toInt())) {
-                PrefabOpEditor.remapAddressInstance(engineTag.getCompound("scene"), source.uuid, copyUuid)
+                SceneAddressRewriter.remapAddressInstance(engineTag.getCompound("scene"), source.uuid, copyUuid)
             }
         }
         val copy = EntityType.create(tag, source.level()).orElse(null) as? WorldObjectEntity ?: return null

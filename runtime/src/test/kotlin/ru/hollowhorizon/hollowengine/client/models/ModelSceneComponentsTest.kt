@@ -282,7 +282,7 @@ class ModelSceneComponentsTest {
                         AnimatorEvaluationContext().apply { gameTime = 0.5f },
                         frame = 1L,
                     )
-                    assertEquals(2f, mount.findNode("bone")!!.localTransform.translation.y, 0.05f)
+                    assertEquals(2f, mount.findNode("bone")!!.liveTransform.translation.y, 0.05f)
 
                     actor.setComponent(animId, AnimatorComponent(target = geometry.address))
                     assertSame(animRuntime, actor.modelAnimatorComponent())
@@ -290,7 +290,7 @@ class ModelSceneComponentsTest {
                         AnimatorEvaluationContext().apply { gameTime = 1.0f },
                         frame = 2L,
                     )
-                    assertEquals(0f, mount.findNode("bone")!!.localTransform.translation.y, 0.05f)
+                    assertEquals(0f, mount.findNode("bone")!!.liveTransform.translation.y, 0.05f)
                 }
             }
         } finally {

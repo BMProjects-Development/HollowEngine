@@ -95,11 +95,13 @@ class SceneSourceAndTemplateTest {
             assertSame(laser, barrel.children.single())
             assertNotNull(turret.importedChild(ScenePathSegment("scope")))
 
-            // Persisted data stores only the source link and overrides, not the prefab's own structure.
+            // Persisted data stores only the base link and ops, not the prefab's own structure.
             val tag = SceneTreeData.writeNode(turret, syncOnly = false)
-            assertTrue(tag.contains("source"))
+            assertEquals(turretId.toString(), tag.getString("base"))
             assertFalse(tag.contains("children"))
-            assertEquals(1, tag.getList("overrides", 10).size)
+            assertFalse(tag.contains("overrides"))
+            val ops = tag.getList("ops", 10)
+            assertEquals(2, ops.size) // Sound SetComponent on barrel + AddNode laser under barrel
             tag
         }
 

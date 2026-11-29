@@ -1,10 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.models.bbmodel
 
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelPoseConstraint
-import ru.hollowhorizon.hollowengine.common.models.IkSolver
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.models.modelMatrix
-import ru.hollowhorizon.hollowengine.common.models.modelRotation
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
+import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableQuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
@@ -42,16 +40,18 @@ private class BBIKConstraint(
     private val pole: Int?,
     private val lockEndRotation: Boolean,
 ) : ModelPoseConstraint {
-    override fun apply(nodes: Map<Int, SceneObject>) {
+    override fun apply(target: PoseTarget) {
+        val nodes = target.poseNodesByIndex
         val control = nodes[controller] ?: return
         // Blockbench enables an IK controller only while its animation has keys.
-        if (!control.acceptsPose || !control.isAnimated || chain.size < 2) return
+        if (!control.acceptsPose || !target.isNodeAnimated(control.poseIndex) || chain.size < 2) return
         val links = chain.map { nodes[it] ?: return }
         if (links.any { !it.acceptsPose }) return
         val endRotation = links.last().modelRotation()
         links.forEach { link ->
-            link.localTransform.rotation.set(link.restTransform.rotation)
-            link.localTransform.markDirty()
+            val pose = link.editPose()
+            pose.rotation.set(link.restTransform.rotation)
+            pose.markDirty()
         }
         val positions = links.map { it.modelMatrix().getTranslation() }
         val solution = IkSolver.solve(
@@ -62,7 +62,7 @@ private class BBIKConstraint(
             maxStretch = 1f,
         )
         val current = positions.map { MutableVec3f(it) }
-        val original = links.map { MutableQuatF(it.localTransform.rotation) }
+        val original = links.map { MutableQuatF(it.liveTransform.rotation) }
         var above: QuatF = links.first().poseParent?.modelRotation() ?: QuatF.IDENTITY
         for (i in 0 until links.lastIndex) {
             val turn =
@@ -71,13 +71,15 @@ private class BBIKConstraint(
                 current[j].set(current[i] + IkSolver.rotate(current[j] - current[i], turn))
             }
             val global = turn * (above * original[i])
-            links[i].localTransform.rotation.set(above.inverted() * global)
-            links[i].localTransform.markDirty()
+            val linkPose = links[i].editPose()
+            linkPose.rotation.set(above.inverted() * global)
+            linkPose.markDirty()
             above = global
         }
         if (lockEndRotation) {
-            links.last().localTransform.rotation.set(above.inverted() * endRotation)
-            links.last().localTransform.markDirty()
+            val endPose = links.last().editPose()
+            endPose.rotation.set(above.inverted() * endRotation)
+            endPose.markDirty()
         }
     }
 }

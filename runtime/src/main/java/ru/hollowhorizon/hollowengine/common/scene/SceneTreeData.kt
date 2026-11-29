@@ -3,384 +3,626 @@ package ru.hollowhorizon.hollowengine.common.scene
 import kotlinx.serialization.builtins.ListSerializer
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
-import net.minecraft.nbt.StringTag
-import net.minecraft.nbt.Tag
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.common.scene.migration.applyLegacyModelComponents
+import ru.hollowhorizon.hollowengine.common.scene.migration.LegacySceneTreeMigration
 import ru.hollowhorizon.hollowengine.common.scene.migration.applyLegacySceneComponents
-import ru.hollowhorizon.hollowengine.common.scene.migration.extractLegacyModelComponents
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import java.util.*
 
-/** Saves the authored branch of a world object or sends it to tracked clients. */
+internal data class SceneTreePayload(
+    val name: String? = null,
+    val enabled: Boolean? = null,
+    val pose: TrsTransformF? = null,
+    val base: SceneSource? = null,
+    val ops: List<PrefabOp> = emptyList(),
+    val hasPlacementHeader: Boolean = false,
+)
+
+private sealed interface TargetResolution {
+    data class Found(val node: SceneObject) : TargetResolution
+    data class Deferred(val mount: SceneObject, val mountPath: List<ScenePathSegment>) : TargetResolution
+    data object Missing : TargetResolution
+}
+
+private data class ChildSpec(
+    val id: UUID,
+    val name: String,
+    val pose: CompoundTag?,
+    val enabled: Boolean,
+    val prefab: String?,
+)
+
+private fun PrefabOp.asChildSpec(): ChildSpec? = when (this) {
+    is PrefabOp.AddNode -> ChildSpec(id, name, pose, enabled, null)
+    is PrefabOp.MountPrefab -> ChildSpec(id, name, pose, enabled, prefab)
+    else -> null
+}
+
+private class NodePatch {
+    val components = CompoundTag()
+    val removedDefaults = LinkedHashSet<UUID>()
+    var pose: TrsTransformF? = null
+    var hasPose = false
+    var enabled: Boolean? = null
+    var hasEnabled = false
+    var hasSource = false
+}
+
+/**
+ * Serializes and reconciles persistent [SceneObject] subtrees in the unified `base + ops` format,
+ * with read-only migration for legacy tree NBT via [LegacySceneTreeMigration].
+ */
 internal object SceneTreeData {
     val importedPathSerializer = ListSerializer(ScenePathSegment.serializer())
 
     fun write(root: SceneObject, syncOnly: Boolean): CompoundTag {
-        val components = SceneComponentData.write(root, syncOnly)
-        val removed = root.removedDefaults.orEmpty().filter { id ->
-            !syncOnly || root.defaultComponents?.get(id)?.value?.let(SceneComponentData::synced) != false
+        val ops = captureOps(root, syncOnly = syncOnly, includePendingSourceOps = false)
+        return CompoundTag().apply {
+            root.sceneSource?.let { putString("base", it.location) }
+            if (ops.isNotEmpty()) put("ops", NBTFormat.serialize(prefabOpListSerializer, ops))
         }
-        val children = ListTag()
-        val overrides = ListTag()
-        root.unresolvedOverrides?.forEach { entry ->
-            val copy = (entry as CompoundTag).copy()
-            if (syncOnly) retainSyncedComponents(copy)
-            overrides.add(copy)
+    }
+
+    fun writeNode(node: SceneObject, syncOnly: Boolean): CompoundTag = write(node, syncOnly).apply {
+        putString("name", node.name)
+        if (!node.enabled) putBoolean("enabled", false)
+        node.localTransform.takeUnless { it.hasIdentityPose() }?.let { put("pose", writePose(it)) }
+    }
+
+    fun branchTag(
+        name: String,
+        base: String? = null,
+        enabled: Boolean = true,
+        pose: TrsTransformF? = null,
+        ops: List<PrefabOp> = emptyList(),
+    ): CompoundTag = CompoundTag().apply {
+        putString("name", name)
+        if (!enabled) putBoolean("enabled", false)
+        pose?.takeUnless { it.hasIdentityPose() }?.let { put("pose", writePose(it)) }
+        base?.takeIf(String::isNotBlank)?.let { putString("base", it) }
+        if (ops.isNotEmpty()) put("ops", NBTFormat.serialize(prefabOpListSerializer, ops))
+    }
+
+    internal fun readPayload(data: CompoundTag): SceneTreePayload {
+        if (data.isEmpty) return SceneTreePayload()
+        if (LegacySceneTreeMigration.isLegacyTreeTag(data)) return LegacySceneTreeMigration.readLegacyTree(data)
+        val hasPlacementHeader = data.contains("name")
+        val name = data.getString("name").takeIf { hasPlacementHeader }
+        val enabled = if (data.contains("enabled")) data.getBoolean("enabled") else null
+        val pose = (data.get("pose") as? CompoundTag)?.let { readPose(it) }
+        val base = data.getString("base").takeIf(String::isNotBlank)?.let(::SceneSource)
+        val rawOps = data.get("ops") as? ListTag
+        val ops = if (!rawOps.isNullOrEmpty()) NBTFormat.deserialize(prefabOpListSerializer, rawOps) else emptyList()
+        return SceneTreePayload(name, enabled, pose, base, ops, hasPlacementHeader)
+    }
+
+    internal fun captureOps(
+        owner: SceneObject,
+        syncOnly: Boolean,
+        includeSelfComponents: Boolean = true,
+        includeDirectAuthoredChildren: Boolean = true,
+        includePendingSourceOps: Boolean = false,
+    ): List<PrefabOp> = ArrayList<PrefabOp>().also { ops ->
+        captureNode(
+            node = owner,
+            path = emptyList(),
+            isRoot = true,
+            syncOnly = syncOnly,
+            includeSelfComponents = includeSelfComponents,
+            includeDirectAuthoredChildren = includeDirectAuthoredChildren,
+            includePendingSourceOps = includePendingSourceOps,
+            ops = ops,
+        )
+    }
+
+    private fun captureNode(
+        node: SceneObject,
+        path: List<ScenePathSegment>,
+        isRoot: Boolean,
+        syncOnly: Boolean,
+        includeSelfComponents: Boolean,
+        includeDirectAuthoredChildren: Boolean,
+        includePendingSourceOps: Boolean,
+        ops: MutableList<PrefabOp>,
+    ) {
+        if (!isRoot && !node.isPersistent) return
+        val id = node.createdId
+        if (id != null) {
+            if (!isRoot) {
+                val poseTag = node.localTransform.takeUnless { it.hasIdentityPose() }?.let(::writePose)
+                val prefab = node.sceneSource?.location
+                ops += if (prefab != null) {
+                    PrefabOp.MountPrefab(path.dropLast(1), node.name, prefab, poseTag, node.enabled, id)
+                } else {
+                    PrefabOp.AddNode(path.dropLast(1), node.name, poseTag, node.enabled, id)
+                }
+            }
+        } else {
+            if (node.isRestTransformOverridden()) ops += PrefabOp.SetPose(path, writePose(node.localTransform))
+            if (node.enabled != node.defaultEnabled) ops += PrefabOp.SetEnabled(path, node.enabled)
+            if (!node.sourceManagedSources && node.sceneSource != null) ops += PrefabOp.SetSource(path, node.sceneSource?.location)
         }
-        for (child in root.children) {
-            if (!child.isPersistent) continue
-            val id = child.createdId
-            if (id != null) {
-                children.add(writeNode(child, syncOnly).apply { putUUID("id", id) })
-            } else {
-                val data = write(child, syncOnly)
-                if (child.persistedNodeEnabled != child.defaultEnabled) data.putBoolean("enabled", child.persistedNodeEnabled)
-                child.importedRestTransform?.let { data.put("pose", writePose(it)) }
-                if (!data.isEmpty) {
-                    val segment = ScenePathSegment(child.name, checkNotNull(child.importedOccurrence))
-                    data.put("path", NBTFormat.serialize(importedPathSerializer, listOf(segment)))
-                    overrides.add(data)
+
+        if (!isRoot || includeSelfComponents) {
+            for (removedId in node.removedDefaults.orEmpty()) {
+                if (!syncOnly || node.defaultComponentEntry(removedId)?.value?.let(SceneComponentData::synced) != false) {
+                    ops += PrefabOp.RemoveComponent(path, removedId)
+                }
+            }
+            for ((compId, value) in node.persistedComponents()) {
+                val persisted = if (!syncOnly) node.componentLifecycle(compId)?.onSerialize(value) ?: value else value
+                if (node.isUnchangedDefault(compId, persisted)) continue
+                SceneComponentData.encode(persisted, node.persistedComponentEnabled(compId), syncOnly)?.let { encoded ->
+                    ops += PrefabOp.SetComponent(path, compId, encoded)
                 }
             }
         }
-        return CompoundTag().apply {
-            writeSource(this, root.sceneSource)
-            if (!components.isEmpty || children.isNotEmpty()) {
-                put("components", components)
-                if (children.isNotEmpty()) put("children", children)
-            }
-            if (overrides.isNotEmpty()) put("overrides", overrides)
-            if (removed.isNotEmpty()) {
-                put("removedComponents", ListTag().apply {
-                    for (id in removed) add(StringTag.valueOf(id.toString()))
-                })
+
+        node.unresolvedOps?.forEach { deferred ->
+            filterOpForSync(deferred, syncOnly)?.let { ops += it.replacePathPrefix(emptyList(), path) }
+        }
+        if (includePendingSourceOps && id != null && node.sceneSource != null && !node.sourceReady) {
+            node.pendingSourceOps?.forEach { pending ->
+                filterOpForSync(pending, syncOnly)?.let { ops += it.replacePathPrefix(emptyList(), path) }
             }
         }
-    }
 
-    fun writeNode(node: SceneObject, syncOnly: Boolean): CompoundTag =
-        write(node, syncOnly).apply {
-            if (!contains("components")) put("components", CompoundTag())
-            putString("name", node.name)
-            putBoolean("enabled", node.persistedNodeEnabled)
-            put("pose", writePose(node.persistedPose))
-        }
-
-    internal fun readSource(data: CompoundTag): SceneSource? {
-        val raw = data.get("source") ?: return null
-        if (raw is StringTag) return SceneSource(raw.asString)
-        if (raw is CompoundTag) {
-            val location = raw.getString("location")
-            if (location.isNotBlank() || raw.contains("location")) return SceneSource(location)
-        }
-        return runCatching { NBTFormat.deserialize(SceneSource.serializer(), raw) }.getOrNull()
-    }
-
-    internal fun readLegacyBases(tag: CompoundTag): List<SceneSource> {
-        val list = tag.get("bases") as? ListTag ?: return emptyList()
-        return list.mapNotNull { entry ->
-            when (entry) {
-                is StringTag -> SceneSource(entry.asString)
-                is CompoundTag -> entry.getString("location").takeIf(String::isNotBlank)?.let(::SceneSource)
-                else -> null
+        val usedByName = HashMap<String, MutableSet<Int>>()
+        for (child in node.children) {
+            if (child.isPersistent && child.createdId == null) {
+                child.importedOccurrence?.let { occ -> usedByName.getOrPut(child.name) { HashSet() }.add(occ) }
             }
         }
-    }
-
-    internal fun writeSource(tag: CompoundTag, source: SceneSource?) {
-        tag.remove("source")
-        tag.remove("sources")
-        source?.let { tag.putString("source", it.location) }
+        for (child in node.children) {
+            if (!child.isPersistent) continue
+            val segment = if (child.createdId != null) {
+                if (isRoot && !includeDirectAuthoredChildren) continue
+                allocateAuthoredSegment(child.name, usedByName)
+            } else {
+                ScenePathSegment(child.name, checkNotNull(child.importedOccurrence))
+            }
+            captureNode(child, path + segment, false, syncOnly, true, true, includePendingSourceOps, ops)
+        }
     }
 
     fun apply(root: SceneObject, data: CompoundTag, syncOnly: Boolean) {
-        if (!data.isEmpty && !data.contains("components") && !data.contains("children") && !data.contains("overrides") &&
-            !data.contains("removedComponents") && !data.contains("source") && !data.contains("sources")
-        ) {
+        if (LegacySceneTreeMigration.isLegacyBareComponents(data)) {
             applyLegacySceneComponents(root, data, syncOnly)
             return
         }
-        val incoming = HashSet<UUID>()
-        val placements = ArrayList<NodeState>()
-        val state = readNode(root, data, incoming, placements, root)
-        val changed = placements.filter { entry ->
-            val node = entry.node
-            node != null && (node.parent !== entry.parent?.node || node.name != entry.name)
+        applyPayload(root, readPayload(data), syncOnly)
+    }
+
+    internal fun applyPayload(root: SceneObject, payload: SceneTreePayload, syncOnly: Boolean) {
+        var rootPose: PrefabOp.SetPose? = null
+        var rootEnabled: PrefabOp.SetEnabled? = null
+        var rootSource: PrefabOp.SetSource? = null
+        val incomingAuthoredIds = HashSet<UUID>()
+        for (op in payload.ops) {
+            when (op) {
+                is PrefabOp.AddNode -> incomingAuthoredIds += op.id
+                is PrefabOp.MountPrefab -> incomingAuthoredIds += op.id
+                is PrefabOp.SetPose -> if (op.path.isEmpty()) rootPose = op
+                is PrefabOp.SetEnabled -> if (op.path.isEmpty()) rootEnabled = op
+                is PrefabOp.SetSource -> if (op.path.isEmpty()) rootSource = op
+                else -> Unit
+            }
         }
-        val failures = SceneFailures()
+
+        val effectivePose = rootPose?.let { readPose(it.pose) } ?: payload.pose
+        val effectiveEnabled = rootEnabled?.enabled ?: payload.enabled
+        val effectiveBase = if (rootSource != null) {
+            rootSource.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
+        } else {
+            payload.base
+        }
+        if (root.createdId != null) {
+            payload.name?.takeIf(String::isNotBlank)?.let { targetName ->
+                if (root.name != targetName) root.rename(targetName)
+            }
+        }
+        applyNodePlacement(
+            node = root,
+            pose = effectivePose,
+            enabled = effectiveEnabled ?: if (root.createdId == null) root.defaultEnabled else null,
+            clearPoseIfMissing = root.createdId == null || payload.hasPlacementHeader,
+        )
+        if (!root.isSynthetic && root.sceneSource != effectiveBase) root.setSceneSource(effectiveBase)
+
+        val unlinkedNodes = LinkedHashSet<SceneObject>()
+        val movedNodes = LinkedHashSet<SceneObject>()
         root.scene.mutate {
-            for (entry in changed) checkNotNull(entry.node).unlinkForReconciliation()
-            prune(root, incoming, failures)
-            for (entry in changed) prune(checkNotNull(entry.node), incoming, failures)
-            for (entry in placements) {
-                val parent = checkNotNull(entry.parent?.node)
-                val node = entry.node
-                if (node == null) {
-                    entry.node = root.scene.createObject(parent, entry.name, entry.id).also {
-                        it.linkReconciled(parent, entry.name)
+            unlinkSurvivorsUnderPrunedAncestors(root, incomingAuthoredIds, unlinkedNodes, ancestorPruned = false)
+            val failures = SceneFailures()
+            prune(root, incomingAuthoredIds, failures)
+            for (unlinked in unlinkedNodes) prune(unlinked, incomingAuthoredIds, failures)
+            failures.throwIfAny()
+        }
+
+        val authoredByPath = HashMap<List<ScenePathSegment>, SceneObject>().apply { put(emptyList(), root) }
+        val usedOccByParent = IdentityHashMap<SceneObject, MutableMap<String, MutableSet<Int>>>()
+        val keptAuthoredByParent = IdentityHashMap<SceneObject, MutableList<SceneObject>>()
+        val deferredOcc = HashMap<List<ScenePathSegment>, MutableMap<String, MutableSet<Int>>>()
+        val deferredAuthored = HashSet<List<ScenePathSegment>>()
+        val deferredByMount = IdentityHashMap<SceneObject, MutableList<PrefabOp>>()
+        val patches = IdentityHashMap<SceneObject, NodePatch>()
+        val droppedPaths = ArrayList<String>()
+        val seenCreatedIds = HashSet<UUID>()
+
+        for (op in payload.ops) {
+            val childSpec = op.asChildSpec()
+            if (childSpec != null) {
+                if (childSpec.name.isBlank() || !seenCreatedIds.add(childSpec.id)) continue
+                val existing = root.scene.resolve(SceneAddress(childSpec.id))
+                if (existing === root || (existing != null && existing !in unlinkedNodes &&
+                        (!existing.isPersistent || root.resolveEditTarget(SceneAddress(childSpec.id)) == null))
+                ) {
+                    continue
+                }
+                when (val walk = resolveTarget(root, op.targetPath, authoredByPath, deferredAuthored)) {
+                    is TargetResolution.Deferred -> {
+                        deferredByMount.getOrPut(walk.mount) { ArrayList() } += op.replacePathPrefix(walk.mountPath, emptyList())
+                        recordDeferredAuthored(op.targetPath, childSpec.name, deferredAuthored, deferredOcc)
                     }
-                } else if (node.parent !== parent || node.name != entry.name) {
-                    node.linkReconciled(parent, entry.name)
+                    TargetResolution.Missing -> if (op.targetPath.isNotEmpty()) droppedPaths += formatOverridePath(op.targetPath)
+                    is TargetResolution.Found -> {
+                        val parentNode = walk.node
+                        val seg = allocateSegmentForParent(parentNode, childSpec.name, usedOccByParent)
+                        val child = reconcileAuthoredChild(
+                            root, parentNode, existing, childSpec, unlinkedNodes, movedNodes,
+                        )
+                        applyNodePlacement(
+                            node = child,
+                            pose = childSpec.pose?.let(::readPose) ?: TrsTransformF(),
+                            enabled = childSpec.enabled,
+                            clearPoseIfMissing = false,
+                        )
+                        val desiredSrc = childSpec.prefab?.takeIf(String::isNotBlank)?.let(::SceneSource)
+                        if (!child.isSynthetic && child.sceneSource != desiredSrc) child.setSceneSource(desiredSrc)
+                        keptAuthoredByParent.getOrPut(parentNode) { ArrayList() } += child
+                        authoredByPath[op.targetPath + seg] = child
+                    }
+                }
+                continue
+            }
+
+            val path = op.targetPath
+            if (path.isEmpty() && (op is PrefabOp.SetPose || op is PrefabOp.SetEnabled || op is PrefabOp.SetSource)) continue
+            when (val walk = resolveTarget(root, path, authoredByPath, deferredAuthored)) {
+                is TargetResolution.Deferred ->
+                    deferredByMount.getOrPut(walk.mount) { ArrayList() } += op.replacePathPrefix(walk.mountPath, emptyList())
+                TargetResolution.Missing -> droppedPaths += formatOverridePath(path)
+                is TargetResolution.Found -> {
+                    val target = walk.node
+                    val patch = patches.getOrPut(target) { NodePatch() }
+                    when (op) {
+                        is PrefabOp.SetPose -> {
+                            patch.pose = readPose(op.pose)
+                            patch.hasPose = true
+                        }
+                        is PrefabOp.SetEnabled -> {
+                            patch.enabled = op.enabled
+                            patch.hasEnabled = true
+                        }
+                        is PrefabOp.SetSource -> {
+                            val nextSource = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
+                            patch.hasSource = true
+                            if (!target.isSynthetic && target.sceneSource != nextSource) target.setSceneSource(nextSource)
+                        }
+                        is PrefabOp.SetComponent -> {
+                            patch.removedDefaults.remove(op.id)
+                            patch.components.put(op.id.toString(), op.component.copy())
+                        }
+                        is PrefabOp.RemoveComponent -> {
+                            patch.components.remove(op.id.toString())
+                            patch.removedDefaults.add(op.id)
+                        }
+                        is PrefabOp.AddNode, is PrefabOp.MountPrefab -> Unit
+                    }
                 }
             }
-            orderChildren(state)
-            for (entry in changed) checkNotNull(entry.node).refreshActivity(failures)
         }
-        failures.throwIfAny()
-        applyNode(state, syncOnly)
-        if (!syncOnly &&
-            !root.scene.context.preserveUnresolvedBindings &&
-            SceneBindingsLifecycle.areResourcesLoaded(root.scene.context.side)
-        ) {
+
+        if (unlinkedNodes.isNotEmpty() || keptAuthoredByParent.isNotEmpty()) {
+            val failures = SceneFailures()
+            root.scene.mutate {
+                for (orphan in unlinkedNodes) if (!orphan.isRemoved) orphan.removeInternal(failures)
+                for ((parent, ordered) in keptAuthoredByParent) parent.orderReconciledChildren(ordered)
+            }
+            failures.throwIfAny()
+        }
+
+        reconcileSubtree(root, isRoot = true, patches = patches, deferredByMount = deferredByMount, syncOnly = syncOnly)
+        warnDropped(root.name, droppedPaths)
+        if (!syncOnly && !root.scene.context.preserveUnresolvedBindings && SceneBindingsLifecycle.areResourcesLoaded(root.scene.context.side)) {
             SceneBindingCleanup.cleanupBranch(root, log = true)
         }
     }
 
-    private class NodeState(
-        var node: SceneObject?,
-        val data: CompoundTag,
-        val name: String,
-        val id: UUID?,
-        val parent: NodeState?,
-    ) {
-        val children = ArrayList<NodeState>()
-        var deferredOverrides: ListTag? = null
-    }
-
-    private fun readNode(
-        root: SceneObject, data: CompoundTag, incoming: MutableSet<UUID>, placements: MutableList<NodeState>,
-        node: SceneObject?, parent: NodeState? = null, id: UUID? = null, name: String = node?.name.orEmpty(),
-    ): NodeState {
-        val state = NodeState(node, data, name, id, parent)
-        if (id != null) placements.add(state)
-        val names = node?.children.orEmpty().filter { it.isPersistent && it.createdId == null }.mapTo(HashSet()) { it.name }
-        for (entry in data.compounds("children")) {
-            if (!entry.hasUUID("id")) continue
-            val childId = entry.getUUID("id")
-            val childName = entry.getString("name")
-            if (childName.isBlank() || childName in names || childId in incoming) continue
-            val address = SceneAddress(childId)
-            val child = root.scene.resolve(address)
-            if (child === root || child != null && (!child.isPersistent || root.resolveEditTarget(address) == null)) continue
-            incoming.add(childId)
-            names.add(childName)
-            state.children.add(
-                readNode(
-                    root,
-                    entry,
-                    incoming,
-                    placements,
-                    child,
-                    state,
-                    childId,
-                    childName
-                )
-            )
-        }
-        val overrides = HashMap<SceneObject, CompoundTag>()
-        val incomingSource = readSource(data)
-        val sourceMatches = incomingSource == node?.sceneSource
-        val sourceLoaded = node != null && sourceMatches && (node.enclosingSourceReady() || node.modelSource != null)
-        val droppedPaths = if (sourceLoaded) ArrayList<String>() else null
-        for (entry in data.compounds("overrides")) {
-            val path = entry.get("path")?.let { raw ->
-                runCatching { NBTFormat.deserialize(importedPathSerializer, raw) }.getOrNull()
-            }
-            val direct = if (sourceMatches) path?.firstOrNull()?.let { checkNotNull(node).importedChild(it) } else null
-            val resolved = if (direct != null && path != null) {
-                if (path.size == 1) direct
-                else path.drop(1).fold<ScenePathSegment, SceneObject?>(direct) { cur, seg -> cur?.importedChild(seg) }
-            } else null
-            if (resolved != null && direct != null && path != null) {
-                if (path.size == 1) {
-                    val existingNested = overrides[direct]?.get("overrides") as? ListTag
-                    val copy = entry.copy()
-                    if (existingNested != null && existingNested.isNotEmpty()) {
-                        val mergedNested = copy.getList("overrides", Tag.TAG_COMPOUND.toInt())
-                        mergedNested.addAll(existingNested)
-                        copy.put("overrides", mergedNested)
-                    }
-                    overrides[direct] = copy
-                } else {
-                    val bucket = overrides.getOrPut(direct) { CompoundTag() }
-                    val nested = bucket.getList("overrides", Tag.TAG_COMPOUND.toInt())
-                    nested.add(entry.copy().apply {
-                        put("path", NBTFormat.serialize(importedPathSerializer, path.drop(1)))
-                    })
-                    bucket.put("overrides", nested)
-                }
-            } else if (sourceLoaded) {
-                droppedPaths?.add(if (path != null) formatOverridePath(path) else entry.get("path")?.toString() ?: "<unknown>")
-            } else {
-                val unresolved = state.deferredOverrides ?: ListTag().also { state.deferredOverrides = it }
-                unresolved.add(entry.copy())
-            }
-        }
-        if (!droppedPaths.isNullOrEmpty() && node != null) {
-            HollowEngine.LOGGER.warn(
-                "Dropping {} unresolved override(s) under '{}': target node(s) no longer exist [{}]",
-                droppedPaths.size,
-                node.name,
-                droppedPaths.joinToString(", "),
-            )
-        }
-        if (node == null) return state
-        for (child in node.children) {
-            if (child.isPersistent && child.createdId == null && sourceMatches) {
-                state.children.add(
-                    readNode(
-                        root,
-                        overrides[child] ?: CompoundTag(),
-                        incoming,
-                        placements,
-                        child,
-                        state
-                    )
-                )
-            }
-        }
-        return state
-    }
-
-    private fun prune(
+    private fun reconcileSubtree(
         node: SceneObject,
-        incoming: Set<UUID>,
-        failures: SceneFailures,
+        isRoot: Boolean,
+        patches: IdentityHashMap<SceneObject, NodePatch>,
+        deferredByMount: IdentityHashMap<SceneObject, MutableList<PrefabOp>>,
+        syncOnly: Boolean,
     ) {
-        for (child in node.children) {
-            if (!child.isPersistent) continue
-            if (child.createdId != null && child.createdId !in incoming) {
-                child.removeInternal(failures)
-            } else prune(child, incoming, failures)
-        }
-    }
-
-    private fun orderChildren(state: NodeState) {
-        if (state.children.isEmpty()) return
-        val node = checkNotNull(state.node)
-        val ordered = state.children.mapNotNull {
-            it.node?.takeIf { child -> it.id != null && child.isPersistent && child.physicalParent === node }
-        }
-        node.orderReconciledChildren(ordered)
-        for (child in state.children) orderChildren(child)
-    }
-
-    private fun applyNode(state: NodeState, syncOnly: Boolean) {
-        val node = checkNotNull(state.node)
-        val data = state.data
-        val pose = (data.get("pose") as? CompoundTag)?.let { readPose(it) }
-        if (node.createdId == null) {
-            if (pose != null && !pose.hasSamePoseAs(node.importedRestTransform) || pose == null && node.importedRestTransform != null) node.setImportedRestTransform(
-                pose
+        if (node.isRemoved || (!isRoot && !node.isPersistent)) return
+        val patch = patches[node]
+        if (!isRoot && node.createdId == null) {
+            applyNodePlacement(
+                node = node,
+                pose = if (patch?.hasPose == true) patch.pose else null,
+                enabled = if (patch?.hasEnabled == true) patch.enabled else node.defaultEnabled,
+                clearPoseIfMissing = true,
             )
-            val nextEnabled = if (data.contains("enabled")) data.getBoolean("enabled") else node.defaultEnabled
-            if (node.persistedNodeEnabled != nextEnabled) node.setEnabled(nextEnabled)
-        } else {
-            if (state.parent == null) data.getString("name").takeIf(String::isNotBlank)?.let { node.rename(it) }
-            if (data.contains("enabled")) {
-                val nextEnabled = data.getBoolean("enabled")
-                if (node.persistedNodeEnabled != nextEnabled) node.setEnabled(nextEnabled)
+            if (patch?.hasSource != true && !node.sourceManagedSources && node.sceneSource != null) node.setSceneSource(null)
+        }
+        if (node.sourceMount != null || deferredByMount.containsKey(node)) {
+            node.deferredSyncOnly = syncOnly
+            val nextDeferred = deferredByMount[node]?.takeIf { it.isNotEmpty() }
+            if (node.unresolvedOps != nextDeferred) {
+                node.unresolvedOps = nextDeferred
+                node.markBranchChanged()
             }
-            if (pose != null && !node.persistedPose.hasSamePoseAs(pose)) node.setLocalTransform(pose)
         }
-        node.deferredSyncOnly = syncOnly
-        if (node.unresolvedOverrides != state.deferredOverrides) {
-            node.unresolvedOverrides = state.deferredOverrides
-            node.markBranchChanged()
+        SceneComponentData.apply(node, patch?.components ?: CompoundTag(), syncOnly, patch?.removedDefaults ?: emptySet())
+        for (child in node.children.toList()) {
+            if (!child.isRemoved && child.isPersistent) reconcileSubtree(child, false, patches, deferredByMount, syncOnly)
         }
-        if (!node.isSynthetic) {
-            val incomingSource = readSource(data)
-            if (node.sceneSource != incomingSource) node.setSceneSource(incomingSource)
-        }
-        val removed = data.getList("removedComponents", Tag.TAG_STRING.toInt())
-            .mapNotNullTo(LinkedHashSet()) { tag -> runCatching { UUID.fromString(tag.asString) }.getOrNull() }
-        var components = data.getCompound("components")
-        val legacyModels = if (!syncOnly && components.allKeys.any { components.getCompound(it).getString("type") == "hollowengine:model" }) {
-            components = components.copy()
-            extractLegacyModelComponents(components)
-        } else {
-            emptyList()
-        }
-        SceneComponentData.apply(node, components, syncOnly, removed)
-        if (legacyModels.isNotEmpty()) applyLegacyModelComponents(node, legacyModels)
-        for (child in state.children) applyNode(child, syncOnly)
-    }
-
-    private fun retainSyncedComponents(node: CompoundTag) {
-        val components = node.getCompound("components")
-        for (id in components.allKeys.toList()) {
-            if (!SceneComponentData.syncedEntry(components.getCompound(id))) components.remove(id)
-        }
-        for (child in node.compounds("children")) retainSyncedComponents(child)
-        for (override in node.compounds("overrides")) retainSyncedComponents(override)
     }
 
     internal fun retainSourceOverrides(owner: SceneObject) {
         if (!owner.sourceReady) return
-        val current = write(owner, syncOnly = false)
-        val overrides = current.getList("overrides", Tag.TAG_COMPOUND.toInt())
-        owner.unresolvedOverrides = if (overrides.isNotEmpty()) overrides else null
+        val existing = owner.unresolvedOps.orEmpty()
+        val captured = captureOps(owner, syncOnly = false, includeSelfComponents = false, includeDirectAuthoredChildren = false)
+        owner.unresolvedOps = (existing + captured).takeIf { it.isNotEmpty() }
         owner.deferredSyncOnly = false
         owner.sourceReady = false
     }
 
-    internal fun applyDeferredOverrides(owner: SceneObject, syncOnly: Boolean) {
-        val pending = owner.unresolvedOverrides ?: return
-        val remaining = ListTag()
-        val droppedPaths = if (owner.sourceReady) ArrayList<String>() else null
+    internal fun applyDeferredOverrides(
+        owner: SceneObject,
+        syncOnly: Boolean,
+        logDropped: Boolean = true,
+    ): List<String> {
+        val pending = owner.unresolvedOps ?: return emptyList()
+        val remaining = ArrayList<PrefabOp>()
+        val droppedPaths = ArrayList<String>()
+        val authoredByPath = HashMap<List<ScenePathSegment>, SceneObject>().apply { put(emptyList(), owner) }
+        val deferredAuthored = HashSet<List<ScenePathSegment>>()
+        val deferredOcc = HashMap<List<ScenePathSegment>, MutableMap<String, MutableSet<Int>>>()
         var nextIndex = 0
         try {
             while (nextIndex < pending.size) {
-                val entry = pending[nextIndex] as? CompoundTag
-                if (entry == null) {
-                    nextIndex++
-                    continue
-                }
-                val path = entry.get("path")?.let {
-                    runCatching { NBTFormat.deserialize(importedPathSerializer, it) }.getOrNull()
-                }
-                val imported = path?.takeIf { it.isNotEmpty() }
-                    ?.fold<ScenePathSegment, SceneObject?>(owner) { current, segment -> current?.importedChild(segment) }
-                if (imported != null) {
-                    apply(imported, entry, syncOnly)
-                } else if (owner.sourceReady) {
-                    droppedPaths?.add(if (path != null) formatOverridePath(path) else entry.get("path")?.toString() ?: "<unknown>")
-                } else {
-                    remaining.add(entry.copy())
+                val op = pending[nextIndex]
+                val targetPath = op.targetPath
+                when (val walk = resolveTarget(owner, targetPath, authoredByPath, deferredAuthored)) {
+                    is TargetResolution.Deferred -> {
+                        if (walk.mount === owner) remaining += op
+                        else walk.mount.unresolvedOps = walk.mount.unresolvedOps.orEmpty() + op.replacePathPrefix(walk.mountPath, emptyList())
+                        op.asChildSpec()?.let { recordDeferredAuthored(targetPath, it.name, deferredAuthored, deferredOcc) }
+                    }
+                    TargetResolution.Missing -> {
+                        if (owner.sourceReady) droppedPaths += formatOverridePath(targetPath) else remaining += op
+                    }
+                    is TargetResolution.Found -> applySingleDeferredOp(walk.node, op, syncOnly, authoredByPath)
                 }
                 nextIndex++
             }
         } finally {
-            while (nextIndex < pending.size) {
-                (pending[nextIndex] as? CompoundTag)?.let { remaining.add(it.copy()) }
-                nextIndex++
+            while (nextIndex < pending.size) remaining += pending[nextIndex++]
+            owner.unresolvedOps = remaining.takeIf { it.isNotEmpty() }
+            if (logDropped) warnDropped(owner.name, droppedPaths)
+        }
+        return droppedPaths
+    }
+
+    private fun applySingleDeferredOp(
+        target: SceneObject,
+        op: PrefabOp,
+        syncOnly: Boolean,
+        authoredByPath: MutableMap<List<ScenePathSegment>, SceneObject>,
+    ) {
+        val childSpec = op.asChildSpec()
+        if (childSpec != null) {
+            if (childSpec.name.isBlank()) return
+            val child = target.scene.resolve(SceneAddress(childSpec.id))?.takeIf { it.parent === target }
+                ?: target.create(PrefabOpApplier.uniqueChildName(target, childSpec.name), childSpec.id)
+            applyNodePlacement(
+                node = child,
+                pose = childSpec.pose?.let(::readPose) ?: TrsTransformF(),
+                enabled = childSpec.enabled,
+                clearPoseIfMissing = false,
+            )
+            val src = childSpec.prefab?.takeIf(String::isNotBlank)?.let(::SceneSource)
+            if (!child.isSynthetic && child.sceneSource != src) child.setSceneSource(src)
+            authoredByPath[op.targetPath + ScenePathSegment(child.name, 1)] = child
+            return
+        }
+        when (op) {
+            is PrefabOp.SetPose -> readPose(op.pose)?.let { applyNodePlacement(target, it, enabled = null, clearPoseIfMissing = false) }
+            is PrefabOp.SetEnabled -> if (target.enabled != op.enabled) target.setEnabled(op.enabled)
+            is PrefabOp.SetSource -> {
+                val src = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
+                if (!target.isSynthetic && target.sceneSource != src) target.setSceneSource(src)
             }
-            owner.unresolvedOverrides = remaining.takeIf { it.isNotEmpty() }
-            if (!droppedPaths.isNullOrEmpty()) {
-                HollowEngine.LOGGER.warn(
-                    "Dropping {} unresolved override(s) under '{}': target node(s) no longer exist [{}]",
-                    droppedPaths.size,
-                    owner.name,
-                    droppedPaths.joinToString(", "),
-                )
+            is PrefabOp.SetComponent -> {
+                if (!SceneComponentData.set(target, op.id, op.component, syncOnly, replace = true) && !syncOnly && target.component(op.id) == null) {
+                    target.restoreUnknown(SceneComponentData.readPrefab(op.component).data, op.id)
+                }
+            }
+            is PrefabOp.RemoveComponent -> {
+                if (!syncOnly || target.defaultComponentEntry(op.id)?.value?.let(SceneComponentData::synced) != false) target.detach(op.id)
+            }
+            is PrefabOp.AddNode, is PrefabOp.MountPrefab -> Unit
+        }
+    }
+
+    private fun reconcileAuthoredChild(
+        root: SceneObject,
+        parentNode: SceneObject,
+        existing: SceneObject?,
+        spec: ChildSpec,
+        unlinkedNodes: MutableSet<SceneObject>,
+        movedNodes: MutableSet<SceneObject>,
+    ): SceneObject {
+        lateinit var child: SceneObject
+        root.scene.mutate {
+            val conflict = parentNode.children.firstOrNull { it.isPersistent && it !== existing && it.name == spec.name }
+            if (conflict != null) {
+                if (conflict.createdId != null) {
+                    conflict.unlinkForReconciliation()
+                    unlinkedNodes += conflict
+                } else {
+                    throw IllegalStateException("Sibling conflict on '${parentNode.name}' for '${spec.name}'")
+                }
+            }
+            child = if (existing == null) {
+                root.scene.createObject(parentNode, spec.name, spec.id).also { it.linkReconciled(parentNode, spec.name) }
+            } else {
+                if (existing.parent !== parentNode || existing.name != spec.name || existing in unlinkedNodes) {
+                    if (existing !in unlinkedNodes) existing.unlinkForReconciliation()
+                    unlinkedNodes.remove(existing)
+                    existing.linkReconciled(parentNode, spec.name)
+                    movedNodes += existing
+                }
+                existing
             }
         }
+        if (child in movedNodes) {
+            root.scene.mutate {
+                val failures = SceneFailures()
+                child.refreshActivity(failures)
+                failures.throwIfAny()
+            }
+        }
+        return child
+    }
+
+    private fun applyNodePlacement(node: SceneObject, pose: TrsTransformF?, enabled: Boolean?, clearPoseIfMissing: Boolean) {
+        if (node.createdId == null) {
+            if (pose != null) {
+                if (!node.isRestTransformOverridden() || !pose.hasSamePoseAs(node.localTransform)) node.setRestTransformOverride(pose)
+            } else if (clearPoseIfMissing && node.isRestTransformOverridden()) {
+                node.setRestTransformOverride(null)
+            }
+        } else {
+            if (pose != null) {
+                if (!node.localTransform.hasSamePoseAs(pose)) node.localTransform.set(pose)
+            } else if (clearPoseIfMissing && !node.localTransform.hasIdentityPose()) {
+                node.localTransform.setIdentity()
+            }
+        }
+        if (enabled != null && node.enabled != enabled) node.setEnabled(enabled)
+    }
+
+    private fun resolveTarget(
+        root: SceneObject,
+        path: List<ScenePathSegment>,
+        authoredByPath: Map<List<ScenePathSegment>, SceneObject>,
+        deferredAuthoredPaths: Set<List<ScenePathSegment>>,
+    ): TargetResolution {
+        var current = root
+        var lastMount: SceneObject? = if (root.sceneSource != null && !root.sourceReady) root else null
+        var lastMountLen = 0
+        for (i in path.indices) {
+            val prefix = path.subList(0, i + 1)
+            val next = authoredByPath[prefix] ?: current.resolveChild(path[i])
+            if (next == null) {
+                return when {
+                    prefix in deferredAuthoredPaths && lastMount != null -> TargetResolution.Deferred(lastMount, path.subList(0, lastMountLen))
+                    current.sceneSource != null && !current.sourceReady -> TargetResolution.Deferred(current, path.subList(0, i))
+                    lastMount != null && !current.enclosingSourceReady() -> TargetResolution.Deferred(lastMount, path.subList(0, lastMountLen))
+                    else -> TargetResolution.Missing
+                }
+            }
+            current = next
+            if (current.sceneSource != null && !current.sourceReady) {
+                lastMount = current
+                lastMountLen = i + 1
+            }
+        }
+        return TargetResolution.Found(current)
+    }
+
+    private fun allocateSegmentForParent(
+        parent: SceneObject,
+        name: String,
+        cache: IdentityHashMap<SceneObject, MutableMap<String, MutableSet<Int>>>,
+    ): ScenePathSegment {
+        val usedByName = cache.getOrPut(parent) {
+            HashMap<String, MutableSet<Int>>().also { map ->
+                for (child in parent.children) {
+                    if (child.isPersistent && child.createdId == null) {
+                        child.importedOccurrence?.let { occ -> map.getOrPut(child.name) { HashSet() }.add(occ) }
+                    }
+                }
+            }
+        }
+        return allocateAuthoredSegment(name, usedByName)
+    }
+
+    private fun allocateAuthoredSegment(name: String, usedByName: MutableMap<String, MutableSet<Int>>): ScenePathSegment {
+        val used = usedByName.getOrPut(name) { HashSet() }
+        var occ = 1
+        while (!used.add(occ)) occ++
+        return ScenePathSegment(name, occ)
+    }
+
+    private fun recordDeferredAuthored(
+        parentPath: List<ScenePathSegment>,
+        name: String,
+        deferredAuthoredPaths: MutableSet<List<ScenePathSegment>>,
+        deferredOcc: MutableMap<List<ScenePathSegment>, MutableMap<String, MutableSet<Int>>>,
+    ) {
+        deferredAuthoredPaths += parentPath + allocateAuthoredSegment(name, deferredOcc.getOrPut(parentPath) { HashMap() })
+    }
+
+    private fun filterOpForSync(op: PrefabOp, syncOnly: Boolean): PrefabOp? =
+        if (syncOnly && op is PrefabOp.SetComponent && !SceneComponentData.syncedEntry(op.component)) null else op
+
+    private fun unlinkSurvivorsUnderPrunedAncestors(
+        node: SceneObject,
+        incomingIds: Set<UUID>,
+        unlinkedNodes: MutableSet<SceneObject>,
+        ancestorPruned: Boolean,
+    ) {
+        for (child in node.children.toList()) {
+            if (!child.isPersistent) continue
+            val id = child.createdId
+            val childPruned = ancestorPruned || (id != null && id !in incomingIds)
+            if (ancestorPruned && id != null && id in incomingIds) {
+                child.unlinkForReconciliation()
+                unlinkedNodes += child
+                unlinkSurvivorsUnderPrunedAncestors(child, incomingIds, unlinkedNodes, ancestorPruned = false)
+            } else {
+                unlinkSurvivorsUnderPrunedAncestors(child, incomingIds, unlinkedNodes, childPruned)
+            }
+        }
+    }
+
+    private fun prune(node: SceneObject, incomingIds: Set<UUID>, failures: SceneFailures) {
+        for (child in node.children.toList()) {
+            if (!child.isPersistent) continue
+            if (child.createdId != null && child.createdId !in incomingIds) child.removeInternal(failures)
+            else prune(child, incomingIds, failures)
+        }
+    }
+
+    private fun warnDropped(ownerName: String, droppedPaths: List<String>) {
+        if (droppedPaths.isEmpty()) return
+        HollowEngine.LOGGER.warn(
+            "Dropping {} unresolved override(s) under '{}': target node(s) no longer exist [{}]",
+            droppedPaths.size, ownerName, droppedPaths.joinToString(", "),
+        )
     }
 
     internal fun formatOverridePath(path: List<ScenePathSegment>): String =
         path.joinToString("/") { seg -> if (seg.occurrence == 1) seg.name else "${seg.name}#${seg.occurrence}" }
 
-    private fun CompoundTag.compounds(key: String): List<CompoundTag> =
-        getList(key, Tag.TAG_COMPOUND.toInt()).map { it as CompoundTag }
+    fun writePose(transform: TrsTransformF): CompoundTag = NBTFormat.serialize(SceneTransformSerializer, transform) as CompoundTag
 
-    fun writePose(transform: TrsTransformF): CompoundTag = NBTFormat.serialize(
-        SceneTransformSerializer, transform,
-    ) as CompoundTag
-
-    fun readPose(tag: CompoundTag, destination: TrsTransformF = TrsTransformF()): TrsTransformF? {
-        val pose = runCatching { NBTFormat.deserialize(SceneTransformSerializer, tag) }.getOrNull() ?: return null
-        return pose.copyValidatedPoseTo(destination)
-    }
+    fun readPose(tag: CompoundTag, destination: TrsTransformF = TrsTransformF()): TrsTransformF? =
+        runCatching { NBTFormat.deserialize(SceneTransformSerializer, tag) }.getOrNull()?.copyValidatedPoseTo(destination)
 }

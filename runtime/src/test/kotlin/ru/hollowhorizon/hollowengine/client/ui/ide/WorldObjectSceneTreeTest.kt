@@ -29,6 +29,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.client.vfx.vfxOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
@@ -50,6 +51,7 @@ class WorldObjectSceneTreeTest {
 
     companion object {
         private val descriptors = listOf(
+            ComponentDescriptor(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer()),
             ComponentDescriptor("test:scene_marker".rl, Marker::class, Marker.serializer()),
             ComponentDescriptor("test:scene_sound".rl, Sound::class, Sound.serializer()),
             ComponentDescriptor("test:scene_effect".rl, VfxComponent::class, VfxComponent.serializer()),

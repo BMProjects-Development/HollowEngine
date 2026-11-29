@@ -4,6 +4,8 @@ import ru.hollowhorizon.hollowengine.addons.physics.rotated
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.RigOverlay
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
 import ru.hollowhorizon.hollowengine.client.render.DebugLines
+import ru.hollowhorizon.hollowengine.common.models.modelSource
+import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableQuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f

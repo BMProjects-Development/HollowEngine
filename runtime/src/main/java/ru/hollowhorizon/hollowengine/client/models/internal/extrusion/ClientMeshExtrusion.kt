@@ -60,7 +60,7 @@ internal class ClientMeshExtrusion(
     }
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
-        if (!active || !owner.isActive || !owner.modelVisible) return
+        if (!active || !owner.isActive || !owner.visibleInHierarchy) return
 
         syncLayers()
         val current = layers
@@ -68,11 +68,11 @@ internal class ClientMeshExtrusion(
 
         val bucket = frame.modelMeshes()
         bucket.addPreparation {
-            if (active && owner.modelVisible) current.forEach(Layer::prepare)
+            if (active && owner.visibleInHierarchy) current.forEach(Layer::prepare)
         }
         for (layer in current) {
             bucket.submitLazyStandalone(sceneToView, light) {
-                if (active && owner.modelVisible) layer.mesh else null
+                if (active && owner.visibleInHierarchy) layer.mesh else null
             }
         }
     }

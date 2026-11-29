@@ -192,7 +192,7 @@ internal object SceneBranchTransfer {
             putString("name", extractedRoot.name)
             put("pose", SceneTreeData.writePose(extractedPlacement.localTransform))
         }
-        PrefabOpEditor.remapAddressInstance(rootPayload, branchId, extractedUuid)
+        SceneAddressRewriter.remapAddressInstance(rootPayload, branchId, extractedUuid)
 
         if (!removeBranch(branch, branchId)) return null
         return runCatching {
@@ -238,7 +238,7 @@ internal object SceneBranchTransfer {
             putString("name", restoredName)
             put("pose", SceneTreeData.writePose(originalLocalPose))
         }
-        PrefabOpEditor.remapAddressInstance(payload, extractedUuid, branchId)
+        SceneAddressRewriter.remapAddressInstance(payload, extractedUuid, branchId)
         ScenePrefab.insert(parent, branchId, payload, syncOnly = false)
         return true
     }

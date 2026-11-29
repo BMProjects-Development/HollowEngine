@@ -4,13 +4,10 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPo
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimationPose
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.RigGroundingState
-import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.SceneFailures
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
+import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.*
 
@@ -35,9 +32,12 @@ class ModelSceneInstance private constructor(
     }
 
     /** Animation target backed by this instance's scene objects. */
-    fun poseTarget(): PoseTarget =
-        target ?: PoseTarget(imported, model.animationsByName, molangDefaults = model.molangDefaults, root = root)
-            .also { target = it }
+    fun poseTarget(): PoseTarget = target ?: PoseTarget(
+        imported,
+        model.animationsByName,
+        molangDefaults = model.molangDefaults,
+        root = root
+    ).also { target = it }
 
     fun node(path: List<ScenePathSegment>): SceneObject? =
         root.scene.resolve(SceneAddress(checkNotNull(root.createdId), path))
@@ -59,8 +59,8 @@ class ModelSceneInstance private constructor(
             }
             return segments.asReversed()
         }
-        val existing = imported.values.filterNot { it.isSynthetic || it.isRemoved }
-            .associateBy(::relativePathOf)
+
+        val existing = imported.values.filterNot { it.isSynthetic || it.isRemoved }.associateBy(::relativePathOf)
         val indices = HashSet<Int>()
 
         fun validate(definition: NodeDefinition, logicalPath: List<ScenePathSegment>) {
@@ -84,7 +84,8 @@ class ModelSceneInstance private constructor(
         val next = LinkedHashMap<Int, SceneObject>()
         val failures = SceneFailures()
         fun visit(definition: NodeDefinition, holder: SceneObject, logicalPath: List<ScenePathSegment>): Boolean {
-            val path = if (definition.isSynthetic) logicalPath else logicalPath + checkNotNull(paths.segment(definition))
+            val path =
+                if (definition.isSynthetic) logicalPath else logicalPath + checkNotNull(paths.segment(definition))
             val node = if (definition.isSynthetic) {
                 holder.importSynthetic(definition.name?.takeUnless(String::isBlank) ?: "Node_${definition.index}")
             } else {
@@ -92,24 +93,22 @@ class ModelSceneInstance private constructor(
                 if (retained == null) {
                     val segment = checkNotNull(paths.segment(definition))
                     val logicalParent = if (holder.isSynthetic) checkNotNull(holder.parent) else holder
-                    val existingNode = holder.importedChild(segment)
-                        ?: logicalParent.importedChild(segment)
+                    val existingNode = holder.importedChild(segment) ?: logicalParent.importedChild(segment)
                     existingNode?.takeIf { it.createdId == null && it !in next.values && it.modelSource == null }
                         ?.also {
                             if (it.physicalParent !== holder) {
                                 failures.capture { it.moveWithinLogicalParent(holder) }
                             }
-                        }
-                        ?: holder.importModelChild(segment)
+                        } ?: holder.importModelChild(segment)
                 } else if (retained.createdId == null) {
                     retained.also { failures.capture { it.moveWithinLogicalParent(holder) } }
                 } else {
                     retained
                 }
             }
-            node.setModelSource(definition, definition.mesh?.primitives?.firstOrNull()?.weights)
-            if (node.importedRestTransform == null && node.defaultRestTransform == null) {
-                node.localTransform.set(definition.baseTransform)
+            node.setModelSource(definition)
+            if (!node.isRestTransformOverridden() && node.defaultRestTransform == null) {
+                node.syncLocalTransformFromBaseline(definition.baseTransform)
             }
             next[definition.index] = node
             var geometry = definition.mesh != null
@@ -139,15 +138,18 @@ class ModelSceneInstance private constructor(
 
     fun resetPose() {
         invalidateConstraints()
-        imported.values.forEach(SceneObject::resetPose)
+        poseTarget().resetPose()
     }
 
-    internal fun invalidateConstraints() { authoredConstraintsApplied = false }
+    internal fun invalidateConstraints() {
+        authoredConstraintsApplied = false
+    }
 
     /** Resolve imported model constraints after animation and before consuming the pose. */
     fun applyAuthoredConstraints() {
         if (authoredConstraintsApplied) return
-        model.constraints.forEach { it.apply(imported) }
+        val currentTarget = poseTarget()
+        model.constraints.forEach { it.apply(currentTarget) }
         authoredConstraintsApplied = true
     }
 
@@ -166,7 +168,7 @@ class ModelSceneInstance private constructor(
         weight: Float,
         reference: AnimationPose? = null,
     ) {
-        applyAnimationPose(pose, imported, blendMode, weight, reference)
+        applyAnimationPose(pose, poseTarget(), blendMode, weight, reference)
     }
 
     /** Removes all imported nodes below [root] while leaving [root] and its authored children intact. */

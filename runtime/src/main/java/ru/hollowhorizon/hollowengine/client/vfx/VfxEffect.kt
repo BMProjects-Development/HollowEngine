@@ -80,10 +80,10 @@ class VfxEffect(
         get() = !owner.isRemoved && !owner.scene.isClosed && owner.enabledInHierarchy && owner.componentEnabled(id)
 
     val needsAnimationVariables: Boolean
-        get() = owner.modelVisible && spec.activeWhile.source.isNotBlank()
+        get() = owner.visibleInHierarchy && spec.activeWhile.source.isNotBlank()
 
     override val hasDraws: Boolean
-        get() = active && !isClosed && owner.modelVisible && (spec.autoPlay || previewControlled)
+        get() = active && !isClosed && owner.visibleInHierarchy && (spec.autoPlay || previewControlled)
 
     /** Where effect space sits in the world. */
     var origin: Vec3 = Vec3.ZERO
@@ -458,8 +458,8 @@ class VfxEffect(
             val nextNodeSet = collectedNodes.toHashSet()
             for (node in previousNodes) {
                 if (node !in nextNodeSet && !node.isRemoved) {
-                    node.restorePersistedTransform()
-                    node.restorePersistedEnabled()
+                    node.clearPose()
+                    node.setRuntimeEnabled(null)
                 }
             }
 
@@ -512,8 +512,8 @@ class VfxEffect(
     private fun restoreNodesOverrides(nodes: List<SceneObject>) {
         for (node in nodes) {
             if (node.isRemoved) continue
-            node.restorePersistedTransform()
-            node.restorePersistedEnabled()
+            node.clearPose()
+            node.setRuntimeEnabled(null)
         }
     }
 
@@ -665,8 +665,8 @@ internal class VfxTimelinePlayer(branchRoot: SceneObject) {
     ) {
         for (node in branchNodes) {
             if (node.isRemoved) continue
-            if (node !in drivenPoseNodes) node.restorePersistedTransform()
-            if (node !in drivenEnabledNodes) node.restorePersistedEnabled()
+            if (node !in drivenPoseNodes) node.clearPose()
+            if (node !in drivenEnabledNodes) node.setRuntimeEnabled(null)
         }
         for ((node, nodeTracks) in tracksByNode) {
             if (node.isRemoved) continue
@@ -676,7 +676,7 @@ internal class VfxTimelinePlayer(branchRoot: SceneObject) {
             for (track in nodeTracks) {
                 evaluate(track, time, held(node.address, track.property))
                 when (track.property) {
-                    VfxProperty.ENABLED -> node.setEnabled(values[0] >= 0.5f, persist = false)
+                    VfxProperty.ENABLED -> node.setRuntimeEnabled(values[0] >= 0.5f)
                     VfxProperty.POSITION -> pos = Vec3f(values[0], values[1], values[2])
                     VfxProperty.ROTATION -> rot = Vec3f(values[0], values[1], values[2])
                     VfxProperty.SCALE -> scale = Vec3f(values[0], values[1], values[2])
@@ -693,7 +693,7 @@ internal class VfxTimelinePlayer(branchRoot: SceneObject) {
                     eulerRotationXyz(rot ?: base.rotation),
                     scale ?: base.scale,
                 )
-                node.setLocalTransform(scratchTransform, persist = false)
+                node.setPose(scratchTransform)
             }
         }
     }

@@ -4,8 +4,11 @@ import ru.hollowhorizon.hollowengine.client.editor.GizmoEditMode
 import ru.hollowhorizon.hollowengine.client.editor.GizmoTarget
 import ru.hollowhorizon.hollowengine.client.editor.GizmoTransformValues
 import ru.hollowhorizon.hollowengine.client.editor.SceneGizmoHost
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
 import ru.hollowhorizon.hollowengine.common.models.MontageBoneProperty
+import ru.hollowhorizon.hollowengine.common.models.modelSource
+import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import java.util.UUID
@@ -21,7 +24,7 @@ internal class MontageBoneGizmoTarget(
     private val boneName: String = if (boneNode.modelSource != null) boneNode.poseName else boneNode.name,
 ) : GizmoTarget {
     private val startPose = session.bonePose(boneName)
-    private val startLocal = TrsTransformF().set(boneNode.localTransform)
+    private val startLocal = TrsTransformF().set(boneNode.liveTransform)
     private val parentWorldRotation = boneNode.parent?.let(::worldRotationOf) ?: QuatF.IDENTITY
     private val worldToParent = boneNode.parent?.worldTransform?.let { parentMatrix ->
         MutableMat4f().takeIf(parentMatrix::invert)
@@ -80,7 +83,7 @@ internal class MontageBoneGizmoTarget(
         var combined = QuatF.IDENTITY
         val chain = generateSequence(target) { it.parent }.toList().asReversed()
         for (item in chain) {
-            combined *= item.localTransform.rotation
+            combined *= item.liveTransform.rotation
         }
         return combined
     }

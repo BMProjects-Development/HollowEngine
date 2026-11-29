@@ -151,9 +151,8 @@ internal fun sceneNodeInspector(
                 }
             }
         }
-        val pose = if (node.modelSource == null) node.localTransform else node.restTransform
         val serializer = SceneTransformSerializer
-        val json = ComponentJson.format.encodeToJsonElement(serializer, pose) as JsonObject
+        val json = ComponentJson.format.encodeToJsonElement(serializer, node.localTransform) as JsonObject
         AutoFields("hollowengine:transform".rl, serializer.descriptor, json, "$key/pose") { changed ->
             val transform = runCatching { ComponentJson.format.decodeFromJsonElement(serializer, changed) }.getOrNull()
             val normalized = transform?.copyValidatedPoseTo(TrsTransformF()) ?: return@AutoFields

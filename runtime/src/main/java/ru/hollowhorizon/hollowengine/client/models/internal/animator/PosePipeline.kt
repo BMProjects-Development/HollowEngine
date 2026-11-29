@@ -19,16 +19,19 @@ object PosePriorities {
 interface PoseContributor {
     val priority: Int
     val isActive: Boolean get() = true
+    val keepsPoseLive: Boolean get() = isActive
     fun evaluate(target: PoseTarget, context: AnimatorEvaluationContext)
 }
 
 fun poseContributor(
     priority: Int,
     isActive: () -> Boolean = { true },
+    keepsPoseLive: () -> Boolean = isActive,
     evaluate: (PoseTarget, AnimatorEvaluationContext) -> Unit,
 ): PoseContributor = object : PoseContributor {
     override val priority: Int get() = priority
     override val isActive: Boolean get() = isActive()
+    override val keepsPoseLive: Boolean get() = keepsPoseLive()
     override fun evaluate(target: PoseTarget, context: AnimatorEvaluationContext) = evaluate(target, context)
 }
 
@@ -69,7 +72,7 @@ class PosePipeline {
         revision++
     }
 
-    val isEmpty: Boolean get() = contributors.values.none { it.isActive }
+    val isEmpty: Boolean get() = contributors.values.none { it.keepsPoseLive }
 
     fun evaluate(target: PoseTarget, context: AnimatorEvaluationContext) {
         context.modelVariables = variables

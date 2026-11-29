@@ -113,7 +113,7 @@ internal fun SceneObject.editComponentData(id: UUID, syncOnly: Boolean): Compoun
     component(id)?.let { SceneComponentData.encode(it, componentEnabled(id), syncOnly) }
 
 internal fun SceneObject.editPoseData(): CompoundTag? =
-    (if (createdId == null) importedRestTransform else localTransform)?.let(SceneTreeData::writePose)
+    (if (createdId == null) localTransform.takeIf { isRestTransformOverridden() } else localTransform)?.let(SceneTreeData::writePose)
 
 internal fun SceneObject.editBranchData(syncOnly: Boolean): CompoundTag =
     SceneTreeData.writeNode(this, syncOnly)
@@ -147,7 +147,7 @@ private fun SceneEdit.Component.applyComponent(node: SceneObject, syncOnly: Bool
 private fun SceneEdit.Pose.applyPose(node: SceneObject): Boolean {
     if (node.editPoseData() != before) return false
     val pose = after?.let { SceneTreeData.readPose(it) ?: return false }
-    if (node.createdId == null) node.setImportedRestTransform(pose)
+    if (node.createdId == null) node.setRestTransformOverride(pose)
     else node.localTransform.set(pose ?: return false)
     return true
 }

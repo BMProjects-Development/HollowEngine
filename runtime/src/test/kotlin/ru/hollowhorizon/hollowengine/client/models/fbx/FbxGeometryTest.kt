@@ -69,7 +69,7 @@ class FbxGeometryTest {
             instance.sceneInstance.resetPose()
             applyAnimationPose(
                 pose,
-                instance.poseTarget().poseNodesByIndex,
+                instance.poseTarget(),
                 LayerBlendMode.Override,
                 1f
             )

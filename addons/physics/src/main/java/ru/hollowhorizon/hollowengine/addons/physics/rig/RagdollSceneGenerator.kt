@@ -6,6 +6,9 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rig.GeneratedCompone
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.SceneGenerator
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.SceneMeshGeometry
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
+import ru.hollowhorizon.hollowengine.common.models.modelSource
+import ru.hollowhorizon.hollowengine.common.models.poseName
+import ru.hollowhorizon.hollowengine.common.models.poseParent
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
@@ -79,7 +82,7 @@ object RagdollSceneGenerator : SceneGenerator {
             globals[node]?.let { return it }
             if (node === root) return IDENTITY.also { globals[node] = it }
             check(visiting.add(node)) { "Cycle in SceneObject hierarchy" }
-            val local = if (node.modelSource != null) node.restTransform.matrixF else node.localTransform.matrixF
+            val local = node.localTransform.matrixF
             val parent = (node.poseParent ?: node.parent)?.let(::resolve)
             val result = parent?.mul(local, MutableMat4f()) ?: local
             globals[node] = result

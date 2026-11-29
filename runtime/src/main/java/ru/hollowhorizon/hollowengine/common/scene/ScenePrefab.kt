@@ -6,13 +6,13 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.UseSerializers
 import net.minecraft.nbt.CompoundTag
-import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.NbtIo
 import net.minecraft.nbt.SnbtPrinterTagVisitor
 import net.minecraft.nbt.Tag
 import net.minecraft.nbt.TagParser
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.migration.LegacySceneTreeMigration
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
@@ -97,7 +97,7 @@ class ScenePrefab private constructor(
         }
         val previousSource = owner.sceneSource
         val previousSyncOnly = owner.deferredSyncOnly
-        val previousDeferredOverrides = owner.unresolvedOverrides?.copy()
+        val previousDeferredOps = owner.unresolvedOps?.toList()
         if (base != null && owner.sceneSource?.location != base) {
             owner.deferredSyncOnly = syncOnly
             owner.setSceneSource(SceneSource(base))
@@ -113,7 +113,7 @@ class ScenePrefab private constructor(
             ).applyOps(owner, ops)
         } catch (failure: Exception) {
             if (base != null && owner.sceneSource != previousSource) {
-                owner.unresolvedOverrides = previousDeferredOverrides
+                owner.unresolvedOps = previousDeferredOps
                 owner.deferredSyncOnly = previousSyncOnly
                 owner.setSceneSource(previousSource)
             }
@@ -147,7 +147,7 @@ class ScenePrefab private constructor(
 
         internal fun readTag(tag: CompoundTag): ScenePrefab {
             if (!tag.contains("ops") && tag.contains("contents", Tag.TAG_COMPOUND.toInt())) {
-                return fromLegacyCompound(tag)
+                return LegacySceneTreeMigration.readLegacyPrefab(tag)
             }
             return NBTFormat.deserialize(serializer(), tag)
         }
@@ -155,37 +155,43 @@ class ScenePrefab private constructor(
         fun capture(owner: SceneObject): ScenePrefab {
             check(!owner.isRemoved && !owner.scene.isClosed) { "Cannot capture a removed scene object" }
             val baseLocation = owner.sceneSource?.location
-            val ops = ArrayList<PrefabOp>()
-            captureNode(owner, emptyList(), isRoot = true, ops)
-            return ScenePrefab(baseLocation, PrefabOpEditor.normalizeInternalAddresses(owner, ops))
+            val ops = SceneTreeData.captureOps(
+                owner = owner,
+                syncOnly = false,
+                includePendingSourceOps = true,
+            )
+            return ScenePrefab(baseLocation, SceneAddressRewriter.normalizeInternalAddresses(owner, ops))
         }
 
         internal fun insert(parent: SceneObject, id: UUID, data: CompoundTag, syncOnly: Boolean) {
-            val name = data.getString("name")
+            val payload = SceneTreeData.readPayload(data)
+            val name = payload.name.orEmpty()
             requireUniqueName(parent.children, name)
             require(parent.scene.resolve(SceneAddress(id)) == null) { "Duplicate scene object ID $id" }
-            val rootSource = SceneTreeData.readSource(data)
-            val ops = ArrayList<PrefabOp>()
+            val rootSource = payload.base
+            val ops = ArrayList<PrefabOp>(1 + payload.ops.size)
+            val poseTag = payload.pose?.let(SceneTreeData::writePose)
+            val enabled = payload.enabled ?: true
             ops += if (rootSource != null) {
                 PrefabOp.MountPrefab(
                     parent = emptyList(),
                     name = name,
                     prefab = rootSource.location,
-                    pose = data.get("pose") as? CompoundTag,
-                    enabled = !data.contains("enabled") || data.getBoolean("enabled"),
+                    pose = poseTag,
+                    enabled = enabled,
                     id = id,
                 )
             } else {
                 PrefabOp.AddNode(
                     parent = emptyList(),
                     name = name,
-                    pose = data.get("pose") as? CompoundTag,
-                    enabled = !data.contains("enabled") || data.getBoolean("enabled"),
+                    pose = poseTag,
+                    enabled = enabled,
                     id = id,
                 )
             }
             val rootSegment = ScenePathSegment(name, 1)
-            collectOpsFromTag(listOf(rootSegment), data, ops, includePlacement = false)
+            payload.ops.mapTo(ops) { it.replacePathPrefix(emptyList(), listOf(rootSegment)) }
             Application(
                 anchor = SceneAddress(id),
                 scene = parent.scene,
@@ -194,149 +200,6 @@ class ScenePrefab private constructor(
                 remapSelf = rootSource == null,
                 branchId = id,
             ).applyOps(parent, ops, createdRootPath = listOf(rootSegment))
-        }
-
-        private fun captureNode(
-            node: SceneObject,
-            path: List<ScenePathSegment>,
-            isRoot: Boolean,
-            ops: MutableList<PrefabOp>,
-        ) {
-            if (!isRoot && !node.isPersistent) return
-            if (node.createdId != null) {
-                if (!isRoot) {
-                    val poseTag = SceneTreeData.writePose(node.persistedPose)
-                    val childSource = node.sceneSource
-                    ops += if (childSource != null) {
-                        PrefabOp.MountPrefab(
-                            parent = path.dropLast(1),
-                            name = node.name,
-                            prefab = childSource.location,
-                            pose = poseTag,
-                            enabled = node.persistedNodeEnabled,
-                            id = checkNotNull(node.createdId),
-                        )
-                    } else {
-                        PrefabOp.AddNode(
-                            parent = path.dropLast(1),
-                            name = node.name,
-                            pose = poseTag,
-                            enabled = node.persistedNodeEnabled,
-                            id = checkNotNull(node.createdId),
-                        )
-                    }
-                }
-                if (node.sceneSource != null && !node.sourceReady) {
-                    node.pendingSourceOps?.mapTo(ops) { PrefabOpEditor.replacePathPrefix(it, emptyList(), path) }
-                }
-                for (removedId in node.removedDefaults.orEmpty()) {
-                    ops += PrefabOp.RemoveComponent(path, removedId)
-                }
-                for ((id, value) in node.persistedComponents()) {
-                    if (node.isUnchangedDefault(id, value)) continue
-                    SceneComponentData.encode(value, node.persistedComponentEnabled(id), syncOnly = false)?.let { encoded ->
-                        ops += PrefabOp.SetComponent(path, id, encoded)
-                    }
-                }
-                for (child in node.children) {
-                    if (!child.isPersistent) continue
-                    val childPath = path + segmentOf(child)
-                    captureNode(child, childPath, isRoot = false, ops)
-                }
-                return
-            }
-
-            // Imported node override
-            node.importedRestTransform?.let { pose ->
-                ops += PrefabOp.SetPose(path, SceneTreeData.writePose(pose))
-            }
-            if (node.persistedNodeEnabled != node.defaultEnabled) {
-                ops += PrefabOp.SetEnabled(path, node.persistedNodeEnabled)
-            }
-            if (!node.sourceManagedSources && node.sceneSource != null) {
-                ops += PrefabOp.SetSource(path, node.sceneSource?.location)
-            }
-            for (removedId in node.removedDefaults.orEmpty()) {
-                ops += PrefabOp.RemoveComponent(path, removedId)
-            }
-            for ((id, value) in node.persistedComponents()) {
-                if (node.isUnchangedDefault(id, value)) continue
-                SceneComponentData.encode(value, node.persistedComponentEnabled(id), syncOnly = false)?.let { encoded ->
-                    ops += PrefabOp.SetComponent(path, id, encoded)
-                }
-            }
-            for (child in node.children) {
-                if (!child.isPersistent) continue
-                captureNode(child, path + segmentOf(child), isRoot = false, ops)
-            }
-        }
-
-        private fun segmentOf(node: SceneObject): ScenePathSegment =
-            if (node.createdId != null) ScenePathSegment(node.name, 1)
-            else ScenePathSegment(node.name, checkNotNull(node.importedOccurrence))
-
-        private fun fromLegacyCompound(tag: CompoundTag): ScenePrefab {
-            val contents = tag.getCompound("contents")
-            val legacyBases = SceneTreeData.readLegacyBases(tag)
-            val rootSource = legacyBases.firstOrNull() ?: SceneTreeData.readSource(contents)
-            val ops = ArrayList<PrefabOp>()
-            collectOpsFromTag(emptyList(), contents, ops, includePlacement = false)
-            return ScenePrefab(rootSource?.location, ops)
-        }
-
-        internal fun collectOpsFromTag(
-            path: List<ScenePathSegment>,
-            nodeTag: CompoundTag,
-            ops: MutableList<PrefabOp>,
-            includePlacement: Boolean,
-        ) {
-            if (includePlacement) {
-                (nodeTag.get("pose") as? CompoundTag)?.let { poseTag ->
-                    ops += PrefabOp.SetPose(path, poseTag.copy())
-                }
-                if (nodeTag.contains("enabled")) {
-                    ops += PrefabOp.SetEnabled(path, nodeTag.getBoolean("enabled"))
-                }
-                SceneTreeData.readSource(nodeTag)?.let { source ->
-                    ops += PrefabOp.SetSource(path, source.location)
-                }
-            }
-            val removed = nodeTag.getList("removedComponents", Tag.TAG_STRING.toInt())
-            for (i in 0 until removed.size) {
-                val id = runCatching { UUID.fromString(removed.getString(i)) }.getOrNull() ?: continue
-                ops += PrefabOp.RemoveComponent(path, id)
-            }
-            (nodeTag.get("components") as? CompoundTag)?.let { components ->
-                for (key in components.allKeys) {
-                    val id = runCatching { UUID.fromString(key) }.getOrNull() ?: continue
-                    val entry = components.getCompound(key)
-                    ops += PrefabOp.SetComponent(path, id, entry.copy())
-                }
-            }
-            val children = nodeTag.getList("children", Tag.TAG_COMPOUND.toInt())
-            for (i in 0 until children.size) {
-                val childTag = children.getCompound(i)
-                val childName = childTag.getString("name")
-                if (childName.isBlank() || !childTag.hasUUID("id")) continue
-                val childId = childTag.getUUID("id")
-                val childSource = SceneTreeData.readSource(childTag)
-                val pose = childTag.get("pose") as? CompoundTag
-                val enabled = !childTag.contains("enabled") || childTag.getBoolean("enabled")
-                ops += if (childSource != null) {
-                    PrefabOp.MountPrefab(path, childName, childSource.location, pose, enabled, childId)
-                } else {
-                    PrefabOp.AddNode(path, childName, pose, enabled, childId)
-                }
-                collectOpsFromTag(path + ScenePathSegment(childName, 1), childTag, ops, includePlacement = false)
-            }
-            val overrides = nodeTag.getList("overrides", Tag.TAG_COMPOUND.toInt())
-            for (i in 0 until overrides.size) {
-                val overrideTag = overrides.getCompound(i)
-                val subPath = overrideTag.get("path")?.let { raw ->
-                    runCatching { NBTFormat.deserialize(SceneTreeData.importedPathSerializer, raw) }.getOrNull()
-                }?.takeIf { it.isNotEmpty() } ?: continue
-                collectOpsFromTag(path + subPath, overrideTag, ops, includePlacement = true)
-            }
         }
     }
 
@@ -490,12 +353,15 @@ class ScenePrefab private constructor(
                             }
                             val pose = requireNotNull(SceneTreeData.readPose(op.pose)) { "Invalid prefab pose" }
                             val prevTransform = TrsTransformF().set(node.localTransform)
-                            val prevRest = node.importedRestTransform
+                            val prevOverridden = node.createdId == null && node.isRestTransformOverridden()
                             rollback.addFirst {
-                                if (node.createdId == null) node.setImportedRestTransform(prevRest)
-                                node.localTransform.set(prevTransform)
+                                if (node.createdId == null) {
+                                    node.setRestTransformOverride(if (prevOverridden) prevTransform else null)
+                                } else {
+                                    node.localTransform.set(prevTransform)
+                                }
                             }
-                            if (node.createdId == null) node.setImportedRestTransform(pose)
+                            if (node.createdId == null) node.setRestTransformOverride(pose)
                             else node.localTransform.set(pose)
                         }
 
@@ -538,7 +404,7 @@ class ScenePrefab private constructor(
                                 } else {
                                     childIdsByPath
                                 }
-                                PrefabOpEditor.remapSelfAddresses(remappedCopy, baseAnchor, adjustedIds)
+                                SceneAddressRewriter.remapSelfAddresses(remappedCopy, baseAnchor, adjustedIds)
                                 remappedCopy
                             } else {
                                 op.component

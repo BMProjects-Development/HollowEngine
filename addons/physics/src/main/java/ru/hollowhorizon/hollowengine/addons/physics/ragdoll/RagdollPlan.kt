@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.addons.physics.rig.*
 import ru.hollowhorizon.hollowengine.addons.physics.rotatedInverse
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
+import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
@@ -54,9 +55,12 @@ class RagdollPlan(
             val bindGlobals = bindGlobalsOf(order)
             if (order.none { it.rigidBody() != null }) return fromSkeleton(target, spec, order, bindGlobals, allowed)
 
-            order.filter { it.rigidBody() != null && it.ragdollShape() == null }.takeIf { it.isNotEmpty() }?.let { bare ->
-                HollowEngine.LOGGER.warn("Bodies on {} have no colliders to be made of and are left out", bare.joinToString { it.poseName })
-            }
+            order.filter { it.rigidBody() != null && it.ragdollShape() == null }.takeIf { it.isNotEmpty() }
+                ?.let { bare ->
+                    HollowEngine.LOGGER.warn(
+                        "Bodies on {} have no colliders to be made of and are left out",
+                        bare.joinToString { it.poseName })
+                }
             return fromComponents(order, bindGlobals, allowed)
         }
 
@@ -65,8 +69,9 @@ class RagdollPlan(
             bindGlobals: Map<Int, Mat4f>,
             allowed: Set<Int>,
         ): RagdollPlan? {
-            val shapes = order.filter { it.poseIndex in allowed }
-                .mapNotNull { node -> node.ragdollShape()?.let { node to it } }.toMap()
+            val shapes =
+                order.filter { it.poseIndex in allowed }.mapNotNull { node -> node.ragdollShape()?.let { node to it } }
+                    .toMap()
             val bodies = order.filter { it in shapes }
             if (bodies.isEmpty()) return null
 
@@ -181,8 +186,9 @@ class RagdollPlan(
             if (joints.isNotEmpty()) return joints
 
             val hierarchy = target.poseNodesByIndex.values.filter { it.poseIndex >= MODEL_ROOT }
-            val jointsWithoutGeometry = hierarchy.filter { !it.source.hasMesh && !children[it.poseIndex].isNullOrEmpty() }
-                .mapTo(HashSet()) { it.poseIndex }
+            val jointsWithoutGeometry =
+                hierarchy.filter { !it.source.hasMesh && !children[it.poseIndex].isNullOrEmpty() }
+                    .mapTo(HashSet()) { it.poseIndex }
             if (jointsWithoutGeometry.isNotEmpty()) return jointsWithoutGeometry
 
             return hierarchy.mapTo(HashSet()) { it.poseIndex }

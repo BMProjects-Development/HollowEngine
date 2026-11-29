@@ -81,7 +81,7 @@ internal object VfxBranch {
     fun settingsEnabled(node: SceneObject): Boolean = settingsBinding(node)?.let(node::componentEnabled) ?: true
 
     internal fun nodeTransform(node: SceneObject): VfxTransform {
-        val pose = node.persistedPose
+        val pose = node.localTransform
         return VfxTransform(Vec3f(pose.translation), pose.rotation.eulerDegreesXyz(), Vec3f(pose.scale))
     }
 

@@ -43,7 +43,7 @@ internal object VfxSpace {
         rotation.set(0f, 0f, 0f, 1f)
         scale.set(Vec3f.ONES)
         for (i in scratch.lastIndex downTo 0) {
-            val local = scratch[i].localTransform
+            val local = scratch[i].liveTransform
             matrix.mul(local.matrixF)
             val rot = QuatF(rotation.x, rotation.y, rotation.z, rotation.w)
             rot.mul(local.rotation, rotation)

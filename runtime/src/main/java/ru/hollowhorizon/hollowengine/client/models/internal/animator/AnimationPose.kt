@@ -5,7 +5,8 @@ import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
 import ru.hollowhorizon.hollowengine.client.models.bedrock.Query
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose.Companion.mix
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.models.acceptsPose
+import ru.hollowhorizon.hollowengine.common.models.restTransform
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 class AnimationPose {
@@ -143,19 +144,20 @@ class BonePose(val node: Int) {
 
 fun applyAnimationPose(
     pose: AnimationPose,
-    nodes: Map<Int, SceneObject>,
+    target: PoseTarget,
     blendMode: LayerBlendMode,
     weight: Float,
     referencePose: AnimationPose? = null,
 ) {
     if (pose.isEmpty || weight <= 0f) return
     val clampedWeight = weight.coerceIn(0f, 1f)
+    val nodes = target.poseNodesByIndex
 
     pose.entries.forEach { (nodeIndex, bonePose) ->
         val runtimeNode = nodes[nodeIndex] ?: return@forEach
         if (!runtimeNode.acceptsPose) return@forEach
-        runtimeNode.isAnimated = true
-        val transform = runtimeNode.localTransform
+        target.markNodeAnimated(nodeIndex)
+        val transform = runtimeNode.editPose()
         val base = runtimeNode.restTransform
         val reference = referencePose?.get(nodeIndex)
         val boneWeight = clampedWeight * bonePose.cover.coerceIn(0f, 1f)
@@ -167,13 +169,7 @@ fun applyAnimationPose(
         transform.markDirty()
 
         bonePose.weights?.let { weights ->
-            blendWeights(
-                current = runtimeNode.morphWeights,
-                sampled = weights,
-                reference = reference?.weights ?: runtimeNode.baseMorphWeights,
-                blendMode = blendMode,
-                weight = boneWeight,
-            )
+            target.applyMorphWeights(nodeIndex, weights, reference?.weights, blendMode, boneWeight)
         }
     }
 }
@@ -219,7 +215,7 @@ private fun TrsTransformF.applyAdditive(
     }
 }
 
-private fun blendWeights(
+internal fun blendWeights(
     current: FloatArray,
     sampled: FloatArray,
     reference: FloatArray,

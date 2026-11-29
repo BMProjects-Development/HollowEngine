@@ -125,8 +125,8 @@ class HollowIdeVfxDocument private constructor(
     internal fun setNodeEnabled(address: SceneAddress, enabled: Boolean): Boolean {
         if (readOnly) return false
         val target = node(address) ?: return false
-        if (target.persistedNodeEnabled == enabled) return false
-        return editScene(SceneEdit.Enable(address, target.persistedNodeEnabled, enabled))
+        if (target.enabled == enabled) return false
+        return editScene(SceneEdit.Enable(address, target.enabled, enabled))
     }
 
     internal fun editNodePose(
@@ -324,7 +324,7 @@ class HollowIdeVfxDocument private constructor(
     }
 
     private fun snapshotNode(node: SceneObject): VfxNodeSnapshot =
-        VfxNodeSnapshot(node.persistedNodeEnabled, VfxBranch.nodeTransform(node), VfxBranch.surfaceSpec(node))
+        VfxNodeSnapshot(node.enabled, VfxBranch.nodeTransform(node), VfxBranch.surfaceSpec(node))
 
     private fun recordSnapshot(beforePrefab: ScenePrefab, label: UndoLabel? = null, mergeKey: String? = null) {
         history.record(
