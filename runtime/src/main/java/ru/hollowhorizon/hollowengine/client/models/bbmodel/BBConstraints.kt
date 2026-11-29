@@ -49,9 +49,9 @@ private class BBIKConstraint(
         if (links.any { !it.acceptsPose }) return
         val endRotation = links.last().modelRotation()
         links.forEach { link ->
-            val pose = link.editPose()
+            val pose = link.localTransform
             pose.rotation.set(link.restTransform.rotation)
-            pose.markDirty()
+            link.markPoseDirty()
         }
         val positions = links.map { it.modelMatrix().getTranslation() }
         val solution = IkSolver.solve(
@@ -62,7 +62,7 @@ private class BBIKConstraint(
             maxStretch = 1f,
         )
         val current = positions.map { MutableVec3f(it) }
-        val original = links.map { MutableQuatF(it.liveTransform.rotation) }
+        val original = links.map { MutableQuatF(it.localTransform.rotation) }
         var above: QuatF = links.first().poseParent?.modelRotation() ?: QuatF.IDENTITY
         for (i in 0 until links.lastIndex) {
             val turn =
@@ -71,15 +71,15 @@ private class BBIKConstraint(
                 current[j].set(current[i] + IkSolver.rotate(current[j] - current[i], turn))
             }
             val global = turn * (above * original[i])
-            val linkPose = links[i].editPose()
+            val linkPose = links[i].localTransform
             linkPose.rotation.set(above.inverted() * global)
-            linkPose.markDirty()
+            links[i].markPoseDirty()
             above = global
         }
         if (lockEndRotation) {
-            val endPose = links.last().editPose()
+            val endPose = links.last().localTransform
             endPose.rotation.set(above.inverted() * endRotation)
-            endPose.markDirty()
+            links.last().markPoseDirty()
         }
     }
 }

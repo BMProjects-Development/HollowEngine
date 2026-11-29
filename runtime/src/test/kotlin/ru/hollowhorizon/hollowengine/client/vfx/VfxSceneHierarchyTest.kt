@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
+import ru.hollowhorizon.hollowengine.common.scene.PrefabOp
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
@@ -96,8 +97,7 @@ class VfxSceneHierarchyTest {
             assertSame(parent, plane.parent)
             assertSame(plane, effect.owner.scene.resolve(address))
             assertEquals(6f, planeBehavior.worldMatrix.m03)
-            assertEquals(0f, plane.localTransform.translation.x)
-            assertEquals(3f, plane.liveTransform.translation.x)
+            assertEquals(3f, plane.localTransform.translation.x)
             val version = plane.worldVersion
             val draws = VfxDrawList()
             effect.collect(draws, Matrix4f())
@@ -246,15 +246,18 @@ class VfxSceneHierarchyTest {
 
             assertEquals(5f, marker.worldTransform.getTranslation().x, 1e-4f)
             assertFalse(marker.effectiveEnabled)
-            assertEquals(1f, marker.localTransform.translation.x, 1e-4f)
+            assertEquals(5f, marker.localTransform.translation.x, 1e-4f)
             assertTrue(marker.enabled)
-            val afterCaptured = ScenePrefab.capture(root)
-            assertEquals(initialCaptured.base, afterCaptured.base)
-            assertEquals(initialCaptured.ops, afterCaptured.ops)
 
             root.detach(clockId)
             assertEquals(1f, marker.worldTransform.getTranslation().x, 1e-4f)
             assertTrue(marker.effectiveEnabled)
+            val afterCaptured = ScenePrefab.capture(root)
+            assertEquals(initialCaptured.base, afterCaptured.base)
+            assertEquals(
+                initialCaptured.ops.filterNot { it is PrefabOp.SetComponent && it.id == clockId },
+                afterCaptured.ops,
+            )
         }
     }
 }

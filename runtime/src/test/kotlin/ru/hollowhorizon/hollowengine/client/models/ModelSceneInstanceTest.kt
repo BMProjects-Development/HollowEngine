@@ -217,9 +217,9 @@ class ModelSceneInstanceTest {
 
         first.resetPose()
         animator.applyTo(target, AnimatorEvaluationContext())
-        assertEquals(5f, first.node(listOf(ScenePathSegment("hand")))!!.liveTransform.translation.x)
-        assertEquals(0f, first.node(listOf(ScenePathSegment("leg")))!!.liveTransform.translation.x)
-        assertEquals(0f, second.node(listOf(ScenePathSegment("hand")))!!.liveTransform.translation.x)
+        assertEquals(5f, first.node(listOf(ScenePathSegment("hand")))!!.localTransform.translation.x)
+        assertEquals(0f, first.node(listOf(ScenePathSegment("leg")))!!.localTransform.translation.x)
+        assertEquals(0f, second.node(listOf(ScenePathSegment("hand")))!!.localTransform.translation.x)
 
         val montage = Montage(
             duration = 1f, bones = listOf(
@@ -235,7 +235,7 @@ class ModelSceneInstanceTest {
 
         first.node(listOf(ScenePathSegment("hand")))!!.setEnabled(false)
         animator.applyTo(target, AnimatorEvaluationContext())
-        assertEquals(5f, first.node(listOf(ScenePathSegment("hand")))!!.liveTransform.translation.x)
+        assertEquals(5f, first.node(listOf(ScenePathSegment("hand")))!!.localTransform.translation.x)
         scene.close()
     }
 
@@ -268,10 +268,10 @@ class ModelSceneInstanceTest {
 
         val pose = AnimationPose().apply { bone(0).translation = Vec3f(2f, 3f, 4f) }
         instance.applyPose(pose, LayerBlendMode.Override, 1f)
-        assertEquals(Vec3f(2f, 3f, 4f), hand.liveTransform.translation)
+        assertEquals(Vec3f(2f, 3f, 4f), hand.localTransform.translation)
         hand.setEnabled(false)
         instance.applyPose(AnimationPose(), LayerBlendMode.Override, 1f)
-        assertEquals(Vec3f(2f, 3f, 4f), hand.liveTransform.translation)
+        assertEquals(Vec3f(2f, 3f, 4f), hand.localTransform.translation)
         scene.close()
     }
 
@@ -296,7 +296,7 @@ class ModelSceneInstanceTest {
         instance.resetPose()
         footObject.setEnabled(false)
         applyRigConstraintsToPose(instance.poseNodes, AnimatorEvaluationContext())
-        assertEquals(Vec3f(0f, -1f, 0.01f), instance.node(listOf(ScenePathSegment("hip"), ScenePathSegment("knee")))!!.liveTransform.translation)
+        assertEquals(Vec3f(0f, -1f, 0.01f), instance.node(listOf(ScenePathSegment("hip"), ScenePathSegment("knee")))!!.localTransform.translation)
         scene.close()
     }
 

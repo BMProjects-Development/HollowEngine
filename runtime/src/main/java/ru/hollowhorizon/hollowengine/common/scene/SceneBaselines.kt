@@ -18,7 +18,7 @@ internal class MountedNodeBaseline {
     var enclosingDefaultComponents: MutableSet<UUID>? = null
     var defaultEnabled: Boolean = true
     var defaultRestTransform: TrsTransformF? = null
-    var restTransformOverridden: Boolean = false
+    var restTransformOverride: TrsTransformF? = null
 
     fun isEmpty(): Boolean =
         defaultComponents == null &&
@@ -27,7 +27,7 @@ internal class MountedNodeBaseline {
             enclosingDefaultComponents == null &&
             defaultEnabled &&
             defaultRestTransform == null &&
-            !restTransformOverridden
+            restTransformOverride == null
 }
 
 internal class SceneNodeBaselines : AutoCloseable {
@@ -123,11 +123,14 @@ internal val SceneObject.defaultEnabled: Boolean
 internal val SceneObject.defaultRestTransform: TrsTransformF?
     get() = baselineOrNull()?.defaultRestTransform
 
+internal val SceneObject.restTransformOverride: TrsTransformF?
+    get() = baselineOrNull()?.restTransformOverride
+
 internal fun SceneObject.isRestTransformOverridden(): Boolean {
     val baseline = baselineOrNull() ?: return false
-    if (!baseline.restTransformOverridden) return false
+    val override = baseline.restTransformOverride ?: return false
     val base = baseline.defaultRestTransform ?: modelSource?.restTransform
-    return base == null || !localTransform.hasSamePoseAs(base)
+    return base == null || !override.hasSamePoseAs(base)
 }
 
 internal fun SceneObject.removeDefaultComponentInMutation(id: UUID, failures: SceneFailures) {
@@ -166,8 +169,8 @@ internal fun SceneObject.setDefaultRestTransform(transform: TrsTransformF?) {
     } else {
         ensureBaseline().defaultRestTransform = TrsTransformF().set(transform)
     }
-    if (baselineOrNull()?.restTransformOverridden != true) {
-        syncLocalTransformFromBaseline(defaultRestTransform ?: modelSource?.restTransform ?: IDENTITY_TRANSFORM)
+    if (baselineOrNull()?.restTransformOverride == null) {
+        setRuntimeTransform(defaultRestTransform ?: modelSource?.restTransform ?: IDENTITY_TRANSFORM)
     }
     markBranchChanged()
 }
@@ -177,17 +180,17 @@ internal fun SceneObject.setRestTransformOverride(transform: TrsTransformF?) = s
     require(createdId == null && !isSynthetic) { "Rest overrides require an imported scene object" }
     val base = defaultRestTransform ?: modelSource?.restTransform
     if (transform == null || (base != null && transform.hasSamePoseAs(base))) {
-        val hadOverride = baselineOrNull()?.restTransformOverridden == true
+        val hadOverride = baselineOrNull()?.restTransformOverride != null
         baselineOrNull()?.let {
-            it.restTransformOverridden = false
+            it.restTransformOverride = null
             pruneBaseline()
         }
         val effective = base ?: IDENTITY_TRANSFORM
         val changed = !localTransform.hasSamePoseAs(effective)
-        if (changed) syncLocalTransformFromBaseline(effective)
+        if (changed) setRuntimeTransform(effective)
         if ((hadOverride || changed) && isPersistent) markBranchChanged()
     } else {
-        ensureBaseline().restTransformOverridden = true
+        ensureBaseline().restTransformOverride = TrsTransformF().set(transform)
         localTransform.set(transform)
         if (isPersistent) markBranchChanged()
     }

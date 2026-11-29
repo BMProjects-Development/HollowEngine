@@ -9,10 +9,9 @@ object PosePriorities {
     const val EXTRA_LAYERS = 100
     const val MONTAGE = 200
     const val PROCEDURAL = 300
-    const val RIG_POSE = 400
-    const val CONSTRAINT = 500
-    const val IK = 600
-    const val PHYSICS = 700
+    const val CONSTRAINT = 400
+    const val IK = 500
+    const val PHYSICS = 600
 }
 
 /** One evaluation stage in a [PosePipeline], ordered by ascending [priority]. */

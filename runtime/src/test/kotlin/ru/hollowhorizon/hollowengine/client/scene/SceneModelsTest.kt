@@ -211,7 +211,7 @@ class SceneModelsTest {
                             val context = AnimatorEvaluationContext().apply { gameTime = 0.5f }
                             animRuntime.advance(context, frame = 2L)
                             assertEquals(2L, animRuntime.driver.posedFrame)
-                            assertEquals(2f, flowA.findNode("bone_a")!!.liveTransform.translation.y, 0.05f)
+                            assertEquals(2f, flowA.findNode("bone_a")!!.localTransform.translation.y, 0.05f)
 
                             // Retargeting switches the bound mount, unbinds the previous one, and resets the driver.
                             sibling.setComponent(
@@ -224,7 +224,7 @@ class SceneModelsTest {
 
                             animRuntime.advance(context, frame = 3L)
                             assertEquals(3L, animRuntime.driver.posedFrame)
-                            assertEquals(2f, flowB.findNode("bone_b")!!.liveTransform.translation.y, 0.05f)
+                            assertEquals(2f, flowB.findNode("bone_b")!!.localTransform.translation.y, 0.05f)
                         }
                     }
                     ownNode.detach(ownAnimatorId)
@@ -305,7 +305,7 @@ class SceneModelsTest {
                     assertEquals(listOf(montageLayer), mount.activeMontageLayers())
 
                     animRuntime.advance(AnimatorEvaluationContext().apply { gameTime = 0.5f }, frame = 1L)
-                    assertEquals(3f, mount.findNode("bone")!!.liveTransform.translation.y, 0.05f)
+                    assertEquals(3f, mount.findNode("bone")!!.localTransform.translation.y, 0.05f)
 
                     montageNode.detach(montageId)
                     assertTrue(mount.activeMontageLayers().isEmpty())
@@ -421,12 +421,12 @@ class SceneModelsTest {
 
                     mount.poseDriver.update(mount, AnimatorEvaluationContext().apply { gameTime = 0.5f }, frame = 2L)
                     assertEquals(listOf(1, 2), calls)
-                    assertEquals(4f, mount.findNode("bone")!!.liveTransform.translation.x, 0.01f)
+                    assertEquals(4f, mount.findNode("bone")!!.localTransform.translation.x, 0.01f)
 
                     mount.posePipeline.unregister("custom_post")
                     mount.poseDriver.update(mount, AnimatorEvaluationContext().apply { gameTime = 1.0f }, frame = 3L)
                     assertEquals(listOf(1, 2, 1), calls)
-                    assertEquals(2f, mount.findNode("bone")!!.liveTransform.translation.x, 0.01f)
+                    assertEquals(2f, mount.findNode("bone")!!.localTransform.translation.x, 0.01f)
                 }
             }
         } finally {

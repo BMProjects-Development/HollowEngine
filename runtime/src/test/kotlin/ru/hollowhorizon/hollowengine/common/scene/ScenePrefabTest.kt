@@ -136,13 +136,13 @@ class ScenePrefabTest {
             }
             second.setModelSource(asset)
             prefab.applyTo(target)
-            second.editPose().translate(5f, 0f, 0f)
+            second.localTransform.translate(5f, 0f, 0f)
             PoseTarget(mapOf(0 to second), emptyMap()).resetPose()
 
             assertTrue(first.components.isEmpty())
             assertEquals(Label("held object"), second.component(label))
             assertEquals(3f, second.localTransform.translation.x)
-            assertEquals(3f, second.liveTransform.translation.x)
+            assertEquals(3f, second.localTransform.translation.x)
             assertEquals(0f, asset.restTransform.translation.x)
 
             val incomplete = scene.create("incomplete")

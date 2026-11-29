@@ -44,7 +44,7 @@ class RagdollPoseTests {
     private fun globalsOf(target: PoseTarget): Map<Int, Mat4f> {
         val globals = HashMap<Int, Mat4f>()
         target.poseNodesByIndex.values.sortedBy { depthOf(it) }.forEach { node ->
-            val local = node.liveTransform.matrixF
+            val local = node.localTransform.matrixF
             val parent = node.poseParent?.let { globals[it.poseIndex] }
             globals[node.poseIndex] = parent?.mul(local, MutableMat4f()) ?: MutableMat4f().set(local)
         }

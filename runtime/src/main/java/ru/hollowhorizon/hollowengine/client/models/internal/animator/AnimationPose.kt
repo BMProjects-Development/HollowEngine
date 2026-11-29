@@ -157,7 +157,7 @@ fun applyAnimationPose(
         val runtimeNode = nodes[nodeIndex] ?: return@forEach
         if (!runtimeNode.acceptsPose) return@forEach
         target.markNodeAnimated(nodeIndex)
-        val transform = runtimeNode.editPose()
+        val transform = runtimeNode.localTransform
         val base = runtimeNode.restTransform
         val reference = referencePose?.get(nodeIndex)
         val boneWeight = clampedWeight * bonePose.cover.coerceIn(0f, 1f)
@@ -166,7 +166,7 @@ fun applyAnimationPose(
             LayerBlendMode.Override -> transform.applyOverride(bonePose, base, boneWeight)
             LayerBlendMode.Additive -> transform.applyAdditive(bonePose, reference, boneWeight)
         }
-        transform.markDirty()
+        runtimeNode.markPoseDirty()
 
         bonePose.weights?.let { weights ->
             target.applyMorphWeights(nodeIndex, weights, reference?.weights, blendMode, boneWeight)

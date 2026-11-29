@@ -505,7 +505,7 @@ class SceneEditTest {
             val startBranchRevision = root.branchRevision
             val startWorldVersion = bone.worldVersion
 
-            bone.editPose().translate(2f, 0f, 0f)
+            bone.setRuntimeTransform(TrsTransformF().translate(2f, 0f, 0f))
             assertEquals(2f, bone.worldTransform.getTranslation().x)
             assertNotEquals(startWorldVersion, bone.worldVersion)
             assertEquals(startBranchRevision, root.branchRevision)

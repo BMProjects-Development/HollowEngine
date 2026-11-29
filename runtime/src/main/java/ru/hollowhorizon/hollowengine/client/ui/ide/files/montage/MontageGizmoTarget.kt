@@ -24,7 +24,7 @@ internal class MontageBoneGizmoTarget(
     private val boneName: String = if (boneNode.modelSource != null) boneNode.poseName else boneNode.name,
 ) : GizmoTarget {
     private val startPose = session.bonePose(boneName)
-    private val startLocal = TrsTransformF().set(boneNode.liveTransform)
+    private val startLocal = TrsTransformF().set(boneNode.localTransform)
     private val parentWorldRotation = boneNode.parent?.let(::worldRotationOf) ?: QuatF.IDENTITY
     private val worldToParent = boneNode.parent?.worldTransform?.let { parentMatrix ->
         MutableMat4f().takeIf(parentMatrix::invert)
@@ -83,7 +83,7 @@ internal class MontageBoneGizmoTarget(
         var combined = QuatF.IDENTITY
         val chain = generateSequence(target) { it.parent }.toList().asReversed()
         for (item in chain) {
-            combined *= item.liveTransform.rotation
+            combined *= item.localTransform.rotation
         }
         return combined
     }

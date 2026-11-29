@@ -24,7 +24,7 @@ internal class MontageScenePlayer {
     private val modifiedComponents = LinkedHashSet<ComponentKey>()
     private val overriddenComponentEnabled = LinkedHashSet<ComponentKey>()
     private val overriddenNodeEnabled = LinkedHashSet<SceneObject>()
-    private val overriddenNodePoses = LinkedHashSet<SceneObject>()
+    private val overriddenNodePoses = LinkedHashMap<SceneObject, TrsTransformF>()
     private val overriddenModelVisibility = LinkedHashSet<SceneObject>()
 
     val isActive: Boolean
@@ -131,8 +131,11 @@ internal class MontageScenePlayer {
                     is PrefabOp.SetPose -> {
                         val node = resolveOpNode(root, op.path, createdByPath) ?: continue
                         val pose = SceneTreeData.readPose(op.pose) ?: continue
-                        node.setPose(pose)
-                        if (node.isPersistent) frameNodePoses += node
+                        if (node.isPersistent) {
+                            overriddenNodePoses.getOrPut(node) { TrsTransformF().set(node.localTransform) }
+                            frameNodePoses += node
+                        }
+                        node.setRuntimeTransform(pose)
                     }
 
                     is PrefabOp.SetEnabled -> {
@@ -278,7 +281,7 @@ internal class MontageScenePlayer {
         }
         frameSpawned += id
         if (pose != null) {
-            node.setPose(pose)
+            node.setRuntimeTransform(pose)
         }
         if (enabled != null && node.effectiveEnabled != enabled) {
             node.setRuntimeEnabled(enabled)
@@ -320,17 +323,13 @@ internal class MontageScenePlayer {
     }
 
     private fun restoreNodePoses(keep: Set<SceneObject>) {
-        if (overriddenNodePoses.isEmpty()) {
-            overriddenNodePoses.addAll(keep)
-            return
-        }
-        for (node in overriddenNodePoses.filter { it !in keep }.toList()) {
-            overriddenNodePoses.remove(node)
+        if (overriddenNodePoses.isEmpty()) return
+        for (node in overriddenNodePoses.keys.filter { it !in keep }.toList()) {
+            val saved = overriddenNodePoses.remove(node) ?: continue
             if (!node.isRemoved && !node.scene.isClosed) {
-                node.clearPose()
+                node.setRuntimeTransform(saved)
             }
         }
-        overriddenNodePoses.addAll(keep)
     }
 
     private fun restoreComponentEnabled(keep: Set<ComponentKey>) {

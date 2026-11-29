@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.models.ModelNodeSource
 import ru.hollowhorizon.hollowengine.common.models.modelMatrix
 import ru.hollowhorizon.hollowengine.common.models.modelRotation
+import ru.hollowhorizon.hollowengine.common.models.restTransform
 import ru.hollowhorizon.hollowengine.common.models.setModelSource
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableQuatF
@@ -38,12 +39,12 @@ class SceneModelPoseTest {
         target.resetPose()
         assertEquals(version, node.localTransform.modCount)
 
-        node.editPose().translate(4f, 0f, 0f)
+        node.localTransform.translate(4f, 0f, 0f)
         target.resetPose()
-        assertEquals(Vec3f(1f, 0f, 0f), node.liveTransform.translation)
-        node.localTransform.translate(0f, 2f, 0f)
+        assertEquals(Vec3f(1f, 0f, 0f), node.localTransform.translation)
+        definition.baseTransform.translate(0f, 2f, 0f)
         target.resetPose()
-        assertEquals(Vec3f(1f, 2f, 0f), node.liveTransform.translation)
+        assertEquals(Vec3f(1f, 2f, 0f), node.localTransform.translation)
         scene.close()
     }
 
@@ -81,8 +82,8 @@ class SceneModelPoseTest {
             applyAnimationPose(pose, existingTarget, mode, 0.5f, reference)
             applyAnimationPose(pose, sceneTarget, mode, 0.5f, reference)
 
-            assertEquals(existing.liveTransform.translation, node.liveTransform.translation)
-            assertEquals(existing.liveTransform.scale, node.liveTransform.scale)
+            assertEquals(existing.localTransform.translation, node.localTransform.translation)
+            assertEquals(existing.localTransform.scale, node.localTransform.scale)
             assertContentEquals(existingTarget.morphWeights(7), sceneTarget.morphWeights(7))
             rendered.close()
             scene.close()
@@ -127,9 +128,9 @@ class SceneModelPoseTest {
 
         applyAnimationPose(animation, firstTarget, LayerBlendMode.Override, 1f)
 
-        assertEquals(Vec3f(3f, 3f, 0f), first.liveTransform.translation)
-        assertEquals(Vec3f(1f, 0f, 0f), first.localTransform.translation)
-        assertEquals(Vec3f(1f, 0f, 0f), second.liveTransform.translation)
+        assertEquals(Vec3f(3f, 3f, 0f), first.localTransform.translation)
+        assertEquals(Vec3f(1f, 0f, 0f), first.restTransform.translation)
+        assertEquals(Vec3f(1f, 0f, 0f), second.localTransform.translation)
         assertContentEquals(floatArrayOf(1f, 0f), firstTarget.morphWeights(7))
         assertContentEquals(sourceWeights, secondTarget.morphWeights(7))
         assertTrue(firstTarget.isNodeAnimated(7))
@@ -139,16 +140,16 @@ class SceneModelPoseTest {
 
         first.setEnabled(false)
         firstTarget.resetPose()
-        assertEquals(Vec3f(3f, 3f, 0f), first.liveTransform.translation)
+        assertEquals(Vec3f(3f, 3f, 0f), first.localTransform.translation)
         animation.bone(7).translation = Vec3f(9f, 0f, 0f)
         applyAnimationPose(animation, firstTarget, LayerBlendMode.Override, 1f)
-        assertEquals(Vec3f(3f, 3f, 0f), first.liveTransform.translation)
+        assertEquals(Vec3f(3f, 3f, 0f), first.localTransform.translation)
         first.setEnabled(true)
         firstTarget.resetPose()
-        assertEquals(Vec3f(1f, 0f, 0f), first.liveTransform.translation)
+        assertEquals(Vec3f(1f, 0f, 0f), first.localTransform.translation)
         assertContentEquals(sourceWeights, firstTarget.morphWeights(7))
         applyAnimationPose(animation, firstTarget, LayerBlendMode.Override, 1f)
-        assertEquals(Vec3f(10f, 0f, 0f), first.liveTransform.translation)
+        assertEquals(Vec3f(10f, 0f, 0f), first.localTransform.translation)
     }
 
     @Test

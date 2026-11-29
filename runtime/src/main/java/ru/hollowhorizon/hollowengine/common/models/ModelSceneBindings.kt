@@ -35,7 +35,8 @@ val SceneObject.source: ModelNodeSource get() = checkNotNull(modelSource) { "Sce
 val SceneObject.poseIndex: Int get() = source.index
 val SceneObject.poseName: String get() = source.name ?: "Node_$poseIndex"
 val SceneObject.poseParent: SceneObject? get() = physicalParent?.takeIf { it.modelSource != null }
-val SceneObject.restTransform: TrsTransformF get() = localTransform
+val SceneObject.restTransform: TrsTransformF
+    get() = restTransformOverride ?: defaultRestTransform ?: modelSource?.restTransform ?: localTransform
 val SceneObject.acceptsPose: Boolean
     get() {
         val binding = modelBinding() ?: return false
@@ -49,12 +50,12 @@ internal fun SceneObject.setModelSource(source: ModelNodeSource) {
     require(source.restTransform !== localTransform) { "The rest transform must not alias the scene object's pose" }
     scene.extension(::SceneModelIndex).bind(this, source)
     if (!isRestTransformOverridden()) {
-        defaultRestTransform?.let(::syncLocalTransformFromBaseline)
+        defaultRestTransform?.let(::setRuntimeTransform)
     }
 }
 
 internal fun SceneObject.clearModelSource() {
-    clearPose()
+    setRuntimeTransform(restTransform)
     scene.extensionOrNull<SceneModelIndex>()?.unbind(this)
 }
 

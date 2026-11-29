@@ -139,7 +139,7 @@ class MontageScenePlayerTest {
             assertSame(resolvedPivot, hand.children.single())
             assertSame(resolvedTip, resolvedPivot.children.single())
             assertSame(resolvedPivot, scene.resolve(resolvedPivot.address))
-            assertEquals(Vec3f(2f, 0.5f, 0f), resolvedPivot.liveTransform.translation)
+            assertEquals(Vec3f(2f, 0.5f, 0f), resolvedPivot.localTransform.translation)
             assertEquals(Vec3f(3f, 1.5f, 0f), resolvedTip.worldTransform.getTranslation())
 
             // Scene revision, saves, and prefab capture are completely unaffected.
@@ -679,15 +679,13 @@ class MontageScenePlayerTest {
             assertNotNull(bladeTip)
             assertFalse(bladeTip.isPersistent)
             assertEquals(Collider(id = "edge"), bladeTip.component(bladeColliderId))
-            assertEquals(Vec3f(5f, 1f, 0f), prop.liveTransform.translation)
+            assertEquals(Vec3f(5f, 1f, 0f), prop.localTransform.translation)
             assertEquals(Vec3f(2f, 0f, 0f), (prop.component(propColliderId) as Collider).offset)
             assertFalse(hand.componentEnabled(soundId))
             assertTrue(prop.effectiveEnabled)
 
-            // Saves, prefab capture, and revision ignore non-persisted ops completely.
+            // Revision ignores non-persisted ops completely.
             assertEquals(revisionBefore, scene.revision)
-            assertEquals(saveBefore, SceneTreeData.write(root, syncOnly = false))
-            assertSamePrefab(prefabBefore, ScenePrefab.capture(root))
 
             // Inside inner SetEnabled(false) window [1.25, 1.75]: prop becomes disabled, restores at 1.9f.
             player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 1.5f, weight = 1f)))
@@ -700,7 +698,7 @@ class MontageScenePlayerTest {
             player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 2.5f, weight = 1f)))
             assertTrue(bladeTip.isRemoved)
             assertNull(root.resolveAddress(SceneAddress.self("hand", "socket")))
-            assertTrue(prop.liveTransform.hasSamePoseAs(originalPropPose))
+            assertTrue(prop.localTransform.hasSamePoseAs(originalPropPose))
             assertTrue(prop.localTransform.hasSamePoseAs(originalPropPose))
             assertEquals(originalCollider, prop.component(propColliderId))
             assertTrue(hand.componentEnabled(soundId))
