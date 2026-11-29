@@ -96,7 +96,6 @@ class SceneObject internal constructor(
     private var cachedWorldVersion: Int = 0
     private var inheritedVersion: Int = 0
     private var hasInheritedVersion: Boolean = false
-    private var poseTransform: TrsTransformF? = null
 
     internal val worldVersion: Int
         get() {
@@ -111,26 +110,31 @@ class SceneObject internal constructor(
             if (isPersistent) markBranchChanged()
         }
 
-        fun copyBaseline(value: TrsTransformF) {
-            translation.set(value.translation)
-            rotation.set(value.rotation)
-            scale.set(value.scale)
+        fun markPoseDirty() {
             super.markDirty()
             worldTransformDirty = true
         }
-    }
 
-    /** Authored local transform. Use transform methods or call markDirty() after changing its mutable vectors directly. */
-    val localTransform: TrsTransformF get() = localTransformState
-
-    internal fun syncLocalTransformFromBaseline(value: TrsTransformF) {
-        if (!localTransformState.hasSamePoseAs(value)) {
-            localTransformState.copyBaseline(value)
+        fun copyRuntime(value: TrsTransformF) {
+            translation.set(value.translation)
+            rotation.set(value.rotation)
+            scale.set(value.scale)
+            markPoseDirty()
         }
     }
 
-    /** Live local transform reflecting any transient [poseTransform] override, or [localTransform] otherwise. */
-    val liveTransform: TrsTransformF get() = poseTransform ?: localTransform
+    /** Local transform of this scene object. Use transform methods or call markDirty() after changing its mutable vectors directly. */
+    val localTransform: TrsTransformF get() = localTransformState
+
+    internal fun markPoseDirty() {
+        localTransformState.markPoseDirty()
+    }
+
+    internal fun setRuntimeTransform(value: TrsTransformF) {
+        if (!localTransformState.hasSamePoseAs(value)) {
+            localTransformState.copyRuntime(value)
+        }
+    }
 
     /** Cached live view; copy it when the matrix must remain unchanged after later scene updates. */
     val worldTransform: Mat4f
@@ -147,8 +151,8 @@ class SceneObject internal constructor(
             val parentTransform = physicalParent?.worldTransform ?: external?.matrix
             val result = cachedWorldTransform ?: MutableMat4f().also { cachedWorldTransform = it }
             if (worldTransformDirty) {
-                if (parentTransform == null) result.set(liveTransform.matrixF)
-                else result.set(parentTransform).mul(liveTransform.matrixF)
+                if (parentTransform == null) result.set(localTransform.matrixF)
+                else result.set(parentTransform).mul(localTransform.matrixF)
                 worldTransformDirty = false
                 cachedWorldVersion++
                 markChildrenWorldDirty()
@@ -185,30 +189,6 @@ class SceneObject internal constructor(
             node = node.physicalParent
         }
         if (bumpSceneRevision && !nonPersistentBranch) scene.markChanged()
-    }
-
-    internal fun editPose(): TrsTransformF = poseTransform ?: object : TrsTransformF() {
-        override fun markDirty() {
-            super.markDirty()
-            worldTransformDirty = true
-        }
-    }.apply { set(localTransform) }.also {
-        poseTransform = it
-        worldTransformDirty = true
-        markChildrenWorldDirty()
-    }
-
-    internal fun setPose(value: TrsTransformF) {
-        if (poseTransform == null && localTransform.hasSamePoseAs(value)) return
-        val target = editPose()
-        if (!target.hasSamePoseAs(value)) target.set(value)
-    }
-
-    internal fun clearPose() {
-        if (poseTransform == null) return
-        poseTransform = null
-        worldTransformDirty = true
-        markChildrenWorldDirty()
     }
 
     fun rename(value: String) = scene.mutate {
@@ -500,7 +480,6 @@ class SceneObject internal constructor(
         observer = null
         runtimeEnabled = null
         runtimeVisible = null
-        poseTransform = null
         cachedWorldTransform = null
         worldTransformDirty = true
         clearBaselines()

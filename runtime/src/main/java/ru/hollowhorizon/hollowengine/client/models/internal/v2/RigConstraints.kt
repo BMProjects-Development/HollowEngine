@@ -131,14 +131,14 @@ private fun solveChain(
     val stretch = 1f + (solution.stretch - 1f) * weight
     if (stretch != 1f) {
         for (i in 1..links.lastIndex) {
-            val pose = links[i].editPose()
+            val pose = links[i].localTransform
             pose.translation.set(Vec3f(pose.translation) * stretch)
-            pose.markDirty()
+            links[i].markPoseDirty()
         }
     }
     if (chain.stretch > 1f) stretchGeometry(links, stretch)
 
-    val original = links.map { MutableQuatF(it.liveTransform.rotation) }
+    val original = links.map { MutableQuatF(it.localTransform.rotation) }
     val endRotation = links.last().modelRotation()
     val solved = arrayOfNulls<QuatF>(links.size)
     val current = joints.map { MutableVec3f(it) }
@@ -159,9 +159,9 @@ private fun solveChain(
 
     links.forEachIndexed { i, node ->
         val turn = solved[i] ?: return@forEachIndexed
-        val pose = node.editPose()
+        val pose = node.localTransform
         pose.rotation.set(original[i].mix(turn, weight).norm())
-        pose.markDirty()
+        node.markPoseDirty()
     }
 }
 
@@ -215,7 +215,7 @@ private fun stretchBranches(
     for (i in 0 until links.lastIndex) {
         val bone = links[i]
         val next = links[i + 1]
-        val along = Vec3f(next.liveTransform.translation)
+        val along = Vec3f(next.localTransform.translation)
         if (along.length() < 1e-5f) continue
         val axis = along.normed()
         val scale =
@@ -225,10 +225,10 @@ private fun stretchBranches(
         if (factor == 1f) continue
         bone.physicalChildren.forEach { child ->
             if (child === next || !child.acceptsPose || child.physicalChildren.any { it.modelSource != null }) return@forEach
-            val transform = child.editPose()
+            val transform = child.localTransform
             transform.translation.set(Vec3f(transform.translation) * scale)
             transform.scale.set(Vec3f(transform.scale) * scale)
-            transform.markDirty()
+            child.markPoseDirty()
         }
     }
 }

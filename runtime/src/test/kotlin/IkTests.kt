@@ -128,8 +128,8 @@ class IkTests {
             val foot = definition(2, "foot", Vec3f(0f, -1f, 0f))
             val knee = definition(1, "knee", Vec3f(0f, -1f, 0.05f), foot)
             return renderModelNode(definition(0, "hip", Vec3f.ZERO, knee)).also { hip ->
-                hip.editPose().translation.set(Vec3f(0f, -0.3f, 0f))
-                hip.editPose().markDirty()
+                hip.localTransform.translation.set(Vec3f(0f, -0.3f, 0f))
+                hip.localTransform.markDirty()
                 hip.walkPoseNodes().single { it.poseName == "foot" }.attach(
                     IkChain(ground = true),
                     persistent = false,
@@ -154,8 +154,8 @@ class IkTests {
         val foot = definition(2, "foot", Vec3f(0f, -1f, 0.1f))
         val knee = definition(1, "knee", Vec3f(0f, -1f, -0.1f), foot)
         val hip = renderModelNode(definition(0, "hip", Vec3f.ZERO, knee)).apply {
-            editPose().translation.set(Vec3f(0f, -0.5f, 0f))
-            editPose().markDirty()
+            localTransform.translation.set(Vec3f(0f, -0.5f, 0f))
+            localTransform.markDirty()
         }
         val pole = hip.scene.create("front").apply { localTransform.translate(0f, -1f, 3f) }
         val nodes = hip.walkPoseNodes().associateBy { it.poseName }

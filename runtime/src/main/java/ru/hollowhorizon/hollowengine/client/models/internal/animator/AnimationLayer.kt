@@ -86,7 +86,7 @@ class PoseTarget(
         animatedNodes.clear()
         for ((index, node) in poseNodesByIndex) {
             if (!node.acceptsPose) continue
-            node.clearPose()
+            node.setRuntimeTransform(node.restTransform)
             node.resetMeshMorphWeights()
             fallbackMorphs[index]?.let { state ->
                 if (state.current.isNotEmpty()) state.base.copyInto(state.current)

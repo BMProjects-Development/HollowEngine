@@ -124,7 +124,7 @@ class BlockBenchMolangTests {
         fun sample(animator: ModelAnimator, ticks: Float): Vec3f {
             fixture.target.resetPose()
             animator.applyTo(fixture.target, context(ticks))
-            return Vec3f(fixture.node.liveTransform.translation)
+            return Vec3f(fixture.node.localTransform.translation)
         }
 
         val first = animator()
@@ -134,10 +134,10 @@ class BlockBenchMolangTests {
         val shared = context()
         fixture.target.resetPose()
         first.applyTo(fixture.target, shared)
-        assertEquals(3f, fixture.node.liveTransform.translation.x)
+        assertEquals(3f, fixture.node.localTransform.translation.x)
         fixture.target.resetPose()
         animator().applyTo(fixture.target, shared)
-        assertEquals(1f, fixture.node.liveTransform.translation.x)
+        assertEquals(1f, fixture.node.localTransform.translation.x)
     }
 
     @Test

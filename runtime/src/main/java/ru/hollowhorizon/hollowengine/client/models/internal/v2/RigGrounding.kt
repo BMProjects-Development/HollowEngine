@@ -141,9 +141,9 @@ private fun lower(node: SceneObject, drop: Float) {
         if (!inverse.invert()) return
         inverse.transform(down, 0f, MutableVec3f())
     } ?: down
-    val pose = node.editPose()
+    val pose = node.localTransform
     pose.translation.set(Vec3f(pose.translation) + local)
-    pose.markDirty()
+    node.markPoseDirty()
 }
 
 /** How far down a pelvis goes at most, as a share of the shortest leg standing on it. */

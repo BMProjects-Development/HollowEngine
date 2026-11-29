@@ -128,13 +128,13 @@ class MontageTests {
     @Test
     fun `the first clip fading in blends from the pose the montage is played over`() {
         val montage = Montage(duration = 1f, clips = listOf(MontageClip("a", "walk", length = 1f, fadeIn = 0.2f)))
-        leg.editPose().translation.set(Vec3f(10f, 0f, 0f))
+        leg.localTransform.translation.set(Vec3f(10f, 0f, 0f))
 
         applyAnimationPose(
             MontageSampler.sample(montage, 0.1f, target, setOf(0)), target, LayerBlendMode.Override, 1f
         )
 
-        assertEquals((10f + 0.1f) / 2f, leg.liveTransform.translation.x, 1e-4f)
+        assertEquals((10f + 0.1f) / 2f, leg.localTransform.translation.x, 1e-4f)
     }
 
     @Test

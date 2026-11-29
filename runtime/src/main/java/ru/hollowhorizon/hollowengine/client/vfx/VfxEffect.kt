@@ -458,7 +458,7 @@ class VfxEffect(
             val nextNodeSet = collectedNodes.toHashSet()
             for (node in previousNodes) {
                 if (node !in nextNodeSet && !node.isRemoved) {
-                    node.clearPose()
+                    savedNodePoses.remove(node)?.let(node::setRuntimeTransform)
                     node.setRuntimeEnabled(null)
                 }
             }
@@ -478,7 +478,7 @@ class VfxEffect(
             readsLightFlag = collectedBehaviors.any { it.readsLight }
 
             collectedBehaviors.forEach(VfxBehaviorComponent<*>::clearDriveFlags)
-            timeline = VfxTimelinePlayer(owner)
+            timeline = VfxTimelinePlayer(owner, savedNodePoses)
             for (i in collectedBehaviors.indices) {
                 collectedBehaviors[i].syncEffect(this, expressions, collectedSeeds[i])
             }
@@ -512,10 +512,12 @@ class VfxEffect(
     private fun restoreNodesOverrides(nodes: List<SceneObject>) {
         for (node in nodes) {
             if (node.isRemoved) continue
-            node.clearPose()
+            savedNodePoses.remove(node)?.let(node::setRuntimeTransform)
             node.setRuntimeEnabled(null)
         }
     }
+
+    private val savedNodePoses = LinkedHashMap<SceneObject, TrsTransformF>()
 
     private fun advanceTimeline(dt: Float) {
         val spec = timelineSpec
@@ -608,7 +610,10 @@ class VfxEffect(
  * Plays the timeline of an effect directly onto its [SceneObject] hierarchy (`persist = false`) and
  * [VfxBehaviorComponent] property drives.
  */
-internal class VfxTimelinePlayer(branchRoot: SceneObject) {
+internal class VfxTimelinePlayer(
+    branchRoot: SceneObject,
+    private val savedNodePoses: MutableMap<SceneObject, TrsTransformF> = LinkedHashMap(),
+) {
     private class PreparedTrack(
         val node: SceneObject,
         val property: VfxProperty,
@@ -665,7 +670,7 @@ internal class VfxTimelinePlayer(branchRoot: SceneObject) {
     ) {
         for (node in branchNodes) {
             if (node.isRemoved) continue
-            if (node !in drivenPoseNodes) node.clearPose()
+            if (node !in drivenPoseNodes) savedNodePoses.remove(node)?.let(node::setRuntimeTransform)
             if (node !in drivenEnabledNodes) node.setRuntimeEnabled(null)
         }
         for ((node, nodeTracks) in tracksByNode) {
@@ -687,13 +692,13 @@ internal class VfxTimelinePlayer(branchRoot: SceneObject) {
                 }
             }
             if (pos != null || rot != null || scale != null) {
-                val base = VfxBranch.nodeTransform(node)
+                val basePose = savedNodePoses.getOrPut(node) { TrsTransformF().set(node.localTransform) }
                 scratchTransform.setCompositionOf(
-                    pos ?: base.position,
-                    eulerRotationXyz(rot ?: base.rotation),
-                    scale ?: base.scale,
+                    pos ?: Vec3f(basePose.translation),
+                    rot?.let(::eulerRotationXyz) ?: basePose.rotation,
+                    scale ?: Vec3f(basePose.scale),
                 )
-                node.setPose(scratchTransform)
+                node.setRuntimeTransform(scratchTransform)
             }
         }
     }

@@ -181,7 +181,7 @@ class AnimatorRuntimeTests {
         target.resetPose()
         animator.applyTo(target, clockAt(start + 10, 5f))
 
-        assertEquals(0.5f, node.liveTransform.translation.x, 0.0001f)
+        assertEquals(0.5f, node.localTransform.translation.x, 0.0001f)
     }
 
     @Test
@@ -299,7 +299,7 @@ class AnimatorRuntimeTests {
 
         animator.step(node, seconds = 0.5f)
 
-        assertEquals(0.5f, node.liveTransform.translation.x, 0.0001f)
+        assertEquals(0.5f, node.localTransform.translation.x, 0.0001f)
     }
 
     @Test
@@ -324,7 +324,7 @@ class AnimatorRuntimeTests {
         assertEquals(0.5f, animator.layerTime(layer.id)!!, 0.0001f)
         animator.step(node, seconds = 0.25f)
         assertEquals(0.75f, animator.layerTime(layer.id)!!, 0.0001f)
-        assertEquals(0.5f, node.liveTransform.translation.x, 0.0001f)
+        assertEquals(0.5f, node.localTransform.translation.x, 0.0001f)
     }
 
     @Test
@@ -346,7 +346,7 @@ class AnimatorRuntimeTests {
         assertEquals(0.5f, animator.layerTime(layer.id)!!, 0.0001f)
         animator.step(node, seconds = 0.25f)
         assertEquals(0.75f, animator.layerTime(layer.id)!!, 0.0001f)
-        assertEquals(0.5f, node.liveTransform.translation.x, 0.0001f)
+        assertEquals(0.5f, node.localTransform.translation.x, 0.0001f)
     }
 
     /** A one-shot layer keeps posing while it fades, and is gone once the fade is over. */
@@ -360,7 +360,7 @@ class AnimatorRuntimeTests {
 
         animator.step(node, seconds = 0.75f)
         animator.step(node, seconds = 0.5f)
-        assertEquals(0.5f, node.liveTransform.translation.x, 0.0001f)
+        assertEquals(0.5f, node.localTransform.translation.x, 0.0001f)
 
         animator.step(node, seconds = 0.5f)
         assertTrue(animator.isEmpty)
@@ -383,10 +383,10 @@ class AnimatorRuntimeTests {
         animator.configure(Animator(layers = listOf(stopping)))
 
         animator.step(node, seconds = 0f)
-        assertEquals(1f, node.liveTransform.translation.x, 0.0001f)
+        assertEquals(1f, node.localTransform.translation.x, 0.0001f)
 
         animator.step(node, seconds = 0.25f)
-        assertEquals(0.5f, node.liveTransform.translation.x, 0.0001f)
+        assertEquals(0.5f, node.localTransform.translation.x, 0.0001f)
 
         animator.step(node, seconds = 0.25f)
         assertTrue(animator.isEmpty)
@@ -537,8 +537,7 @@ class AnimatorRuntimeTests {
         )
 
         assertEquals(10f, node.definition.baseTransform.translation.y, 0.0001f)
-        assertEquals(11f, node.liveTransform.translation.y, 0.0001f)
-        assertEquals(10f, node.localTransform.translation.y, 0.0001f)
+        assertEquals(11f, node.localTransform.translation.y, 0.0001f)
     }
 
     private fun clip(

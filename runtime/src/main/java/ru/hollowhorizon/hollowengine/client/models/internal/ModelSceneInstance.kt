@@ -108,7 +108,7 @@ class ModelSceneInstance private constructor(
             }
             node.setModelSource(definition)
             if (!node.isRestTransformOverridden() && node.defaultRestTransform == null) {
-                node.syncLocalTransformFromBaseline(definition.baseTransform)
+                node.setRuntimeTransform(definition.baseTransform)
             }
             next[definition.index] = node
             var geometry = definition.mesh != null
