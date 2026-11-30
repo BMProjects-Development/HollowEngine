@@ -14,7 +14,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEva
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.isNodeVisible
 import ru.hollowhorizon.hollowengine.client.render.DebugLines
 import ru.hollowhorizon.hollowengine.client.render.DebugShapes
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
@@ -220,7 +219,7 @@ class ModelViewerState(
 
     /** Toggles a node's visibility (cascades to its children) and refreshes any tree UI. */
     fun toggleNodeVisibility(node: SceneObject) {
-        node.isNodeVisible = !node.isNodeVisible
+        node.setVisible(!node.localVisible)
         nodeVisibilityRevision++
     }
 
@@ -261,6 +260,13 @@ class ModelViewerState(
     fun draw(scope: UiCanvasDrawScope) {
         updatePose()
         viewport.drawScene(scope, mount.sceneRoot)
+    }
+
+    internal fun resetPreviewScene() {
+        val previous = mount
+        mount = loadModel(model)
+        poseDriver.reset()
+        previous.close()
     }
 
     /** Releases GPU resources owned by [viewport]. */

@@ -44,7 +44,7 @@ internal class ClientDecal(
     }
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
-        if (!active || !owner.isActive || !owner.visibleInHierarchy) return
+        if (!active || !owner.isActive || !owner.visible) return
         val placement = owner.worldTransform.copyTo(Matrix4f()).mulLocal(sceneToView)
         val key = if (frame.isPreview) {
             val bone = if (owner.modelSource != null) owner.poseName else ""

@@ -441,7 +441,10 @@ internal class MontageEditorState(val document: HollowIdeMontageDocument, privat
             context.data = preview.values
             AnimatorExpressionEvaluator.condition(source, context)
         }
-        preview.onReset = { session.timeline.applyCurrentTime(0f) }
+        preview.onReset = {
+            viewer.resetPreviewScene()
+            session.timeline.applyCurrentTime(0f)
+        }
     }
 
     /** The block or marker picked on the timeline, which the inspector shows instead of the scene's pick. */

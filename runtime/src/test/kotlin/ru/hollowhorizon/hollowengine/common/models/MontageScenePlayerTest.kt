@@ -252,7 +252,7 @@ class MontageScenePlayerTest {
     }
 
     @Test
-    fun `non-persisted setComponent updates blend from last saved copy, resist unchanged sync, and restore on stop`() {
+    fun `component tracks blend from the saved value and commit their last sample on stop`() {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("root")
             val hand = root.create("hand")
@@ -328,10 +328,11 @@ class MontageScenePlayerTest {
             assertEquals(liveChain, hand.persistedComponent(chainId))
             assertEquals(revisionBefore + 2, scene.revision)
 
-            // Stopping the montage restores the latest persisted values cleanly.
+            // Stopping commits the current sample, including the latest explicit edits.
             player.apply(root, target = null, moments = emptyList())
             assertEquals(liveChain, hand.component(chainId))
-            assertEquals(explicitSound, hand.component(soundId))
+            assertEquals(0.7f, (hand.component(soundId) as Sound).playback.volume, 1e-5f)
+            assertEquals(hand.component(soundId), hand.persistedComponent(soundId))
         }
     }
 
@@ -420,12 +421,17 @@ class MontageScenePlayerTest {
                 assertEquals(1, rightNode.components.values.filterIsInstance<Collider>().size)
                 assertEquals(0.1f, (leftNode.component(leftSoundId) as Sound).playback.volume, 1e-5f)
                 assertEquals(0.9f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
-                assertTrue(leftNode.visibleInHierarchy)
-                assertFalse(rightNode.visibleInHierarchy)
+                assertTrue(leftNode.visible)
+                assertFalse(rightNode.visible)
 
+                val nextPlayer = MontageScenePlayer()
+                val visibilityOnly = montage.copy(sceneOps = emptyList(), tracks = emptyList())
+                nextPlayer.apply(mount.sceneRoot, target, listOf(MontageMoment(visibilityOnly, 0f, 1f)))
                 player.clear()
-                assertTrue(rightNode.visibleInHierarchy)
-                assertEquals(0.1f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
+                assertFalse(rightNode.visible)
+                assertEquals(0.9f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
+                nextPlayer.clear()
+                assertFalse(rightNode.visible)
             }
         }
     }
@@ -569,7 +575,7 @@ class MontageScenePlayerTest {
     }
 
     @Test
-    fun `montage sceneOps execute general PrefabOps with non-persisted state, JSON round-trip and clean rollback`() {
+    fun `montage keeps edits to existing nodes while spawned branches expire`() {
         val bladeId = "test_montage:blade".rl
         val bladeColliderId = UUID.randomUUID()
         val bladeTag = SceneComponentData.encode(Collider(id = "edge"), enabled = true)!!
@@ -593,7 +599,6 @@ class MontageScenePlayerTest {
             val hand = root.create("hand")
             val prop = hand.create("prop")
             prop.localTransform.translate(1f, 0f, 0f)
-            val originalPropPose = TrsTransformF().set(prop.localTransform)
 
             val propColliderId = UUID.randomUUID()
             val originalCollider = Collider(id = "prop_box")
@@ -602,10 +607,6 @@ class MontageScenePlayerTest {
             val soundId = UUID.randomUUID()
             val originalSound = Sound(playback = SoundPlayback(volume = 0.3f))
             hand.attach(originalSound, soundId)
-
-            val revisionBefore = scene.revision
-            val saveBefore = SceneTreeData.write(root, syncOnly = false)
-            val prefabBefore = ScenePrefab.capture(root)
 
             val socketId = UUID.randomUUID()
             val mountId = UUID.randomUUID()
@@ -673,7 +674,7 @@ class MontageScenePlayerTest {
             assertNull(hand.resolveRelative(listOf(ScenePathSegment("socket"))))
             assertTrue(hand.componentEnabled(soundId))
 
-            // Inside outer window [1.0, 2.0]: socket + blade.prefab mounted, prop moved & collider updated, sound disabled.
+            // Inside the outer window: the blade is mounted and the existing scene is edited.
             player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 1.1f, weight = 1f)))
             val bladeTip = root.resolveAddress(SceneAddress.self("hand", "socket", "blade", "blade_tip"))
             assertNotNull(bladeTip)
@@ -681,31 +682,34 @@ class MontageScenePlayerTest {
             assertEquals(Collider(id = "edge"), bladeTip.component(bladeColliderId))
             assertEquals(Vec3f(5f, 1f, 0f), prop.localTransform.translation)
             assertEquals(Vec3f(2f, 0f, 0f), (prop.component(propColliderId) as Collider).offset)
-            assertFalse(hand.componentEnabled(soundId))
-            assertTrue(prop.effectiveEnabled)
-
-            // Revision ignores non-persisted ops completely.
-            assertEquals(revisionBefore, scene.revision)
-
-            // Inside inner SetEnabled(false) window [1.25, 1.75]: prop becomes disabled, restores at 1.9f.
-            player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 1.5f, weight = 1f)))
-            assertFalse(prop.effectiveEnabled)
+            assertNull(hand.component(soundId))
             assertTrue(prop.enabled)
-            player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 1.9f, weight = 1f)))
-            assertTrue(prop.effectiveEnabled)
 
-            // After outer window: spawned prefab subtree removed, pose/collider/sound restored to persisted state.
+            // Leaving the smaller window keeps the prop disabled.
+            player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 1.5f, weight = 1f)))
+            assertFalse(prop.enabled)
+            val savedProp = SceneTreeData.readPayload(SceneTreeData.write(root, syncOnly = false)).ops
+                .filterIsInstance<PrefabOp.AddNode>().single { it.id == prop.createdId }
+            assertFalse(savedProp.enabled)
+            player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 1.9f, weight = 1f)))
+            assertFalse(prop.enabled)
+
+            // The temporary blade expires while the other changes survive the end of the montage.
             player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 2.5f, weight = 1f)))
+            player.clear()
             assertTrue(bladeTip.isRemoved)
             assertNull(root.resolveAddress(SceneAddress.self("hand", "socket")))
-            assertTrue(prop.localTransform.hasSamePoseAs(originalPropPose))
-            assertTrue(prop.localTransform.hasSamePoseAs(originalPropPose))
-            assertEquals(originalCollider, prop.component(propColliderId))
-            assertTrue(hand.componentEnabled(soundId))
-            assertTrue(prop.effectiveEnabled)
-            assertEquals(revisionBefore, scene.revision)
-            assertEquals(saveBefore, SceneTreeData.write(root, syncOnly = false))
-            assertSamePrefab(prefabBefore, ScenePrefab.capture(root))
+            assertEquals(Vec3f(5f, 1f, 0f), prop.localTransform.translation)
+            assertEquals(Vec3f(2f, 0f, 0f), (prop.component(propColliderId) as Collider).offset)
+            assertNull(hand.component(soundId))
+            assertFalse(prop.enabled)
+
+            val restore = Montage(sceneOps = listOf(
+                MontageSceneOp(PrefabOp.SetEnabled(listOf(ScenePathSegment("hand"), ScenePathSegment("prop")), true)),
+            ))
+            player.apply(root, target = null, moments = listOf(MontageMoment(restore, 0f, 1f)))
+            player.clear()
+            assertTrue(prop.enabled)
         }
     }
 

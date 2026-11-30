@@ -243,9 +243,9 @@ internal fun SceneSourceSection(
 internal fun hasPrefabOrModel(path: String): Boolean =
     ScenePrefabs.parse(path)?.let { ScenePrefabs.get(it, LogicalSide.CLIENT) != null } == true
 
-internal fun sceneNodeActivityItem(node: SceneObject, change: (SceneEdit.Enable) -> Unit): UiDropdownItem =
-    UiDropdownItem("hollowengine.gui.rig_editor.${if (node.enabled) "visible" else "hidden"}".lang) {
-        change(SceneEdit.Enable(node.address, node.enabled, !node.enabled))
+internal fun sceneNodeActivityItem(enabled: Boolean, change: (Boolean) -> Unit): UiDropdownItem =
+    UiDropdownItem("hollowengine.gui.rig_editor.${if (enabled) "visible" else "hidden"}".lang) {
+        change(!enabled)
     }
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -388,7 +388,9 @@ internal object WorldSceneComponentEditor {
         val entity = entity(selection) ?: return emptyList()
         val node = owner(entity, selection.address) ?: return emptyList()
         val items = ArrayList(addMenu(entity, node))
-        items += sceneNodeActivityItem(node) { apply(entity, it) }
+        items += sceneNodeActivityItem(node.enabled) { enabled ->
+            apply(entity, SceneEdit.Enable(node.address, node.enabled, enabled))
+        }
         if (canExtractBranch(entity, node)) {
             items += UiDropdownItem(
                 "${WorldObjectEditing.LANG}.extract_to_world".lang,

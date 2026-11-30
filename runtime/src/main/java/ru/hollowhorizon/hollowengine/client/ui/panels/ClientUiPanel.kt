@@ -62,7 +62,7 @@ internal class ClientUiPanel(
     }
 
     override fun includeBounds(owner: SceneObject, builder: BoundsBuilder) {
-        if (!active || !owner.visibleInHierarchy || spec.panel.isBlank()) return
+        if (!active || !owner.visible || spec.panel.isBlank()) return
         val halfW = spec.width * 0.5f
         val halfH = (panel?.definition?.let { spec.width * it.height / it.width } ?: spec.width) * 0.5f
         if (halfW <= 0f || halfH <= 0f) return
@@ -70,7 +70,7 @@ internal class ClientUiPanel(
     }
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
-        if (!active || !owner.isActive || !owner.visibleInHierarchy) return
+        if (!active || !owner.isActive || !owner.visible) return
         val hostEntity = owner.scene.context.capability(Entity::class)
         val shown = panel(hostEntity) ?: return
         val definition = shown.definition

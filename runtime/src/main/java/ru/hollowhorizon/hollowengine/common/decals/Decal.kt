@@ -94,7 +94,7 @@ data class Decal(
     val isVideo: Boolean get() = VideoExtensions.any { texture.endsWith(it, ignoreCase = true) }
 
     override fun includeBounds(owner: SceneObject, builder: BoundsBuilder) {
-        if (!owner.visibleInHierarchy) return
+        if (!owner.visible) return
         val local = localBounds() ?: return
         builder.include(local, owner.worldTransform)
     }

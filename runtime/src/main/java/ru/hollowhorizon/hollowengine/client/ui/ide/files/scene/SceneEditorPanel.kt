@@ -108,7 +108,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
                 state.preview.advanceCamera(frameNanos)
                 state.frameIfNeeded()
                 if (state.hasVfxTimeline) {
-                    val rebuilt = state.preview.sync(prefabDocument.root, file.path)
+                    val rebuilt = state.preview.sync(vfxDocument, file.path)
                     state.playbackPreview.values.let { if (state.preview.data !== it) state.preview.data = it }
                     val sought = state.preview.applyPendingSeek()
                     val delta = state.preview.deltaSinceLastFrame(frameNanos)
@@ -256,13 +256,14 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
         } else {
             preview.captureProjector(session.projector)
             if (hasTimeline) {
+                val displayNode = preview.node(selected)
                 VfxNodeTarget(
                     vfxDoc,
                     state,
                     selected,
-                    state.root,
-                    selectedNode,
-                    VfxBranch.nodeTransform(selectedNode),
+                    if (displayNode == null) state.root else preview.displayRoot(state.root),
+                    displayNode ?: selectedNode,
+                    VfxBranch.nodeTransform(displayNode ?: selectedNode),
                 )
             } else {
                 SceneObjectGizmoTarget(prefabDoc, selectedNode)
@@ -346,17 +347,17 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
                 val dx = event.localX - pressX
                 val dy = event.localY - pressY
                 if (dx * dx + dy * dy <= BONE_PICK_DRAG_THRESHOLD_SQ) {
-                    val hits = preview.viewport.bonesAt(prefabDoc.root, event.localX, event.localY)
+                    val displayRoot = if (hasTimeline) preview.displayRoot(state.root) else state.root
+                    val hits = preview.viewport.bonesAt(displayRoot, event.localX, event.localY)
                     val picked = if (hits.isEmpty()) {
                         null
                     } else {
-                        val current = selected?.let(vfxDoc::node)
-                        val currentIdx = hits.indexOfFirst { it === current }
+                        val currentIdx = hits.indexOfFirst { it.address == selected }
                         if (currentIdx >= 0 && hits.size > 1) hits[(currentIdx + 1) % hits.size] else hits.first()
                     }
                     if (picked != null) {
                         var ancestor = picked.parent
-                        while (ancestor != null && ancestor !== state.root) {
+                        while (ancestor != null && ancestor !== displayRoot) {
                             state.revealNode(ancestor.address)
                             ancestor = ancestor.parent
                         }
@@ -384,7 +385,8 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
             event.consume()
         }
             .drawBehind(key = "${preview.revision}-${prefabDoc.root.scene.revision}-$hasTimeline-${preview.showSkeleton}-${preview.showColliders}") {
-                preview.drawScene(this, prefabDoc.root, renderVfxEffect = hasTimeline)
+                val displayRoot = if (hasTimeline) preview.displayRoot(state.root) else state.root
+                preview.drawScene(this, displayRoot, renderVfxEffect = hasTimeline)
             },
     ) {
         Box(

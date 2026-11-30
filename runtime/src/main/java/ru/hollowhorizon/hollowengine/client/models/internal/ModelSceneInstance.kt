@@ -106,6 +106,7 @@ class ModelSceneInstance private constructor(
                     retained
                 }
             }
+            if ((node.modelSource as? NodeDefinition)?.visible != definition.visible) node.setVisible(definition.visible)
             node.setModelSource(definition)
             if (!node.isRestTransformOverridden() && node.defaultRestTransform == null) {
                 node.setRuntimeTransform(definition.baseTransform)

@@ -126,10 +126,13 @@ class MontageLayer(montage: MontageLayerSpec) : SpecLayer(montage) {
 
         val fadeOut = fadeOutScale(context, (played - montage.duration) / speed)
         if (fadeOut <= 0f) {
+            if (!finished && layer.stopAtGameTime == null) {
+                context.montages += MontageMoment(montage, time, weight)
+            }
             finished = true
             return null
         }
-        context.montages += MontageMoment(montage, time, (weight * fadeOut).coerceIn(0f, 1f))
+        context.montages += MontageMoment(montage, time, weight)
         return LayerPose(MontageSampler.sample(montage, time, target, mask(target), context.molang), weightScale = fadeOut)
     }
 

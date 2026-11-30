@@ -9,7 +9,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.MontageLaye
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstanceMaterials
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.isNodeVisible
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
@@ -101,27 +100,43 @@ class ModelInstanceIsolationTests {
     }
 
     @Test
-    fun `montage changes scene visibility and restores it after the layer ends`() {
+    fun `montage keeps its last visibility until another montage writes it`() {
         val mount = mountModelFlow(MutableStateFlow(modelWith(PbrMaterial(), floatArrayOf())))
         val driver = ModelPoseDriver()
         val node = mount.sceneRoot.children.single()
         val key = "test:montages/scene_visibility"
         MontageAssets.put(key, Montage(duration = 1f, bones = listOf(
             MontageBoneTrack("Root", MontageBoneProperty.VISIBLE, listOf(
-                VfxTrackCurve(0, keys = listOf(VfxKey(0f, 0f, VfxInterpolation.LINEAR)))
+                VfxTrackCurve(0, keys = listOf(VfxKey(0f, 0f), VfxKey(0.9f, 1f), VfxKey(1f, 0f)))
             )),
         )))
-        val layer = MontageLayer(MontageLayerSpec(montage = key, fadeIn = 0f, fadeOut = 0f))
+        fun at(tick: Long) = contextAt(tick.toFloat()).also { it.gameTicks = tick }
+        val layer = MontageLayer(MontageLayerSpec(montage = key, fadeIn = 0f, fadeOut = 0f, startGameTime = 0))
         driver.animator.add(layer)
-        driver.update(mount, contextAt(0f), frame = 0L)
-        assertFalse(node.visibleInHierarchy)
-        assertFalse(mount.findNode("Root")!!.isNodeVisible)
+        driver.update(mount, at(0), frame = 0L)
+        assertFalse(node.visible)
         assertTrue(node.isActive)
 
-        driver.animator.remove(layer.id)
-        driver.update(mount, contextAt(1f), frame = 1L)
-        assertTrue(node.visibleInHierarchy)
-        assertTrue(mount.findNode("Root")!!.isNodeVisible)
+        node.setVisible(true)
+        assertTrue(node.visible)
+        driver.update(mount, at(5), frame = 1L)
+        assertFalse(node.visible)
+
+        driver.update(mount, at(19), frame = 2L)
+        assertTrue(node.visible)
+        driver.update(mount, at(22), frame = 3L)
+        driver.update(mount, at(24), frame = 4L)
+        assertFalse(node.visible)
+
+        val show = "$key/show"
+        MontageAssets.put(show, Montage(duration = 1f, bones = listOf(
+            MontageBoneTrack("Root", MontageBoneProperty.VISIBLE, listOf(
+                VfxTrackCurve(0, keys = listOf(VfxKey(0f, 1f)))
+            )),
+        )))
+        driver.animator.add(MontageLayer(MontageLayerSpec(montage = show, fadeIn = 0f, fadeOut = 0f)))
+        driver.update(mount, at(26), frame = 5L)
+        assertTrue(node.visible)
         mount.close()
     }
 
@@ -170,13 +185,22 @@ class ModelInstanceIsolationTests {
         val childNode = attachment.findNode("child")!!
         assertEquals(listOf(childNode), parentNode.poseChildren)
 
+        parentNode.setVisible(false)
+        assertFalse(childNode.visible)
+        assertTrue(childNode.isActive)
+        childNode.setVisible(false)
+        parentNode.setVisible(true)
+        assertFalse(childNode.visible)
+        childNode.setVisible(true)
+        assertTrue(childNode.visible)
+
         val before = attachment.appearanceVersion
         childNode.setEnabled(false)
-        assertFalse(childNode.isNodeVisible)
+        assertFalse(childNode.isActive)
         assertTrue(attachment.appearanceVersion > before)
 
         childNode.setEnabled(true)
-        assertTrue(childNode.isNodeVisible)
+        assertTrue(childNode.isActive)
 
         childNode.remove()
         assertTrue(parentNode.poseChildren.isEmpty())
@@ -260,7 +284,7 @@ class ModelInstanceIsolationTests {
         assertEquals(Vec3f(2f, 3f, 0f), node.worldTransform.getTranslation())
         hand.setEnabled(false)
         driver.update(mount, contextAt(2f), frame = 2L)
-        assertFalse(node.isNodeVisible)
+        assertFalse(node.isActive)
         hand.setEnabled(true)
 
         flow.value = model(5f)

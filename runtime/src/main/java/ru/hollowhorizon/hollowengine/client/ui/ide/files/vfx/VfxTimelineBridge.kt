@@ -119,6 +119,8 @@ class VfxTimelineSession(
     /** Resets the editor state and builds it again from the file. */
     fun load() {
         suppressCommit = true
+        timeline.clearSelection()
+        timeline.focusedCurves.clear()
         timeline.groups.clear()
         propertyTargets.clear()
 
@@ -172,7 +174,6 @@ class VfxTimelineSession(
         if (!toggled && before.transform == after.transform && before.spec == after.spec) return
         if (toggled) sync()
         val time = timeline.currentTime
-        val beforeKeys = document.prefab.takeIf { toggled && timeline.isRecording }
         VfxAnimatables.forSnapshot(after.enabled, after.transform, after.spec).forEach animatable@{ animatable ->
             val was = VfxAnimatables.of(before.enabled, before.transform, before.spec, animatable.property)?.read()
                 ?: return@animatable
@@ -198,9 +199,33 @@ class VfxTimelineSession(
             heldValues.remove(property.id)
             if (changed.isEmpty()) return@animatable
             focus(address, animatable.property)
-            timeline.recordKeys(property, changed.associateWith { now[it] }, shown, recorded = beforeKeys == null)
+            timeline.recordKeys(property, changed.associateWith { now[it] }, shown)
         }
-        if (beforeKeys != null) document.attachAutoKeys(beforeKeys)
+    }
+
+    internal fun nodeEnabledAtPlayhead(node: SceneObject): Boolean {
+        timeline.keysRevision
+        val curve = propertyOf(node.address, VfxProperty.ENABLED)?.curves?.singleOrNull()
+        return enabledValueAtPlayhead(node, curve) >= 0.5f
+    }
+
+    /** Records the animated value while leaving the node's authored fallback intact. */
+    internal fun recordNodeEnabled(node: SceneObject, enabled: Boolean): Boolean? {
+        sync()
+        val property = propertyOf(node.address, VfxProperty.ENABLED) ?: return null
+        if (timeline.isLocked(property)) return false
+        val previous = enabledValueAtPlayhead(node, property.curves.single())
+        val next = if (enabled) 1f else 0f
+        if (enabled == (previous >= 0.5f)) return false
+        record(node.address, VfxProperty.ENABLED, mapOf(0 to next), floatArrayOf(previous))
+        return true
+    }
+
+    private fun enabledValueAtPlayhead(node: SceneObject, curve: ChannelCurve?): Float {
+        val fallback = if (node.enabled) 1f else 0f
+        return held(node.address, VfxProperty.ENABLED)?.firstOrNull()
+            ?: curve?.valueAt(timeline.currentTime, fallback)
+            ?: fallback
     }
 
     /**
@@ -269,7 +294,7 @@ class VfxTimelineSession(
         timeline.beginHistoryTransaction(TimelineEdits.ADD_KEY)
         properties.forEach { (property, track) ->
             focus(address, property)
-            timeline.addKeyframes(track, timeline.currentTime, currentValues(node, property))
+            timeline.addKeyframes(track, timeline.currentTime, currentValues(preview.node(address) ?: node, property))
         }
         timeline.commitHistoryTransaction()
     }
@@ -353,6 +378,7 @@ class VfxTimelineSession(
     /** Writes whatever the editor holds back into the file via direct component edits. */
     fun commit() {
         if (suppressCommit) return
+        val previousRevision = document.revision
 
         val properties = timeline.allProperties().toList()
         val timelineSpec = document.timelineSpec()
@@ -389,6 +415,7 @@ class VfxTimelineSession(
             signature = signatureOf()
             suppressCommit = false
         }
+        if (document.revision != previousRevision) preview.repose()
     }
 
     private fun collectSceneNodes(root: SceneObject): List<SceneObject> = buildList {
