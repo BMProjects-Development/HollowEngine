@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.ModelPoseDriver
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.client.scene.testModelFlowResolver
+import ru.hollowhorizon.hollowengine.client.ui.widgets.ModelViewerState
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
@@ -117,7 +118,7 @@ class ModelInstanceIsolationTests {
         assertFalse(node.visible)
         assertTrue(node.isActive)
 
-        node.setVisible(true)
+        node.visible = true
         assertTrue(node.visible)
         driver.update(mount, at(5), frame = 1L)
         assertFalse(node.visible)
@@ -176,6 +177,31 @@ class ModelInstanceIsolationTests {
     }
 
     @Test
+    fun `model tree toggles a child's local visibility while its parent is hidden`() {
+        val model = "test:models/visibility.gltf"
+        val previousResolver = testModelFlowResolver
+        testModelFlowResolver = { path -> if (path == model) MutableStateFlow(Model.EMPTY) else null }
+        try {
+            val viewer = ModelViewerState(model)
+            viewer.mount.use { mount ->
+                val parent = mount.sceneRoot.create("parent")
+                val child = parent.create("child")
+
+                viewer.toggleNodeVisibility(parent)
+                viewer.toggleNodeVisibility(child)
+                viewer.toggleNodeVisibility(parent)
+                assertTrue(parent.visible)
+                assertFalse(child.visible)
+
+                viewer.toggleNodeVisibility(child)
+                assertTrue(child.visible)
+            }
+        } finally {
+            testModelFlowResolver = previousResolver
+        }
+    }
+
+    @Test
     fun `scene activity and removal update model node hierarchy and appearance`() {
         val child = NodeDefinition(1, "child", mutableListOf(), TrsTransformF())
         val parent = NodeDefinition(0, "parent", mutableListOf(child), TrsTransformF())
@@ -185,13 +211,13 @@ class ModelInstanceIsolationTests {
         val childNode = attachment.findNode("child")!!
         assertEquals(listOf(childNode), parentNode.poseChildren)
 
-        parentNode.setVisible(false)
+        parentNode.visible = false
         assertFalse(childNode.visible)
         assertTrue(childNode.isActive)
-        childNode.setVisible(false)
-        parentNode.setVisible(true)
+        childNode.visible = false
+        parentNode.visible = true
         assertFalse(childNode.visible)
-        childNode.setVisible(true)
+        childNode.visible = true
         assertTrue(childNode.visible)
 
         val before = attachment.appearanceVersion

@@ -186,7 +186,7 @@ internal class MontageScenePlayer {
             }
         }
         for ((node, visible) in values.orEmpty()) {
-            if (node.modelSource != null) node.setVisible(visible) else node.setEnabled(visible)
+            if (node.modelSource != null) node.visible = visible else node.setEnabled(visible)
         }
     }
 

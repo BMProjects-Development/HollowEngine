@@ -63,18 +63,31 @@ class SceneObject internal constructor(
     /** The node's current local switch, including animation. */
     var enabled: Boolean = true
         private set
+
     internal var localVisible: Boolean = true
         private set
+
     /** Visibility including the node's ancestors. */
-    val visible: Boolean get() = localVisible && !isRemoved && !scene.isClosed && physicalParent?.visible != false
+    var visible: Boolean
+        get() = localVisible && !isRemoved && !scene.isClosed && physicalParent?.visible != false
+        set(value) = scene.mutate {
+            checkAttached()
+            if (localVisible == value) return@mutate
+            localVisible = value
+            markBranchChanged(bumpSceneRevision = isPersistent)
+            if (physicalParent?.visible != false) notifyBranchVisibility()
+        }
     override var isRemoved: Boolean = false
         private set
     val isolatesChildren: Boolean get() = componentState?.isolatesChildren == true
     val isTemplate: Boolean get() = physicalParent?.let { it.isolatesChildren || it.isTemplate } == true
     private val childrenActive: Boolean get() = isActive && !isolatesChildren
-    private var effectiveActive = physicalParent?.childrenActive ?: !scene.isClosed
+
     private var activeChanged = false
-    override val isActive: Boolean get() = !isRemoved && !scene.isClosed && effectiveActive
+
+    override var isActive: Boolean = physicalParent?.childrenActive ?: !scene.isClosed
+        get() = !isRemoved && !scene.isClosed && field
+        private set
 
     val sceneSource: SceneSource? get() = sourceMount?.source
     fun hasSourceCycle(source: SceneSource): Boolean = hasPrefabSourceCycle(source)
@@ -228,14 +241,6 @@ class SceneObject internal constructor(
         val failures = SceneFailures()
         refreshActivity(failures)
         failures.throwIfAny()
-    }
-
-    fun setVisible(value: Boolean) = scene.mutate {
-        checkAttached()
-        if (localVisible == value) return@mutate
-        localVisible = value
-        markBranchChanged(bumpSceneRevision = isPersistent)
-        if (physicalParent?.visible != false) notifyBranchVisibility()
     }
 
     private fun notifyBranchVisibility() {
@@ -502,8 +507,8 @@ class SceneObject internal constructor(
 
     private fun updateBranchActivity() {
         val active = !isRemoved && !scene.isClosed && enabled && (physicalParent?.childrenActive ?: true)
-        if (effectiveActive == active) return
-        effectiveActive = active
+        if (isActive == active) return
+        isActive = active
         activeChanged = true
         ownChildren?.forEach { it.updateBranchActivity() }
     }
@@ -511,7 +516,7 @@ class SceneObject internal constructor(
     private fun notifyBranchActivity(failures: SceneFailures) {
         if (!activeChanged) return
         activeChanged = false
-        if (effectiveActive) {
+        if (isActive) {
             componentState?.refresh(failures, true)
             failures.capture { observer?.onActivityChanged(true) }
             ownChildren?.forEach { it.notifyBranchActivity(failures) }
