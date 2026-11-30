@@ -38,7 +38,6 @@ import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import ru.hollowhorizon.hollowengine.common.vfx.VfxInterpolation
 import ru.hollowhorizon.hollowengine.common.vfx.VfxKey
 import ru.hollowhorizon.hollowengine.common.vfx.VfxTrackCurve
 import kotlin.test.AfterTest
@@ -115,19 +114,19 @@ class ModelInstanceIsolationTests {
         val layer = MontageLayer(MontageLayerSpec(montage = key, fadeIn = 0f, fadeOut = 0f, startGameTime = 0))
         driver.animator.add(layer)
         driver.update(mount, at(0), frame = 0L)
-        assertFalse(node.visible)
+        assertFalse(node.isVisible)
         assertTrue(node.isActive)
 
-        node.visible = true
-        assertTrue(node.visible)
+        node.isVisible = true
+        assertTrue(node.isVisible)
         driver.update(mount, at(5), frame = 1L)
-        assertFalse(node.visible)
+        assertFalse(node.isVisible)
 
         driver.update(mount, at(19), frame = 2L)
-        assertTrue(node.visible)
+        assertTrue(node.isVisible)
         driver.update(mount, at(22), frame = 3L)
         driver.update(mount, at(24), frame = 4L)
-        assertFalse(node.visible)
+        assertFalse(node.isVisible)
 
         val show = "$key/show"
         MontageAssets.put(show, Montage(duration = 1f, bones = listOf(
@@ -137,7 +136,7 @@ class ModelInstanceIsolationTests {
         )))
         driver.animator.add(MontageLayer(MontageLayerSpec(montage = show, fadeIn = 0f, fadeOut = 0f)))
         driver.update(mount, at(26), frame = 5L)
-        assertTrue(node.visible)
+        assertTrue(node.isVisible)
         mount.close()
     }
 
@@ -190,11 +189,11 @@ class ModelInstanceIsolationTests {
                 viewer.toggleNodeVisibility(parent)
                 viewer.toggleNodeVisibility(child)
                 viewer.toggleNodeVisibility(parent)
-                assertTrue(parent.visible)
-                assertFalse(child.visible)
+                assertTrue(parent.isVisible)
+                assertFalse(child.isVisible)
 
                 viewer.toggleNodeVisibility(child)
-                assertTrue(child.visible)
+                assertTrue(child.isVisible)
             }
         } finally {
             testModelFlowResolver = previousResolver
@@ -211,14 +210,14 @@ class ModelInstanceIsolationTests {
         val childNode = attachment.findNode("child")!!
         assertEquals(listOf(childNode), parentNode.poseChildren)
 
-        parentNode.visible = false
-        assertFalse(childNode.visible)
+        parentNode.isVisible = false
+        assertFalse(childNode.isVisible)
         assertTrue(childNode.isActive)
-        childNode.visible = false
-        parentNode.visible = true
-        assertFalse(childNode.visible)
-        childNode.visible = true
-        assertTrue(childNode.visible)
+        childNode.isVisible = false
+        parentNode.isVisible = true
+        assertFalse(childNode.isVisible)
+        childNode.isVisible = true
+        assertTrue(childNode.isVisible)
 
         val before = attachment.appearanceVersion
         childNode.setEnabled(false)

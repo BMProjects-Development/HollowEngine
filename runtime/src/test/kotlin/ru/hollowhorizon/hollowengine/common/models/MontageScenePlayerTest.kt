@@ -421,17 +421,17 @@ class MontageScenePlayerTest {
                 assertEquals(1, rightNode.components.values.filterIsInstance<Collider>().size)
                 assertEquals(0.1f, (leftNode.component(leftSoundId) as Sound).playback.volume, 1e-5f)
                 assertEquals(0.9f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
-                assertTrue(leftNode.visible)
-                assertFalse(rightNode.visible)
+                assertTrue(leftNode.isVisible)
+                assertFalse(rightNode.isVisible)
 
                 val nextPlayer = MontageScenePlayer()
                 val visibilityOnly = montage.copy(sceneOps = emptyList(), tracks = emptyList())
                 nextPlayer.apply(mount.sceneRoot, target, listOf(MontageMoment(visibilityOnly, 0f, 1f)))
                 player.clear()
-                assertFalse(rightNode.visible)
+                assertFalse(rightNode.isVisible)
                 assertEquals(0.9f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
                 nextPlayer.clear()
-                assertFalse(rightNode.visible)
+                assertFalse(rightNode.isVisible)
             }
         }
     }

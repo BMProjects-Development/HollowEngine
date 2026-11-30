@@ -68,14 +68,14 @@ class SceneObject internal constructor(
         private set
 
     /** Visibility including the node's ancestors. */
-    var visible: Boolean
-        get() = localVisible && !isRemoved && !scene.isClosed && physicalParent?.visible != false
+    var isVisible: Boolean
+        get() = localVisible && !isRemoved && !scene.isClosed && physicalParent?.isVisible != false
         set(value) = scene.mutate {
             checkAttached()
             if (localVisible == value) return@mutate
             localVisible = value
             markBranchChanged(bumpSceneRevision = isPersistent)
-            if (physicalParent?.visible != false) notifyBranchVisibility()
+            if (physicalParent?.isVisible != false) notifyBranchVisibility()
         }
     override var isRemoved: Boolean = false
         private set

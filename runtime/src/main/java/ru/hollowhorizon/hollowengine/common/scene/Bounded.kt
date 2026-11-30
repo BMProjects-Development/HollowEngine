@@ -19,7 +19,7 @@ interface Bounded {
 fun SceneObject.calculateBounds(): Bounds3f? {
     val builder = BoundsBuilder()
     fun visit(node: SceneObject) {
-        if (!node.isActive || !node.visible) return
+        if (!node.isActive || !node.isVisible) return
         for ((id, component) in node.components) {
             if (!node.componentEnabled(id)) continue
             if (component is Bounded) component.includeBounds(node, builder)

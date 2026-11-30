@@ -38,7 +38,7 @@ internal class SceneVfxEffects : AutoCloseable {
 
     fun register(effect: VfxEffect) {
         effects.add(effect)
-        if (effect.spec.autoPlay && effect.owner.visible) {
+        if (effect.spec.autoPlay && effect.owner.isVisible) {
             val wasEmpty = active.isEmpty()
             active.add(effect)
             if (wasEmpty && active.isNotEmpty()) ActiveSceneVfx.register(this)
@@ -48,7 +48,7 @@ internal class SceneVfxEffects : AutoCloseable {
     fun refreshRegistration() {
         var anyActive = false
         for (effect in effects) {
-            if (!effect.isClosed && effect.spec.autoPlay && effect.owner.visible) {
+            if (!effect.isClosed && effect.spec.autoPlay && effect.owner.isVisible) {
                 active.add(effect)
                 anyActive = true
             } else {
@@ -105,7 +105,7 @@ internal class SceneVfxEffects : AutoCloseable {
             animation: AnimatorEvaluationContext?,
         ) {
             val spec = effect.spec
-            if (!effect.owner.visible || !spec.autoPlay) {
+            if (!effect.owner.isVisible || !spec.autoPlay) {
                 lastGameTime = Float.NaN
                 simulationFrame = Long.MIN_VALUE
                 effect.pause()
@@ -138,7 +138,7 @@ internal class SceneVfxEffects : AutoCloseable {
             emittingAt: ((owner: SceneObject, bindingId: UUID, time: Float) -> Boolean)?,
         ) {
             val spec = effect.spec
-            if (!effect.owner.visible || !spec.autoPlay) {
+            if (!effect.owner.isVisible || !spec.autoPlay) {
                 lastGameTime = Float.NaN
                 effect.pause()
                 return

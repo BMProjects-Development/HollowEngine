@@ -147,14 +147,14 @@ internal class ClientMesh(
     }
 
     override fun includeBounds(owner: SceneObject, builder: BoundsBuilder) {
-        if (!active || !owner.visible) return
+        if (!active || !owner.isVisible) return
         if (spec.source !is MeshSource.Asset) return
         val local = surface()?.primitive?.localBounds ?: return
         builder.include(local, owner.worldTransform, owner.meshExtrusionBoundsMargin())
     }
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
-        if (!active || !owner.isActive || !owner.visible) return
+        if (!active || !owner.isActive || !owner.isVisible) return
         when (spec.source) {
             is MeshSource.Procedural -> collectProcedural(owner, id, frame, sceneToView, light)
             is MeshSource.Asset -> collectAsset(owner, id, frame, sceneToView, light)

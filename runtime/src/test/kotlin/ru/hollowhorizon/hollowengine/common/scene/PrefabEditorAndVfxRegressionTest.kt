@@ -16,7 +16,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
-import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ItemSlot
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
@@ -24,7 +23,6 @@ import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.models.hasModelArmature
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
@@ -150,8 +148,8 @@ class PrefabEditorAndVfxRegressionTest {
 
             val rightNode = assertNotNull(doc.root.resolveRelative(rightPath))
             val leftNode = assertNotNull(doc.root.resolveRelative(leftPath))
-            assertTrue(rightNode.visible)
-            assertTrue(leftNode.visible)
+            assertTrue(rightNode.isVisible)
+            assertTrue(leftNode.isVisible)
             assertEquals(rightSpec, rightNode.component(rightId))
             assertEquals(leftSpec, leftNode.component(leftId))
 
@@ -216,8 +214,8 @@ class PrefabEditorAndVfxRegressionTest {
             assertTrue(clientScene.vfxEffects?.hasDraws == true)
             val rightNode = assertNotNull(entityRoot.resolveRelative(rightPath))
             val leftNode = assertNotNull(entityRoot.resolveRelative(leftPath))
-            assertTrue(rightNode.visible)
-            assertTrue(leftNode.visible)
+            assertTrue(rightNode.isVisible)
+            assertTrue(leftNode.isVisible)
             assertTrue(rightNode.enabled)
             assertTrue(leftNode.enabled)
             assertEquals(rightSpec, rightNode.component(rightId))
