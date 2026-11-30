@@ -323,6 +323,8 @@ class HollowUiInputController {
     ): UiInputResult {
         var received = false
         fun dispatch(node: UiNode): Boolean {
+            val layoutNode = frame.layout[node]
+            val local = layoutNode.inputTransform.inverse()?.transform(mouseX, mouseY, 0f)
             val event = UiEvent(
                 kind = UiEventKind.RELEASE,
                 node = node,
@@ -331,6 +333,10 @@ class HollowUiInputController {
                 modifiers = modifiers,
                 x = mouseX,
                 y = mouseY,
+                localX = local?.x ?: 0f,
+                localY = local?.y ?: 0f,
+                width = layoutNode.rect.width,
+                height = layoutNode.rect.height,
                 released = true
             )
             received = dispatch(event) || received

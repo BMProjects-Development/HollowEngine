@@ -74,7 +74,7 @@ internal class ExtrusionVertices(
         uvs += uv
     }
 
-    fun build(): Primitive {
+    fun build(retainSurface: Boolean = false): Primitive {
         val skin = if (source.hasSkinning) samples.map(::influences) else null
         return Primitive(
             positions = positions.toTypedArray(),
@@ -104,7 +104,7 @@ internal class ExtrusionVertices(
                 }
                 mapOf(GltfMesh.Primitive.ATTRIBUTE_POSITION to remapped)
             },
-            retainSurface = false,
+            retainSurface = retainSurface,
         ).also { it.jointCount = source.jointCount }
     }
 

@@ -19,7 +19,7 @@ internal object ExtrusionMesh {
     const val MITER_LIMIT = 4f
 
     /** Null means the surface cannot be replaced. An empty result means it was fully transparent. */
-    fun build(source: Primitive, mask: TexelMask, thickness: Float): Primitive? {
+    fun build(source: Primitive, mask: TexelMask, thickness: Float, retainSurface: Boolean = false): Primitive? {
         if (thickness == 0f) return null
         val surface = source.texturedSurface ?: return null
         val elements = source.indices ?: IntArray(surface.positions.size) { it }
@@ -28,7 +28,7 @@ internal object ExtrusionMesh {
         val vertexBudget = MAX_POLYGON_VERTICES / (1 + source.morphTargets.size)
         val output = ExtrusionVertices(source, surface, extendsOutward = thickness > 0f)
         if (CuboidExtrusion.emit(faces, surface.positions, mask, thickness, output, vertexBudget)) {
-            return output.build()
+            return output.build(retainSurface)
         }
         val offsets = offsets(faces, surface.positions)
         val edges = HashMap<Edge, MutableList<Boundary>>()
@@ -77,7 +77,7 @@ internal object ExtrusionMesh {
         edges.values.forEach { boundaries ->
             boundaries.forEach { output.wall(it.start, it.end, it.uv) }
         }
-        return output.build()
+        return output.build(retainSurface)
     }
 
     private fun triangles(surface: TexturedMeshSurface, elements: IntArray, mask: TexelMask): List<Face>? {

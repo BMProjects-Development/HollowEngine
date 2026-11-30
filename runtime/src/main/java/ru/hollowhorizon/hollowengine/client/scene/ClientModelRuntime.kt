@@ -68,8 +68,9 @@ class ClientModelMount : AutoCloseable {
     internal var buildVersion: Int = 0
         private set
 
-    internal var poseVersion: Int = 0
-        private set
+    private var manualPoseVersion: Int = 0
+    internal val poseVersion: Int
+        get() = manualPoseVersion + (mountedRoot?.branchRevision ?: 0) + (mountedRoot?.worldVersion ?: 0)
 
     private var manualAppearanceVersion: Int = 0
     val appearanceVersion: Int
@@ -138,7 +139,7 @@ class ClientModelMount : AutoCloseable {
 
     internal fun markPosed() {
         mountedRoot?.worldTransform
-        poseVersion++
+        manualPoseVersion++
     }
 
     internal fun appearanceChanged() {

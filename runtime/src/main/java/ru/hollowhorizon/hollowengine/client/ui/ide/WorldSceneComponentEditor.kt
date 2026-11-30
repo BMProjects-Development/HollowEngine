@@ -13,6 +13,8 @@ import ru.hollowhorizon.hollowengine.client.editor.WorldObjectEditing
 import ru.hollowhorizon.hollowengine.client.history.SceneEditStep
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
+import ru.hollowhorizon.hollowengine.client.scene.findEnclosingModelMount
+import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxIcons
@@ -92,7 +94,11 @@ internal fun sceneComponentInspector(
             return@InspectorTarget
         }
         val json = ComponentJson.encode(current) ?: return@InspectorTarget
-        CompositionLocalProvider(LocalInspectorSceneOwner provides owner) {
+        val bones = editorBonesFor(owner)
+        CompositionLocalProvider(
+            LocalInspectorSceneOwner provides owner,
+            LocalEditorBones provides bones,
+        ) {
             Column(tags = listOf("insp-body")) {
                 ComponentLabels.componentDescription(serializer.descriptor)?.let { Hint(it) }
                 AutoFields(descriptor.id, serializer.descriptor, json, "/$key") { changed ->
@@ -101,6 +107,29 @@ internal fun sceneComponentInspector(
             }
         }
     }
+}
+
+private fun editorBonesFor(owner: SceneObject?): List<String> {
+    if (owner == null || owner.isRemoved) return emptyList()
+    findEnclosingModelMount(owner)?.let { mount ->
+        val poseNames = mount.scenePoseNodes.values.asSequence()
+            .filter { !it.isRemoved && it !== owner }
+            .map { it.poseName }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+            .toList()
+        if (poseNames.isNotEmpty()) return poseNames
+    }
+    val root = owner.enclosingSourceRoot()
+    val names = LinkedHashSet<String>()
+    fun walk(node: SceneObject) {
+        if (node.isRemoved) return
+        if (node !== root && node !== owner && node.name.isNotBlank()) names += node.name
+        node.children.forEach(::walk)
+    }
+    walk(root)
+    return names.sorted()
 }
 
 private class SceneVfxNodeEditing(
