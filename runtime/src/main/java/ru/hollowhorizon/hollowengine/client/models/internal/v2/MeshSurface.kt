@@ -73,7 +73,7 @@ class MeshSurface(
     }
 
     val isVisible: Boolean
-        get() = owner.isActive && owner.visible && suppressedBy.isNullOrEmpty() && isMeshBindingEnabled()
+        get() = owner.isActive && owner.isVisible && suppressedBy.isNullOrEmpty() && isMeshBindingEnabled()
 
     private var skinPose: SkinPose? = null
 

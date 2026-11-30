@@ -9,7 +9,6 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
-import ru.hollowhorizon.hollowengine.common.playback.PlaybackSection
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSections
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
@@ -77,10 +76,10 @@ class VfxEffect(
         }
 
     val needsAnimationVariables: Boolean
-        get() = owner.visible && spec.activeWhile.source.isNotBlank()
+        get() = owner.isVisible && spec.activeWhile.source.isNotBlank()
 
     override val hasDraws: Boolean
-        get() = active && !isClosed && owner.visible && (spec.autoPlay || previewControlled)
+        get() = active && !isClosed && owner.isVisible && (spec.autoPlay || previewControlled)
 
     /** Where effect space sits in the world. */
     var origin: Vec3 = Vec3.ZERO
