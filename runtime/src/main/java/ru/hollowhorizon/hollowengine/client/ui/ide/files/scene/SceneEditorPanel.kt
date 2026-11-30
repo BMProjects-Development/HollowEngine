@@ -34,6 +34,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val AutoSaveDelayMillis = 900L
+private const val BONE_PICK_DRAG_THRESHOLD_SQ = 16f
 
 private const val PlayIcon = "hollowengine:textures/gui/icons/timeline/play.svg"
 private const val PauseIcon = "hollowengine:textures/gui/icons/timeline/pause.svg"
@@ -242,6 +243,9 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
     val prefabDoc = state.prefabDocument
     val vfxDoc = state.vfxDocument
     val session = state.gizmo
+    var pressX by remember { mutableStateOf(0f) }
+    var pressY by remember { mutableStateOf(0f) }
+    var pressButton by remember { mutableStateOf(-1) }
     GizmoPointerWrap(session, state.viewportBounds, state.pointerX, state.pointerY)
 
     val sceneHost = state.gizmoHost(selected)
@@ -314,6 +318,9 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
             state.pointerX = event.localX
             state.pointerY = event.localY
             state.readout = null
+            pressX = event.localX
+            pressY = event.localY
+            pressButton = event.button
             preview.captureProjector(session.projector)
             if (session.press(target(), event.localX, event.localY, event.button, state.gizmoHost(selected))) {
                 event.consume()
@@ -332,9 +339,35 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
                 else -> preview.orbit(event.dragTotalX, event.dragTotalY)
             }
             event.consume()
-        }.onRelease {
-            session.release()
+        }.onRelease { event ->
+            val releasedGizmo = session.release()
             state.readout = null
+            if (!releasedGizmo && pressButton == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                val dx = event.localX - pressX
+                val dy = event.localY - pressY
+                if (dx * dx + dy * dy <= BONE_PICK_DRAG_THRESHOLD_SQ) {
+                    val hits = preview.viewport.bonesAt(prefabDoc.root, event.localX, event.localY)
+                    val picked = if (hits.isEmpty()) {
+                        null
+                    } else {
+                        val current = selected?.let(vfxDoc::node)
+                        val currentIdx = hits.indexOfFirst { it === current }
+                        if (currentIdx >= 0 && hits.size > 1) hits[(currentIdx + 1) % hits.size] else hits.first()
+                    }
+                    if (picked != null) {
+                        var ancestor = picked.parent
+                        while (ancestor != null && ancestor !== state.root) {
+                            state.revealNode(ancestor.address)
+                            ancestor = ancestor.parent
+                        }
+                        state.revealNode(null)
+                        state.selectNode(picked.address)
+                    } else {
+                        state.selectNode(null)
+                    }
+                }
+            }
+            pressButton = -1
         }.onHover { event ->
             state.pointerX = event.localX
             state.pointerY = event.localY
@@ -344,6 +377,8 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
             } else {
                 session.hover(target(), event.localX, event.localY, state.gizmoHost(selected))
             }
+        }.onExit {
+            session.clearHover()
         }.onScroll { event ->
             preview.zoom(event.scrollY)
             event.consume()

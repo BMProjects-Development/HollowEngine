@@ -25,6 +25,7 @@ class MeshSurface(
     private val poseNodes: () -> Map<Int, SceneObject>,
     val meshId: UUID? = null,
     private val resolveMaterial: (MaterialRef, PbrMaterial) -> PbrMaterial = { _, fallback -> fallback },
+    private val customSkinMatrices: ((MeshSurface) -> Array<Mat4f>)? = null,
 ) {
     private var stretchScale: Vec3f? = null
     private var stretchedMatrix: MutableMat4f? = null
@@ -101,6 +102,7 @@ class MeshSurface(
     }
 
     fun skinMatrices(): Array<Mat4f> {
+        customSkinMatrices?.let { return it(this) }
         val pose = skinPose ?: checkNotNull((owner.source as NodeDefinition).skin).pose().also { skinPose = it }
         return pose.compute(matrix, poseNodes())
     }

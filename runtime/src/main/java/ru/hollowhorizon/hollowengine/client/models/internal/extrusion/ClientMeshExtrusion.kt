@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.scene.findEnclosingModelMount
 import ru.hollowhorizon.hollowengine.common.models.MeshExtrusionSpec
+import ru.hollowhorizon.hollowengine.common.models.MeshWeldSpec
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -77,6 +78,14 @@ internal class ClientMeshExtrusion(
         }
     }
 
+    /** Ensures extruded meshes are up to date and returns the active extruded surfaces for downstream modifiers. */
+    internal fun prepareAndSurfaces(): List<Pair<MeshSurface, MeshSurface?>> {
+        if (!active || !owner.isActive || !owner.visibleInHierarchy) return emptyList()
+        syncLayers()
+        layers.forEach(Layer::prepare)
+        return layers.map { it.source to it.mesh }
+    }
+
     private fun syncLayers() {
         val extrudable = owner.meshSurfaces().filter { it.primitive.supportsExtrusion }
         if (layers.size == extrudable.size && layers.indices.all { layers[it].source === extrudable[it] }) return
@@ -107,7 +116,8 @@ internal class ClientMeshExtrusion(
 
         fun prepare() {
             val texture = if (spec.thickness != 0f) MaterialTexelMasks.texture(source.material) else null
-            val key = Key(texture, MaterialTexelMasks.revision, spec.thickness)
+            val retainSurface = owner.hasActiveMeshWeld()
+            val key = Key(texture, MaterialTexelMasks.revision, spec.thickness, retainSurface)
             if (prepared == key) return
             if (texture == null) {
                 release()
@@ -121,7 +131,7 @@ internal class ClientMeshExtrusion(
                 if (MaterialTexelMasks.isReady(texture)) prepared = key
                 return
             }
-            val primitive = ExtrusionMesh.build(source.primitive, mask, key.thickness)
+            val primitive = ExtrusionMesh.build(source.primitive, mask, key.thickness, retainSurface = retainSurface)
             val next = primitive?.takeIf { it.positionsCount > 0 }?.let {
                 MeshSurface(it, owner, source.material, poseNodes).also {
                     primitive.standaloneRenderer()
@@ -147,8 +157,16 @@ internal class ClientMeshExtrusion(
         }
     }
 
-    private data class Key(val texture: MaterialTexelMasks.Texture?, val revision: Int, val thickness: Float)
+    private data class Key(
+        val texture: MaterialTexelMasks.Texture?,
+        val revision: Int,
+        val thickness: Float,
+        val retainSurface: Boolean,
+    )
 }
+
+private fun SceneObject.hasActiveMeshWeld(): Boolean =
+    components.any { (id, component) -> component is MeshWeldSpec && componentEnabled(id) }
 
 internal fun SceneObject.meshExtrusions(): List<ClientMeshExtrusion> =
     components.keys.mapNotNull { id -> if (componentEnabled(id)) componentLifecycle(id) as? ClientMeshExtrusion else null }

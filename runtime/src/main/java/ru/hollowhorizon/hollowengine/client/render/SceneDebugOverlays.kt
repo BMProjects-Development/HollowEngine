@@ -148,6 +148,7 @@ internal object SceneDebugOverlays {
         is Decal -> DECAL_COLOR
         is UiPanel -> 0xFF5FB3E6.toInt()
         is MeshExtrusionSpec -> 0xFF60B6C9.toInt()
+        is MeshWeldSpec -> 0xFF7FD48C.toInt()
         is ItemSlot -> 0xFFE8C547.toInt()
         else -> null
     }
