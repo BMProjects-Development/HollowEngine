@@ -61,7 +61,7 @@ internal class ClientMeshWeld(
     }
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
-        if (!active || !owner.isActive || !owner.visible) return
+        if (!active || !owner.isActive || !owner.isVisible) return
         if (!isPrimary()) {
             if (layers.isNotEmpty()) releaseAll()
             return
@@ -76,14 +76,14 @@ internal class ClientMeshWeld(
 
         val bucket = frame.modelMeshes()
         bucket.addPreparation {
-            if (active && owner.visible && isPrimary()) {
+            if (active && owner.isVisible && isPrimary()) {
                 prepareAll(mount, specs)
             }
         }
         val expectedSlots = owner.meshSurfaces().size
         for (slot in 0 until expectedSlots) {
             bucket.submitLazyStandalone(sceneToView, light) {
-                if (active && owner.visible && isPrimary()) layers.getOrNull(slot)?.mesh else null
+                if (active && owner.isVisible && isPrimary()) layers.getOrNull(slot)?.mesh else null
             }
         }
     }
