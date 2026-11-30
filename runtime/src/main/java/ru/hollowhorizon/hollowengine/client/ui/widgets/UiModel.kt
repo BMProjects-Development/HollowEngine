@@ -219,7 +219,7 @@ class ModelViewerState(
 
     /** Toggles a node's visibility (cascades to its children) and refreshes any tree UI. */
     fun toggleNodeVisibility(node: SceneObject) {
-        node.setVisible(!node.localVisible)
+        node.visible = !node.localVisible
         nodeVisibilityRevision++
     }
 
