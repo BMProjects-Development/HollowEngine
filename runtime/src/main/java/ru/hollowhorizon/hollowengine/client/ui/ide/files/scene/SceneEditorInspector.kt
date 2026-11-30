@@ -136,12 +136,12 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
             Column(tags = listOf("insp-body")) {
                 NodeHead(
                     name = live.name,
-                    enabled = live.enabled,
+                    enabled = state.nodeEnabled(live),
                     canRename = canRename,
                     rendererBadge = liveSpec is VfxParticleRendererSpec,
                     underEmitter = live.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true,
                     fieldKey = key,
-                    onEnabled = { next -> vfxDocument.setNodeEnabled(address, next) },
+                    onEnabled = { next -> state.setNodeEnabled(address, next) },
                     onRename = { next -> vfxDocument.renameNode(address, next) },
                 )
 

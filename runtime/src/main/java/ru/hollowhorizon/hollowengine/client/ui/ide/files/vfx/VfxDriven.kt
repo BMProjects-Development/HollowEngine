@@ -29,7 +29,7 @@ internal fun vfxDrivenLookup(
     val preview = state.preview
     preview.time
     preview.revision
-    val values = currentValues(sceneObj, property)
+    val values = currentValues(preview.node(address) ?: sceneObj, property)
     val session = state.session
     val recording = session.timeline.isRecording
     VfxDrivenValue(values, channels, recording) { changes ->

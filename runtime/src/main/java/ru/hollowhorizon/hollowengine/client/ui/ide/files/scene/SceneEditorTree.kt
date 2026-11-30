@@ -328,8 +328,8 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
         }
 
         add(
-            sceneNodeActivityItem(node) { edit ->
-                state.vfxDocument.setNodeEnabled(edit.target, edit.after)
+            sceneNodeActivityItem(state.nodeEnabled(node)) { enabled ->
+                state.setNodeEnabled(node.address, enabled)
             },
         )
 

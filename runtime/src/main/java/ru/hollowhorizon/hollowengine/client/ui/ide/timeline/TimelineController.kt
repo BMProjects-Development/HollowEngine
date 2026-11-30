@@ -454,17 +454,15 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
      * Keys [values] (channel to value) of [property] at the playhead, the way auto-keying records an
      * edit. A channel keyed for the first time away from the start also gets a key at zero holding
      * [previous], what it was before the edit, so the edit animates from there rather than jumping.
-     * Set [recorded] to false when the owner has its own undo step for the keys.
      */
     fun recordKeys(
         property: AnimProperty<*>,
         values: Map<Int, Float>,
         previous: FloatArray? = null,
-        recorded: Boolean = true,
     ) {
         if (values.isEmpty() || isLocked(property)) return
         val time = currentTime
-        fun writeKeys() {
+        edit(TimelineEdits.RECORD_KEYS) {
             values.forEach { (channel, value) ->
                 val curve = property.curves.getOrNull(channel) ?: return@forEach
                 val before = previous?.getOrNull(channel) ?: curve.valueAt(time, defaultChannel(property, channel))
@@ -474,11 +472,6 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
                 val at = curve.keyframes.minByOrNull { abs(it.time - time) }?.time?.takeIf { abs(it - time) <= RECORD_REUSE } ?: time
                 setKey(curve, at, curve.spec.unwrap(value, curve.valueAt(at, before)), selectKey = false)
             }
-        }
-        if (recorded) edit(TimelineEdits.RECORD_KEYS, ::writeKeys)
-        else {
-            writeKeys()
-            notifyKeysChanged()
         }
     }
 
@@ -829,9 +822,16 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     )
 
     internal fun restoreSnapshot(snapshot: TimelineSnapshot) {
+        val current = allProperties().toHashSet()
+        val byId = current.groupBy { it.id }
         snapshot.properties.forEach { propertySnapshot ->
-            propertySnapshot.state.applyTo(propertySnapshot.property)
-            propertySnapshot.curves.forEachIndexed { index, curve ->
+            val saved = propertySnapshot.property
+            val property = if (saved in current) saved else byId[saved.id]?.singleOrNull() ?: return@forEach
+            val curves = if (property !== propertySnapshot.property && property.channels == propertySnapshot.type.channels) {
+                property.curves
+            } else propertySnapshot.curves
+            propertySnapshot.state.applyTo(property)
+            curves.forEachIndexed { index, curve ->
                 val keys = propertySnapshot.keys.getOrNull(index).orEmpty()
                 if (curve.keyframes.size == keys.size) {
                     curve.keyframes.forEachIndexed { key, keyframe -> keys[key].applyTo(keyframe) }
@@ -840,7 +840,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
                     curve.keyframes.addAll(keys.map { it.toKeyframe() })
                 }
             }
-            propertySnapshot.property.restoreState(propertySnapshot.type, propertySnapshot.curves)
+            property.restoreState(propertySnapshot.type, curves)
         }
         val liveKeys = allCurves().flatMap { it.keyframes }
         selectedKeyframes.retainAll { key -> liveKeys.any { it === key } }

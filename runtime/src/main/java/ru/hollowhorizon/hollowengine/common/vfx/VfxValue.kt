@@ -102,7 +102,9 @@ data class VfxKey(
 @Serializable
 data class VfxCurve(val keys: List<VfxKey> = emptyList()) {
     /** The value at [time]; flat before the first key and after the last, [fallback] when empty. */
-    fun valueAt(time: Float, fallback: Float = 0f): Float {
+    fun valueAt(time: Float, fallback: Float = 0f): Float = valueAt(time, fallback, stepped = false)
+
+    internal fun valueAt(time: Float, fallback: Float, stepped: Boolean): Float {
         if (keys.isEmpty()) return fallback
         val first = keys.first()
         if (keys.size == 1 || time <= first.time) return first.value
@@ -112,6 +114,7 @@ data class VfxCurve(val keys: List<VfxKey> = emptyList()) {
         var index = 0
         while (index < keys.lastIndex && keys[index + 1].time <= time) index++
         val start = keys[index]
+        if (stepped) return start.value
         val end = keys[index + 1]
         val span = end.time - start.time
         if (span <= EPSILON) return end.value

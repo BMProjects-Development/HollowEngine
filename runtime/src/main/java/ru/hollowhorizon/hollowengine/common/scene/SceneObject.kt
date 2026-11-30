@@ -60,20 +60,17 @@ class SceneObject internal constructor(
     internal val occurrence: Int get() = occurrenceValue
     private var occurrenceValue: Int = occurrence
     val importedOccurrence: Int? get() = if (createdId == null) occurrenceValue else null
-    private var runtimeEnabled: Boolean? = null
+    /** The node's current local switch, including animation. */
     var enabled: Boolean = true
         private set
-    val effectiveEnabled: Boolean get() = runtimeEnabled ?: enabled
-    var visible: Boolean = true
+    internal var localVisible: Boolean = true
         private set
-    private var runtimeVisible: Boolean? = null
-    val effectiveVisible: Boolean get() = runtimeVisible ?: visible
-    val visibleInHierarchy: Boolean get() = !isRemoved && !scene.isClosed && effectiveVisible && (physicalParent?.visibleInHierarchy != false)
+    /** Visibility including the node's ancestors. */
+    val visible: Boolean get() = localVisible && !isRemoved && !scene.isClosed && physicalParent?.visible != false
     override var isRemoved: Boolean = false
         private set
     val isolatesChildren: Boolean get() = componentState?.isolatesChildren == true
     val isTemplate: Boolean get() = physicalParent?.let { it.isolatesChildren || it.isTemplate } == true
-    val enabledInHierarchy: Boolean get() = !isRemoved && !scene.isClosed && effectiveEnabled && (physicalParent?.enabledInHierarchy != false)
     private val childrenActive: Boolean get() = isActive && !isolatesChildren
     private var effectiveActive = physicalParent?.childrenActive ?: !scene.isClosed
     private var activeChanged = false
@@ -225,47 +222,20 @@ class SceneObject internal constructor(
 
     fun setEnabled(value: Boolean) = scene.mutate {
         checkAttached()
-        if (enabled == value && runtimeEnabled == null) return@mutate
-        val persistedChanged = enabled != value
-        val previousEffective = effectiveEnabled
+        if (enabled == value) return@mutate
         enabled = value
-        runtimeEnabled = null
-        if (persistedChanged) markBranchChanged(bumpSceneRevision = isPersistent)
-        if (previousEffective != value) {
-            val failures = SceneFailures()
-            refreshActivity(failures)
-            failures.throwIfAny()
-        }
-    }
-
-    internal fun setRuntimeEnabled(value: Boolean?) = scene.mutate {
-        checkAttached()
-        if (runtimeEnabled == value) return@mutate
-        val previousEffective = effectiveEnabled
-        runtimeEnabled = value
-        if (previousEffective != effectiveEnabled) {
-            val failures = SceneFailures()
-            refreshActivity(failures)
-            failures.throwIfAny()
-        }
+        markBranchChanged(bumpSceneRevision = isPersistent)
+        val failures = SceneFailures()
+        refreshActivity(failures)
+        failures.throwIfAny()
     }
 
     fun setVisible(value: Boolean) = scene.mutate {
         checkAttached()
-        if (visible == value && runtimeVisible == null) return@mutate
-        val persistedChanged = visible != value
-        val previousVisible = visibleInHierarchy
-        visible = value
-        runtimeVisible = null
-        if (persistedChanged) markBranchChanged(bumpSceneRevision = isPersistent)
-        if (previousVisible != visibleInHierarchy) notifyBranchVisibility()
-    }
-
-    internal fun setRuntimeVisible(value: Boolean?) {
-        if (isRemoved || scene.isClosed || runtimeVisible == value) return
-        val previousVisible = visibleInHierarchy
-        runtimeVisible = value
-        if (previousVisible != visibleInHierarchy) notifyBranchVisibility()
+        if (localVisible == value) return@mutate
+        localVisible = value
+        markBranchChanged(bumpSceneRevision = isPersistent)
+        if (physicalParent?.visible != false) notifyBranchVisibility()
     }
 
     private fun notifyBranchVisibility() {
@@ -478,8 +448,6 @@ class SceneObject internal constructor(
         componentState?.finish(failures)
         failures.capture { observer?.onRemoved() }
         observer = null
-        runtimeEnabled = null
-        runtimeVisible = null
         cachedWorldTransform = null
         worldTransformDirty = true
         clearBaselines()
@@ -533,7 +501,7 @@ class SceneObject internal constructor(
     }
 
     private fun updateBranchActivity() {
-        val active = !isRemoved && !scene.isClosed && effectiveEnabled && (physicalParent?.childrenActive ?: true)
+        val active = !isRemoved && !scene.isClosed && enabled && (physicalParent?.childrenActive ?: true)
         if (effectiveActive == active) return
         effectiveActive = active
         activeChanged = true

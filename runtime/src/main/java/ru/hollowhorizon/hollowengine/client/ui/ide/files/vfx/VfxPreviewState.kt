@@ -8,15 +8,16 @@ import org.joml.Matrix4f
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.editor.GizmoProjector
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.UiCanvasDrawScope
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitCamera
 import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportState
 import ru.hollowhorizon.hollowengine.client.vfx.VfxBudget
 import ru.hollowhorizon.hollowengine.client.vfx.VfxEffect
 import ru.hollowhorizon.hollowengine.client.vfx.VfxPlaneEnvironment
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffect
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 
@@ -127,6 +128,48 @@ class VfxPreviewState(
 
     private var lastFrameNanos = 0L
     private var pendingSeek = Float.NaN
+    private var sourceRoot: SceneObject? = null
+    private var sourceRevision = -1
+    private var previewRoot: SceneObject? = null
+
+    internal fun displayRoot(fallback: SceneObject): SceneObject = previewRoot ?: fallback
+
+    internal fun node(address: SceneAddress): SceneObject? = previewRoot?.scene?.resolve(address)
+
+    /** The document retains its authored state while the preview plays on its own scene. */
+    internal fun sync(document: HollowIdeVfxDocument, asset: String): Boolean {
+        val root = document.root
+        if (sourceRoot === root && sourceRevision == document.revision) return false
+        val current = previewRoot?.takeIf { sourceRoot === root }
+        val next = if (current != null) {
+            val contents = SceneTreePayload(
+                name = root.name, enabled = root.enabled, pose = root.localTransform, base = root.sceneSource,
+                ops = SceneTreeData.captureOps(root, syncOnly = false, includePendingSourceOps = true),
+                hasPlacementHeader = true,
+            )
+            SceneTreeData.applyPayload(current, contents, syncOnly = false)
+            current
+        } else {
+            val scene = Scene(ClientSceneContext())
+            try {
+                scene.create(root.name, checkNotNull(root.createdId)).also {
+                    PrefabEvaluator.mountForEditing(it, document.prefab)
+                }
+            } catch (failure: Throwable) {
+                scene.close()
+                throw failure
+            }.also {
+                previewRoot?.scene?.close()
+                previewRoot = it
+            }
+        }
+        sourceRoot = root
+        sourceRevision = document.revision
+        if (sync(next, asset)) return true
+        effect?.repose()
+        revision++
+        return false
+    }
 
     internal fun sync(source: SceneObject, asset: String): Boolean {
         val next = source.vfxEffect()
@@ -153,7 +196,7 @@ class VfxPreviewState(
         revision++
         time = 0f
         lastFrameNanos = 0L
-        if (at in 0f..CATCH_UP_LIMIT) seek(at) else refreshCount()
+        seek(at)
         return true
     }
 
@@ -239,6 +282,9 @@ class VfxPreviewState(
     fun close() {
         effect?.previewControlled = false
         effect = null
+        previewRoot?.scene?.close()
+        previewRoot = null
+        sourceRoot = null
         viewport.close()
     }
 
@@ -247,6 +293,5 @@ class VfxPreviewState(
         const val MAX_STEP = 0.25f
         const val PREVIEW_SEED = 0x5EED
         const val MAX_CATCH_UP_STEPS = 90
-        const val CATCH_UP_LIMIT = 4f
     }
 }

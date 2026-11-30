@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.panels
 
 import androidx.compose.runtime.*
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.isNodeVisible
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
 import ru.hollowhorizon.hollowengine.common.models.poseIndex
 import ru.hollowhorizon.hollowengine.common.models.poseName
@@ -246,7 +245,7 @@ private fun MutableList<UiTreeItem<SceneObject>>.appendNodeItems(
                 label = node.poseName,
                 depth = depth,
                 payload = node,
-                icon = if (node.isNodeVisible) VisibleIcon else InvisibleIcon,
+                icon = if (node.localVisible) VisibleIcon else InvisibleIcon,
                 hasChildren = hasChildren,
                 expanded = isExpanded,
                 selected = false,

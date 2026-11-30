@@ -160,7 +160,7 @@ class SceneSourceAndTemplateTest {
             particle.attach(Mesh(BuiltInMeshIds.PLANE))
             particle.attach(Decal())
             assertTrue(particle.isTemplate)
-            assertTrue(particle.enabledInHierarchy)
+            assertTrue(particle.enabled)
             assertFalse(particle.isActive)
             assertFalse(scene.hasDraws)
 

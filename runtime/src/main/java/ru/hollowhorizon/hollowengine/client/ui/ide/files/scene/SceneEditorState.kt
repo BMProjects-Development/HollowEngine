@@ -67,11 +67,11 @@ internal class SceneEditorState(
         preview.held = { address, property ->
             if (hasVfxTimeline) session.held(address, property) else null
         }
-        preview.selectedNode = { selectedAddress?.let(vfxDocument::node) }
+        preview.selectedNode = { selectedAddress?.let(::displayNode) }
         preview.viewport.selectedComponentId = { selectedComponent }
         preview.selection = {
             selectedAddress?.let { address ->
-                vfxDocument.node(address)?.let { node -> Vec3f(node.worldTransform.getTranslation()) }
+                displayNode(address)?.let { node -> Vec3f(node.worldTransform.getTranslation()) }
             }
         }
         session.playback.onPick = { pick -> playbackPick = pick }
@@ -136,6 +136,34 @@ internal class SceneEditorState(
     }
 
     fun focusProperty(address: SceneAddress, property: VfxProperty) = session.focus(address, property)
+
+    private fun displayNode(address: SceneAddress): SceneObject? =
+        (if (hasVfxTimeline) preview.node(address) else null) ?: vfxDocument.node(address)
+
+    fun nodeEnabled(node: SceneObject): Boolean {
+        if (hasVfxTimeline) {
+            if (session.timeline.isRecording) return session.nodeEnabledAtPlayhead(node)
+            preview.timelineTime
+            preview.revision
+            return preview.node(node.address)?.enabled ?: node.enabled
+        }
+        return node.enabled
+    }
+
+    fun setNodeEnabled(address: SceneAddress, enabled: Boolean): Boolean {
+        if (vfxDocument.readOnly) return false
+        val node = vfxDocument.node(address) ?: return false
+        if (hasVfxTimeline && session.timeline.isRecording) {
+            session.recordNodeEnabled(node, enabled)?.let { return it }
+        }
+        if (hasVfxTimeline && node.enabled == enabled) {
+            val display = preview.node(address) ?: return false
+            if (display.enabled == enabled) return false
+            display.setEnabled(enabled)
+            return true
+        }
+        return vfxDocument.setNodeEnabled(address, enabled)
+    }
 
     fun frameIfNeeded() {
         if (isVfxFile || framedRoot === root) return

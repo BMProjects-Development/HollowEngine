@@ -192,7 +192,7 @@ internal object SceneTreeData {
         }
 
         val effectivePose = rootPose?.let { readPose(it.pose) } ?: payload.pose
-        val effectiveEnabled = rootEnabled?.enabled ?: payload.enabled
+        val enabled = rootEnabled?.enabled ?: payload.enabled
         val effectiveBase = if (rootSource != null) {
             rootSource.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
         } else {
@@ -206,7 +206,7 @@ internal object SceneTreeData {
         applyNodePlacement(
             node = root,
             pose = effectivePose,
-            enabled = effectiveEnabled ?: if (root.createdId == null) root.defaultEnabled else null,
+            enabled = enabled ?: if (root.createdId == null) root.defaultEnabled else null,
             clearPoseIfMissing = root.createdId == null || payload.hasPlacementHeader,
         )
         if (!root.isSynthetic && root.sceneSource != effectiveBase) root.setSceneSource(effectiveBase)

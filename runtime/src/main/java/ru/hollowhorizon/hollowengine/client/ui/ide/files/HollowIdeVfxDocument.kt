@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import ru.hollowhorizon.hollowengine.client.history.SnapshotStep
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
+import ru.hollowhorizon.hollowengine.client.history.UndoOwner
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
@@ -24,7 +25,7 @@ internal data class VfxNodeSnapshot(
 class HollowIdeVfxDocument private constructor(
     internal val prefabDocument: HollowIdePrefabDocument,
     private val ownsDocument: Boolean,
-) : HollowIdeFileDocument {
+) : HollowIdeFileDocument, UndoOwner {
     constructor(bytes: ByteArray) : this(
         HollowIdePrefabDocument(byteArrayOf(), ClientSceneContext(preserveUnresolvedBindings = true)),
         ownsDocument = true,
@@ -42,7 +43,7 @@ class HollowIdeVfxDocument private constructor(
         private set
     private var original = ByteArray(0)
     override val readOnly: Boolean get() = error != null || prefabDocument.readOnly
-    val history get() = prefabDocument.history
+    override val history get() = prefabDocument.history
     override val isModified: Boolean get() = !history.isAtSaved
     val revision: Int get() = prefabDocument.revision
     private var editorState: Any? = null
@@ -328,10 +329,6 @@ class HollowIdeVfxDocument private constructor(
 
     private fun snapshotNode(node: SceneObject): VfxNodeSnapshot =
         VfxNodeSnapshot(node.name, node.enabled, VfxBranch.nodeTransform(node), VfxBranch.surfaceSpec(node))
-
-    internal fun attachAutoKeys(before: ScenePrefab) {
-        if (prefab != before) history.attach(prefabSnapshot(before, UndoLabel.EDIT))
-    }
 
     private fun recordSnapshot(beforePrefab: ScenePrefab, label: UndoLabel? = null, mergeKey: String? = null) {
         history.record(prefabSnapshot(beforePrefab, label ?: UndoLabel.EDIT), mergeKey)

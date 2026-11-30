@@ -14,11 +14,6 @@ val SceneObject.definition: NodeDefinition
 val SceneObject.poseChildren: List<SceneObject>
     get() = physicalChildren.filter { it.modelSource != null && it.poseParent === this }
 
-/** Whether this node is visible in model rendering and editor previews. */
-var SceneObject.isNodeVisible: Boolean
-    get() = visibleInHierarchy && isActive
-    set(value) { setVisible(value) }
-
 /** Whether this model node has textured mesh primitives eligible for texel extrusion. */
 val SceneObject.supportsMeshExtrusion: Boolean
     get() = (modelSource as? NodeDefinition)?.mesh?.primitives?.any { it.supportsExtrusion } == true

@@ -12,6 +12,9 @@ import net.minecraft.server.packs.resources.MultiPackResourceManager
 import net.minecraft.server.packs.resources.ResourceManager
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
+import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.client.history.UndoKeys
+import ru.hollowhorizon.hollowengine.client.history.UndoOwner
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
@@ -866,13 +869,14 @@ class VfxNativeAuthoringTest {
             session.sync()
 
             val branchRevBefore = document.root.branchRevision
-            assertTrue(preview.sync(document.root, "editor:native"))
+            assertTrue(preview.sync(document, "editor:native"))
             val effect = assertNotNull(preview.effect)
-            assertTrue(effect.owner.scene.resolve(address) === plane)
+            assertNotNull(effect.owner.scene.resolve(address))
+            assertTrue(effect.owner.scene.resolve(address) !== plane)
             preview.advanceBy(0.25f)
             preview.seek(0.5f)
             assertEquals(branchRevBefore, document.root.branchRevision)
-            assertFalse(preview.sync(document.root, "editor:native"))
+            assertFalse(preview.sync(document, "editor:native"))
 
             session.timeline.isRecording = true
             document.editNodePose(address, VfxTransform(position = Vec3f(5f, 1f, 0f)))
@@ -886,6 +890,11 @@ class VfxNativeAuthoringTest {
             assertEquals(8f, held[0])
             session.commit()
             assertTrue(missing in document.timelineSpec().tracks)
+            assertFalse(preview.sync(document, "editor:native"))
+            assertTrue(preview.effect === effect)
+            assertEquals(0.5f, preview.timelineTime, 1e-5f)
+            assertEquals(8f, assertNotNull(preview.node(address)).localTransform.translation.x)
+            preview.close()
         }
     }
 
@@ -925,12 +934,13 @@ class VfxNativeAuthoringTest {
     }
 
     @Test
-    fun `inspector auto-key toggle and rename undo and redo without recording preview or history changes`() {
+    fun `alternating inspector auto-keys survive rename, keyboard undo and redo, and reopening`() {
         HollowIdeVfxDocument(legacy()).use { document ->
+            val fileHistory = assertIs<UndoOwner>(document).history
             val state = SceneEditorState(document.prefabDocument, document, isVfxFile = true)
             val session = state.session
             val timeline = session.timeline
-            val address = assertNotNull(document.root.findNamed("plane")).address
+            val address = assertNotNull(document.root.findNamed("emitter")).address
             val observed = mutableListOf<Pair<VfxNodeSnapshot, VfxNodeSnapshot>>()
             val listener = assertNotNull(document.onNodeEdit)
             document.onNodeEdit = { target, before, after ->
@@ -940,55 +950,90 @@ class VfxNativeAuthoringTest {
             }
 
             fun node() = assertNotNull(document.node(address))
-            fun enableKeys() = VfxBranch.curves(node()).singleOrNull { it.property == VfxProperty.ENABLED }
+            fun savedKeys() = VfxBranch.curves(node()).singleOrNull { it.property == VfxProperty.ENABLED }
                 ?.curves?.single()?.keys.orEmpty().map { it.time to it.value }
+            fun displayedKeys() = timeline.allProperties()
+                .single { it.id == "${address.keyString()}|${VfxProperty.ENABLED}" }
+                .curves.single().keyframes.map { it.time to it.value }
+            fun assertKeys(expected: List<Pair<Float, Float>>) {
+                assertEquals(expected, savedKeys())
+                assertEquals(expected, displayedKeys())
+            }
+            fun toggleAt(time: Float, enabled: Boolean) {
+                timeline.applyCurrentTime(time)
+                assertEquals(!enabled, state.nodeEnabled(node()))
+                assertTrue(state.setNodeEnabled(address, enabled))
+                assertEquals(enabled, state.nodeEnabled(node()))
+                assertFalse(state.setNodeEnabled(address, enabled))
+            }
+            fun historyKey(key: Int) {
+                assertTrue(UndoKeys.handle(fileHistory, key, GLFW.GLFW_MOD_CONTROL))
+                session.sync()
+            }
 
             session.sync()
+            timeline.isPlaying = false
             timeline.isRecording = true
-            timeline.applyCurrentTime(0.75f)
-            assertTrue(document.setNodeEnabled(address, false))
-            assertFalse(document.setNodeEnabled(address, false))
-            assertFalse(node().enabled)
-            val keys = listOf(0f to 1f, 0.75f to 0f)
-            assertEquals(keys, enableKeys())
-            assertEquals(1, document.history.position)
-            assertTrue(observed.single().first.enabled)
-            assertFalse(observed.single().second.enabled)
+            toggleAt(0.5f, false)
+            toggleAt(1f, true)
+            toggleAt(1.5f, false)
+            val keys = listOf(0f to 1f, 0.5f to 0f, 1f to 1f, 1.5f to 0f)
+            assertKeys(keys)
+            assertTrue(node().enabled)
+            assertEquals(3, fileHistory.position)
 
             assertTrue(document.renameNode(address, "  spark  "))
-            assertEquals("plane", observed.last().first.name)
+            assertEquals("emitter", observed.last().first.name)
             assertEquals("spark", observed.last().second.name)
             session.sync()
-            assertTrue(state.preview.sync(document.root, "editor:auto_key"))
-            state.preview.advanceBy(0.25f)
-            state.preview.seek(0.5f)
-            assertEquals(keys, enableKeys())
-            assertEquals(2, document.history.position)
-
-            assertTrue(document.history.undo())
-            session.sync()
-            assertEquals("plane", node().name)
-            assertEquals(keys, enableKeys())
-            assertTrue(document.history.undo())
-            session.sync()
+            assertTrue(state.preview.sync(document, "editor:auto_key"))
+            state.preview.seek(0.75f)
+            assertFalse(assertNotNull(state.preview.node(address)).enabled)
             assertTrue(node().enabled)
-            assertTrue(enableKeys().isEmpty())
+            state.preview.seek(1.25f)
+            assertTrue(assertNotNull(state.preview.node(address)).enabled)
+            assertKeys(keys)
 
-            assertTrue(document.history.redo())
-            session.sync()
-            assertFalse(node().enabled)
-            assertEquals(keys, enableKeys())
-            assertTrue(document.history.redo())
-            session.sync()
+            historyKey(GLFW.GLFW_KEY_Z)
+            assertEquals("emitter", node().name)
+            assertKeys(keys)
+            historyKey(GLFW.GLFW_KEY_Z)
+            assertTrue(state.nodeEnabled(node()))
+            assertKeys(keys.dropLast(1))
+            historyKey(GLFW.GLFW_KEY_Z)
+            assertFalse(state.nodeEnabled(node()))
+            assertKeys(keys.take(2))
+            historyKey(GLFW.GLFW_KEY_Z)
+            assertTrue(state.nodeEnabled(node()))
+            assertKeys(emptyList())
+            assertEquals(0, fileHistory.position)
+
+            for (count in 2..4) {
+                historyKey(GLFW.GLFW_KEY_Y)
+                assertKeys(keys.take(count))
+            }
+            historyKey(GLFW.GLFW_KEY_Y)
             assertEquals("spark", node().name)
-            assertEquals(keys, enableKeys())
-            assertEquals(2, observed.size)
-            assertEquals(2, document.history.steps.size)
+            assertKeys(keys)
+            assertEquals(1, observed.size)
+
+            timeline.isRecording = false
+            state.preview.sync(document, "editor:auto_key")
+            state.preview.seek(0.75f)
+            assertFalse(state.nodeEnabled(node()))
+            assertTrue(state.setNodeEnabled(address, true))
+            assertTrue(state.nodeEnabled(node()))
+            state.preview.repose()
+            assertFalse(state.nodeEnabled(node()))
+            assertKeys(keys)
+            assertEquals(4, fileHistory.position)
+            assertEquals(4, fileHistory.steps.size)
+            state.preview.close()
 
             HollowIdeVfxDocument(document.encode()).use { reopened ->
                 val saved = assertNotNull(reopened.node(address))
                 assertEquals("spark", saved.name)
-                assertFalse(saved.enabled)
+                assertTrue(saved.enabled)
                 val curve = VfxBranch.curves(saved).single { it.property == VfxProperty.ENABLED }
                 assertEquals(keys, curve.curves.single().keys.map { it.time to it.value })
             }

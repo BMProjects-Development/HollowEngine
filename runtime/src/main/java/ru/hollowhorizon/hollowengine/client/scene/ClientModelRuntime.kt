@@ -5,7 +5,6 @@ import kotlinx.coroutines.flow.StateFlow
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
-import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePipeline
@@ -299,7 +298,7 @@ class ClientModelMount : AutoCloseable {
         materials = ModelInstanceMaterials(nextModel)
         cachedSubmissionsGeometry = null
         cachedSubmissions = null
-        rootNodes = preparePoseNodes(currentInstance)
+        rootNodes = currentInstance.poseNodesByIndex.values.filter { it.poseParent == null }
         allNodes = rootNodes.flatMap { it.walkPoseNodes() }
         nodesByIndex = allNodes.associateBy { it.poseIndex }
 
@@ -317,15 +316,6 @@ class ClientModelMount : AutoCloseable {
         dress()
         currentInstance.resetPose()
         currentInstance.applyAuthoredConstraints()
-    }
-
-    private fun preparePoseNodes(currentInstance: ModelSceneInstance): List<SceneObject> = buildList {
-        for (node in currentInstance.poseNodesByIndex.values) {
-            val definition = node.source as NodeDefinition
-            val parent = node.poseParent
-            if (node.visible != definition.visible) node.setVisible(definition.visible)
-            if (parent == null) add(node)
-        }
     }
 
     private fun dress() {

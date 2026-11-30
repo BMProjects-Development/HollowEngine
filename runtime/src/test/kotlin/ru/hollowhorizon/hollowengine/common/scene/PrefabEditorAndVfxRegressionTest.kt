@@ -150,8 +150,8 @@ class PrefabEditorAndVfxRegressionTest {
 
             val rightNode = assertNotNull(doc.root.resolveRelative(rightPath))
             val leftNode = assertNotNull(doc.root.resolveRelative(leftPath))
-            assertTrue(rightNode.visibleInHierarchy)
-            assertTrue(leftNode.visibleInHierarchy)
+            assertTrue(rightNode.visible)
+            assertTrue(leftNode.visible)
             assertEquals(rightSpec, rightNode.component(rightId))
             assertEquals(leftSpec, leftNode.component(leftId))
 
@@ -216,10 +216,10 @@ class PrefabEditorAndVfxRegressionTest {
             assertTrue(clientScene.vfxEffects?.hasDraws == true)
             val rightNode = assertNotNull(entityRoot.resolveRelative(rightPath))
             val leftNode = assertNotNull(entityRoot.resolveRelative(leftPath))
-            assertTrue(rightNode.visibleInHierarchy)
-            assertTrue(leftNode.visibleInHierarchy)
-            assertTrue(rightNode.enabledInHierarchy)
-            assertTrue(leftNode.enabledInHierarchy)
+            assertTrue(rightNode.visible)
+            assertTrue(leftNode.visible)
+            assertTrue(rightNode.enabled)
+            assertTrue(leftNode.enabled)
             assertEquals(rightSpec, rightNode.component(rightId))
             assertEquals(leftSpec, leftNode.component(leftId))
         }

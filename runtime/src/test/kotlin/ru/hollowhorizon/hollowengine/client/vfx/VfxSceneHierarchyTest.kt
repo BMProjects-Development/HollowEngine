@@ -273,7 +273,44 @@ class VfxSceneHierarchyTest {
     }
 
     @Test
-    fun `non-persisted timeline driving updates SceneObject without changing captured prefab and reverts on detach`() {
+    fun `stored enabled tracks activate a disabled group and emitter only on their on intervals`() {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("effect")
+            root.attach(VfxComponent(), id = VfxBranch.clockId)
+            val group = root.create("group")
+            val node = group.create("emitter")
+            node.attach(VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.Const(40f))))
+            val keys = listOf(VfxKey(0f, 1f), VfxKey(0.5f, 0f), VfxKey(1f, 1f), VfxKey(1.5f, 0f))
+            val curve = VfxNodeCurve(VfxProperty.ENABLED, listOf(VfxTrackCurve(keys = keys)))
+            for (target in listOf(group, node)) {
+                target.attach(VfxCurves(listOf(curve)))
+                target.setEnabled(false)
+            }
+
+            VfxEffect.fromPrefab(ScenePrefab.capture(root), "scene-test:enabled").use { effect ->
+                val emitter = effect.emitters.single()
+                effect.update(0.35f)
+                assertTrue(emitter.isNodeActive)
+                assertTrue(emitter.particles.count > 0)
+                val beforeOff = emitter.age
+                effect.update(0.30f)
+                assertFalse(emitter.isNodeActive)
+                assertEquals(beforeOff, emitter.age)
+
+                effect.update(0.5f)
+                assertTrue(emitter.isNodeActive)
+                assertTrue(emitter.age > beforeOff)
+                val afterOn = emitter.age
+                effect.update(0.45f)
+                assertFalse(emitter.isNodeActive)
+                assertEquals(afterOn, emitter.age)
+                assertFalse(emitter.owner.enabled)
+            }
+        }
+    }
+
+    @Test
+    fun `timeline writes directly to live nodes and leaves their state on detach`() {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("effect")
             val clockId = root.attach(VfxComponent(), id = VfxBranch.clockId)
@@ -296,24 +333,21 @@ class VfxSceneHierarchyTest {
                 id = VfxBranch.curvesId,
             )
 
-            val initialCaptured = ScenePrefab.capture(root)
             val effect = assertNotNull(root.vfxEffect())
             effect.update(0f)
 
             assertEquals(5f, marker.worldTransform.getTranslation().x, 1e-4f)
-            assertFalse(marker.effectiveEnabled)
+            assertFalse(marker.enabled)
             assertEquals(5f, marker.localTransform.translation.x, 1e-4f)
+
+            marker.setEnabled(true)
             assertTrue(marker.enabled)
+            effect.update(0f)
+            assertFalse(marker.enabled)
 
             root.detach(clockId)
-            assertEquals(1f, marker.worldTransform.getTranslation().x, 1e-4f)
-            assertTrue(marker.effectiveEnabled)
-            val afterCaptured = ScenePrefab.capture(root)
-            assertEquals(initialCaptured.base, afterCaptured.base)
-            assertEquals(
-                initialCaptured.ops.filterNot { it is PrefabOp.SetComponent && it.id == clockId },
-                afterCaptured.ops,
-            )
+            assertEquals(5f, marker.worldTransform.getTranslation().x, 1e-4f)
+            assertFalse(marker.enabled)
         }
     }
 }
