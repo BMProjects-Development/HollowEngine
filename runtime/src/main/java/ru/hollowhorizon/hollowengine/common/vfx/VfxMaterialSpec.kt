@@ -88,8 +88,6 @@ data class VfxUniformSpec(
 /** What a uniform holds. A vector also fills a `vec2`, a color a `vec4`. */
 @Serializable
 sealed interface VfxUniformValue {
-    val kind: VfxAnimatableKind
-
     fun sources(): List<String>
 
     fun constants(): FloatArray
@@ -97,7 +95,6 @@ sealed interface VfxUniformValue {
     @Serializable
     @SerialName("float")
     data class Scalar(val value: VfxValue = VfxValue.ZERO) : VfxUniformValue {
-        override val kind get() = VfxAnimatableKind.FLOAT
         override fun sources() = value.sources()
         override fun constants() = floatArrayOf(value.constantOr(0f))
     }
@@ -105,7 +102,6 @@ sealed interface VfxUniformValue {
     @Serializable
     @SerialName("vector")
     data class Vector(val value: VfxVec3Value = VfxVec3Value.ZERO) : VfxUniformValue {
-        override val kind get() = VfxAnimatableKind.VEC3
         override fun sources() = value.sources()
         override fun constants() = value.constants()
     }
@@ -113,7 +109,6 @@ sealed interface VfxUniformValue {
     @Serializable
     @SerialName("color")
     data class Color(val value: VfxColorValue = VfxColorValue.WHITE) : VfxUniformValue {
-        override val kind get() = VfxAnimatableKind.COLOR
         override fun sources() = value.sources()
         override fun constants() = value.constants()
     }
@@ -125,13 +120,3 @@ data class VfxSamplerSpec(
     val name: String = "",
     val texture: String = "",
 )
-
-/** The timeline tracks the uniforms offer, one per uniform, under `uniforms.<name>`. */
-fun List<VfxUniformSpec>.animatables(): List<VfxAnimatable> = filter { it.name.isNotBlank() }.map { uniform ->
-    VfxAnimatable(
-        property = VfxProperty.uniform(uniform.name),
-        titleKey = uniform.name,
-        kind = uniform.value.kind,
-        ownerTitleKey = VfxAnimatables.key("section_uniforms"),
-    ) { uniform.value.constants() }
-}

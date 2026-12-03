@@ -9,12 +9,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.*
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.max
-import kotlin.math.round
-import kotlin.math.sin
+import kotlin.math.*
 
 /** Screen-space readout label shown next to an active gizmo handle or target. */
 data class GizmoReadout(val x: Float, val y: Float, val text: String)
@@ -106,13 +101,67 @@ class GizmoBuilder(
     }
 
     /** Convenience overload accepting `Vec3f` endpoints. */
-    fun segment(a: Vec3f, b: Vec3f, color: UiColor, width: Float = 1.4f) =
-        segment(Vec3(a.x.toDouble(), a.y.toDouble(), a.z.toDouble()), Vec3(b.x.toDouble(), b.y.toDouble(), b.z.toDouble()), color, width)
+    fun segment(a: Vec3f, b: Vec3f, color: UiColor, width: Float = 1.4f) = segment(
+        Vec3(a.x.toDouble(), a.y.toDouble(), a.z.toDouble()),
+        Vec3(b.x.toDouble(), b.y.toDouble(), b.z.toDouble()),
+        color,
+        width
+    )
 
-    /** Projects and emits a 3D polyline, optionally closing the loop. */
+    /** Projects and emits a 3D polyline as continuous screen-space chains, optionally closing the loop. */
     fun polyline(points: List<Vec3>, color: UiColor, width: Float = 1.4f, closed: Boolean = false) {
-        for (i in 0 until points.size - 1) segment(points[i], points[i + 1], color, width)
-        if (closed && points.size > 2) segment(points.last(), points.first(), color, width)
+        if (points.size < 2) return
+        val count = if (closed && points.size > 2) points.size else points.size - 1
+        var chain = ArrayList<Pt>(count + 1)
+        var allConnected = true
+
+        fun flush() {
+            if (chain.size >= 2) guides += GizmoGuide(chain, color, width, closed = false)
+            chain = ArrayList()
+        }
+
+        for (i in 0 until count) {
+            val a = points[i]
+            val b = points[(i + 1) % points.size]
+            val clipped = clipToNear(a, b)
+            if (clipped == null) {
+                allConnected = false
+                flush()
+                continue
+            }
+            val from = projector.project(clipped.first)
+            val to = projector.project(clipped.second)
+            if (!from.onScreen || !to.onScreen || !withinLimit(from.x, from.y) || !withinLimit(to.x, to.y)) {
+                allConnected = false
+                flush()
+                continue
+            }
+            val startPt = Pt(from.x, from.y)
+            val endPt = Pt(to.x, to.y)
+            val tail = chain.lastOrNull()
+            if (tail != null && abs(tail.x - startPt.x) <= 0.05f && abs(tail.y - startPt.y) <= 0.05f) {
+                chain += endPt
+            } else {
+                if (tail != null) {
+                    allConnected = false
+                    flush()
+                }
+                chain += startPt
+                chain += endPt
+            }
+        }
+        if (closed && allConnected && chain.size >= 3) {
+            val first = chain.first()
+            val last = chain.last()
+            if (abs(first.x - last.x) <= 0.05f && abs(first.y - last.y) <= 0.05f) {
+                chain.removeAt(chain.lastIndex)
+            }
+            if (chain.size >= 3) {
+                guides += GizmoGuide(chain, color, width, closed = true)
+                return
+            }
+        }
+        flush()
     }
 
     /** Emits a wireframe circle centered at [center] spanning orthonormal plane vectors [axisU] and [axisV]. */

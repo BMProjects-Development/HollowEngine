@@ -1,4 +1,3 @@
-import ru.hollowhorizon.hollowengine.client.models.renderModelNode
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Test
@@ -10,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.Animation
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.definition
+import ru.hollowhorizon.hollowengine.client.models.renderModelNode
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -84,16 +84,6 @@ class BlockBenchMolangTests {
     }
 
     @Test
-    fun `montage clips use the offset inside the imported clip instead of montage time`() {
-        val fixture = fixture()
-        val montage = Montage(clips = listOf(MontageClip("clip", fixture.clip.name, from = 0.25f)))
-        assertExpression(
-            fixture,
-            MontageSampler.sample(montage, 0.25f, fixture.target, fixture.allowed, context().molang)
-        )
-    }
-
-    @Test
     fun `an additive reference pose receives the same query state at its own time`() {
         val fixture = fixture()
         val layer = ClipLayer(
@@ -144,7 +134,15 @@ class BlockBenchMolangTests {
     fun `standalone sampling never writes variables into a shared global context`() {
         val fixture = fixture("v.counter = v.counter + 1; v.counter", "0", "0")
         repeat(2) {
-            assertEquals(1f, AnimationPose.sample(fixture.clip, 0f)[fixture.node.definition.index]!!.translation!!.x)
+            assertEquals(
+                1f,
+                fixture.clip.samplePose(
+                    null,
+                    0f,
+                    null,
+                    BedrockContext(Query.EMPTY)
+                )[fixture.node.definition.index]!!.translation!!.x
+            )
             assertEquals(1f, fixture.clip.nodes.values.single().translation!!.compute(0f).x)
         }
     }

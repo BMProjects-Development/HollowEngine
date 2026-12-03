@@ -20,6 +20,9 @@ interface PrefabSource {
     val namespace: String
     fun list(): List<ResourceLocation>
     fun read(id: ResourceLocation): ScenePrefab?
+
+    /** Reads a raw companion sub-file inside `<prefab>.hemeta/` relative to the prefabs root, if present. */
+    fun readCompanion(relativePath: String): ByteArray? = null
 }
 
 /** Reads `*.prefab` files recursively from a directory on disk. */
@@ -46,6 +49,16 @@ open class DirectoryPrefabSource(
         val file = resolveFile(id.path) ?: return null
         if (!file.isFile) return null
         return if (file.length() == 0L) ScenePrefab.empty() else file.inputStream().use(ScenePrefab::read)
+    }
+
+    override fun readCompanion(relativePath: String): ByteArray? {
+        val clean = relativePath.replace('\\', '/').trimStart('/')
+        if (clean.isEmpty()) return null
+        val base = directory.toPath().toAbsolutePath().normalize()
+        val resolved = base.resolve(clean).normalize()
+        if (!resolved.startsWith(base) || resolved == base) return null
+        val file = resolved.toFile()
+        return if (file.isFile) file.readBytes() else null
     }
 
     private fun resolveFile(path: String): File? {
@@ -89,6 +102,23 @@ class AddonPrefabSource(
                 entry.size == 0L -> ScenePrefab.empty()
                 else -> jar.getInputStream(entry).use(ScenePrefab::read)
             }
+        }
+    }
+
+    override fun readCompanion(relativePath: String): ByteArray? {
+        val clean = relativePath.replace('\\', '/').trimStart('/')
+        if (clean.isEmpty()) return null
+        val candidates = listOf(
+            "${ScenePrefabs.PREFIX}$clean",
+            "data/$namespace/${ScenePrefabs.PREFIX}$clean",
+            "assets/$namespace/${ScenePrefabs.PREFIX}$clean",
+        )
+        return JarFile(archive).use { jar ->
+            for (candidate in candidates) {
+                val entry = jar.getJarEntry(candidate) ?: continue
+                if (!entry.isDirectory) return@use jar.getInputStream(entry).use { it.readBytes() }
+            }
+            null
         }
     }
 
@@ -405,6 +435,15 @@ object ScenePrefabs {
     }
 
     fun get(raw: String, side: LogicalSide = LogicalSide.SERVER): ScenePrefab? = parse(raw)?.let { get(it, side) }
+
+    /** Reads a raw companion file inside `<prefab>.hemeta/` from the matching [PrefabSource], if available. */
+    fun readCompanion(id: ResourceLocation): ByteArray? {
+        val relative = when {
+            id.path.startsWith(PREFIX) -> id.path.removePrefix(PREFIX)
+            else -> id.path
+        }
+        return source(id.namespace)?.readCompanion(relative)
+    }
 
     internal fun evaluate(
         id: ResourceLocation,

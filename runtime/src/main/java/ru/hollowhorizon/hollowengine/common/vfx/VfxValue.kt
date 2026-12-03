@@ -2,8 +2,9 @@ package ru.hollowhorizon.hollowengine.common.vfx
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import ru.hollowhorizon.hollowengine.common.utils.Color
-import kotlin.math.abs
+import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
+import ru.hollowhorizon.hollowengine.common.animation.ColorGradient
+import ru.hollowhorizon.hollowengine.common.animation.Rgba
 
 /**
  * What a number in an effect may be driven by.
@@ -24,7 +25,7 @@ sealed interface VfxValue {
     @Serializable
     @SerialName("curve")
     data class OverTime(
-        val curve: VfxCurve = VfxCurve(),
+        val curve: AnimCurve = AnimCurve(),
         val scale: Float = 1f,
         val input: VfxCurveInput = VfxCurveInput.LIFETIME,
     ) : VfxValue
@@ -75,161 +76,6 @@ enum class VfxCurveInput {
     PARENT_RANDOM,
 }
 
-/** How the segment starting at a key reaches the next one; mirrors the timeline editor modes. */
-@Serializable
-enum class VfxInterpolation {
-    CONSTANT, LINEAR, BEZIER,
-}
-
-/**
- * One key of a [VfxCurve]. Tangents are handle offsets in curve space, time and value, exactly as
- * the timeline editor stores them.
- */
-@Serializable
-data class VfxKey(
-    val time: Float = 0f,
-    val value: Float = 0f,
-    val interpolation: VfxInterpolation = VfxInterpolation.BEZIER,
-    @SerialName("in_time") val inTime: Float = 0f,
-    @SerialName("in_value") val inValue: Float = 0f,
-    @SerialName("out_time") val outTime: Float = 0f,
-    @SerialName("out_value") val outValue: Float = 0f,
-)
-
-/**
- * A sampled curve.
- */
-@Serializable
-data class VfxCurve(val keys: List<VfxKey> = emptyList()) {
-    /** The value at [time]; flat before the first key and after the last, [fallback] when empty. */
-    fun valueAt(time: Float, fallback: Float = 0f): Float = valueAt(time, fallback, stepped = false)
-
-    internal fun valueAt(time: Float, fallback: Float, stepped: Boolean): Float {
-        if (keys.isEmpty()) return fallback
-        val first = keys.first()
-        if (keys.size == 1 || time <= first.time) return first.value
-        val last = keys.last()
-        if (time >= last.time) return last.value
-
-        var index = 0
-        while (index < keys.lastIndex && keys[index + 1].time <= time) index++
-        val start = keys[index]
-        if (stepped) return start.value
-        val end = keys[index + 1]
-        val span = end.time - start.time
-        if (span <= EPSILON) return end.value
-
-        return when (start.interpolation) {
-            VfxInterpolation.CONSTANT -> start.value
-            VfxInterpolation.LINEAR -> start.value + (end.value - start.value) * ((time - start.time) / span)
-            VfxInterpolation.BEZIER -> bezier(start, end, span, time)
-        }
-    }
-
-    private fun bezier(start: VfxKey, end: VfxKey, span: Float, time: Float): Float {
-        val outLength = start.outTime.coerceAtLeast(0f)
-        val inLength = (-end.inTime).coerceAtLeast(0f)
-        val total = outLength + inLength
-        val scale = if (total > span) span / total else 1f
-
-        val p1 = start.value + start.outValue * scale
-        val p2 = end.value + end.inValue * scale
-        val x1 = start.time + outLength * scale
-        val x2 = end.time - inLength * scale
-
-        return cubic(start.value, p1, p2, end.value, solve(start.time, x1, x2, end.time, time))
-    }
-
-    private fun solve(x0: Float, x1: Float, x2: Float, x3: Float, time: Float): Float {
-        var s = ((time - x0) / (x3 - x0)).coerceIn(0f, 1f)
-        repeat(NEWTON_STEPS) {
-            val error = cubic(x0, x1, x2, x3, s) - time
-            if (abs(error) <= EPSILON) return s
-            val slope = slope(x0, x1, x2, x3, s)
-            if (abs(slope) <= EPSILON) return@repeat
-            s = (s - error / slope).coerceIn(0f, 1f)
-        }
-        var low = 0f
-        var high = 1f
-        repeat(BISECTION_STEPS) {
-            s = (low + high) * 0.5f
-            if (cubic(x0, x1, x2, x3, s) < time) low = s else high = s
-        }
-        return s
-    }
-
-    private fun cubic(a: Float, b: Float, c: Float, d: Float, s: Float): Float {
-        val inverse = 1f - s
-        return inverse * inverse * inverse * a + 3f * inverse * inverse * s * b + 3f * inverse * s * s * c + s * s * s * d
-    }
-
-    private fun slope(a: Float, b: Float, c: Float, d: Float, s: Float): Float {
-        val inverse = 1f - s
-        return 3f * inverse * inverse * (b - a) + 6f * inverse * s * (c - b) + 3f * s * s * (d - c)
-    }
-
-    companion object {
-        private const val EPSILON = 1.0e-5f
-        private const val NEWTON_STEPS = 8
-        private const val BISECTION_STEPS = 24
-
-        /** A curve that holds [value] for its whole span. */
-        fun flat(value: Float): VfxCurve = VfxCurve(listOf(VfxKey(0f, value), VfxKey(1f, value)))
-
-        fun ramp(from: Float, to: Float): VfxCurve = VfxCurve(listOf(VfxKey(0f, from), VfxKey(1f, to)))
-    }
-}
-
-/** A color as the file stores it. */
-@Serializable
-data class VfxRgba(val r: Float = 1f, val g: Float = 1f, val b: Float = 1f, val a: Float = 1f) {
-
-    companion object {
-        val WHITE = VfxRgba()
-
-        fun of(color: Color) = VfxRgba(color.r, color.g, color.b, color.a)
-    }
-}
-
-@Serializable
-data class VfxGradientStop(val position: Float = 0f, val color: VfxRgba = VfxRgba.WHITE)
-
-/** Color over a normalized axis. Stops are kept sorted by the editor and sampled linearly. */
-@Serializable
-data class VfxGradient(val stops: List<VfxGradientStop> = emptyList()) {
-    fun colorAt(position: Float, fallback: VfxRgba = VfxRgba.WHITE): VfxRgba {
-        if (stops.isEmpty()) return fallback
-        val first = stops.first()
-        if (stops.size == 1 || position <= first.position) return first.color
-        val last = stops.last()
-        if (position >= last.position) return last.color
-
-        var index = 0
-        while (index < stops.lastIndex && stops[index + 1].position <= position) index++
-        val start = stops[index]
-        val end = stops[index + 1]
-        val span = end.position - start.position
-        if (span <= 1.0e-5f) return end.color
-
-        val t = (position - start.position) / span
-        return VfxRgba(
-            start.color.r + (end.color.r - start.color.r) * t,
-            start.color.g + (end.color.g - start.color.g) * t,
-            start.color.b + (end.color.b - start.color.b) * t,
-            start.color.a + (end.color.a - start.color.a) * t,
-        )
-    }
-
-    companion object {
-        fun fade(color: VfxRgba = VfxRgba.WHITE) = VfxGradient(
-            listOf(
-                VfxGradientStop(0f, color),
-                VfxGradientStop(1f, color.copy(a = 0f)),
-            )
-        )
-    }
-}
-
 /** Three [VfxValue]s that together make a vector: an offset, a velocity, a rotation, a size. */
 @Serializable
 data class VfxVec3Value(
@@ -252,12 +98,12 @@ data class VfxVec3Value(
 sealed interface VfxColorValue {
     @Serializable
     @SerialName("solid")
-    data class Solid(val color: VfxRgba = VfxRgba.WHITE) : VfxColorValue
+    data class Solid(val color: Rgba = Rgba.WHITE) : VfxColorValue
 
     @Serializable
     @SerialName("gradient")
     data class Gradient(
-        val gradient: VfxGradient = VfxGradient.fade(),
+        val gradient: ColorGradient = ColorGradient.fade(),
         val input: VfxCurveInput = VfxCurveInput.LIFETIME,
     ) : VfxColorValue
 
@@ -290,4 +136,17 @@ fun VfxColorValue.constants(): FloatArray = when (this) {
     is VfxColorValue.Solid -> floatArrayOf(color.r, color.g, color.b, color.a)
     is VfxColorValue.Gradient -> gradient.colorAt(0f).let { floatArrayOf(it.r, it.g, it.b, it.a) }
     is VfxColorValue.Channels -> floatArrayOf(r.constantOr(1f), g.constantOr(1f), b.constantOr(1f), a.constantOr(1f))
+}
+
+/** The expression sources inside a value, for compilation. */
+fun VfxValue.sources(): List<String> = when (this) {
+    is VfxValue.Expr -> listOf(source).filter { it.isNotBlank() }
+    else -> emptyList()
+}
+
+fun VfxVec3Value.sources(): List<String> = x.sources() + y.sources() + z.sources()
+
+fun VfxColorValue.sources(): List<String> = when (this) {
+    is VfxColorValue.Channels -> r.sources() + g.sources() + b.sources() + a.sources()
+    else -> emptyList()
 }

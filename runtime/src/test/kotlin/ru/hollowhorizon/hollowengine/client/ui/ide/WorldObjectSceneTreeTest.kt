@@ -38,7 +38,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
-import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
+import ru.hollowhorizon.hollowengine.common.vfx.VfxPlaneSpec
 import java.util.*
 import kotlin.test.*
 import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as AssetMesh
@@ -54,18 +54,23 @@ class WorldObjectSceneTreeTest {
             ComponentDescriptor(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer()),
             ComponentDescriptor("test:scene_marker".rl, Marker::class, Marker.serializer()),
             ComponentDescriptor("test:scene_sound".rl, Sound::class, Sound.serializer()),
-            ComponentDescriptor("test:scene_effect".rl, VfxComponent::class, VfxComponent.serializer()),
         )
+        private val annotatedHandles = ArrayList<ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle>()
 
         @JvmStatic
         @BeforeAll
         fun registerComponents() {
             descriptors.forEach(ComponentDescriptorRegistry::register)
+            if (ComponentDescriptorRegistry.descriptorOrNull(VfxPlaneSpec::class) == null) {
+                annotatedHandles += ComponentDescriptorRegistry.registerAnnotated(VfxPlaneSpec::class.java)
+            }
         }
 
         @JvmStatic
         @AfterAll
         fun unregisterComponents() {
+            annotatedHandles.forEach { it.close() }
+            annotatedHandles.clear()
             descriptors.forEach { ComponentDescriptorRegistry.unregisterDescriptor(it.id) }
         }
     }
@@ -121,36 +126,32 @@ class WorldObjectSceneTreeTest {
         Scene(context).use { scene ->
             val node = scene.create("effect")
             node.localTransform.translate(2f, 0f, 0f)
-            val spec = VfxComponent()
+            val spec = VfxPlaneSpec()
             val id = node.attach(spec)
             val system = checkNotNull(scene.vfxEffects)
-            system.updatePreview(0.25f, null)
+            system.updatePreview(0.25f)
             val firstFrame = RenderFrame(isPreview = true)
             scene.collectDraws(firstFrame, Matrix4f())
-            val first = firstFrame.vfxOrNull()!!.bindings.single()
-            assertEquals(0.25f, first.effect.time, 0.001f)
-            assertEquals(2f, first.placement.m30())
+            val first = firstFrame.vfxOrNull()!!.entries.single()
+            assertSame(system, first.behavior.runtime)
+            assertEquals(0.25f, system.time, 0.001f)
+            assertEquals(0f, first.placement.m30())
 
             val secondFrame = RenderFrame(isPreview = true)
             scene.collectDraws(secondFrame, Matrix4f().translate(5f, 0f, 0f))
-            val second = secondFrame.vfxOrNull()!!.bindings.single()
-            assertSame(first.effect, second.effect)
-            assertEquals(0.25f, second.effect.time, 0.001f)
-            assertEquals(7f, second.placement.m30())
-            assertEquals(2f, first.placement.m30())
+            val second = secondFrame.vfxOrNull()!!.entries.single()
+            assertSame(first.behavior, second.behavior)
+            assertEquals(0.25f, system.time, 0.001f)
+            assertEquals(5f, second.placement.m30())
+            assertEquals(0f, first.placement.m30())
 
-            node.setComponent(id, spec.copy(autoPlay = false))
-            val pausedFrame = RenderFrame(isPreview = true)
-            scene.collectDraws(pausedFrame, Matrix4f())
-            assertTrue(pausedFrame.vfxOrNull()?.bindings.orEmpty().isEmpty())
-            node.setComponent(id, spec)
             node.setEnabled(false)
             assertFalse(scene.hasDraws)
             node.setEnabled(true)
-            system.updatePreview(0.25f, null)
+            system.updatePreview(0.25f)
             val resumedFrame = RenderFrame(isPreview = true)
             scene.collectDraws(resumedFrame, Matrix4f())
-            assertSame(first.effect, resumedFrame.vfxOrNull()!!.bindings.single().effect)
+            assertSame(first.behavior, resumedFrame.vfxOrNull()!!.entries.single().behavior)
             node.detach(id)
             assertFalse(scene.hasDraws)
         }
@@ -162,7 +163,7 @@ class WorldObjectSceneTreeTest {
             val entityUuid = UUID.randomUUID()
             val root = scene.create("root")
             val soundId = root.attach(Sound())
-            val vfxId = root.attach(VfxComponent())
+            val vfxId = root.attach(VfxPlaneSpec())
             assertFalse(WorldObjectParts.isModelLoading(root))
 
             val rows = buildList {
@@ -207,7 +208,7 @@ class WorldObjectSceneTreeTest {
     @Test
     fun `scene effects belong to bones and stay separate from object level rows`() {
         val sound = Sound()
-        val vfx = VfxComponent()
+        val vfx = VfxPlaneSpec()
         ClientSceneContext.registerSystem(Sound::class, ::SceneSounds).use {
             renderModel(NodeDefinition(0, "speaker", mutableListOf(), TrsTransformF())).use { instance ->
                 val entityUuid = UUID.randomUUID()
@@ -492,13 +493,13 @@ class WorldObjectSceneTreeTest {
     }
 
     @Test
-    fun `prefab inspector validates merges and saves rename and enable without a VFX timeline`() {
+    fun `prefab inspector validates merges and saves rename and enable without VFX components`() {
         HollowIdePrefabDocument(byteArrayOf()).use { prefab ->
             val document = HollowIdeVfxDocument(prefab)
             val state = SceneEditorState(prefab, document, isVfxFile = false)
             val node = prefab.addNode(prefab.root, "Socket")
             prefab.addNode(prefab.root, "Occupied")
-            assertFalse(state.hasVfxTimeline)
+            assertFalse(state.hasLivePreview)
             assertFalse(document.renameNode(node.address, "  "))
             assertFalse(document.renameNode(node.address, " Occupied "))
             assertFalse(document.setNodeEnabled(node.address, true))
@@ -522,18 +523,17 @@ class WorldObjectSceneTreeTest {
                 val saved = assertNotNull(reopened.root.scene.resolve(node.address))
                 assertEquals("Joint", saved.name)
                 assertFalse(saved.enabled)
-                assertNull(VfxBranch.clock(reopened.root))
             }
         }
     }
 
     @Test
-    fun `unified SceneEditorState shares prefab document activates contextual VFX timeline and supports SceneObjectGizmoTarget`() {
+    fun `unified SceneEditorState shares prefab document activates live VFX preview and supports SceneObjectGizmoTarget`() {
         HollowIdePrefabDocument(ScenePrefab.empty().bytes()).use { prefabDoc ->
             val vfxDoc = HollowIdeVfxDocument(prefabDoc)
             val state = SceneEditorState(prefabDoc, vfxDoc, isVfxFile = false)
 
-            assertFalse(state.hasVfxTimeline)
+            assertFalse(state.hasLivePreview)
             assertFalse(prefabDoc.root.isRemoved)
 
             // Closing the non-owning VFX wrapper keeps the underlying prefab document open.
@@ -566,10 +566,10 @@ class WorldObjectSceneTreeTest {
             assertEquals(3f, mount.localTransform.translation.x, 0.001f)
             assertEquals(5f, mount.localTransform.translation.y, 0.001f)
 
-            // Attaching VfxComponent activates the contextual VFX timeline in place.
-            val clockTag = checkNotNull(SceneComponentData.encode(VfxComponent(), enabled = true))
-            assertTrue(prefabDoc.edit(SceneEdit.Component(prefabDoc.root.address, VfxBranch.clockId, null, clockTag)))
-            assertTrue(state.hasVfxTimeline)
+            // Attaching a standalone VFX node spec activates live preview in place.
+            val planeTag = checkNotNull(SceneComponentData.encode(VfxPlaneSpec(), enabled = true))
+            assertTrue(prefabDoc.edit(SceneEdit.Component(mount.address, VfxBranch.settingsId, null, planeTag)))
+            assertTrue(state.hasLivePreview)
 
             // BrokenOpRebindPicker collects persistent nodes for rebinding broken prefab operations.
             val targets = BrokenOpRebindPicker.collectTargets(prefabDoc.root)

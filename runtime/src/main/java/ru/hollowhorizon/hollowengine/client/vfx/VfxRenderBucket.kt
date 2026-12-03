@@ -10,28 +10,28 @@ import ru.hollowhorizon.hollowengine.client.vfx.render.VfxView
 /** View attribute key carrying the active [VfxView] for shader passes executed inside [RenderFrame]. */
 val VFX_VIEW_KEY = RenderViewKey<VfxView>("hollowengine:vfx_view")
 
-/** Collects bound VFX placements for a [RenderFrame]. */
+/** Collects standalone VFX behavior placements for a [RenderFrame]. */
 class VfxRenderBucket : RenderBucket {
-    val bindings = ArrayList<VfxBoneBinding>()
+    val entries = ArrayList<VfxRenderEntry>()
 
-    override val isEmpty: Boolean get() = bindings.isEmpty()
+    override val isEmpty: Boolean get() = entries.isEmpty()
 
-    fun submit(frame: RenderFrame, effect: VfxEffect, sourcePlacement: Matrix4f): Matrix4f {
+    fun submit(frame: RenderFrame, behavior: VfxBehaviorComponent<*>, sourcePlacement: Matrix4f): Matrix4f {
         if (!frame.isPreview) {
-            bindings += VfxBoneBinding(effect, sourcePlacement)
+            entries += VfxRenderEntry(behavior, sourcePlacement)
             return sourcePlacement
         }
         val placement = Matrix4f()
-        bindings += VfxBoneBinding(effect, placement)
+        entries += VfxRenderEntry(behavior, placement)
         return placement
     }
 
     override fun transferTo(target: RenderFrame) {
-        target.vfx().bindings.addAll(bindings)
+        target.vfx().entries.addAll(entries)
     }
 
     override fun clear() {
-        bindings.clear()
+        entries.clear()
     }
 }
 

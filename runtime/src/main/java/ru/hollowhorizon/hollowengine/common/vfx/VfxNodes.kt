@@ -26,11 +26,8 @@ data class VfxTransform(
  */
 @Serializable
 abstract class VfxNodeSpec {
-    /** Every expression this node evaluates, so a file compiles them all in one pass. */
+    /** Every expression this node evaluates. */
     open fun expressions(): List<String> = emptyList()
-
-    /** What of this node, besides placement on its owning [ru.hollowhorizon.hollowengine.common.scene.SceneObject], the timeline can drive. */
-    open fun animatables(): List<VfxAnimatable> = emptyList()
 }
 
 /**
@@ -57,10 +54,4 @@ data class VfxAppearance(
     val color: VfxColorValue = VfxColorValue.WHITE,
 ) {
     fun expressions(): List<String> = size.sources() + rotation.sources() + color.sources()
-
-    fun animatables(): List<VfxAnimatable> = listOf(
-        VfxAnimatables.vector(VfxProperty.SIZE, "size", size),
-        VfxAnimatables.rotation(VfxProperty.SPIN, "spin", rotation),
-        VfxAnimatables.color(VfxProperty.COLOR, "color", color),
-    )
 }

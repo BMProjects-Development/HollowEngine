@@ -15,7 +15,7 @@ class VfxSeekTest {
 
     @BeforeTest
     fun registerDescriptors() {
-        registeredHandles += registerVfxDescriptorsForTest(VfxComponent::class.java)
+        registeredHandles += registerVfxDescriptorsForTest()
     }
 
     @AfterTest
@@ -36,15 +36,14 @@ class VfxSeekTest {
         spawn = VfxSpawn(lifetime = VfxValue.Const(1f), speed = VfxValue.ZERO),
     )
 
-    private inline fun withEmitter(spec: VfxEmitterSpec, seed: Int = 0, block: (VfxEffect) -> Unit) {
+    private inline fun withEmitter(spec: VfxEmitterSpec, seed: Int = 0, block: (SceneVfxEffects) -> Unit) {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("effect")
-            root.attach(VfxComponent(), id = VfxBranch.clockId)
             val emitter = root.create("emitter")
             emitter.attach(spec, id = VfxBranch.settingsId)
-            val effect = checkNotNull(root.vfxEffect())
-            effect.useSeed(seed)
-            effect.use(block)
+            val runtime = checkNotNull(scene.vfxEffects)
+            runtime.useSeed(seed)
+            block(runtime)
         }
     }
 

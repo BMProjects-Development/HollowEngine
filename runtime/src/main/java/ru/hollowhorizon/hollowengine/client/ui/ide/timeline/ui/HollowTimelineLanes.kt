@@ -407,7 +407,8 @@ internal fun TimelineContextMenu(
     val hasCurveSelection = controller.canEditSelectedCurves
 
     val items = when {
-        state.lane != null -> if (state.locked) emptyList() else state.lane.menu?.invoke(state.time, state.segment).orEmpty()
+        state.locked -> emptyList()
+        state.lane != null -> state.lane.menu?.invoke(state.time, state.segment).orEmpty()
 
         showPresets && presetCategory != null -> CurvePresets.of(presetCategory!!).map { preset ->
             UiDropdownItem(preset.name) {
@@ -458,6 +459,11 @@ internal fun TimelineContextMenu(
                 refresh()
             })
         }
+    }
+
+    if (items.isEmpty()) {
+        onClose()
+        return
     }
 
     ContextMenu(

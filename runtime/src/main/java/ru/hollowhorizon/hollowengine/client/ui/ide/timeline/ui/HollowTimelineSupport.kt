@@ -78,7 +78,11 @@ internal data class TimelineRow(
         }
 }
 
-internal fun timelineRows(controller: TimelineController, curveEditorOnly: Boolean = false): List<TimelineRow> {
+internal fun timelineRows(
+    controller: TimelineController,
+    curveEditorOnly: Boolean = false,
+    readOnly: Boolean = false,
+): List<TimelineRow> {
     val rows = mutableListOf<TimelineRow>()
     var y = TimelineRulerHeight
 
@@ -99,7 +103,7 @@ internal fun timelineRows(controller: TimelineController, curveEditorOnly: Boole
         y += height
     }
 
-    controller.lanes.forEach { appendLane(it, 0, locked = false, visible = true) }
+    controller.lanes.forEach { appendLane(it, 0, locked = readOnly, visible = true) }
 
     fun appendGroup(group: TrackGroup, depth: Int, parentLocked: Boolean, parentVisible: Boolean) {
         if (!group.hasListedContent) return
@@ -172,7 +176,7 @@ internal fun timelineRows(controller: TimelineController, curveEditorOnly: Boole
         }
     }
 
-    controller.groups.forEach { appendGroup(it, 0, parentLocked = false, parentVisible = true) }
+    controller.groups.forEach { appendGroup(it, 0, parentLocked = readOnly, parentVisible = true) }
     return rows
 }
 

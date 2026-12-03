@@ -1,13 +1,18 @@
-import ru.hollowhorizon.hollowengine.client.models.renderModelNode
 import net.minecraft.resources.ResourceLocation
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationData
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.interpolations.Interpolator
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.ClipLayer
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
+import ru.hollowhorizon.hollowengine.client.models.renderModelNode
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.decals.Decal
@@ -21,32 +26,25 @@ import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
-import ru.hollowhorizon.hollowengine.common.vfx.VfxInterpolation
-import ru.hollowhorizon.hollowengine.common.vfx.VfxKey
-import ru.hollowhorizon.hollowengine.common.vfx.VfxTrackCurve
-import java.util.UUID
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import ru.hollowhorizon.hollowengine.common.vfx.VfxPlaneSpec
+import java.util.*
+import kotlin.test.*
 
 class MontageTests {
     private val descriptors = listOf(
         ComponentDescriptor("test:montage_unit_decal".rl, Decal::class, Decal.serializer()),
         ComponentDescriptor("test:montage_unit_ik".rl, IkChain::class, IkChain.serializer()),
         ComponentDescriptor("test:montage_unit_sound".rl, Sound::class, Sound.serializer()),
-        ComponentDescriptor("test:montage_unit_vfx".rl, VfxComponent::class, VfxComponent.serializer()),
+        ComponentDescriptor("test:montage_unit_vfx".rl, VfxPlaneSpec::class, VfxPlaneSpec.serializer()),
     )
     private val registered = ArrayList<ResourceLocation>()
 
     @BeforeTest
     fun setUp() {
         for (descriptor in descriptors) {
-            if (ComponentDescriptorRegistry.descriptorOrNull(descriptor.id) == null &&
-                ComponentDescriptorRegistry.descriptorOrNull(descriptor.value) == null
+            if (ComponentDescriptorRegistry.descriptorOrNull(descriptor.id) == null && ComponentDescriptorRegistry.descriptorOrNull(
+                    descriptor.value
+                ) == null
             ) {
                 ComponentDescriptorRegistry.register(descriptor)
                 registered += descriptor.id
@@ -62,10 +60,10 @@ class MontageTests {
 
     @Test
     fun `legacy wrapped decal fields remain animated in ComponentFields`() {
-        val track = MontageTrack(
+        val track = PropertyAnimationTrack(
             componentId = UUID.randomUUID(),
             property = "decal.width",
-            curves = listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 3f, VfxInterpolation.LINEAR)))),
+            curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 3f, CurveInterpolation.LINEAR)))),
         )
         val driven = ComponentFields.drive(Decal(width = 2f), track.property, 0f, track, 1f)
         assertEquals(Decal(width = 3f), driven)
@@ -83,65 +81,85 @@ class MontageTests {
     )
 
     @Test
-    fun `clips stack like layers, each fading over what lies beneath it, and a masked one leaves the other bones alone`() {
-        val montage = Montage(
-            duration = 2f,
-            clips = listOf(
-                MontageClip("a", "walk", start = 0f, length = 1.5f, fadeIn = 0.2f, fadeOut = 0.5f, loop = true),
-                MontageClip("b", "wave", start = 1f, length = 1f, fadeIn = 0.5f, mask = BoneMask.of("arm")),
-            ),
-        )
-
-        val pose = MontageSampler.sample(montage, 1.25f, target, setOf(0, 1))
-
-        assertEquals(0.25f, pose[0]!!.translation!!.x, 1e-4f)
-        assertEquals(0.5f, pose[0]!!.cover, 1e-4f)
-        assertEquals(0.25f / 3f + 1.25f * 2f / 3f, pose[1]!!.translation!!.x, 1e-4f)
-        assertEquals(0.75f, pose[1]!!.cover, 1e-4f)
-        assertNull(MontageSampler.sample(montage, 1.75f, target, setOf(0, 1))[0])
+    fun `layered ClipLayers blend over lower layers and masked layers leave unmasked bones alone`() {
+        val animator = ModelAnimator().apply {
+            configureLayers(
+                listOf(
+                    ClipAnimationLayerSpec(
+                        id = "a",
+                        animation = "walk",
+                        playMode = AnimationPlayMode.Loop,
+                        fadeIn = 0f,
+                        fadeOut = 0f,
+                    ),
+                    ClipAnimationLayerSpec(
+                        id = "b",
+                        animation = "wave",
+                        playMode = AnimationPlayMode.Loop,
+                        fadeIn = 0f,
+                        fadeOut = 0f,
+                        mask = BoneMask.of("arm"),
+                    ),
+                )
+            )
+        }
+        animator.applyTo(target, AnimatorEvaluationContext().apply { time = 0f })
+        animator.applyTo(target, AnimatorEvaluationContext().apply { time = 5f })
+        assertEquals(0.25f, leg.localTransform.translation.x, 1e-4f)
+        assertEquals(1.25f, arm.localTransform.translation.x, 1e-4f)
     }
 
     @Test
-    fun `keyed bones move on from where the clips leave them, and a clip's weight curve scales its share`() {
-        val montage = Montage(
+    fun `authored clip samples node position tracks over rest pose`() {
+        val asset = AnimationAsset(
             duration = 1f,
-            clips = listOf(
-                MontageClip(
-                    "a", "walk", length = 1f, weight = listOf(VfxKey(0f, 0.5f, VfxInterpolation.LINEAR))
-                )
-            ),
-            bones = listOf(
-                MontageBoneTrack(
+            nodes = listOf(
+                NodeAnimationTrack(
                     "leg",
-                    MontageBoneProperty.POSITION,
-                    listOf(VfxTrackCurve(0, keys = listOf(VfxKey(0f, 2f, VfxInterpolation.LINEAR))))
+                    NodeTrackProperty.POSITION,
+                    listOf(TrackCurve(0, keys = listOf(CurveKey(0f, 2f, CurveInterpolation.LINEAR)))),
                 ),
             ),
         )
 
-        val pose = MontageSampler.sample(montage, 0.25f, target, setOf(0, 1))
+        val pose = AuthoredAnimationClip("authored", asset).samplePose(target, 0.25f, setOf(0, 1))
 
-        assertEquals(0.25f + 2f, pose[0]!!.translation!!.x, 1e-4f)
-        assertEquals(0.5f, pose[0]!!.cover, 1e-4f)
+        assertEquals(2f, pose[0]!!.translation!!.x, 1e-4f)
+        assertNull(pose[1])
     }
 
     @Test
-    fun `the first clip fading in blends from the pose the montage is played over`() {
-        val montage = Montage(duration = 1f, clips = listOf(MontageClip("a", "walk", length = 1f, fadeIn = 0.2f)))
-        leg.localTransform.translation.set(Vec3f(10f, 0f, 0f))
-
-        applyAnimationPose(
-            MontageSampler.sample(montage, 0.1f, target, setOf(0)), target, LayerBlendMode.Override, 1f
+    fun `a once clip layer holds its last moment while it fades out after playing through, then ends`() {
+        val id = "test:animations/once"
+        AnimationAssets.put(
+            id,
+            AnimationAsset(
+                duration = 1f,
+                nodes = listOf(
+                    NodeAnimationTrack(
+                        "leg",
+                        NodeTrackProperty.POSITION,
+                        listOf(
+                            TrackCurve(
+                                0,
+                                keys = listOf(
+                                    CurveKey(0f, 0f, CurveInterpolation.LINEAR),
+                                    CurveKey(1f, 1f, CurveInterpolation.LINEAR),
+                                ),
+                            )
+                        ),
+                    ),
+                ),
+            ),
         )
-
-        assertEquals((10f + 0.1f) / 2f, leg.localTransform.translation.x, 1e-4f)
-    }
-
-    @Test
-    fun `a montage layer holds its last moment while it fades out after playing through, then ends`() {
-        val id = "test:montages/once"
-        MontageAssets.put(id, Montage(duration = 1f, clips = listOf(MontageClip("walk", "walk", length = 1f))))
-        val layer = MontageLayer(MontageLayerSpec(montage = id, fadeIn = 0f, fadeOut = 0.5f))
+        val layer = ClipLayer(
+            ClipAnimationLayerSpec(
+                animation = id,
+                playMode = AnimationPlayMode.Once,
+                fadeIn = 0f,
+                fadeOut = 0.5f,
+            )
+        )
         val context = AnimatorEvaluationContext()
 
         context.deltaTime = 1.25f
@@ -157,48 +175,48 @@ class MontageTests {
     }
 
     @Test
-    fun `a montage attaches sceneOps for their stretch of time and animates component fields over what is authored`() {
+    fun `an animation attaches sceneOps for their stretch of time and animates component fields over what is authored`() {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("root")
             val hand = root.create("hand")
             val chainId = hand.attach(IkChain(weight = AnimationExpression("0.2")))
             val vfxId = UUID.randomUUID()
-            val vfxTag = checkNotNull(SceneComponentData.encode(VfxComponent(), enabled = true))
+            val vfxTag = checkNotNull(SceneComponentData.encode(VfxPlaneSpec(), enabled = true))
             val handPath = listOf(ScenePathSegment("hand"))
 
-            val montage = Montage(
+            val asset = AnimationAsset(
                 duration = 2f,
                 sceneOps = listOf(
-                    MontageSceneOp(
+                    AnimationSceneOp(
                         op = PrefabOp.SetComponent(handPath, vfxId, vfxTag),
-                        windows = listOf(MontageWindow(0.5f, 1.5f)),
+                        windows = listOf(AnimationWindow(0.5f, 1.5f)),
                     ),
                 ),
-                tracks = listOf(
-                    MontageTrack(
+                properties = listOf(
+                    PropertyAnimationTrack(
                         path = handPath,
                         componentId = chainId,
                         property = "weight",
-                        curves = listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 1f, VfxInterpolation.LINEAR)))),
+                        curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 1f, CurveInterpolation.LINEAR)))),
                     ),
                 ),
             )
 
-            val player = MontageScenePlayer()
-            player.apply(root, target = null, moments = listOf(MontageMoment(montage, 0.25f, 0.5f)))
+            val player = AnimationScenePlayer()
+            player.apply(root, target = null, moments = listOf(AnimationMoment(asset, 0.25f, 0.5f)))
             assertNull(hand.component(vfxId))
             assertEquals("0.6", (hand.component(chainId) as IkChain).weight.source)
 
-            player.apply(root, target = null, moments = listOf(MontageMoment(montage, 1f, 0.5f)))
-            assertNotNull(hand.component(vfxId) as? VfxComponent)
+            player.apply(root, target = null, moments = listOf(AnimationMoment(asset, 1f, 0.5f)))
+            assertNotNull(hand.component(vfxId) as? VfxPlaneSpec)
 
-            val loaded = MontageFormat.read(MontageFormat.write(montage))
-            assertEquals(montage, loaded)
+            val loaded = AnimationFormat.read(AnimationFormat.write(asset))
+            assertEquals(asset, loaded)
         }
     }
 
     @Test
-    fun `a montage animates fields nested inside sound playback and ComponentFields discovers animatable fields`() {
+    fun `an animation animates fields nested inside sound playback and ComponentFields discovers animatable fields`() {
         val soundId = UUID.randomUUID()
         val handPath = listOf(ScenePathSegment("hand"))
         val soundSpec = Sound(
@@ -208,26 +226,26 @@ class MontageTests {
             ),
         )
         val soundTag = checkNotNull(SceneComponentData.encode(soundSpec, enabled = true))
-        val montage = Montage(
+        val asset = AnimationAsset(
             duration = 4f,
             sceneOps = listOf(
-                MontageSceneOp(
+                AnimationSceneOp(
                     op = PrefabOp.SetComponent(handPath, soundId, soundTag),
-                    windows = listOf(MontageWindow(1f, 2f)),
+                    windows = listOf(AnimationWindow(1f, 2f)),
                 ),
             ),
-            tracks = listOf(
-                MontageTrack(
+            properties = listOf(
+                PropertyAnimationTrack(
                     path = handPath,
                     componentId = soundId,
                     property = "playback.volume",
-                    curves = listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 0.25f, VfxInterpolation.LINEAR)))),
+                    curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 0.25f, CurveInterpolation.LINEAR)))),
                 ),
-                MontageTrack(
+                PropertyAnimationTrack(
                     path = handPath,
                     componentId = soundId,
                     property = "playback.filters.0.cutoff",
-                    curves = listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 400f, VfxInterpolation.LINEAR)))),
+                    curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 400f, CurveInterpolation.LINEAR)))),
                 ),
             ),
         )
@@ -235,14 +253,14 @@ class MontageTests {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("root")
             val hand = root.create("hand")
-            val player = MontageScenePlayer()
+            val player = AnimationScenePlayer()
 
-            player.apply(root, target = null, moments = listOf(MontageMoment(montage, 1.5f, 1f)))
+            player.apply(root, target = null, moments = listOf(AnimationMoment(asset, 1.5f, 1f)))
             val playing = hand.component(soundId) as Sound
             assertEquals(0.25f, playing.playback.volume)
             assertEquals(400f, (playing.playback.filters.single() as LowPassFilter).cutoff)
 
-            player.apply(root, target = null, moments = listOf(MontageMoment(montage, 3f, 1f)))
+            player.apply(root, target = null, moments = listOf(AnimationMoment(asset, 3f, 1f)))
             assertNull(hand.component(soundId))
 
             val fields = ComponentFields.animatable(playing).map { it.name }

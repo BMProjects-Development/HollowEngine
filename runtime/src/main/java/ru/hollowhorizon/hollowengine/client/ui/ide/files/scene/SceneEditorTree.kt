@@ -8,7 +8,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rig.SceneGenerators
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxIcons
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.vfxText
-import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.playbackText
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
@@ -21,35 +20,19 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.*
 
 internal const val SceneRootId = "scene-root"
-private const val SceneEventsId = "vfx-events"
-private const val SceneSectionsId = "vfx-sections"
-private const val EventsIcon = "hollowengine:textures/gui/icons/timeline/key_add.svg"
-private const val SectionsIcon = "hollowengine:textures/gui/icons/loops.svg"
 
 /**
  * Builds the hierarchical [SceneTarget] for both `.prefab` and `.vfx` documents:
- * contextual timeline lanes (when `hasVfxTimeline`), root, persistent child nodes, and visible components.
+ * root, persistent child nodes, and visible components.
  */
 internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): SceneTarget {
     val document = state.prefabDocument
     val nodesByKey = HashMap<String, SceneObject>()
+    val addressesByKey = HashMap<String, SceneAddress>()
     val componentsByKey = HashMap<String, Pair<SceneObject, UUID>>()
     val items = buildList {
-        if (state.hasVfxTimeline) {
-            val timeline = state.vfxDocument.timelineSpec()
-            add(laneItem(SceneEventsId, "${playbackText("events")}  ●${timeline.events.size}", EventsIcon, state))
-            add(
-                laneItem(
-                    SceneSectionsId,
-                    "${playbackText("sections")}  ●${timeline.sections.size}",
-                    SectionsIcon,
-                    state
-                )
-            )
-        }
         val rootIcon = if (state.isVfxFile) VfxIcons.EFFECT else WorldObjectParts.nodeIcon(document.root)
-        val rootSelected =
-            state.selectedAddress == null && state.selectedComponent == null && state.selectedLane == null
+        val rootSelected = state.selectedAddress == null && state.selectedComponent == null
         val hasRootChildren = hasVisibleTreeChildren(document.root, isRoot = true)
         add(
             UiTreeItem(
@@ -64,7 +47,7 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
             ),
         )
         if (state.rootExpanded) {
-            appendTreeNode(document.root, isRoot = true, depth = 1, state, nodesByKey, componentsByKey)
+            appendTreeNode(document.root, isRoot = true, depth = 1, state, nodesByKey, addressesByKey, componentsByKey)
         }
     }
 
@@ -74,8 +57,6 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
         items = items,
         onSelect = { id ->
             when (id) {
-                SceneEventsId -> state.selectLane(id, state.session.playback.eventLane)
-                SceneSectionsId -> state.selectLane(id, state.session.playback.sectionLane)
                 SceneRootId -> state.selectNode(null)
                 else -> {
                     val comp = componentsByKey[id]
@@ -95,11 +76,7 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
             }
         },
         menu = { id ->
-            val playback = state.session.playback
-            val time = state.session.timeline.currentTime
             when (id) {
-                SceneEventsId -> listOf(UiDropdownItem(playbackText("add_event")) { playback.addEvent(time) })
-                SceneSectionsId -> listOf(UiDropdownItem(playbackText("add_section")) { playback.addSection(time) })
                 null, SceneRootId -> nodeMenu(state, document.root)
                 else -> {
                     val comp = componentsByKey[id]
@@ -128,25 +105,25 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
             val target = if (id == SceneRootId) document.root else nodesByKey[id] ?: return@SceneTarget false
             dropAsset(state, target, file)
         },
+        rowTail = { item ->
+            val address = addressesByKey[item.id] ?: return@SceneTarget
+            val visible = state.nodeEnabled(address)
+            SceneNodeEyeButton("scene-eye-${item.id}", visible) {
+                state.setNodeEnabled(address, !visible)
+            }
+        },
+        addMenu = {
+            val targetNode = state.selectedAddress?.let(state.vfxDocument::node) ?: document.root
+            addNodeItems(state, targetNode)
+        },
     )
 }
-
-private fun laneItem(id: String, label: String, icon: String, state: SceneEditorState) = UiTreeItem<Any?>(
-    id = id,
-    label = label,
-    depth = 0,
-    payload = null,
-    icon = icon,
-    hasChildren = false,
-    expanded = false,
-    selected = state.selectedLane == id,
-)
 
 private fun visibleTreeComponents(node: SceneObject, isRoot: Boolean): List<Map.Entry<UUID, Any>> {
     val hasVfxSettings = !isRoot && VfxBranch.settingsBinding(node) != null
     val vfxMeshId = if (hasVfxSettings) VfxBranch.meshBinding(node) else null
     return node.persistedComponents().entries.filterNot { (id, value) ->
-        value is ModelArmature || value is VfxCurves || (isRoot && value is VfxComponent) || (hasVfxSettings && (value is VfxNodeSpec || id == vfxMeshId)) || ComponentDescriptorRegistry.descriptorOrNull(
+        value is ModelArmature || (hasVfxSettings && (value is VfxNodeSpec || id == vfxMeshId)) || ComponentDescriptorRegistry.descriptorOrNull(
             value::class
         )?.serializer?.descriptor?.let(ComponentLabels::isHidden) == true
     }
@@ -161,6 +138,7 @@ private fun MutableList<UiTreeItem<Any?>>.appendTreeNode(
     depth: Int,
     state: SceneEditorState,
     nodesByKey: MutableMap<String, SceneObject>,
+    addressesByKey: MutableMap<String, SceneAddress>,
     componentsByKey: MutableMap<String, Pair<SceneObject, UUID>>,
 ) {
     val nodeKey = if (isRoot) SceneRootId else node.address.keyString()
@@ -168,7 +146,7 @@ private fun MutableList<UiTreeItem<Any?>>.appendTreeNode(
         val compKey = "$nodeKey/$componentId"
         componentsByKey[compKey] = node to componentId
         val selected =
-            state.selectedLane == null && state.selectedComponent == componentId && (if (isRoot) state.selectedAddress == null || state.selectedAddress == node.address else state.selectedAddress == node.address)
+            state.selectedComponent == componentId && (if (isRoot) state.selectedAddress == null || state.selectedAddress == node.address else state.selectedAddress == node.address)
         add(
             UiTreeItem(
                 id = compKey,
@@ -185,24 +163,24 @@ private fun MutableList<UiTreeItem<Any?>>.appendTreeNode(
         val childAddress = child.address
         val childKey = childAddress.keyString()
         nodesByKey[childKey] = child
+        addressesByKey[childKey] = childAddress
         val open = childKey in state.expanded
-        val label = WorldObjectParts.nodeLabel(child).let { base ->
-            if (child.enabled) base else "$base (${vfxText("off")})"
-        }
+        val visible = state.nodeEnabled(childAddress)
         val icon = VfxBranch.settings(child)?.let(::componentIcon) ?: WorldObjectParts.nodeIcon(child)
         add(
             UiTreeItem(
                 id = childKey,
-                label = label,
+                label = WorldObjectParts.nodeLabel(child),
                 depth = depth,
                 payload = child,
                 icon = icon,
                 hasChildren = hasVisibleTreeChildren(child, isRoot = false),
                 expanded = open,
-                selected = state.selectedLane == null && state.selectedComponent == null && state.selectedAddress == childAddress,
+                selected = state.selectedComponent == null && state.selectedAddress == childAddress,
+                tags = if (visible) emptyList() else listOf("scene-node-hidden"),
             ),
         )
-        if (open) appendTreeNode(child, isRoot = false, depth + 1, state, nodesByKey, componentsByKey)
+        if (open) appendTreeNode(child, isRoot = false, depth + 1, state, nodesByKey, addressesByKey, componentsByKey)
     }
 }
 
@@ -216,7 +194,7 @@ private fun componentMenu(state: SceneEditorState, owner: SceneObject, component
         },
     )
 
-private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdownItem> = buildList {
+private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDropdownItem> = buildList {
     val document = state.prefabDocument
     val isRoot = node === document.root
     val address = if (isRoot) null else node.address
@@ -280,20 +258,28 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
         add(
             UiDropdownItem(
                 "hollowengine.gui.rig_editor.attach".lang,
+                mark = UiMenuParts.icon(PartIcons.ADD),
                 children = choices.map { value ->
                     UiDropdownItem(componentLabel(value), mark = UiMenuParts.icon(componentIcon(value))) {
                         val id = UUID.randomUUID()
                         val data = SceneComponentData.encode(value, enabled = true) ?: return@UiDropdownItem
                         if (document.edit(SceneEdit.Component(node.address, id, null, data))) {
                             state.revealNode(address)
-                            if (isRoot && value is VfxComponent) state.selectNode(null)
-                            else state.selectComponent(node.address, id)
+                            state.selectComponent(node.address, id)
                         }
                     }
                 },
             ),
         )
     }
+}
+
+private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdownItem> = buildList {
+    val document = state.prefabDocument
+    val isRoot = node === document.root
+    val address = if (isRoot) null else node.address
+
+    addAll(addNodeItems(state, node))
 
     if (!isRoot && address != null) {
         val canEdit = node.createdId != null
@@ -304,7 +290,7 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
         val authoredSiblings = siblings.filter { it.createdId != null }
         val authoredIndex = authoredSiblings.indexOf(node)
 
-        if (state.hasVfxTimeline) {
+        if (canEdit) {
             add(
                 UiDropdownItem(
                     vfxText("duplicate"),
@@ -315,30 +301,18 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
                     state.vfxDocument.duplicateNode(address)?.let(state::selectNode)
                 },
             )
-        }
-        if (canEdit) {
             add(
                 UiDropdownItem(
                     vfxText("rename"),
                     mark = UiMenuParts.icon(VfxIcons.RENAME),
                     tail = UiMenuParts.shortcut(HollowKeys.RENAME.shortcut),
-                    separatorBefore = !state.hasVfxTimeline,
                 ) { focusRename(state, address) },
             )
-        }
-
-        add(
-            sceneNodeActivityItem(state.nodeEnabled(node)) { enabled ->
-                state.setNodeEnabled(node.address, enabled)
-            },
-        )
-
-        if (state.hasVfxTimeline) {
             add(
                 UiDropdownItem(
                     vfxText("move_up"),
                     tail = UiMenuParts.shortcut(HollowKeys.MOVE_UP.shortcut),
-                    enabled = canEdit && authoredIndex > 0,
+                    enabled = authoredIndex > 0,
                     separatorBefore = true,
                 ) { state.vfxDocument.shiftNode(address, -1) },
             )
@@ -346,13 +320,13 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
                 UiDropdownItem(
                     vfxText("move_down"),
                     tail = UiMenuParts.shortcut(HollowKeys.MOVE_DOWN.shortcut),
-                    enabled = canEdit && authoredIndex in 0 until authoredSiblings.lastIndex,
+                    enabled = authoredIndex in 0 until authoredSiblings.lastIndex,
                 ) { state.vfxDocument.shiftNode(address, 1) },
             )
             add(
                 UiDropdownItem(
                     vfxText("move_out"),
-                    enabled = canEdit && parent != null && grandSiblings.none { it.name == node.name },
+                    enabled = parent != null && grandSiblings.none { it.name == node.name },
                 ) {
                     val targetParent = parent ?: return@UiDropdownItem
                     val grandAuthored = grandSiblings.filter { it.createdId != null }
@@ -360,9 +334,6 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
                     state.vfxDocument.moveNode(address, grand?.address, at)
                 },
             )
-        }
-
-        if (canEdit) {
             add(
                 UiDropdownItem(
                     "hollowengine.gui.ide.objects.remove_node".lang,
@@ -434,15 +405,15 @@ private fun handleKey(state: SceneEditorState, key: Int, modifiers: Int, repeat:
         HollowKeys.DUPLICATE.matches(
             key,
             modifiers
-        ) && !repeat && state.hasVfxTimeline -> state.vfxDocument.duplicateNode(selectedAddress)?.let(state::selectNode)
+        ) && !repeat && canEdit -> state.vfxDocument.duplicateNode(selectedAddress)?.let(state::selectNode)
             .let { true }
 
-        HollowKeys.MOVE_UP.matches(key, modifiers) && canEdit && state.hasVfxTimeline -> state.vfxDocument.shiftNode(
+        HollowKeys.MOVE_UP.matches(key, modifiers) && canEdit -> state.vfxDocument.shiftNode(
             selectedAddress,
             -1
         ).let { true }
 
-        HollowKeys.MOVE_DOWN.matches(key, modifiers) && canEdit && state.hasVfxTimeline -> state.vfxDocument.shiftNode(
+        HollowKeys.MOVE_DOWN.matches(key, modifiers) && canEdit -> state.vfxDocument.shiftNode(
             selectedAddress,
             1
         ).let { true }

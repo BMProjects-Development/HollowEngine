@@ -61,6 +61,7 @@ class TimelineFeatures(
     val playback: Boolean = true,
     /** Auto-keying, for an owner that turns edits into keys while [TimelineController.isRecording] is on. */
     val record: Boolean = false,
+    val readOnly: Boolean = false,
 )
 
 @Composable
@@ -71,6 +72,8 @@ internal fun TimelineToolbar(
     onLoad: () -> Unit,
     refresh: () -> Unit,
     features: TimelineFeatures = TimelineFeatures(),
+    toolbarCenter: HollowUiContent? = null,
+    showControls: Boolean = true,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var snapOpen by remember { mutableStateOf(false) }
@@ -86,7 +89,12 @@ internal fun TimelineToolbar(
         parked?.let { panel ->
             panel.icon?.let { icon -> Image(icon, tags = listOf(DockTags.PinnedHeaderIcon)) }
             Text(panel.title, tags = listOf(DockTags.PinnedHeaderLabel), modifier = Modifier.textWrap(false))
-            TimelineSeparator()
+            if (showControls) TimelineSeparator()
+        }
+        if (!showControls) {
+            Box(modifier = Modifier.size(0.px, 1.px).grow(1f))
+            toolbarCenter?.invoke()
+            return@Row
         }
         if (features.playback) {
             TimelineButton(
@@ -158,10 +166,13 @@ internal fun TimelineToolbar(
             refresh()
         }
 
-        // Push the trailing controls to the right edge.
         Box(modifier = Modifier.size(0.px, 1.px).grow(1f))
+        if (toolbarCenter != null) {
+            toolbarCenter()
+            TimelineSeparator()
+        }
 
-        if (features.record) {
+        if (features.record && !features.readOnly) {
             TimelineButton(
                 TimelineIcons.RECORD,
                 "timeline-record",
@@ -173,13 +184,13 @@ internal fun TimelineToolbar(
                 refresh()
             }
         }
-        if (features.capture) {
+        if (features.capture && !features.readOnly) {
             TimelineButton(TimelineIcons.CAPTURE, "timeline-capture", TimelineLang.CAPTURE_KEYFRAME.lang) {
                 onCapture()
                 refresh()
             }
         }
-        if (features.record || features.capture) TimelineSeparator()
+        if ((features.record || features.capture) && !features.readOnly) TimelineSeparator()
 
         val curves = controller.viewMode == TimelineViewMode.CURVES
         TimelineButton(
@@ -204,55 +215,57 @@ internal fun TimelineToolbar(
             refresh()
         }
 
-        // Everything that doesn't fit on the bar lives in an overflow menu.
-        Box(modifier = Modifier.onPlaced { menuAnchor = it }) {
-            TimelineButton(TimelineIcons.MORE, "timeline-overflow", TimelineLang.MORE.lang, active = menuOpen) {
-                menuOpen = !menuOpen
-            }
-        }
-        if (menuOpen) ContextMenu(
-            id = "timeline-overflow-menu",
-            anchorBounds = menuAnchor,
-            alignment = OverflowMenuAlignment,
-            onExpandedChange = { if (!it) menuOpen = false },
-            items = listOfNotNull(
-                UiDropdownItem(
-                    TimelineLang.DELETE_SELECTED.lang,
-                    mark = UiMenuParts.icon(TimelineIcons.DELETE),
-                    enabled = controller.selectedKeyframes.isNotEmpty(),
-                    tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut),
-                ) {
-                    controller.deleteSelectedKeyframes(); refresh()
-                },
-                UiDropdownItem(
-                    TimelineLang.SMOOTH_SELECTED.lang,
-                    mark = UiMenuParts.icon(TimelineIcons.SMOOTH),
-                    enabled = controller.canEditSelectedCurves,
-                    tail = UiMenuParts.shortcut(HollowKeys.SMOOTH_KEYS.shortcut),
-                ) {
-                    controller.smoothSelectedKeyframes(); refresh()
-                },
-                if (!features.cameraPreview) null else UiDropdownItem(
-                    if (controller.isCameraPreviewEnabled) TimelineLang.CAMERA_PREVIEW_ON.lang
-                    else TimelineLang.CAMERA_PREVIEW_OFF.lang,
-                    mark = UiMenuParts.icon(TimelineIcons.FILM),
-                    closeOnClick = false,
-                    separatorBefore = true,
-                ) {
-                    controller.applyCameraPreviewEnabled(!controller.isCameraPreviewEnabled)
-                    refresh()
-                },
-                if (!features.storage) null else UiDropdownItem(
-                    TimelineLang.SAVE.lang,
-                    mark = UiMenuParts.icon(TimelineIcons.SAVE),
-                    separatorBefore = true,
-                ) { onSave() },
-                if (!features.storage) null else UiDropdownItem(
-                    TimelineLang.LOAD.lang,
-                    mark = UiMenuParts.icon(TimelineIcons.LOAD),
-                ) { onLoad() },
-            ),
+        val overflowItems = listOfNotNull(
+            if (features.readOnly) null else UiDropdownItem(
+                TimelineLang.DELETE_SELECTED.lang,
+                mark = UiMenuParts.icon(TimelineIcons.DELETE),
+                enabled = controller.selectedKeyframes.isNotEmpty(),
+                tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut),
+            ) {
+                controller.deleteSelectedKeyframes(); refresh()
+            },
+            if (features.readOnly) null else UiDropdownItem(
+                TimelineLang.SMOOTH_SELECTED.lang,
+                mark = UiMenuParts.icon(TimelineIcons.SMOOTH),
+                enabled = controller.canEditSelectedCurves,
+                tail = UiMenuParts.shortcut(HollowKeys.SMOOTH_KEYS.shortcut),
+            ) {
+                controller.smoothSelectedKeyframes(); refresh()
+            },
+            if (!features.cameraPreview) null else UiDropdownItem(
+                if (controller.isCameraPreviewEnabled) TimelineLang.CAMERA_PREVIEW_ON.lang
+                else TimelineLang.CAMERA_PREVIEW_OFF.lang,
+                mark = UiMenuParts.icon(TimelineIcons.FILM),
+                closeOnClick = false,
+                separatorBefore = !features.readOnly,
+            ) {
+                controller.applyCameraPreviewEnabled(!controller.isCameraPreviewEnabled)
+                refresh()
+            },
+            if (!features.storage || features.readOnly) null else UiDropdownItem(
+                TimelineLang.SAVE.lang,
+                mark = UiMenuParts.icon(TimelineIcons.SAVE),
+                separatorBefore = true,
+            ) { onSave() },
+            if (!features.storage || features.readOnly) null else UiDropdownItem(
+                TimelineLang.LOAD.lang,
+                mark = UiMenuParts.icon(TimelineIcons.LOAD),
+            ) { onLoad() },
         )
+        if (overflowItems.isNotEmpty()) {
+            Box(modifier = Modifier.onPlaced { menuAnchor = it }) {
+                TimelineButton(TimelineIcons.MORE, "timeline-overflow", TimelineLang.MORE.lang, active = menuOpen) {
+                    menuOpen = !menuOpen
+                }
+            }
+            if (menuOpen) ContextMenu(
+                id = "timeline-overflow-menu",
+                anchorBounds = menuAnchor,
+                alignment = OverflowMenuAlignment,
+                onExpandedChange = { if (!it) menuOpen = false },
+                items = overflowItems,
+            )
+        }
     }
 }
 
@@ -317,6 +330,7 @@ internal fun TimelineHeaders(
     contentHeight: Float,
     trackScroll: UiScrollHandle,
     refresh: () -> Unit,
+    readOnly: Boolean = false,
 ) {
     val width = controller.headerWidth
     val labelWidth = maxOf(width, rows.maxOfOrNull { headerLabelWidth(it) } ?: width)
@@ -357,8 +371,8 @@ internal fun TimelineHeaders(
             ) {
                 rows.forEach { row ->
                     key(row.id) {
-                        TimelineHeaderRow(row, controller, labelWidth, refresh) { event ->
-                            menu = TrackMenu(event.x, event.y, row)
+                        TimelineHeaderRow(row, controller, labelWidth, refresh, readOnly) { event ->
+                            if (!readOnly) menu = TrackMenu(event.x, event.y, row)
                         }
                     }
                 }
@@ -425,6 +439,7 @@ private fun TimelineHeaderRow(
     controller: TimelineController,
     width: Float,
     refresh: () -> Unit,
+    readOnly: Boolean,
     onMenu: (UiEvent) -> Unit,
 ) {
     val top = row.y - TimelineRulerHeight
@@ -497,18 +512,18 @@ private fun TimelineHeaderRow(
                 modifier = Modifier.size(0.px, UiLength.Fit).grow(1f).align(vertical = UiAlign.CENTER)
                     .textOverflow(UiTextOverflow.DOTS),
             )
-            HeaderControls(row, controller, refresh)
+            HeaderControls(row, controller, refresh, readOnly)
         }
     }
 }
 
 @Composable
-private fun HeaderControls(row: TimelineRow, controller: TimelineController, refresh: () -> Unit) {
+private fun HeaderControls(row: TimelineRow, controller: TimelineController, refresh: () -> Unit, readOnly: Boolean) {
     val hideGroup = controller.onHideGroup
     val property = row.property.takeIf { row.kind == TimelineRowKind.PROPERTY || row.kind == TimelineRowKind.CHANNEL }
     val group = row.group
 
-    if (property != null && controller.onHideProperty != null || group != null && hideGroup != null) {
+    if (!readOnly && (property != null && controller.onHideProperty != null || group != null && hideGroup != null)) {
         RowToggle(
             "${row.id}-remove",
             TimelineIcons.CLOSE,
@@ -533,9 +548,11 @@ private fun HeaderControls(row: TimelineRow, controller: TimelineController, ref
                 refresh()
             }
             // Locking stays a matter of the whole property: its channels are keyed together.
-            LockToggle("${row.id}-lock", owner.isLocked) {
-                owner.isLocked = !owner.isLocked
-                refresh()
+            if (!readOnly) {
+                LockToggle("${row.id}-lock", owner.isLocked) {
+                    owner.isLocked = !owner.isLocked
+                    refresh()
+                }
             }
         }
 
@@ -546,9 +563,11 @@ private fun HeaderControls(row: TimelineRow, controller: TimelineController, ref
                 owner.curves.forEach { it.isVisible = owner.isVisible }
                 refresh()
             }
-            LockToggle("${row.id}-lock", owner.isLocked) {
-                owner.isLocked = !owner.isLocked
-                refresh()
+            if (!readOnly) {
+                LockToggle("${row.id}-lock", owner.isLocked) {
+                    owner.isLocked = !owner.isLocked
+                    refresh()
+                }
             }
         }
 
@@ -562,13 +581,16 @@ private fun HeaderControls(row: TimelineRow, controller: TimelineController, ref
                 }
                 refresh()
             }
-            LockToggle("${row.id}-lock", owner.isLocked) {
-                owner.isLocked = !owner.isLocked
-                refresh()
+            if (!readOnly) {
+                LockToggle("${row.id}-lock", owner.isLocked) {
+                    owner.isLocked = !owner.isLocked
+                    refresh()
+                }
             }
         }
 
         TimelineRowKind.SEGMENTS -> {
+            if (readOnly) return
             val lane = row.lane ?: return
             val hide = controller.onHideLane ?: return
             RowToggle(

@@ -79,39 +79,6 @@ class HollowIdeVfxDocument private constructor(
 
     internal fun canEditStructure(address: SceneAddress): Boolean = node(address)?.createdId != null
 
-    internal fun timelineSpec(): VfxTimelineSpec = VfxBranch.clock(root)?.timeline ?: VfxTimelineSpec()
-
-    internal fun editTimeline(
-        mergeKey: String? = null,
-        recorded: Boolean = true,
-        label: UndoLabel? = null,
-        change: (VfxTimelineSpec) -> VfxTimelineSpec,
-    ) {
-        if (readOnly) return
-        val existing = VfxBranch.clockBinding(root)
-        val clockId = existing?.first ?: VfxBranch.clockId
-        val clock = existing?.second ?: VfxComponent()
-        val beforeTimeline = clock.timeline
-        val nextTimeline = change(beforeTimeline)
-        if (existing != null && nextTimeline == beforeTimeline) return
-        val beforePrefab = prefabDocument.prefab
-        val enabled = existing?.let { root.componentEnabled(it.first) } ?: true
-        prefabDocument.setComponent(root, clockId, clock.copy(timeline = nextTimeline), enabled)
-        if (recorded && prefabDocument.prefab != beforePrefab) {
-            recordSnapshot(beforePrefab, label, mergeKey)
-        }
-    }
-
-    internal fun editNodeCurves(
-        address: SceneAddress,
-        settingsBinding: UUID?,
-        curves: List<VfxNodeCurve>,
-    ) {
-        if (readOnly) return
-        val target = node(address) ?: return
-        prefabDocument.writeNodeCurves(target, settingsBinding, curves)
-    }
-
     internal fun renameNode(address: SceneAddress, name: String, recorded: Boolean = true): Boolean {
         if (readOnly) return false
         val trimmed = name.trim()
@@ -186,7 +153,6 @@ class HollowIdeVfxDocument private constructor(
         val beforePrefab = prefabDocument.prefab
         val created = try {
             prefabDocument.batch {
-                ensureClock()
                 prefabDocument.createVfxGroup(owner, preferredName)
             }
         } catch (_: Exception) {
@@ -209,7 +175,6 @@ class HollowIdeVfxDocument private constructor(
         val beforePrefab = prefabDocument.prefab
         val created = try {
             prefabDocument.batch {
-                ensureClock()
                 prefabDocument.createVfxBranch(owner, spec, name, transform, defaultChildren)
             }
         } catch (_: Exception) {
@@ -218,10 +183,6 @@ class HollowIdeVfxDocument private constructor(
         }
         if (prefabDocument.prefab != beforePrefab) recordSnapshot(beforePrefab)
         return created.address
-    }
-
-    private fun ensureClock() {
-        if (VfxBranch.clockBinding(root) == null) editTimeline(recorded = false) { it }
     }
 
     internal fun duplicateNode(address: SceneAddress): SceneAddress? {

@@ -1,70 +1,57 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
+import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
+import org.joml.Matrix4fc
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
-import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
+import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.extension
+import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import ru.hollowhorizon.hollowengine.common.vfx.keyString
 import java.util.UUID
 import kotlin.math.sqrt
 
 /**
- * Computes effect-relative poses directly from [SceneObject] transforms without mirroring the scene
- * into a second node hierarchy.
+ * Coordinate-space helpers for standalone VFX behaviors operating directly on [SceneObject] transforms.
  */
 internal object VfxSpace {
     fun eulerOf(euler: Vec3f): QuatF = eulerRotationXyz(euler)
 
-    fun computePose(
-        branchRoot: SceneObject,
+    fun extractScenePose(
         node: SceneObject,
         matrix: MutableMat4f,
         position: MutableVec3f,
         rotation: MutableQuatF,
         scale: MutableVec3f,
-        scratch: MutableList<SceneObject> = ArrayList(8),
     ) {
-        if (node === branchRoot || !collectChain(branchRoot, node, scratch)) {
-            matrix.setIdentity()
-            position.set(Vec3f.ZERO)
-            rotation.set(0f, 0f, 0f, 1f)
-            scale.set(Vec3f.ONES)
-            scratch.clear()
-            return
-        }
-        matrix.setIdentity()
-        rotation.set(0f, 0f, 0f, 1f)
-        scale.set(Vec3f.ONES)
-        for (i in scratch.lastIndex downTo 0) {
-            val local = scratch[i].localTransform
-            matrix.mul(local.matrixF)
-            val rot = QuatF(rotation.x, rotation.y, rotation.z, rotation.w)
-            rot.mul(local.rotation, rotation)
-            scale.set(scale.x * local.scale.x, scale.y * local.scale.y, scale.z * local.scale.z)
-        }
-        position.set(matrix.m03, matrix.m13, matrix.m23)
-        scratch.clear()
-    }
-
-    fun branchPosition(branchRoot: SceneObject, node: SceneObject, into: MutableVec3f = MutableVec3f()): MutableVec3f {
-        if (branchRoot.parent == null) {
-            return into.set(node.worldTransform.getTranslation())
-        }
-        val invRoot = MutableMat4f()
-        return if (branchRoot.worldTransform.invert(invRoot)) {
-            val relative = MutableMat4f()
-            invRoot.mul(node.worldTransform, relative)
-            into.set(relative.m03, relative.m13, relative.m23)
-        } else {
-            into.set(node.worldTransform.getTranslation())
-        }
+        val world = node.worldTransform
+        matrix.set(world)
+        world.getTranslation(position)
+        val sx = sqrt(world.m00 * world.m00 + world.m10 * world.m10 + world.m20 * world.m20)
+        val sy = sqrt(world.m01 * world.m01 + world.m11 * world.m11 + world.m21 * world.m21)
+        val sz = sqrt(world.m02 * world.m02 + world.m12 * world.m12 + world.m22 * world.m22)
+        scale.set(sx, sy, sz)
+        val rotMatrix = MutableMat3f(
+            if (sx > 1e-6f) world.m00 / sx else 1f,
+            if (sy > 1e-6f) world.m01 / sy else 0f,
+            if (sz > 1e-6f) world.m02 / sz else 0f,
+            if (sx > 1e-6f) world.m10 / sx else 0f,
+            if (sy > 1e-6f) world.m11 / sy else 1f,
+            if (sz > 1e-6f) world.m12 / sz else 0f,
+            if (sx > 1e-6f) world.m20 / sx else 0f,
+            if (sy > 1e-6f) world.m21 / sy else 0f,
+            if (sz > 1e-6f) world.m22 / sz else 1f,
+        )
+        rotMatrix.getRotation(rotation)
     }
 
     fun transformPoint(matrix: Mat4f, point: Vec3f, into: MutableVec3f = MutableVec3f()): MutableVec3f =
@@ -87,54 +74,42 @@ internal object VfxSpace {
         return into
     }
 
-    fun toLocalPoint(branchRoot: SceneObject, parentNode: SceneObject?, world: Vec3f): Vec3f {
-        if (parentNode == null || parentNode === branchRoot) return Vec3f(world)
+    fun toLocalPoint(parentNode: SceneObject?, world: Vec3f): Vec3f {
+        if (parentNode == null) return Vec3f(world)
         val matrix = MutableMat4f()
         val pos = MutableVec3f()
         val rot = MutableQuatF()
         val scl = MutableVec3f(Vec3f.ONES)
-        computePose(branchRoot, parentNode, matrix, pos, rot, scl)
+        extractScenePose(parentNode, matrix, pos, rot, scl)
         val relative = Vec3f(world.x - pos.x, world.y - pos.y, world.z - pos.z).rotateBy(rot.conjugate())
         return Vec3f(relative.x / safe(scl.x), relative.y / safe(scl.y), relative.z / safe(scl.z))
     }
 
     private fun safe(value: Float): Float = if (value in -1.0e-6f..1.0e-6f) 1f else value
-
-    private fun collectChain(branchRoot: SceneObject, node: SceneObject, into: MutableList<SceneObject>): Boolean {
-        into.clear()
-        var current: SceneObject? = node
-        while (current != null && current !== branchRoot) {
-            into.add(current)
-            current = current.parent
-        }
-        return current === branchRoot
-    }
 }
 
 /**
- * Base runtime [ComponentLifecycle] for any [VfxNodeSpec] attached directly to a [SceneObject].
- *
- * Lives on the scene node itself instead of a mirrored runtime hierarchy; drives timeline values
- * directly and reads hierarchy, transforms, and enabled state from [owner].
+ * Standalone runtime [ComponentLifecycle] for any [VfxNodeSpec] attached directly to any [SceneObject]
+ * (plain prefab node, model bone, or world VFX playback scene) — no controller component required.
  */
 abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
     val owner: SceneObject,
     val componentId: UUID,
     initialSpec: S,
-) : ComponentLifecycle {
+) : ComponentLifecycle, Renderable {
     var spec: S = initialSpec
         protected set
 
     val key: String = owner.address.keyString()
 
-    var effect: VfxEffect? = null
-        private set
+    var runtime: SceneVfxEffects? = null
+        internal set
 
     var expressions: VfxExpressions = VfxExpressions.EMPTY
         private set
 
     var seed: Int = 0
-        private set
+        internal set
 
     val context = VfxEvalContext()
     val worldMatrix = MutableMat4f().setIdentity()
@@ -142,84 +117,152 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
     val rotation = MutableQuatF()
     val scale = MutableVec3f(Vec3f.ONES)
 
-    private val drives = HashMap<VfxProperty, VfxDrive>()
-    private val scratchPath = ArrayList<SceneObject>(8)
-    private var needsRebind = true
+    private var active = false
+    private var bound = false
+    private var compiledSources: List<String> = emptyList()
+    private val framePlacement = Matrix4f()
 
-    val isNodeActive: Boolean get() = effect?.isBehaviorActive(this) == true
+    override val runsInTemplate: Boolean get() = true
+
+    /** Whether this component submits visual draws into [VfxRenderBucket]. */
+    protected open val rendersDraws: Boolean get() = false
+
+    val isNodeActive: Boolean
+        get() = active && !owner.isRemoved && !owner.scene.isClosed && owner.isBranchEnabled && owner.isVisible &&
+            owner.componentEnabled(componentId)
+
+    override val hasDraws: Boolean get() = rendersDraws && isNodeActive
 
     open val isIdle: Boolean get() = true
     open val readsLight: Boolean get() = false
 
-    fun drive(property: VfxProperty): VfxDrive = drives.getOrPut(property) { VfxDrive(MAX_DRIVE_CHANNELS) }
-
-    fun driveOrNull(property: VfxProperty): VfxDrive? = drives[property]
-
-    internal fun ensureDrive(property: VfxProperty, channels: Int): VfxDrive =
-        drives.getOrPut(property) { VfxDrive(channels) }
-
-    internal fun clearDriveFlags() {
-        drives.values.forEach { it.active.fill(false) }
-    }
-
-    override fun attach(owner: ComponentOwner, id: UUID) {
-        (owner as? SceneObject)?.enclosingVfxEffect()?.invalidateBranch()
+    override fun activate() {
+        active = true
+        val host = owner.scene.extension(::SceneVfxEffects)
+        runtime = host
+        compileExpressions(spec)
+        host.register(this)
+        if (rendersDraws) SceneRenderables.register(owner, componentId, this)
+        ensureBound()
     }
 
     @Suppress("UNCHECKED_CAST")
     override fun change(value: Any) {
         val next = value as? S ?: return
         if (next == spec) return
+        val previous = spec
         spec = next
-        needsRebind = true
-        (effect ?: owner.enclosingVfxEffect())?.invalidateBranch()
+        if (!active) return
+        if (!requiresFullRebind(previous, next)) {
+            onParametersChanged(previous, next)
+            return
+        }
+        compileExpressions(next)
+        bound = false
+        ensureBound()
+        runtime?.markTopologyDirty()
+    }
+
+    /**
+     * Whether transitioning from [previous] to [next] requires a full [onBind],
+     * or can refresh samplers in-place via [onParametersChanged] without resetting runtime state.
+     */
+    protected open fun requiresFullRebind(previous: S, next: S): Boolean =
+        previous.expressions() != next.expressions()
+
+    /** Refreshes samplers/parameters in-place when [requiresFullRebind] returns false. */
+    protected open fun onParametersChanged(previous: S, next: S) = onBind()
+
+    override fun suspend() {
+        active = false
+        pause()
+        if (rendersDraws) SceneRenderables.unregister(owner, componentId)
+        owner.scene.extensionOrNull<SceneVfxEffects>()?.onBehaviorSuspended(this)
     }
 
     override fun remove() {
+        active = false
+        if (rendersDraws) SceneRenderables.unregister(owner, componentId)
+        owner.scene.extensionOrNull<SceneVfxEffects>()?.unregister(this)
         close()
-        val host = effect ?: if (!owner.isRemoved) owner.enclosingVfxEffect() else null
-        effect = null
-        host?.invalidateBranch()
+        runtime = null
+        bound = false
     }
 
-    internal fun syncEffect(ownerEffect: VfxEffect, nextExpressions: VfxExpressions, nextSeed: Int) {
-        val changed = needsRebind || effect !== ownerEffect || expressions !== nextExpressions || seed != nextSeed
-        effect = ownerEffect
-        expressions = nextExpressions
+    override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
+        if (!hasDraws) return
+        ensureBound()
+        val host = runtime ?: return
+        if (host.isPaused && owner.parent?.vfxEmitter() == null) return
+        framePlacement.set(sceneToView)
+        val bucketPlacement = frame.vfx().submit(frame, this, framePlacement)
+        if (bucketPlacement !== framePlacement) bucketPlacement.set(framePlacement)
+    }
+
+    internal fun ensureBound() {
+        if (bound || !active || owner.isRemoved || owner.scene.isClosed) return
+        bound = true
+        onBind()
+        place()
+    }
+
+    internal fun rebindWithSeed(nextSeed: Int) {
+        if (seed == nextSeed && bound) return
         seed = nextSeed
-        if (changed) {
-            needsRebind = false
-            onBind()
+        bound = false
+        ensureBound()
+    }
+
+    internal fun invalidateBinding() {
+        bound = false
+    }
+
+    private fun compileExpressions(current: S) {
+        val sources = current.expressions().filter { it.isNotBlank() }.distinct()
+        if (sources != compiledSources || (expressions === VfxExpressions.EMPTY && sources.isNotEmpty())) {
+            expressions = VfxExpressions.compile(sources, runtime?.asset ?: owner.name)
+            compiledSources = sources
         }
     }
 
-    internal fun markNeedsRebind() {
-        needsRebind = true
-    }
-
     fun place() {
-        val branchRoot = effect?.owner ?: return
-        VfxSpace.computePose(branchRoot, owner, worldMatrix, position, rotation, scale, scratchPath)
+        if (owner.isRemoved || owner.scene.isClosed) return
+        VfxSpace.extractScenePose(owner, worldMatrix, position, rotation, scale)
         onPlaced()
     }
 
-    fun fillContext(effect: VfxEffect) {
-        val cam = effect.camera
+    fun fillContext(host: SceneVfxEffects) {
+        val cam = host.camera
         val dx = position.x - cam.x
         val dy = position.y - cam.y
         val dz = position.z - cam.z
-        val duration = effect.timelineSpec.duration.coerceAtLeast(MIN_DURATION)
-        val local = effect.timelineTime
 
-        context.age = local
-        context.lifetime = duration
-        context.progress = (local / duration).coerceIn(0f, 1f)
-        context.emitterAge = effect.time
-        context.effectTime = effect.time
-        context.partialTick = effect.partialTick
-        context.gameTime = effect.gameTime
-        context.data = effect.data
+        context.age = host.time
+        context.lifetime = 1f
+        context.progress = 0f
+        context.emitterAge = host.time
+        context.effectTime = host.time
+        context.partialTick = host.partialTick
+        context.gameTime = host.gameTime
+        context.data = host.data
         context.cameraDistance = sqrt(dx * dx + dy * dy + dz * dz)
+    }
+
+    internal fun collectInWorld(into: VfxDrawList, placement: Matrix4f, viewCamera: Vec3) {
+        val host = runtime ?: return
+        val x = host.camera.x
+        val y = host.camera.y
+        val z = host.camera.z
+        host.setCamera(viewCamera)
+        fillContext(host)
+        try {
+            if (!host.isPaused || owner.parent?.vfxEmitter() != null) {
+                collect(into, placement)
+            }
+        } finally {
+            host.camera.set(x, y, z)
+            fillContext(host)
+        }
     }
 
     fun transformPoint(point: Vec3f, into: MutableVec3f = MutableVec3f()): MutableVec3f =
@@ -237,11 +280,6 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
     open fun close() = Unit
     open fun collect(into: VfxDrawList, placement: Matrix4f) = Unit
     open fun frame() = Unit
-
-    private companion object {
-        const val MIN_DURATION = 0.01f
-        const val MAX_DRIVE_CHANNELS = 4
-    }
 }
 
 internal fun SceneObject.vfxBehavior(): VfxBehaviorComponent<*>? {
@@ -251,18 +289,3 @@ internal fun SceneObject.vfxBehavior(): VfxBehaviorComponent<*>? {
 }
 
 internal fun SceneObject.vfxEmitter(): VfxEmitter? = vfxBehavior() as? VfxEmitter
-
-internal fun SceneObject.vfxEffect(): VfxEffect? {
-    if (isRemoved) return null
-    val binding = VfxBranch.clockBinding(this)?.first ?: return null
-    return componentLifecycle(binding) as? VfxEffect
-}
-
-internal fun SceneObject.enclosingVfxEffect(): VfxEffect? {
-    var current: SceneObject? = this
-    while (current != null && !current.isRemoved) {
-        current.vfxEffect()?.let { return it }
-        current = current.parent
-    }
-    return null
-}

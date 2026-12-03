@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import androidx.compose.runtime.*
-import kotlinx.serialization.json.JsonObject
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.SceneGenerators
 import ru.hollowhorizon.hollowengine.client.ui.*
@@ -9,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimationExpressionEditing
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PreviewDataSection
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.playbackInspectorTarget
@@ -17,8 +17,6 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 /** Collects persistent non-synthetic targets inside an open prefab for rebinding broken operations. */
@@ -54,19 +52,21 @@ internal object BrokenOpRebindPicker {
 }
 
 internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String): InspectorTarget? {
-    val document = state.prefabDocument
-    val vfxDocument = state.vfxDocument
-
-    if (state.hasVfxTimeline && state.session.timeline.hasInspectableSelection()) return null
-    state.playbackPick?.takeIf { state.hasVfxTimeline }?.let { pick ->
+    val activeSession = state.animations.session
+    if (activeSession?.timeline?.hasInspectableSelection() == true) return null
+    val playbackPick = state.animations.playbackPick
+    if (playbackPick != null && activeSession != null) {
         return playbackInspectorTarget(
-            lanes = state.session.playback,
-            pick = pick,
-            conditions = VfxExpressionEditing,
-            eventHint = vfxText("event_hint"),
-            onRemoved = { state.playbackPick = null },
+            lanes = activeSession.playback,
+            pick = playbackPick,
+            conditions = AnimationExpressionEditing,
+            eventHint = "hollowengine.gui.montage_editor.event_hint".lang,
+            onRemoved = { state.animations.playbackPick = null },
         )
     }
+
+    val document = state.prefabDocument
+    val vfxDocument = state.vfxDocument
 
     val selectedAddress = state.selectedAddress
     val selectedComponent = state.selectedComponent
@@ -79,11 +79,18 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                 history = document.history,
                 read = {
                     document.revision
+                    state.animations.document?.revision
                     owner.takeUnless { it.isRemoved }?.component(selectedComponent)
                 },
                 owner = owner,
+                fieldFocus = { path -> state.animations.focusField(owner, selectedComponent, path) },
+                fieldDriven = { path -> state.animations.drivenValue(owner, selectedComponent, path) },
             ) { updated ->
-                val data = SceneComponentData.encode(updated, owner.componentEnabled(selectedComponent))
+                val resolved = when (val result = state.animations.recordSpecEditIfRecording(owner, selectedComponent, updated)) {
+                    SceneAnimationHost.SpecRecordResult.HandledByAnimation -> return@sceneComponentInspector
+                    is SceneAnimationHost.SpecRecordResult.ApplyToPrefab -> result.spec
+                }
+                val data = SceneComponentData.encode(resolved, owner.componentEnabled(selectedComponent))
                 if (data != null) {
                     document.edit(
                         SceneEdit.Component(
@@ -112,7 +119,7 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
     val initial = vfxDocument.node(address)
     val initialSpec = initial?.let(VfxBranch::surfaceSpec)
     val key = address.keyString()
-    val icon = initialSpec?.let(::componentIcon) ?: initial?.let(WorldObjectParts::nodeIcon) ?: PartIcons.BONE
+    val icon = initialSpec?.let(::componentIcon) ?: initial?.let(WorldObjectParts::nodeIcon) ?: PartIcons.NODE
     val subtitle = initialSpec?.let(::componentLabel)
 
     return InspectorTarget(
@@ -121,80 +128,72 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
         subtitle = subtitle,
         icon = icon,
         history = document.history,
+        headerContent = {
+            document.revision
+            val live = vfxDocument.node(address) ?: return@InspectorTarget
+            val liveSpec = VfxBranch.surfaceSpec(live)
+            val liveIcon = liveSpec?.let(::componentIcon) ?: WorldObjectParts.nodeIcon(live)
+            val liveSubtitle = liveSpec?.let(::componentLabel)
+            NodeHead(
+                name = live.name,
+                enabled = state.nodeEnabled(live),
+                canRename = vfxDocument.canEditStructure(address),
+                rendererBadge = liveSpec is VfxParticleRendererSpec,
+                underEmitter = live.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true,
+                fieldKey = key,
+                icon = liveIcon,
+                subtitle = liveSubtitle,
+                onEnabled = { next -> state.setNodeEnabled(address, next) },
+                onRename = { next -> vfxDocument.renameNode(address, next) },
+            )
+        },
     ) {
         document.revision
+        state.animations.document?.revision
         val live = vfxDocument.node(address) ?: return@InspectorTarget
         val liveSpec = VfxBranch.surfaceSpec(live)
-        val canRename = vfxDocument.canEditStructure(address)
-        val adapter = remember(vfxDocument, address) { SceneVfxNodeAdapter(vfxDocument, address, key) }
+        val settingsId = VfxBranch.settingsBinding(live)
+        val adapter = remember(state, vfxDocument, address) { SceneVfxNodeAdapter(state, vfxDocument, address, key) }
 
         CompositionLocalProvider(
             LocalInspectorSceneOwner provides live,
-            LocalVfxFieldFocus provides { property -> state.focusProperty(address, property) },
-            LocalVfxDriven provides if (state.hasVfxTimeline) vfxDrivenLookup(vfxDocument, state, address) else { { null } },
+            LocalVfxFieldFocus provides { path -> if (settingsId != null) state.animations.focusField(live, settingsId, path) },
+            LocalVfxDriven provides { path -> settingsId?.let { state.animations.drivenValue(live, it, path) } },
         ) {
-            Column(tags = listOf("insp-body")) {
-                NodeHead(
-                    name = live.name,
-                    enabled = state.nodeEnabled(live),
-                    canRename = canRename,
-                    rendererBadge = liveSpec is VfxParticleRendererSpec,
-                    underEmitter = live.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true,
-                    fieldKey = key,
-                    onEnabled = { next -> state.setNodeEnabled(address, next) },
-                    onRename = { next -> vfxDocument.renameNode(address, next) },
-                )
-
-                if (!live.isSynthetic) {
-                    SceneSourceSection(
-                        id = "scene-source-$key",
-                        title = "hollowengine.gui.ide.objects.scene_source".lang,
-                        placeholder = "hollowengine.gui.ide.objects.scene_source_placeholder".lang,
-                        clearTooltip = "hollowengine.gui.ide.objects.scene_source_clear".lang,
-                        current = live.sceneSource?.location.orEmpty(),
-                        canUse = { path -> !live.hasSourceCycle(SceneSource(path)) },
-                    ) { next ->
-                        val nextSource = next?.let(::SceneSource)
-                        if (live.sceneSource != nextSource) {
-                            document.edit(SceneEdit.Source(live.address, live.sceneSource, nextSource), null)
-                        }
+            if (!live.isSynthetic) {
+                SceneSourceSection(
+                    id = "scene-source-$key",
+                    title = "hollowengine.gui.ide.objects.scene_source".lang,
+                    placeholder = "hollowengine.gui.ide.objects.scene_source_placeholder".lang,
+                    clearTooltip = "hollowengine.gui.ide.objects.scene_source_clear".lang,
+                    current = live.sceneSource?.location.orEmpty(),
+                    canUse = { path -> !live.hasSourceCycle(SceneSource(path)) },
+                ) { next ->
+                    val nextSource = next?.let(::SceneSource)
+                    if (live.sceneSource != nextSource) {
+                        document.edit(SceneEdit.Source(live.address, live.sceneSource, nextSource), null)
                     }
                 }
+                Box(tags = listOf("insp-divider"))
+            }
 
-                if (state.hasVfxTimeline) {
-                    val liveTransform = VfxBranch.nodeTransform(live)
-                    Folding(state, "transform", vfxText("section_transform"), VfxIcons.TRANSFORM) {
-                        VfxFloat3Row(vfxText("position"), liveTransform.position, VfxProperty.POSITION) {
-                            vfxDocument.editNodePose(address, liveTransform.copy(position = it), mergeKey = "pose-pos:$key")
-                        }
-                        VfxFloat3Row(vfxText("rotation"), liveTransform.rotation, VfxProperty.ROTATION, step = 1.0) {
-                            vfxDocument.editNodePose(address, liveTransform.copy(rotation = it), mergeKey = "pose-rot:$key")
-                        }
-                        VfxFloat3Row(vfxText("scale"), liveTransform.scale, VfxProperty.SCALE) {
-                            vfxDocument.editNodePose(address, liveTransform.copy(scale = it), mergeKey = "pose-scale:$key")
-                        }
-                    }
-                } else {
-                    val pose = live.localTransform
-                    val serializer = SceneTransformSerializer
-                    val json = ComponentJson.format.encodeToJsonElement(serializer, pose) as JsonObject
-                    AutoFields("hollowengine:transform".rl, serializer.descriptor, json, "$key/pose") { changed ->
-                        val transform = runCatching {
-                            ComponentJson.format.decodeFromJsonElement(serializer, changed)
-                        }.getOrNull()
-                        val normalized = transform?.copyValidatedPoseTo(TrsTransformF())
-                            ?: return@AutoFields
-                        document.edit(
-                            SceneEdit.Pose(live.address, live.editPoseData(), SceneTreeData.writePose(normalized)),
-                            "$key/pose",
-                        )
-                    }
+            val liveTransform = VfxBranch.nodeTransform(live)
+            Folding(state, "transform", vfxText("section_transform"), VfxIcons.TRANSFORM) {
+                VfxFloat3Row(vfxText("position"), liveTransform.position, "position") {
+                    vfxDocument.editNodePose(address, liveTransform.copy(position = it), mergeKey = "pose-pos:$key")
                 }
+                VfxFloat3Row(vfxText("rotation"), liveTransform.rotation, "rotation", step = 1.0) {
+                    vfxDocument.editNodePose(address, liveTransform.copy(rotation = it), mergeKey = "pose-rot:$key")
+                }
+                VfxScaleRow(vfxText("scale"), liveTransform.scale, key = key, property = "scale") {
+                    vfxDocument.editNodePose(address, liveTransform.copy(scale = it), mergeKey = "pose-scale:$key")
+                }
+            }
 
-                if (liveSpec != null) {
-                    val underEmitter = live.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true
-                    VfxNodeSpecFields(adapter, state, liveSpec, underEmitter = underEmitter)
-                }
+            if (liveSpec != null) {
+                Box(tags = listOf("insp-divider"))
+                val underEmitter = live.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true
+                VfxNodeSpecFields(adapter, state, liveSpec, underEmitter = underEmitter)
             }
         }
     }
@@ -202,62 +201,48 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
 
 private fun unifiedRootInspector(state: SceneEditorState, title: String): InspectorTarget {
     val document = state.prefabDocument
-    val vfxDocument = state.vfxDocument
     val rootId = document.root.address.toString()
-    val icon = if (state.isVfxFile) VfxIcons.EFFECT else PartIcons.BONE
+    val icon = if (state.isVfxFile) VfxIcons.EFFECT else WorldObjectParts.nodeIcon(document.root)
 
     return InspectorTarget(rootId, title, icon, history = document.history) {
         document.revision
         val diagnostics = document.diagnostics
-        Column(tags = listOf("insp-body")) {
-            SceneSourceSection(
-                id = "$rootId/base",
-                title = "hollowengine.gui.ide.objects.prefab_base".lang,
-                placeholder = "hollowengine.gui.ide.objects.prefab_base_placeholder".lang,
-                clearTooltip = "hollowengine.gui.ide.objects.prefab_base_clear".lang,
-                current = document.prefab.base.orEmpty(),
-                canUse = { path -> !document.root.hasSourceCycle(SceneSource(path)) },
-            ) { next ->
-                document.setBase(next)
-            }
+        SceneSourceSection(
+            id = "$rootId/base",
+            title = "hollowengine.gui.ide.objects.prefab_base".lang,
+            placeholder = "hollowengine.gui.ide.objects.prefab_base_placeholder".lang,
+            clearTooltip = "hollowengine.gui.ide.objects.prefab_base_clear".lang,
+            current = document.prefab.base.orEmpty(),
+            canUse = { path -> !document.root.hasSourceCycle(SceneSource(path)) },
+        ) { next ->
+            document.setBase(next)
+        }
 
-            if (diagnostics.isNotEmpty()) {
-                DiagnosticsSection(rootId, document, diagnostics)
-            }
+        if (diagnostics.isNotEmpty()) {
+            Box(tags = listOf("insp-divider"))
+            DiagnosticsSection(rootId, document, diagnostics)
+        }
 
-            if (state.hasVfxTimeline) {
-                val timeline = vfxDocument.timelineSpec()
-                Folding(state, "timeline", vfxText("section_timeline"), VfxIcons.TIMELINE) {
-                    VfxNumberRow(
-                        vfxText("timeline_duration"),
-                        timeline.duration,
-                        vfxText("timeline_duration_hint"),
-                        min = 0.1f,
-                    ) { duration ->
-                        vfxDocument.editTimeline { it.copy(duration = duration) }
-                    }
-                    ToggleRow(vfxText("timeline_loop"), timeline.loop) { loop ->
-                        vfxDocument.editTimeline { it.copy(loop = loop) }
-                    }
-                }
-                PreviewDataSection(state.playbackPreview)
-                Folding(state, "stats", vfxText("section_stats"), VfxIcons.STATS) {
-                    Readonly(vfxText("nodes"), countVfxNodes(document.root).toString())
-                    Readonly(vfxText("expressions"), VfxBranch.expressions(document.root).size.toString())
-                }
+        if (state.hasLivePreview) {
+            Box(tags = listOf("insp-divider"))
+            PreviewDataSection(state.playbackPreview)
+            Folding(state, "stats", vfxText("section_stats"), VfxIcons.STATS) {
+                Readonly(vfxText("nodes"), countVfxNodes(document.root).toString())
+                Readonly(vfxText("expressions"), countVfxExpressions(document.root).toString())
             }
+        }
 
-            val generators = SceneGenerators.all
-            if (generators.isNotEmpty()) {
-                Section("hollowengine.gui.rig_editor.generate".lang, id = "$rootId-generate") {
-                    for (entry in generators) {
-                        InspectorButton(
-                            label = entry.titleKey.lang,
-                            modifier = Modifier.size(100.percent, 24.px),
-                        ) {
-                            val generated = entry.generator.generate(document.root)
-                            if (generated.isNotEmpty()) document.applyGenerated(generated)
-                        }
+        val generators = SceneGenerators.all
+        if (generators.isNotEmpty()) {
+            Box(tags = listOf("insp-divider"))
+            Section("hollowengine.gui.rig_editor.generate".lang, id = "$rootId-generate") {
+                for (entry in generators) {
+                    InspectorButton(
+                        label = entry.titleKey.lang,
+                        modifier = Modifier.size(100.percent, 24.px),
+                    ) {
+                        val generated = entry.generator.generate(document.root)
+                        if (generated.isNotEmpty()) document.applyGenerated(generated)
                     }
                 }
             }
@@ -391,6 +376,7 @@ private fun RebindTargetPopup(
 }
 
 private class SceneVfxNodeAdapter(
+    private val state: SceneEditorState,
     private val document: HollowIdeVfxDocument,
     private val address: SceneAddress,
     override val fieldKey: String,
@@ -398,8 +384,19 @@ private class SceneVfxNodeAdapter(
     override val history get() = document.history
     override fun beginGesture() = document.beginGesture()
     override fun endGesture() = document.endGesture()
-    override fun editSpec(spec: VfxNodeSpec, mergeKey: String?, label: UndoLabel?) =
-        document.editNodeSpec(address, spec, mergeKey = mergeKey, label = label)
+    override fun editSpec(spec: VfxNodeSpec, mergeKey: String?, label: UndoLabel?) {
+        val live = document.node(address)
+        val settingsId = live?.let(VfxBranch::settingsBinding)
+        val resolved = if (live != null && settingsId != null) {
+            when (val result = state.animations.recordSpecEditIfRecording(live, settingsId, spec)) {
+                SceneAnimationHost.SpecRecordResult.HandledByAnimation -> return
+                is SceneAnimationHost.SpecRecordResult.ApplyToPrefab -> result.spec as? VfxNodeSpec ?: spec
+            }
+        } else {
+            spec
+        }
+        document.editNodeSpec(address, resolved, mergeKey = mergeKey, label = label)
+    }
 
     override fun beamTargets(): List<Pair<SceneAddress, String>> {
         val exclude = document.node(address)
@@ -409,3 +406,8 @@ private class SceneVfxNodeAdapter(
 
 private fun countVfxNodes(root: SceneObject): Int =
     VfxBranch.children(root).sumOf { 1 + countVfxNodes(it) }
+
+private fun countVfxExpressions(root: SceneObject): Int {
+    val own = root.components.values.filterIsInstance<VfxNodeSpec>().sumOf { it.expressions().size }
+    return own + VfxBranch.children(root).sumOf { countVfxExpressions(it) }
+}

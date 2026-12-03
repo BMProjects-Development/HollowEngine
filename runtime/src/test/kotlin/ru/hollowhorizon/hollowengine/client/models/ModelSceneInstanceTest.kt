@@ -1,23 +1,24 @@
 package ru.hollowhorizon.hollowengine.client.models
 
 import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
-import ru.hollowhorizon.hollowengine.client.models.internal.*
+import ru.hollowhorizon.hollowengine.client.models.internal.Model
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelPoseConstraint
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
+import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationData
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.interpolations.Interpolator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
+import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.vfx.VfxInterpolation
-import ru.hollowhorizon.hollowengine.common.vfx.VfxKey
-import ru.hollowhorizon.hollowengine.common.vfx.VfxTrackCurve
 import kotlin.test.*
 import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as ModelMesh
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
@@ -32,10 +33,7 @@ class ModelSceneInstanceTest {
         fun branch(syntheticIndex: Int, nodeIndex: Int, offset: Float): NodeDefinition {
             val hand = NodeDefinition(nodeIndex, "hand", mutableListOf(), TrsTransformF())
             return NodeDefinition(
-                syntheticIndex,
-                null,
-                mutableListOf(hand),
-                TrsTransformF().translate(offset, 0f, 0f)
+                syntheticIndex, null, mutableListOf(hand), TrsTransformF().translate(offset, 0f, 0f)
             ).also { it.isSynthetic = true; hand.parent = it }
         }
 
@@ -98,6 +96,7 @@ class ModelSceneInstanceTest {
             if (includeLeg) nodes += NodeDefinition(2, "leg", mutableListOf(), TrsTransformF())
             return Model(0, listOf(ModelScene(nodes)), emptySet())
         }
+
         val scene = scene()
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model(2f, true))
         val hand = instance.node(listOf(ScenePathSegment("hand")))!!
@@ -122,10 +121,16 @@ class ModelSceneInstanceTest {
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", original)
         val hand = instance.node(listOf(ScenePathSegment("hand")))!!
         val added = instance.root.create("sword")
-        val replacement = Model(0, listOf(ModelScene(listOf(
-            NodeDefinition(0, "hand", mutableListOf(), TrsTransformF()),
-            NodeDefinition(1, "sword", mutableListOf(), TrsTransformF()),
-        ))), emptySet())
+        val replacement = Model(
+            0, listOf(
+                ModelScene(
+                    listOf(
+                        NodeDefinition(0, "hand", mutableListOf(), TrsTransformF()),
+                        NodeDefinition(1, "sword", mutableListOf(), TrsTransformF()),
+                    )
+                )
+            ), emptySet()
+        )
 
         assertFailsWith<IllegalArgumentException> { instance.reload(replacement) }
 
@@ -139,18 +144,14 @@ class ModelSceneInstanceTest {
     fun `synthetic transform keeps animating geometry when authored sibling is disabled`() {
         val bone = NodeDefinition(1, "bone", mutableListOf(), TrsTransformF())
         val geometry = NodeDefinition(
-            3,
-            null,
-            mutableListOf(),
-            TrsTransformF(),
-            ModelMesh(emptyList(), floatArrayOf())
+            3, null, mutableListOf(), TrsTransformF(), ModelMesh(emptyList(), floatArrayOf())
         ).also { it.isSynthetic = true }
         val geometryTransform = NodeDefinition(2, null, mutableListOf(geometry), TrsTransformF()).also {
-                it.isSynthetic = true; geometry.parent = it
-            }
+            it.isSynthetic = true; geometry.parent = it
+        }
         val sharedTransform = NodeDefinition(0, null, mutableListOf(bone, geometryTransform), TrsTransformF()).also {
-                it.isSynthetic = true; bone.parent = it; geometryTransform.parent = it
-            }
+            it.isSynthetic = true; bone.parent = it; geometryTransform.parent = it
+        }
         val model = Model(0, listOf(ModelScene(listOf(sharedTransform))), emptySet())
         val scene = scene()
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
@@ -158,9 +159,7 @@ class ModelSceneInstanceTest {
         boneObject.setEnabled(false)
 
         instance.applyPose(
-            AnimationPose().apply { bone(0).translation = Vec3f(3f, 0f, 0f) },
-            LayerBlendMode.Override,
-            1f
+            AnimationPose().apply { bone(0).translation = Vec3f(3f, 0f, 0f) }, LayerBlendMode.Override, 1f
         )
 
         assertEquals(3f, boneObject.worldTransform.getTranslation().x)
@@ -194,10 +193,7 @@ class ModelSceneInstanceTest {
             add(
                 ClipLayer(
                     ClipAnimationLayerSpec(
-                        id = "clip",
-                        animation = "move",
-                        playMode = AnimationPlayMode.Loop,
-                        mask = BoneMask.of("hand")
+                        id = "clip", animation = "move", playMode = AnimationPlayMode.Loop, mask = BoneMask.of("hand")
                     )
                 )
             )
@@ -206,8 +202,7 @@ class ModelSceneInstanceTest {
                     ProceduralLayerSpec(
                         id = "procedural", transforms = listOf(
                             ProceduralBoneTransformSpec(
-                                "hand",
-                                translation = AnimationVectorExpression(x = AnimationExpression("3"))
+                                "hand", translation = AnimationVectorExpression(x = AnimationExpression("3"))
                             )
                         )
                     )
@@ -221,17 +216,18 @@ class ModelSceneInstanceTest {
         assertEquals(0f, first.node(listOf(ScenePathSegment("leg")))!!.localTransform.translation.x)
         assertEquals(0f, second.node(listOf(ScenePathSegment("hand")))!!.localTransform.translation.x)
 
-        val montage = Montage(
-            duration = 1f, bones = listOf(
-                MontageBoneTrack(
-                    "hand", MontageBoneProperty.POSITION, listOf(
-                        VfxTrackCurve(0, keys = listOf(VfxKey(0f, 4f, VfxInterpolation.LINEAR)))
+        val authored = AnimationAsset(
+            duration = 1f, nodes = listOf(
+                NodeAnimationTrack(
+                    "hand", NodeTrackProperty.POSITION, listOf(
+                        TrackCurve(0, keys = listOf(CurveKey(0f, 4f, CurveInterpolation.LINEAR)))
                     )
                 )
             )
         )
-        val montagePose = MontageSampler.sample(montage, 0f, target, target.mask(BoneMask.full()))
-        assertEquals(4f, montagePose[0]!!.translation!!.x)
+        val authoredPose =
+            AuthoredAnimationClip("authored", authored).samplePose(target, 0f, target.mask(BoneMask.full()))
+        assertEquals(4f, authoredPose[0]!!.translation!!.x)
 
         first.node(listOf(ScenePathSegment("hand")))!!.setEnabled(false)
         animator.applyTo(target, AnimatorEvaluationContext())
@@ -287,7 +283,8 @@ class ModelSceneInstanceTest {
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
         val goal = Vec3f(0.3f, -1.5f, 0.4f)
         val step = instance.root.create("step").apply { localTransform.translate(goal.x, goal.y, goal.z) }
-        val footObject = instance.node(listOf(ScenePathSegment("hip"), ScenePathSegment("knee"), ScenePathSegment("foot")))!!
+        val footObject =
+            instance.node(listOf(ScenePathSegment("hip"), ScenePathSegment("knee"), ScenePathSegment("foot")))!!
         footObject.attach(IkChain(target = step.address), persistent = false)
 
         applyRigConstraintsToPose(instance.poseNodes, AnimatorEvaluationContext())
@@ -296,7 +293,10 @@ class ModelSceneInstanceTest {
         instance.resetPose()
         footObject.setEnabled(false)
         applyRigConstraintsToPose(instance.poseNodes, AnimatorEvaluationContext())
-        assertEquals(Vec3f(0f, -1f, 0.01f), instance.node(listOf(ScenePathSegment("hip"), ScenePathSegment("knee")))!!.localTransform.translation)
+        assertEquals(
+            Vec3f(0f, -1f, 0.01f),
+            instance.node(listOf(ScenePathSegment("hip"), ScenePathSegment("knee")))!!.localTransform.translation
+        )
         scene.close()
     }
 
@@ -304,11 +304,15 @@ class ModelSceneInstanceTest {
     fun `model constraints apply once per scene pose and run again after reset`() {
         val definition = NodeDefinition(0, "hand", mutableListOf(), TrsTransformF())
         var calls = 0
-        val model =
-            Model(0, listOf(ModelScene(listOf(definition))), emptySet(), constraints = listOf(ModelPoseConstraint { target ->
+        val model = Model(
+            0,
+            listOf(ModelScene(listOf(definition))),
+            emptySet(),
+            constraints = listOf(ModelPoseConstraint { target ->
                 assertEquals(setOf(0), target.poseNodesByIndex.keys)
                 calls++
-            }))
+            })
+        )
         val scene = scene()
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
 

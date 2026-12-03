@@ -55,20 +55,8 @@ internal fun HollowIdePrefabDocument.cloneVfxBranch(parent: SceneObject, source:
     val newSettingsId = oldSettingsId?.let { UUID.randomUUID() }
     for ((compId, value) in source.components) {
         val enabled = source.componentEnabled(compId)
-        val (targetId, nextValue) = when {
-            compId == oldSettingsId && newSettingsId != null -> newSettingsId to value
-            value is VfxCurves -> {
-                val remapped = value.tracks.map { track ->
-                    if (track.binding == oldSettingsId && newSettingsId != null) {
-                        track.copy(binding = newSettingsId)
-                    } else track
-                }
-                UUID.randomUUID() to VfxCurves(remapped)
-            }
-
-            else -> UUID.randomUUID() to value
-        }
-        setComponent(created, targetId, nextValue, enabled)
+        val targetId = if (compId == oldSettingsId && newSettingsId != null) newSettingsId else UUID.randomUUID()
+        setComponent(created, targetId, value, enabled)
     }
     for (child in VfxBranch.children(source)) {
         cloneVfxBranch(created, child)
@@ -92,23 +80,6 @@ internal fun HollowIdePrefabDocument.writeTypedComponent(
         removeComponent(owner, id)
     }
     setComponent(owner, id, value, enabled)
-}
-
-internal fun HollowIdePrefabDocument.writeNodeCurves(
-    owner: SceneObject,
-    settingsBinding: UUID?,
-    nextCurves: List<VfxNodeCurve>,
-) {
-    val entry = owner.components.entries.firstOrNull { it.value is VfxCurves }
-    val retained = (entry?.value as? VfxCurves)?.tracks.orEmpty()
-        .filter { it.binding != null && it.binding != settingsBinding }
-    val combined = retained + nextCurves
-    if (combined.isNotEmpty()) {
-        val enabled = entry?.let { owner.componentEnabled(it.key) } ?: true
-        writeTypedComponent(owner, entry?.key ?: UUID.randomUUID(), VfxCurves(combined), enabled)
-    } else if (entry != null) {
-        writeTypedComponent(owner, entry.key, null)
-    }
 }
 
 internal fun HollowIdePrefabDocument.applyNodePose(target: SceneObject, transform: VfxTransform) {

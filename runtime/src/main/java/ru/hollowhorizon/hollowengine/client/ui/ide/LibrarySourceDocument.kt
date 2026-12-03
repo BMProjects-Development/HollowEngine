@@ -10,7 +10,10 @@ import kotlin.io.path.isRegularFile
 import kotlin.io.path.readText
 
 internal fun String.isVirtualIdePath(): Boolean =
-    startsWith("resource://") || startsWith("remote-project://") || SourceDocumentPath.parse(this) != null
+    startsWith("resource://") ||
+        startsWith("remote-project://") ||
+        HollowIdeVirtualSubfiles.isVirtualSubfilePath(this) ||
+        SourceDocumentPath.parse(this) != null
 
 /**
  * Reads a library source tab back from disk. A decompiled class has no file to read: its text comes from

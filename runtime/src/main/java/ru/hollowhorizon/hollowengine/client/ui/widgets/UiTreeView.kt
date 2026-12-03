@@ -35,6 +35,7 @@ data class UiTreeItem<T>(
     val hasChildren: Boolean = false,
     val expanded: Boolean = false,
     val selected: Boolean = false,
+    val tags: List<String> = emptyList(),
 )
 
 /** Asks the tree to scroll [itemId] into view; a new [revision] asks again for the same item. */
@@ -287,7 +288,7 @@ private fun <T> UiTreeRowContent(
             if (dragAndDrop?.hoveredTargetId == id) {
                 if (dragAndDrop.canDrop) "drop-target" else "drop-rejected"
             } else null
-        ),
+        ) + item.tags,
         modifier = Modifier.size(width, TreeRowHeight.px).then(minimum).alignItems(vertical = UiAlign.CENTER)
             .input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND).then(interaction)
     ) {
@@ -315,8 +316,14 @@ private fun <T> UiTreeRowContent(
                 modifier = iconModifier,
             )
         }
-        Text(item.label, tags = listOf("tree-label"))
-        tail?.invoke(item)
+        Text(
+            item.label,
+            tags = listOf("tree-label"),
+        )
+        if (tail != null) {
+            Box(modifier = Modifier.size(6.px, 1.px).grow(1f))
+            tail.invoke(item)
+        }
     }
 }
 

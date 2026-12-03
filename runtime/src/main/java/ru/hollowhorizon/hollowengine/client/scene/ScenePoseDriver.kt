@@ -1,44 +1,70 @@
 package ru.hollowhorizon.hollowengine.client.scene
 
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePipeline
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.poseContributor
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.RigGroundingState
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.setMeshStretchScale
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
-import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.animation.AnimationScenePlayer
+import ru.hollowhorizon.hollowengine.common.models.IkChain
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.extension
+import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import java.util.*
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 
+/** Per-scene registry of [ScenePoseDriver]s keyed by target [SceneObject] (with or without a model mount). */
+internal class ScenePoseDrivers : AutoCloseable {
+    private val drivers = IdentityHashMap<SceneObject, ScenePoseDriver>()
+
+    fun driverOf(node: SceneObject): ScenePoseDriver = drivers.getOrPut(node) { ScenePoseDriver() }
+
+    fun driverOrNull(node: SceneObject): ScenePoseDriver? = drivers[node]
+
+    fun remove(node: SceneObject) {
+        drivers.remove(node)?.reset()
+    }
+
+    override fun close() {
+        drivers.values.forEach(ScenePoseDriver::reset)
+        drivers.clear()
+    }
+}
+
+internal fun SceneObject.poseDriver(): ScenePoseDriver = scene.extension(::ScenePoseDrivers).driverOf(this)
+
+internal fun SceneObject.poseDriverOrNull(): ScenePoseDriver? =
+    scene.extensionOrNull<ScenePoseDrivers>()?.driverOrNull(this)
+
+internal fun SceneObject.posePipeline(): PosePipeline = poseDriver().pipeline
+
 /**
- * Drives animation, montages, and IK constraints on a mounted [ClientModelMount].
- *
- * Shared by [ClientModelAnimator] (native `AnimatorComponent`), IDE previews (`UiModel`), and the
- * legacy `Entity` animation path in `RenderManager`. Models without animation do not need a driver.
+ * Drives animation layers, `.anim` scene effects (`ComponentFields` / `sceneOps`), and optional model
+ * constraints/IK directly on any [SceneObject] hierarchy.
  */
-internal class ModelPoseDriver(
+internal class ScenePoseDriver(
     val animator: ModelAnimator = ModelAnimator(),
     val pipeline: PosePipeline = PosePipeline(),
 ) {
     private val grounding = RigGroundingState()
-    private val montagePlayer = MontageScenePlayer()
+    private val scenePlayer = AnimationScenePlayer()
+    private var activeRoot: SceneObject? = null
     private var activeMount: ClientModelMount? = null
+    private var cachedPlainTarget: PoseTarget? = null
+    private var cachedPlainRevision: Int = Int.MIN_VALUE
 
     init {
         pipeline.register(animator, animator.asContributor(PosePriorities.ANIMATOR))
         pipeline.register(
-            montagePlayer,
+            scenePlayer,
             poseContributor(
-                priority = PosePriorities.MONTAGE + 1,
-                isActive = { activeMount != null },
-                keepsPoseLive = { montagePlayer.isActive },
+                priority = PosePriorities.SCENE_POSE,
+                isActive = { activeRoot != null },
+                keepsPoseLive = { scenePlayer.isActive },
             ) { target, context ->
-                val mount = activeMount ?: return@poseContributor
-                montagePlayer.apply(mount.sceneRoot, target, context.montages)
+                val root = activeRoot ?: return@poseContributor
+                scenePlayer.apply(root, target, context.animations)
             },
         )
         pipeline.register(
@@ -79,22 +105,35 @@ internal class ModelPoseDriver(
 
     val hasPose: Boolean get() = posedFrame != Long.MIN_VALUE
 
-    /** Advances animation, montages, and IK constraints for [mount] once per [frame]. */
+    /** Convenience entry point for a mounted model root. */
     fun update(mount: ClientModelMount, context: AnimatorEvaluationContext, frame: Long = TickHandler.renderFrame) {
         if (!mount.isMounted) return
+        update(mount.sceneRoot, context, frame, mountOverride = mount)
+    }
+
+    /** Advances animation, scene effects, and optional model constraints/IK for [root] once per [frame]. */
+    fun update(
+        root: SceneObject,
+        context: AnimatorEvaluationContext,
+        frame: Long = TickHandler.renderFrame,
+        mountOverride: ClientModelMount? = null,
+    ) {
+        if (root.isRemoved || root.scene.isClosed) return
         if (posedFrame == frame) return
         posedFrame = frame
         effectAnimation = null
 
-        val root = mount.sceneRoot
+        val mount = (mountOverride ?: ClientModelMount.ofRoot(root))?.takeIf { it.isMounted }
         val readsEffectAnim = root.scene.vfxEffects?.needsAnimationVariables == true
         val parentRevision = parentWorldVersion(root)
 
-        if (isSettled(mount)) {
+        if (isSettled(root, mount)) {
             if (settledSceneRevision != root.branchRevision || settledParentRevision != parentRevision) {
-                mount.sceneInstance.invalidateConstraints()
-                mount.sceneInstance.applyAuthoredConstraints()
-                mount.markPosed()
+                if (mount != null) {
+                    mount.sceneInstance.invalidateConstraints()
+                    mount.sceneInstance.applyAuthoredConstraints()
+                    mount.markPosed()
+                }
                 settledSceneRevision = root.branchRevision
                 settledParentRevision = parentRevision
             }
@@ -102,29 +141,40 @@ internal class ModelPoseDriver(
             return
         }
 
-        mount.ensureReady()
-        mount.sceneRoot.ensureModelsReady()
-        for (node in mount.scenePoseNodes.values) node.setMeshStretchScale(null)
-        mount.sceneInstance.resetPose()
-
+        activeRoot = root
         activeMount = mount
-        val poseTarget = mount.poseTarget()
+        val poseTarget = if (mount != null) {
+            mount.ensureReady()
+            root.ensureModelsReady()
+            for (node in mount.scenePoseNodes.values) node.setMeshStretchScale(null)
+            mount.sceneInstance.resetPose()
+            mount.poseTarget()
+        } else {
+            val target = plainTargetFor(root)
+            target.resetPose()
+            target
+        }
+
         pipeline.evaluate(poseTarget, context)
         if (readsEffectAnim) effectAnimation = context
-        mount.markPosed()
+        mount?.markPosed()
 
-        val hasEffects = mount.sceneRoot.scene.vfxEffects?.hasDraws == true
+        val hasEffects = root.scene.vfxEffects?.hasDraws == true
         val still = pipeline.isEmpty && !hasEffects
         settled = still
-        settledModel = mount.model
+        settledModel = mount?.model
         settledSceneRevision = root.branchRevision
         settledParentRevision = parentRevision
         settledPipelineRevision = pipeline.revision
     }
 
     fun reset() {
-        montagePlayer.clear()
+        scenePlayer.clear()
         pipeline.resetTiming()
+        cachedPlainTarget?.resetPose()
+        cachedPlainTarget = null
+        cachedPlainRevision = Int.MIN_VALUE
+        activeRoot = null
         activeMount = null
         settled = false
         settledModel = null
@@ -134,12 +184,18 @@ internal class ModelPoseDriver(
         effectAnimation = null
     }
 
-    private fun isSettled(mount: ClientModelMount): Boolean =
-        activeMount === mount &&
-            settled &&
-            pipeline.isEmpty &&
-            settledPipelineRevision == pipeline.revision &&
-            settledModel === mount.flow.value
+    private fun plainTargetFor(root: SceneObject): PoseTarget {
+        val current = cachedPlainTarget
+        if (current != null && cachedPlainRevision == root.branchRevision) return current
+        current?.resetPose()
+        return PoseTarget.forHierarchy(root).also {
+            cachedPlainTarget = it
+            cachedPlainRevision = root.branchRevision
+        }
+    }
+
+    private fun isSettled(root: SceneObject, mount: ClientModelMount?): Boolean =
+        activeRoot === root && activeMount === mount && settled && pipeline.isEmpty && settledPipelineRevision == pipeline.revision && (mount == null || settledModel === mount.flow.value)
 
     private fun hasNativeIkChains(mount: ClientModelMount): Boolean = mount.scenePoseNodes.values.any { node ->
         node.isActive && node.components.any { (id, c) -> c is IkChain && node.componentEnabled(id) }

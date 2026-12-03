@@ -66,5 +66,5 @@
   "action.more": "More",
   "view.frame_time": "Fit the work area (F)",
   "preview.time_hint": "Where the playhead is; type a time to jump there",
-  "empty": "Open a montage, an effect or another file with a timeline to edit it here."
+  "empty": "Open an .anim file, select an animation in a prefab/effect, or open another timeline panel to inspect or edit it here."
 }

@@ -6,7 +6,7 @@ import net.minecraft.world.entity.animal.FlyingAnimal
 import net.minecraft.world.entity.player.Player
 import ru.hollowhorizon.hollowengine.client.models.bedrock.Query
 import ru.hollowhorizon.hollowengine.client.models.bedrock.MolangDefaults
-import ru.hollowhorizon.hollowengine.common.models.MontageMoment
+import ru.hollowhorizon.hollowengine.common.animation.AnimationMoment
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import kotlin.math.abs
 
@@ -67,7 +67,7 @@ class AnimatorEvaluationContext() : Query {
 
     /** Numeric entity data by path, refilled once per frame and read through `d.`. */
     var data: Map<String, Float> = emptyMap()
-    val montages = ArrayList<MontageMoment>()
+    val animations = ArrayList<AnimationMoment>()
     val isClientSide: Boolean get() = entity?.level()?.isClientSide ?: true
 
     /** Entity-free previews can supply query values through named variables. */

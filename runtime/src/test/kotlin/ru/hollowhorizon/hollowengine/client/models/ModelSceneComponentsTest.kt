@@ -22,7 +22,7 @@ import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.collectDraws
 import ru.hollowhorizon.hollowengine.client.render.hasDraws
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
-import ru.hollowhorizon.hollowengine.client.scene.modelAnimatorComponent
+import ru.hollowhorizon.hollowengine.client.scene.sceneAnimatorComponent
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.client.ui.panels.uiPanels
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
@@ -276,7 +276,7 @@ class ModelSceneComponentsTest {
                 val geometry = scene.create("geometry")
                 mountModelFlow(MutableStateFlow(asset), root = geometry).use { mount ->
                     val animId = actor.attach(AnimatorComponent(animator = animatorAssetId.toString(), target = geometry.address))
-                    val animRuntime = checkNotNull(actor.modelAnimatorComponent())
+                    val animRuntime = checkNotNull(actor.sceneAnimatorComponent())
 
                     animRuntime.advance(
                         AnimatorEvaluationContext().apply { gameTime = 0.5f },
@@ -285,7 +285,7 @@ class ModelSceneComponentsTest {
                     assertEquals(2f, mount.findNode("bone")!!.localTransform.translation.y, 0.05f)
 
                     actor.setComponent(animId, AnimatorComponent(target = geometry.address))
-                    assertSame(animRuntime, actor.modelAnimatorComponent())
+                    assertSame(animRuntime, actor.sceneAnimatorComponent())
                     animRuntime.advance(
                         AnimatorEvaluationContext().apply { gameTime = 1.0f },
                         frame = 2L,

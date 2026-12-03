@@ -52,13 +52,12 @@ class ClientModelMount : AutoCloseable {
 
     private var cachedSubmissionsGeometry: StaticGeometry? = null
     private var cachedSubmissions: StaticSubmissions? = null
-    internal val posePipeline: PosePipeline = PosePipeline()
-    private var ownPoseDriver: ModelPoseDriver? = null
-    internal val poseDriver: ModelPoseDriver
-        get() = ownPoseDriver ?: ModelPoseDriver(pipeline = posePipeline).also { ownPoseDriver = it }
-    internal var boundAnimator: ClientModelAnimator? = null
+    internal val posePipeline: PosePipeline
+        get() = sceneRoot.posePipeline()
+    internal val poseDriver: ScenePoseDriver
+        get() = sceneRoot.poseDriver()
+    internal var boundAnimator: SceneAnimator? = null
         private set
-    private val boundMontages = LinkedHashSet<ClientModelMontage>()
 
     internal var materials: ModelInstanceMaterials = ModelInstanceMaterials(AssetModel.EMPTY)
         private set
@@ -194,7 +193,7 @@ class ClientModelMount : AutoCloseable {
         syncBindings()
     }
 
-    internal fun attachAnimator(animator: ClientModelAnimator) {
+    internal fun attachAnimator(animator: SceneAnimator) {
         val previous = boundAnimator
         if (previous != null && previous !== animator) {
             previous.detachFromMount(this)
@@ -202,16 +201,8 @@ class ClientModelMount : AutoCloseable {
         boundAnimator = animator
     }
 
-    internal fun detachAnimator(animator: ClientModelAnimator) {
+    internal fun detachAnimator(animator: SceneAnimator) {
         if (boundAnimator === animator) boundAnimator = null
-    }
-
-    internal fun attachMontage(montage: ClientModelMontage) {
-        boundMontages.add(montage)
-    }
-
-    internal fun detachMontage(montage: ClientModelMontage) {
-        boundMontages.remove(montage)
     }
 
     internal fun syncBindings() {
@@ -224,40 +215,23 @@ class ClientModelMount : AutoCloseable {
         }
     }
 
-    internal fun activeAnimator(): ClientModelAnimator? {
+    internal fun activeAnimator(): SceneAnimator? {
         syncBindings()
         return boundAnimator?.takeIf { it.isDriving(this) }
     }
 
-    internal fun activeMontageLayers(): List<MontageLayerSpec> {
-        syncBindings()
-        if (boundMontages.isEmpty()) return emptyList()
-        val result = ArrayList<MontageLayerSpec>()
-        val iterator = boundMontages.iterator()
-        while (iterator.hasNext()) {
-            val component = iterator.next()
-            if (!component.isTargeting(this)) {
-                iterator.remove()
-                continue
-            }
-            result.addAll(component.montages)
-        }
-        return result
-    }
-
     private fun unmountCurrent() {
+        val hadAnimator = boundAnimator != null
         boundAnimator?.detachFromMount(this)
         boundAnimator = null
-        boundMontages.toList().forEach { it.detachFromMount(this) }
-        boundMontages.clear()
         val root = mountedRoot
         val currentInstance = instance
         val previousDirect = directAssetComponents
         mountedRoot = null
         instance = null
-        ownPoseDriver?.reset()
-        ownPoseDriver = null
-        posePipeline.clear()
+        if (!hadAnimator && root != null && !root.isRemoved && !root.scene.isClosed) {
+            root.poseDriverOrNull()?.reset()
+        }
         clearObservers()
         if (root != null) unregisterMount(root, this)
         rootNodes = emptyList()

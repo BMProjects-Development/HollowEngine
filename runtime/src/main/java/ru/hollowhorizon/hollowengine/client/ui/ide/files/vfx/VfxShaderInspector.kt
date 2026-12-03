@@ -44,10 +44,10 @@ internal fun SkyFields(document: VfxNodeEditing, state: VfxInspectorState, sky: 
 @Composable
 internal fun CameraShakeFields(document: VfxNodeEditing, state: VfxInspectorState, shake: VfxCameraShakeSpec) {
     Folding(state, "shake", vfxText("section_shake"), VfxIcons.SHAKE) {
-        VfxValueRow(vfxText("shake_strength"), shake.strength, VfxProperty.SHAKE_STRENGTH, vfxText("shake_strength_hint")) {
+        VfxValueRow(vfxText("shake_strength"), shake.strength, "strength", vfxText("shake_strength_hint")) {
             document.replace(shake.copy(strength = it))
         }
-        VfxValueRow(vfxText("shake_frequency"), shake.frequency, VfxProperty.SHAKE_FREQUENCY, vfxText("shake_frequency_hint")) {
+        VfxValueRow(vfxText("shake_frequency"), shake.frequency, "frequency", vfxText("shake_frequency_hint")) {
             document.replace(shake.copy(frequency = it))
         }
         VfxFloat3Row(vfxText("shake_amplitude"), shake.amplitude, hint = vfxText("shake_amplitude_hint")) {
@@ -122,6 +122,7 @@ internal fun VfxShaderFields(
     shader: String?,
     uniforms: List<VfxUniformSpec>,
     samplers: List<VfxSamplerSpec>,
+    uniformFieldPrefix: String = "uniforms",
     onUniforms: (List<VfxUniformSpec>) -> Unit,
     onSamplers: (List<VfxSamplerSpec>) -> Unit,
 ) {
@@ -129,9 +130,9 @@ internal fun VfxShaderFields(
     val declaration = VfxShaderDeclarations.of(shader) ?: return
 
     declaration.uniforms.forEach { uniform ->
-        val value = uniforms.firstOrNull { it.name == uniform.name && uniform.accepts(it.value) }?.value
-            ?: uniform.defaultValue()
-        val property = VfxProperty.uniform(uniform.name)
+        val uniformIndex = uniforms.indexOfFirst { it.name == uniform.name && uniform.accepts(it.value) }
+        val value = if (uniformIndex >= 0) uniforms[uniformIndex].value else uniform.defaultValue()
+        val property = if (uniformIndex >= 0) "$uniformFieldPrefix.$uniformIndex.value" else null
         fun set(next: VfxUniformValue) = onUniforms(uniforms.upsert(VfxUniformSpec(uniform.name, next)) { it.name })
 
         when (value) {

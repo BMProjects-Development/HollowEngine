@@ -95,11 +95,11 @@ abstract class VfxRibbonNode<S : VfxSurfaceSpec>(
     protected var tint: VfxColorSampler = VfxSamplers.color(
         spec.tint,
         expressions,
-        salt = VfxProperty.TINT.hashCode(),
-        drive = drive(VfxProperty.TINT),
+        salt = "tint".hashCode(),
     )
         private set
 
+    override val rendersDraws: Boolean get() = true
     override val readsLight: Boolean get() = spec.material.lighting == VfxLighting.WORLD
 
     protected val pointContext = VfxEvalContext()
@@ -108,6 +108,25 @@ abstract class VfxRibbonNode<S : VfxSurfaceSpec>(
 
     protected open fun bindRibbon() = Unit
 
+    protected open fun onRibbonParametersChanged(previous: S, next: S) = bindRibbon()
+
+    override fun requiresFullRebind(previous: S, next: S): Boolean =
+        super.requiresFullRebind(previous, next) ||
+            previous.material.lighting != next.material.lighting ||
+            previous.material.shader != next.material.shader
+
+    override fun onParametersChanged(previous: S, next: S) {
+        uniforms = next.material.shader?.let { shader ->
+            VfxUniformBinding(shader, next.material.uniforms, next.material.samplers, this)
+        }
+        tint = VfxSamplers.color(
+            next.tint,
+            expressions,
+            salt = "tint".hashCode(),
+        )
+        onRibbonParametersChanged(previous, next)
+    }
+
     final override fun onBind() {
         uniforms = spec.material.shader?.let { shader ->
             VfxUniformBinding(shader, spec.material.uniforms, spec.material.samplers, this)
@@ -115,17 +134,13 @@ abstract class VfxRibbonNode<S : VfxSurfaceSpec>(
         tint = VfxSamplers.color(
             spec.tint,
             expressions,
-            salt = VfxProperty.TINT.hashCode(),
-            drive = drive(VfxProperty.TINT),
+            salt = "tint".hashCode(),
         )
         bindRibbon()
     }
 
-    protected fun scalar(property: VfxProperty, value: VfxValue, default: Float): VfxFloatSampler =
-        VfxSamplers.driven(
-            VfxSamplers.scalar(value, expressions, default, VfxRangeMode.PER_PARTICLE, property.hashCode()),
-            drive(property),
-        )
+    protected fun scalar(saltKey: String, value: VfxValue, default: Float): VfxFloatSampler =
+        VfxSamplers.scalar(value, expressions, default, VfxRangeMode.PER_PARTICLE, saltKey.hashCode())
 
     protected fun uniforms(): VfxUniformValues? = uniforms?.evaluate(context)
 
@@ -145,7 +160,7 @@ class VfxTrailRenderer(
     private var maxPoints = spec.maxPoints.coerceIn(2, MAX_POINTS)
     private var lifetime = spec.lifetime.coerceAtLeast(MIN_LIFETIME)
     private var minDistanceSquared = spec.minDistance * spec.minDistance
-    private var width = scalar(VfxProperty.WIDTH, spec.width, 0.2f)
+    private var width = scalar("width", spec.width, 0.2f)
 
     private var own = FloatArray(maxPoints * 4)
     private var ownCount = 0
@@ -160,6 +175,16 @@ class VfxTrailRenderer(
 
     override val isIdle: Boolean get() = source != null || ownCount == 0
 
+    override fun requiresFullRebind(previous: VfxTrailSpec, next: VfxTrailSpec): Boolean =
+        super.requiresFullRebind(previous, next) || previous.maxPoints != next.maxPoints
+
+    override fun onRibbonParametersChanged(previous: VfxTrailSpec, next: VfxTrailSpec) {
+        lifetime = next.lifetime.coerceAtLeast(MIN_LIFETIME)
+        minDistanceSquared = next.minDistance * next.minDistance
+        width = scalar("width", next.width, 0.2f)
+        registeredLook?.updateSpec(next.particle, this)
+    }
+
     override fun bindRibbon() {
         registeredLook?.let { prev -> source?.removeLook(prev) }
         registeredLook = null
@@ -172,7 +197,7 @@ class VfxTrailRenderer(
         }
         lifetime = spec.lifetime.coerceAtLeast(MIN_LIFETIME)
         minDistanceSquared = spec.minDistance * spec.minDistance
-        width = scalar(VfxProperty.WIDTH, spec.width, 0.2f)
+        width = scalar("width", spec.width, 0.2f)
 
         val emitter = owner.parent?.vfxEmitter()
         source = emitter
@@ -205,8 +230,8 @@ class VfxTrailRenderer(
         if (emitter == null) {
             ownCount = age(own, 0, ownCount, dt)
             if (isNodeActive) {
-                val activeEffect = effect ?: return
-                val offset = activeEffect.originMinusAnchor
+                val host = runtime ?: return
+                val offset = host.originMinusAnchor
                 ownCount = record(own, 0, ownCount, position.x + offset.x, position.y + offset.y, position.z + offset.z)
             }
             return
@@ -257,16 +282,16 @@ class VfxTrailRenderer(
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {
         if (!isNodeActive) return
-        val activeEffect = effect ?: return
+        val host = runtime ?: return
         builder.begin()
 
         val emitter = source
         if (emitter == null) {
-            val offset = activeEffect.originMinusAnchor
+            val offset = host.originMinusAnchor
             val matrix = scratch.set(placement).translate(-offset.x, -offset.y, -offset.z)
             head.set(position.x + offset.x, position.y + offset.y, position.z + offset.z)
             pointContext.copyInputs(context)
-            strip(matrix, own, 0, ownCount, 1f, 1f, 1f, 1f, activeEffect.lightAt(position))
+            strip(matrix, own, 0, ownCount, 1f, 1f, 1f, 1f, host.lightAt(position))
         } else {
             val particles = emitter.particles
             val points = points ?: return
@@ -372,50 +397,41 @@ class VfxBeamRenderer(
     componentId: UUID,
     spec: VfxBeamSpec,
 ) : VfxRibbonNode<VfxBeamSpec>(owner, componentId, spec) {
-    private var width = scalar(VfxProperty.WIDTH, spec.width, 0.15f)
-    private var noise = scalar(VfxProperty.BEAM_NOISE, spec.noise, 0f)
-    private var end: VfxVec3Sampler = VfxSamplers.vec3(
-        VfxVec3Value.of(spec.end.x, spec.end.y, spec.end.z),
-        expressions,
-        drive = drive(VfxProperty.BEAM_END),
-    )
+    private var width = scalar("width", spec.width, 0.15f)
+    private var noise = scalar("noise", spec.noise, 0f)
+    private var end: Vec3f = spec.end
 
     private val start = MutableVec3f()
     private val finish = MutableVec3f()
-    private val scratch = MutableVec3f()
     private val side = MutableVec3f()
     private val lift = MutableVec3f()
 
     override fun bindRibbon() {
-        width = scalar(VfxProperty.WIDTH, spec.width, 0.15f)
-        noise = scalar(VfxProperty.BEAM_NOISE, spec.noise, 0f)
-        end = VfxSamplers.vec3(
-            VfxVec3Value.of(spec.end.x, spec.end.y, spec.end.z),
-            expressions,
-            drive = drive(VfxProperty.BEAM_END),
-        )
+        width = scalar("width", spec.width, 0.15f)
+        noise = scalar("noise", spec.noise, 0f)
+        end = spec.end
     }
 
-    private fun resolveTarget(branchRoot: SceneObject): SceneObject? {
+    private fun resolveTarget(): SceneObject? {
         val address = spec.target ?: return null
-        return if (address.instanceId == SceneAddress.SELF) {
-            branchRoot.resolveRelative(address.importedPath) ?: owner.resolveAddress(address)
-        } else {
-            owner.resolveAddress(address)
+        if (address.instanceId == SceneAddress.SELF) {
+            var root: SceneObject = owner
+            while (root.parent != null) root = root.parent!!
+            return root.resolveRelative(address.importedPath) ?: owner.resolveAddress(address)
         }
+        return owner.resolveAddress(address)
     }
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {
         if (!isNodeActive) return
-        val activeEffect = effect ?: return
+        val host = runtime ?: return
 
         start.set(position)
-        val targetObject = resolveTarget(activeEffect.owner)
+        val targetObject = resolveTarget()
         if (targetObject != null) {
-            VfxSpace.branchPosition(activeEffect.owner, targetObject, finish)
+            targetObject.worldTransform.getTranslation(finish)
         } else {
-            end.eval(context, scratch)
-            transformPoint(Vec3f(scratch.x, scratch.y, scratch.z), finish)
+            transformPoint(end, finish)
         }
 
         val dx = finish.x - start.x
@@ -428,8 +444,8 @@ class VfxBeamRenderer(
         pointContext.copyInputs(context)
         val amplitude = noise.eval(context)
         val segments = spec.segments.coerceIn(1, MAX_SEGMENTS)
-        val time = activeEffect.time
-        val light = activeEffect.lightAt(position)
+        val time = host.time
+        val light = host.lightAt(position)
         val scale = scaleOf(placement)
 
         builder.begin()

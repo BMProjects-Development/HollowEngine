@@ -24,6 +24,7 @@ internal fun HollowIdeProjectContextMenu(
     onPaste: (String) -> Unit,
     onShowInExplorer: (String) -> Unit,
     onDelete: (String) -> Unit,
+    onOverrideAnimation: (String) -> Unit = {},
     onDismiss: () -> Unit,
     contributedActions: (ProjectContextMenu) -> List<HollowIdeProjectActionEntry> = { emptyList() },
 ) {
@@ -38,6 +39,25 @@ internal fun HollowIdeProjectContextMenu(
         tags = listOf("dropdown-popup", "project-context-menu"),
         onDismiss = onDismiss,
     ) {
+        if (menu.isVirtual) {
+            if (HollowIdeVirtualSubfiles.isVirtualSubfilePath(menu.path)) {
+                ProjectMenuItem(
+                    "hollowengine.gui.ide.project.override_animation".lang,
+                    "",
+                    ProjectMenuIcons.NEW_FILE,
+                    closeScripts,
+                    id = "project-override-animation",
+                ) { onOverrideAnimation(menu.path) }
+            }
+            ProjectMenuItem(
+                "hollowengine.gui.ide.project.copy_path".lang,
+                "",
+                ProjectMenuIcons.COPY,
+                closeScripts,
+                id = "project-copy-path",
+            ) { onCopyPath(menu.path) }
+            return@Popup
+        }
         ProjectMenuItem("New File", "Alt+Insert", ProjectMenuIcons.NEW_FILE, closeScripts) { onCreateFile(menu.path) }
         ProjectMenuItem("New Folder", "Alt+Shift+Insert", ProjectMenuIcons.NEW_FOLDER, closeScripts) {
             onCreateFolder(
@@ -211,6 +231,7 @@ internal data class ProjectContextMenu(
     val y: Float,
     val canCreateScripts: Boolean = false,
     val canCreateSoundEvents: Boolean = false,
+    val isVirtual: Boolean = false,
 )
 
 internal data class ProjectNameDialog(

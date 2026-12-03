@@ -30,15 +30,6 @@ data class VfxForceSpec(
     override fun withEnabled(enabled: Boolean) = copy(enabled = enabled)
 
     override fun expressions(): List<String> = strength.sources() + radius.sources()
-
-    override fun animatables() = listOf(
-        VfxModuleAnimatable("strength", "hollowengine.gui.vfx.strength", VfxAnimatableKind.FLOAT) {
-            floatArrayOf((it as VfxForceSpec).strength.constantOr(0f))
-        },
-        VfxModuleAnimatable("radius", "hollowengine.gui.vfx.radius", VfxAnimatableKind.FLOAT) {
-            floatArrayOf((it as VfxForceSpec).radius.constantOr(0f))
-        },
-    )
 }
 
 /** What a force does to the particles of its emitter. */

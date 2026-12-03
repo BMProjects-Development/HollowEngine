@@ -1,54 +1,29 @@
-import ru.hollowhorizon.hollowengine.client.models.renderModelNode
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.internal.*
+import ru.hollowhorizon.hollowengine.client.models.internal.Mesh
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.MontageLayer
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimationPose
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstanceMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
-import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
-import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
-import ru.hollowhorizon.hollowengine.client.scene.ModelPoseDriver
-import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
-import ru.hollowhorizon.hollowengine.client.scene.testModelFlowResolver
+import ru.hollowhorizon.hollowengine.client.models.renderModelNode
+import ru.hollowhorizon.hollowengine.client.scene.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ModelViewerState
+import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
-import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
-import ru.hollowhorizon.hollowengine.common.models.Animator
-import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
-import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
-import ru.hollowhorizon.hollowengine.common.models.Mesh as MeshComponent
-import ru.hollowhorizon.hollowengine.common.models.ModelArmature
-import ru.hollowhorizon.hollowengine.common.models.Montage
-import ru.hollowhorizon.hollowengine.common.models.MontageAssets
-import ru.hollowhorizon.hollowengine.common.models.MontageBoneProperty
-import ru.hollowhorizon.hollowengine.common.models.MontageBoneTrack
-import ru.hollowhorizon.hollowengine.common.models.MontageLayerSpec
+import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
-import ru.hollowhorizon.hollowengine.common.scene.Scene as ObjectScene
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import ru.hollowhorizon.hollowengine.common.vfx.VfxKey
-import ru.hollowhorizon.hollowengine.common.vfx.VfxTrackCurve
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertNotSame
-import kotlin.test.assertSame
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import kotlin.test.*
+import ru.hollowhorizon.hollowengine.common.models.Mesh as MeshComponent
+import ru.hollowhorizon.hollowengine.common.scene.Scene as ObjectScene
 
 class ModelInstanceIsolationTests {
     private val meshDescriptor = ComponentDescriptor(
@@ -68,7 +43,12 @@ class ModelInstanceIsolationTests {
         }
         if (ComponentDescriptorRegistry.descriptorOrNull(ModelArmature::class) == null) {
             ComponentDescriptorRegistry.register(
-                ComponentDescriptor(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
+                ComponentDescriptor(
+                    ModelArmature.TYPE_ID,
+                    ModelArmature::class,
+                    ModelArmature.serializer(),
+                    syncPolicy = ComponentSyncPolicy.SYNC
+                ),
             )
             registeredArmature = true
         }
@@ -79,10 +59,12 @@ class ModelInstanceIsolationTests {
         if (registeredArmature) ComponentDescriptorRegistry.unregisterDescriptor(ModelArmature.TYPE_ID)
         if (registeredMesh) ComponentDescriptorRegistry.unregisterDescriptor(meshDescriptor.id)
     }
+
     @Test
     fun `moving the node carrying a model refreshes its render bounds before posing`() {
         val material = PbrMaterial()
-        val mesh = Mesh(listOf(Primitive(positions = arrayOf(Vec3f.ZERO, Vec3f.ONES), material = material)), floatArrayOf())
+        val mesh =
+            Mesh(listOf(Primitive(positions = arrayOf(Vec3f.ZERO, Vec3f.ONES), material = material)), floatArrayOf())
         val bone = NodeDefinition(0, "bone", mutableListOf(), TrsTransformF().translate(2f, 0f, 0f), mesh)
         val model = Model(0, listOf(Scene(listOf(bone))), setOf(material))
 
@@ -100,18 +82,32 @@ class ModelInstanceIsolationTests {
     }
 
     @Test
-    fun `montage keeps its last visibility until another montage writes it`() {
+    fun `animation keeps its last visibility until another animation writes it`() {
         val mount = mountModelFlow(MutableStateFlow(modelWith(PbrMaterial(), floatArrayOf())))
-        val driver = ModelPoseDriver()
+        val driver = ScenePoseDriver()
         val node = mount.sceneRoot.children.single()
-        val key = "test:montages/scene_visibility"
-        MontageAssets.put(key, Montage(duration = 1f, bones = listOf(
-            MontageBoneTrack("Root", MontageBoneProperty.VISIBLE, listOf(
-                VfxTrackCurve(0, keys = listOf(VfxKey(0f, 0f), VfxKey(0.9f, 1f), VfxKey(1f, 0f)))
-            )),
-        )))
+        val key = "test:animations/scene_visibility"
+        AnimationAssets.put(
+            key, AnimationAsset(
+                duration = 1f, nodes = listOf(
+                    NodeAnimationTrack(
+                        "Root", NodeTrackProperty.VISIBLE, listOf(
+                            TrackCurve(0, keys = listOf(CurveKey(0f, 0f), CurveKey(0.9f, 1f), CurveKey(1f, 0f)))
+                        )
+                    ),
+                )
+            )
+        )
         fun at(tick: Long) = contextAt(tick.toFloat()).also { it.gameTicks = tick }
-        val layer = MontageLayer(MontageLayerSpec(montage = key, fadeIn = 0f, fadeOut = 0f, startGameTime = 0))
+        val layer = ClipLayer(
+            ClipAnimationLayerSpec(
+                animation = key,
+                playMode = AnimationPlayMode.Once,
+                fadeIn = 0f,
+                fadeOut = 0f,
+                startGameTime = 0
+            )
+        )
         driver.animator.add(layer)
         driver.update(mount, at(0), frame = 0L)
         assertFalse(node.isVisible)
@@ -129,12 +125,27 @@ class ModelInstanceIsolationTests {
         assertFalse(node.isVisible)
 
         val show = "$key/show"
-        MontageAssets.put(show, Montage(duration = 1f, bones = listOf(
-            MontageBoneTrack("Root", MontageBoneProperty.VISIBLE, listOf(
-                VfxTrackCurve(0, keys = listOf(VfxKey(0f, 1f)))
-            )),
-        )))
-        driver.animator.add(MontageLayer(MontageLayerSpec(montage = show, fadeIn = 0f, fadeOut = 0f)))
+        AnimationAssets.put(
+            show, AnimationAsset(
+                duration = 1f, nodes = listOf(
+                    NodeAnimationTrack(
+                        "Root", NodeTrackProperty.VISIBLE, listOf(
+                            TrackCurve(0, keys = listOf(CurveKey(0f, 1f)))
+                        )
+                    ),
+                )
+            )
+        )
+        driver.animator.add(
+            ClipLayer(
+                ClipAnimationLayerSpec(
+                    animation = show,
+                    playMode = AnimationPlayMode.Once,
+                    fadeIn = 0f,
+                    fadeOut = 0f
+                )
+            )
+        )
         driver.update(mount, at(26), frame = 5L)
         assertTrue(node.isVisible)
         mount.close()
@@ -144,8 +155,11 @@ class ModelInstanceIsolationTests {
     fun `settled rendered model follows an external parent transform`() {
         ObjectScene(ClientSceneContext()).use { scene ->
             val parent = scene.create("parent")
-            val mount = mountModelFlow(MutableStateFlow(modelWith(PbrMaterial(), floatArrayOf())), root = parent.create("model"))
-            val driver = ModelPoseDriver()
+            val mount = mountModelFlow(
+                MutableStateFlow(modelWith(PbrMaterial(), floatArrayOf())),
+                root = parent.create("model")
+            )
+            val driver = ScenePoseDriver()
             driver.update(mount, contextAt(0f), frame = 0L)
             val node = mount.findNode("Root")!!
 
@@ -161,7 +175,7 @@ class ModelInstanceIsolationTests {
     fun `removed model scene is not recreated by resource updates`() {
         val flow = MutableStateFlow(modelWith(PbrMaterial(), floatArrayOf()))
         val mount = mountModelFlow(flow)
-        val driver = ModelPoseDriver()
+        val driver = ScenePoseDriver()
         val root = mount.sceneRoot
         driver.update(mount, contextAt(0f), frame = 0L)
         root.remove()
@@ -235,18 +249,21 @@ class ModelInstanceIsolationTests {
 
     @Test
     fun `nested model scene survives parent asset rebuilds`() {
-        val swordAsset = Model(0, listOf(Scene(listOf(NodeDefinition(0, "blade", mutableListOf(), TrsTransformF())))), emptySet())
+        val swordAsset =
+            Model(0, listOf(Scene(listOf(NodeDefinition(0, "blade", mutableListOf(), TrsTransformF())))), emptySet())
         val swordLoc = "test:models/sword_nested.gltf"
         testModelFlowResolver = { loc -> if (loc == swordLoc) MutableStateFlow(swordAsset) else null }
         try {
             fun model(offset: Float): Model {
                 val hand = NodeDefinition(1, "hand", mutableListOf(), TrsTransformF())
-                val pivot = NodeDefinition(0, null, mutableListOf(hand), TrsTransformF().translate(offset, 0f, 0f)).also {
-                    it.isSynthetic = true
-                    hand.parent = it
-                }
+                val pivot =
+                    NodeDefinition(0, null, mutableListOf(hand), TrsTransformF().translate(offset, 0f, 0f)).also {
+                        it.isSynthetic = true
+                        hand.parent = it
+                    }
                 return Model(0, listOf(Scene(listOf(pivot))), emptySet())
             }
+
             val flow = MutableStateFlow(model(1f))
             val attachment = mountModelFlow(flow)
             val hand = attachment.findNode("hand")!!
@@ -270,7 +287,8 @@ class ModelInstanceIsolationTests {
 
             attachment.ensureReady()
 
-            val afterReload = ClientModelMount.ofRoot(attachment.findNode("hand")!!.children.single { it === nestedRoot })!!
+            val afterReload =
+                ClientModelMount.ofRoot(attachment.findNode("hand")!!.children.single { it === nestedRoot })!!
             assertSame(first, afterReload)
             assertSame(nestedRoot, afterReload.sceneRoot)
             assertTrue(addition in nestedRoot.children)
@@ -294,9 +312,10 @@ class ModelInstanceIsolationTests {
             }
             return Model(0, listOf(Scene(listOf(pivot))), emptySet())
         }
+
         val flow = MutableStateFlow(model(2f))
         val mount = mountModelFlow(flow)
-        val driver = ModelPoseDriver()
+        val driver = ScenePoseDriver()
         val root = mount.sceneRoot
         val hand = root.scene.resolve(root.address.copy(importedPath = listOf(ScenePathSegment("hand"))))!!
         val sword = hand.create("sword")
@@ -407,7 +426,7 @@ class ModelInstanceIsolationTests {
             animations = listOf(animation),
         )
         val mount = mountModelFlow(MutableStateFlow(model))
-        val driver = ModelPoseDriver()
+        val driver = ScenePoseDriver()
         driver.animator.configure(
             Animator(
                 layers = listOf(
@@ -439,7 +458,7 @@ class ModelInstanceIsolationTests {
         val replacement = modelWith(PbrMaterial(), floatArrayOf())
         val flow = MutableStateFlow(original)
         val mount = mountModelFlow(flow)
-        val driver = ModelPoseDriver()
+        val driver = ScenePoseDriver()
         driver.update(mount, contextAt(0f), frame = 0L)
 
         flow.value = replacement

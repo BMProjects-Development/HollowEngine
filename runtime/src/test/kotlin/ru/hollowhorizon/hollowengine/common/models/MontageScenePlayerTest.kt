@@ -7,13 +7,14 @@ import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.MontageLayer
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.MontageSampler
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.ClipLayer
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
-import ru.hollowhorizon.hollowengine.client.scene.ModelPoseDriver
+import ru.hollowhorizon.hollowengine.client.scene.ScenePoseDriver
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.client.scene.testModelFlowResolver
+import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
@@ -25,10 +26,7 @@ import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
-import ru.hollowhorizon.hollowengine.common.vfx.VfxInterpolation
-import ru.hollowhorizon.hollowengine.common.vfx.VfxKey
-import ru.hollowhorizon.hollowengine.common.vfx.VfxTrackCurve
+import ru.hollowhorizon.hollowengine.common.vfx.VfxPlaneSpec
 import java.util.*
 import kotlin.test.*
 import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as AssetMesh
@@ -51,7 +49,7 @@ class MontageScenePlayerTest {
             "test:montage_collider".rl, Collider::class, Collider.serializer(), syncPolicy = ComponentSyncPolicy.SYNC
         ),
         ComponentDescriptor(
-            "test:montage_vfx".rl, VfxComponent::class, VfxComponent.serializer(), syncPolicy = ComponentSyncPolicy.SYNC
+            "test:montage_vfx".rl, VfxPlaneSpec::class, VfxPlaneSpec.serializer(), syncPolicy = ComponentSyncPolicy.SYNC
         ),
         ComponentDescriptor(
             "test:montage_ik".rl, IkChain::class, IkChain.serializer(), syncPolicy = ComponentSyncPolicy.SYNC
@@ -103,10 +101,10 @@ class MontageScenePlayerTest {
             val tipId = UUID.randomUUID()
             val handPath = listOf(ScenePathSegment("hand"))
             val pivotPath = handPath + ScenePathSegment("pivot")
-            val montage = Montage(
+            val asset = AnimationAsset(
                 duration = 2f,
                 sceneOps = listOf(
-                    MontageSceneOp(
+                    AnimationSceneOp(
                         PrefabOp.AddNode(
                             parent = handPath,
                             name = "pivot",
@@ -114,7 +112,7 @@ class MontageScenePlayerTest {
                             id = pivotId,
                         ),
                     ),
-                    MontageSceneOp(
+                    AnimationSceneOp(
                         PrefabOp.AddNode(
                             parent = pivotPath,
                             name = "tip",
@@ -125,11 +123,10 @@ class MontageScenePlayerTest {
                 ),
             )
 
-            val player = MontageScenePlayer()
-            player.apply(root, target = null, moments = listOf(MontageMoment(montage, time = 0f, weight = 1f)))
+            val player = AnimationScenePlayer()
+            player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 0f, weight = 1f)))
             assertTrue(player.isActive)
 
-            // Non-persistent nodes live in standard children/scene.resolve and resolve via SceneAddress.
             val resolvedPivot = root.resolveAddress(SceneAddress.self("hand", "pivot"))
             val resolvedTip = root.resolveAddress(SceneAddress.self("hand", "pivot", "tip"))
             assertNotNull(resolvedPivot)
@@ -142,18 +139,15 @@ class MontageScenePlayerTest {
             assertEquals(Vec3f(2f, 0.5f, 0f), resolvedPivot.localTransform.translation)
             assertEquals(Vec3f(3f, 1.5f, 0f), resolvedTip.worldTransform.getTranslation())
 
-            // Scene revision, saves, and prefab capture are completely unaffected.
             assertEquals(baselineRevision, scene.revision)
             assertEquals(baselineSave, SceneTreeData.write(root, syncOnly = false))
             assertSamePrefab(baselinePrefab, ScenePrefab.capture(root))
 
-            // Unrelated server tree sync does not prune non-persistent montage nodes.
             SceneTreeData.apply(root, baselineSave, syncOnly = true)
             assertFalse(resolvedPivot.isRemoved)
             assertFalse(resolvedTip.isRemoved)
             assertEquals(baselineRevision, scene.revision)
 
-            // Stopping the montage removes all non-persistent nodes cleanly.
             player.apply(root, target = null, moments = emptyList())
             assertFalse(player.isActive)
             assertNull(root.resolveAddress(SceneAddress.self("hand", "pivot")))
@@ -183,67 +177,73 @@ class MontageScenePlayerTest {
                 source = "minecraft:block.beacon.ambient",
                 playback = SoundPlayback(filters = listOf(LowPassFilter(cutoff = 1000f))),
             )
-            val montage = Montage(
+            val asset = AnimationAsset(
                 duration = 4f,
                 sceneOps = listOf(
-                    MontageSceneOp(
-                        PrefabOp.SetComponent(handPath, soundId, checkNotNull(SceneComponentData.encode(soundSpec, enabled = true))),
-                        windows = listOf(MontageWindow(1f, 2f)),
+                    AnimationSceneOp(
+                        PrefabOp.SetComponent(
+                            handPath, soundId, checkNotNull(SceneComponentData.encode(soundSpec, enabled = true))
+                        ),
+                        windows = listOf(AnimationWindow(1f, 2f)),
                     ),
-                    MontageSceneOp(
-                        PrefabOp.SetComponent(handPath, vfxId, checkNotNull(SceneComponentData.encode(VfxComponent(), enabled = true))),
-                        windows = listOf(MontageWindow(1f, 2f)),
+                    AnimationSceneOp(
+                        PrefabOp.SetComponent(
+                            handPath, vfxId, checkNotNull(SceneComponentData.encode(VfxPlaneSpec(), enabled = true))
+                        ),
+                        windows = listOf(AnimationWindow(1f, 2f)),
                     ),
-                    MontageSceneOp(
-                        PrefabOp.SetComponent(handPath, colliderId, checkNotNull(SceneComponentData.encode(Collider(id = "hit"), enabled = true))),
-                        windows = listOf(MontageWindow(1f, 2f)),
+                    AnimationSceneOp(
+                        PrefabOp.SetComponent(
+                            handPath,
+                            colliderId,
+                            checkNotNull(SceneComponentData.encode(Collider(id = "hit"), enabled = true))
+                        ),
+                        windows = listOf(AnimationWindow(1f, 2f)),
                     ),
-                    MontageSceneOp(
-                        PrefabOp.AddNode(parent = handPath, name = "cup", source = "test:models/cup.gltf", id = cupNodeId),
-                        windows = listOf(MontageWindow(1f, 2f)),
+                    AnimationSceneOp(
+                        PrefabOp.AddNode(
+                            parent = handPath, name = "cup", source = "test:models/cup.gltf", id = cupNodeId
+                        ),
+                        windows = listOf(AnimationWindow(1f, 2f)),
                     ),
                 ),
-                tracks = listOf(
-                    MontageTrack(
+                properties = listOf(
+                    PropertyAnimationTrack(
                         path = handPath,
                         componentId = soundId,
                         property = "playback.volume",
-                        curves = listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 0.25f, VfxInterpolation.LINEAR)))),
+                        curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 0.25f, CurveInterpolation.LINEAR)))),
                     ),
-                    MontageTrack(
+                    PropertyAnimationTrack(
                         path = handPath,
                         componentId = soundId,
                         property = "playback.filters.0.cutoff",
-                        curves = listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 400f, VfxInterpolation.LINEAR)))),
+                        curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 400f, CurveInterpolation.LINEAR)))),
                     ),
                 ),
             )
 
-            val player = MontageScenePlayer()
+            val player = AnimationScenePlayer()
 
-            // Before window: ops outside [1, 2] are absent.
-            player.apply(root, target = null, moments = listOf(MontageMoment(montage, time = 0.5f, weight = 1f)))
+            player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 0.5f, weight = 1f)))
             assertTrue(hand.components.isEmpty())
             assertTrue(hand.children.isEmpty())
 
-            // Inside window: Sound, Vfx, Collider, and mounted Model are active, and Sound tracks are driven.
-            player.apply(root, target = null, moments = listOf(MontageMoment(montage, time = 1.5f, weight = 1f)))
+            player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 1.5f, weight = 1f)))
             val activeSound = hand.components.values.filterIsInstance<Sound>().single()
             assertEquals(0.25f, activeSound.playback.volume, 1e-5f)
             assertEquals(400f, (activeSound.playback.filters.single() as LowPassFilter).cutoff, 1e-5f)
-            assertEquals(1, hand.components.values.filterIsInstance<VfxComponent>().size)
+            assertEquals(1, hand.components.values.filterIsInstance<VfxPlaneSpec>().size)
             assertEquals(1, hand.components.values.filterIsInstance<Collider>().size)
             val modelHolder = hand.children.single { !it.isPersistent }
             assertEquals(SceneSource("test:models/cup.gltf"), modelHolder.sceneSource)
             assertEquals(ModelArmature("test:models/cup.gltf"), modelHolder.component(ModelArmature.COMPONENT_ID))
             assertTrue(hand.persistedComponents().isEmpty())
 
-            // After window: ops detached cleanly.
-            player.apply(root, target = null, moments = listOf(MontageMoment(montage, time = 3f, weight = 1f)))
+            player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 3f, weight = 1f)))
             assertTrue(hand.components.isEmpty())
             assertTrue(modelHolder.isRemoved)
 
-            // End of montage: everything clean with zero scene revision change.
             player.apply(root, target = null, moments = emptyList())
             assertTrue(hand.components.isEmpty())
             assertTrue(hand.children.isEmpty())
@@ -268,26 +268,26 @@ class MontageScenePlayerTest {
             val savedBefore = SceneTreeData.write(root, syncOnly = false)
             val prefabBefore = ScenePrefab.capture(root)
 
-            val montage = Montage(
+            val asset = AnimationAsset(
                 duration = 2f,
-                tracks = listOf(
-                    MontageTrack(
+                properties = listOf(
+                    PropertyAnimationTrack(
                         target = hand.address,
                         componentId = chainId,
                         property = "weight",
-                        curves = listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 1f, VfxInterpolation.LINEAR)))),
+                        curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 1f, CurveInterpolation.LINEAR)))),
                     ),
-                    MontageTrack(
+                    PropertyAnimationTrack(
                         path = handPath,
                         componentId = soundId,
                         property = "playback.volume",
-                        curves = listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 1f, VfxInterpolation.LINEAR)))),
+                        curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 1f, CurveInterpolation.LINEAR)))),
                     ),
                 ),
             )
 
-            val player = MontageScenePlayer()
-            player.apply(root, target = null, moments = listOf(MontageMoment(montage, time = 0f, weight = 0.5f)))
+            val player = AnimationScenePlayer()
+            player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 0f, weight = 0.5f)))
 
             assertEquals("0.6", (hand.component(chainId) as IkChain).weight.source)
             assertEquals(0.6f, (hand.component(soundId) as Sound).playback.volume, 1e-5f)
@@ -295,40 +295,33 @@ class MontageScenePlayerTest {
             assertEquals(savedSound, hand.persistedComponent(soundId))
             assertEquals(revisionBefore, scene.revision)
 
-            // Saves and prefabs continue writing exact persisted copies.
             assertEquals(savedBefore, SceneTreeData.write(root, syncOnly = false))
             assertSamePrefab(prefabBefore, ScenePrefab.capture(root))
 
-            // Server sync with the same saved copy does not overwrite live non-persisted animation or bump revision.
             val componentTag = SceneComponentData.write(hand, syncOnly = true)
             SceneComponentData.apply(hand, componentTag, syncOnly = true)
             assertEquals("0.6", (hand.component(chainId) as IkChain).weight.source)
             assertEquals(revisionBefore, scene.revision)
 
-            // An explicit persisted write takes effect immediately and becomes the new persisted baseline.
             val explicitSound = savedSound.copy(playback = SoundPlayback(volume = 0.4f))
             hand.setComponent(soundId, explicitSound)
             assertEquals(explicitSound, hand.component(soundId))
             assertEquals(explicitSound, hand.persistedComponent(soundId))
             assertEquals(revisionBefore + 1, scene.revision)
 
-            // On next montage frame, blending continues from the newly persisted value.
-            player.apply(root, target = null, moments = listOf(MontageMoment(montage, time = 0f, weight = 0.5f)))
+            player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 0f, weight = 0.5f)))
             assertEquals(0.7f, (hand.component(soundId) as Sound).playback.volume, 1e-5f)
 
-            // Writing the saved copy back with persist = true updates live state without bumping revision.
             hand.setComponent(chainId, savedChain, persist = true)
             assertEquals(savedChain, hand.component(chainId))
             assertEquals(revisionBefore + 1, scene.revision)
 
-            // Re-apply montage override on chain, then commit the exact live value via persist = true (bumps revision).
-            player.apply(root, target = null, moments = listOf(MontageMoment(montage, time = 0f, weight = 0.5f)))
+            player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 0f, weight = 0.5f)))
             val liveChain = hand.component(chainId) as IkChain
             hand.setComponent(chainId, liveChain, persist = true)
             assertEquals(liveChain, hand.persistedComponent(chainId))
             assertEquals(revisionBefore + 2, scene.revision)
 
-            // Stopping commits the current sample, including the latest explicit edits.
             player.apply(root, target = null, moments = emptyList())
             assertEquals(liveChain, hand.component(chainId))
             assertEquals(0.7f, (hand.component(soundId) as Sound).playback.volume, 1e-5f)
@@ -366,43 +359,47 @@ class MontageScenePlayerTest {
 
                 val colliderId = UUID.randomUUID()
                 val rightPath = listOf(ScenePathSegment("right"), ScenePathSegment("joint"))
-                val montage = Montage(
+                val asset = AnimationAsset(
                     duration = 2f,
                     sceneOps = listOf(
-                        MontageSceneOp(
+                        AnimationSceneOp(
                             PrefabOp.SetComponent(
                                 path = rightPath,
                                 id = colliderId,
-                                component = checkNotNull(SceneComponentData.encode(Collider(id = "badge"), enabled = true)),
+                                component = checkNotNull(
+                                    SceneComponentData.encode(
+                                        Collider(id = "badge"), enabled = true
+                                    )
+                                ),
                             ),
                         ),
                     ),
-                    tracks = listOf(
-                        MontageTrack(
+                    properties = listOf(
+                        PropertyAnimationTrack(
                             target = rightAddress,
                             path = rightPath,
                             componentId = rightSoundId,
                             property = "playback.volume",
-                            curves = listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 0.9f, VfxInterpolation.LINEAR)))),
+                            curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 0.9f, CurveInterpolation.LINEAR)))),
                         ),
                     ),
-                    bones = listOf(
-                        MontageBoneTrack(
-                            bone = "joint",
-                            property = MontageBoneProperty.POSITION,
+                    nodes = listOf(
+                        NodeAnimationTrack(
+                            node = "joint",
+                            property = NodeTrackProperty.POSITION,
                             curves = listOf(
-                                VfxTrackCurve(
-                                    0, visible = true, keys = listOf(VfxKey(0f, 4f, VfxInterpolation.LINEAR))
+                                TrackCurve(
+                                    0, visible = true, keys = listOf(CurveKey(0f, 4f, CurveInterpolation.LINEAR))
                                 )
                             ),
                             target = rightAddress,
                         ),
-                        MontageBoneTrack(
-                            bone = "joint",
-                            property = MontageBoneProperty.VISIBLE,
+                        NodeAnimationTrack(
+                            node = "joint",
+                            property = NodeTrackProperty.VISIBLE,
                             curves = listOf(
-                                VfxTrackCurve(
-                                    0, visible = true, keys = listOf(VfxKey(0f, 0f, VfxInterpolation.LINEAR))
+                                TrackCurve(
+                                    0, visible = true, keys = listOf(CurveKey(0f, 0f, CurveInterpolation.LINEAR))
                                 )
                             ),
                             target = rightAddress,
@@ -410,13 +407,17 @@ class MontageScenePlayerTest {
                     ),
                 )
 
-                val sampled =
-                    MontageSampler.sample(montage, 0f, target, target.poseNodesByIndex.keys, BedrockContext.EMPTY)
+                val sampled = AuthoredAnimationClip("test", asset).samplePose(
+                    target,
+                    0f,
+                    target.poseNodesByIndex.keys,
+                    BedrockContext.EMPTY,
+                )
                 assertNull(sampled[leftNode.poseIndex])
                 assertEquals(Vec3f(4f, 0f, 0f), sampled[rightNode.poseIndex]?.translation)
 
-                val player = MontageScenePlayer()
-                player.apply(mount.sceneRoot, target, listOf(MontageMoment(montage, 0f, 1f)))
+                val player = AnimationScenePlayer()
+                player.apply(mount.sceneRoot, target, listOf(AnimationMoment(asset, 0f, 1f)))
                 assertTrue(leftNode.components.values.none { it is Collider })
                 assertEquals(1, rightNode.components.values.filterIsInstance<Collider>().size)
                 assertEquals(0.1f, (leftNode.component(leftSoundId) as Sound).playback.volume, 1e-5f)
@@ -424,9 +425,9 @@ class MontageScenePlayerTest {
                 assertTrue(leftNode.isVisible)
                 assertFalse(rightNode.isVisible)
 
-                val nextPlayer = MontageScenePlayer()
-                val visibilityOnly = montage.copy(sceneOps = emptyList(), tracks = emptyList())
-                nextPlayer.apply(mount.sceneRoot, target, listOf(MontageMoment(visibilityOnly, 0f, 1f)))
+                val nextPlayer = AnimationScenePlayer()
+                val visibilityOnly = asset.copy(sceneOps = emptyList(), properties = emptyList())
+                nextPlayer.apply(mount.sceneRoot, target, listOf(AnimationMoment(visibilityOnly, 0f, 1f)))
                 player.clear()
                 assertFalse(rightNode.isVisible)
                 assertEquals(0.9f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
@@ -437,26 +438,34 @@ class MontageScenePlayerTest {
     }
 
     @Test
-    fun `ModelPoseDriver drives montage sceneOps via standard scene API`() {
+    fun `ScenePoseDriver drives animation sceneOps via standard scene API`() {
         val model = singleBoneModel("hand")
         Scene(ClientSceneContext()).use { scene ->
             mountModelFlow(MutableStateFlow(model), root = scene.create("actor")).use { mount ->
                 mount.ensureReady()
                 val hand = mount.findNode("hand")!!
-                val key = "test:montages/driver_player"
+                val key = "test:animations/driver_player"
                 val opTag = checkNotNull(SceneComponentData.encode(Collider(id = "fist"), enabled = true))
-                MontageAssets.put(
+                AnimationAssets.put(
                     key,
-                    Montage(
+                    AnimationAsset(
                         duration = 1f,
                         sceneOps = listOf(
-                            MontageSceneOp(PrefabOp.SetComponent(listOf(ScenePathSegment("hand")), UUID.randomUUID(), opTag)),
+                            AnimationSceneOp(
+                                PrefabOp.SetComponent(
+                                    listOf(ScenePathSegment("hand")), UUID.randomUUID(), opTag
+                                )
+                            ),
                         ),
                     ),
                 )
 
-                val driver = ModelPoseDriver()
-                val layer = MontageLayer(MontageLayerSpec(montage = key, fadeIn = 0f, fadeOut = 0f))
+                val driver = ScenePoseDriver()
+                val layer = ClipLayer(
+                    ClipAnimationLayerSpec(
+                        animation = key, playMode = AnimationPlayMode.Once, fadeIn = 0f, fadeOut = 0f
+                    )
+                )
                 driver.animator.add(layer)
                 driver.update(mount, AnimatorEvaluationContext().apply { time = 0f }, frame = 0L)
 
@@ -471,37 +480,40 @@ class MontageScenePlayerTest {
     }
 
     @Test
-    fun `MontageFormat ignores removed legacy fields and round-trips SceneAddress and path fields`() {
+    fun `AnimationFormat upgrades legacy montage JSON and round-trips SceneAddress and path fields`() {
         val legacyJson = """
             {
               "duration": 2.0,
+              "previewModel": "test:models/hero.gltf",
               "tracks": [ { "property": "size.x", "curves": [] } ],
               "bones": [ { "bone": "hand", "property": "ROTATION", "curves": [] } ]
             }
             """.trimIndent()
-        val legacy = MontageFormat.read(legacyJson)
-        assertNull(legacy.tracks.single().target)
-        assertNull(legacy.tracks.single().componentId)
-        assertNull(legacy.bones.single().target)
+        val legacy = AnimationFormat.read(legacyJson)
+        assertEquals("test:models/hero.gltf", legacy.previewTarget)
+        assertNull(legacy.properties.single().target)
+        assertNull(legacy.properties.single().componentId)
+        assertEquals("hand", legacy.nodes.single().node)
+        assertNull(legacy.nodes.single().target)
 
         val componentId = UUID.fromString("12345678-1234-5678-9abc-123456789abc")
         val target = SceneAddress.self("right", "hand")
         val path = listOf(ScenePathSegment("right"), ScenePathSegment("hand"))
         val opTag = checkNotNull(SceneComponentData.encode(Collider(id = "hit"), enabled = true))
-        val addressed = Montage(
+        val addressed = AnimationAsset(
             duration = 2f,
-            sceneOps = listOf(MontageSceneOp(PrefabOp.SetComponent(path, componentId, opTag))),
-            tracks = listOf(
-                MontageTrack(
+            sceneOps = listOf(AnimationSceneOp(PrefabOp.SetComponent(path, componentId, opTag))),
+            properties = listOf(
+                PropertyAnimationTrack(
                     target = target,
                     path = path,
                     componentId = componentId,
                     property = "size.x",
                 )
             ),
-            bones = listOf(MontageBoneTrack(bone = "hand", property = MontageBoneProperty.ROTATION, target = target)),
+            nodes = listOf(NodeAnimationTrack(node = "hand", property = NodeTrackProperty.ROTATION, target = target)),
         )
-        val roundTripped = MontageFormat.read(MontageFormat.write(addressed))
+        val roundTripped = AnimationFormat.read(AnimationFormat.write(addressed))
         assertEquals(addressed, roundTripped)
     }
 
@@ -552,7 +564,6 @@ class MontageScenePlayerTest {
             assertEquals(baselineSave, SceneTreeData.write(root, syncOnly = false))
             assertSamePrefab(baselinePrefab, ScenePrefab.capture(root))
 
-            // Server sync of the empty component set does not strip the runtime component.
             SceneComponentData.apply(root, SceneComponentData.write(root, syncOnly = true), syncOnly = true)
             assertNotNull(root.component(id))
 
@@ -575,7 +586,7 @@ class MontageScenePlayerTest {
     }
 
     @Test
-    fun `montage keeps edits to existing nodes while spawned branches expire`() {
+    fun `animation keeps edits to existing nodes while spawned branches expire`() {
         val bladeId = "test_montage:blade".rl
         val bladeColliderId = UUID.randomUUID()
         val bladeTag = SceneComponentData.encode(Collider(id = "edge"), enabled = true)!!
@@ -587,9 +598,7 @@ class MontageScenePlayerTest {
                     id = UUID.randomUUID()
                 ),
                 PrefabOp.SetComponent(
-                    path = listOf(ScenePathSegment("blade_tip")),
-                    id = bladeColliderId,
-                    component = bladeTag
+                    path = listOf(ScenePathSegment("blade_tip")), id = bladeColliderId, component = bladeTag
                 ),
             ),
         )
@@ -614,68 +623,61 @@ class MontageScenePlayerTest {
                 SceneComponentData.encode(originalCollider.copy(offset = Vec3f(2f, 0f, 0f)), enabled = true)!!
             val shiftedPropPose = SceneTreeData.writePose(TrsTransformF().translate(5f, 1f, 0f))
 
-            val montage = Montage(
+            val asset = AnimationAsset(
                 duration = 3f,
                 sceneOps = listOf(
-                    MontageSceneOp(
+                    AnimationSceneOp(
                         op = PrefabOp.AddNode(
-                            parent = listOf(ScenePathSegment("hand")),
-                            name = "socket",
-                            id = socketId
+                            parent = listOf(ScenePathSegment("hand")), name = "socket", id = socketId
                         ),
-                        windows = listOf(MontageWindow(1f, 2f)),
+                        windows = listOf(AnimationWindow(1f, 2f)),
                     ),
-                    MontageSceneOp(
+                    AnimationSceneOp(
                         op = PrefabOp.AddNode(
                             parent = listOf(ScenePathSegment("hand"), ScenePathSegment("socket")),
                             name = "blade",
                             source = bladeId.toString(),
                             id = mountId,
                         ),
-                        windows = listOf(MontageWindow(1f, 2f)),
+                        windows = listOf(AnimationWindow(1f, 2f)),
                     ),
-                    MontageSceneOp(
+                    AnimationSceneOp(
                         op = PrefabOp.SetPose(
-                            path = listOf(ScenePathSegment("hand"), ScenePathSegment("prop")),
-                            pose = shiftedPropPose
+                            path = listOf(ScenePathSegment("hand"), ScenePathSegment("prop")), pose = shiftedPropPose
                         ),
-                        windows = listOf(MontageWindow(1f, 2f)),
+                        windows = listOf(AnimationWindow(1f, 2f)),
                     ),
-                    MontageSceneOp(
+                    AnimationSceneOp(
                         op = PrefabOp.SetComponent(
                             path = listOf(ScenePathSegment("hand"), ScenePathSegment("prop")),
                             id = propColliderId,
                             component = modifiedColliderTag,
                         ),
-                        windows = listOf(MontageWindow(1f, 2f)),
+                        windows = listOf(AnimationWindow(1f, 2f)),
                     ),
-                    MontageSceneOp(
+                    AnimationSceneOp(
                         op = PrefabOp.RemoveComponent(path = listOf(ScenePathSegment("hand")), id = soundId),
-                        windows = listOf(MontageWindow(1f, 2f)),
+                        windows = listOf(AnimationWindow(1f, 2f)),
                     ),
-                    MontageSceneOp(
+                    AnimationSceneOp(
                         op = PrefabOp.SetEnabled(
-                            path = listOf(ScenePathSegment("hand"), ScenePathSegment("prop")),
-                            enabled = false
+                            path = listOf(ScenePathSegment("hand"), ScenePathSegment("prop")), enabled = false
                         ),
-                        windows = listOf(MontageWindow(1.25f, 1.75f)),
+                        windows = listOf(AnimationWindow(1.25f, 1.75f)),
                     ),
                 ),
             )
 
-            // Verify Montage.sceneOps survives MontageFormat JSON serialization.
-            val reloaded = MontageFormat.read(MontageFormat.write(montage))
-            assertEquals(montage, reloaded)
+            val reloaded = AnimationFormat.read(AnimationFormat.write(asset))
+            assertEquals(asset, reloaded)
 
-            val player = MontageScenePlayer()
+            val player = AnimationScenePlayer()
 
-            // Before window: nothing applied.
-            player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 0.5f, weight = 1f)))
+            player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 0.5f, weight = 1f)))
             assertNull(hand.resolveRelative(listOf(ScenePathSegment("socket"))))
             assertTrue(hand.componentEnabled(soundId))
 
-            // Inside the outer window: the blade is mounted and the existing scene is edited.
-            player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 1.1f, weight = 1f)))
+            player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 1.1f, weight = 1f)))
             val bladeTip = root.resolveAddress(SceneAddress.self("hand", "socket", "blade", "blade_tip"))
             assertNotNull(bladeTip)
             assertFalse(bladeTip.isPersistent)
@@ -685,17 +687,18 @@ class MontageScenePlayerTest {
             assertNull(hand.component(soundId))
             assertTrue(prop.enabled)
 
-            // Leaving the smaller window keeps the prop disabled.
-            player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 1.5f, weight = 1f)))
+            player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 1.5f, weight = 1f)))
             assertFalse(prop.enabled)
-            val savedProp = SceneTreeData.readPayload(SceneTreeData.write(root, syncOnly = false)).ops
-                .filterIsInstance<PrefabOp.AddNode>().single { it.id == prop.createdId }
+            val savedProp = SceneTreeData.readPayload(
+                SceneTreeData.write(
+                    root, syncOnly = false
+                )
+            ).ops.filterIsInstance<PrefabOp.AddNode>().single { it.id == prop.createdId }
             assertFalse(savedProp.enabled)
-            player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 1.9f, weight = 1f)))
+            player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 1.9f, weight = 1f)))
             assertFalse(prop.enabled)
 
-            // The temporary blade expires while the other changes survive the end of the montage.
-            player.apply(root, target = null, moments = listOf(MontageMoment(reloaded, time = 2.5f, weight = 1f)))
+            player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 2.5f, weight = 1f)))
             player.clear()
             assertTrue(bladeTip.isRemoved)
             assertNull(root.resolveAddress(SceneAddress.self("hand", "socket")))
@@ -704,10 +707,16 @@ class MontageScenePlayerTest {
             assertNull(hand.component(soundId))
             assertFalse(prop.enabled)
 
-            val restore = Montage(sceneOps = listOf(
-                MontageSceneOp(PrefabOp.SetEnabled(listOf(ScenePathSegment("hand"), ScenePathSegment("prop")), true)),
-            ))
-            player.apply(root, target = null, moments = listOf(MontageMoment(restore, 0f, 1f)))
+            val restore = AnimationAsset(
+                sceneOps = listOf(
+                    AnimationSceneOp(
+                        PrefabOp.SetEnabled(
+                            listOf(ScenePathSegment("hand"), ScenePathSegment("prop")), true
+                        )
+                    ),
+                )
+            )
+            player.apply(root, target = null, moments = listOf(AnimationMoment(restore, 0f, 1f)))
             player.clear()
             assertTrue(prop.enabled)
         }

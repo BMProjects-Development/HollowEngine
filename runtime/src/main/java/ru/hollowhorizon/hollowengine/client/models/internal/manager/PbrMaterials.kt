@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.api.ReloadListener
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
+import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.models.TexturePresets
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.Side
@@ -85,8 +86,12 @@ object PbrMaterials : ResourceManagerReloadListener {
 
     override fun onResourceManagerReload(resourceManager: ResourceManager) {
         loaded.clear()
-        resourceManager.listResources(RESOURCE_FOLDER) { it.path.endsWith(EXTENSION, ignoreCase = true) }
-            .forEach { (location, resource) ->
+        val folders = listOf(RESOURCE_FOLDER, "models", "prefabs")
+        for (folder in folders) {
+            resourceManager.listResources(folder) { location ->
+                location.path.endsWith(EXTENSION, ignoreCase = true) &&
+                    (folder == RESOURCE_FOLDER || CompanionMeta.isInsideCompanionFolder(location.path))
+            }.forEach { (location, resource) ->
                 try {
                     val text = resource.open().use { it.readBytes().decodeToString() }
                     loaded[location] = parse(text, name = location.toString())
@@ -94,13 +99,16 @@ object PbrMaterials : ResourceManagerReloadListener {
                     HollowEngine.LOGGER.warn("Could not read PBR material {}: {}", location, e.message)
                 }
             }
+        }
         revision++
     }
 
-    /** Accepts `pack:materials/gold.pbr`, `pack:gold.pbr`, `pack:materials/gold`, and `pack:gold`. */
+    /** Accepts `pack:materials/gold.pbr`, `pack:gold.pbr`, `pack:materials/gold`, `pack:gold`, and companion `.hemeta` PBR files. */
     private fun normalize(id: ResourceLocation): ResourceLocation {
         val path = id.path
-        val withFolder = if (path.startsWith("$RESOURCE_FOLDER/")) path else "$RESOURCE_FOLDER/$path"
+        val isCompanion = CompanionMeta.isInsideCompanionFolder(path) ||
+            path.startsWith("models/") || path.startsWith("prefabs/")
+        val withFolder = if (isCompanion || path.startsWith("$RESOURCE_FOLDER/")) path else "$RESOURCE_FOLDER/$path"
         val withExtension =
             if (withFolder.endsWith(EXTENSION, ignoreCase = true)) withFolder else "$withFolder$EXTENSION"
         return if (withExtension == path) id else "${id.namespace}:$withExtension".rl

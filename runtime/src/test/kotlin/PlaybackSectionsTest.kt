@@ -1,6 +1,6 @@
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackPreviewData
-import ru.hollowhorizon.hollowengine.common.models.Montage
-import ru.hollowhorizon.hollowengine.common.models.MontageLayerSpec
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
+import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.playback.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -78,13 +78,13 @@ class PlaybackSectionsTest {
     }
 
     @Test
-    fun `a montage layer plays on from the anchor the server last set`() {
+    fun `an animation layer plays on from the anchor the server last set`() {
         val loop = PlaybackSection("idle", start = 1f, end = 2f, after = listOf(PlaybackRule("waiting", PlaybackAction.REPEAT)))
-        val montage = Montage(duration = 5f, sections = listOf(loop))
-        val layer = MontageLayerSpec(montage = "test", startGameTime = 0L, anchorGameTime = 40L, anchorTime = 1.5f, anchorEntering = false)
+        val asset = AnimationAsset(duration = 5f, sections = listOf(loop))
+        val layer = ClipAnimationLayerSpec(animation = "test", startGameTime = 0L, anchorGameTime = 40L, anchorTime = 1.5f, anchorEntering = false)
 
-        assertEquals(1.5f, layer.played(montage, 60L, 0f, { true })!!.time, 1e-4f)
-        assertEquals(2.5f, layer.played(montage, 60L, 0f, { false })!!.time, 1e-4f)
+        assertEquals(1.5f, layer.played(asset, 60L, 0f, 1f) { true }!!.time, 1e-4f)
+        assertEquals(2.5f, layer.played(asset, 60L, 0f, 1f) { false }!!.time, 1e-4f)
     }
 
     @Test

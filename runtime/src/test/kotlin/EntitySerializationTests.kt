@@ -42,7 +42,6 @@ class EntitySerializationTests {
     private val extrusionId = MeshExtrusionSpec.TYPE_ID.rl
     private val playerSkinId = "hollowengine:player_skin".rl
     private val animatorId = "hollowengine:animator".rl
-    private val montageId = "hollowengine:montage".rl
     private val registeredForTest = mutableSetOf<ResourceLocation>()
 
     @AfterEach
@@ -125,7 +124,6 @@ class EntitySerializationTests {
         registerTestDescriptors()
         ensureRegistered(playerSkinId, PlayerSkinComponent::class, PlayerSkinComponent.serializer())
         ensureRegistered(animatorId, AnimatorComponent::class, AnimatorComponent.serializer())
-        ensureRegistered(montageId, MontageComponent::class, MontageComponent.serializer())
 
         val legacyTag = CompoundTag().apply {
             val pose = CompoundTag().apply {
@@ -142,7 +140,8 @@ class EntitySerializationTests {
                     BasicComponent("migrated"),
                     Model(model = "test:models/legacy_npc.gltf"),
                     LegacyAnimationsComponent(
-                        clips = listOf(ClipAnimationLayerSpec(id = "idle", animation = "idle"))
+                        clips = listOf(ClipAnimationLayerSpec(id = "idle", animation = "idle")),
+                        montages = listOf(LegacyMontageLayerSpec(id = "wave", montage = "test:animations/wave")),
                     ),
                     LegacyMaterialsComponent(
                         materials = mapOf("skin" to MaterialSource.Texture("test:textures/skin.png".rl))
@@ -164,7 +163,7 @@ class EntitySerializationTests {
             assertEquals(Vec3f(1f, 2f, 3f), root.localTransform.translation)
             assertEquals("test:models/legacy_npc.gltf", root.sceneSource?.location)
             assertEquals(BasicComponent("migrated"), root.componentOfType<BasicComponent>())
-            assertEquals("idle", root.componentOfType<AnimatorComponent>()?.layers?.singleOrNull()?.id)
+            assertEquals(listOf("idle", "wave"), root.componentOfType<AnimatorComponent>()?.layers?.map { it.id })
             val skin = root.componentOfType<PlayerSkinComponent>()
             assertNotNull(skin)
             assertEquals("test:textures/skin.png", skin.skin)

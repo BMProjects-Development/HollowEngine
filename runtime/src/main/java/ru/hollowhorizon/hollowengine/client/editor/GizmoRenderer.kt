@@ -4,6 +4,8 @@ import ru.hollowhorizon.hollowengine.client.ui.UiCanvasDrawScope
 import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.UiDrawStyle
 import ru.hollowhorizon.hollowengine.client.ui.shape.GenericShape
+import ru.hollowhorizon.hollowengine.client.ui.shape.UiPathStrokeLineCap
+import ru.hollowhorizon.hollowengine.client.ui.shape.UiPathStrokeLineJoin
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 
 /**
@@ -82,7 +84,12 @@ object GizmoRenderer {
     private val CustomHandleOutline = UiColor(0.05f, 0.05f, 0.06f, 0.9f)
 
     /** The angle a rotation drag has swept so far, as a filled sector on its ring. */
-    fun drawRotationSector(scope: UiCanvasDrawScope, geometry: GizmoGeometry, projector: GizmoProjector, drag: GizmoDrag) {
+    fun drawRotationSector(
+        scope: UiCanvasDrawScope,
+        geometry: GizmoGeometry,
+        projector: GizmoProjector,
+        drag: GizmoDrag,
+    ) {
         if (!drag.handleId.isRotation()) return
         val axis = drag.axis ?: return
         val perPixel = projector.worldPerPixel(drag.origin)
@@ -105,7 +112,11 @@ object GizmoRenderer {
             }
             if (closed) close()
         }
-        scope.drawShape(shape, UiPaint.Color(color), UiDrawStyle.Stroke(width))
+        scope.drawShape(
+            shape,
+            UiPaint.Color(color),
+            UiDrawStyle.Stroke(width, lineCap = UiPathStrokeLineCap.Butt, lineJoin = UiPathStrokeLineJoin.Miter),
+        )
     }
 
     fun fillPolygon(scope: UiCanvasDrawScope, points: List<Pt>, color: UiColor) {
@@ -136,7 +147,9 @@ object GizmoRenderer {
 
     private fun GizmoHandleId.isSolidHandle(): Boolean = when (this) {
         GizmoHandleId.AXIS_X, GizmoHandleId.AXIS_Y, GizmoHandleId.AXIS_Z,
-        GizmoHandleId.SCALE_X, GizmoHandleId.SCALE_Y, GizmoHandleId.SCALE_Z, GizmoHandleId.SCALE_UNIFORM -> true
+        GizmoHandleId.SCALE_X, GizmoHandleId.SCALE_Y, GizmoHandleId.SCALE_Z, GizmoHandleId.SCALE_UNIFORM,
+            -> true
+
         else -> false
     }
 }

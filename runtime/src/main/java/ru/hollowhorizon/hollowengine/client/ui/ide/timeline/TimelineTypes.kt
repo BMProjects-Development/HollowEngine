@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.timeline
 
+import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
+import ru.hollowhorizon.hollowengine.common.animation.CurveKey
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import kotlin.math.sqrt
@@ -124,4 +126,76 @@ fun AnimProperty<*>.setRotationMode(mode: RotationMode) {
     val current = type as? RotationPropertyType ?: return
     if (current.mode == mode) return
     @Suppress("UNCHECKED_CAST") (this as AnimProperty<Vec3f>).retype(RotationPropertyType(mode))
+}
+
+/** On or off, held between keys; the editor draws it as a step curve and never interpolates it. */
+internal object TogglePropertyType : PropertyType<Float> {
+    override val id = "toggle"
+
+    override val channels = listOf(
+        ChannelSpec(
+            name = "On",
+            color = ChannelColors.SCALAR,
+            sampling = ChannelSampling.DISCRETE,
+            valueOptions = listOf(
+                ChannelValueOption(0f, "hollowengine.gui.vfx.off"),
+                ChannelValueOption(1f, "hollowengine.gui.vfx.on"),
+            ),
+        ),
+    )
+
+    override fun decompose(value: Float, into: FloatArray) {
+        into[0] = value
+    }
+
+    override fun compose(values: FloatArray): Float = if (values[0] >= 0.5f) 1f else 0f
+}
+
+/** Red, green, blue and alpha as four curves, the way a color is keyed. */
+internal object ColorChannelsPropertyType : PropertyType<FloatArray> {
+    override val id = "color"
+
+    override val channels = listOf(
+        ChannelSpec(name = "R", color = Color("E06C75")),
+        ChannelSpec(name = "G", color = Color("98C379")),
+        ChannelSpec(name = "B", color = Color("61AFEF")),
+        ChannelSpec(name = "A", color = Color("ABB2BF")),
+    )
+
+    override fun decompose(value: FloatArray, into: FloatArray) {
+        for (channel in 0 until 4) into[channel] = value.getOrElse(channel) { 1f }
+    }
+
+    override fun compose(values: FloatArray): FloatArray = values.copyOf(4)
+}
+
+internal fun CurveKey.toEditor(): Keyframe = Keyframe(
+    time = time,
+    value = value,
+    interpolation = when (interpolation) {
+        CurveInterpolation.CONSTANT -> KeyInterpolation.CONSTANT
+        CurveInterpolation.LINEAR -> KeyInterpolation.LINEAR
+        CurveInterpolation.BEZIER -> KeyInterpolation.BEZIER
+    },
+    handleMode = HandleMode.FREE,
+    incoming = KeyTangent(inTime, inValue),
+    outgoing = KeyTangent(outTime, outValue),
+)
+
+/** A key as stored in `.anim` or curve assets. */
+internal fun Keyframe.toStored(curve: ChannelCurve): CurveKey {
+    val tangents = curve.effectiveTangents(this)
+    return CurveKey(
+        time = time,
+        value = value,
+        interpolation = when (interpolation) {
+            KeyInterpolation.CONSTANT -> CurveInterpolation.CONSTANT
+            KeyInterpolation.LINEAR -> CurveInterpolation.LINEAR
+            KeyInterpolation.BEZIER -> CurveInterpolation.BEZIER
+        },
+        inTime = tangents.incoming.time,
+        inValue = tangents.incoming.value,
+        outTime = tangents.outgoing.time,
+        outValue = tangents.outgoing.value,
+    )
 }

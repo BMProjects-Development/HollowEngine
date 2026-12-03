@@ -9,7 +9,7 @@ import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.models.ServerModelArmature
-import ru.hollowhorizon.hollowengine.common.models.hasActiveMontages
+import ru.hollowhorizon.hollowengine.common.models.hasActiveAnimators
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 import java.util.Collections
@@ -33,7 +33,7 @@ object ServerColliderPoses {
 
     private fun shouldTrackEntity(entity: Entity, root: SceneObject): Boolean =
         root.hasActiveColliders() ||
-            root.hasActiveMontages() ||
+            root.hasActiveAnimators() ||
             entity.sceneModels().any { ServerColliderAssets.runsOnServer(it.model) }
 
     private fun poseModels(

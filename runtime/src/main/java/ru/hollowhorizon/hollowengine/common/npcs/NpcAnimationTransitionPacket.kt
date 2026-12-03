@@ -15,7 +15,6 @@ import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
-import ru.hollowhorizon.hollowengine.common.models.MontageComponent
 import ru.hollowhorizon.hollowengine.common.models.ServerModelAnimationMetadata
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
@@ -136,23 +135,12 @@ object NpcAnimationRuntime {
     private fun pruneExpiredInBranch(node: SceneObject, now: Long) {
         if (node.isRemoved) return
         for ((id, component) in node.components.entries.toList()) {
-            when (component) {
-                is AnimatorComponent -> {
-                    val remaining = component.layers.filterNot { layer ->
-                        layer is ClipAnimationLayerSpec && layer.removeAtGameTime?.let { it <= now } == true
-                    }
-                    if (remaining.size != component.layers.size) {
-                        node.setComponent(id, component.copy(layers = remaining))
-                    }
+            if (component is AnimatorComponent) {
+                val remaining = component.layers.filterNot { layer ->
+                    layer is ClipAnimationLayerSpec && layer.removeAtGameTime?.let { it <= now } == true
                 }
-
-                is MontageComponent -> {
-                    val remaining = component.montages.filterNot { montage ->
-                        montage.removeAtGameTime?.let { it <= now } == true
-                    }
-                    if (remaining.size != component.montages.size) {
-                        node.setComponent(id, component.copy(montages = remaining))
-                    }
+                if (remaining.size != component.layers.size) {
+                    node.setComponent(id, component.copy(layers = remaining))
                 }
             }
         }

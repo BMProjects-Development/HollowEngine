@@ -71,10 +71,10 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
     )
     register(
         HollowIdeFileType.extensions(
-            id = "montage",
-            extensions = listOf(".montage"),
+            id = "anim",
+            extensions = listOf(".anim", ".montage"),
             priority = 275,
-            loader = { _, bytes -> HollowIdeMontageDocument(bytes) },
+            loader = { _, bytes -> HollowIdeAnimationDocument(bytes) },
             editor = montageEditor,
         ),
     )

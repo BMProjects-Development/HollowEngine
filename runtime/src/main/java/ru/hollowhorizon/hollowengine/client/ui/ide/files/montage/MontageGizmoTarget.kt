@@ -6,7 +6,7 @@ import ru.hollowhorizon.hollowengine.client.editor.GizmoTransformValues
 import ru.hollowhorizon.hollowengine.client.editor.SceneGizmoHost
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
-import ru.hollowhorizon.hollowengine.common.models.MontageBoneProperty
+import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -42,35 +42,35 @@ internal class MontageBoneGizmoTarget(
                 val localPos =
                     worldToParent?.transform(values.translation, 1f, MutableVec3f()) ?: Vec3f(values.translation)
                 val nextOffset = startPose.position + (localPos - Vec3f(startLocal.translation))
-                session.editBone(boneName, MontageBoneProperty.POSITION, nextOffset)
+                session.editBone(boneName, NodeTrackProperty.POSITION, nextOffset)
             }
 
             GizmoEditMode.ROTATE -> {
                 val localRot = parentWorldRotation.conjugate() * values.rotation
                 val deltaRot = startLocal.rotation.conjugate() * localRot
                 val nextRot = MutableQuatF(startPose.rotation).mul(deltaRot).norm().eulerDegreesXyz()
-                session.editBone(boneName, MontageBoneProperty.ROTATION, nextRot)
+                session.editBone(boneName, NodeTrackProperty.ROTATION, nextRot)
             }
 
             GizmoEditMode.SCALE -> {
-                session.editBone(boneName, MontageBoneProperty.SCALE, Vec3f(values.scale))
+                session.editBone(boneName, NodeTrackProperty.SCALE, Vec3f(values.scale))
             }
         }
     }
 
     override fun restore() {
-        session.editBone(boneName, MontageBoneProperty.POSITION, startPose.position)
-        session.editBone(boneName, MontageBoneProperty.ROTATION, startPose.rotation.eulerDegreesXyz())
-        session.editBone(boneName, MontageBoneProperty.SCALE, startPose.scale)
+        session.editBone(boneName, NodeTrackProperty.POSITION, startPose.position)
+        session.editBone(boneName, NodeTrackProperty.ROTATION, startPose.rotation.eulerDegreesXyz())
+        session.editBone(boneName, NodeTrackProperty.SCALE, startPose.scale)
     }
 
     override val canReset: Boolean get() = true
 
     override fun reset(mode: GizmoEditMode): Boolean {
         when (mode) {
-            GizmoEditMode.TRANSLATE -> session.editBone(boneName, MontageBoneProperty.POSITION, Vec3f.ZERO)
-            GizmoEditMode.ROTATE -> session.editBone(boneName, MontageBoneProperty.ROTATION, Vec3f.ZERO)
-            GizmoEditMode.SCALE -> session.editBone(boneName, MontageBoneProperty.SCALE, Vec3f.ONES)
+            GizmoEditMode.TRANSLATE -> session.editBone(boneName, NodeTrackProperty.POSITION, Vec3f.ZERO)
+            GizmoEditMode.ROTATE -> session.editBone(boneName, NodeTrackProperty.ROTATION, Vec3f.ZERO)
+            GizmoEditMode.SCALE -> session.editBone(boneName, NodeTrackProperty.SCALE, Vec3f.ONES)
         }
         return true
     }

@@ -37,27 +37,47 @@ private fun Modifier?.styleReferences(): List<UiStylesheetReference> = when (thi
     else -> emptyList()
 }
 
+private const val RecoveryWindowNanos = 2_000_000_000L
+private const val MaxCrashRecoveriesInWindow = 5
+
 class HollowUiComposition(
     coroutineContext: CoroutineContext = Dispatchers.Unconfined,
 ) : AutoCloseable {
     private val frameClock = BroadcastFrameClock()
     private val scope = CoroutineScope(SupervisorJob() + coroutineContext + frameClock)
-    private val recomposer = Recomposer(scope.coroutineContext)
     private val rootNode = BoxNode(
         measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK),
         modifiers = listOf(
             Modifier.size(UiLength.Fill, UiLength.Fill).alignItems(UiAlign.STRETCH, UiAlign.STRETCH).focusScope(),
         ),
     )
-    private val applier = HollowUiApplier(rootNode)
-    private val composition = Composition(applier, recomposer)
+
+    @Volatile
+    private var recomposer = Recomposer(scope.coroutineContext)
+
+    @Volatile
+    private var applier = HollowUiApplier(rootNode)
+
+    @Volatile
+    private var composition = Composition(applier, recomposer)
+
+    @Volatile
+    private var lastContent: HollowUiContent? = null
+
+    private val failureTimestamps = ArrayDeque<Long>()
+
     private val recomposerJob: Job = scope.launch {
-        try {
-            recomposer.runRecomposeAndApplyChanges()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            HollowEngine.LOGGER.error("Critical error in Compose UI: $e")
+        while (isActive) {
+            val activeRecomposer = recomposer
+            try {
+                activeRecomposer.runRecomposeAndApplyChanges()
+                break
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                HollowEngine.LOGGER.error("Error in Compose UI; recovering composition", e)
+                recoverFromCrash(e)
+            }
         }
     }
 
@@ -65,6 +85,7 @@ class HollowUiComposition(
     private var observedChangeCount = recomposer.changeCount
 
     fun setContent(content: HollowUiContent): BoxNode {
+        lastContent = content
         composition.setContent(content)
         return rootNode
     }
@@ -82,14 +103,81 @@ class HollowUiComposition(
 
     fun applyPendingChanges(nowNanos: Long = System.nanoTime()): Boolean {
         pumpPendingChanges(nowNanos)
-        val changed = recomposer.changeCount != observedChangeCount
-        observedChangeCount = recomposer.changeCount
+        val currentRecomposer = recomposer
+        val changed = currentRecomposer.changeCount != observedChangeCount
+        observedChangeCount = currentRecomposer.changeCount
         return changed
     }
 
     private fun pumpPendingChanges(nowNanos: Long) {
         Snapshot.sendApplyNotifications()
         if (frameClock.hasAwaiters) frameClock.sendFrame(nowNanos)
+    }
+
+    private fun clearRootNode() {
+        rootNode.children.forEach { it.detachLayoutParentRecursively() }
+        rootNode.children.clear()
+        rootNode.invalidateLayout()
+    }
+
+    private fun recoverFromCrash(error: Throwable) {
+        val now = System.nanoTime()
+        while (failureTimestamps.isNotEmpty() && now - failureTimestamps.first() > RecoveryWindowNanos) {
+            failureTimestamps.removeFirst()
+        }
+        failureTimestamps.addLast(now)
+        val tooManyCrashes = failureTimestamps.size >= MaxCrashRecoveriesInWindow
+
+        runCatching { composition.dispose() }
+        runCatching { recomposer.cancel() }
+        clearRootNode()
+
+        val nextRecomposer = Recomposer(scope.coroutineContext)
+        val nextApplier = HollowUiApplier(rootNode)
+        val nextComposition = Composition(nextApplier, nextRecomposer)
+        recomposer = nextRecomposer
+        applier = nextApplier
+        composition = nextComposition
+        observedChangeCount = nextRecomposer.changeCount
+
+        val original = lastContent
+        if (tooManyCrashes) {
+            runCatching {
+                nextComposition.setContent {
+                    Box(
+                        mode = UiBoxMode.STACK,
+                        modifier = Modifier.size(100.percent, 100.percent)
+                            .background(UiColor(0.08f, 0.08f, 0.1f, 0.92f))
+                            .padding(16.px),
+                    ) {
+                        Column(
+                            modifier = Modifier.align(UiAlign.CENTER, UiAlign.CENTER).gap(8.px),
+                        ) {
+                            Text(
+                                error.message ?: error::class.java.simpleName,
+                                modifier = Modifier.fontSize(11f).foreground(UiColor(0.95f, 0.45f, 0.45f, 1f)),
+                            )
+                            if (original != null) {
+                                Box(
+                                    modifier = Modifier.input(hoverable = true, clickable = true)
+                                        .cursor(UiCursorShape.HAND)
+                                        .background(UiColor(0.24f, 0.37f, 0.56f, 1f))
+                                        .padding(10.px, 5.px)
+                                        .onClick {
+                                            failureTimestamps.clear()
+                                            setContent(original)
+                                        },
+                                ) {
+                                    Text("Reload UI", modifier = Modifier.fontSize(10f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (original != null) {
+            nextComposition.setContent(original)
+        }
     }
 
     override fun close() {

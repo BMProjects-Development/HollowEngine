@@ -11,6 +11,10 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.client.models.renderModel
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
+import ru.hollowhorizon.hollowengine.common.animation.AnimationSceneOp
+import ru.hollowhorizon.hollowengine.common.animation.AnimationWindow
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
@@ -34,7 +38,7 @@ class ColliderScenePoseTest {
         ComponentDescriptor("test:col_pose_ik".rl, IkChain::class, IkChain.serializer()),
         ComponentDescriptor("test:col_pose_mesh".rl, MeshComponent::class, MeshComponent.serializer()),
         ComponentDescriptor(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor("test:col_pose_montage".rl, MontageComponent::class, MontageComponent.serializer()),
+        ComponentDescriptor("test:col_pose_animator".rl, AnimatorComponent::class, AnimatorComponent.serializer()),
     )
     private val registered = ArrayList<ResourceLocation>()
 
@@ -123,11 +127,7 @@ class ColliderScenePoseTest {
                 val armature = entity.componentLifecycle(ModelArmature.COMPONENT_ID) as ServerModelArmature
                 val instance = armature.ensureMounted()!!
                 ServerModelPoseDriver().update(
-                    entity = null,
-                    root = entity,
-                    modelRoot = entity,
-                    instance = instance,
-                    baseAnimatorSpec = null
+                    entity = null, root = entity, modelRoot = entity, instance = instance, baseAnimatorSpec = null
                 )
 
                 val drawn = renderModel(hip)
@@ -176,11 +176,7 @@ class ColliderScenePoseTest {
                 val armature = entity.componentLifecycle(ModelArmature.COMPONENT_ID) as ServerModelArmature
                 val instance = armature.ensureMounted()!!
                 ServerModelPoseDriver().update(
-                    entity = null,
-                    root = entity,
-                    modelRoot = entity,
-                    instance = instance,
-                    baseAnimatorSpec = null
+                    entity = null, root = entity, modelRoot = entity, instance = instance, baseAnimatorSpec = null
                 )
 
                 val center = entity.placeSceneColliders(MutableMat4f(), Vec3.ZERO).single().volume.center
@@ -195,10 +191,7 @@ class ColliderScenePoseTest {
     fun `added nodes and nested model colliders follow scene pose and toggle with branch enabled`() {
         fun model(name: String, translation: Vec3f): Model {
             val node = NodeDefinition(
-                0,
-                name,
-                mutableListOf(),
-                TrsTransformF().translate(translation.x, translation.y, translation.z)
+                0, name, mutableListOf(), TrsTransformF().translate(translation.x, translation.y, translation.z)
             )
             return Model(0, listOf(ModelScene(listOf(node))), emptySet())
         }
@@ -268,7 +261,7 @@ class ColliderScenePoseTest {
     }
 
     @Test
-    fun `montage sceneOps spawn and roll back non-persistent colliders via ServerModelPoseDriver`() {
+    fun `animation sceneOps spawn and roll back non-persistent colliders via ServerModelPoseDriver`() {
         val hand = NodeDefinition(0, "hand", mutableListOf(), TrsTransformF().translate(1f, 0f, 0f))
         val model = Model(0, listOf(ModelScene(listOf(hand))), emptySet())
         ModelPrefabImporter.setProvider(ModelAssetProvider { model }).use {
@@ -276,58 +269,59 @@ class ColliderScenePoseTest {
                 val root = scene.create("boss")
                 root.setSceneSource(SceneSource("test:boss.glb"))
 
-            val strikeTag =
-                SceneComponentData.encode(Collider(id = "sword_arc", offset = Vec3f(2f, 0f, 0f)), enabled = true)!!
-            val montageId = "test:strike"
-            val montage = Montage(
-                duration = 2f,
-                sceneOps = listOf(
-                    MontageSceneOp(
-                        op = PrefabOp.SetComponent(
-                            path = listOf(ScenePathSegment("hand")),
-                            id = UUID.randomUUID(),
-                            component = strikeTag,
+                val strikeTag =
+                    SceneComponentData.encode(Collider(id = "sword_arc", offset = Vec3f(2f, 0f, 0f)), enabled = true)!!
+                val animId = "test:strike"
+                val asset = AnimationAsset(
+                    duration = 2f,
+                    sceneOps = listOf(
+                        AnimationSceneOp(
+                            op = PrefabOp.SetComponent(
+                                path = listOf(ScenePathSegment("hand")),
+                                id = UUID.randomUUID(),
+                                component = strikeTag,
+                            ),
+                            windows = listOf(AnimationWindow(0.5f, 1.5f)),
                         ),
-                        windows = listOf(MontageWindow(0.5f, 1.5f)),
                     ),
-                ),
-            )
-            MontageAssets.put(montageId, montage)
-            root.attach(
-                MontageComponent(
-                    montages = listOf(
-                        MontageLayerSpec(
-                            id = "atk",
-                            montage = montageId,
-                            startGameTime = 0L
+                )
+                AnimationAssets.put(animId, asset)
+                root.attach(
+                    AnimatorComponent(
+                        layers = listOf(
+                            ClipAnimationLayerSpec(
+                                id = "atk",
+                                animation = animId,
+                                playMode = AnimationPlayMode.Once,
+                                startGameTime = 0L,
+                            )
                         )
                     )
                 )
-            )
-            val saveBefore = SceneTreeData.write(root, syncOnly = false)
-            val revisionBefore = scene.revision
+                val saveBefore = SceneTreeData.write(root, syncOnly = false)
+                val revisionBefore = scene.revision
 
-            val armature = root.componentLifecycle(ModelArmature.COMPONENT_ID) as ServerModelArmature
-            val instance = armature.ensureMounted()!!
-            val driver = ServerModelPoseDriver()
+                val armature = root.componentLifecycle(ModelArmature.COMPONENT_ID) as ServerModelArmature
+                val instance = armature.ensureMounted()!!
+                val driver = ServerModelPoseDriver()
 
-            driver.update(
-                entity = null,
-                root = root,
-                modelRoot = root,
-                instance = instance,
-                baseAnimatorSpec = null,
-                gameTime = 20L,
-                partialTick = 0f
-            )
-            val active = root.placeSceneColliders(MutableMat4f(), Vec3.ZERO)
-            assertEquals(listOf("sword_arc"), active.map { it.name })
-            assertEquals(Vec3(3.0, 0.0, 0.0), active.single().volume.center)
-            assertEquals(saveBefore, SceneTreeData.write(root, syncOnly = false))
-            assertTrue(scene.revision >= revisionBefore)
+                driver.update(
+                    entity = null,
+                    root = root,
+                    modelRoot = root,
+                    instance = instance,
+                    baseAnimatorSpec = null,
+                    gameTime = 20L,
+                    partialTick = 0f
+                )
+                val active = root.placeSceneColliders(MutableMat4f(), Vec3.ZERO)
+                assertEquals(listOf("sword_arc"), active.map { it.name })
+                assertEquals(Vec3(3.0, 0.0, 0.0), active.single().volume.center)
+                assertEquals(saveBefore, SceneTreeData.write(root, syncOnly = false))
+                assertTrue(scene.revision >= revisionBefore)
 
-            driver.reset()
-            assertFalse(root.placeSceneColliders(MutableMat4f(), Vec3.ZERO).any { it.name == "sword_arc" })
+                driver.reset()
+                assertFalse(root.placeSceneColliders(MutableMat4f(), Vec3.ZERO).any { it.name == "sword_arc" })
             }
         }
     }
@@ -363,14 +357,12 @@ class ColliderScenePoseTest {
 
             shield.setEnabled(false)
             assertEquals(
-                setOf("arm_col", "hat_col"),
-                root.placeSceneColliders(MutableMat4f(), Vec3.ZERO).map { it.name }.toSet()
+                setOf("arm_col", "hat_col"), root.placeSceneColliders(MutableMat4f(), Vec3.ZERO).map { it.name }.toSet()
             )
 
             shield.setEnabled(true)
             assertEquals(
-                setOf("arm_col", "hat_col", "shield_col"),
-                root.collectSceneColliderSpecs().map { it.second.id }.toSet()
+                setOf("arm_col", "hat_col", "shield_col"), root.collectSceneColliderSpecs().map { it.second.id }.toSet()
             )
 
             first.close()

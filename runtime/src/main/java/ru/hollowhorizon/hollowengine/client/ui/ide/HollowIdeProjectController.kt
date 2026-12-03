@@ -42,6 +42,16 @@ internal class HollowIdeProjectController(
         val additive = event.modifiers and GLFW.GLFW_MOD_CONTROL != 0
         if (event.button == 1) {
             model.focusSelection(item.payload)
+            if (item.payload.isVirtual) {
+                contextMenu = ProjectContextMenu(
+                    path = item.payload.path,
+                    x = event.x,
+                    y = event.y,
+                    isVirtual = true,
+                )
+                nameDialog = null
+                return
+            }
             contextMenu = ProjectContextMenu(
                 path = item.payload.path,
                 x = event.x,
@@ -252,6 +262,15 @@ internal class HollowIdeProjectController(
 
             null -> false
         }
+    }
+
+    fun overrideVirtualAnimation(path: String) {
+        contextMenu = null
+        val created = HollowIdeVirtualSubfiles.extractEditableCopy(path) ?: return
+        model.tree.refresh()
+        model.revealPath(created)
+        val result = model.openFile(created)
+        if (result is HollowIdeOpenResult.File) openFile(result.file)
     }
 
     fun hasOpenPopup(): Boolean {

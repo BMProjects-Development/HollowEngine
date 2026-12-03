@@ -1,5 +1,12 @@
 {
   "add_component": "Добавить компонент",
   "all_components_added": "Все компоненты добавлены",
+  "cancel": "Отмена",
+  "create": "Создать",
+  "new_animation": "Новая анимация",
+  "new_animation_name": "Имя анимации",
+  "new_animation_title": "Новая анимация префаба",
+  "no_animation": "Не выбрано",
+  "no_animation_timeline_hint": "Для этого префаба/эффекта не выбрана анимация (.anim). Выберите её на панели инструментов или создайте новую.",
   "prefab_components": "Компоненты префаба"
 }

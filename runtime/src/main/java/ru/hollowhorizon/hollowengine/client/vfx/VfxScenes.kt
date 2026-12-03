@@ -6,37 +6,62 @@ import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec3
+import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
+import ru.hollowhorizon.hollowengine.client.scene.poseDriverOrNull
+import ru.hollowhorizon.hollowengine.client.scene.sceneAnimators
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
+import ru.hollowhorizon.hollowengine.common.scene.extension
 import ru.hollowhorizon.hollowengine.common.vfx.VfxPlayPacket
 
 /**
- * A playing effect and whatever it is following.
+ * A standalone playing effect scene (any `.prefab` or legacy `.vfx` with emitters / animators)
+ * and whatever world position or entity it follows.
  */
 class VfxPlayback(
     val handle: Int,
-    effect: VfxEffect,
+    scene: Scene,
+    root: SceneObject,
     private val entity: Entity?,
     val asset: String = "",
     val assetId: ResourceLocation? = null,
 ) {
     private val data = NbtDataStore()
     private var hasData = false
-    /** Where it was last frame; NaN until the first one, which has no motion to speak of. */
     private var lastX = Double.NaN
     private var lastY = Double.NaN
     private var lastZ = Double.NaN
+    private val animContext = AnimatorEvaluationContext()
 
-    var effect: VfxEffect = effect
+    var scene: Scene = scene
         private set
+    var root: SceneObject = root
+        private set
+
+    val runtime: SceneVfxEffects
+        get() = scene.extension(::SceneVfxEffects)
 
     var position: Vec3 = Vec3.ZERO
         private set
 
     val isFinished: Boolean
-        get() = effect.isFinished || (entity != null && !entity.isAlive)
+        get() {
+            if (entity != null && !entity.isAlive) return true
+            val animators = scene.sceneAnimators?.active.orEmpty()
+            val animatorsActive = animators.any { animator ->
+                val target = animator.resolveTargetNode() ?: return@any false
+                val driver = target.poseDriverOrNull() ?: return@any true
+                !driver.pipeline.isEmpty
+            }
+            if (runtime.isStopping) return runtime.isFinished
+            return runtime.isFinished && !animatorsActive
+        }
 
     fun moveTo(next: Vec3) {
         position = next
@@ -45,28 +70,32 @@ class VfxPlayback(
     fun applyData(tag: CompoundTag) {
         hasData = true
         data.load(tag)
-        effect.readData(data)
+        runtime.readData(data)
     }
 
     internal fun reload(environment: VfxEnvironment): Boolean {
         if (asset.isBlank()) return false
-        val replacement = VfxAssets.instantiate(asset, environment) ?: return false
-        replacement.moveTo(position, resetAnchor = true)
-        if (hasData) replacement.readData(data)
-        effect.close()
-        effect = replacement
+        val (nextScene, nextRoot) = VfxAssets.instantiateScene(asset, environment) ?: return false
+        val nextRuntime = nextScene.extension(::SceneVfxEffects)
+        nextRuntime.moveTo(position, resetAnchor = true)
+        if (hasData) nextRuntime.readData(data)
+        close()
+        scene = nextScene
+        root = nextRoot
         return true
     }
 
-    fun stop(immediate: Boolean) = effect.stop(immediate)
+    fun stop(immediate: Boolean) = runtime.stop(immediate)
 
-    fun close() = effect.close()
+    fun close() {
+        if (!scene.isClosed) scene.close()
+    }
 
-    /** Follows whatever it is bound to, then advances the simulation. */
     fun update(dt: Float, partialTick: Float, gameTime: Float, camera: Vec3) {
         val next = entity?.getPosition(partialTick)?.add(0.0, entity.bbHeight * 0.5, 0.0) ?: position
+        val host = runtime
         if (dt > 0f && !lastX.isNaN()) {
-            effect.setVelocity(
+            host.setVelocity(
                 ((next.x - lastX) / dt).toFloat(),
                 ((next.y - lastY) / dt).toFloat(),
                 ((next.z - lastZ) / dt).toFloat(),
@@ -77,12 +106,25 @@ class VfxPlayback(
         lastZ = next.z
 
         position = next
-        effect.moveTo(next)
-        effect.setCamera(camera)
-        effect.partialTick = partialTick
-        effect.gameTime = gameTime
-        effect.update(dt)
-        effect.updateFrame()
+        val animators = scene.sceneAnimators?.active
+        if (!animators.isNullOrEmpty()) {
+            animContext.time = gameTime
+            animContext.partialTick = partialTick
+            animContext.gameTime = gameTime / 20f
+            for (animator in animators.toList()) {
+                animator.advance(animContext)
+            }
+        }
+        host.moveTo(next)
+        host.setCamera(camera)
+        host.partialTick = partialTick
+        host.gameTime = gameTime
+        host.update(dt)
+        host.updateFrame()
+    }
+
+    internal fun collectInWorld(frame: VfxDrawList, placement: Matrix4f, viewCamera: Vec3) {
+        runtime.collectInWorld(frame, placement, viewCamera)
     }
 }
 
@@ -96,10 +138,10 @@ class VfxScene(private val environment: VfxEnvironment) {
     val isEmpty: Boolean get() = playbacks.isEmpty()
 
     fun play(handle: Int, asset: String, position: Vec3, entity: Entity?, data: CompoundTag): VfxPlayback? {
-        val effect = VfxAssets.instantiate(asset, environment) ?: return null
-        effect.moveTo(position, resetAnchor = true)
+        val (scene, root) = VfxAssets.instantiateScene(asset, environment) ?: return null
+        scene.extension(::SceneVfxEffects).moveTo(position, resetAnchor = true)
 
-        val playback = VfxPlayback(handle, effect, entity, asset, VfxAssets.resolveId(asset))
+        val playback = VfxPlayback(handle, scene, root, entity, asset, VfxAssets.resolveId(asset))
         playback.moveTo(position)
         if (!data.isEmpty) playback.applyData(data)
 
@@ -122,9 +164,10 @@ class VfxScene(private val environment: VfxEnvironment) {
         while (iter.hasNext()) {
             val playback = iter.next()
             val assetId = playback.assetId ?: continue
-            val matches = assetId == id || ScenePrefabs.evaluate(assetId, side = LogicalSide.CLIENT)
-                ?.dependencies
-                ?.contains(id) == true
+            val matches = assetId == id || ScenePrefabs.evaluate(
+                assetId,
+                side = LogicalSide.CLIENT
+            )?.dependencies?.contains(id) == true
             if (!matches) continue
             if (!playback.reload(environment)) {
                 playback.close()
@@ -138,7 +181,6 @@ class VfxScene(private val environment: VfxEnvironment) {
         playbacks.clear()
     }
 
-    /** Advances everything with the time the game is keeping, seen from [camera]. */
     fun update(camera: Vec3) {
         val now = TickHandler.gameTime
         val dt = when {
@@ -150,7 +192,7 @@ class VfxScene(private val environment: VfxEnvironment) {
         val budget = VfxBudget.share(playbacks.size)
         val partialTick = TickHandler.partialTick
         playbacks.forEach { playback ->
-            playback.effect.budget = budget
+            playback.runtime.budget = budget
             playback.update(dt, partialTick, now, camera)
         }
         val iter = playbacks.iterator()
@@ -163,14 +205,12 @@ class VfxScene(private val environment: VfxEnvironment) {
         }
     }
 
-    fun forEachEffect(action: (VfxEffect, Vec3) -> Unit) {
-        playbacks.forEach { action(it.effect, it.position) }
+    fun forEachPlayback(action: (VfxPlayback) -> Unit) {
+        playbacks.forEach(action)
     }
 
     private companion object {
         const val TICKS_PER_SECOND = 20f
-
-        /** After a freeze the clock can jump; a particle should not travel half a second in one step. */
         const val MAX_STEP_SECONDS = 0.25f
     }
 }
@@ -191,7 +231,6 @@ object VfxScenes {
     private var level: ClientLevel? = null
     private var scene: VfxScene? = null
 
-    /** The scene of the level the player is in, created on first use. */
     fun current(): VfxScene? {
         val current = Minecraft.getInstance().level ?: return null
         if (level !== current) {
@@ -212,10 +251,6 @@ object VfxScenes {
         scene?.of(handle)?.stop(immediate)
     }
 
-    fun jump(handle: Int, event: String) {
-        scene?.of(handle)?.effect?.jumpTo(event)
-    }
-
     fun move(handle: Int, position: Vec3) {
         scene?.of(handle)?.moveTo(position)
     }
@@ -224,7 +259,6 @@ object VfxScenes {
         scene?.of(handle)?.applyData(data)
     }
 
-    /** A pack reload replaces every effect definition, so whatever is playing is no longer valid. */
     fun onAssetsReloaded() {
         scene?.clear()
     }

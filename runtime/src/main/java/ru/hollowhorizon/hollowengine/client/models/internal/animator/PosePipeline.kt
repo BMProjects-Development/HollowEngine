@@ -7,7 +7,7 @@ package ru.hollowhorizon.hollowengine.client.models.internal.animator
 object PosePriorities {
     const val ANIMATOR = 0
     const val EXTRA_LAYERS = 100
-    const val MONTAGE = 200
+    const val SCENE_POSE = 200
     const val PROCEDURAL = 300
     const val CONSTRAINT = 400
     const val IK = 500
@@ -78,7 +78,7 @@ class PosePipeline {
         context.variableDefaults = target.molangDefaults
         context.temporaries.clear()
         context.deltaTime = deltaSeconds(context.time)
-        context.montages.clear()
+        context.animations.clear()
         if (contributors.isEmpty()) return
         val snapshot = ordered ?: contributors.values.sortedBy { it.priority }.also { ordered = it }
         for (contributor in snapshot) {

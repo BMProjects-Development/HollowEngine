@@ -1,13 +1,18 @@
-package ru.hollowhorizon.hollowengine.common.models
+package ru.hollowhorizon.hollowengine.common.animation
 
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
+import ru.hollowhorizon.hollowengine.common.models.ComponentFields
+import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.*
 import kotlin.reflect.KClass
 
-/** Applies montage edits to live nodes and manages objects explicitly scoped to montage windows. */
-internal class MontageScenePlayer {
+/**
+ * Applies `.anim` scene effects (timed `sceneOps`, `ComponentFields` property tracks, and node visibility)
+ * directly onto a live [SceneObject] subtree.
+ */
+internal class AnimationScenePlayer {
     private data class SpawnedNode(val node: SceneObject, val parent: SceneObject)
 
     private data class AttachedComponent(val node: SceneObject, val id: UUID, val type: KClass<*>)
@@ -21,7 +26,7 @@ internal class MontageScenePlayer {
     val isActive: Boolean
         get() = spawnedNodes.isNotEmpty() || attachedComponents.isNotEmpty() || modifiedComponents.isNotEmpty()
 
-    fun apply(root: SceneObject, target: PoseTarget?, moments: List<MontageMoment>) {
+    fun apply(root: SceneObject, target: PoseTarget?, moments: List<AnimationMoment>) {
         if (root.isRemoved || root.scene.isClosed) {
             dropClearedReferences()
             return
@@ -44,7 +49,7 @@ internal class MontageScenePlayer {
             frameAttached = frameAttached,
         )
         applyDrivenTracks(root, target, moments, createdByPath, frameAttached, frameModified)
-        applyBoneVisibility(root, target, moments)
+        applyNodeVisibility(root, target, moments, createdByPath)
 
         finishDrivenComponents(frameModified)
         detachStaleComponents(frameAttached)
@@ -59,13 +64,13 @@ internal class MontageScenePlayer {
 
     private fun applySceneOps(
         root: SceneObject,
-        moments: List<MontageMoment>,
+        moments: List<AnimationMoment>,
         createdByPath: MutableMap<List<ScenePathSegment>, SceneObject>,
         frameSpawned: MutableSet<UUID>,
         frameAttached: MutableSet<ComponentKey>,
     ) {
         for (moment in moments) {
-            for (sceneOp in moment.montage.sceneOps) {
+            for (sceneOp in moment.animation.sceneOps) {
                 if (!sceneOp.isActive(moment.time)) continue
                 when (val op = sceneOp.op) {
                     is PrefabOp.AddNode -> {
@@ -136,16 +141,16 @@ internal class MontageScenePlayer {
     private fun applyDrivenTracks(
         root: SceneObject,
         target: PoseTarget?,
-        moments: List<MontageMoment>,
+        moments: List<AnimationMoment>,
         createdByPath: Map<List<ScenePathSegment>, SceneObject>,
         frameAttached: Set<ComponentKey>,
         frameModified: MutableSet<ComponentKey>,
     ) {
-        if (moments.none { it.montage.tracks.isNotEmpty() }) return
+        if (moments.none { it.animation.properties.isNotEmpty() }) return
         val nextValues = LinkedHashMap<ComponentKey, Any>()
         for (moment in moments) {
-            val grouped = LinkedHashMap<ComponentKey, MutableList<MontageTrack>>()
-            for (track in moment.montage.tracks) {
+            val grouped = LinkedHashMap<ComponentKey, MutableList<PropertyAnimationTrack>>()
+            for (track in moment.animation.properties) {
                 val componentId = track.componentId ?: continue
                 val targetNode = resolveTrackNode(root, target, track, createdByPath) ?: continue
                 if (targetNode.isRemoved) continue
@@ -159,7 +164,7 @@ internal class MontageScenePlayer {
                 } else {
                     key.node.persistedComponent(key.id)
                 } ?: continue
-                nextValues[key] = driveTracks(base, tracks, moment.time, moment.weight)
+                nextValues[key] = ComponentFields.driveAll(base, tracks, moment.time, moment.weight)
             }
         }
         for ((key, value) in nextValues) {
@@ -170,23 +175,24 @@ internal class MontageScenePlayer {
         }
     }
 
-    private fun applyBoneVisibility(
+    private fun applyNodeVisibility(
         root: SceneObject,
         target: PoseTarget?,
-        moments: List<MontageMoment>,
+        moments: List<AnimationMoment>,
+        createdByPath: Map<List<ScenePathSegment>, SceneObject>,
     ) {
         var values: MutableMap<SceneObject, Boolean>? = null
         for (moment in moments) {
-            for (track in moment.montage.bones) {
-                if (track.property != MontageBoneProperty.VISIBLE) continue
-                val node = resolvePersistentNode(root, target, track.target, track.bone) ?: continue
+            for (track in moment.animation.nodes) {
+                if (track.property != NodeTrackProperty.VISIBLE) continue
+                val node = resolveNodeTrack(root, target, track, createdByPath) ?: continue
                 if (node.isRemoved) continue
                 val keyedNodes = values ?: LinkedHashMap<SceneObject, Boolean>().also { values = it }
-                keyedNodes[node] = track.valueAt(moment.time).x >= 0.5f
+                keyedNodes[node] = track.visibleAt(moment.time)
             }
         }
         for ((node, visible) in values.orEmpty()) {
-            if (node.modelSource != null) node.isVisible = visible else node.setEnabled(visible)
+            node.isVisible = visible
         }
     }
 
@@ -238,8 +244,8 @@ internal class MontageScenePlayer {
         if (modifiedComponents.isNotEmpty()) {
             for (key in modifiedComponents.filter { it !in keep }) {
                 modifiedComponents.remove(key)
-                if (!key.node.isRemoved && !key.node.scene.isClosed) {
-                    key.node.component(key.id)?.let { key.node.setComponent(key.id, it) }
+                if (!key.node.isRemoved && !key.node.scene.isClosed && key.node.isComponentPersistent(key.id)) {
+                    key.node.component(key.id)?.let { key.node.setComponent(key.id, it, persist = true) }
                 }
             }
         }
@@ -269,23 +275,24 @@ internal class MontageScenePlayer {
     private fun resolveTrackNode(
         root: SceneObject,
         target: PoseTarget?,
-        track: MontageTrack,
+        track: PropertyAnimationTrack,
         createdByPath: Map<List<ScenePathSegment>, SceneObject>,
     ): SceneObject? {
         track.target?.let { return resolveAddressNode(root, it) }
         return resolveOpNode(root, track.path, createdByPath)
     }
 
-    private fun resolvePersistentNode(
+    private fun resolveNodeTrack(
         root: SceneObject,
         target: PoseTarget?,
-        address: SceneAddress?,
-        boneName: String?,
+        track: NodeAnimationTrack,
+        createdByPath: Map<List<ScenePathSegment>, SceneObject>,
     ): SceneObject? {
-        if (address != null) return resolveAddressNode(root, address)
-        if (boneName == null) return root
-        target?.node(boneName)?.takeUnless { it.isRemoved || !it.isPersistent }?.let { return it }
-        return findDescendantByName(root, boneName)
+        track.target?.let { return resolveAddressNode(root, it) }
+        if (track.path.isNotEmpty()) return resolveOpNode(root, track.path, createdByPath)
+        if (track.node.isBlank()) return root
+        target?.node(track.node)?.takeUnless { it.isRemoved || !it.isPersistent }?.let { return it }
+        return findDescendantByName(root, track.node)
     }
 
     private fun resolveAddressNode(root: SceneObject, address: SceneAddress): SceneObject? {
@@ -311,9 +318,4 @@ internal class MontageScenePlayer {
         attachedComponents.clear()
         modifiedComponents.clear()
     }
-
-    private fun driveTracks(spec: Any, tracks: List<MontageTrack>, time: Float, weight: Float): Any =
-        tracks.fold(spec) { current, track ->
-            ComponentFields.drive(current, track.property, time, track, weight) ?: current
-        }
 }

@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.timeline
 
 import androidx.compose.runtime.Composable
+import ru.hollowhorizon.hollowengine.client.ui.UiPopupAlignment
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
@@ -27,6 +28,7 @@ fun <T> KeyInsertMenu(anchor: UiRect?, choices: List<T>, label: (T) -> String, o
     ContextMenu(
         id = "key-insert-menu",
         anchorBounds = anchor,
+        alignment = UiPopupAlignment.Cursor,
         items = choices.mapIndexed { index, parts ->
             UiDropdownItem(label(parts), separatorBefore = index == choices.lastIndex && index > 0) {
                 onPick(parts)

@@ -11,8 +11,6 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.TemplateChildrenOwner
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
-import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.vector
 import ru.hollowhorizon.hollowengine.common.vfx.modules.VfxModuleSpec
 
 /** Where an emitter keeps the positions and velocities of its particles. */
@@ -171,34 +169,6 @@ data class VfxEmitterSpec(
         addAll(motion.expressions())
         modules.forEach { addAll(it.expressions()) }
         subEmission?.let { addAll(it.expressions()) }
-    }
-
-    override fun animatables(): List<VfxAnimatable> = buildList {
-        add(scalar(VfxProperty.RATE, "rate", emission.rate))
-        add(scalar(VfxProperty.SHAPE_RADIUS, "radius", shape.radius))
-        add(vector(VfxProperty.SHAPE_EXTENTS, "extents", shape.extents))
-        add(scalar(VfxProperty.SHAPE_ANGLE, "angle", shape.angle))
-        add(scalar(VfxProperty.SHAPE_THICKNESS, "thickness", shape.thickness))
-        add(scalar(VfxProperty.LIFETIME, "lifetime", spawn.lifetime))
-        add(scalar(VfxProperty.SPEED, "speed", spawn.speed))
-        add(vector(VfxProperty.OFFSET, "spawn_offset", spawn.offset))
-        add(scalar(VfxProperty.INHERIT_VELOCITY, "inherit_velocity", spawn.inheritVelocity))
-        add(scalar(VfxProperty.GRAVITY, "gravity", motion.gravity))
-        add(scalar(VfxProperty.DRAG, "drag", motion.drag))
-
-        modules.forEach { module ->
-            val owner = VfxModuleTypes.of(module)?.titleKey
-            module.animatables().forEach { field ->
-                add(
-                    VfxAnimatable(
-                        property = VfxProperty.module(module.id, field.field),
-                        titleKey = field.titleKey,
-                        kind = field.kind,
-                        ownerTitleKey = owner,
-                    ) { field.read(module) }
-                )
-            }
-        }
     }
 }
 

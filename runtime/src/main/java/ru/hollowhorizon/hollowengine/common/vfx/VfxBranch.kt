@@ -1,12 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
 import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import net.minecraft.nbt.TagParser
-import ru.hollowhorizon.hollowengine.api.Registerable
-import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -14,59 +10,27 @@ import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyVfxMigration
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
-import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.*
 import kotlin.reflect.full.findAnnotation
 
-/** Curves are stored on their targets, so copying a branch preserves their binding. */
-@Registerable
-@Syncable
-@Serializable
-@EditorHidden
-@SerialName("hollowengine:vfx/curves")
-data class VfxCurves(val tracks: List<VfxNodeCurve> = emptyList())
-
-@Serializable
-data class VfxNodeCurve(
-    val property: VfxProperty,
-    val curves: List<VfxTrackCurve>,
-    val binding: @Serializable(ForUuid::class) UUID? = null,
-)
-
 internal object VfxBranch {
-    internal val clockId = bindingId("clock")
     internal val settingsId = bindingId("settings")
-    internal val curvesId = bindingId("curves")
     internal val meshId = bindingId("mesh")
 
     fun read(bytes: ByteArray): ScenePrefab {
-        if (ScenePrefab.isBinaryNbt(bytes)) return ScenePrefab.read(bytes)
+        if (ScenePrefab.isBinaryNbt(bytes)) return LegacyVfxMigration.migrateLegacyPrefab(ScenePrefab.read(bytes))
         val text = bytes.decodeToString().removePrefix("\uFEFF")
         val snbt = if (text.isBlank()) null else runCatching { TagParser.parseTag(text) }.getOrNull()
         if (snbt != null && (snbt.isEmpty || snbt.contains("ops") || snbt.contains("contents") || snbt.contains("base"))) {
-            return ScenePrefab.readTag(snbt)
+            return LegacyVfxMigration.migrateLegacyPrefab(ScenePrefab.readTag(snbt))
         }
         return LegacyVfxMigration.readLegacyPrefab(bytes, text)
     }
 
-    internal fun clockBinding(root: SceneObject): Pair<UUID, VfxComponent>? =
-        root.components.entries.firstNotNullOfOrNull { (id, value) ->
-            (value as? VfxComponent)?.let { id to it }
-        }
+    fun children(root: SceneObject): List<SceneObject> = root.children
 
-    fun clock(root: SceneObject): VfxComponent? = clockBinding(root)?.second
-
-    fun children(root: SceneObject): List<SceneObject> =
-        root.children.filterNot { clock(it) != null }
-
-    fun drawsMesh(node: SceneObject, binding: UUID): Boolean {
-        var parent = node.parent
-        while (parent != null) {
-            if (clock(parent) != null) return usesMesh(settings(node)) && meshBinding(node) == binding
-            parent = parent.parent
-        }
-        return false
-    }
+    fun drawsMesh(node: SceneObject, binding: UUID): Boolean =
+        usesMesh(settings(node)) && meshBinding(node) == binding
 
     fun meshBinding(node: SceneObject): UUID? = node.components.entries.firstOrNull { it.value is Mesh }?.key
 
@@ -88,28 +52,6 @@ internal object VfxBranch {
         val mesh = node.components.values.firstNotNullOfOrNull { it as? Mesh }
         return if (mesh != null && usesMesh(spec)) surface(spec, mesh) else spec
     }
-
-    internal fun curves(node: SceneObject, settingsBinding: UUID? = settingsBinding(node)): List<VfxNodeCurve> {
-        var tracks: ArrayList<VfxNodeCurve>? = null
-        for (value in node.components.values) {
-            if (value !is VfxCurves) continue
-            for (track in value.tracks) {
-                if (track.binding == null || track.binding == settingsBinding) {
-                    (tracks ?: ArrayList<VfxNodeCurve>().also { tracks = it }).add(track)
-                }
-            }
-        }
-        return tracks ?: emptyList()
-    }
-
-    internal fun expressions(root: SceneObject): List<String> = buildList {
-        fun visit(node: SceneObject) {
-            surfaceSpec(node)?.let { addAll(it.expressions()) }
-            children(node).forEach(::visit)
-        }
-        children(root).forEach(::visit)
-        clock(root)?.timeline?.sections?.forEach { addAll(it.conditions()) }
-    }.filter { it.isNotBlank() }.distinct()
 
     internal fun defaultNodeName(spec: VfxNodeSpec): String {
         val idPath = ComponentDescriptorRegistry.idFor(spec::class)?.path?.substringAfterLast('/')
@@ -134,7 +76,6 @@ internal object VfxBranch {
     internal fun singleNodePrefab(spec: VfxNodeSpec, name: String = defaultNodeName(spec)): ScenePrefab =
         Scene(SceneContext.CLIENT_DATA).use { scene ->
             val root = scene.create("effect")
-            root.attach(VfxComponent(), id = clockId)
             val node = root.create(name.ifBlank { "Node" })
             defaultTransform(spec).let { t ->
                 node.localTransform.setCompositionOf(t.position, eulerRotationXyz(t.rotation), t.scale)

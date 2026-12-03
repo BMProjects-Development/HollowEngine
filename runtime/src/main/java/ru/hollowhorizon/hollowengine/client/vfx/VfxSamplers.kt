@@ -47,14 +47,6 @@ class VfxColorSampler(private val eval: (VfxEvalContext, MutableColor) -> Unit) 
 }
 
 /**
- * What a timeline track writes for one property of one node.
- */
-class VfxDrive(channels: Int) {
-    val active = BooleanArray(channels)
-    val values = FloatArray(channels)
-}
-
-/**
  * How a range is read.
  *
  * A value read once per particle can simply draw a fresh number. A value read every step cannot, a
@@ -107,61 +99,40 @@ object VfxSamplers {
         default: Float = 0f,
         range: VfxRangeMode = VfxRangeMode.FRESH,
         salt: Int = 0,
-        drive: VfxDrive? = null,
     ) = VfxVec3Sampler(
-        driven(scalar(value.x, expressions, default, range, salt), drive, 0),
-        driven(scalar(value.y, expressions, default, range, salt + 1), drive, 1),
-        driven(scalar(value.z, expressions, default, range, salt + 2), drive, 2),
+        scalar(value.x, expressions, default, range, salt),
+        scalar(value.y, expressions, default, range, salt + 1),
+        scalar(value.z, expressions, default, range, salt + 2),
     )
 
     fun color(
         value: VfxColorValue,
         expressions: VfxExpressions,
         salt: Int = 0,
-        drive: VfxDrive? = null,
-    ): VfxColorSampler {
-        val authored = authoredColor(value, expressions, salt)
-        if (drive == null) return authored
-        return VfxColorSampler { context, into ->
-            authored.eval(context, into)
-            if (drive.active[0]) into.r = drive.values[0]
-            if (drive.active[1]) into.g = drive.values[1]
-            if (drive.active[2]) into.b = drive.values[2]
-            if (drive.active[3]) into.a = drive.values[3]
+    ): VfxColorSampler = when (value) {
+        is VfxColorValue.Solid -> {
+            val color = value.color
+            VfxColorSampler { _, into -> into.set(color.r, color.g, color.b, color.a) }
         }
-    }
 
-    private fun authoredColor(value: VfxColorValue, expressions: VfxExpressions, salt: Int): VfxColorSampler =
-        when (value) {
-            is VfxColorValue.Solid -> {
-                val color = value.color
-                VfxColorSampler { _, into -> into.set(color.r, color.g, color.b, color.a) }
-            }
-
-            is VfxColorValue.Gradient -> {
-                val gradient = value.gradient
-                val axis = axis(value.input)
-                VfxColorSampler { context, into ->
-                    val stop = gradient.colorAt(axis.eval(context))
-                    into.set(stop.r, stop.g, stop.b, stop.a)
-                }
-            }
-
-            is VfxColorValue.Channels -> {
-                val r = scalar(value.r, expressions, 1f, VfxRangeMode.PER_PARTICLE, salt)
-                val g = scalar(value.g, expressions, 1f, VfxRangeMode.PER_PARTICLE, salt + 1)
-                val b = scalar(value.b, expressions, 1f, VfxRangeMode.PER_PARTICLE, salt + 2)
-                val a = scalar(value.a, expressions, 1f, VfxRangeMode.PER_PARTICLE, salt + 3)
-                VfxColorSampler { context, into ->
-                    into.set(r.eval(context), g.eval(context), b.eval(context), a.eval(context))
-                }
+        is VfxColorValue.Gradient -> {
+            val gradient = value.gradient
+            val axis = axis(value.input)
+            VfxColorSampler { context, into ->
+                val stop = gradient.colorAt(axis.eval(context))
+                into.set(stop.r, stop.g, stop.b, stop.a)
             }
         }
 
-    /** [sampler], unless the timeline has a curve for this channel. */
-    fun driven(sampler: VfxFloatSampler, drive: VfxDrive?, channel: Int = 0): VfxFloatSampler {
-        if (drive == null || channel >= drive.values.size) return sampler
-        return VfxFloatSampler { if (drive.active[channel]) drive.values[channel] else sampler.eval(it) }
+        is VfxColorValue.Channels -> {
+            val r = scalar(value.r, expressions, 1f, VfxRangeMode.PER_PARTICLE, salt)
+            val g = scalar(value.g, expressions, 1f, VfxRangeMode.PER_PARTICLE, salt + 1)
+            val b = scalar(value.b, expressions, 1f, VfxRangeMode.PER_PARTICLE, salt + 2)
+            val a = scalar(value.a, expressions, 1f, VfxRangeMode.PER_PARTICLE, salt + 3)
+            VfxColorSampler { context, into ->
+                into.set(r.eval(context), g.eval(context), b.eval(context), a.eval(context))
+            }
+        }
     }
 
     /** What the horizontal axis of a curve or gradient reads. */
@@ -186,7 +157,7 @@ object VfxSamplers {
         is VfxColorValue.Gradient -> false
         is VfxColorValue.Channels ->
             isFixedPerParticle(value.r) && isFixedPerParticle(value.g) &&
-                    isFixedPerParticle(value.b) && isFixedPerParticle(value.a)
+                isFixedPerParticle(value.b) && isFixedPerParticle(value.a)
     }
 
     /** A number in 0..1 that depends only on the particle seed and [salt]. */

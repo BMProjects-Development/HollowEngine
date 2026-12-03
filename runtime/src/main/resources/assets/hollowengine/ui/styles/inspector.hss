@@ -130,7 +130,9 @@
 
 .insp-section-head:hover { background: $bg-hover; }
 
-.insp-section-head[expanded="true"] { background: $bg-raised; }
+.insp-section-head[expanded="true"] {
+    background: $bg-raised;
+}
 
 .insp-section-head .insp-section-title {
     size: fit fit;
@@ -156,7 +158,15 @@
 }
 
 .insp-section-fold .insp-section-body {
-    padding: 1px 1px 5px 4px;
+    background: alpha($bg-window, 0.55);
+    border-radius: $radius;
+    padding: 5px 6px 6px 6px;
+}
+
+.insp-divider {
+    size: 100% 1px;
+    background: $divider;
+    margin: 4px 0px;
 }
 
 /* ---- fields ---- */
@@ -414,6 +424,40 @@
     size: 100% fit;
     gap: 4px;
     align-items: start start;
+}
+
+.insp-list-card {
+    size: 100% fit;
+    background: $bg-raised;
+    border-radius: $radius;
+}
+
+.insp-list-card-head {
+    size: 100% fit;
+    min-height: 18px;
+    gap: 4px;
+    padding: 2px 5px;
+    align-items: start center;
+    hoverable: true;
+    clickable: true;
+}
+
+.insp-list-card-head:hover { background: $bg-hover; }
+
+.insp-list-card-title {
+    size: fit fit;
+    grow: 1;
+    foreground: $text-strong;
+    font-size: $font-size-small;
+    wrap: false;
+}
+
+.insp-list-card-body {
+    size: 100% fit;
+    gap: 4px;
+    padding: 4px 6px 6px 6px;
+    background: $bg-window;
+    border-radius: $radius;
 }
 
 /* ---- pills, buttons ---- */

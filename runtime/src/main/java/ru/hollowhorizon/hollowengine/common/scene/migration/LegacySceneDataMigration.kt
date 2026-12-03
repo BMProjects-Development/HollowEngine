@@ -11,7 +11,6 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
-import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
 import java.util.UUID
 
 @Serializable
@@ -34,7 +33,6 @@ internal fun applyLegacySceneComponents(root: SceneObject, data: CompoundTag, sy
             NBTFormat.deserialize(LegacyNodePlacement.serializer(), rawData)
         }.getOrNull()
         val effect = rawData.getString("effect").trim()
-        val hasTimeline = rawData.contains("timeline")
         val targetOwner = if (placement != null && placement != LegacyNodePlacement()) {
             val nodeId = UUID.nameUUIDFromBytes("placement:${root.createdId}:$id".toByteArray(Charsets.UTF_8))
             val name = "effect_$id"
@@ -42,22 +40,14 @@ internal fun applyLegacySceneComponents(root: SceneObject, data: CompoundTag, sy
             child.localTransform.set(placement.localTransform())
             child
         } else null
-        if (effect.isNotEmpty() && !hasTimeline) {
+        if (effect.isNotEmpty()) {
             val mounted = targetOwner ?: createUniqueChild(
                 root,
                 effect.substringAfterLast('/').substringBeforeLast('.').ifBlank { "effect" },
             )
             mounted.setSceneSource(SceneSource(effect))
-            direct.remove(key)
-            continue
         }
-        val migrated = entry.copy().apply { putString("type", VfxComponent.TYPE_ID) }
-        if (targetOwner != null) {
-            direct.remove(key)
-            SceneComponentData.apply(targetOwner, CompoundTag().apply { put(key, migrated) }, syncOnly)
-        } else {
-            direct.put(key, migrated)
-        }
+        direct.remove(key)
     }
     SceneComponentData.apply(root, direct, syncOnly)
 }

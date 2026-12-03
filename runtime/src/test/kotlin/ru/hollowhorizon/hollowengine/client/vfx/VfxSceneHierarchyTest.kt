@@ -1,50 +1,22 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
-import net.minecraft.resources.ResourceLocation
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
+import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
+import ru.hollowhorizon.hollowengine.client.models.renderModel
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.render.collectDraws
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.scene.sceneAnimatorComponent
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
-import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
-import ru.hollowhorizon.hollowengine.common.models.Mesh
-import ru.hollowhorizon.hollowengine.common.models.MeshSource
-import ru.hollowhorizon.hollowengine.common.playback.PlaybackSection
-import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
-import ru.hollowhorizon.hollowengine.common.scene.PrefabOp
-import ru.hollowhorizon.hollowengine.common.scene.PrefabSource
-import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
-import ru.hollowhorizon.hollowengine.common.scene.SceneContext
-import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
-import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
-import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
-import ru.hollowhorizon.hollowengine.common.scene.applyTo
-import ru.hollowhorizon.hollowengine.common.scene.editComponentData
+import ru.hollowhorizon.hollowengine.common.animation.*
+import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyVfxMigration
-import ru.hollowhorizon.hollowengine.common.utils.rl
-import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
-import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
-import ru.hollowhorizon.hollowengine.common.vfx.VfxCurves
-import ru.hollowhorizon.hollowengine.common.vfx.VfxEmission
-import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxKey
-import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeCurve
-import ru.hollowhorizon.hollowengine.common.vfx.VfxPlaneSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
-import ru.hollowhorizon.hollowengine.common.vfx.VfxSpawn
-import ru.hollowhorizon.hollowengine.common.vfx.VfxTimelineSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxTrack
-import ru.hollowhorizon.hollowengine.common.vfx.VfxTrackCurve
-import ru.hollowhorizon.hollowengine.common.vfx.VfxValue
-import java.io.ByteArrayOutputStream
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.vfx.*
+import kotlin.test.*
 
 class VfxSceneHierarchyTest {
     private val registeredHandles = ArrayList<ExtensionHandle>()
@@ -53,8 +25,6 @@ class VfxSceneHierarchyTest {
     fun registerDescriptors() {
         registeredHandles += registerVfxDescriptorsForTest(
             Mesh::class.java,
-            VfxComponent::class.java,
-            VfxCurves::class.java,
         )
     }
 
@@ -65,53 +35,70 @@ class VfxSceneHierarchyTest {
     }
 
     @Test
-    fun `compact timeline replacement clears inherited collections on reopen`() {
-        fun clock(spec: VfxTimelineSpec) = PrefabOp.SetComponent(
-            id = VfxBranch.clockId,
-            component = checkNotNull(SceneComponentData.encode(VfxComponent(timeline = spec), enabled = true)),
-        )
+    fun `standalone emitter and renderer on a plain SceneObject simulate and submit to VfxRenderBucket`() {
+        Scene(ClientSceneContext()).use { scene ->
+            val prop = scene.create("torch")
+            prop.localTransform.translate(4f, 1f, 0f)
+            val emitterNode = prop.create("sparks")
+            emitterNode.attach(
+                VfxEmitterSpec(
+                    emission = VfxEmission(rate = VfxValue.Const(40f), burst = 5, maxParticles = 64),
+                    spawn = VfxSpawn(lifetime = VfxValue.Const(2f), speed = VfxValue.ZERO),
+                ),
+                id = VfxBranch.settingsId,
+            )
+            val planeNode = emitterNode.create("quad")
+            planeNode.attach(VfxPlaneSpec(), id = VfxBranch.settingsId)
+            planeNode.attach(Mesh(BuiltInMeshIds.PLANE), id = VfxBranch.meshId)
 
-        val inherited = VfxTimelineSpec(
-            duration = 10f,
-            loop = false,
-            tracks = listOf(VfxTrack(node = "missing")),
-            events = listOf(TimelineEvent(name = "start", time = 2f)),
-            sections = listOf(PlaybackSection(id = "intro", start = 1f, end = 5f)),
-        )
-        val base = ScenePrefab.of(ops = listOf(clock(inherited)))
-        val baseId = "test_vfx_defaults:base".rl
-        val source = object : PrefabSource {
-            override val namespace = baseId.namespace
-            override fun list() = listOf(baseId)
-            override fun read(id: ResourceLocation): ScenePrefab? = base.takeIf { id == baseId }
-        }
+            val runtime = assertNotNull(scene.vfxEffects)
+            runtime.update(0.2f)
+            assertTrue(runtime.particleCount >= 5)
 
-        ScenePrefabs.register(source)
-        try {
-            val child = ScenePrefab.of(base = baseId.toString())
-            val replacement = VfxTimelineSpec(duration = 7f)
-            val override = clock(replacement)
-            val data = override.component.getCompound("data")
-            assertEquals(setOf("timeline"), data.allKeys)
-            assertEquals(setOf("duration"), data.getCompound("timeline").allKeys)
-            val saved = ByteArrayOutputStream().also { child.withOp(override).write(it) }
-            val reopened = VfxBranch.read(saved.toByteArray())
+            val frame = RenderFrame(isPreview = true)
+            scene.collectDraws(frame, Matrix4f())
+            val bucket = assertNotNull(frame.vfxOrNull())
+            assertTrue(bucket.entries.any { it.behavior.owner === planeNode })
 
-            Scene(SceneContext.CLIENT_DATA).use { scene ->
-                val inheriting = scene.create("inheriting")
-                val overriding = scene.create("overriding")
-                child.applyTo(inheriting, syncOnly = false, preserveIds = true)
-                reopened.applyTo(overriding, syncOnly = false, preserveIds = true)
-                assertEquals(inherited, VfxBranch.clock(inheriting)?.timeline)
-                assertEquals(replacement, VfxBranch.clock(overriding)?.timeline)
-            }
-        } finally {
-            ScenePrefabs.unregister(source.namespace)
+            val draws = VfxDrawList()
+            runtime.collect(draws, Matrix4f())
+            assertTrue(draws.quads.isNotEmpty())
         }
     }
 
     @Test
-    fun `a legacy asset resolves its timeline and draws through the scene transform`() {
+    fun `standalone emitter attached to a 3D model bone follows bone animation`() {
+        renderModel(
+            NodeDefinition(0, "hand", mutableListOf(), TrsTransformF().translate(3f, 0f, 0f)),
+        ).use { model ->
+            val bone = model.sceneRoot.children.single()
+            val emitterNode = bone.create("aura")
+            emitterNode.attach(
+                VfxEmitterSpec(
+                    emission = VfxEmission(rate = VfxValue.Const(30f), burst = 3),
+                    spawn = VfxSpawn(lifetime = VfxValue.Const(2f), speed = VfxValue.ZERO),
+                ),
+                id = VfxBranch.settingsId,
+            )
+            val planeNode = emitterNode.create("plane")
+            planeNode.attach(VfxPlaneSpec(), id = VfxBranch.settingsId)
+
+            val runtime = assertNotNull(model.sceneRoot.scene.vfxEffects)
+            runtime.update(0.1f)
+            val emitter = assertNotNull(emitterNode.vfxEmitter())
+            assertEquals(3f, emitter.worldMatrix.m03, 1e-4f)
+            assertTrue(runtime.particleCount >= 3)
+
+            bone.localTransform.translation.set(9f, 2f, 0f)
+            bone.markPoseDirty()
+            runtime.update(0.1f)
+            assertEquals(9f, emitter.worldMatrix.m03, 1e-4f)
+            assertEquals(2f, emitter.worldMatrix.m13, 1e-4f)
+        }
+    }
+
+    @Test
+    fun `a legacy asset migrates its timeline into AnimatorComponent and draws through the scene transform`() {
         val legacyJson = """
             {
               "nodes": [
@@ -144,43 +131,49 @@ class VfxSceneHierarchyTest {
             }
         """.trimIndent()
         val prefab = LegacyVfxMigration.readLegacyPrefab(legacyJson.encodeToByteArray())
-        VfxEffect.fromPrefab(prefab, "scene-test").use { effect ->
-            effect.update(0f)
-            val parent = effect.branchNodes.first { it.name == "group" }
-            val plane = effect.branchNodes.first { it.name == "plane" }
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("effect")
+            prefab.applyTo(root)
+            val animator = assertNotNull(root.sceneAnimatorComponent())
+            animator.advance(AnimatorEvaluationContext().apply { time = 0f }, frame = 1L)
+            val runtime = assertNotNull(scene.vfxEffects)
+            runtime.update(0f)
+
+            val parent = assertNotNull(root.children.firstOrNull { it.name == "group" })
+            val plane = assertNotNull(parent.children.firstOrNull { it.name == "plane" })
             val planeBehavior = assertNotNull(plane.vfxBehavior())
             val address = plane.address
             assertSame(parent, plane.parent)
-            assertSame(plane, effect.owner.scene.resolve(address))
-            assertEquals(6f, planeBehavior.worldMatrix.m03)
-            assertEquals(3f, plane.localTransform.translation.x)
-            val version = plane.worldVersion
+            assertSame(plane, scene.resolve(address))
+            assertEquals(6f, planeBehavior.worldMatrix.m03, 1e-4f)
+            assertEquals(3f, plane.localTransform.translation.x, 1e-4f)
+
             val draws = VfxDrawList()
-            effect.collect(draws, Matrix4f())
-            assertEquals(planeBehavior.worldMatrix.m03, draws.quads.single().batch.matrix.m30())
+            runtime.collect(draws, Matrix4f())
+            assertEquals(planeBehavior.worldMatrix.m03, draws.quads.single().batch.matrix.m30(), 1e-4f)
+
             val binding = assertNotNull(VfxBranch.meshBinding(plane))
             val mesh = plane.component(binding) as Mesh
             assertEquals(BuiltInMeshIds.PLANE, mesh.meshId)
             val edit = SceneEdit.Component(
                 plane.address, binding, plane.editComponentData(binding, syncOnly = false),
-                SceneComponentData.encode(mesh.copy(source = MeshSource.Procedural(BuiltInMeshIds.CUBE.toString())), enabled = true),
+                SceneComponentData.encode(
+                    mesh.copy(source = MeshSource.Procedural(BuiltInMeshIds.CUBE.toString())),
+                    enabled = true
+                ),
             )
-            assertTrue(edit.applyTo(effect.owner))
+            assertTrue(edit.applyTo(root))
             draws.clear()
-            effect.collect(draws, Matrix4f())
+            runtime.collect(draws, Matrix4f())
             assertTrue(draws.quads.isEmpty())
             assertEquals(BuiltInMeshIds.CUBE, draws.meshes.single().geometry.id)
-            assertTrue(edit.inverse().applyTo(effect.owner))
+            assertTrue(edit.inverse().applyTo(root))
             assertEquals(BuiltInMeshIds.PLANE, (plane.component(binding) as Mesh).meshId)
 
-            val stableRevision = plane.scene.revision
-            effect.update(0f)
-            assertEquals(version, plane.worldVersion)
-            assertEquals(stableRevision, plane.scene.revision)
             parent.localTransform.translate(2f, 0f, 0f)
-            effect.repose()
-            assertSame(plane, effect.owner.scene.resolve(address))
-            assertEquals(8f, planeBehavior.worldMatrix.m03)
+            runtime.repose()
+            assertSame(plane, scene.resolve(address))
+            assertEquals(8f, planeBehavior.worldMatrix.m03, 1e-4f)
         }
     }
 
@@ -188,7 +181,6 @@ class VfxSceneHierarchyTest {
     fun `disabling a group pauses its emitter and particles keep a single template node`() {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("effect")
-            root.attach(VfxComponent(), id = VfxBranch.clockId)
             val group = root.create("group")
             val emitterNode = group.create("emitter")
             emitterNode.attach(
@@ -202,28 +194,26 @@ class VfxSceneHierarchyTest {
             planeNode.attach(VfxPlaneSpec(), id = VfxBranch.settingsId)
             planeNode.attach(Mesh(BuiltInMeshIds.PLANE), id = VfxBranch.meshId)
 
-            val effect = assertNotNull(root.vfxEffect())
-            effect.update(0.25f)
+            val runtime = assertNotNull(scene.vfxEffects)
+            runtime.update(0.25f)
             val emitter = assertNotNull(emitterNode.vfxEmitter())
             val plane = assertNotNull(planeNode.vfxBehavior())
-            val particleCount = effect.particleCount
+            val particleCount = runtime.particleCount
             assertTrue(particleCount > 0)
             assertSame(emitterNode, planeNode.parent)
             assertSame(planeNode, emitterNode.children.single())
-            assertEquals(3, effect.branchNodes.size)
 
             group.setEnabled(false)
-            effect.repose()
+            runtime.repose()
             assertFalse(plane.isNodeActive)
             val age = emitter.age
-            effect.update(0.5f)
+            runtime.update(0.5f)
             assertEquals(age, emitter.age)
-            assertEquals(particleCount, effect.particleCount)
+            assertEquals(particleCount, runtime.particleCount)
             group.setEnabled(true)
-            effect.repose()
-            effect.update(0.5f)
-            assertTrue(effect.particleCount > particleCount)
-            assertEquals(3, effect.branchNodes.size)
+            runtime.repose()
+            runtime.update(0.5f)
+            assertTrue(runtime.particleCount > particleCount)
         }
     }
 
@@ -231,7 +221,6 @@ class VfxSceneHierarchyTest {
     fun `editing one VFX child spec preserves live particles on unrelated sibling emitters`() {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("effect")
-            root.attach(VfxComponent(), id = VfxBranch.clockId)
 
             val firstNode = root.create("first")
             firstNode.attach(
@@ -251,8 +240,8 @@ class VfxSceneHierarchyTest {
                 id = VfxBranch.settingsId,
             )
 
-            val effect = assertNotNull(root.vfxEffect())
-            effect.update(0.25f)
+            val runtime = assertNotNull(scene.vfxEffects)
+            runtime.update(0.25f)
             val firstEmitter = assertNotNull(firstNode.vfxEmitter())
             val beforeParticles = firstEmitter.particles.count
             val beforeAge = firstEmitter.age
@@ -265,7 +254,7 @@ class VfxSceneHierarchyTest {
                     spawn = VfxSpawn(lifetime = VfxValue.Const(3f)),
                 ),
             )
-            effect.update(0.1f)
+            runtime.update(0.1f)
             assertSame(firstEmitter, firstNode.vfxEmitter())
             assertTrue(firstEmitter.particles.count >= beforeParticles)
             assertTrue(firstEmitter.age > beforeAge)
@@ -273,81 +262,52 @@ class VfxSceneHierarchyTest {
     }
 
     @Test
-    fun `stored enabled tracks activate a disabled group and emitter only on their on intervals`() {
-        Scene(ClientSceneContext()).use { scene ->
-            val root = scene.create("effect")
-            root.attach(VfxComponent(), id = VfxBranch.clockId)
-            val group = root.create("group")
-            val node = group.create("emitter")
-            node.attach(VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.Const(40f))))
-            val keys = listOf(VfxKey(0f, 1f), VfxKey(0.5f, 0f), VfxKey(1f, 1f), VfxKey(1.5f, 0f))
-            val curve = VfxNodeCurve(VfxProperty.ENABLED, listOf(VfxTrackCurve(keys = keys)))
-            for (target in listOf(group, node)) {
-                target.attach(VfxCurves(listOf(curve)))
-                target.setEnabled(false)
-            }
-
-            VfxEffect.fromPrefab(ScenePrefab.capture(root), "scene-test:enabled").use { effect ->
-                val emitter = effect.emitters.single()
-                effect.update(0.35f)
-                assertTrue(emitter.isNodeActive)
-                assertTrue(emitter.particles.count > 0)
-                val beforeOff = emitter.age
-                effect.update(0.30f)
-                assertFalse(emitter.isNodeActive)
-                assertEquals(beforeOff, emitter.age)
-
-                effect.update(0.5f)
-                assertTrue(emitter.isNodeActive)
-                assertTrue(emitter.age > beforeOff)
-                val afterOn = emitter.age
-                effect.update(0.45f)
-                assertFalse(emitter.isNodeActive)
-                assertEquals(afterOn, emitter.age)
-                assertFalse(emitter.owner.enabled)
-            }
-        }
-    }
-
-    @Test
-    fun `timeline writes directly to live nodes and leaves their state on detach`() {
-        Scene(ClientSceneContext()).use { scene ->
-            val root = scene.create("effect")
-            val clockId = root.attach(VfxComponent(), id = VfxBranch.clockId)
-            val marker = root.create("marker")
-            marker.localTransform.translate(1f, 0f, 0f)
-            marker.attach(VfxPlaneSpec(), id = VfxBranch.settingsId)
-            marker.attach(
-                VfxCurves(
-                    listOf(
-                        VfxNodeCurve(
-                            VfxProperty.POSITION,
-                            listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 5f)))),
-                        ),
-                        VfxNodeCurve(
-                            VfxProperty.ENABLED,
-                            listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 0f)))),
+    fun `authored visibility track on AnimatorComponent toggles standalone emitter visibility`() {
+        val animId = "test:vfx_visibility.anim"
+        val asset = AnimationAsset(
+            duration = 2f,
+            nodes = listOf(
+                NodeAnimationTrack(
+                    node = "emitter",
+                    property = NodeTrackProperty.VISIBLE,
+                    curves = listOf(
+                        TrackCurve(
+                            keys = listOf(
+                                CurveKey(0f, 1f),
+                                CurveKey(0.5f, 0f),
+                                CurveKey(1f, 1f),
+                            ),
                         ),
                     ),
+                    path = listOf(ScenePathSegment("group"), ScenePathSegment("emitter")),
                 ),
-                id = VfxBranch.curvesId,
-            )
+            ),
+        )
+        AnimationAssets.put(animId, asset)
+        try {
+            Scene(ClientSceneContext()).use { scene ->
+                val root = scene.create("effect")
+                val group = root.create("group")
+                val node = group.create("emitter")
+                node.attach(VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.Const(40f))))
+                root.attach(
+                    AnimatorComponent(
+                        layers = listOf(ClipAnimationLayerSpec(id = "vis", animation = animId)),
+                    ),
+                )
 
-            val effect = assertNotNull(root.vfxEffect())
-            effect.update(0f)
+                val animator = assertNotNull(root.sceneAnimatorComponent())
+                animator.advance(AnimatorEvaluationContext().apply { time = 0f }, frame = 1L)
+                assertTrue(node.isVisible)
 
-            assertEquals(5f, marker.worldTransform.getTranslation().x, 1e-4f)
-            assertFalse(marker.enabled)
-            assertEquals(5f, marker.localTransform.translation.x, 1e-4f)
+                animator.advance(AnimatorEvaluationContext().apply { time = 12f }, frame = 2L) // 0.6s
+                assertFalse(node.isVisible)
 
-            marker.setEnabled(true)
-            assertTrue(marker.enabled)
-            effect.update(0f)
-            assertFalse(marker.enabled)
-
-            root.detach(clockId)
-            assertEquals(5f, marker.worldTransform.getTranslation().x, 1e-4f)
-            assertFalse(marker.enabled)
+                animator.advance(AnimatorEvaluationContext().apply { time = 22f }, frame = 3L) // 1.1s
+                assertTrue(node.isVisible)
+            }
+        } finally {
+            AnimationAssets.put(animId, AnimationAsset())
         }
     }
 }

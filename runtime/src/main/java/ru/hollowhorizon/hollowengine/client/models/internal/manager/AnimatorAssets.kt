@@ -24,6 +24,8 @@ object AnimatorAssets {
 
     fun get(id: ResourceLocation?): Animator? = assets[id]
 
+    fun ids(): List<String> = assets.keys.map { it.toString() }.sorted()
+
     /**
      * Re-reads every `.animator` in the pack; code-registered animators are left alone.
      */

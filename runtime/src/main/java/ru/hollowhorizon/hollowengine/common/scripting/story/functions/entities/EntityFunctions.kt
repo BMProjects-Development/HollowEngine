@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.common.scripting.story.functions.entities
 
 import kotlinx.coroutines.delay
 import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.common.animation.AnimationPlayback
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAnimation
 import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
@@ -33,6 +34,7 @@ infix fun Entity.playClamped(@EditorAnimation animation: String) = play(animatio
 infix fun Entity.playPingPong(@EditorAnimation animation: String) = play(animation, playMode = AnimationPlayMode.PingPong)
 
 fun Entity.stopAnimation(@EditorAnimation animation: String, fadeOut: Double = 0.33) {
+    AnimationPlayback.stop(this, animation, fadeOut.toFloat())
     NpcAnimationRuntime.apply(
         entity = this,
         from = animation,

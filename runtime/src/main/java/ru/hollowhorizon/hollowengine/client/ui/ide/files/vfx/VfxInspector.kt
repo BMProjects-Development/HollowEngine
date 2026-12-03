@@ -64,11 +64,16 @@ internal fun NodeHead(
     rendererBadge: Boolean,
     underEmitter: Boolean,
     fieldKey: String,
+    icon: String? = null,
+    subtitle: String? = null,
     onEnabled: (Boolean) -> Unit,
     onRename: (String) -> Unit,
 ) {
     var draft by remember(fieldKey, name) { mutableStateOf(name) }
     Row(tags = listOf("vfx-node-head")) {
+        if (icon != null) {
+            Image(icon, tags = listOf("insp-icon"))
+        }
         Checkbox(
             checked = enabled,
             id = "vfx-node-enabled-$fieldKey",
@@ -89,6 +94,9 @@ internal fun NodeHead(
                 onRename(typed)
             },
         )
+        if (!subtitle.isNullOrBlank()) {
+            Text(subtitle, tags = listOf("insp-subtitle"))
+        }
         if (rendererBadge) {
             Image(
                 if (underEmitter) VfxIcons.PARTICLE else VfxIcons.SPAWN_ONCE,
@@ -111,14 +119,14 @@ private fun ParticleFields(document: VfxNodeEditing, state: VfxInspectorState, n
     Folding(state, "particle", vfxText("section_particle"), VfxIcons.PARTICLE) {
         if (node !is VfxTrailSpec) {
             ToggleRow(vfxText("uniform_size"), look.uniformSize) { update(look.copy(uniformSize = it)) }
-            VfxVec3Row(vfxText("size"), look.size, VfxProperty.SIZE, vfxText("size_hint"), uniform = look.uniformSize) {
+            VfxVec3Row(vfxText("size"), look.size, "particle.size", vfxText("size_hint"), uniform = look.uniformSize) {
                 update(look.copy(size = it))
             }
-            VfxVec3Row(vfxText("spin"), look.rotation, VfxProperty.SPIN, vfxText("spin_hint")) {
+            VfxVec3Row(vfxText("spin"), look.rotation, "particle.rotation", vfxText("spin_hint")) {
                 update(look.copy(rotation = it))
             }
         }
-        VfxColorRow(vfxText("color"), look.color, VfxProperty.COLOR, vfxText("color_hint")) {
+        VfxColorRow(vfxText("color"), look.color, "particle.color", vfxText("color_hint")) {
             update(look.copy(color = it))
         }
     }

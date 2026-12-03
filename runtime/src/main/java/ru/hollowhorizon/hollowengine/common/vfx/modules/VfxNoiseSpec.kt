@@ -2,9 +2,7 @@ package ru.hollowhorizon.hollowengine.common.vfx.modules
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatableKind
 import ru.hollowhorizon.hollowengine.common.vfx.VfxValue
-import ru.hollowhorizon.hollowengine.common.vfx.constantOr
 import ru.hollowhorizon.hollowengine.common.vfx.sources
 
 /**
@@ -27,13 +25,4 @@ data class VfxNoiseSpec(
     override fun withEnabled(enabled: Boolean) = copy(enabled = enabled)
 
     override fun expressions(): List<String> = strength.sources() + frequency.sources()
-
-    override fun animatables() = listOf(
-        VfxModuleAnimatable("strength", "hollowengine.gui.vfx.strength", VfxAnimatableKind.FLOAT) {
-            floatArrayOf((it as VfxNoiseSpec).strength.constantOr(0f))
-        },
-        VfxModuleAnimatable("frequency", "hollowengine.gui.vfx.frequency", VfxAnimatableKind.FLOAT) {
-            floatArrayOf((it as VfxNoiseSpec).frequency.constantOr(0.5f))
-        },
-    )
 }

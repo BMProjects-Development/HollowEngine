@@ -6,7 +6,6 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.AutoFields
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentJson
 import ru.hollowhorizon.hollowengine.client.ui.inspector.SoundSourceField
 import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
-import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import ru.hollowhorizon.hollowengine.common.vfx.VfxSoundSpec
 
 /** What a sound node plays and how loud, then how it plays, the same as any sound's. */
@@ -22,10 +21,10 @@ internal fun SoundFields(document: VfxNodeEditing, state: VfxInspectorState, sou
         ) {
             document.replace(sound.copy(source = it))
         }
-        VfxValueRow(vfxText("sound_volume"), sound.volume, VfxProperty.SOUND_VOLUME, vfxText("sound_volume_hint")) {
+        VfxValueRow(vfxText("sound_volume"), sound.volume, "volume", vfxText("sound_volume_hint")) {
             document.replace(sound.copy(volume = it))
         }
-        VfxValueRow(vfxText("sound_pitch"), sound.pitch, VfxProperty.SOUND_PITCH, vfxText("sound_pitch_hint")) {
+        VfxValueRow(vfxText("sound_pitch"), sound.pitch, "pitch", vfxText("sound_pitch_hint")) {
             document.replace(sound.copy(pitch = it))
         }
     }

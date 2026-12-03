@@ -73,7 +73,7 @@ class ModelAnimator {
             context.variableDefaults = target.molangDefaults
             context.temporaries.clear()
             context.deltaTime = deltaSeconds(context.time)
-            context.montages.clear()
+            context.animations.clear()
         }
         if (isEmpty) return
 

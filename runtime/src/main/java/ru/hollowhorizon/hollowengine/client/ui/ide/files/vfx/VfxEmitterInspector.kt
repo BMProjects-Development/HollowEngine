@@ -31,7 +31,7 @@ internal fun EmitterFields(
             }
             return@Folding
         }
-        VfxValueRow(vfxText("rate"), emission.rate, VfxProperty.RATE, vfxText("rate_hint")) {
+        VfxValueRow(vfxText("rate"), emission.rate, "emission.rate", vfxText("rate_hint")) {
             document.replace(emitter.copy(emission = emission.copy(rate = it)))
         }
         VfxIntRow(vfxText("burst"), emission.burst, vfxText("burst_hint"), min = 0, max = 4096) {
@@ -57,19 +57,19 @@ internal fun EmitterFields(
 
     val spawn = emitter.spawn
     Folding(state, "spawn", vfxText("section_spawn"), VfxIcons.SPAWN) {
-        VfxValueRow(vfxText("lifetime"), spawn.lifetime, VfxProperty.LIFETIME, vfxText("lifetime_hint")) {
+        VfxValueRow(vfxText("lifetime"), spawn.lifetime, "spawn.lifetime", vfxText("lifetime_hint")) {
             document.replace(emitter.copy(spawn = spawn.copy(lifetime = it)))
         }
-        VfxValueRow(vfxText("speed"), spawn.speed, VfxProperty.SPEED, vfxText("speed_hint")) {
+        VfxValueRow(vfxText("speed"), spawn.speed, "spawn.speed", vfxText("speed_hint")) {
             document.replace(emitter.copy(spawn = spawn.copy(speed = it)))
         }
-        VfxVec3Row(vfxText("spawn_offset"), spawn.offset, VfxProperty.OFFSET, vfxText("spawn_offset_hint")) {
+        VfxVec3Row(vfxText("spawn_offset"), spawn.offset, "spawn.offset", vfxText("spawn_offset_hint")) {
             document.replace(emitter.copy(spawn = spawn.copy(offset = it)))
         }
         VfxValueRow(
             vfxText("inherit_velocity"),
             spawn.inheritVelocity,
-            VfxProperty.INHERIT_VELOCITY,
+            "spawn.inheritVelocity",
             vfxText("inherit_velocity_hint"),
         ) {
             document.replace(emitter.copy(spawn = spawn.copy(inheritVelocity = it)))
@@ -78,10 +78,10 @@ internal fun EmitterFields(
 
     val motion = emitter.motion
     Folding(state, "motion", vfxText("section_motion"), VfxIcons.MOTION) {
-        VfxValueRow(vfxText("gravity"), motion.gravity, VfxProperty.GRAVITY, vfxText("gravity_hint")) {
+        VfxValueRow(vfxText("gravity"), motion.gravity, "motion.gravity", vfxText("gravity_hint")) {
             document.replace(emitter.copy(motion = motion.copy(gravity = it)))
         }
-        VfxValueRow(vfxText("drag"), motion.drag, VfxProperty.DRAG, vfxText("drag_hint")) {
+        VfxValueRow(vfxText("drag"), motion.drag, "motion.drag", vfxText("drag_hint")) {
             document.replace(emitter.copy(motion = motion.copy(drag = it)))
         }
     }
@@ -142,23 +142,23 @@ private fun ShapeFields(document: VfxNodeEditing, state: VfxInspectorState, emit
 
         val round = shape.kind == VfxShapeKind.SPHERE || shape.kind == VfxShapeKind.CONE || shape.kind == VfxShapeKind.DISC
         if (round) {
-            VfxValueRow(vfxText("radius"), shape.radius, VfxProperty.SHAPE_RADIUS) { update(shape.copy(radius = it)) }
-            VfxValueRow(vfxText("thickness"), shape.thickness, VfxProperty.SHAPE_THICKNESS, vfxText("thickness_hint")) {
+            VfxValueRow(vfxText("radius"), shape.radius, "shape.radius") { update(shape.copy(radius = it)) }
+            VfxValueRow(vfxText("thickness"), shape.thickness, "shape.thickness", vfxText("thickness_hint")) {
                 update(shape.copy(thickness = it))
             }
         }
         if (shape.kind == VfxShapeKind.CONE) {
-            VfxValueRow(vfxText("angle"), shape.angle, VfxProperty.SHAPE_ANGLE, vfxText("angle_hint")) {
+            VfxValueRow(vfxText("angle"), shape.angle, "shape.angle", vfxText("angle_hint")) {
                 update(shape.copy(angle = it))
             }
         }
         if (shape.kind == VfxShapeKind.BOX) {
-            VfxVec3Row(vfxText("extents"), shape.extents, VfxProperty.SHAPE_EXTENTS, vfxText("extents_hint")) {
+            VfxVec3Row(vfxText("extents"), shape.extents, "shape.extents", vfxText("extents_hint")) {
                 update(shape.copy(extents = it))
             }
         }
         if (shape.kind == VfxShapeKind.LINE) {
-            VfxVec3Row(vfxText("line_end"), shape.extents, VfxProperty.SHAPE_EXTENTS, vfxText("line_end_hint")) {
+            VfxVec3Row(vfxText("line_end"), shape.extents, "shape.extents", vfxText("line_end_hint")) {
                 update(shape.copy(extents = it))
             }
         }

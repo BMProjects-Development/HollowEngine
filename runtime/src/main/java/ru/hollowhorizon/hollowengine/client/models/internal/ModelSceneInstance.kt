@@ -20,6 +20,7 @@ class ModelSceneInstance private constructor(
     private var imported = LinkedHashMap<Int, SceneObject>()
     private var authoredConstraintsApplied = false
     private var target: PoseTarget? = null
+    private var targetRevision: Int = Int.MIN_VALUE
 
     /** Imported pose nodes in hierarchy order, including loader-generated transforms. */
     val poseNodes: Collection<SceneObject> get() = imported.values
@@ -29,15 +30,23 @@ class ModelSceneInstance private constructor(
         if (imported[index] !== node) return
         imported.remove(index)
         target = null
+        targetRevision = Int.MIN_VALUE
     }
 
-    /** Animation target backed by this instance's scene objects. */
-    fun poseTarget(): PoseTarget = target ?: PoseTarget(
-        imported,
-        model.animationsByName,
-        molangDefaults = model.molangDefaults,
-        root = root
-    ).also { target = it }
+    /** Unified hierarchy [PoseTarget] backed by this instance's model bones and attached scene nodes. */
+    fun poseTarget(): PoseTarget {
+        val existing = target
+        if (existing != null && targetRevision == root.branchRevision) return existing
+        return PoseTarget.forHierarchy(
+            root = root,
+            animations = model.animationsByName,
+            molangDefaults = model.molangDefaults,
+            includeRoot = false,
+        ).also {
+            target = it
+            targetRevision = root.branchRevision
+        }
+    }
 
     fun node(path: List<ScenePathSegment>): SceneObject? =
         root.scene.resolve(SceneAddress(checkNotNull(root.createdId), path))
@@ -132,6 +141,7 @@ class ModelSceneInstance private constructor(
         this.model = replacement
         imported = next
         target = null
+        targetRevision = Int.MIN_VALUE
         authoredConstraintsApplied = false
         failures.throwIfAny()
         return removed
@@ -184,6 +194,7 @@ class ModelSceneInstance private constructor(
         if (root.isRemoved || root.scene.isClosed) {
             imported.clear()
             target = null
+        targetRevision = Int.MIN_VALUE
             model = Model.EMPTY
             authoredConstraintsApplied = false
             return
@@ -205,6 +216,7 @@ class ModelSceneInstance private constructor(
         }
         imported.clear()
         target = null
+        targetRevision = Int.MIN_VALUE
         model = Model.EMPTY
         authoredConstraintsApplied = false
         root.hasMountedModel = false

@@ -10,7 +10,6 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
-import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import ru.hollowhorizon.hollowengine.common.vfx.VfxSimulationSpace
 import ru.hollowhorizon.hollowengine.common.vfx.modules.*
 import kotlin.reflect.KClass
@@ -96,7 +95,7 @@ private fun ModuleFields(
     module: VfxModuleSpec,
 ) {
     fun replace(next: VfxModuleSpec) = document.replaceModule(emitter, index, next)
-    fun property(field: String) = VfxProperty.module(module.id, field)
+    fun property(field: String) = "modules.$index.$field"
 
     when (module) {
         is VfxVelocityOverLifetimeSpec -> {
