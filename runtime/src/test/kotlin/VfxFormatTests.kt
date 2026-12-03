@@ -33,6 +33,9 @@ import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackAction
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackRule
+import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
+import ru.hollowhorizon.hollowengine.common.utils.ColorGradientStop
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSection
 import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -423,8 +426,8 @@ class VfxFormatTests {
                 color = VfxColorValue.Gradient(
                     ColorGradient(
                         listOf(
-                            ColorGradientStop(0f, Rgba(1f, 1f, 1f, 1f)),
-                            ColorGradientStop(1f, Rgba(1f, 0.2f, 0f, 0f)),
+                            ColorGradientStop(0f, Color(1f, 1f, 1f, 1f)),
+                            ColorGradientStop(1f, Color(1f, 0.2f, 0f, 0f)),
                         ),
                     ),
                 ),
@@ -443,7 +446,7 @@ class VfxFormatTests {
             material = VfxMaterialSpec(
                 shader = "hollowengine:vfx/force_field",
                 uniforms = listOf(
-                    VfxUniformSpec("FieldColor", VfxUniformValue.Color(VfxColorValue.Solid(Rgba(0.3f, 0.7f, 1f)))),
+                    VfxUniformSpec("FieldColor", VfxUniformValue.Color(VfxColorValue.Solid(Color(0.3f, 0.7f, 1f)))),
                     VfxUniformSpec("FresnelPower", VfxUniformValue.Scalar(VfxValue.Expr("2 + n.camera_distance"))),
                     VfxUniformSpec("Offset", VfxUniformValue.Vector(VfxVec3Value.all(0.5f))),
                 ),

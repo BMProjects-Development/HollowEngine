@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
+import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -265,7 +266,7 @@ class CutsceneTest {
         val curve = playback.weather.curves.first()
         val clear = playback.timeline.setKey(curve, 0f, CutsceneWeather.CLEAR.value)
         playback.timeline.setKey(curve, 10f, CutsceneWeather.THUNDER.value)
-        clear.interpolation = KeyInterpolation.BEZIER
+        clear.interpolation = CurveInterpolation.BEZIER
 
         assertEquals(CutsceneWeather.CLEAR, playback.weather.valueAt(9.99f))
         assertEquals(CutsceneWeather.THUNDER, playback.weather.valueAt(10f))
@@ -276,7 +277,7 @@ class CutsceneTest {
         val playback = CutscenePlaybackController()
         val timeCurve = playback.timeOfDay.curves.first()
         val weatherCurve = playback.weather.curves.first()
-        playback.timeline.setKey(timeCurve, 0f, 6_000f).interpolation = KeyInterpolation.LINEAR
+        playback.timeline.setKey(timeCurve, 0f, 6_000f).interpolation = CurveInterpolation.LINEAR
         playback.timeline.setKey(timeCurve, 10f, 18_000f)
         playback.timeline.setKey(weatherCurve, 0f, CutsceneWeather.CLEAR.value)
         playback.timeline.setKey(weatherCurve, 5f, CutsceneWeather.RAIN.value)

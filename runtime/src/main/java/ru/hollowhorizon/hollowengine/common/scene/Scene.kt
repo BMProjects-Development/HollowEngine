@@ -106,6 +106,8 @@ interface SceneContext {
 
 enum class ComponentActivity { ACTIVE, SUSPENDED, REMOVED }
 
+internal data class SceneComponentRef(val owner: ComponentOwner, val id: UUID)
+
 /** A scene may be placed under a transform supplied by its owner. */
 interface SceneTransformParent {
     val matrix: Mat4f
@@ -145,6 +147,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     private var rootSnapshot: List<SceneObject>? = null
     private val created = mutableMapOf<UUID, SceneObject>()
     private val componentSet = SceneComponentStore(this)
+    private val activeComponents = HashMap<KClass<*>, LinkedHashSet<SceneComponentRef>>()
     private var extensions: HashMap<KClass<*>, Any>? = null
     private var mutating = false
     private var flushingDeferred = false
@@ -220,6 +223,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
             roots.clear()
             rootSnapshot = null
             componentSet.finish(failures)
+            activeComponents.clear()
             extensions?.values?.toList()?.forEach { ext ->
                 if (ext is AutoCloseable) failures.capture { ext.close() }
             }
@@ -227,6 +231,19 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
             failures.throwIfAny()
         }
     }
+
+    internal fun trackActiveComponent(type: KClass<*>, owner: ComponentOwner, id: UUID) {
+        activeComponents.getOrPut(type, ::LinkedHashSet).add(SceneComponentRef(owner, id))
+    }
+
+    internal fun untrackActiveComponent(type: KClass<*>, owner: ComponentOwner, id: UUID) {
+        val bucket = activeComponents[type] ?: return
+        bucket.remove(SceneComponentRef(owner, id))
+        if (bucket.isEmpty()) activeComponents.remove(type)
+    }
+
+    internal fun activeBindings(type: KClass<*>): Set<SceneComponentRef> =
+        activeComponents[type] ?: emptySet()
 
     internal fun createObject(
         parent: SceneObject?, name: String, id: UUID?, occurrence: Int = 1, synthetic: Boolean = false,

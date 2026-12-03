@@ -6,7 +6,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
-import ru.hollowhorizon.hollowengine.common.animation.Rgba
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 /** A uniform as a shader json declares it. */
@@ -15,7 +15,7 @@ class VfxShaderUniform(val name: String, val type: String, val count: Int, val d
 
     /** The authored value the json default stands for: a number, a vector up to three, a color of four. */
     fun defaultValue(): VfxUniformValue = when {
-        count >= 4 -> VfxUniformValue.Color(VfxColorValue.Solid(Rgba(at(0), at(1), at(2), at(3))))
+        count >= 4 -> VfxUniformValue.Color(VfxColorValue.Solid(Color(at(0), at(1), at(2), at(3))))
         count >= 2 -> VfxUniformValue.Vector(VfxVec3Value.of(at(0), at(1), at(2)))
         else -> VfxUniformValue.Scalar(VfxValue.of(at(0)))
     }

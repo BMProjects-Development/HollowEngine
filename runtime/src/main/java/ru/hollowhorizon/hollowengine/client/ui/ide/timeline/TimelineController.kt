@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.history.SnapshotStep
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
+import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -405,9 +406,9 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
                 time = time,
                 value = bounded,
                 interpolation = if (curve.spec.supportsCurveEditor) {
-                    previous?.interpolation ?: KeyInterpolation.BEZIER
+                    previous?.interpolation ?: CurveInterpolation.BEZIER
                 } else {
-                    KeyInterpolation.CONSTANT
+                    CurveInterpolation.CONSTANT
                 },
             ).also { curve.keyframes.add(it) }
         }
@@ -730,7 +731,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
             selectedKeyframes.forEach { key ->
                 val curve = curveOf(key) ?: return@forEach
                 if (!curve.spec.supportsCurveEditor) return@forEach
-                key.interpolation = KeyInterpolation.BEZIER
+                key.interpolation = CurveInterpolation.BEZIER
                 key.handleMode = HandleMode.AUTO
                 key.incoming = KeyTangent.ZERO
                 key.outgoing = KeyTangent.ZERO

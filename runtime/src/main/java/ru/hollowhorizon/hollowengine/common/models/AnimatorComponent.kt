@@ -48,35 +48,32 @@ data class AnimatorComponent(
 
 /** Collects extra [AnimatorLayerSpec]s from active [AnimatorComponent]s in this branch targeting [target]. */
 internal fun SceneObject.activeAnimatorLayersFor(target: SceneObject): List<AnimatorLayerSpec> {
+    if (isRemoved || !isActive) return emptyList()
+    val bindings = scene.activeBindings(AnimatorComponent::class)
+    if (bindings.isEmpty()) return emptyList()
     val result = ArrayList<AnimatorLayerSpec>()
-    fun visit(node: SceneObject) {
-        if (!node.isActive) return
-        for ((id, component) in node.components) {
-            if (component !is AnimatorComponent || !node.componentEnabled(id) || component.layers.isEmpty()) continue
-            val matches = when (val address = component.target) {
-                null -> node === target
-                else -> node.resolveAddress(address) === target
-            }
-            if (matches) result.addAll(component.layers)
+    for (ref in bindings) {
+        val node = ref.owner as? SceneObject ?: continue
+        if (node.isRemoved || !node.isInBranch(this)) continue
+        val component = node.component(ref.id) as? AnimatorComponent ?: continue
+        if (component.layers.isEmpty()) continue
+        val matches = when (val address = component.target) {
+            null -> node === target
+            else -> node.resolveAddress(address) === target
         }
-        for (child in node.physicalChildren) visit(child)
+        if (matches) result.addAll(component.layers)
     }
-    visit(this)
     return result
 }
 
 /** Whether any active node in this [SceneObject] subtree carries an enabled [AnimatorComponent] with layers or a controller. */
 internal fun SceneObject.hasActiveAnimators(): Boolean {
     if (isRemoved || !isActive) return false
-    for ((id, component) in components) {
-        if (component is AnimatorComponent && componentEnabled(id) &&
-            (component.layers.isNotEmpty() || component.animator.isNotBlank())
-        ) {
-            return true
-        }
-    }
-    for (child in physicalChildren) {
-        if (child.hasActiveAnimators()) return true
+    for (ref in scene.activeBindings(AnimatorComponent::class)) {
+        val node = ref.owner as? SceneObject ?: continue
+        if (node.isRemoved || !node.isInBranch(this)) continue
+        val component = node.component(ref.id) as? AnimatorComponent ?: continue
+        if (component.layers.isNotEmpty() || component.animator.isNotBlank()) return true
     }
     return false
 }

@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 import androidx.compose.runtime.mutableStateOf
 import ru.hollowhorizon.hollowengine.client.camera.CameraPose
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
+import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.math.max
 import kotlin.math.min
@@ -350,7 +351,7 @@ private fun CutsceneKeyData.toKeyframe(spec: ChannelSpec) = Keyframe(
     interpolation = if (spec.supportsCurveEditor) {
         CutsceneEnums.interpolation(interpolation)
     } else {
-        KeyInterpolation.CONSTANT
+        CurveInterpolation.CONSTANT
     },
     handleMode = CutsceneEnums.handleMode(handles),
     incoming = KeyTangent(inTime, inValue),

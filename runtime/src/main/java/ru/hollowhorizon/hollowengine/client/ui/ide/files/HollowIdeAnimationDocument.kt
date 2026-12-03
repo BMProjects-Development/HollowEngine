@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.history.SnapshotStep
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
+import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
@@ -32,8 +33,8 @@ class HollowIdeAnimationDocument(
     override var isModified by mutableStateOf(false)
         private set
 
-    var revision by mutableStateOf(0)
-        private set
+    private val changes = ChangeSignal()
+    val revision: Int get() = changes.version
 
     private var editorState: Any? = null
 
@@ -66,7 +67,7 @@ class HollowIdeAnimationDocument(
     private fun apply(next: AnimationAsset) {
         montage = next
         isModified = true
-        revision++
+        changes.markChanged()
     }
 
     override fun encode(): ByteArray = if (readOnly) original.toByteArray() else AnimationFormat.write(montage).toByteArray()
@@ -76,7 +77,7 @@ class HollowIdeAnimationDocument(
         history.clear()
         load(bytes)
         isModified = false
-        revision++
+        changes.markChanged()
     }
 
     override fun markSaved() {

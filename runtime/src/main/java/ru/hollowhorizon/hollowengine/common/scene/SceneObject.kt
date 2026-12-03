@@ -478,6 +478,15 @@ class SceneObject internal constructor(
 
     internal fun checkAttached() = check(!isRemoved && !scene.isClosed) { "Scene object has been removed" }
 
+    internal fun isInBranch(root: SceneObject): Boolean {
+        var cursor: SceneObject? = this
+        while (cursor != null) {
+            if (cursor === root) return true
+            cursor = cursor.physicalParent
+        }
+        return false
+    }
+
     private fun addChild(child: SceneObject) {
         val children = ownChildren ?: ArrayList<SceneObject>().also { ownChildren = it }
         children.add(child)

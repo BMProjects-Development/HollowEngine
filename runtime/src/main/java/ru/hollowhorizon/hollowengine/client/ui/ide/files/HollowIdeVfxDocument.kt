@@ -45,7 +45,6 @@ class HollowIdeVfxDocument private constructor(
     override val readOnly: Boolean get() = error != null || prefabDocument.readOnly
     override val history get() = prefabDocument.history
     override val isModified: Boolean get() = !history.isAtSaved
-    val revision: Int get() = prefabDocument.revision
     private var editorState: Any? = null
 
     @Suppress("UNCHECKED_CAST")

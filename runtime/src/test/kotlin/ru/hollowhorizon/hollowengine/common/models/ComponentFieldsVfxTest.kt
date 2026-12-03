@@ -10,6 +10,9 @@ import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEmitter
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
+import ru.hollowhorizon.hollowengine.common.utils.ColorGradientStop
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import ru.hollowhorizon.hollowengine.common.vfx.modules.VfxForceSpec
 import java.util.*
@@ -92,7 +95,7 @@ class ComponentFieldsVfxTest {
                 shader = "test:fx",
                 uniforms = listOf(
                     VfxUniformSpec("Amount", VfxUniformValue.Scalar(VfxValue.Const(0.5f))),
-                    VfxUniformSpec("Tint", VfxUniformValue.Color(VfxColorValue.Solid(Rgba(0.1f, 0.2f, 0.3f, 1f)))),
+                    VfxUniformSpec("Tint", VfxUniformValue.Color(VfxColorValue.Solid(Color(0.1f, 0.2f, 0.3f, 1f)))),
                 ),
             ),
             tint = VfxColorValue.Channels(
@@ -103,7 +106,7 @@ class ComponentFieldsVfxTest {
             ),
             particle = VfxAppearance(
                 color = VfxColorValue.Gradient(
-                    ColorGradient(listOf(ColorGradientStop(0f, Rgba(1f, 0.5f, 0.25f, 1f))))
+                    ColorGradient(listOf(ColorGradientStop(0f, Color(1f, 0.5f, 0.25f, 1f))))
                 ),
             ),
         )
@@ -153,13 +156,13 @@ class ComponentFieldsVfxTest {
         val drivenTint = assertIs<VfxColorValue.Channels>(drivenPlane.tint)
         assertEquals(VfxValue.Range(0.2f, 0.8f), drivenTint.g)
         assertEquals(VfxValue.Const(0.25f), drivenTint.a)
-        assertEquals(VfxColorValue.Solid(Rgba(0.2f, 0.4f, 0.6f, 0.8f)), drivenPlane.particle.color)
+        assertEquals(VfxColorValue.Solid(Color(0.2f, 0.4f, 0.6f, 0.8f)), drivenPlane.particle.color)
         assertEquals(
             VfxUniformValue.Scalar(VfxValue.Const(2.5f)),
             drivenPlane.material.uniforms[0].value,
         )
         assertEquals(
-            VfxUniformValue.Color(VfxColorValue.Solid(Rgba(0.9f, 0.2f, 0.3f, 1f))),
+            VfxUniformValue.Color(VfxColorValue.Solid(Color(0.9f, 0.2f, 0.3f, 1f))),
             drivenPlane.material.uniforms[1].value,
         )
 

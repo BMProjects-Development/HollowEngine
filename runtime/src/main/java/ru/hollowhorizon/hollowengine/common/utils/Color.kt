@@ -12,13 +12,20 @@ import ru.hollowhorizon.hollowengine.common.utils.math.toRad
 import kotlin.math.*
 
 @Serializable
-open class Color(open val r: Float, open val g: Float, open val b: Float, open val a: Float = 1f) {
+open class Color(
+    open val r: Float = 1f,
+    open val g: Float = 1f,
+    open val b: Float = 1f,
+    open val a: Float = 1f,
+) {
 
     val rgb: Vec3f
         get() = Vec3f(r, g, b)
 
     constructor(other: Color) : this(other.r, other.g, other.b, other.a)
     constructor(rgb: Vec3f, a: Float) : this(rgb.x, rgb.y, rgb.z, a)
+
+    fun copy(r: Float = this.r, g: Float = this.g, b: Float = this.b, a: Float = this.a): Color = Color(r, g, b, a)
 
     /**
      * Linearly interpolates this and another color and returns the result as an (optionally provided)

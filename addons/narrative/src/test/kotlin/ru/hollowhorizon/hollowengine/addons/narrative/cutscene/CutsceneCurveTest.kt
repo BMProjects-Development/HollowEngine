@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
+import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -73,7 +74,7 @@ class CutsceneCurveTest {
     @Test
     fun `constant interpolation holds the value until the next key`() {
         val curve = curveOf(
-            Keyframe(0f, 0f, interpolation = KeyInterpolation.CONSTANT),
+            Keyframe(0f, 0f, interpolation = CurveInterpolation.CONSTANT),
             Keyframe(1f, 10f),
         )
 
@@ -84,7 +85,7 @@ class CutsceneCurveTest {
     @Test
     fun `linear interpolation is a straight line`() {
         val curve = curveOf(
-            Keyframe(0f, 0f, interpolation = KeyInterpolation.LINEAR),
+            Keyframe(0f, 0f, interpolation = CurveInterpolation.LINEAR),
             Keyframe(2f, 10f),
         )
 
@@ -99,7 +100,7 @@ class CutsceneCurveTest {
 
         CurvePresets.apply(preset, start, end)
 
-        assertEquals(KeyInterpolation.BEZIER, start.interpolation)
+        assertEquals(CurveInterpolation.BEZIER, start.interpolation)
         assertEquals(2f * preset.outX, start.outgoing.time, 0.001f)
         assertEquals(10f * preset.outY, start.outgoing.value, 0.001f)
         assertEquals(preset.id, CurvePresets.match(start, end)?.id)
@@ -140,8 +141,8 @@ class CutsceneCurveTest {
     fun `grabbing a handle turns the segment it faces into a spline`() {
         val controller = TimelineController().apply { workAreaEnd = 10f }
         val curve = curveOf(
-            Keyframe(0f, 0f, interpolation = KeyInterpolation.LINEAR),
-            Keyframe(1f, 10f, interpolation = KeyInterpolation.LINEAR),
+            Keyframe(0f, 0f, interpolation = CurveInterpolation.LINEAR),
+            Keyframe(1f, 10f, interpolation = CurveInterpolation.LINEAR),
             controller = controller,
         )
         val second = curve.keyframes[1]
@@ -149,7 +150,7 @@ class CutsceneCurveTest {
         controller.setTangent(second, TangentSide.INCOMING, KeyTangent(-0.3f, -2f), HandleMode.FREE, 1f, 1f)
 
         assertEquals(
-            KeyInterpolation.BEZIER,
+            CurveInterpolation.BEZIER,
             curve.keyframes[0].interpolation,
             "the incoming handle shapes the previous segment, so that is the one that becomes a curve",
         )
@@ -158,7 +159,7 @@ class CutsceneCurveTest {
     @Test
     fun `a handle only counts on the side that has a segment to shape`() {
         val curve = curveOf(
-            Keyframe(0f, 0f, interpolation = KeyInterpolation.LINEAR),
+            Keyframe(0f, 0f, interpolation = CurveInterpolation.LINEAR),
             Keyframe(1f, 10f),
         )
 
@@ -177,7 +178,7 @@ class CutsceneCurveTest {
 
         controller.smoothSelectedKeyframes()
 
-        assertEquals(KeyInterpolation.BEZIER, key.interpolation)
+        assertEquals(CurveInterpolation.BEZIER, key.interpolation)
         assertEquals(HandleMode.AUTO, key.handleMode)
         assertEquals(KeyTangent.ZERO, key.outgoing)
     }

@@ -9,7 +9,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.render.VfxModelNode
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxPrimitiveNode
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxTrailRenderer
 import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
-import ru.hollowhorizon.hollowengine.common.animation.ColorGradient
+import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide

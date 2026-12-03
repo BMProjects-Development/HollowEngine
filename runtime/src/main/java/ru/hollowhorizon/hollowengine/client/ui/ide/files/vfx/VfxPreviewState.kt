@@ -9,6 +9,7 @@ import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.editor.GizmoProjector
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.client.ui.UiCanvasDrawScope
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitCamera
@@ -102,9 +103,10 @@ class VfxPreviewState(
             runtime?.useData(value)
         }
 
+    private val changes = ChangeSignal()
+
     /** Bumped whenever the preview scene changes or refreshes, so observers know to look again. */
-    var revision by mutableStateOf(0)
-        private set
+    val revision: Int get() = changes.version
 
     /** Particles alive, refreshed by the editor clock rather than read from the runtime by the UI. */
     var liveParticles by mutableStateOf(0)
@@ -132,7 +134,8 @@ class VfxPreviewState(
     /** The document retains its authored state while the preview plays on its own scene. */
     internal fun sync(document: HollowIdeVfxDocument, asset: String): Boolean {
         val root = document.root
-        if (sourceRoot === root && sourceRevision == document.revision) return false
+        val docRevision = document.prefabDocument.revision
+        if (sourceRoot === root && sourceRevision == docRevision) return false
         val current = previewRoot?.takeIf { sourceRoot === root }
         val next = if (current != null) {
             val contents = SceneTreePayload(
@@ -157,10 +160,10 @@ class VfxPreviewState(
             }
         }
         sourceRoot = root
-        sourceRevision = document.revision
+        sourceRevision = docRevision
         if (sync(next, asset)) return true
         runtime?.repose()
-        revision++
+        changes.markChanged()
         return false
     }
 
@@ -179,7 +182,7 @@ class VfxPreviewState(
         val at = time
         next?.restart()
         next?.update(0f)
-        revision++
+        changes.markChanged()
         time = 0f
         lastFrameNanos = 0L
         if (at > 0f) seek(at)

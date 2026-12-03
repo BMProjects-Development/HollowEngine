@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.ui.percent
 import ru.hollowhorizon.hollowengine.client.ui.style.UiGradientStop
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.style.UiRadialGradient
+import ru.hollowhorizon.hollowengine.common.utils.sampleGradientStops
 import kotlin.math.*
 
 /**
@@ -97,12 +98,8 @@ private fun List<UiGradientStop>.remappedTo(from: Float, span: Float): List<UiGr
     }
 }
 
-private fun List<UiGradientStop>.colorAt(offset: Float): UiColor {
-    val right = firstOrNull { it.offset >= offset } ?: return last().color
-    val left = lastOrNull { it.offset <= offset } ?: return first().color
-    if (left === right || right.offset - left.offset <= 0.0001f) return left.color
-    return left.color.interpolate(right.color, (offset - left.offset) / (right.offset - left.offset))
-}
+private fun List<UiGradientStop>.colorAt(offset: Float): UiColor =
+    sampleGradientStops(this, offset, UiColor.Transparent, UiGradientStop::offset, UiGradientStop::color, UiColor::interpolate)
 
 private fun gradientStops(
     element: Element,

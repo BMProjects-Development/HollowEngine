@@ -1,0 +1,287 @@
+package ru.hollowhorizon.hollowengine.client.ui.ide
+
+import androidx.compose.runtime.*
+import com.mojang.blaze3d.systems.RenderSystem
+import kotlinx.serialization.ExperimentalSerializationApi
+import ru.hollowhorizon.hollowengine.client.history.UndoHistory
+import ru.hollowhorizon.hollowengine.client.history.UndoLabel
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
+import ru.hollowhorizon.hollowengine.client.scene.findEnclosingModelMount
+import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
+import ru.hollowhorizon.hollowengine.client.ui.inspector.*
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.poseName
+import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
+import ru.hollowhorizon.hollowengine.common.vfx.*
+
+internal fun componentLabel(value: Any): String {
+    val type = ComponentDescriptorRegistry.descriptorOrNull(value::class)
+    return type?.let { ComponentLabels.componentName(it.id, it.serializer.descriptor) }
+        ?: value::class.simpleName.orEmpty()
+}
+
+internal fun componentIcon(value: Any): String {
+    val serializer = ComponentDescriptorRegistry.descriptorOrNull(value::class)?.serializer
+    return serializer?.descriptor?.let(ComponentLabels::componentIcon) ?: PartIcons.ATTACHMENT
+}
+
+internal fun sceneComponentChoices(owner: SceneObject, syncOnly: Boolean): List<Any> =
+    ComponentDescriptorRegistry.mapNotNull { holder ->
+        val type = holder.value
+        if (syncOnly && type.syncPolicy != ComponentSyncPolicy.SYNC || ComponentLabels.isHidden(type.serializer.descriptor) || VfxNodeSpec::class.java.isAssignableFrom(
+                type.value.java
+            ) || !owner.canOfferInEditor(type)
+        ) {
+            return@mapNotNull null
+        }
+        runCatching { type.create() }.getOrNull()?.takeIf(owner::accepts)
+    }
+
+internal fun sceneComponentInspector(
+    key: String, history: UndoHistory,
+    read: () -> Any?,
+    owner: SceneObject? = null,
+    fieldFocus: (String) -> Unit = {},
+    fieldDriven: (String) -> VfxDrivenValue? = { null },
+    change: (Any) -> Unit,
+): InspectorTarget? {
+    val value = read() ?: return null
+    val descriptor = ComponentDescriptorRegistry.descriptorOrNull(value::class) ?: return null
+    val serializer = ComponentJson.serializerOf(value) ?: return null
+    return InspectorTarget(key, componentLabel(value), componentIcon(value), history = history) {
+        val current = read() ?: return@InspectorTarget
+        if (current is VfxNodeSpec) {
+            val state = remember { VfxInspectorState() }
+            DisposableEffect(state) {
+                onDispose { RenderSystem.recordRenderCall { state.materialPreview.close() } }
+            }
+            val underEmitter = owner?.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true
+            val editing = remember(key, owner, history, change) {
+                SceneVfxNodeEditing(key, owner, history, change)
+            }
+            CompositionLocalProvider(
+                LocalInspectorSceneOwner provides owner,
+                LocalVfxFieldFocus provides fieldFocus,
+                LocalVfxDriven provides fieldDriven,
+            ) {
+                VfxNodeSpecFields(editing, state, current, underEmitter = underEmitter)
+            }
+            return@InspectorTarget
+        }
+        val json = ComponentJson.encode(current) ?: return@InspectorTarget
+        val bones = editorBonesFor(owner)
+        var expanded by remember(key) { mutableStateOf(true) }
+        CompositionLocalProvider(
+            LocalInspectorSceneOwner provides owner,
+            LocalEditorBones provides bones,
+            LocalVfxFieldFocus provides fieldFocus,
+            LocalVfxDriven provides fieldDriven,
+        ) {
+            CollapsibleSection(
+                title = componentLabel(current),
+                expanded = expanded,
+                id = "$key-section",
+                icon = componentIcon(current),
+                onToggle = { expanded = !expanded },
+            ) {
+                ComponentLabels.componentDescription(serializer.descriptor)?.let { Hint(it) }
+                AutoFields(descriptor.id, serializer.descriptor, json, "/$key") { changed ->
+                    ComponentJson.decode(serializer, changed)?.let(change)
+                }
+            }
+        }
+    }
+}
+
+private fun editorBonesFor(owner: SceneObject?): List<String> {
+    if (owner == null || owner.isRemoved) return emptyList()
+    findEnclosingModelMount(owner)?.let { mount ->
+        val poseNames =
+            mount.scenePoseNodes.values.asSequence().filter { !it.isRemoved && it !== owner }.map { it.poseName }
+                .filter { it.isNotBlank() }.distinct().sorted().toList()
+        if (poseNames.isNotEmpty()) return poseNames
+    }
+    val root = owner.enclosingSourceRoot()
+    val names = LinkedHashSet<String>()
+    fun walk(node: SceneObject) {
+        if (node.isRemoved) return
+        if (node !== root && node !== owner && node.name.isNotBlank()) names += node.name
+        node.children.forEach(::walk)
+    }
+    walk(root)
+    return names.sorted()
+}
+
+private class SceneVfxNodeEditing(
+    override val fieldKey: String,
+    private val owner: SceneObject?,
+    override val history: UndoHistory,
+    private val change: (Any) -> Unit,
+) : VfxNodeEditing {
+    override fun editSpec(spec: VfxNodeSpec, mergeKey: String?, label: UndoLabel?) = change(spec)
+
+    override fun beamTargets(): List<Pair<SceneAddress, String>> {
+        val node = owner ?: return emptyList()
+        val root = node.enclosingSourceRoot()
+        return collectVfxBeamTargets(root, exclude = node) { target -> node.targetAddressOf(target) }
+    }
+
+    override fun beginGesture() = history.begin()
+
+    override fun endGesture() = history.commit()
+}
+
+internal fun sceneNodeInspector(
+    key: String, node: SceneObject, history: UndoHistory,
+    observe: () -> Any? = { null },
+    change: (SceneEdit, String?) -> Unit,
+): InspectorTarget = InspectorTarget(
+    id = key,
+    title = node.name,
+    icon = WorldObjectParts.nodeIcon(node),
+    history = history,
+    headerContent = {
+        observe()
+        if (node.isRemoved) return@InspectorTarget
+        NodeHead(
+            name = node.name,
+            enabled = node.enabled,
+            canRename = node.createdId != null,
+            rendererBadge = false,
+            underEmitter = false,
+            fieldKey = key,
+            icon = WorldObjectParts.nodeIcon(node),
+            onEnabled = { next ->
+                if (node.enabled != next) {
+                    change(SceneEdit.Enable(node.address, node.enabled, next), null)
+                }
+            },
+            onRename = { name ->
+                if (name.isNotBlank() && name != node.name) {
+                    change(SceneEdit.Rename(node.address, node.name, name), null)
+                }
+            },
+        )
+    },
+) {
+    observe()
+    if (node.isRemoved) return@InspectorTarget
+    if (!node.isSynthetic) {
+        SceneSourceSection(
+            id = "$key/source",
+            title = "hollowengine.gui.ide.objects.scene_source".lang,
+            placeholder = "hollowengine.gui.ide.objects.scene_source_placeholder".lang,
+            clearTooltip = "hollowengine.gui.ide.objects.scene_source_clear".lang,
+            current = node.sceneSource?.location.orEmpty(),
+            canUse = { path -> !node.hasSourceCycle(SceneSource(path)) },
+        ) { next ->
+            val nextSource = next?.let(::SceneSource)
+            if (node.sceneSource != nextSource) {
+                change(SceneEdit.Source(node.address, node.sceneSource, nextSource), null)
+            }
+        }
+        Box(tags = listOf("insp-divider"))
+    }
+    var transformOpen by remember(key) { mutableStateOf(true) }
+    val liveTransform = VfxBranch.nodeTransform(node)
+    fun applyTransform(next: VfxTransform, mergeSuffix: String) {
+        val normalized = TrsTransformF().apply {
+            setCompositionOf(next.position, eulerRotationXyz(next.rotation), next.scale)
+        }.copyValidatedPoseTo(TrsTransformF()) ?: return
+        change(
+            SceneEdit.Pose(node.address, node.editPoseData(), SceneTreeData.writePose(normalized)),
+            "$key/pose:$mergeSuffix",
+        )
+    }
+    CollapsibleSection(
+        title = vfxText("section_transform"),
+        expanded = transformOpen,
+        id = "$key-transform",
+        icon = VfxIcons.TRANSFORM,
+        onToggle = { transformOpen = !transformOpen },
+    ) {
+        VfxFloat3Row(vfxText("position"), liveTransform.position, "position") {
+            applyTransform(liveTransform.copy(position = it), "pos")
+        }
+        VfxFloat3Row(vfxText("rotation"), liveTransform.rotation, "rotation", step = 1.0) {
+            applyTransform(liveTransform.copy(rotation = it), "rot")
+        }
+        VfxScaleRow(vfxText("scale"), liveTransform.scale, key = key, property = "scale") {
+            applyTransform(liveTransform.copy(scale = it), "scale")
+        }
+    }
+}
+
+@Composable
+internal fun SceneSourceSection(
+    id: String,
+    title: String,
+    placeholder: String,
+    clearTooltip: String,
+    current: String,
+    canUse: (String) -> Boolean = { true },
+    onChange: (String?) -> Unit,
+) {
+    var draft by remember(current) { mutableStateOf(current) }
+    Section(title, id = "$id-section") {
+        Row(tags = listOf("insp-input-row")) {
+            Box(modifier = Modifier.size(0.px, UiLength.Fit).grow(1f)) {
+                AssetPathField(
+                    value = draft,
+                    label = title,
+                    id = id,
+                    candidates = { host ->
+                        host.assets(HollowModelManager.allSupportedFormats + ScenePrefab.EXTENSION + VfxFormat.EXTENSION)
+                    },
+                    exists = ::hasPrefabOrModel,
+                    placeholder = placeholder,
+                ) { next ->
+                    draft = next
+                    val trimmed = next.trim()
+                    if (trimmed.isEmpty()) {
+                        onChange(null)
+                    } else if (hasPrefabOrModel(trimmed) && canUse(trimmed)) {
+                        onChange(trimmed)
+                    }
+                }
+            }
+            if (current.isNotEmpty()) {
+                InspectorIconButton(
+                    InspectorIcons.REMOVE,
+                    clearTooltip,
+                    id = "$id-clear",
+                    tags = listOf("insp-pick-button"),
+                ) {
+                    draft = ""
+                    onChange(null)
+                }
+            }
+        }
+    }
+}
+
+internal fun hasPrefabOrModel(path: String): Boolean =
+    ScenePrefabs.parse(path)?.let { ScenePrefabs.get(it, LogicalSide.CLIENT) != null } == true
+
+@OptIn(ExperimentalSerializationApi::class)
+internal fun vfxNodeDescriptors(): List<ComponentDescriptor<*>> = ComponentDescriptorRegistry.mapNotNull { holder ->
+    val type = holder.value
+    if (ComponentLabels.isHidden(type.serializer.descriptor) || !VfxNodeSpec::class.java.isAssignableFrom(type.value.java)) {
+        return@mapNotNull null
+    }
+    type
+}.sortedWith(
+    compareBy<ComponentDescriptor<*>> { it.value != VfxEmitterSpec::class }.thenBy {
+        ComponentLabels.componentName(
+            it.id,
+            it.serializer.descriptor,
+        )
+    },
+)

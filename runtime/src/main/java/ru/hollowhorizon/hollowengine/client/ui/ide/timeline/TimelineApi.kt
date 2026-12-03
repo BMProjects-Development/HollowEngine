@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.abs
 import kotlin.math.max
@@ -54,7 +55,7 @@ data class ChannelSpec(
 class Keyframe(
     var time: Float,
     var value: Float,
-    var interpolation: KeyInterpolation = KeyInterpolation.BEZIER,
+    var interpolation: CurveInterpolation = CurveInterpolation.BEZIER,
     var handleMode: HandleMode = HandleMode.AUTO,
     var incoming: KeyTangent = KeyTangent.ZERO,
     var outgoing: KeyTangent = KeyTangent.ZERO,
@@ -130,9 +131,9 @@ class ChannelCurve(val spec: ChannelSpec) {
         if (spec.sampling == ChannelSampling.DISCRETE) return start.value
 
         return when (start.interpolation) {
-            KeyInterpolation.CONSTANT -> start.value
-            KeyInterpolation.LINEAR -> start.value + (end.value - start.value) * ((time - start.time) / duration)
-            KeyInterpolation.BEZIER -> TimelineCurve.sampleSegment(
+            CurveInterpolation.CONSTANT -> start.value
+            CurveInterpolation.LINEAR -> start.value + (end.value - start.value) * ((time - start.time) / duration)
+            CurveInterpolation.BEZIER -> TimelineCurve.sampleSegment(
                 startTime = start.time,
                 startValue = start.value,
                 outgoing = effectiveTangents(start).outgoing,
@@ -169,9 +170,9 @@ class ChannelCurve(val spec: ChannelSpec) {
         val index = keys.indexOfFirst { it === keyframe }
         if (index < 0) return false
         return when (side) {
-            TangentSide.OUTGOING -> index < keys.lastIndex && keyframe.interpolation == KeyInterpolation.BEZIER
+            TangentSide.OUTGOING -> index < keys.lastIndex && keyframe.interpolation == CurveInterpolation.BEZIER
 
-            TangentSide.INCOMING -> index > 0 && keys[index - 1].interpolation == KeyInterpolation.BEZIER
+            TangentSide.INCOMING -> index > 0 && keys[index - 1].interpolation == CurveInterpolation.BEZIER
         }
     }
 
@@ -182,10 +183,10 @@ class ChannelCurve(val spec: ChannelSpec) {
         if (index < 0) return
         when (side) {
             TangentSide.OUTGOING -> if (index < keys.lastIndex) {
-                keyframe.interpolation = KeyInterpolation.BEZIER
+                keyframe.interpolation = CurveInterpolation.BEZIER
             }
 
-            TangentSide.INCOMING -> keys.getOrNull(index - 1)?.interpolation = KeyInterpolation.BEZIER
+            TangentSide.INCOMING -> keys.getOrNull(index - 1)?.interpolation = CurveInterpolation.BEZIER
         }
     }
 

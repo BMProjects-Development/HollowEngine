@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.history.UndoOwner
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphFormat
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary
+import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 
 /**
@@ -32,8 +33,8 @@ class HollowIdeShaderGraphDocument(bytes: ByteArray) : HollowIdeFileDocument, Un
     override var isModified by mutableStateOf(false)
         private set
 
-    var revision by mutableStateOf(0)
-        private set
+    private val changes = ChangeSignal()
+    val revision: Int get() = changes.version
 
     override val history = UndoHistory()
 
@@ -67,7 +68,7 @@ class HollowIdeShaderGraphDocument(bytes: ByteArray) : HollowIdeFileDocument, Un
     private fun apply(next: ShaderGraph) {
         graph = next
         isModified = true
-        revision++
+        changes.markChanged()
     }
 
     override fun encode(): ByteArray =
@@ -78,7 +79,7 @@ class HollowIdeShaderGraphDocument(bytes: ByteArray) : HollowIdeFileDocument, Un
         history.clear()
         load(bytes)
         isModified = false
-        revision++
+        changes.markChanged()
     }
 
     override fun markSaved() {

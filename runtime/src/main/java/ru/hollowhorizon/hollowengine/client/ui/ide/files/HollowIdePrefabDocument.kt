@@ -1,12 +1,12 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import ru.hollowhorizon.hollowengine.client.history.*
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.GeneratedComponent
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -36,8 +36,8 @@ internal class HollowIdePrefabDocument(
     fun <T : Any> editorState(create: () -> T): T = (editorState as? T) ?: create().also { editorState = it }
 
     override val history = UndoHistory()
-    var revision by mutableIntStateOf(0)
-        private set
+    private val changes = ChangeSignal()
+    val revision: Int get() = changes.version
 
     override val readOnly: Boolean get() = error != null
     override val isModified: Boolean get() = !history.isAtSaved
@@ -168,7 +168,7 @@ internal class HollowIdePrefabDocument(
 
     private fun commitDirectOp(nextPrefab: ScenePrefab) {
         prefab = nextPrefab
-        revision++
+        changes.markChanged()
         if (batchDepth == 0) refreshDiagnostics()
     }
 
@@ -231,7 +231,7 @@ internal class HollowIdePrefabDocument(
 
     private fun apply(edit: SceneEdit): Boolean {
         if (readOnly || !runCatching { edit.applyTo(root) }.getOrDefault(false)) return false
-        revision++
+        changes.markChanged()
         return true
     }
 
@@ -248,7 +248,7 @@ internal class HollowIdePrefabDocument(
         root.localTransform.setIdentity()
         root.setEnabled(true)
         diagnostics = PrefabEvaluator.mountForEditing(root, target)
-        revision++
+        changes.markChanged()
     }
 
     private fun reloadFromBase() {
@@ -262,7 +262,7 @@ internal class HollowIdePrefabDocument(
                 for (child in root.children.toList()) reloadNestedSources(child)
                 refreshDiagnostics()
             }
-            revision++
+            changes.markChanged()
         } finally {
             reloadingBase = false
         }
@@ -330,7 +330,7 @@ internal class HollowIdePrefabDocument(
         original = bytes.copyOf()
         history.clear()
         load(bytes)
-        revision++
+        changes.markChanged()
     }
 
     override fun markSaved() {

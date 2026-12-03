@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import net.minecraft.nbt.Tag
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
+import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.serialization.deserialize
@@ -161,14 +162,14 @@ object CutsceneMigrations {
             CutsceneKeyData(
                 time = sample.time,
                 value = sample.value,
-                interpolation = CutsceneEnums.nameOf(sample.preset?.interpolation ?: KeyInterpolation.BEZIER),
+                interpolation = CutsceneEnums.nameOf(sample.preset?.interpolation ?: CurveInterpolation.BEZIER),
                 handles = "free",
             )
         }.toMutableList()
 
         keys.forEachIndexed { index, sample ->
             val preset = sample.preset ?: return@forEachIndexed
-            if (preset.interpolation != KeyInterpolation.BEZIER) return@forEachIndexed
+            if (preset.interpolation != CurveInterpolation.BEZIER) return@forEachIndexed
             val next = keys.getOrNull(index + 1) ?: return@forEachIndexed
             val span = next.time - sample.time
             val delta = next.value - sample.value

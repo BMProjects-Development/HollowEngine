@@ -62,13 +62,9 @@ internal fun SceneObject.placeSceneColliders(
 /** Whether any active node in this [SceneObject] subtree holds an enabled [Collider] component. */
 internal fun SceneObject.hasActiveColliders(): Boolean {
     if (isRemoved || !isActive) return false
-    if (modelSource == null || acceptsPose) {
-        for ((id, component) in components) {
-            if (component is Collider && componentEnabled(id)) return true
-        }
-    }
-    for (child in physicalChildren) {
-        if (child.hasActiveColliders()) return true
+    for (ref in scene.activeBindings(Collider::class)) {
+        val node = ref.owner as? SceneObject ?: continue
+        if (!node.isRemoved && (node.modelSource == null || node.acceptsPose) && node.isInBranch(this)) return true
     }
     return false
 }
