@@ -18,10 +18,4 @@ data class VfxVelocityOverLifetimeSpec(
     override fun withEnabled(enabled: Boolean) = copy(enabled = enabled)
 
     override fun expressions(): List<String> = velocity.sources()
-
-    override fun animatables() = listOf(
-        VfxModuleAnimatable("velocity", "hollowengine.gui.vfx.velocity", VfxAnimatableKind.VEC3) {
-            (it as VfxVelocityOverLifetimeSpec).velocity.constants()
-        },
-    )
 }

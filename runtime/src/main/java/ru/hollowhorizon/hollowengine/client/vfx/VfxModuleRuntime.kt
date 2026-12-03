@@ -32,15 +32,12 @@ interface VfxModule {
 class VfxModuleContext(
     val emitter: VfxEmitterSpec,
     val expressions: VfxExpressions,
-    val drive: (field: String) -> VfxDrive?,
 ) {
-    fun scalar(field: String, value: VfxValue, default: Float = 0f): VfxFloatSampler = VfxSamplers.driven(
-        VfxSamplers.scalar(value, expressions, default, VfxRangeMode.PER_PARTICLE, field.hashCode()),
-        drive(field),
-    )
+    fun scalar(field: String, value: VfxValue, default: Float = 0f): VfxFloatSampler =
+        VfxSamplers.scalar(value, expressions, default, VfxRangeMode.PER_PARTICLE, field.hashCode())
 
     fun vector(field: String, value: VfxVec3Value, default: Float = 0f): VfxVec3Sampler =
-        VfxSamplers.vec3(value, expressions, default, VfxRangeMode.PER_PARTICLE, field.hashCode(), drive(field))
+        VfxSamplers.vec3(value, expressions, default, VfxRangeMode.PER_PARTICLE, field.hashCode())
 }
 
 /** Turns one module spec into something that runs. Returning null leaves the module out. */
@@ -192,7 +189,7 @@ private class VfxNoiseModule(spec: VfxNoiseSpec, context: VfxModuleContext) : Vf
         val x = particles.positionX[slot] * cells
         val y = particles.positionY[slot] * cells
         val z = particles.positionZ[slot] * cells
-        val scroll = (emitter.effect?.time ?: 0f) * scrollSpeed
+        val scroll = (emitter.runtime?.time ?: 0f) * scrollSpeed
 
         val push = force * dt
         particles.velocityX[slot] += VfxNoise.fractal(x + scroll, y, z, emitter.noiseSeed(0), octaves) * push
@@ -259,12 +256,12 @@ private class VfxCollisionModule(private val spec: VfxCollisionSpec) : VfxModule
         if (spec.action == VfxCollisionAction.BOUNCE) -velocity * spec.bounce else 0f
 
     private fun isSolidAt(emitter: VfxEmitter, x: Float, y: Float, z: Float, scratch: MutableVec3f): Boolean {
-        val activeEffect = emitter.effect ?: return false
+        val host = emitter.runtime ?: return false
         scratch.set(x, y, z)
         emitter.simToRender.transform(scratch, 1f)
-        val origin = activeEffect.origin
+        val origin = host.origin
         val radius = spec.radius
-        return activeEffect.environment.isSolid(
+        return host.environment.isSolid(
             origin.x + scratch.x,
             origin.y + scratch.y - radius,
             origin.z + scratch.z,

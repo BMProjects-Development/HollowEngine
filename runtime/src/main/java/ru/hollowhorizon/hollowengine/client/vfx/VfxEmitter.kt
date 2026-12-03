@@ -14,7 +14,7 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * One emitter of a playing effect. It only simulates; the renderers under its node draw.
+ * Standalone particle emitter component. Simulates SoA particles; child renderer components draw them.
  */
 class VfxEmitter(
     owner: SceneObject,
@@ -28,16 +28,16 @@ class VfxEmitter(
 
     private var random = Random(seed)
 
-    private var rate: VfxFloatSampler = scalar(VfxProperty.RATE, spec.emission.rate, 0f)
+    private var rate: VfxFloatSampler = scalar("emission.rate", spec.emission.rate, 0f)
     private var shape: VfxEmitterShape = VfxEmitterShape(spec.shape, this)
 
-    private var lifetime: VfxFloatSampler = scalar(VfxProperty.LIFETIME, spec.spawn.lifetime, 1f)
-    private var speed: VfxFloatSampler = scalar(VfxProperty.SPEED, spec.spawn.speed, 0f)
-    private var offset: VfxVec3Sampler = vector(VfxProperty.OFFSET, spec.spawn.offset, 0f)
-    private var inheritVelocity: VfxFloatSampler = scalar(VfxProperty.INHERIT_VELOCITY, spec.spawn.inheritVelocity, 0f)
+    private var lifetime: VfxFloatSampler = scalar("spawn.lifetime", spec.spawn.lifetime, 1f)
+    private var speed: VfxFloatSampler = scalar("spawn.speed", spec.spawn.speed, 0f)
+    private var offset: VfxVec3Sampler = vector("spawn.offset", spec.spawn.offset, 0f)
+    private var inheritVelocity: VfxFloatSampler = scalar("spawn.inheritVelocity", spec.spawn.inheritVelocity, 0f)
 
-    private var gravity: VfxFloatSampler = scalar(VfxProperty.GRAVITY, spec.motion.gravity, 0f, VfxRangeMode.PER_PARTICLE)
-    private var drag: VfxFloatSampler = scalar(VfxProperty.DRAG, spec.motion.drag, 0f, VfxRangeMode.PER_PARTICLE)
+    private var gravity: VfxFloatSampler = scalar("motion.gravity", spec.motion.gravity, 0f, VfxRangeMode.PER_PARTICLE)
+    private var drag: VfxFloatSampler = scalar("motion.drag", spec.motion.drag, 0f, VfxRangeMode.PER_PARTICLE)
 
     private var modules: List<VfxModule> = emptyList()
 
@@ -109,6 +109,10 @@ class VfxEmitter(
             particles = VfxParticles(targetCapacity)
             looks.clear()
             restart()
+            // Rebind child renderers to the new VfxParticles buffer
+            for (child in owner.children) {
+                child.vfxBehavior()?.invalidateBinding()
+            }
         } else if (born == 0 && age == 0f) {
             random = Random(seed)
             context.rng = random
@@ -118,21 +122,39 @@ class VfxEmitter(
         rebuildSamplersAndModules()
     }
 
+    override fun requiresFullRebind(previous: VfxEmitterSpec, next: VfxEmitterSpec): Boolean {
+        if (super.requiresFullRebind(previous, next)) return true
+        if (previous.emission.maxParticles != next.emission.maxParticles) return true
+        if (previous.subEmission != next.subEmission) return true
+        if (previous.shape.model != next.shape.model) return true
+        if (previous.modules.size != next.modules.size) return true
+        for (i in previous.modules.indices) {
+            val prevMod = previous.modules[i]
+            val nextMod = next.modules[i]
+            if (prevMod.id != nextMod.id || prevMod::class != nextMod::class || prevMod.enabled != nextMod.enabled) {
+                return true
+            }
+        }
+        return false
+    }
+
+    override fun onParametersChanged(previous: VfxEmitterSpec, next: VfxEmitterSpec) {
+        rebuildSamplersAndModules()
+    }
+
     private fun rebuildSamplersAndModules() {
-        rate = scalar(VfxProperty.RATE, spec.emission.rate, 0f)
+        rate = scalar("emission.rate", spec.emission.rate, 0f)
         shape = VfxEmitterShape(spec.shape, this)
-        lifetime = scalar(VfxProperty.LIFETIME, spec.spawn.lifetime, 1f)
-        speed = scalar(VfxProperty.SPEED, spec.spawn.speed, 0f)
-        offset = vector(VfxProperty.OFFSET, spec.spawn.offset, 0f)
-        inheritVelocity = scalar(VfxProperty.INHERIT_VELOCITY, spec.spawn.inheritVelocity, 0f)
-        gravity = scalar(VfxProperty.GRAVITY, spec.motion.gravity, 0f, VfxRangeMode.PER_PARTICLE)
-        drag = scalar(VfxProperty.DRAG, spec.motion.drag, 0f, VfxRangeMode.PER_PARTICLE)
+        lifetime = scalar("spawn.lifetime", spec.spawn.lifetime, 1f)
+        speed = scalar("spawn.speed", spec.spawn.speed, 0f)
+        offset = vector("spawn.offset", spec.spawn.offset, 0f)
+        inheritVelocity = scalar("spawn.inheritVelocity", spec.spawn.inheritVelocity, 0f)
+        gravity = scalar("motion.gravity", spec.motion.gravity, 0f, VfxRangeMode.PER_PARTICLE)
+        drag = scalar("motion.drag", spec.motion.drag, 0f, VfxRangeMode.PER_PARTICLE)
         modules = spec.modules
             .filter { it.enabled }
             .mapNotNull { module ->
-                VfxModuleRuntimes.create(module, VfxModuleContext(spec, expressions) { field ->
-                    drive(VfxProperty.module(module.id, field))
-                })
+                VfxModuleRuntimes.create(module, VfxModuleContext(spec, expressions))
             }
         subInput = spec.subEmission?.let { sub ->
             owner.parent?.vfxEmitter()?.let { source -> VfxSubEmitterInput(sub, source, this) }
@@ -186,7 +208,7 @@ class VfxEmitter(
             }
 
             VfxSimulationSpace.WORLD -> {
-                val offset = effect?.originMinusAnchor ?: Vec3f.ZERO
+                val offset = runtime?.originMinusAnchor ?: Vec3f.ZERO
                 simToRender.setIdentity().translate(-offset.x, -offset.y, -offset.z)
                 spawnOrigin.set(position).add(offset)
                 spawnRotation = rotation
@@ -272,8 +294,8 @@ class VfxEmitter(
     }
 
     private fun spawn(input: VfxSubEmitterInput? = null, event: Int = -1): Boolean {
-        val activeEffect = effect ?: return false
-        if (!activeEffect.requestParticle()) return false
+        val host = runtime ?: return false
+        if (!host.requestParticle()) return false
 
         val slot = particles.allocate()
         if (slot < 0) return false
@@ -321,9 +343,9 @@ class VfxEmitter(
         particles.positionZ[slot] = scratchPosition.z
 
         val inherit = if (events == null) inheritVelocity.eval(context) else 0f
-        particles.velocityX[slot] = scratchDirection.x + activeEffect.velocityX * inherit
-        particles.velocityY[slot] = scratchDirection.y + activeEffect.velocityY * inherit
-        particles.velocityZ[slot] = scratchDirection.z + activeEffect.velocityZ * inherit
+        particles.velocityX[slot] = scratchDirection.x + host.velocityX * inherit
+        particles.velocityY[slot] = scratchDirection.y + host.velocityY * inherit
+        particles.velocityZ[slot] = scratchDirection.z + host.velocityZ * inherit
 
         particles.age[slot] = 0f
         particles.lifetime[slot] = life
@@ -334,7 +356,7 @@ class VfxEmitter(
 
         looks.forEach { it.spawn(slot, context) }
 
-        particles.light[slot] = activeEffect.lightAt(this, slot)
+        particles.light[slot] = host.lightAt(this, slot)
 
         born++
         modules.forEach { it.onSpawn(this, slot) }
@@ -367,7 +389,7 @@ class VfxEmitter(
     }
 
     private fun simulate(dt: Float) {
-        val activeEffect = effect ?: return
+        val host = runtime ?: return
         val hasSubs = hasSubEmitters()
         var slot = 0
         while (slot < particles.count) {
@@ -413,19 +435,19 @@ class VfxEmitter(
             looks.forEach { it.step(slot, context) }
             if (hasSubs) fire(VfxParticleEvent.ALIVE, slot, dt)
 
-            if (activeEffect.readsLight) particles.light[slot] = activeEffect.lightAt(this, slot)
+            if (host.readsLight) particles.light[slot] = host.lightAt(this, slot)
             slot++
         }
     }
 
     fun fillEmitterContext() {
-        val activeEffect = effect ?: return
+        val host = runtime ?: return
         context.emitterAge = age
         context.emitterCount = particles.count.toFloat()
-        context.effectTime = activeEffect.time
-        context.partialTick = activeEffect.partialTick
-        context.gameTime = activeEffect.gameTime
-        context.data = activeEffect.data
+        context.effectTime = host.time
+        context.partialTick = host.partialTick
+        context.gameTime = host.gameTime
+        context.data = host.data
     }
 
     fun fillParticleContext(slot: Int) {
@@ -486,21 +508,18 @@ class VfxEmitter(
     fun noiseSeed(axis: Int): Int = seed + axis * 6151
 
     private fun scalar(
-        property: VfxProperty,
+        saltKey: String,
         value: VfxValue,
         default: Float,
         range: VfxRangeMode = VfxRangeMode.FRESH,
-    ): VfxFloatSampler = VfxSamplers.driven(
-        VfxSamplers.scalar(value, expressions, default, range, property.hashCode()),
-        drive(property),
-    )
+    ): VfxFloatSampler = VfxSamplers.scalar(value, expressions, default, range, saltKey.hashCode())
 
     private fun vector(
-        property: VfxProperty,
+        saltKey: String,
         value: VfxVec3Value,
         default: Float,
         range: VfxRangeMode = VfxRangeMode.FRESH,
-    ): VfxVec3Sampler = VfxSamplers.vec3(value, expressions, default, range, property.hashCode(), drive(property))
+    ): VfxVec3Sampler = VfxSamplers.vec3(value, expressions, default, range, saltKey.hashCode())
 
     companion object {
         private const val MIN_STEP = 1f / 240f

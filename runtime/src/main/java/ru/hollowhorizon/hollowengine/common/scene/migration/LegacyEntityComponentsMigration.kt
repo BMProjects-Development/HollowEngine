@@ -18,7 +18,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerArms
 import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerSkinComponent
 import ru.hollowhorizon.hollowengine.common.models.*
-import ru.hollowhorizon.hollowengine.common.montages.MontagePlayback
 import ru.hollowhorizon.hollowengine.common.npcs.NpcAnimationRuntime
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent
@@ -31,10 +30,49 @@ import ru.hollowhorizon.hollowengine.common.utils.nbt.ForVec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 
 @Serializable
+internal data class LegacyMontageLayerSpec(
+    val id: String = "",
+    val montage: String = "",
+    val speed: Float = 1f,
+    val weight: AnimationExpression = AnimationExpression.ONE,
+    val priority: Int = 200,
+    val blendMode: LayerBlendMode = LayerBlendMode.Override,
+    val mask: BoneMask = BoneMask.full(),
+    val fadeIn: Float = 0f,
+    val fadeOut: Float = 0f,
+    val startGameTime: Long? = null,
+    val stopAtGameTime: Long? = null,
+    val removeAtGameTime: Long? = null,
+    val anchorGameTime: Long? = null,
+    val anchorTime: Float = 0f,
+    val anchorEntering: Boolean = true,
+) {
+    fun toClipLayer(): ClipAnimationLayerSpec = ClipAnimationLayerSpec(
+        id = id.ifBlank { "anim:$montage" },
+        animation = montage,
+        playMode = AnimationPlayMode.Once,
+        speed = AnimationExpression(speed.toString()),
+        weight = weight,
+        priority = priority,
+        blendMode = blendMode,
+        mask = mask,
+        fadeIn = fadeIn,
+        fadeOut = fadeOut,
+        removeOnEnd = true,
+        removeAtGameTime = removeAtGameTime,
+        stopAtGameTime = stopAtGameTime,
+        startGameTime = startGameTime,
+        anchorGameTime = anchorGameTime,
+        anchorTime = anchorTime,
+        anchorEntering = anchorEntering,
+    )
+}
+
+@Serializable
 @SerialName("hollowengine:animations")
 internal data class LegacyAnimationsComponent(
     val clips: List<ClipAnimationLayerSpec> = emptyList(),
-    val montages: List<MontageLayerSpec> = emptyList(),
+    val montages: List<LegacyMontageLayerSpec> = emptyList(),
 )
 
 @Serializable
@@ -258,26 +296,14 @@ internal object LegacyEntityComponentsMigration {
     private fun migrateAnimations(root: SceneObject, legacy: LegacyAnimationsComponent) {
         if (legacy.clips.isEmpty() && legacy.montages.isEmpty()) return
         val rootAddress = root.address
-
-        if (legacy.clips.isNotEmpty()) {
-            val existing = root.components.entries.firstOrNull { (_, value) ->
-                value is AnimatorComponent && (value.target == null || value.target == rootAddress)
-            }
-            val base = existing?.value as? AnimatorComponent ?: AnimatorComponent()
-            val merged = legacy.clips.fold(base) { acc, clip -> acc.withLayer(clip) }
-            if (existing != null) root.setComponent(existing.key, merged)
-            else root.attach(merged, id = NpcAnimationRuntime.ENTITY_ANIMATOR_ID)
+        val allLayers = legacy.clips + legacy.montages.map(LegacyMontageLayerSpec::toClipLayer)
+        val existing = root.components.entries.firstOrNull { (_, value) ->
+            value is AnimatorComponent && (value.target == null || value.target == rootAddress)
         }
-
-        if (legacy.montages.isNotEmpty()) {
-            val existing = root.components.entries.firstOrNull { (_, value) ->
-                value is MontageComponent && (value.target == null || value.target == rootAddress)
-            }
-            val base = existing?.value as? MontageComponent ?: MontageComponent()
-            val merged = legacy.montages.fold(base) { acc, montage -> acc.withMontage(montage) }
-            if (existing != null) root.setComponent(existing.key, merged)
-            else root.attach(merged, id = MontagePlayback.ENTITY_MONTAGE_ID)
-        }
+        val base = existing?.value as? AnimatorComponent ?: AnimatorComponent()
+        val merged = allLayers.fold(base) { acc, clip -> acc.withLayer(clip) }
+        if (existing != null) root.setComponent(existing.key, merged)
+        else root.attach(merged, id = NpcAnimationRuntime.ENTITY_ANIMATOR_ID)
     }
 
     fun migrateNodes(state: HollowAttachments, nodes: CompoundTag) {

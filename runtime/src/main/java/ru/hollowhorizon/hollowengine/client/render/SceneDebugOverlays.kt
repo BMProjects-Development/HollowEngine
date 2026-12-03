@@ -22,7 +22,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
+import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import java.util.*
 
 internal object SceneDebugOverlays {
@@ -133,7 +133,9 @@ internal object SceneDebugOverlays {
         for (node in activeNodes) {
             for ((id, component) in node.components) {
                 if (component is IkChain && node.componentEnabled(id)) {
-                    component.links(node).forEach { colors[it.poseName] = IK_CHAIN_COLOR }
+                    component.links(node).forEach { link ->
+                        colors[if (link.modelSource != null) link.poseName else link.name] = IK_CHAIN_COLOR
+                    }
                 }
             }
         }
@@ -143,7 +145,7 @@ internal object SceneDebugOverlays {
     private fun componentColor(component: Any): Int? = when (component) {
         is IkChain -> IK_CHAIN_COLOR
         is Collider -> 0xFFE05A5A.toInt()
-        is VfxComponent -> 0xFFFF8A3D.toInt()
+        is VfxNodeSpec -> 0xFFFF8A3D.toInt()
         is Sound -> SOUND_AREA_COLOR
         is Decal -> DECAL_COLOR
         is UiPanel -> 0xFF5FB3E6.toInt()

@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
+import ru.hollowhorizon.hollowengine.common.animation.AnimationMoment
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator as evaluator
 
@@ -127,13 +129,21 @@ class AnimationController(initialSpec: AnimationControllerLayerSpec) {
     }
 }
 
-/** Plays one clip for as long as the controller stays in the state. */
+/** Plays one clip (virtual model clip or authored `.anim` asset) while the controller stays in the state. */
 class ClipState(private var spec: ClipStateSpec) : AnimationState {
     private val playback = ClipPlayback()
+    private var sectioned = 0f
+    private var entering = true
+    private var currentTime = 0f
 
-    override val time: Float get() = playback.time
+    override val time: Float get() = currentTime
 
-    override fun enter(from: AnimationPose?) = playback.reset()
+    override fun enter(from: AnimationPose?) {
+        playback.reset()
+        sectioned = 0f
+        entering = true
+        currentTime = 0f
+    }
 
     override fun reconfigure(spec: AnimationControllerStateSpec): Boolean {
         val clip = spec as? ClipStateSpec ?: return false
@@ -146,11 +156,37 @@ class ClipState(private var spec: ClipStateSpec) : AnimationState {
         allowed: Set<Int>,
         context: AnimatorEvaluationContext,
     ): AnimationPose? {
-        val animation = target.animations[spec.animation] ?: return null
-        context.stateTime = playback.time
+        val animation = target.resolveAnimation(spec.animation, context.isClientSide) ?: return null
+        context.stateTime = currentTime
         val speed = evaluator.float(spec.speed, context, 1f)
-        val time = playback.advance(animation.duration, spec.playMode, speed, context.deltaTime)
-        return AnimationPose.sample(animation, time, allowed, context.molang)
+        val authored = animation.asset
+        val sampleTime = if (authored != null && authored.hasRules) {
+            throughSections(authored, speed, context)
+        } else {
+            playback.advance(animation.duration, spec.playMode, speed, context.deltaTime)
+        }
+        currentTime = if (authored != null && authored.hasRules) sampleTime else playback.time
+        if (authored != null) {
+            context.animations += AnimationMoment(authored, sampleTime, 1f)
+        }
+        return animation.samplePose(target, sampleTime, allowed, context.molang)
+    }
+
+    private fun throughSections(animation: AnimationAsset, speed: Float, context: AnimatorEvaluationContext): Float {
+        val condition = { source: String -> evaluator.condition(source, context) }
+        val by = (context.deltaTime * speed).coerceAtLeast(0f)
+        var at = animation.advance(sectioned, by, entering, condition).time
+        entering = false
+        val duration = animation.duration
+        if (duration > 0f && at >= duration) {
+            at = if (spec.playMode == AnimationPlayMode.Loop) {
+                animation.advance(0f, (at - duration).coerceAtMost(duration), true, condition).time.coerceAtMost(
+                    duration
+                )
+            } else duration
+        }
+        sectioned = at
+        return at
     }
 }
 

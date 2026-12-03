@@ -6,6 +6,7 @@ import net.minecraft.server.packs.resources.ResourceManagerReloadListener
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.ReloadListener
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
@@ -55,9 +56,12 @@ object ServerColliderAssets : ResourceManagerReloadListener {
     }
 
     private fun animatorOf(location: ResourceLocation, model: String): Animator? {
-        val controller = read(location.withSuffix(METADATA_SUFFIX)) {
+        val metadata = read(CompanionMeta.indexLocation(location)) {
             ModelMetadata.parse(it.readBytes().decodeToString(), model)
-        }?.animationController
+        } ?: read(CompanionMeta.legacyMetadataLocation(location)) {
+            ModelMetadata.parse(it.readBytes().decodeToString(), model)
+        }
+        val controller = metadata?.animationController
         return when (controller?.toString()) {
             null -> null
             StandardPlayerAnimatorPreset.ID -> StandardPlayerAnimatorPreset.create()
@@ -72,6 +76,4 @@ object ServerColliderAssets : ResourceManagerReloadListener {
         }.onFailure { HollowEngine.LOGGER.warn("Could not read '{}' for colliders: {}", location, it.message) }
             .getOrNull()
     }
-
-    private const val METADATA_SUFFIX = ".hemeta"
 }

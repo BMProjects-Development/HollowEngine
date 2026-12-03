@@ -10,7 +10,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
-import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
 
 /**
  * A sound the effect plays where the node is, from the moment the node turns on. It keeps time with the effect: it
@@ -32,9 +31,4 @@ data class VfxSoundSpec(
     val playback: SoundPlayback = SoundPlayback(),
 ) : VfxNodeSpec() {
     override fun expressions(): List<String> = volume.sources() + pitch.sources()
-
-    override fun animatables(): List<VfxAnimatable> = listOf(
-        scalar(VfxProperty.SOUND_VOLUME, "sound_volume", volume),
-        scalar(VfxProperty.SOUND_PITCH, "sound_pitch", pitch),
-    )
 }

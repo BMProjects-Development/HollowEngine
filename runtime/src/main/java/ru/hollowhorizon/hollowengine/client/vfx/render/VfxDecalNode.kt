@@ -10,7 +10,6 @@ import ru.hollowhorizon.hollowengine.client.vfx.VfxRangeMode
 import ru.hollowhorizon.hollowengine.client.vfx.VfxSamplers
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.vfx.VfxDecalSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import java.util.UUID
 
 /** Casts the decal of a [VfxDecalSpec] node, once in its place or on each particle of its emitter. */
@@ -19,19 +18,16 @@ class VfxDecalNode(
     componentId: UUID,
     spec: VfxDecalSpec,
 ) : VfxRendererNode<VfxDecalSpec>(owner, componentId, spec, spec.tint, spec.particle) {
-    private var opacity = VfxSamplers.driven(
-        VfxSamplers.scalar(spec.opacity, expressions, 1f, VfxRangeMode.PER_PARTICLE),
-        drive(VfxProperty.DECAL_OPACITY),
-    )
+    private var opacity = VfxSamplers.scalar(spec.opacity, expressions, 1f, VfxRangeMode.PER_PARTICLE)
 
     override val readsLight: Boolean get() = !spec.decal.emissive
 
+    override fun requiresFullRebind(previous: VfxDecalSpec, next: VfxDecalSpec): Boolean =
+        super.requiresFullRebind(previous, next) || previous.decal.emissive != next.decal.emissive
+
     override fun bindRenderer() {
         super.bindRenderer()
-        opacity = VfxSamplers.driven(
-            VfxSamplers.scalar(spec.opacity, expressions, 1f, VfxRangeMode.PER_PARTICLE),
-            drive(VfxProperty.DECAL_OPACITY),
-        )
+        opacity = VfxSamplers.scalar(spec.opacity, expressions, 1f, VfxRangeMode.PER_PARTICLE)
     }
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {

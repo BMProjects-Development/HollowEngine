@@ -12,35 +12,32 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.poseContrib
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
+import ru.hollowhorizon.hollowengine.common.animation.AnimationScenePlayer
 import ru.hollowhorizon.hollowengine.common.models.Animator
-import ru.hollowhorizon.hollowengine.common.models.MontageScenePlayer
 import ru.hollowhorizon.hollowengine.common.models.activeAnimatorLayersFor
-import ru.hollowhorizon.hollowengine.common.models.activeMontageLayersFor
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import java.util.IdentityHashMap
 
 /**
- * Evaluates animation, montages (including windowed `MontageSceneOp`s), and native `IkChain` constraints
+ * Evaluates animation layers (including `.anim` sceneOps/properties) and native `IkChain` constraints
  * directly onto a live [ModelSceneInstance] subtree.
  */
 internal class ServerModelPoseDriver {
     private val pipeline = PosePipeline()
     private val baseAnimator = ModelAnimator()
     private val extraLayersAnimator = ModelAnimator()
-    private val montageAnimator = ModelAnimator()
-    private val montagePlayer = MontageScenePlayer()
+    private val scenePlayer = AnimationScenePlayer()
     private val context = AnimatorEvaluationContext()
     private var activeInstance: ModelSceneInstance? = null
 
     init {
         pipeline.register(baseAnimator, baseAnimator.asContributor(PosePriorities.ANIMATOR))
         pipeline.register(extraLayersAnimator, extraLayersAnimator.asContributor(PosePriorities.EXTRA_LAYERS))
-        pipeline.register(montageAnimator, montageAnimator.asContributor(PosePriorities.MONTAGE))
         pipeline.register(
-            montagePlayer,
-            poseContributor(PosePriorities.MONTAGE + 1) { target, evalContext ->
+            scenePlayer,
+            poseContributor(PosePriorities.SCENE_POSE) { target, evalContext ->
                 val modelRoot = target.root ?: return@poseContributor
-                montagePlayer.apply(modelRoot, target, evalContext.montages)
+                scenePlayer.apply(modelRoot, target, evalContext.animations)
             },
         )
         pipeline.register(
@@ -69,7 +66,6 @@ internal class ServerModelPoseDriver {
         instance.resetPose()
         baseAnimator.configure(baseAnimatorSpec)
         extraLayersAnimator.configureLayers(root.activeAnimatorLayersFor(modelRoot))
-        montageAnimator.configureLayers(root.activeMontageLayersFor(modelRoot))
         fillAnimationVariables(context, entity, partialTick, gameTime)
         context.modelToWorld = entity?.let { resolveNodeWorldTransform(it, partialTick) }
         activeInstance = instance
@@ -79,7 +75,7 @@ internal class ServerModelPoseDriver {
     }
 
     fun reset() {
-        montagePlayer.clear()
+        scenePlayer.clear()
         pipeline.resetTiming()
         activeInstance = null
     }

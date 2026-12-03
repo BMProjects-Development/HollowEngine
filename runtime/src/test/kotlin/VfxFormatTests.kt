@@ -12,17 +12,24 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.asset.*
-import ru.hollowhorizon.hollowengine.client.vfx.*
+import ru.hollowhorizon.hollowengine.client.vfx.VfxAssets
+import ru.hollowhorizon.hollowengine.client.vfx.VfxExpressionLanguage
+import ru.hollowhorizon.hollowengine.client.vfx.registerVfxDescriptorsForTest
+import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.addons.project.ProjectExportOptions
 import ru.hollowhorizon.hollowengine.common.addons.project.ProjectExporter
 import ru.hollowhorizon.hollowengine.common.addons.project.ProjectImporter
 import ru.hollowhorizon.hollowengine.common.addons.project.ProjectProperties
+import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.data.HOLLOW_ENGINE_FOLDER_PACK_ID
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
+import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackAction
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackRule
@@ -56,8 +63,6 @@ class VfxFormatTests {
     @BeforeEach
     fun registerDescriptors() {
         registeredHandles += registerVfxDescriptorsForTest(
-            VfxComponent::class.java,
-            VfxCurves::class.java,
             Mesh::class.java,
             Decal::class.java,
         )
@@ -74,12 +79,15 @@ class VfxFormatTests {
         val sample = samplePrefab()
         val encoded = canonicalSnbt(sample)
 
-        assertTrue("\"uniforms.FieldColor\"" in encoded, "A property id is not written as a plain string")
         assertFalse("hollowengine:vfx/group" in encoded, "Groups must be plain SceneObjects without VfxGroupSpec")
+        assertTrue(
+            "hollowengine:animator" in encoded,
+            "Sample effect should store animation binding via AnimatorComponent"
+        )
 
         val parsed = ScenePrefab.readTag(TagParser.parseTag(encoded))
         assertEquals(encoded, canonicalSnbt(parsed))
-        assertSampleEffect(parsed, "test:sample")
+        assertSampleEffect(parsed)
     }
 
     @Test
@@ -139,7 +147,7 @@ class VfxFormatTests {
             val legacyId = ResourceLocation.parse("$namespace:effects/legacy.vfx")
             assertEquals(legacyId, VfxAssets.resolveId(legacyId.toString()))
             val scenePrefab = assertNotNull(ScenePrefabs.get("$namespace:sample", LogicalSide.CLIENT))
-            assertSampleEffect(scenePrefab, "$namespace:sample")
+            assertSampleEffect(scenePrefab)
         } finally {
             ScenePrefabs.unregister(namespace)
             ScenePrefabs.clearResourcePrefabs()
@@ -177,8 +185,7 @@ class VfxFormatTests {
                     assertEquals(id, indexed.location)
                     assertEquals(AssetResourceState.UNTOUCHED, indexed.state)
                     assertEquals(
-                        "assets/$namespace/vfx/nested/spark.vfx",
-                        indexed.projectPath(AssetResourceScope.CLIENT)
+                        "assets/$namespace/vfx/nested/spark.vfx", indexed.projectPath(AssetResourceScope.CLIENT)
                     )
                     val editable = indexed.decodeScene(manager.readAsset(AssetResourceScope.CLIENT, indexed))
                     assertFalse(ScenePrefab.isBinaryNbt(editable))
@@ -198,31 +205,31 @@ class VfxFormatTests {
         path,
     )
 
-    private fun assertSampleEffect(prefab: ScenePrefab, asset: String) {
-        VfxEffect.fromPrefab(prefab, asset, VfxEnvironment.EMPTY).use { instance ->
-            val core = assertNotNull(instance.owner.findNamed("Core"))
+    private fun assertSampleEffect(prefab: ScenePrefab) {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("effect")
+            prefab.applyTo(root)
+
+            val core = assertNotNull(root.findNamed("Core"))
             assertNull(VfxBranch.settings(core))
 
-            val beam = assertNotNull(instance.owner.findNamed("Beam"))
+            val beam = assertNotNull(root.findNamed("Beam"))
             val beamSpec = assertNotNull(VfxBranch.settings(beam) as? VfxBeamSpec)
             val resolvedTarget = assertNotNull(beamSpec.target?.let { beam.resolveAddress(it) })
             assertEquals("Field", resolvedTarget.name)
 
-            val field = assertNotNull(instance.owner.findNamed("Field"))
-            val curve = VfxBranch.curves(field).single { it.property == VfxProperty.uniform("FieldColor") }
-            assertEquals(VfxBranch.settingsBinding(field), curve.binding)
-            assertEquals(listOf(VfxKey(0f, 1f), VfxKey(1f, 0f)), curve.curves.single().keys)
-
-            val timeline = assertNotNull(VfxBranch.clock(instance.owner)).timeline
-            assertEquals(3f, timeline.duration)
-            assertEquals(listOf(TimelineEvent(1f, "impact")), timeline.events)
-            val loop = timeline.sections.single()
+            val animator = assertNotNull(root.components.values.filterIsInstance<AnimatorComponent>().singleOrNull())
+            val layer = assertIs<ClipAnimationLayerSpec>(animator.layers.single())
+            val clip = assertNotNull(AnimationAssets.of(layer.animation, client = true))
+            assertEquals(3f, clip.duration)
+            assertEquals(listOf(TimelineEvent(1f, "impact")), clip.events)
+            val loop = clip.sections.single()
             assertEquals("loop", loop.id)
             assertEquals(0.5f, loop.start)
             assertEquals(2.5f, loop.end)
             assertEquals(listOf(PlaybackRule("e.age > 0", PlaybackAction.REPEAT)), loop.after)
 
-            val sources = VfxBranch.expressions(instance.owner)
+            val sources = root.collectExpressions()
             val diagnostics = VfxExpressionLanguage.compile(sources).diagnostics
             assertTrue(diagnostics.isEmpty(), "Sample expressions failed to compile: $diagnostics")
         }
@@ -267,32 +274,28 @@ class VfxFormatTests {
         val text = canonicalSnbt(prefab)
         assertFalse(text.contains("hollowengine:vfx/group"), "${file.name} still references hollowengine:vfx/group")
         assertFalse(text.contains("\"test:"), "${file.name} contains non-canonical test descriptor ids")
-        assertTrue(text.contains("hollowengine:vfx"), "${file.name} is missing canonical VfxComponent id")
+        assertFalse(text.contains("\"hollowengine:vfx\""), "${file.name} should have legacy VfxComponent migrated away")
 
-        VfxEffect.fromPrefab(prefab, assetId.toString(), VfxEnvironment.EMPTY).use { instance ->
-            assertTrue(instance.branchNodes.isNotEmpty(), "${file.name} has no nodes")
-            val clock = assertNotNull(VfxBranch.clock(instance.owner), "${file.name} has no VfxComponent")
-            assertTrue(
-                clock.timeline.tracks.isEmpty(),
-                "${file.name} has unmatched legacy tracks: ${clock.timeline.tracks}"
-            )
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("effect")
+            prefab.applyTo(root)
+            assertTrue(root.children.isNotEmpty(), "${file.name} has no nodes")
 
-            val sources = VfxBranch.expressions(instance.owner)
+            val sources = root.collectExpressions()
             if (sources.isNotEmpty()) {
                 val diagnostics = VfxExpressionLanguage.compile(sources).diagnostics
                 assertTrue(diagnostics.isEmpty(), "${file.name} has expressions that do not compile: $diagnostics")
             }
 
-            instance.update(0.1f)
+            scene.vfxEffects?.update(0.1f)
             if (file.nameWithoutExtension in setOf("lightning", "magic_shield")) {
-                val beams = instance.owner.collectAll { VfxBranch.settings(it) as? VfxBeamSpec }
+                val beams = root.collectAll { VfxBranch.settings(it) as? VfxBeamSpec }
                 val targeted = beams.filter { (_, spec) -> spec.target != null }
                 assertTrue(targeted.isNotEmpty(), "${file.name} expected targeted beam nodes")
                 for ((node, spec) in targeted) {
                     val targetAddress = checkNotNull(spec.target)
                     assertNotNull(
-                        instance.owner.resolveRelative(targetAddress.importedPath)
-                            ?: node.resolveAddress(targetAddress),
+                        root.resolveRelative(targetAddress.importedPath) ?: node.resolveAddress(targetAddress),
                         "${file.name} beam ${node.name} could not resolve $targetAddress",
                     )
                 }
@@ -301,11 +304,13 @@ class VfxFormatTests {
     }
 
     @Test
-    fun `legacy migration imports empty input, groups, relative beam targets, and matched curves`() {
+    fun `legacy migration imports empty input, groups, relative beam targets, and AnimatorComponent tracks`() {
         val empty = LegacyVfxMigration.readLegacyPrefab(ByteArray(0))
-        VfxEffect.fromPrefab(empty, "test:empty", VfxEnvironment.EMPTY).use { instance ->
-            assertNotNull(VfxBranch.clock(instance.owner))
-            assertTrue(instance.branchNodes.isEmpty())
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("empty")
+            empty.applyTo(root)
+            assertTrue(root.children.isEmpty())
+            assertTrue(root.components.isEmpty())
         }
 
         val legacyJson = """
@@ -352,21 +357,28 @@ class VfxFormatTests {
             }
         """.trimIndent()
         val imported = LegacyVfxMigration.readLegacyPrefab(legacyJson.encodeToByteArray())
-        VfxEffect.fromPrefab(imported, "test:migrated", VfxEnvironment.EMPTY).use { instance ->
-            val group = assertNotNull(instance.owner.findNamed("Anchor"))
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("migrated")
+            imported.applyTo(root)
+
+            val group = assertNotNull(root.findNamed("Anchor"))
             assertNull(VfxBranch.settings(group))
 
-            val target = assertNotNull(instance.owner.findNamed("Target"))
+            val target = assertNotNull(root.findNamed("Target"))
             assertSame(group, target.parent)
-            assertEquals(2.5f, VfxBranch.curves(target).single().curves.single().keys.single().value)
 
-            val arc = assertNotNull(instance.owner.findNamed("Arc"))
+            val arc = assertNotNull(root.findNamed("Arc"))
             val beam = assertNotNull(VfxBranch.settings(arc) as? VfxBeamSpec)
-            assertEquals(instance.owner.selfAddressOf(target), beam.target)
+            assertSame(target, arc.resolveAddress(assertNotNull(beam.target)))
 
-            val clock = assertNotNull(VfxBranch.clock(instance.owner))
-            assertEquals(1, clock.timeline.tracks.size)
-            assertEquals("missing_legacy", clock.timeline.tracks.single().node)
+            val animator = assertNotNull(root.components.values.filterIsInstance<AnimatorComponent>().singleOrNull())
+            val clipId = assertIs<ClipAnimationLayerSpec>(animator.layers.single()).animation
+            val clip = assertNotNull(AnimationAssets.of(clipId, client = true))
+            assertEquals(4f, clip.duration)
+            val track = clip.nodes.single()
+            assertEquals(NodeTrackProperty.POSITION, track.property)
+            assertEquals(listOf(ScenePathSegment("Anchor"), ScenePathSegment("Target")), track.path)
+            assertEquals(2.5f, track.curves.single().keys.single().value)
         }
     }
 
@@ -395,33 +407,24 @@ class VfxFormatTests {
         )
         val flameSettingsId = UUID.randomUUID()
         flame.attach(flameSpec, id = flameSettingsId)
-        flame.attach(
-            VfxCurves(
-                listOf(
-                    VfxNodeCurve(
-                        VfxProperty.module("swirl", "strength"),
-                        listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 0f), VfxKey(2f, 3f)))),
-                        binding = flameSettingsId,
-                    ),
-                ),
-            ),
-            id = VfxBranch.curvesId,
-        )
 
         val flamePlane = flame.create("Flame Plane")
         val planeSpec = VfxPlaneSpec(
             material = VfxMaterialSpec(blend = VfxBlend.ADDITIVE, uv = VfxUvRect(0f, 0f, 0.5f, 0.5f)),
             particle = VfxAppearance(
                 size = VfxVec3Value(
-                    VfxValue.OverTime(VfxCurve(listOf(VfxKey(0f, 0.2f), VfxKey(1f, 0f))), input = VfxCurveInput.SPEED),
+                    VfxValue.OverTime(
+                        AnimCurve(listOf(CurveKey(0f, 0.2f), CurveKey(1f, 0f))),
+                        input = VfxCurveInput.SPEED
+                    ),
                     VfxValue.ONE,
                     VfxValue.ONE,
                 ),
                 color = VfxColorValue.Gradient(
-                    VfxGradient(
+                    ColorGradient(
                         listOf(
-                            VfxGradientStop(0f, VfxRgba(1f, 1f, 1f, 1f)),
-                            VfxGradientStop(1f, VfxRgba(1f, 0.2f, 0f, 0f)),
+                            ColorGradientStop(0f, Rgba(1f, 1f, 1f, 1f)),
+                            ColorGradientStop(1f, Rgba(1f, 0.2f, 0f, 0f)),
                         ),
                     ),
                 ),
@@ -440,7 +443,7 @@ class VfxFormatTests {
             material = VfxMaterialSpec(
                 shader = "hollowengine:vfx/force_field",
                 uniforms = listOf(
-                    VfxUniformSpec("FieldColor", VfxUniformValue.Color(VfxColorValue.Solid(VfxRgba(0.3f, 0.7f, 1f)))),
+                    VfxUniformSpec("FieldColor", VfxUniformValue.Color(VfxColorValue.Solid(Rgba(0.3f, 0.7f, 1f)))),
                     VfxUniformSpec("FresnelPower", VfxUniformValue.Scalar(VfxValue.Expr("2 + n.camera_distance"))),
                     VfxUniformSpec("Offset", VfxUniformValue.Vector(VfxVec3Value.all(0.5f))),
                 ),
@@ -449,34 +452,11 @@ class VfxFormatTests {
         )
         field.attach(fieldSpec, id = fieldSettingsId)
         VfxBranch.mesh(fieldSpec)?.let { field.attach(it, id = VfxBranch.meshId) }
-        field.attach(
-            VfxCurves(
-                listOf(
-                    VfxNodeCurve(
-                        VfxProperty.uniform("FieldColor"),
-                        listOf(VfxTrackCurve(channel = 3, keys = listOf(VfxKey(0f, 1f), VfxKey(1f, 0f)))),
-                        binding = fieldSettingsId,
-                    ),
-                ),
-            ),
-            id = VfxBranch.curvesId,
-        )
 
         val smoke = root.create("Smoke")
         smoke.attach(
             VfxEmitterSpec(modules = listOf(VfxNoiseSpec(strength = VfxValue.Const(0.5f)))),
             id = VfxBranch.settingsId,
-        )
-        smoke.attach(
-            VfxCurves(
-                listOf(
-                    VfxNodeCurve(
-                        VfxProperty.ENABLED,
-                        listOf(VfxTrackCurve(keys = listOf(VfxKey(0f, 0f), VfxKey(1f, 1f)))),
-                    ),
-                ),
-            ),
-            id = VfxBranch.curvesId,
         )
 
         val beam = root.create("Beam")
@@ -485,25 +465,45 @@ class VfxFormatTests {
         val post = root.create("Gray")
         post.attach(VfxPostEffectSpec(), id = VfxBranch.settingsId)
 
-        root.attach(
-            VfxComponent(
-                timeline = VfxTimelineSpec(
-                    duration = 3f,
-                    events = listOf(TimelineEvent(1f, "impact")),
-                    sections = listOf(
-                        PlaybackSection(
-                            id = "loop",
-                            name = "Loop",
-                            start = 0.5f,
-                            end = 2.5f,
-                            after = listOf(PlaybackRule("e.age > 0", PlaybackAction.REPEAT)),
-                        ),
+        val sampleAnimId = "test:sample_effect.anim"
+        AnimationAssets.put(
+            sampleAnimId,
+            AnimationAsset(
+                duration = 3f,
+                properties = listOf(
+                    PropertyAnimationTrack(
+                        path = listOf(ScenePathSegment("Core"), ScenePathSegment("Field")),
+                        componentId = fieldSettingsId,
+                        property = "material.uniforms.0.value",
+                        curves = listOf(TrackCurve(channel = 3, keys = listOf(CurveKey(0f, 1f), CurveKey(1f, 0f)))),
+                    ),
+                ),
+                events = listOf(TimelineEvent(1f, "impact")),
+                sections = listOf(
+                    PlaybackSection(
+                        id = "loop",
+                        name = "Loop",
+                        start = 0.5f,
+                        end = 2.5f,
+                        after = listOf(PlaybackRule("e.age > 0", PlaybackAction.REPEAT)),
                     ),
                 ),
             ),
-            id = VfxBranch.clockId,
+        )
+        root.attach(
+            AnimatorComponent(
+                layers = listOf(ClipAnimationLayerSpec(id = "main", animation = sampleAnimId)),
+            ),
         )
         ScenePrefab.capture(root)
+    }
+
+    private fun SceneObject.collectExpressions(): List<String> = buildList {
+        fun visit(node: SceneObject) {
+            node.components.values.filterIsInstance<VfxNodeSpec>().forEach { addAll(it.expressions()) }
+            node.children.forEach(::visit)
+        }
+        visit(this@collectExpressions)
     }
 
     private fun canonicalSnbt(prefab: ScenePrefab): String =

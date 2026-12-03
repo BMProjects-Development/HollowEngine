@@ -23,28 +23,11 @@ class AnimationPose {
         bones.clear()
     }
 
-    companion object {
-        fun sample(
-            animation: AnimationClip,
-            time: Float,
-            allowedNodes: Set<Int>? = null,
-            context: BedrockContext = BedrockContext(Query.EMPTY),
-        ): AnimationPose {
-            val pose = AnimationPose()
-            val timed = context.atAnimationTime(time)
-            animation.nodes.forEach { (node, channels) ->
-                if (allowedNodes != null && node !in allowedNodes && animation.poseTransform == null) return@forEach
-                val bone = pose.bone(node)
-                channels.translation?.let { bone.translation = Vec3f(it.compute(time, timed)) }
-                channels.rotation?.let { bone.rotation = QuatF(it.compute(time, timed)) }
-                channels.scale?.let { bone.scale = Vec3f(it.compute(time, timed)) }
-                channels.weights?.let { bone.weights = it.compute(time, timed).copyOf() }
-            }
-            animation.poseTransform?.invoke(pose)
-            if (allowedNodes != null) pose.bones.keys.retainAll(allowedNodes)
-            return pose
-        }
+    internal fun retainNodes(allowedNodes: Set<Int>) {
+        bones.keys.retainAll(allowedNodes)
+    }
 
+    companion object {
         fun mix(first: AnimationPose, second: AnimationPose, factor: Float): AnimationPose {
             val result = AnimationPose()
             val clamped = factor.coerceIn(0f, 1f)
@@ -155,10 +138,10 @@ fun applyAnimationPose(
 
     pose.entries.forEach { (nodeIndex, bonePose) ->
         val runtimeNode = nodes[nodeIndex] ?: return@forEach
-        if (!runtimeNode.acceptsPose) return@forEach
+        if (!target.acceptsPose(runtimeNode)) return@forEach
         target.markNodeAnimated(nodeIndex)
         val transform = runtimeNode.localTransform
-        val base = runtimeNode.restTransform
+        val base = target.restTransformOf(runtimeNode)
         val reference = referencePose?.get(nodeIndex)
         val boneWeight = clampedWeight * bonePose.cover.coerceIn(0f, 1f)
 

@@ -6,6 +6,7 @@ import net.minecraft.world.level.Level
 import ru.hollowhorizon.hollowengine.client.editor.WorldInspector
 import ru.hollowhorizon.hollowengine.client.editor.WorldObjectEditing
 import ru.hollowhorizon.hollowengine.client.editor.WorldToScreenProjector
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneNodeEyeButton
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdown
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
@@ -167,6 +168,13 @@ internal object WorldObjectScene {
                 tree(matches, favoriteMatches, byId, selected, expandAll = true)
             },
             toolbar = toolbar,
+            rowTail = { item ->
+                val selection = selectionOf(item.id)?.takeIf { it.isNode } ?: return@SceneTarget
+                val enabled = WorldSceneComponentEditor.isNodeEnabled(selection) ?: return@SceneTarget
+                SceneNodeEyeButton("world-scene-eye-${item.id}", enabled) {
+                    WorldSceneComponentEditor.toggleNodeEnabled(selection)
+                }
+            },
         )
     }
 

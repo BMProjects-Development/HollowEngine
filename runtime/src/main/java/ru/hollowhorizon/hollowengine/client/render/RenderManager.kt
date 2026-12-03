@@ -167,12 +167,23 @@ object RenderManager {
                 driver.update(mount, animationContext(entity, partialTick, worldTransform), frame)
             }
         }
+        val animators = root.scene.sceneAnimators?.active
+        if (!animators.isNullOrEmpty()) {
+            for (animator in animators.toList()) {
+                val target = animator.preparePipeline() ?: continue
+                val driver = target.poseDriver()
+                if (driver.posedFrame == frame) continue
+                if (posesThisFrame(driver, entity, culled)) {
+                    driver.update(target, animationContext(entity, partialTick, worldTransform), frame)
+                }
+            }
+        }
     }
 
     /**
      * Whether [driver] of [host] is posed this frame or keeps the pose it has.
      */
-    private fun posesThisFrame(driver: ModelPoseDriver, host: Entity, mayThin: Boolean): Boolean {
+    private fun posesThisFrame(driver: ScenePoseDriver, host: Entity, mayThin: Boolean): Boolean {
         if (!mayThin || !driver.hasPose) return true
         val camera = Minecraft.getInstance().gameRenderer.mainCamera.position
         val distanceSqr = host.distanceToSqr(camera)

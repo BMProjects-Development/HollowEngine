@@ -11,9 +11,9 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.*
 import kotlin.math.*
 
-/** Optional timeline-drive lookup implemented by VFX-aware [SceneGizmoHost]s. */
+/** Optional timeline-drive lookup implemented by timeline-aware [SceneGizmoHost]s. */
 internal interface VfxDrivenLookup {
-    fun driven(node: SceneObject, property: VfxProperty): VfxDrivenValue?
+    fun driven(node: SceneObject, componentId: UUID, fieldPath: String): VfxDrivenValue?
 }
 
 /**
@@ -31,8 +31,8 @@ internal object VfxEmitterGizmoProvider : ComponentGizmoProvider<VfxEmitterSpec>
         val nodeMatrix = MutableMat4f().set(host.sceneToWorld).mul(node.worldTransform)
         val driven = host as? VfxDrivenLookup
 
-        fun current(property: VfxProperty, channel: Int, value: VfxValue, fallback: Float): Float {
-            val keyed = driven?.driven(node, property)?.takeIf { it.drives(channel) }
+        fun current(fieldPath: String, channel: Int, value: VfxValue, fallback: Float): Float {
+            val keyed = driven?.driven(node, componentId, fieldPath)?.takeIf { it.drives(channel) }
             return keyed?.value(channel) ?: value.constantOr(fallback)
         }
 
@@ -89,8 +89,8 @@ internal object VfxEmitterGizmoProvider : ComponentGizmoProvider<VfxEmitterSpec>
         }
 
         val shape = component.shape
-        val radius = current(VfxProperty.SHAPE_RADIUS, 0, shape.radius, 0.5f)
-        val thickness = current(VfxProperty.SHAPE_THICKNESS, 0, shape.thickness, 1f)
+        val radius = current("shape.radius", 0, shape.radius, 0.5f)
+        val thickness = current("shape.thickness", 0, shape.thickness, 1f)
         val radiusEditable = editable(shape.radius)
 
         fun radiusHandle() {
@@ -129,7 +129,7 @@ internal object VfxEmitterGizmoProvider : ComponentGizmoProvider<VfxEmitterSpec>
             }
 
             VfxShapeKind.CONE -> {
-                val angle = current(VfxProperty.SHAPE_ANGLE, 0, shape.angle, 25f).coerceIn(0f, 89f)
+                val angle = current("shape.angle", 0, shape.angle, 25f).coerceIn(0f, 89f)
                 val top = radius + tan(Math.toRadians(angle.toDouble())).toFloat() * CONE_PREVIEW_HEIGHT
                 circleInPlane(radius, PLANE_XZ, 0f, ShapeColor)
                 circleInPlane(top, PLANE_XZ, CONE_PREVIEW_HEIGHT, ShapeFaint)
@@ -163,9 +163,9 @@ internal object VfxEmitterGizmoProvider : ComponentGizmoProvider<VfxEmitterSpec>
 
             VfxShapeKind.BOX -> {
                 val extents = shape.extents
-                val x = current(VfxProperty.SHAPE_EXTENTS, 0, extents.x, 0.5f)
-                val y = current(VfxProperty.SHAPE_EXTENTS, 1, extents.y, 0.5f)
-                val z = current(VfxProperty.SHAPE_EXTENTS, 2, extents.z, 0.5f)
+                val x = current("shape.extents", 0, extents.x, 0.5f)
+                val y = current("shape.extents", 1, extents.y, 0.5f)
+                val z = current("shape.extents", 2, extents.z, 0.5f)
                 gizmo.box(nodeMatrix, Vec3f(x, y, z), ShapeColor)
                 if (editable(extents.x)) {
                     editShapeHandle(
@@ -229,9 +229,9 @@ internal object VfxEmitterGizmoProvider : ComponentGizmoProvider<VfxEmitterSpec>
             VfxShapeKind.LINE -> {
                 val extents = shape.extents
                 val end = Vec3f(
-                    current(VfxProperty.SHAPE_EXTENTS, 0, extents.x, 0.5f),
-                    current(VfxProperty.SHAPE_EXTENTS, 1, extents.y, 0.5f),
-                    current(VfxProperty.SHAPE_EXTENTS, 2, extents.z, 0.5f),
+                    current("shape.extents", 0, extents.x, 0.5f),
+                    current("shape.extents", 1, extents.y, 0.5f),
+                    current("shape.extents", 2, extents.z, 0.5f),
                 )
                 gizmo.segment(worldPoint(0f, 0f, 0f), worldPoint(end.x, end.y, end.z), ShapeColor)
                 val length = end.length()

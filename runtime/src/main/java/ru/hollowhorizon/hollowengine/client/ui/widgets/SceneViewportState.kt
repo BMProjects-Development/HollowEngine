@@ -17,7 +17,6 @@ import ru.hollowhorizon.hollowengine.client.render.SkeletonLayout
 import ru.hollowhorizon.hollowengine.client.ui.SpringZoom
 import ru.hollowhorizon.hollowengine.client.ui.UiCanvasDrawScope
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
-import ru.hollowhorizon.hollowengine.client.vfx.VfxEffect
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
@@ -370,14 +369,14 @@ class SceneViewportState(
         }.sortedBy { it.second }.map { it.first }
     }
 
-    /** Renders [root] and optional timeline-driven [activeVfxEffect] into the offscreen target and blits it. */
-    fun drawScene(scope: UiCanvasDrawScope, root: SceneObject?, activeVfxEffect: VfxEffect? = null) {
-        if (root == null && activeVfxEffect == null) return
+    /** Renders [root] into the offscreen target and blits it. */
+    fun drawScene(scope: UiCanvasDrawScope, root: SceneObject?, externalVfxUpdate: Boolean = false) {
+        if (root == null) return
         scope.drawGl {
             if (rect.width > 1f && rect.height > 1f) {
                 viewportWidth = rect.width
                 viewportHeight = rect.height
-                renderer.render(this@SceneViewportState, root, activeVfxEffect, rect, poseStack)
+                renderer.render(this@SceneViewportState, root, externalVfxUpdate, rect, poseStack)
             }
         }
         scope.drawTexture(scope.bounds, { renderer.texture }, flipY = true, opaque = true, radius = scope.cornerRadius)

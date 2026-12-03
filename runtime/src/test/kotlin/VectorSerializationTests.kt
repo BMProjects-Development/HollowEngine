@@ -9,8 +9,8 @@ import ru.hollowhorizon.hollowengine.common.utils.bytebuf.FriendlyByteBufEncoder
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3d
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBeamSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
-import ru.hollowhorizon.hollowengine.common.vfx.VfxTimelineSpec
+import ru.hollowhorizon.hollowengine.common.vfx.VfxEmission
+import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxValue
 import kotlin.test.assertEquals
 
@@ -24,8 +24,8 @@ class VectorSerializationTests {
         val placement = ObjectPlacement(Vec3d(1.5, -64.0, 1.0e6), Vec3f(10f, 20f, 30f), Vec3f(0.5f, 2f, 1f))
         assertEquals(placement, throughBuffer(ObjectPlacement.serializer(), placement))
 
-        val effect = VfxComponent(autoPlay = false, timeline = VfxTimelineSpec(duration = 3f, loop = false))
-        assertEquals(effect, throughBuffer(VfxComponent.serializer(), effect))
+        val emitter = VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.Const(15f), duration = 3f, loop = false))
+        assertEquals(emitter, throughBuffer(VfxEmitterSpec.serializer(), emitter))
 
         val beam = VfxBeamSpec(
             end = Vec3f(1f, 2f, 3f),

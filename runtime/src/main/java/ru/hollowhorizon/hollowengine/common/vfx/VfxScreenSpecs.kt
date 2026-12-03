@@ -12,7 +12,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
 
 /**
  * A full-screen pass over the frame while the node is on: a core shader drawn over the whole screen,
@@ -38,8 +37,6 @@ data class VfxPostEffectSpec(
     val samplers: List<VfxSamplerSpec> = emptyList(),
 ) : VfxNodeSpec() {
     override fun expressions(): List<String> = uniforms.flatMap { it.value.sources() }
-
-    override fun animatables(): List<VfxAnimatable> = uniforms.animatables()
 }
 
 /**
@@ -63,11 +60,6 @@ data class VfxCameraShakeSpec(
     val amplitude: Vec3f = Vec3f(1.5f, 1.5f, 0.75f),
 ) : VfxNodeSpec() {
     override fun expressions(): List<String> = strength.sources() + frequency.sources()
-
-    override fun animatables(): List<VfxAnimatable> = listOf(
-        scalar(VfxProperty.SHAKE_STRENGTH, "shake_strength", strength),
-        scalar(VfxProperty.SHAKE_FREQUENCY, "shake_frequency", frequency),
-    )
 }
 
 /**
@@ -88,6 +80,4 @@ data class VfxSkySpec(
     val samplers: List<VfxSamplerSpec> = emptyList(),
 ) : VfxNodeSpec() {
     override fun expressions(): List<String> = uniforms.flatMap { it.value.sources() }
-
-    override fun animatables(): List<VfxAnimatable> = uniforms.animatables()
 }

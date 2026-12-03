@@ -81,8 +81,16 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         var persistedEnabled: Boolean? = null
         var active = false
 
-        fun refresh(owner: ComponentOwner, id: UUID, ownerActive: Boolean, failures: SceneFailures) {
-            val next = enabled && ownerActive
+        fun refresh(
+            owner: ComponentOwner,
+            id: UUID,
+            ownerActive: Boolean,
+            failures: SceneFailures,
+            allowTemplate: Boolean = true,
+        ) {
+            val effectiveOwnerActive = ownerActive ||
+                (allowTemplate && lifecycle?.runsInTemplate == true && owner is SceneObject && owner.isBranchEnabled)
+            val next = enabled && effectiveOwnerActive
             if (active == next) return
             active = next
             val context = owner.scene.context
@@ -104,7 +112,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         }
 
         fun finish(owner: ComponentOwner, id: UUID, failures: SceneFailures) {
-            refresh(owner, id, false, failures)
+            refresh(owner, id, false, failures, allowTemplate = false)
             failures.capture { lifecycle?.remove() }
             failures.capture { owner.scene.context.onComponentStateChanged(owner, id, data, ComponentActivity.REMOVED) }
         }

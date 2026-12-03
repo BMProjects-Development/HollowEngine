@@ -29,6 +29,17 @@
     height: 20px;
 }
 
+.dropdown-button.timeline-dropdown {
+    height: 18px;
+    padding: 0px 6px;
+    gap: 4px;
+    font-size: $font-size-small;
+}
+
+.dropdown-button.timeline-dropdown .dropdown-button-icon {
+    size: 12px 12px;
+}
+
 .timeline-separator {
     size: 1px 12px;
     margin: 0px 4px;

@@ -118,7 +118,7 @@ internal fun ModelFields(document: VfxNodeEditing, state: VfxInspectorState, mod
 @Composable
 internal fun TrailFields(document: VfxNodeEditing, state: VfxInspectorState, trail: VfxTrailSpec) {
     Folding(state, "trail", vfxText("section_trail"), VfxIcons.TRAIL) {
-        VfxValueRow(vfxText("width"), trail.width, VfxProperty.WIDTH, vfxText("ribbon_width_hint")) {
+        VfxValueRow(vfxText("width"), trail.width, "width", vfxText("ribbon_width_hint")) {
             document.replace(trail.copy(width = it))
         }
         VfxNumberRow(vfxText("trail_lifetime"), trail.lifetime, vfxText("trail_lifetime_hint"), min = 0.01f) {
@@ -161,15 +161,15 @@ internal fun BeamFields(document: VfxNodeEditing, state: VfxInspectorState, beam
             }
         }
         if (beam.target == null) {
-            VfxFloat3Row(vfxText("beam_end"), beam.end, VfxProperty.BEAM_END, vfxText("beam_end_hint")) {
+            VfxFloat3Row(vfxText("beam_end"), beam.end, "end", vfxText("beam_end_hint")) {
                 document.replace(beam.copy(end = it))
             }
         }
-        VfxValueRow(vfxText("width"), beam.width, VfxProperty.WIDTH, vfxText("ribbon_width_hint")) {
+        VfxValueRow(vfxText("width"), beam.width, "width", vfxText("ribbon_width_hint")) {
             document.replace(beam.copy(width = it))
         }
         VfxIntRow(vfxText("segments"), beam.segments, min = 1, max = 256) { document.replace(beam.copy(segments = it)) }
-        VfxValueRow(vfxText("beam_noise"), beam.noise, VfxProperty.BEAM_NOISE, vfxText("beam_noise_hint")) {
+        VfxValueRow(vfxText("beam_noise"), beam.noise, "noise", vfxText("beam_noise_hint")) {
             document.replace(beam.copy(noise = it))
         }
         VfxNumberRow(vfxText("frequency"), beam.noiseFrequency, vfxText("beam_frequency_hint"), min = 0f) {
@@ -214,7 +214,7 @@ private fun MaterialFields(document: VfxNodeEditing, state: VfxInspectorState, s
         VfxAssetRow(vfxText("texture"), material.texture, VfxTextureExtensions, id = "vfx-material-texture") {
             update(material.copy(texture = it))
         }
-        VfxColorRow(vfxText("tint"), surface.tint, VfxProperty.TINT, vfxText("tint_hint")) {
+        VfxColorRow(vfxText("tint"), surface.tint, "tint", vfxText("tint_hint")) {
             document.replace(surface.withSurface(tint = it))
         }
         BlendPicker(material.blend) { update(material.copy(blend = it)) }
@@ -254,6 +254,7 @@ private fun MaterialFields(document: VfxNodeEditing, state: VfxInspectorState, s
             material.shader,
             material.uniforms,
             material.samplers,
+            uniformFieldPrefix = "material.uniforms",
             onUniforms = { update(material.copy(uniforms = it)) },
             onSamplers = { update(material.copy(samplers = it)) },
         )

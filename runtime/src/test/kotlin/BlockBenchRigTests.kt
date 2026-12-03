@@ -1,20 +1,16 @@
 import kotlinx.serialization.json.*
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.bbmodel.*
+import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
+import ru.hollowhorizon.hollowengine.client.models.bedrock.Query
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
+import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
-import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.models.IkSolver
-import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
-import ru.hollowhorizon.hollowengine.common.models.modelMatrix
-import ru.hollowhorizon.hollowengine.common.models.modelRotation
-import ru.hollowhorizon.hollowengine.common.models.poseIndex
-import ru.hollowhorizon.hollowengine.common.models.source
+import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -36,7 +32,9 @@ class BlockBenchRigTests {
         BlockBenchModelLoader.convert(file, "test:models/rig.bbmodel".rl, ModelSide.SERVER)
 
     private fun skeleton(model: Model): Map<Int, SceneObject> {
-        val scene = Scene(object : SceneContext { override val side = LogicalSide.SERVER })
+        val scene = Scene(object : SceneContext {
+            override val side = LogicalSide.SERVER
+        })
         return ModelSceneInstance.create(scene.create("owner"), "model", model).poseTarget().poseNodesByIndex
     }
 
@@ -188,7 +186,8 @@ class BlockBenchRigTests {
         owner.localTransform.translate(10f, 0f, 0f)
         val instance = ModelSceneInstance.create(owner, "model", model)
         val sceneEnd = assertNotNull(instance.node(assertNotNull(model.nodePaths.path(end.source as NodeDefinition))))
-        val sceneControl = assertNotNull(instance.node(assertNotNull(model.nodePaths.path(control.source as NodeDefinition))))
+        val sceneControl =
+            assertNotNull(instance.node(assertNotNull(model.nodePaths.path(control.source as NodeDefinition))))
         instance.poseTarget().markNodeAnimated(sceneControl.poseIndex)
         instance.applyAuthoredConstraints()
         assertTrue(
@@ -227,11 +226,11 @@ class BlockBenchRigTests {
             )
         )
         val runtime = skeleton(model)
-        val pose = AnimationPose.sample(model.animations.single(), 0f)
+        val pose = model.animations.single().samplePose(null, 0f, null, BedrockContext(Query.EMPTY))
         applyAnimationPose(pose, PoseTarget(runtime, emptyMap()), LayerBlendMode.Override, 1f)
         val child = runtime.values.single { it.name == "child" }
         assertEquals(1f, child.modelRotation().w, 0.0001f)
-        val masked = AnimationPose.sample(model.animations.single(), 0f, setOf(child.poseIndex))
+        val masked = model.animations.single().samplePose(null, 0f, setOf(child.poseIndex), BedrockContext(Query.EMPTY))
         assertEquals(1, masked.entries.size)
         assertEquals(pose[child.poseIndex]!!.rotation, masked[child.poseIndex]!!.rotation)
     }

@@ -36,6 +36,8 @@ class SceneTarget(
     val history: UndoHistory? = null,
     val onAssetDrop: ((target: String, file: HollowIdeFileDrag) -> Boolean)? = null,
     val canDropAsset: (target: String, file: HollowIdeFileDrag) -> Boolean = { _, _ -> false },
+    val rowTail: (@Composable (UiTreeItem<Any?>) -> Unit)? = null,
+    val addMenu: (() -> List<UiDropdownItem>)? = null,
 )
 
 /**
@@ -106,6 +108,27 @@ internal fun SceneHeaderActions() {
         else -> return
     }
     PanelActions {
+        published?.addMenu?.let { provideAddMenu ->
+            var addOpen by remember(sceneId) { mutableStateOf(false) }
+            var addAnchor by remember { mutableStateOf(UiRect.Zero) }
+            Box(modifier = Modifier.onPlaced { addAnchor = it }) {
+                PanelActionButton(
+                    id = "scene-add-button",
+                    icon = PartIcons.ADD,
+                    tooltip = "hollowengine.gui.ide.objects.add_to_scene".lang,
+                    active = addOpen,
+                ) { addOpen = !addOpen }
+            }
+            if (addOpen) {
+                ContextMenu(
+                    id = "scene-add-menu",
+                    anchorBounds = addAnchor,
+                    items = provideAddMenu(),
+                    search = "hollowengine.gui.ide.objects.search_add".lang,
+                    onExpandedChange = { if (!it) addOpen = false },
+                )
+            }
+        }
         toolbar?.invoke()
         if (searchable) {
             val filter = SceneFilters.of(sceneId)
@@ -139,6 +162,8 @@ internal fun SceneDock(onFilterOpened: (String) -> Unit) {
 @Composable
 internal fun SceneTreePanel(target: SceneTarget?, onFilterOpened: (String) -> Unit = {}, surface: String = "scene-dock") {
     var menu by remember { mutableStateOf<SceneMenu?>(null) }
+    var lastClickId by remember(target?.id) { mutableStateOf("") }
+    var lastClickAt by remember(target?.id) { mutableStateOf(0L) }
 
     Column(tags = listOf("ide-panel", "scene-panel"), modifier = Modifier.size(100.percent, 100.percent)) {
         if (target == null) {
@@ -172,7 +197,19 @@ internal fun SceneTreePanel(target: SceneTarget?, onFilterOpened: (String) -> Un
                         return@UiTreeView
                     }
                     menu = null
-                    target.onSelect(item.id.takeUnless { item.selected && event.isCtrlDown() })
+                    val ctrl = event.isCtrlDown()
+                    target.onSelect(item.id.takeUnless { item.selected && ctrl })
+                    if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT && !ctrl && item.hasChildren) {
+                        val now = System.currentTimeMillis()
+                        if (lastClickId == item.id && now - lastClickAt <= SceneDoubleClickMillis) {
+                            lastClickId = ""
+                            lastClickAt = 0L
+                            target.onToggle(item.id)
+                        } else {
+                            lastClickId = item.id
+                            lastClickAt = now
+                        }
+                    }
                 },
                 onBackgroundClick = {
                     menu = null
@@ -180,7 +217,8 @@ internal fun SceneTreePanel(target: SceneTarget?, onFilterOpened: (String) -> Un
                 },
                 onBackgroundContextMenu = { event -> openMenu(null, event) },
                 onIconClick = target.onIconClick?.let { click -> { item -> click(item.id) } },
-                fillRowWidth = true,
+                rowTail = target.rowTail,
+                fillRowWidth = false,
                 dragItem = if (move == null) null else { item ->
                     UiDragItem(payload = SceneDrag(target.id, item.id), icon = item.icon, label = item.label)
                 },
@@ -214,16 +252,20 @@ internal fun SceneTreePanel(target: SceneTarget?, onFilterOpened: (String) -> Un
         if (!empty) target.hint?.let { Text(it, tags = listOf("scene-hint")) }
 
         menu?.let { open ->
+            val searchableMenu = open.items.size >= 5 || open.items.any { !it.children.isNullOrEmpty() }
             ContextMenu(
                 id = "$surface-context-menu",
                 anchorBounds = UiRect(open.x, open.y, 0f, 0f),
                 alignment = UiPopupAlignment.Cursor,
                 items = open.items,
+                search = if (searchableMenu) "hollowengine.gui.ide.objects.search_actions".lang else null,
                 onExpandedChange = { if (!it) menu = null },
             )
         }
     }
 }
+
+private const val SceneDoubleClickMillis = 350L
 
 private class SceneMenu(val x: Float, val y: Float, val items: List<UiDropdownItem>)
 

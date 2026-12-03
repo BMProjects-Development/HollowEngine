@@ -87,20 +87,20 @@ fun Entity.resetMaterial(material: String) = resetMaterials(slot = material.take
 fun Entity.resetMaterials() = resetMaterials(slot = null)
 
 @EditorCategory(StoryCategory.ANIMATION)
-@SimpleAction("play-montage")
-suspend fun Entity.playMontageToEnd(montage: String, fadeIn: Double = 0.2, fadeOut: Double = 0.2, speed: Double = 1.0) {
-    playMontage(montage, fadeIn, fadeOut, speed)
+@SimpleAction("play-animation")
+suspend fun Entity.playAnimationToEnd(animation: String, fadeIn: Double = 0.2, fadeOut: Double = 0.2, speed: Double = 1.0) {
+    playAnimation(animation, fadeIn, fadeOut, speed)
 }
 
 @EditorCategory(StoryCategory.ANIMATION)
-@SimpleAction("start-montage")
-fun Entity.beginMontage(montage: String, fadeIn: Double = 0.2, fadeOut: Double = 0.2, speed: Double = 1.0) {
-    startMontage(montage, fadeIn, fadeOut, speed)
+@SimpleAction("start-animation")
+fun Entity.beginAnimation(animation: String, fadeIn: Double = 0.2, fadeOut: Double = 0.2, speed: Double = 1.0) {
+    startAnimation(animation, fadeIn, fadeOut, speed)
 }
 
 @EditorCategory(StoryCategory.ANIMATION)
-@SimpleAction("stop-montage")
-fun Entity.endMontage(montage: String, fadeOut: Double = 0.2) = stopMontage(montage, fadeOut)
+@SimpleAction("stop-animation")
+fun Entity.endAnimation(animation: String, fadeOut: Double = 0.2) = stopAnimation(animation, fadeOut)
 
 @EditorCategory(StoryCategory.ANIMATION)
 @SimpleAction("stop-all-animations")

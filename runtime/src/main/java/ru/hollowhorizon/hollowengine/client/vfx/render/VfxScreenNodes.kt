@@ -12,7 +12,6 @@ import ru.hollowhorizon.hollowengine.client.vfx.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.vfx.VfxCameraShakeSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxPostEffectSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import ru.hollowhorizon.hollowengine.common.vfx.VfxSkySpec
 import java.util.UUID
 
@@ -23,6 +22,8 @@ class VfxPostEffectNode(
     spec: VfxPostEffectSpec,
 ) : VfxBehaviorComponent<VfxPostEffectSpec>(owner, componentId, spec) {
     private var uniforms = VfxUniformBinding(spec.shader, spec.uniforms, spec.samplers, this)
+
+    override val rendersDraws: Boolean get() = true
 
     override fun onBind() {
         uniforms = VfxUniformBinding(spec.shader, spec.uniforms, spec.samplers, this)
@@ -46,6 +47,8 @@ class VfxSkyNode(
     spec: VfxSkySpec,
 ) : VfxBehaviorComponent<VfxSkySpec>(owner, componentId, spec) {
     private var uniforms = VfxUniformBinding(spec.shader, spec.uniforms, spec.samplers, this)
+
+    override val rendersDraws: Boolean get() = true
 
     override fun onBind() {
         uniforms = VfxUniformBinding(spec.shader, spec.uniforms, spec.samplers, this)
@@ -72,21 +75,22 @@ class VfxCameraShake(
     componentId: UUID,
     spec: VfxCameraShakeSpec,
 ) : VfxBehaviorComponent<VfxCameraShakeSpec>(owner, componentId, spec) {
-    private var strength = VfxSamplers.driven(VfxSamplers.scalar(spec.strength, expressions, 1f, VfxRangeMode.PER_PARTICLE), drive(VfxProperty.SHAKE_STRENGTH))
-    private var frequency = VfxSamplers.driven(VfxSamplers.scalar(spec.frequency, expressions, 14f, VfxRangeMode.PER_PARTICLE), drive(VfxProperty.SHAKE_FREQUENCY))
+    private var strength = VfxSamplers.scalar(spec.strength, expressions, 1f, VfxRangeMode.PER_PARTICLE)
+    private var frequency = VfxSamplers.scalar(spec.frequency, expressions, 14f, VfxRangeMode.PER_PARTICLE)
 
     /** How far through the noise the shake has run; frequency changes speed it up, never jump it. */
     private var phase = 0f
 
+    override val rendersDraws: Boolean get() = true
+
+    override fun onParametersChanged(previous: VfxCameraShakeSpec, next: VfxCameraShakeSpec) {
+        strength = VfxSamplers.scalar(next.strength, expressions, 1f, VfxRangeMode.PER_PARTICLE)
+        frequency = VfxSamplers.scalar(next.frequency, expressions, 14f, VfxRangeMode.PER_PARTICLE)
+    }
+
     override fun onBind() {
-        strength = VfxSamplers.driven(
-            VfxSamplers.scalar(spec.strength, expressions, 1f, VfxRangeMode.PER_PARTICLE),
-            drive(VfxProperty.SHAKE_STRENGTH),
-        )
-        frequency = VfxSamplers.driven(
-            VfxSamplers.scalar(spec.frequency, expressions, 14f, VfxRangeMode.PER_PARTICLE),
-            drive(VfxProperty.SHAKE_FREQUENCY),
-        )
+        strength = VfxSamplers.scalar(spec.strength, expressions, 1f, VfxRangeMode.PER_PARTICLE)
+        frequency = VfxSamplers.scalar(spec.frequency, expressions, 14f, VfxRangeMode.PER_PARTICLE)
     }
 
     override fun update(dt: Float) {

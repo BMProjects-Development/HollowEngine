@@ -13,17 +13,16 @@ import ru.hollowhorizon.hollowengine.client.ui.UiCanvasDrawScope
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitCamera
 import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportState
+import ru.hollowhorizon.hollowengine.client.vfx.SceneVfxEffects
 import ru.hollowhorizon.hollowengine.client.vfx.VfxBudget
-import ru.hollowhorizon.hollowengine.client.vfx.VfxEffect
 import ru.hollowhorizon.hollowengine.client.vfx.VfxPlaneEnvironment
-import ru.hollowhorizon.hollowengine.client.vfx.vfxEffect
+import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 
 /**
- * Timeline playback state and preview controller for one [VfxEffect], backed by the shared
- * [SceneViewportState] for camera, display toggles, and offscreen rendering.
+ * Playback state and offscreen preview controller for a scene with standalone VFX components,
+ * backed by the shared [SceneViewportState] for camera, display toggles, and offscreen rendering.
  */
 @Stable
 class VfxPreviewState(
@@ -92,38 +91,31 @@ class VfxPreviewState(
     /** Frames [root] in the underlying [viewport]. */
     fun frameBounds(root: SceneObject): Boolean = viewport.frameBounds(root)
 
-    /** How far the effect has been simulated. */
+    /** How far the preview has been simulated. */
     var time by mutableStateOf(0f)
         private set
 
-    /** Where the timeline of the effect is, which the rules of its sections may have taken off [time]. */
-    var timelineTime by mutableStateOf(0f)
-        private set
-
-    /** What the effect reads as `d.` in the preview, where there is no handle. */
+    /** What VFX expressions read as `d.` in the preview, where there is no handle. */
     var data: Map<String, Float> = emptyMap()
         set(value) {
             field = value
-            effect?.useData(value)
+            runtime?.useData(value)
         }
 
-    /** Bumped whenever [effect] changes or refreshes, so observers know to look again. */
+    /** Bumped whenever the preview scene changes or refreshes, so observers know to look again. */
     var revision by mutableStateOf(0)
         private set
 
-    /** Particles alive, refreshed by the editor clock rather than read from the effect by the UI. */
+    /** Particles alive, refreshed by the editor clock rather than read from the runtime by the UI. */
     var liveParticles by mutableStateOf(0)
         private set
 
-    var effect: VfxEffect? = null
-        private set
+    val runtime: SceneVfxEffects?
+        get() = runtimeRoot?.takeUnless { it.isRemoved || it.scene.isClosed }?.scene?.vfxEffects
 
-    /** What the editor holds over the timeline; see [VfxEffect.held]. */
-    var held: (SceneAddress, VfxProperty) -> FloatArray? = { _, _ -> null }
-
-    /** Places the effect again after held timeline values changed. */
+    /** Places standalone VFX components again after external pose edits. */
     fun repose() {
-        effect?.repose()
+        runtime?.repose()
     }
 
     private var lastFrameNanos = 0L
@@ -131,6 +123,7 @@ class VfxPreviewState(
     private var sourceRoot: SceneObject? = null
     private var sourceRevision = -1
     private var previewRoot: SceneObject? = null
+    private var runtimeRoot: SceneObject? = null
 
     internal fun displayRoot(fallback: SceneObject): SceneObject = previewRoot ?: fallback
 
@@ -166,44 +159,37 @@ class VfxPreviewState(
         sourceRoot = root
         sourceRevision = document.revision
         if (sync(next, asset)) return true
-        effect?.repose()
+        runtime?.repose()
         revision++
         return false
     }
 
     internal fun sync(source: SceneObject, asset: String): Boolean {
-        val next = source.vfxEffect()
-        if (next == null) {
-            if (effect != null) {
-                effect = null
-                time = 0f
-                timelineTime = 0f
-                liveParticles = 0
-                revision++
-            }
-            return false
+        val replaced = source !== runtimeRoot
+        runtimeRoot = source
+        val next = source.scene.vfxEffects
+        if (next != null) {
+            next.asset = asset
+            next.environment = VfxPlaneEnvironment(0.0)
+            next.useSeed(PREVIEW_SEED)
+            next.useData(data)
         }
-        val replaced = next !== effect
-        effect = next
-        next.usePreviewDefaults(asset, VfxPlaneEnvironment(0.0), PREVIEW_SEED)
-        next.held = { target, property -> held(target, property) }
-        next.useData(data)
         if (!replaced) return false
 
-        val at = timelineTime
-        next.restart()
-        next.update(0f)
+        val at = time
+        next?.restart()
+        next?.update(0f)
         revision++
         time = 0f
         lastFrameNanos = 0L
-        seek(at)
+        if (at > 0f) seek(at)
+        refreshCount()
         return true
     }
 
     fun restart() {
-        effect?.restart()
+        runtime?.restart()
         time = 0f
-        timelineTime = 0f
         lastFrameNanos = 0L
         refreshCount()
     }
@@ -216,12 +202,11 @@ class VfxPreviewState(
         return ((frameNanos - previous) / NANOS_PER_SECOND).toFloat().coerceIn(0f, MAX_STEP)
     }
 
-    /** Moves the effect to [seconds]. */
+    /** Moves the preview simulation to [seconds]. */
     fun seek(seconds: Float) {
         val target = seconds.coerceAtLeast(0f)
-        effect?.seek(time, target, MAX_CATCH_UP_STEPS, advance = ::advanceBy)
+        runtime?.seek(time, target, MAX_CATCH_UP_STEPS, advance = ::advanceBy)
         time = target
-        timelineTime = effect?.timelineTime ?: target
         refreshCount()
     }
 
@@ -239,24 +224,26 @@ class VfxPreviewState(
         return true
     }
 
-    /** Advances the effect by [dt] seconds. */
+    /** Advances standalone VFX components by [dt] seconds. */
     fun advanceBy(dt: Float) {
-        val playing = effect ?: return
-
-        val eye = viewport.cameraBasis().eye
-        playing.camera.set(eye.x, eye.y, eye.z)
-        playing.partialTick = TickHandler.partialTick
-        playing.gameTime = TickHandler.clientFrame + TickHandler.partialTick
-        playing.budget = VfxBudget.share(1)
-        playing.update(dt)
-        playing.updateFrame()
-        time = playing.time
-        timelineTime = playing.timelineTime
+        val playing = runtime
+        if (playing != null) {
+            val eye = viewport.cameraBasis().eye
+            playing.camera.set(eye.x, eye.y, eye.z)
+            playing.partialTick = TickHandler.partialTick
+            playing.gameTime = TickHandler.clientFrame + TickHandler.partialTick
+            playing.budget = VfxBudget.share(1)
+            playing.update(dt)
+            playing.updateFrame()
+            time = playing.time
+        } else {
+            time += dt
+        }
         refreshCount()
     }
 
     private fun refreshCount() {
-        val count = effect?.particleCount ?: 0
+        val count = runtime?.particleCount ?: 0
         if (count != liveParticles) liveParticles = count
     }
 
@@ -272,16 +259,15 @@ class VfxPreviewState(
     fun project(matrix: Matrix4f, point: Vector3f): Vector3f? = viewport.project(matrix, point)
     fun captureProjector(projector: GizmoProjector) = viewport.captureProjector(projector)
 
-    /** Renders the scene hierarchy and active effect using [viewport]. */
-    fun drawScene(scope: UiCanvasDrawScope, root: SceneObject?, renderVfxEffect: Boolean = effect != null) =
-        viewport.drawScene(scope, root, if (renderVfxEffect) effect else null)
+    /** Renders the scene hierarchy and active VFX components using [viewport]. */
+    fun drawScene(scope: UiCanvasDrawScope, root: SceneObject?, externalVfxUpdate: Boolean = false) =
+        viewport.drawScene(scope, root, externalVfxUpdate)
 
-    fun draw(scope: UiCanvasDrawScope) = drawScene(scope, root = null, renderVfxEffect = true)
+    fun draw(scope: UiCanvasDrawScope) = drawScene(scope, root = runtimeRoot, externalVfxUpdate = true)
 
-    /** Releases the viewport GPU target and detaches preview control from [effect]. */
+    /** Releases the viewport GPU target and closes the preview scene. */
     fun close() {
-        effect?.previewControlled = false
-        effect = null
+        runtimeRoot = null
         previewRoot?.scene?.close()
         previewRoot = null
         sourceRoot = null

@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
 import net.minecraft.client.Minecraft
+import net.minecraft.client.renderer.LightTexture
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4d
@@ -8,11 +9,10 @@ import org.joml.Matrix4dc
 import org.joml.Matrix4f
 import org.joml.Quaternionf
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.colliders.hostPosition
 import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
+import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
@@ -20,192 +20,420 @@ import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
+import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.*
+import kotlin.math.ceil
+import kotlin.random.Random
 
 internal val Scene.vfxEffects: SceneVfxEffects?
     get() = extensionOrNull()
 
-/** Per-scene coordinator for active [VfxEffect] runtimes (world & preview clock/playback loop). */
-internal class SceneVfxEffects : AutoCloseable {
-    private val effects = LinkedHashSet<VfxEffect>()
-    private val active = LinkedHashSet<VfxEffect>()
-    private val clocks = IdentityHashMap<VfxEffect, Clock>()
+/**
+ * Per-scene standalone VFX simulation host.
+ *
+ * Manages every active [VfxBehaviorComponent] in a [Scene] (emitters, particle renderers, ribbons,
+ * decals, sounds, camera shakes, sky/post passes) directly on its owning [SceneObject] — without
+ * needing a separate controller component.
+ */
+class SceneVfxEffects : AutoCloseable {
+    private val registered = LinkedHashSet<VfxBehaviorComponent<*>>()
+    private val activeBehaviors = LinkedHashSet<VfxBehaviorComponent<*>>()
+    private var orderedBehaviors: List<VfxBehaviorComponent<*>> = emptyList()
+    private var orderedEmitters: List<VfxEmitter> = emptyList()
+    private var topologyDirty = true
+    private var readsLightFlag = false
 
-    val hasDraws: Boolean get() = effects.any { it.hasDraws }
-    val needsAnimationVariables: Boolean get() = active.any { it.needsAnimationVariables }
+    var asset: String = ""
+    var environment: VfxEnvironment = VfxEnvironment.EMPTY
+    var seed: Int = Random.nextInt()
+        private set
 
-    internal fun scene(): Scene? = active.firstOrNull()?.owner?.scene
+    var origin: Vec3 = Vec3.ZERO
+        private set
+    var anchor: Vec3 = Vec3.ZERO
+        private set
+    val originMinusAnchor = MutableVec3f()
+    val camera = MutableVec3f()
 
-    fun register(effect: VfxEffect) {
-        effects.add(effect)
-        if (effect.spec.autoPlay && effect.owner.isVisible) {
-            val wasEmpty = active.isEmpty()
-            active.add(effect)
-            if (wasEmpty && active.isNotEmpty()) ActiveSceneVfx.register(this)
+    var time: Float = 0f
+        private set
+    var velocityX: Float = 0f
+        private set
+    var velocityY: Float = 0f
+        private set
+    var velocityZ: Float = 0f
+        private set
+
+    var partialTick: Float = 0f
+    var gameTime: Float = 0f
+    var budget: Int = Int.MAX_VALUE
+    var data: Map<String, Float> = emptyMap()
+        private set
+
+    var isStopping: Boolean = false
+        private set
+    var isPaused: Boolean = false
+        private set
+    internal var isClosed: Boolean = false
+        private set
+
+    private var lastWorldTime = Float.NaN
+    private var worldSimFrame = Long.MIN_VALUE
+    private var lastPreviewTime = Float.NaN
+    private var previewPlayed = 0f
+    private var hasAnchoredWorld = false
+    private val lightCursor = MutableVec3f()
+
+    val behaviors: List<VfxBehaviorComponent<*>>
+        get() {
+            ensureTopology()
+            return orderedBehaviors
         }
-    }
 
-    fun refreshRegistration() {
-        var anyActive = false
-        for (effect in effects) {
-            if (!effect.isClosed && effect.spec.autoPlay && effect.owner.isVisible) {
-                active.add(effect)
-                anyActive = true
-            } else {
-                active.remove(effect)
-                clocks.remove(effect)
+    val emitters: List<VfxEmitter>
+        get() {
+            ensureTopology()
+            return orderedEmitters
+        }
+
+    val hasDraws: Boolean get() = !isClosed && activeBehaviors.isNotEmpty()
+    val needsAnimationVariables: Boolean get() = false
+
+    val readsLight: Boolean
+        get() {
+            ensureTopology()
+            return readsLightFlag
+        }
+
+    val particleCount: Int
+        get() {
+            ensureTopology()
+            return orderedEmitters.sumOf { it.particles.count }
+        }
+
+    val isFinished: Boolean
+        get() {
+            ensureTopology()
+            return when {
+                isStopping -> orderedBehaviors.all { it.isIdle }
+                orderedEmitters.isNotEmpty() -> orderedEmitters.all { it.isFinished }
+                else -> orderedBehaviors.all { it.isIdle }
             }
         }
-        if (anyActive) ActiveSceneVfx.register(this) else ActiveSceneVfx.unregister(this)
+
+    internal fun scene(): Scene? = registered.firstOrNull()?.owner?.scene
+
+    fun register(behavior: VfxBehaviorComponent<*>) {
+        val wasInactive = activeBehaviors.isEmpty()
+        activeBehaviors.add(behavior)
+        if (registered.add(behavior)) {
+            behavior.runtime = this
+            behavior.seed = computeNodeSeed(behavior.owner, registered.size)
+            topologyDirty = true
+            rebindDependentChildren(behavior)
+        } else {
+            behavior.runtime = this
+        }
+        if (wasInactive) ActiveSceneVfx.register(this)
     }
 
-    fun unregister(effect: VfxEffect) {
-        effects.remove(effect)
-        active.remove(effect)
-        clocks.remove(effect)
-        if (active.isEmpty()) ActiveSceneVfx.unregister(this)
-    }
-
-    fun updateWorld(sceneToWorld: Matrix4dc, camera: Vec3, animation: AnimatorEvaluationContext?) {
-        refreshRegistration()
-        for (effect in active.toList()) {
-            clocks.getOrPut(effect) { Clock() }.updateWorld(effect, sceneToWorld, camera, animation)
+    internal fun onBehaviorSuspended(behavior: VfxBehaviorComponent<*>) {
+        if (activeBehaviors.remove(behavior) && activeBehaviors.isEmpty()) {
+            ActiveSceneVfx.unregister(this)
         }
     }
 
-    fun updatePreview(
-        seconds: Float?,
-        emittingAt: ((owner: SceneObject, bindingId: UUID, time: Float) -> Boolean)?,
+    fun unregister(behavior: VfxBehaviorComponent<*>) {
+        val wasActive = activeBehaviors.remove(behavior)
+        if (registered.remove(behavior)) {
+            topologyDirty = true
+            rebindDependentChildren(behavior)
+        }
+        if (wasActive && activeBehaviors.isEmpty()) ActiveSceneVfx.unregister(this)
+    }
+
+    internal fun markTopologyDirty() {
+        topologyDirty = true
+    }
+
+    fun useSeed(value: Int) {
+        if (seed == value) return
+        seed = value
+        topologyDirty = true
+        ensureTopology()
+        orderedBehaviors.forEachIndexed { i, b -> b.rebindWithSeed(seed + i * 7919) }
+    }
+
+    fun readData(store: NbtDataStore) {
+        data = store.numericPaths()
+    }
+
+    fun useData(values: Map<String, Float>) {
+        data = values
+    }
+
+    fun moveTo(position: Vec3, resetAnchor: Boolean = false) {
+        if (resetAnchor || !hasAnchoredWorld) {
+            anchor = position
+            hasAnchoredWorld = true
+        }
+        origin = position
+        originMinusAnchor.set(
+            (origin.x - anchor.x).toFloat(),
+            (origin.y - anchor.y).toFloat(),
+            (origin.z - anchor.z).toFloat(),
+        )
+    }
+
+    fun setCamera(world: Vec3) {
+        camera.set((world.x - origin.x).toFloat(), (world.y - origin.y).toFloat(), (world.z - origin.z).toFloat())
+    }
+
+    fun setVelocity(x: Float, y: Float, z: Float) {
+        velocityX = x
+        velocityY = y
+        velocityZ = z
+    }
+
+    fun stop(immediate: Boolean) {
+        isStopping = true
+        ensureTopology()
+        orderedBehaviors.forEach { it.stop(immediate) }
+    }
+
+    fun pause() {
+        if (isPaused) return
+        isPaused = true
+        ensureTopology()
+        orderedEmitters.forEach(VfxEmitter::hold)
+        orderedBehaviors.forEach(VfxBehaviorComponent<*>::pause)
+    }
+
+    fun resume() {
+        if (!isPaused) return
+        isPaused = false
+        ensureTopology()
+        orderedEmitters.forEach(VfxEmitter::release)
+    }
+
+    fun emit(emitting: Boolean) = if (emitting) resume() else pause()
+
+    fun restart() {
+        time = 0f
+        isStopping = false
+        isPaused = false
+        ensureTopology()
+        orderedBehaviors.forEach(VfxBehaviorComponent<*>::restart)
+        pose()
+    }
+
+    fun update(dt: Float) {
+        if (dt > 0f && !isPaused) time += dt
+        ensureTopology()
+        pose()
+        orderedBehaviors.forEach { if (it.isNodeActive) it.update(dt) }
+    }
+
+    fun updateFrame() {
+        ensureTopology()
+        orderedBehaviors.forEach { it.frame() }
+    }
+
+    fun repose() {
+        ensureTopology()
+        pose()
+    }
+
+    fun collect(into: VfxDrawList, placement: Matrix4f) {
+        ensureTopology()
+        orderedBehaviors.forEach { behavior ->
+            if (isPaused && behavior.owner.parent?.vfxEmitter() == null) return@forEach
+            behavior.collect(into, placement)
+        }
+    }
+
+    internal fun collectInWorld(into: VfxDrawList, placement: Matrix4f, viewCamera: Vec3) {
+        val x = camera.x
+        val y = camera.y
+        val z = camera.z
+        setCamera(viewCamera)
+        ensureTopology()
+        orderedBehaviors.forEach { it.fillContext(this) }
+        try {
+            collect(into, placement)
+        } finally {
+            camera.set(x, y, z)
+            orderedBehaviors.forEach { it.fillContext(this) }
+        }
+    }
+
+    fun seek(
+        from: Float,
+        to: Float,
+        maxSteps: Int = MAX_SEEK_STEPS,
+        emittingAt: (Float) -> Boolean = { true },
+        advance: (Float) -> Unit = ::update,
     ) {
-        refreshRegistration()
-        for (effect in active.toList()) {
-            clocks.getOrPut(effect) { Clock() }.updatePreview(effect, seconds, emittingAt)
+        val target = to.coerceAtLeast(0f)
+        var at = from
+        if (target < at) {
+            restart()
+            at = 0f
+        }
+        val distance = target - at
+        if (distance <= 1.0e-4f) {
+            emit(emittingAt(target))
+            advance(0f)
+            return
+        }
+        val steps = ceil(distance / SEEK_STEP).toInt().coerceIn(1, maxSteps)
+        val step = distance / steps
+        for (index in 1..steps) {
+            emit(emittingAt(at + step * index))
+            advance(step)
+        }
+    }
+
+    fun requestParticle(): Boolean {
+        if (budget <= 0) return false
+        budget--
+        return true
+    }
+
+    fun lightAt(emitter: VfxEmitter, slot: Int): Int {
+        if (!readsLightFlag) return LightTexture.FULL_BRIGHT
+        val point = emitter.toEffectSpace(slot, lightCursor)
+        return environment.lightAt(origin.x + point.x, origin.y + point.y, origin.z + point.z)
+    }
+
+    fun lightAt(point: Vec3f): Int {
+        if (!readsLightFlag) return LightTexture.FULL_BRIGHT
+        return environment.lightAt(origin.x + point.x, origin.y + point.y, origin.z + point.z)
+    }
+
+    fun updateWorld(sceneToWorld: Matrix4dc, viewCamera: Vec3) {
+        val frame = TickHandler.renderFrame
+        if (worldSimFrame == frame) return
+        worldSimFrame = frame
+
+        val level = Minecraft.getInstance().level ?: return
+        environment = VfxWorldEnvironment(level)
+        val nextOrigin = Vec3(sceneToWorld.m30(), sceneToWorld.m31(), sceneToWorld.m32())
+        val now = TickHandler.gameTime
+        val dt = when {
+            lastWorldTime.isNaN() -> 0f
+            else -> ((now - lastWorldTime) / TICKS_PER_SECOND).coerceIn(0f, MAX_STEP_SECONDS)
+        }
+        if (dt > 0f && hasAnchoredWorld) {
+            setVelocity(
+                ((nextOrigin.x - origin.x) / dt).toFloat(),
+                ((nextOrigin.y - origin.y) / dt).toFloat(),
+                ((nextOrigin.z - origin.z) / dt).toFloat(),
+            )
+        }
+        lastWorldTime = now
+        moveTo(nextOrigin)
+        setCamera(viewCamera)
+        partialTick = TickHandler.partialTick
+        gameTime = now
+        budget = VfxBudget.share(1)
+        update(dt)
+        updateFrame()
+    }
+
+    fun updatePreview(seconds: Float?, viewCamera: Vec3 = Vec3.ZERO) {
+        environment = PreviewFloor
+        if (seconds == null) {
+            val now = (System.nanoTime() - PreviewEpoch) / NANOS_PER_TICK
+            val dt = when {
+                lastPreviewTime.isNaN() -> 0f
+                else -> ((now - lastPreviewTime) / TICKS_PER_SECOND).coerceIn(0f, MAX_STEP_SECONDS)
+            }
+            lastPreviewTime = now
+            moveTo(Vec3.ZERO)
+            setCamera(viewCamera)
+            partialTick = now.mod(1f)
+            gameTime = now
+            budget = VfxBudget.share(1)
+            update(dt)
+            updateFrame()
+        } else {
+            val now = seconds * TICKS_PER_SECOND
+            moveTo(Vec3.ZERO)
+            setCamera(viewCamera)
+            partialTick = now.mod(1f)
+            gameTime = now
+            seek(previewPlayed, seconds) { dt ->
+                budget = VfxBudget.share(1)
+                update(dt)
+            }
+            previewPlayed = seconds.coerceAtLeast(0f)
+            updateFrame()
         }
     }
 
     override fun close() {
+        if (isClosed) return
+        isClosed = true
         ActiveSceneVfx.unregister(this)
-        active.clear()
-        effects.clear()
-        clocks.clear()
+        orderedBehaviors.forEach { it.stop(immediate = true); it.close() }
+        activeBehaviors.clear()
+        registered.clear()
+        orderedBehaviors = emptyList()
+        orderedEmitters = emptyList()
     }
 
-    private class Clock {
-        private val local = Matrix4f()
-        private var worldPlacement: Matrix4d? = null
-        private var lastGameTime = Float.NaN
-        private var simulationFrame = Long.MIN_VALUE
-        private var conditionMet = true
-        private var played = 0f
-
-        fun updateWorld(
-            effect: VfxEffect,
-            sceneToWorld: Matrix4dc,
-            camera: Vec3,
-            animation: AnimatorEvaluationContext?,
-        ) {
-            val spec = effect.spec
-            if (!effect.owner.isVisible || !spec.autoPlay) {
-                lastGameTime = Float.NaN
-                simulationFrame = Long.MIN_VALUE
-                effect.pause()
-                return
-            }
-            val frame = TickHandler.renderFrame
-            if (simulationFrame == frame) return
-            simulationFrame = frame
-
-            val condition = spec.activeWhile.source
-            if (condition.isBlank()) conditionMet = true
-            else if (animation != null) {
-                conditionMet = animation.entity == null || AnimatorExpressionEvaluator.condition(condition, animation)
-            }
-            val emitting = spec.emitting && conditionMet
-            val placement = worldPlacement ?: Matrix4d().also { worldPlacement = it }
-            placement.set(sceneToWorld).mul(local.set(
-                effect.owner.worldTransform.m00, effect.owner.worldTransform.m10, effect.owner.worldTransform.m20, effect.owner.worldTransform.m30,
-                effect.owner.worldTransform.m01, effect.owner.worldTransform.m11, effect.owner.worldTransform.m21, effect.owner.worldTransform.m31,
-                effect.owner.worldTransform.m02, effect.owner.worldTransform.m12, effect.owner.worldTransform.m22, effect.owner.worldTransform.m32,
-                effect.owner.worldTransform.m03, effect.owner.worldTransform.m13, effect.owner.worldTransform.m23, effect.owner.worldTransform.m33,
-            ))
-            val origin = Vec3(placement.m30(), placement.m31(), placement.m32())
-            advance(effect, emitting, camera, origin, null, TickHandler.gameTime)
-        }
-
-        fun updatePreview(
-            effect: VfxEffect,
-            seconds: Float?,
-            emittingAt: ((owner: SceneObject, bindingId: UUID, time: Float) -> Boolean)?,
-        ) {
-            val spec = effect.spec
-            if (!effect.owner.isVisible || !spec.autoPlay) {
-                lastGameTime = Float.NaN
-                effect.pause()
-                return
-            }
-            val pos = effect.owner.worldTransform.getTranslation()
-            val origin = Vec3(pos.x.toDouble(), pos.y.toDouble(), pos.z.toDouble())
-            if (seconds == null) {
-                val now = (System.nanoTime() - PreviewEpoch) / NANOS_PER_TICK
-                advance(effect, spec.emitting, Vec3.ZERO, origin, PreviewFloor, now)
-            } else {
-                seek(effect, origin, PreviewFloor, seconds) { at ->
-                    emittingAt?.invoke(effect.owner, effect.id, at) ?: spec.emitting
-                }
-            }
-        }
-
-        private fun advance(
-            effect: VfxEffect,
-            emitting: Boolean,
-            cameraPosition: Vec3,
-            origin: Vec3,
-            environment: VfxEnvironment?,
-            now: Float,
-        ) {
-            effect.environment = environment ?: VfxWorldEnvironment(Minecraft.getInstance().level ?: return)
-            val dt = when {
-                lastGameTime.isNaN() -> 0f
-                else -> ((now - lastGameTime) / TICKS_PER_SECOND).coerceIn(0f, MAX_STEP_SECONDS)
-            }
-            lastGameTime = now
-            val partialTick = if (environment == null) TickHandler.partialTick else now.mod(1f)
-            place(effect, cameraPosition, origin, now, partialTick)
-            effect.emit(emitting)
-            effect.update(dt)
-            effect.updateFrame()
-        }
-
-        private fun seek(
-            effect: VfxEffect,
-            origin: Vec3,
-            environment: VfxEnvironment,
-            seconds: Float,
-            emittingAt: (Float) -> Boolean,
-        ) {
-            effect.environment = environment
-            val now = seconds * TICKS_PER_SECOND
-            place(effect, Vec3.ZERO, origin, now, now.mod(1f))
-            effect.seek(played, seconds, emittingAt = emittingAt) { dt ->
-                effect.budget = VfxBudget.share(1)
-                effect.update(dt)
-            }
-            played = seconds.coerceAtLeast(0f)
-            effect.updateFrame()
-        }
-
-        private fun place(effect: VfxEffect, cameraPosition: Vec3, origin: Vec3, now: Float, partialTick: Float) {
-            effect.moveTo(origin)
-            effect.setCamera(cameraPosition)
-            effect.partialTick = partialTick
-            effect.gameTime = now
-            effect.budget = VfxBudget.share(1)
+    private fun pose() {
+        orderedBehaviors.forEach {
+            it.place()
+            it.fillContext(this)
         }
     }
 
-    private companion object {
-        const val TICKS_PER_SECOND = 20f
-        const val MAX_STEP_SECONDS = 0.25f
+    private fun ensureTopology() {
+        if (!topologyDirty) return
+        topologyDirty = false
+        val sorted = registered
+            .filterNot { it.owner.isRemoved }
+            .sortedBy { depthOf(it.owner) }
+        orderedBehaviors = sorted
+        orderedEmitters = sorted.filterIsInstance<VfxEmitter>()
+        readsLightFlag = sorted.any { it.readsLight }
+        sorted.forEach { behavior ->
+            behavior.runtime = this
+            behavior.ensureBound()
+        }
+        if (isPaused) {
+            orderedEmitters.forEach(VfxEmitter::hold)
+            orderedBehaviors.forEach(VfxBehaviorComponent<*>::pause)
+        }
+    }
+
+    private fun rebindDependentChildren(behavior: VfxBehaviorComponent<*>) {
+        if (behavior !is VfxEmitter) return
+        for (child in behavior.owner.children) {
+            child.vfxBehavior()?.invalidateBinding()
+        }
+    }
+
+    private fun depthOf(node: SceneObject): Int {
+        var depth = 0
+        var cursor = node.parent
+        while (cursor != null) {
+            depth++
+            cursor = cursor.parent
+        }
+        return depth
+    }
+
+    private fun computeNodeSeed(node: SceneObject, order: Int): Int = seed + order * 7919 + node.name.hashCode()
+
+    companion object {
+        const val SEEK_STEP = 1f / 30f
+        const val MAX_SEEK_STEPS = 600
+        private const val TICKS_PER_SECOND = 20f
+        private const val MAX_STEP_SECONDS = 0.25f
     }
 }
 
@@ -215,7 +443,6 @@ internal object ActiveSceneVfx {
     private val systems = Collections.newSetFromMap(IdentityHashMap<SceneVfxEffects, Boolean>())
     private val sceneToWorld = Matrix4d()
     private val rotation = Quaternionf()
-    private val animation = AnimatorEvaluationContext()
 
     val activeCount: Int get() = systems.size
 
@@ -247,21 +474,16 @@ internal object ActiveSceneVfx {
             val hostRot = hostRotation(host, event.partialTick)
             sceneToWorld.translation(position.x, position.y, position.z)
                 .rotate(rotation.set(hostRot.x, hostRot.y, hostRot.z, hostRot.w))
-            val variables = if (vfx.needsAnimationVariables) {
-                animation.also { fillAnimationVariables(it, host, event.partialTick) }
-            } else null
-            vfx.updateWorld(sceneToWorld, event.camera.position, variables)
+            vfx.updateWorld(sceneToWorld, event.camera.position)
         }
     }
 }
 
-/** One placed effect, already advanced, with the matrix that places it in front of the camera. */
-class VfxBoneBinding(val effect: VfxEffect, val placement: Matrix4f)
+/** One placed VFX behavior, already simulated, with the scene-to-view placement matrix. */
+class VfxRenderEntry(val behavior: VfxBehaviorComponent<*>, val placement: Matrix4f)
 
-/** The ground of an effect played in a preview: the floor the model stands on, at its origin. */
+/** The ground of an effect played in a preview: the floor the scene stands on, at its origin. */
 private val PreviewFloor = VfxPlaneEnvironment()
 
 private const val NANOS_PER_TICK = 50_000_000f
-
-/** When previews started counting, so their clock stays small enough for a float to keep its fractions. */
 private val PreviewEpoch = System.nanoTime()

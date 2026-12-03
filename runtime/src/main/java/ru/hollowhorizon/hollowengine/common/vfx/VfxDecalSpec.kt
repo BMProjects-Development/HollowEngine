@@ -10,8 +10,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
-import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.color
-import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
 
 /**
  * A decal the effect casts down its node: once in its own place, or on every particle of the emitter it sits right
@@ -35,9 +33,4 @@ data class VfxDecalSpec(
     override fun withParticle(particle: VfxAppearance) = copy(particle = particle)
 
     override fun expressions(): List<String> = opacity.sources() + tint.sources() + particle.expressions()
-
-    override fun animatables(): List<VfxAnimatable> = listOf(
-        scalar(VfxProperty.DECAL_OPACITY, "decal_opacity", opacity),
-        color(VfxProperty.TINT, "tint", tint),
-    ) + particle.animatables()
 }

@@ -53,6 +53,18 @@
     animations: none;
 }
 
+.tree-item.virtual-file .tree-label {
+    foreground: alpha($accent, 0.9);
+}
+
+.tree-item.virtual-file .tree-icon {
+    tint: alpha($accent, 0.9);
+}
+
+.tree-item.scene-node-hidden .tree-label {
+    foreground: $text-muted;
+}
+
 #ide-toolbar {
     size: 100% fit;
     padding: 1px 0px;

@@ -26,8 +26,9 @@ import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import java.util.*
 
 internal object PartIcons {
-    const val MODEL = "hollowengine:textures/gui/icons/files/rig.svg"
-    const val BONE = "hollowengine:textures/gui/icons/graph.svg"
+    const val MODEL = "hollowengine:textures/gui/icons/files/model.svg"
+    const val BONE = "hollowengine:textures/gui/icons/rig/node.svg"
+    const val NODE = "hollowengine:textures/gui/icons/rig/node.svg"
     const val MESH = "hollowengine:textures/gui/icons/box.svg"
     const val EFFECT = "hollowengine:textures/gui/icons/files/effect.svg"
     const val ATTACHMENT = "hollowengine:textures/gui/icons/link.svg"
@@ -125,7 +126,7 @@ internal object WorldObjectParts {
                 else -> PartIcons.BONE
             }
         }
-        return if (node.hasModelArmature()) PartIcons.MODEL else PartIcons.BONE
+        return if (node.hasModelArmature()) PartIcons.MODEL else PartIcons.NODE
     }
 
     /** Appends the visible components and child nodes of [node] at [depth] directly from live [SceneObject]s. */

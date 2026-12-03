@@ -1,259 +1,587 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.panels
 
 import androidx.compose.runtime.*
+import com.mojang.blaze3d.systems.RenderSystem
+import kotlinx.coroutines.isActive
+import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.client.history.UndoHistory
+import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClipConverter
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
-import ru.hollowhorizon.hollowengine.common.models.poseIndex
-import ru.hollowhorizon.hollowengine.common.models.poseName
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
+import ru.hollowhorizon.hollowengine.client.ui.ide.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorStylesheet
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.bytes
-import ru.hollowhorizon.hollowengine.client.ui.inspector.CollapsibleSection
-import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorStylesheet
-import ru.hollowhorizon.hollowengine.client.ui.inspector.Readonly
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.MontageTimelineSession
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneNodeEyeButton
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.expandSceneNodeAncestors
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxIcons
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineController
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineKeys
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.PublishTimeline
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineColors
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineTarget
+import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
+import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
+import ru.hollowhorizon.hollowengine.common.models.modelSource
+import ru.hollowhorizon.hollowengine.common.models.poseName
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 
-private const val GridIcon = "hollowengine:textures/gui/icons/graph.svg"
+private const val BONE_PICK_DRAG_THRESHOLD_SQ = 16f
+private const val ModelRootId = "model-root"
+
+private const val PlayIcon = "hollowengine:textures/gui/icons/timeline/play.svg"
+private const val PauseIcon = "hollowengine:textures/gui/icons/timeline/pause.svg"
+private const val AnimIcon = "hollowengine:textures/gui/icons/timeline/film.svg"
+private const val GridIcon = "hollowengine:textures/gui/icons/vfx/floor.svg"
 private const val WireframeIcon = "hollowengine:textures/gui/icons/layers.svg"
 private const val BoundingBoxIcon = "hollowengine:textures/gui/icons/box.svg"
+private const val SkeletonIcon = "hollowengine:textures/gui/icons/rig/skeleton.svg"
+private const val ColliderIcon = "hollowengine:textures/gui/icons/rig/colliders.svg"
 private const val AutoRotateIcon = "hollowengine:textures/gui/icons/reload.svg"
-private const val PlayIcon = "hollowengine:textures/gui/icons/play.svg"
-private const val PauseIcon = "hollowengine:textures/gui/icons/pause.svg"
-private const val VisibleIcon = "hollowengine:textures/gui/icons/visible.svg"
-private const val InvisibleIcon = "hollowengine:textures/gui/icons/invisible.svg"
-private const val RigIcon = "hollowengine:textures/gui/icons/graph.svg"
+private const val FrameIcon = "hollowengine:textures/gui/icons/timeline/frame.svg"
+private const val PrefabIcon = PartIcons.ADD
 
 private fun String.toModelId(): String = substringAfter("assets/").replaceFirst("/", ":")
 
 /**
- * IDE dock panel for model files, the engine-UI successor of the Kool `ModelEditorFile`. Renders a
- * [Model] preview (raw-GL `drawGl`) with orbit controls, an animation control bar and a collapsible
- * inspection sidebar (info, animations, node tree). Styling lives in `ui/styles/model-editor.hss`.
+ * IDE dock panel for model files: rounded offscreen 3D viewport with camera axes & compact
+ * display toolbar, integrated with shared Scene, Inspector, and read-only Timeline dock panels.
  */
 @Composable
 internal fun ModelEditorPanel(path: String) {
-    val viewer = remember(path) { ModelViewerState(path.toModelId()) }
-    val frameTick = remember { mutableStateOf(0L) }
-    LaunchedEffect(viewer) {
-        while (true) {
-            withFrameNanos { }
-            if (viewer.isAnimating()) frameTick.value++
-        }
-    }
-
-    var sidebarWidth by remember { mutableStateOf(260f) }
-
+    val state = remember(path) { ModelEditorState(path, path.toModelId()) }
+    val viewer = state.viewer
     val loaded by viewer.modelFlow.collectAsState()
-    var framed by remember(path) { mutableStateOf(false) }
+    val activeSession = state.activeSession
+
     LaunchedEffect(loaded, path) {
-        if (!framed) framed = viewer.frame()
+        if (!state.framed) state.framed = viewer.frame()
+        state.activeSession?.sync(loaded)
     }
 
-    Row(
-        tags = listOf("model-editor-root"),
-        modifier = Modifier.style("hollowengine:ui/styles/model-editor.hss").size(100.percent, 100.percent),
-    ) {
-        Box(tags = listOf("model-viewer-pane")) {
-            Model(viewer, modifier = Modifier.size(100.percent, 100.percent))
-            Text(viewer.model, tags = listOf("model-title"))
-            ModelToolbar(viewer, path)
-            ModelAnimationBar(viewer, frameTick)
+    LaunchedEffect(state) {
+        var last = 0L
+        while (isActive) {
+            withFrameNanos { now ->
+                val delta = if (last == 0L) 0f else ((now - last) / 1e9f).coerceIn(0f, 0.1f)
+                last = now
+                viewer.viewport.advanceCamera(now)
+                val session = state.activeSession
+                val animPlaying = session != null && session.timeline.isPlaying
+                if (animPlaying) session.timeline.onUpdate(delta)
+                if (animPlaying || viewer.autoRotate) state.frame++
+            }
         }
-        SidebarSplitter(sidebarWidth) { sidebarWidth = it }
-        ModelSidebar(viewer, sidebarWidth, loaded)
+    }
+
+    DisposableEffect(state) {
+        onDispose { RenderSystem.recordRenderCall { viewer.close() } }
+    }
+
+    viewer.viewport.showSkeleton = state.showSkeleton
+    viewer.viewport.showColliders = state.showColliders
+    viewer.viewport.selectedNode = { state.selectedNode }
+
+    PublishScene(
+        source = "model-$path",
+        key = listOf(
+            path,
+            loaded,
+            state.selectedNode,
+            state.expanded.toList(),
+            state.rootExpanded,
+            viewer.nodeVisibilityRevision,
+        ),
+    ) {
+        modelSceneTarget(state, path)
+    }
+
+    PublishInspector(
+        source = "model-$path",
+        key = listOf(
+            path,
+            loaded,
+            state.selectedNode,
+            viewer.nodeVisibilityRevision,
+        ),
+    ) {
+        modelInspectorTarget(state, path, loaded)
+    }
+
+    PublishTimeline(
+        source = "model-$path",
+        key = listOf(path, state.activeClipName, viewer.animations.size),
+    ) {
+        val session = state.activeSession
+        if (session == null) {
+            TimelineTarget(
+                id = "model-timeline-$path:none",
+                controller = state.emptyTimeline,
+                refresh = {},
+                readOnly = true,
+                toolbarCenter = { ModelAnimationDropdown(state, loaded) },
+                showTracks = false,
+                emptyContent = { ModelNoAnimationTimelineBody() },
+            )
+        } else {
+            TimelineTarget(
+                id = "model-timeline-$path:${state.activeClipName}",
+                controller = session.timeline,
+                refresh = {},
+                readOnly = true,
+                toolbarCenter = { ModelAnimationDropdown(state, loaded) },
+            )
+        }
+    }
+
+    val cameraTurn = remember(viewer) { OrbitCameraTurn(viewer) }
+    var pressX by remember(viewer) { mutableStateOf(0f) }
+    var pressY by remember(viewer) { mutableStateOf(0f) }
+    var pressButton by remember(viewer) { mutableStateOf(-1) }
+
+    Column(
+        tags = listOf("ide-file-panel"),
+        modifier = Modifier.style(AnimatorStylesheet).background(AnimatorColors.Canvas).focusScope()
+            .onKeyInput { input ->
+                val session = state.activeSession ?: return@onKeyInput
+                if (!input.repeat && TimelineKeys.handlePlayback(session.timeline, input.key, input.modifiers)) {
+                    input.consume()
+                }
+            },
+    ) {
+        Box(
+            id = "model-viewport-$path",
+            tags = listOf("ide-file-viewport"),
+            mode = UiBoxMode.STACK,
+            modifier = Modifier.size(100.percent, 0.px).grow(1f).clip().onPlaced { rect ->
+                    viewer.viewport.viewportWidth = rect.width
+                    viewer.viewport.viewportHeight = rect.height
+                }.input(hoverable = true, draggable = true).cursor(UiCursorShape.HAND).focus().onKeyInput { input ->
+                    if (input.repeat) return@onKeyInput
+                    val session = state.activeSession
+                    if (session != null && TimelineKeys.handlePlayback(session.timeline, input.key, input.modifiers)) {
+                        input.consume()
+                        return@onKeyInput
+                    }
+                    if (cameraTurn.handleKey(input.key, input.modifiers)) input.consume()
+                }.onPress { event ->
+                    pressX = event.localX
+                    pressY = event.localY
+                    pressButton = event.button
+                    viewer.viewport.beginCameraDrag()
+                }.onDrag { event ->
+                    if (event.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+                        viewer.viewport.pan(event.dragTotalX, event.dragTotalY)
+                    } else {
+                        viewer.viewport.orbit(event.dragTotalX, event.dragTotalY)
+                    }
+                    event.consume()
+                }.onRelease { event ->
+                    if (pressButton == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                        val dx = event.localX - pressX
+                        val dy = event.localY - pressY
+                        if (dx * dx + dy * dy <= BONE_PICK_DRAG_THRESHOLD_SQ) {
+                            val hits = viewer.bonesAt(event.localX, event.localY)
+                            val picked = if (hits.isEmpty()) {
+                                null
+                            } else {
+                                val currentIdx = hits.indexOfFirst { it === state.selectedNode }
+                                if (currentIdx >= 0 && hits.size > 1) hits[(currentIdx + 1) % hits.size] else hits.first()
+                            }
+                            state.selectNode(picked)
+                        }
+                    }
+                    pressButton = -1
+                }.onScroll { event ->
+                    viewer.zoomBy(event.scrollY)
+                    event.consume()
+                }.drawBehind(
+                    key = listOf(
+                        viewer.viewport.viewRevision,
+                        state.frame,
+                        loaded,
+                        viewer.nodeVisibilityRevision,
+                        state.selectedNode,
+                        state.showSkeleton,
+                        state.showColliders,
+                        state.activeClipName,
+                        activeSession?.timeline?.currentTime,
+                    ),
+                ) {
+                    viewer.draw(this)
+                },
+        ) {
+            ModelViewportToolbar(state, path)
+            ViewAxes(
+                cameraTurn,
+                Modifier.align(UiAlign.END, UiAlign.START).margin(8.px).focusScope(),
+            )
+        }
     }
 }
 
-private const val SidebarMinWidth = 190f
-private const val SidebarMaxWidth = 460f
+private class ModelEditorState(val path: String, val modelId: String) {
+    val title: String = HollowIdeVirtualSubfiles.displayName(path).substringBeforeLast('.')
+    val viewer = ModelViewerState(modelId).apply { animator.add(PreviewLayer()) }
+    val emptyTimeline = TimelineController(UndoHistory())
+    val expanded = mutableStateSetOf<String>()
 
-@Composable
-private fun SidebarSplitter(width: Float, onWidthChange: (Float) -> Unit) {
-    val dragStart = remember { floatArrayOf(width) }
-    Box(
-        tags = listOf("model-splitter"),
-        modifier = Modifier.size(5.px, 100.percent)
-            .input(hoverable = true, draggable = true)
-            .cursor(UiCursorShape.RESIZE_HORIZONTAL)
-            .onPress { dragStart[0] = width }
-            .onDrag { event ->
-                onWidthChange((dragStart[0] - event.dragTotalX).coerceIn(SidebarMinWidth, SidebarMaxWidth))
-                event.consume()
-            },
-    )
+    var rootExpanded by mutableStateOf(true)
+    var selectedNode by mutableStateOf<SceneObject?>(null)
+    var showSkeleton by mutableStateOf(false)
+    var showColliders by mutableStateOf(false)
+    var activeClipName by mutableStateOf<String?>(null)
+    var frame by mutableStateOf(0L)
+    var framed = false
+
+    private val sessionCache = HashMap<String, MontageTimelineSession>()
+
+    val activeSession: MontageTimelineSession?
+        get() = activeClipName?.let { sessionCache[it] }
+
+    fun selectAnimation(clip: AnimationClip?, loaded: AssetModel?) {
+        if (clip == null) {
+            activeSession?.timeline?.isPlaying = false
+            activeClipName = null
+            return
+        }
+        val session = sessionCache.getOrPut(clip.name) {
+            val asset = AnimationClipConverter.toAnimationAsset(clip, loaded, previewTarget = modelId)
+            val doc = HollowIdeAnimationDocument(AnimationFormat.write(asset).toByteArray(), locked = true)
+            MontageTimelineSession(doc) { viewer.mount.sceneRoot }.also { created ->
+                created.sync(loaded)
+            }
+        }
+        activeClipName = clip.name
+        session.sync(loaded)
+        selectedNode?.let { node ->
+            val nodePath = PrefabOpEditor.relativePath(viewer.mount.sceneRoot, node)
+            session.select(nodePath, emptyList(), selectedComponent = null)
+        }
+    }
+
+    fun selectNode(node: SceneObject?) {
+        selectedNode = node
+        if (node != null) {
+            rootExpanded = true
+            expandSceneNodeAncestors(node, expanded, ::modelTreeNodeIdOrNull)
+        }
+        val session = activeSession ?: return
+        val nodePath = node?.let { PrefabOpEditor.relativePath(viewer.mount.sceneRoot, it) }.orEmpty()
+        session.select(nodePath, emptyList(), selectedComponent = null)
+    }
+
+    private inner class PreviewLayer : AnimationLayer {
+        override val id: String = "model-editor-preview"
+        override val priority: Int = 200
+        override val blendMode: LayerBlendMode = LayerBlendMode.Override
+
+        override fun sample(target: PoseTarget, context: AnimatorEvaluationContext): LayerPose {
+            val emptyPose = LayerPose(AnimationPose(), weightScale = 0f)
+            val clipName = activeClipName ?: return emptyPose
+            val clip = viewer.animations.firstOrNull { it.name == clipName } ?: return emptyPose
+            val session = activeSession ?: return emptyPose
+            val time = session.timeline.currentTime.coerceIn(0f, clip.duration)
+            return LayerPose(clip.samplePose(target, time, target.poseNodesByIndex.keys))
+        }
+    }
 }
 
+private fun modelTreeNodeIdOrNull(node: SceneObject): String? = node.modelSource?.let { "node:${it.index}" }
+
+private fun modelTreeNodeId(node: SceneObject): String = modelTreeNodeIdOrNull(node) ?: "node:${node.address}"
+
 @Composable
-private fun ModelToolbar(viewer: ModelViewerState, path: String) {
-    Column(tags = listOf("model-toolbar")) {
-        ToggleChip(GridIcon, viewer.showGrid) { viewer.showGrid = !viewer.showGrid }
-        ToggleChip(WireframeIcon, viewer.showWireframe) { viewer.showWireframe = !viewer.showWireframe }
-        ToggleChip(BoundingBoxIcon, viewer.showBoundingBox) { viewer.showBoundingBox = !viewer.showBoundingBox }
-        ToggleChip(AutoRotateIcon, viewer.autoRotate) { viewer.autoRotate = !viewer.autoRotate }
-        ToggleChip(RigIcon, false) {
+private fun ModelViewportToolbar(state: ModelEditorState, path: String) {
+    val viewer = state.viewer
+    val session = state.activeSession
+    Row(tags = listOf("viewport-toolbar"), modifier = Modifier.position(8.px, 8.px)) {
+        if (session != null) {
+            val playing = session.timeline.isPlaying
+            IconButton(
+                icon = if (playing) PauseIcon else PlayIcon,
+                tooltip = HollowKeys.PLAY.hint(modelText(if (playing) "pause" else "play")),
+                iconSize = 12f,
+                active = playing,
+            ) { session.timeline.isPlaying = !playing }
+        }
+        IconButton(
+            icon = GridIcon,
+            tooltip = modelText("toggle_grid"),
+            iconSize = 12f,
+            active = viewer.showGrid,
+        ) { viewer.showGrid = !viewer.showGrid }
+        IconButton(
+            icon = WireframeIcon,
+            tooltip = modelText("toggle_wireframe"),
+            iconSize = 12f,
+            active = viewer.showWireframe,
+        ) { viewer.showWireframe = !viewer.showWireframe }
+        IconButton(
+            icon = BoundingBoxIcon,
+            tooltip = modelText("toggle_bounds"),
+            iconSize = 12f,
+            active = viewer.showBoundingBox,
+        ) { viewer.showBoundingBox = !viewer.showBoundingBox }
+        IconButton(
+            icon = SkeletonIcon,
+            tooltip = "hollowengine.gui.rig_editor.toggle_skeleton".lang,
+            iconSize = 12f,
+            active = state.showSkeleton,
+        ) { state.showSkeleton = !state.showSkeleton }
+        IconButton(
+            icon = ColliderIcon,
+            tooltip = "hollowengine.gui.rig_editor.toggle_colliders".lang,
+            iconSize = 12f,
+            active = state.showColliders,
+        ) { state.showColliders = !state.showColliders }
+        IconButton(
+            icon = AutoRotateIcon,
+            tooltip = modelText("toggle_auto_rotate"),
+            iconSize = 12f,
+            active = viewer.autoRotate,
+        ) { viewer.autoRotate = !viewer.autoRotate }
+        IconButton(
+            icon = FrameIcon,
+            tooltip = modelText("reset_camera"),
+            iconSize = 12f,
+        ) { viewer.frame() }
+        IconButton(
+            icon = PrefabIcon,
+            tooltip = "hollowengine.gui.ide.objects.new_prefab".lang,
+            iconSize = 12f,
+        ) {
             val basePath = if (path.endsWith(".geo.json", ignoreCase = true)) {
                 path.dropLast(".geo.json".length)
             } else {
                 path.substringBeforeLast('.')
             }
             HollowIdeOverlay.openOrCreate("$basePath${ScenePrefab.EXTENSION}") {
-                ScenePrefab.of(base = path.toModelId()).bytes()
+                ScenePrefab.of(base = state.modelId).bytes()
             }
         }
     }
 }
 
 @Composable
-private fun ToggleChip(icon: String, active: Boolean, onToggle: () -> Unit) {
-    Box(
-        tags = if (active) listOf("model-chip", "selected") else listOf("model-chip"),
-        modifier = Modifier.cursor(UiCursorShape.HAND).onClick { onToggle() },
-    ) {
-        Image(icon, tags = if (active) listOf("model-chip-icon", "selected") else listOf("model-chip-icon"))
-    }
-}
-
-@Composable
-private fun ModelAnimationBar(viewer: ModelViewerState, frameTick: State<Long>) {
-    viewer.modelFlow.collectAsState().value
-    var dropdownOpen by remember { mutableStateOf(false) }
-    val animations = viewer.animations
-    val current = viewer.currentAnimation
-
-    Column(tags = listOf("model-anim-bar")) {
-        Text(modelText("animation"), tags = listOf("model-anim-title"))
-
-        Row(tags = listOf("model-anim-controls")) {
-            UiDropdown(
-                id = "model-anim-dropdown",
-                label = current?.name ?: if (animations.isEmpty()) modelText("no_animations") else modelText("none"),
-                expanded = dropdownOpen,
-                onExpandedChange = { dropdownOpen = it },
-                items = animations.mapIndexed { index, animation ->
-                    UiDropdownItem(
-                        label = animation.name,
-                        onClick = { viewer.selectAnimation(index) },
-                    )
-                },
-                tags = listOf("model-anim-dropdown"),
+private fun ModelAnimationDropdown(state: ModelEditorState, loaded: AssetModel) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val animations = state.viewer.animations
+    val active = state.activeClipName
+    val items = buildList {
+        add(
+            UiDropdownItem(
+                label = modelText("none"),
+                mark = UiMenuParts.radio(active == null),
+            ) { state.selectAnimation(null, loaded) },
+        )
+        for (clip in animations) {
+            add(
+                UiDropdownItem(
+                    label = clip.name,
+                    mark = UiMenuParts.radio(active == clip.name),
+                ) { state.selectAnimation(clip, loaded) },
             )
-
-            val playing = viewer.isPlaying(viewer.selectedAnimation)
-            IconButton(if (playing) PauseIcon else PlayIcon, tooltip = null, active = playing, tags = listOf("model-play")) {
-                viewer.togglePlayback()
-            }
-        }
-
-        frameTick.value
-        if (viewer.isPlaying(viewer.selectedAnimation) && current != null && current.duration > 0f) {
-            val progress = viewer.currentAnimationProgress
-            Box(tags = listOf("model-progress-track")) {
-                Box(
-                    tags = listOf("model-progress-fill"),
-                    modifier = Modifier.size((progress * 100f).percent, 100.percent),
-                )
-            }
         }
     }
-}
-
-@Composable
-private fun ModelSidebar(viewer: ModelViewerState, width: Float, loaded: Any?) {
-    val expanded = remember { mutableStateMapOf("info" to true, "animations" to true, "nodes" to true) }
-
-    Column(
-        tags = listOf("model-sidebar"),
-        modifier = Modifier.style(InspectorStylesheet).size(width.px, 100.percent).scrollable(horizontal = false),
-    ) {
-        CollapsibleSection(modelText("info"), expanded["info"] == true, onToggle = { expanded["info"] = expanded["info"] != true }) {
-            Readonly(modelText("polygons"), viewer.triangles.toString())
-            Readonly(modelText("animations"), viewer.animations.size.toString())
-            Readonly(modelText("shape_keys"), viewer.shapekeys.toString())
-        }
-
-        CollapsibleSection(
-            modelText("animations"),
-            expanded["animations"] == true,
-            onToggle = { expanded["animations"] = expanded["animations"] != true },
-        ) {
-            val animations = viewer.animations
-            if (animations.isEmpty()) {
-                Text(modelText("no_animations"), tags = listOf("model-empty"))
-            }
-            animations.forEachIndexed { index, animation ->
-                key(animation.name) {
-                    val selected = index == viewer.selectedAnimation
-                    Row(
-                        id = "model-anim-item-${animation.name}",
-                        tags = if (selected) listOf("model-anim-item", "selected") else listOf("model-anim-item"),
-                        modifier = Modifier.cursor(UiCursorShape.HAND).onClick { viewer.selectAnimation(index) },
-                    ) {
-                        Text(animation.name)
-                    }
-                }
-            }
-        }
-
-        CollapsibleSection(modelText("nodes"), expanded["nodes"] == true, onToggle = { expanded["nodes"] = expanded["nodes"] != true }) {
-            ModelNodeTree(viewer, loaded)
-        }
-    }
-}
-
-@Composable
-private fun ModelNodeTree(viewer: ModelViewerState, loaded: Any?) {
-    val expandedIds = remember(viewer) { mutableStateListOf<String>() }
-    val items = remember(loaded, expandedIds.toList(), viewer.nodeVisibilityRevision) {
-        buildList<UiTreeItem<SceneObject>> { appendNodeItems(viewer.nodes, expandedIds) }
-    }
-
-    if (items.isEmpty()) {
-        Text(modelText("no_nodes"), tags = listOf("model-empty"))
-        return
-    }
-
-    fun toggleExpand(item: UiTreeItem<SceneObject>) {
-        if (item.id in expandedIds) expandedIds.remove(item.id) else expandedIds.add(item.id)
-    }
-
-    UiTreeView(
+    UiDropdown(
+        id = "model-anim-selector",
+        label = active ?: if (animations.isEmpty()) modelText("no_animations") else modelText("none"),
+        expanded = menuOpen,
+        onExpandedChange = { menuOpen = it },
         items = items,
-        onToggle = { toggleExpand(it) },
-        onSelect = { item, _ -> if (item.hasChildren) toggleExpand(item) },
-        onIconClick = { viewer.toggleNodeVisibility(it.payload) },
-        fillRowWidth = false,
-        modifier = Modifier.size(100.percent, 220.px),
-        tags = listOf("model-node-tree"),
+        icon = AnimIcon,
+        tags = listOf("timeline-dropdown"),
     )
 }
 
-private fun MutableList<UiTreeItem<SceneObject>>.appendNodeItems(
-    nodes: List<SceneObject>,
-    expandedIds: List<String>,
-    depth: Int = 0,
-) {
-    nodes.forEach { node ->
-        val id = node.poseIndex.toString()
-        val children = node.poseChildren
-        val hasChildren = children.isNotEmpty()
-        val isExpanded = id in expandedIds
-        add(
-            UiTreeItem(
-                id = id,
-                label = node.poseName,
-                depth = depth,
-                payload = node,
-                icon = if (node.localVisible) VisibleIcon else InvisibleIcon,
-                hasChildren = hasChildren,
-                expanded = isExpanded,
-                selected = false,
-            )
+@Composable
+private fun ModelNoAnimationTimelineBody() {
+    Box(
+        id = "model-timeline-empty",
+        mode = UiBoxMode.STACK,
+        modifier = Modifier.size(100.percent, 0.px).grow(1f).background(TimelineColors.Background),
+    ) {
+        Text(
+            modelText("no_animation_timeline_hint"),
+            modifier = Modifier.align(horizontal = UiAlign.CENTER, vertical = UiAlign.CENTER).fontSize(11f)
+                .foreground(TimelineColors.Muted),
         )
-        if (hasChildren && isExpanded) appendNodeItems(children, expandedIds, depth + 1)
     }
 }
 
+private fun modelSceneTarget(state: ModelEditorState, path: String): SceneTarget {
+    val viewer = state.viewer
+    val nodeById = HashMap<String, SceneObject>()
+
+    fun MutableList<UiTreeItem<Any?>>.appendNodes(nodes: List<SceneObject>, depth: Int, forceExpand: Boolean = false) {
+        for (node in nodes) {
+            val id = modelTreeNodeId(node)
+            nodeById[id] = node
+            val children = node.poseChildren
+            val hasChildren = children.isNotEmpty()
+            val open = forceExpand || id in state.expanded
+            add(
+                UiTreeItem(
+                    id = id,
+                    label = node.poseName,
+                    depth = depth,
+                    payload = node,
+                    icon = WorldObjectParts.nodeIcon(node),
+                    hasChildren = hasChildren,
+                    expanded = open,
+                    selected = state.selectedNode === node,
+                    tags = if (node.localVisible) emptyList() else listOf("scene-node-hidden"),
+                ),
+            )
+            if (hasChildren && open) appendNodes(children, depth + 1, forceExpand)
+        }
+    }
+
+    val items = buildList<UiTreeItem<Any?>> {
+        val roots = viewer.nodes
+        add(
+            UiTreeItem(
+                id = ModelRootId,
+                label = state.title,
+                depth = 0,
+                payload = null,
+                icon = PartIcons.MODEL,
+                hasChildren = roots.isNotEmpty(),
+                expanded = state.rootExpanded,
+                selected = state.selectedNode == null,
+            ),
+        )
+        if (state.rootExpanded) appendNodes(roots, depth = 1)
+    }
+
+    fun filterNodes(nodes: List<SceneObject>, query: String, out: MutableList<UiTreeItem<Any?>>, depth: Int = 1) {
+        for (node in nodes) {
+            val matches = node.poseName.contains(query, ignoreCase = true)
+            val matchedDescendants = ArrayList<UiTreeItem<Any?>>()
+            filterNodes(node.poseChildren, query, matchedDescendants, depth + 1)
+            if (matches || matchedDescendants.isNotEmpty()) {
+                val id = modelTreeNodeId(node)
+                nodeById[id] = node
+                out += UiTreeItem(
+                    id = id,
+                    label = node.poseName,
+                    depth = depth,
+                    payload = node,
+                    icon = WorldObjectParts.nodeIcon(node),
+                    hasChildren = matchedDescendants.isNotEmpty(),
+                    expanded = matchedDescendants.isNotEmpty(),
+                    selected = state.selectedNode === node,
+                    tags = if (node.localVisible) emptyList() else listOf("scene-node-hidden"),
+                )
+                out += matchedDescendants
+            }
+        }
+    }
+
+    return SceneTarget(
+        id = "model-scene-$path",
+        items = items,
+        onSelect = { id ->
+            state.selectNode(if (id == ModelRootId) null else nodeById[id])
+        },
+        onToggle = { id ->
+            when {
+                id == ModelRootId -> state.rootExpanded = !state.rootExpanded
+                id in nodeById -> if (!state.expanded.add(id)) state.expanded.remove(id)
+            }
+        },
+        search = { query ->
+            buildList {
+                add(
+                    UiTreeItem(
+                        id = ModelRootId,
+                        label = state.title,
+                        depth = 0,
+                        payload = null,
+                        icon = PartIcons.MODEL,
+                        hasChildren = viewer.nodes.isNotEmpty(),
+                        expanded = true,
+                        selected = state.selectedNode == null,
+                    ),
+                )
+                filterNodes(viewer.nodes, query, this)
+            }
+        },
+        rowTail = { item ->
+            val node = nodeById[item.id]?.takeUnless { it.isRemoved } ?: return@SceneTarget
+            SceneNodeEyeButton("model-eye-${item.id}", node.localVisible) {
+                if (!node.isRemoved) viewer.toggleNodeVisibility(node)
+            }
+        },
+    )
+}
+
+private fun modelInspectorTarget(state: ModelEditorState, path: String, loaded: AssetModel): InspectorTarget {
+    val viewer = state.viewer
+    val selected = state.selectedNode
+    val selectedName = selected?.let { it.modelSource?.let { selected.poseName } ?: selected.name }
+    val selectedId = selected?.let { it.modelSource?.index?.toString() ?: it.address.toString() }
+    return InspectorTarget(
+        id = "model-inspector-$path",
+        title = selectedName ?: state.title,
+        icon = if (selected != null) WorldObjectParts.nodeIcon(selected) else PartIcons.MODEL,
+    ) {
+        var infoExpanded by remember(path) { mutableStateOf(true) }
+        var metaExpanded by remember(path) { mutableStateOf(false) }
+
+        if (selected != null && selectedName != null && selectedId != null) {
+            var nodeExpanded by remember(selected) { mutableStateOf(true) }
+            CollapsibleSection(
+                title = selectedName,
+                expanded = nodeExpanded,
+                id = "model-section-node-$selectedId",
+                icon = WorldObjectParts.nodeIcon(selected),
+                onToggle = { nodeExpanded = !nodeExpanded },
+            ) {
+                Readonly("hollowengine.gui.rig_editor.name".lang, selectedName)
+                ToggleRow("hollowengine.gui.rig_editor.visible".lang, selected.localVisible) {
+                    viewer.toggleNodeVisibility(selected)
+                }
+            }
+            Box(tags = listOf("insp-divider"))
+        }
+
+        CollapsibleSection(
+            title = modelText("info"),
+            expanded = infoExpanded,
+            id = "model-section-info",
+            icon = VfxIcons.STATS,
+            onToggle = { infoExpanded = !infoExpanded },
+        ) {
+            Readonly(modelText("polygons"), viewer.triangles.toString())
+            Readonly(modelText("nodes"), viewer.nodes.sumOf(::countPoseNodes).toString())
+            Readonly(modelText("shape_keys"), viewer.shapekeys.toString())
+            Readonly(modelText("animations"), viewer.animations.size.toString())
+        }
+
+        Box(tags = listOf("insp-divider"))
+        ModelMetadataSection(
+            modelPath = path,
+            viewer = viewer,
+            loaded = loaded,
+            expanded = metaExpanded,
+            onToggle = { metaExpanded = !metaExpanded },
+        )
+    }
+}
+
+private fun countPoseNodes(node: SceneObject): Int = 1 + node.poseChildren.sumOf(::countPoseNodes)
 
 private fun modelText(name: String): String = "hollowengine.gui.model_editor.$name".lang

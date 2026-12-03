@@ -16,7 +16,7 @@ class VfxSubEmitterTest {
 
     @BeforeTest
     fun registerDescriptors() {
-        registeredHandles += registerVfxDescriptorsForTest(VfxComponent::class.java)
+        registeredHandles += registerVfxDescriptorsForTest()
     }
 
     @AfterTest
@@ -29,11 +29,10 @@ class VfxSubEmitterTest {
         event: VfxParticleEvent,
         count: Float,
         rocketLifetime: Float = 0.1f,
-        block: (VfxEffect) -> Unit,
+        block: (SceneVfxEffects) -> Unit,
     ) {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("effect")
-            root.attach(VfxComponent(), id = VfxBranch.clockId)
             val rockets = root.create("rockets")
             rockets.localTransform.translate(2f, 0f, 0f)
             rockets.attach(
@@ -54,13 +53,12 @@ class VfxSubEmitterTest {
                 ),
                 id = VfxBranch.settingsId,
             )
-            val effect = assertNotNull(root.vfxEffect())
-            effect.ensureSynced()
-            block(effect)
+            val runtime = assertNotNull(scene.vfxEffects)
+            block(runtime)
         }
     }
 
-    private fun VfxEffect.run(seconds: Float) {
+    private fun SceneVfxEffects.run(seconds: Float) {
         repeat((seconds * 60f).toInt()) { update(1f / 60f) }
     }
 

@@ -10,12 +10,12 @@ import kotlin.random.Random
  * Where on its shape an emitter puts a newborn particle, and which way it sends it, in node space.
  */
 internal class VfxEmitterShape(private val shape: VfxShape, node: VfxBehaviorComponent<*>) {
-    private val radius = scalar(node, VfxProperty.SHAPE_RADIUS, shape.radius, 0f)
-    private val angle = scalar(node, VfxProperty.SHAPE_ANGLE, shape.angle, 0f)
-    private val thickness = scalar(node, VfxProperty.SHAPE_THICKNESS, shape.thickness, 1f)
+    private val radius = scalar(node, "shape.radius", shape.radius, 0f)
+    private val angle = scalar(node, "shape.angle", shape.angle, 0f)
+    private val thickness = scalar(node, "shape.thickness", shape.thickness, 1f)
     private val extents = VfxSamplers.vec3(
         shape.extents, node.expressions, 0f, VfxRangeMode.FRESH,
-        VfxProperty.SHAPE_EXTENTS.hashCode(), node.drive(VfxProperty.SHAPE_EXTENTS),
+        "shape.extents".hashCode(),
     )
 
     /** The surface a model shape spawns on; until it has loaded, particles start at the origin. */
@@ -94,10 +94,7 @@ internal class VfxEmitterShape(private val shape: VfxShape, node: VfxBehaviorCom
         const val TAU = (PI * 2.0).toFloat()
         const val DEG_TO_RAD = (PI / 180.0).toFloat()
 
-        fun scalar(node: VfxBehaviorComponent<*>, property: VfxProperty, value: VfxValue, default: Float) =
-            VfxSamplers.driven(
-                VfxSamplers.scalar(value, node.expressions, default, VfxRangeMode.FRESH, property.hashCode()),
-                node.drive(property),
-            )
+        fun scalar(node: VfxBehaviorComponent<*>, saltKey: String, value: VfxValue, default: Float) =
+            VfxSamplers.scalar(value, node.expressions, default, VfxRangeMode.FRESH, saltKey.hashCode())
     }
 }

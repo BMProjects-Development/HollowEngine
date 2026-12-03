@@ -117,5 +117,7 @@
   "ik.end.hint": "How the bone at the end is turned once the chain has bent.",
   "ik.end.keep": "As animated",
   "ik.end.target": "As the target",
-  "ik.end.follow": "With the chain"
+  "ik.end.follow": "With the chain",
+  "toggle_visibility": "Toggle visibility",
+  "scale_uniform_lock": "Lock uniform scale"
 }

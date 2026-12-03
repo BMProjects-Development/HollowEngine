@@ -1,4 +1,4 @@
-package ru.hollowhorizon.hollowengine.common.models
+package ru.hollowhorizon.hollowengine.common.animation
 
 import kotlinx.serialization.*
 import kotlinx.serialization.builtins.ListSerializer
@@ -12,41 +12,39 @@ import net.minecraft.nbt.TagParser
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeTypes
+import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerTypes
+import ru.hollowhorizon.hollowengine.common.models.SharedAssets
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSection
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSections
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackStep
 import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
-import ru.hollowhorizon.hollowengine.common.scene.PrefabOp
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
-import ru.hollowhorizon.hollowengine.common.scene.upgradeLegacyMount
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ICanDecodeTag
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
-import ru.hollowhorizon.hollowengine.common.vfx.*
+import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
 import java.util.*
 
-/** One montage as it plays this frame: where in it, and how much it counts. */
-class MontageMoment(val montage: Montage, val time: Float, val weight: Float)
+/** One authored `.anim` clip playing this frame: where in it, and how much it counts. */
+class AnimationMoment(val animation: AnimationAsset, val time: Float, val weight: Float)
 
 /**
- * One authored action laid out on a timeline: clips of the model it plays on, scene operations
- * it applies to the target scene subtree for a while, fields of components it animates, and named events.
+ * One authored `.anim` file laid out on a timeline: node/bone transform and morph tracks,
+ * scene operations active for time windows, component field tracks, and named events/sections.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
-data class Montage(
-    val previewModel: String = "",
+data class AnimationAsset(
+    val previewTarget: String = "",
     val duration: Float = 1f,
-    val clips: List<MontageClip> = emptyList(),
-    val tracks: List<MontageTrack> = emptyList(),
-    val bones: List<MontageBoneTrack> = emptyList(),
-    val events: List<MontageEvent> = emptyList(),
+    val nodes: List<NodeAnimationTrack> = emptyList(),
+    val properties: List<PropertyAnimationTrack> = emptyList(),
+    val sceneOps: List<AnimationSceneOp> = emptyList(),
+    val events: List<TimelineEvent> = emptyList(),
     val sections: List<PlaybackSection> = emptyList(),
-    val sceneOps: List<MontageSceneOp> = emptyList(),
     @EncodeDefault private val formatVersion: Int = 1,
 ) {
     /** Every condition of its sections, to compile before playback asks them. */
@@ -65,42 +63,96 @@ data class Montage(
     val hasRules: Boolean get() = sections.any(PlaybackSection::hasRules)
 
     companion object {
-        val EMPTY = Montage()
+        val EMPTY = AnimationAsset()
     }
 }
 
-/**
- * A stretch of one clip of the model: from [start] on the montage's timeline, for [length] seconds, from
- * [from] seconds into the clip. Clips that overlap share the bones they both move, by their fades.
- */
+/** A stretch of an animation, from [start] to [end], or to the end of the animation when [end] is null. */
 @Serializable
-data class MontageClip(
-    val id: String,
-    val animation: String,
-    val start: Float = 0f,
-    val length: Float = 1f,
-    val from: Float = 0f,
-    val speed: Float = 1f,
-    val loop: Boolean = false,
-    val fadeIn: Float = 0f,
-    val fadeOut: Float = 0f,
-    val mask: BoneMask = BoneMask.full(),
-    val row: Int = 0,
-    val weight: List<VfxKey> = emptyList(),
-) {
-    val end: Float get() = start + length
+data class AnimationWindow(val start: Float = 0f, val end: Float? = null) {
+    fun contains(time: Float): Boolean = time >= start && (end == null || time <= end)
 }
 
-/** A prefab/scene operation active during [windows] of a montage (non-persisted runtime effect). */
+/** A prefab/scene operation active during [windows] of an animation (non-persisted runtime effect). */
 @Serializable
-data class MontageSceneOp(
-    @Serializable(with = PrefabOpMontageSerializer::class) val op: PrefabOp,
-    val windows: List<MontageWindow> = listOf(MontageWindow()),
+data class AnimationSceneOp(
+    @Serializable(with = PrefabOpAnimationSerializer::class) val op: PrefabOp,
+    val windows: List<AnimationWindow> = listOf(AnimationWindow()),
 ) {
     fun isActive(time: Float): Boolean = windows.any { it.contains(time) }
 }
 
-private object PrefabOpMontageSerializer : KSerializer<PrefabOp> {
+/** What of a scene node / bone a [NodeAnimationTrack] drives. */
+@Serializable
+enum class NodeTrackProperty(val rest: Float) {
+    /** Shifted in the parent's space, in blocks. */
+    POSITION(0f),
+
+    /** Turned in the node's own space, by Euler degrees about X, then Y, then Z. */
+    ROTATION(0f),
+
+    SCALE(1f),
+
+    /** Whether the node, and what hangs under it, is visible/enabled: shown from 0.5 up. */
+    VISIBLE(1f),
+
+    /** Morph target weights (one curve channel per morph target index). */
+    WEIGHTS(0f),
+}
+
+/**
+ * One transform, morph, or visibility track on a [ru.hollowhorizon.hollowengine.common.scene.SceneObject]
+ * (including imported model bones), addressed by [target], relative [path], or [node] name.
+ */
+@Serializable
+data class NodeAnimationTrack(
+    val node: String = "",
+    val property: NodeTrackProperty,
+    val curves: List<TrackCurve> = emptyList(),
+    val absoluteOrigin: Boolean = false,
+    val target: SceneAddress? = null,
+    val path: List<ScenePathSegment> = emptyList(),
+) {
+    /** The value of a 3-axis track at [time], one number per axis. */
+    fun valueAt(time: Float): Vec3f {
+        fun axis(channel: Int) =
+            curves.firstOrNull { it.channel == channel && it.visible }?.keys?.takeIf { it.isNotEmpty() }
+                ?.let { AnimCurve(it).valueAt(time) } ?: property.rest
+        return Vec3f(axis(0), axis(1), axis(2))
+    }
+
+    /** Sampled morph target weights at [time]. */
+    fun weightsAt(time: Float): FloatArray {
+        val maxChannel = curves.maxOfOrNull { it.channel } ?: return FloatArray(0)
+        if (maxChannel < 0) return FloatArray(0)
+        return FloatArray(maxChannel + 1) { channel ->
+            curves.firstOrNull { it.channel == channel && it.visible }?.keys?.takeIf { it.isNotEmpty() }
+                ?.let { AnimCurve(it).valueAt(time) } ?: 0f
+        }
+    }
+
+    /** Sampled visibility/enabled flag at [time]. */
+    fun visibleAt(time: Float): Boolean {
+        val value = curves.firstOrNull { it.channel == 0 && it.visible }?.keys?.takeIf { it.isNotEmpty() }
+            ?.let { AnimCurve(it).valueAt(time, property.rest, stepped = true) } ?: property.rest
+        return value >= 0.5f
+    }
+}
+
+/**
+ * One field of one component an animation drives: found by [target] or relative [path] and [componentId].
+ * [property] names the field as the component is stored; one curve per number in it.
+ */
+@Serializable
+data class PropertyAnimationTrack(
+    val target: SceneAddress? = null,
+    val path: List<ScenePathSegment> = emptyList(),
+    val componentId: @Serializable(ForUuid::class) UUID? = null,
+    val property: String,
+    val curves: List<TrackCurve> = emptyList(),
+)
+
+private object PrefabOpAnimationSerializer : KSerializer<PrefabOp> {
     private val delegate = PrefabOp.serializer()
     private val pathSerializer = ListSerializer(ScenePathSegment.serializer())
 
@@ -200,8 +252,7 @@ private object PrefabOpMontageSerializer : KSerializer<PrefabOp> {
 
             "set_enabled" -> PrefabOp.SetEnabled(
                 path = decodePath(json, obj, "path", required = true),
-                enabled = decodeBooleanOrNull(obj, "enabled")
-                    ?: throw SerializationException("Missing PrefabOp 'enabled'"),
+                enabled = decodeBoolean(obj, "enabled"),
             )
 
             "set_component" -> PrefabOp.SetComponent(
@@ -220,36 +271,47 @@ private object PrefabOpMontageSerializer : KSerializer<PrefabOp> {
                 source = decodeStringOrNull(obj, "source"),
             )
 
-            else -> throw SerializationException("Unknown PrefabOp type '$type'")
+            else -> throw SerializationException("Unknown PrefabOp type: $type")
         }
     }
 
     private fun decodePath(json: Json, obj: JsonObject, key: String, required: Boolean): List<ScenePathSegment> {
         val element = obj[key]
-        if (element == null) {
+        if (element == null || element is JsonNull) {
             if (required) throw SerializationException("Missing PrefabOp '$key'")
             return emptyList()
         }
         return json.decodeFromJsonElement(pathSerializer, element)
     }
 
-    private fun decodeStringOrNull(obj: JsonObject, key: String): String? =
-        (obj[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
-
     private fun decodeString(obj: JsonObject, key: String): String =
         decodeStringOrNull(obj, key) ?: throw SerializationException("Missing PrefabOp '$key'")
 
-    private fun decodeBooleanOrNull(obj: JsonObject, key: String): Boolean? =
-        (obj[key] as? JsonPrimitive)?.booleanOrNull
+    private fun decodeStringOrNull(obj: JsonObject, key: String): String? {
+        val element = obj[key]
+        if (element == null || element is JsonNull) return null
+        return (element as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?: throw SerializationException("Invalid string value for PrefabOp '$key'")
+    }
+
+    private fun decodeBoolean(obj: JsonObject, key: String): Boolean =
+        decodeBooleanOrNull(obj, key) ?: throw SerializationException("Missing PrefabOp '$key'")
+
+    private fun decodeBooleanOrNull(obj: JsonObject, key: String): Boolean? {
+        val element = obj[key]
+        if (element == null || element is JsonNull) return null
+        return (element as? JsonPrimitive)?.booleanOrNull
+            ?: throw SerializationException("Invalid boolean value for PrefabOp '$key'")
+    }
 
     private fun decodeUuid(obj: JsonObject, key: String, defaultRandom: Boolean): UUID {
         val raw = decodeStringOrNull(obj, key)
-            ?: return if (defaultRandom) UUID.randomUUID() else throw SerializationException("Missing PrefabOp '$key'")
+        if (raw == null) {
+            if (defaultRandom) return UUID.randomUUID()
+            throw SerializationException("Missing PrefabOp '$key'")
+        }
         return runCatching { UUID.fromString(raw) }.getOrElse {
-                throw SerializationException(
-                    "Invalid UUID for PrefabOp '$key': $raw",
-                    it
-                )
+                throw SerializationException("Invalid UUID for PrefabOp '$key': $raw", it)
             }
     }
 
@@ -262,172 +324,25 @@ private object PrefabOpMontageSerializer : KSerializer<PrefabOp> {
         val snbt = (element as? JsonPrimitive)?.takeIf { it.isString }?.content
             ?: throw SerializationException("Invalid SNBT value for PrefabOp '$key'")
         return runCatching { TagParser.parseTag(snbt) }.getOrElse {
-                throw SerializationException(
-                    "Invalid SNBT for PrefabOp '$key'",
-                    it
-                )
-            }
+            throw SerializationException("Invalid SNBT for PrefabOp '$key'", it)
+        }
     }
 }
 
-/** A stretch of the montage, from [start] to [end], or to the end of the montage when [end] is null. */
-@Serializable
-data class MontageWindow(val start: Float = 0f, val end: Float? = null) {
-    fun contains(time: Float): Boolean = time >= start && (end == null || time <= end)
-}
-
-/** What of a bone a [MontageBoneTrack] moves. */
-@Serializable
-enum class MontageBoneProperty(val rest: Float) {
-    /** Shifted in the parent's space, in blocks of the model. */
-    POSITION(0f),
-
-    /** Turned in the bone's own space, by Euler degrees about X, then Y, then Z. */
-    ROTATION(0f),
-
-    SCALE(1f),
-
-    /** Whether the bone, and what hangs under it, is drawn: shown from one half up, a flag keyed as a number. */
-    VISIBLE(1f),
-}
-
-/**
- * One part of a bone the montage moves by keys, over whatever its clips do to it, the way a rig pose does:
- * the clips play, and the bone is shifted, turned or scaled from there. One curve per axis.
- */
-@Serializable
-data class MontageBoneTrack(
-    val bone: String,
-    val property: MontageBoneProperty,
-    val curves: List<VfxTrackCurve> = emptyList(),
-    val absoluteOrigin: Boolean = false,
-    val target: SceneAddress? = null,
-) {
-    /** The value of the track at [time], one number per axis. */
-    fun valueAt(time: Float): Vec3f {
-        fun axis(channel: Int) =
-            curves.firstOrNull { it.channel == channel && it.visible }?.keys?.takeIf { it.isNotEmpty() }
-                ?.let { VfxCurve(it).valueAt(time) } ?: property.rest
-        return Vec3f(axis(0), axis(1), axis(2))
-    }
-}
-
-/**
- * One field of one component the montage animates: found by [target] or relative [path] and [componentId].
- * [property] names the field as the component is stored; one curve per number in it. While the montage plays,
- * the field takes the track's value over what is authored.
- */
-@Serializable
-data class MontageTrack(
-    val target: SceneAddress? = null,
-    val path: List<ScenePathSegment> = emptyList(),
-    val componentId: @Serializable(ForUuid::class) UUID? = null,
-    val property: String,
-    val curves: List<VfxTrackCurve> = emptyList(),
-)
-
-/** A named moment of the montage, for scripts to act on and for its sections to jump to. */
-typealias MontageEvent = TimelineEvent
-
-/** Plays a montage for as long as the controller stays in the state, looped by default like a clip. */
-@Serializable
-@SerialName("hollowengine:animator/state/montage")
-data class MontageStateSpec(
-    override val id: String,
-    val montage: String = "",
-    val playMode: AnimationPlayMode = AnimationPlayMode.Loop,
-    val speed: AnimationExpression = AnimationExpression.ONE,
-) : AnimationControllerStateSpec() {
-    override fun withId(id: String) = copy(id = id)
-
-    override fun expressions() = listOf(speed)
-}
-
-/**
- * A montage played on an entity over the rest of its animator, from [startGameTime] on the level clock,
- * so both sides play it in step without a packet per frame. It fades out once it has played through, or
- * from [stopAtGameTime] when it is stopped early.
- */
-@Serializable
-@SerialName("hollowengine:animator/montage")
-data class MontageLayerSpec(
-    override val id: String = newAnimationLayerId("montage"),
-    val montage: String,
-    val speed: Float = 1f,
-    override val weight: AnimationExpression = AnimationExpression.ONE,
-    override val priority: Int = PRIORITY,
-    override val blendMode: LayerBlendMode = LayerBlendMode.Override,
-    override val mask: BoneMask = BoneMask.full(),
-    override val fadeIn: Float = 0.2f,
-    override val fadeOut: Float = 0.2f,
-    val startGameTime: Long? = null,
-    val stopAtGameTime: Long? = null,
-    val removeAtGameTime: Long? = null,
-    val anchorGameTime: Long? = null,
-    val anchorTime: Float = 0f,
-    val anchorEntering: Boolean = true,
-) : AnimatorLayerSpec() {
-    override fun withCommon(
-        id: String,
-        weight: AnimationExpression,
-        priority: Int,
-        blendMode: LayerBlendMode,
-        mask: BoneMask,
-        fadeIn: Float,
-        fadeOut: Float,
-    ) = copy(
-        id = id, weight = weight, priority = priority, blendMode = blendMode,
-        mask = mask, fadeIn = fadeIn, fadeOut = fadeOut,
-    )
-
-    /**
-     * Where this playback is at [gameTime] on the level clock, counted fully, for what asks which things it
-     * hangs on the model rather than how it looks; null when it has no start or its montage cannot be read.
-     */
-    fun momentAt(gameTime: Long, client: Boolean, condition: (String) -> Boolean): MontageMoment? {
-        val montage = MontageAssets.of(this.montage, client) ?: return null
-        val step = played(montage, gameTime, 0f, condition) ?: return null
-        return MontageMoment(montage, step.time.coerceIn(0f, montage.duration), 1f)
-    }
-
-    /**
-     * How far [montage] has played at [gameTicks] and [partialTick] on the level clock, past its end once it has
-     * played through, with [condition] answering the rules of its sections; null without a start.
-     */
-    fun played(
-        montage: Montage,
-        gameTicks: Long,
-        partialTick: Float,
-        condition: (String) -> Boolean,
-        onSpan: (from: Float, to: Float, landed: Boolean) -> Unit = { _, _, _ -> },
-    ): PlaybackStep? {
-        val anchor = anchorGameTime ?: startGameTime ?: return null
-        val elapsed = ((gameTicks - anchor) + partialTick) / TICKS_PER_SECOND * speed
-        return montage.advance(anchorTime, elapsed.coerceAtLeast(0f), anchorEntering, condition, onSpan)
-    }
-
-    companion object {
-        /** Above the model's own layers, so an action covers whatever the controller is doing. */
-        const val PRIORITY = 100
-
-        private const val TICKS_PER_SECOND = 20f
-    }
-}
-
-/** Reads and writes json `.montage` files. */
-object MontageFormat {
+/** Reads and writes `.anim` files, with transparent upgrade from legacy `.montage` JSON keys. */
+object AnimationFormat {
     private class Built(val revision: Int, val file: Json, val fields: Json)
 
     @Volatile
     private var cached: Built? = null
 
-    /** Built again whenever the kinds of rig attachment change, as when an addon loads. */
     private val built: Built
         get() {
             val revision = TagModuleRevision.current
             cached?.takeIf { it.revision == revision }?.let { return it }
             val module = SerializersModule {
                 ColliderShapeTypes.registerInto(this)
+                AnimatorLayerTypes.registerInto(this)
                 ComponentDescriptorRegistry.registerVfxNodesInto(this)
                 VfxModuleTypes.registerInto(this)
                 SoundFilterTypes.registerInto(this)
@@ -453,33 +368,91 @@ object MontageFormat {
 
     private val json: Json get() = built.file
 
-    /** Every field of a component, defaults too, for animating them by name; see [ComponentFields]. */
+    /** Every field of a component, defaults too, for animating them by name; see [ru.hollowhorizon.hollowengine.common.models.ComponentFields]. */
     internal val fields: Json get() = built.fields
 
-    fun read(text: String): Montage {
-        if (text.isBlank()) return Montage.EMPTY
-        return json.decodeFromString(Montage.serializer(), text)
+    fun read(text: String): AnimationAsset {
+        if (text.isBlank()) return AnimationAsset.EMPTY
+        val element = json.parseToJsonElement(text)
+        val upgraded = if (element is JsonObject) upgradeLegacyMontageObject(element) else element
+        return json.decodeFromJsonElement(AnimationAsset.serializer(), upgraded)
     }
 
-    fun write(montage: Montage): String = json.encodeToString(Montage.serializer(), montage)
+    fun write(animation: AnimationAsset): String = json.encodeToString(AnimationAsset.serializer(), animation)
+
+    private fun upgradeLegacyMontageObject(obj: JsonObject): JsonObject {
+        val hasLegacy = "previewModel" in obj || "bones" in obj || "tracks" in obj
+        if (!hasLegacy) return obj
+        val entries = obj.toMutableMap()
+        if ("previewTarget" !in entries) {
+            entries.remove("previewModel")?.let { entries["previewTarget"] = it }
+        }
+        if ("nodes" !in entries) {
+            val bones = entries.remove("bones") as? JsonArray
+            if (bones != null) {
+                entries["nodes"] = JsonArray(bones.map { item ->
+                    if (item is JsonObject && "bone" in item && "node" !in item) {
+                        val copy = item.toMutableMap()
+                        copy["node"] = copy.remove("bone")!!
+                        JsonObject(copy)
+                    } else item
+                })
+            }
+        }
+        if ("properties" !in entries) {
+            entries.remove("tracks")?.let { entries["properties"] = it }
+        }
+        return JsonObject(entries)
+    }
 }
 
-/** Montages by id, as `<namespace>:montages/<name>`, the `.montage` suffix optional. */
-object MontageAssets {
-    private val assets = SharedAssets("montage") { MontageFormat.read(it.readBytes().decodeToString()) }
+/** Authored `.anim` assets by id, with fallback lookup for legacy `.montage` files. */
+object AnimationAssets {
+    private val animAssets = SharedAssets("anim") { AnimationFormat.read(it.readBytes().decodeToString()) }
+    private val legacyMontageAssets = SharedAssets("montage") { AnimationFormat.read(it.readBytes().decodeToString()) }
 
-    fun of(id: String, client: Boolean): Montage? = locationOf(id)?.let { assets.of(it, client) }
+    fun of(id: String, client: Boolean): AnimationAsset? {
+        if (id.isBlank() || '#' in id) return null
+        val loc = locationOf(id)
+        if (loc != null) {
+            animAssets.of(loc, client)?.let { return it }
+            readPrefabCompanion(loc)?.let { loaded ->
+                animAssets.put(loc, loaded)
+                return loaded
+            }
+        }
+        return legacyLocationOf(id)?.let { legacyMontageAssets.of(it, client) }
+    }
 
-    /** Puts an edited montage in place on both sides, as the editor does after saving it. */
-    fun put(id: String, montage: Montage) {
-        locationOf(id)?.let { assets.put(it, montage) }
+    private fun readPrefabCompanion(location: ResourceLocation): AnimationAsset? {
+        val bytes = ScenePrefabs.readCompanion(location) ?: return null
+        return runCatching { AnimationFormat.read(bytes.decodeToString()) }.getOrNull()
+    }
+
+    /** Puts an edited animation in place on both sides, as the editor does after saving it. */
+    fun put(id: String, animation: AnimationAsset) {
+        locationOf(id)?.let { animAssets.put(it, animation) }
     }
 
     fun locationOf(id: String): ResourceLocation? {
-        if (id.isBlank()) return null
+        if (id.isBlank() || '#' in id) return null
         val location = ResourceLocation.tryParse(id) ?: return null
-        return if (location.path.endsWith(SUFFIX)) location else location.withSuffix(SUFFIX)
+        return when {
+            location.path.endsWith(SUFFIX) -> location
+            location.path.endsWith(LEGACY_SUFFIX) -> location.withPath(location.path.removeSuffix(LEGACY_SUFFIX) + SUFFIX)
+            else -> location.withSuffix(SUFFIX)
+        }
     }
 
-    private const val SUFFIX = ".montage"
+    private fun legacyLocationOf(id: String): ResourceLocation? {
+        val location = ResourceLocation.tryParse(id) ?: return null
+        return when {
+            location.path.endsWith(LEGACY_SUFFIX) -> location
+            location.path.endsWith(SUFFIX) -> location.withPath(location.path.removeSuffix(SUFFIX) + LEGACY_SUFFIX)
+            else -> location.withSuffix(LEGACY_SUFFIX)
+        }
+    }
+
+    const val SUFFIX = ".anim"
+    const val LEGACY_SUFFIX = ".montage"
 }

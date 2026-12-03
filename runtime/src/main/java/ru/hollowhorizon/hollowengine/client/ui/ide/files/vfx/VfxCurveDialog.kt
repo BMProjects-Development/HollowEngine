@@ -5,12 +5,14 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.AnimProperty
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.FloatPropertyType
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineController
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.toEditor
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.toStored
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.EmbeddedTimelineEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineFeatures
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorButton
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.ui.widgets.NumberField
-import ru.hollowhorizon.hollowengine.common.vfx.VfxCurve
+import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
 import ru.hollowhorizon.hollowengine.common.vfx.VfxCurveInput
 import ru.hollowhorizon.hollowengine.common.vfx.VfxValue
 
@@ -27,7 +29,7 @@ internal fun VfxCurveDialog(value: VfxValue.OverTime, onChange: (VfxValue) -> Un
         onChange(next)
     }
 
-    fun preset(curve: VfxCurve) {
+    fun preset(curve: AnimCurve) {
         controller.replaceKeys(curve)
         publish(current.copy(curve = curve))
     }
@@ -44,9 +46,9 @@ internal fun VfxCurveDialog(value: VfxValue.OverTime, onChange: (VfxValue) -> Un
         Column(modifier = Modifier.size(DialogWidth.px, DialogHeight.px).gap(6.px)) {
             Row(modifier = Modifier.size(100.percent).gap(4.px).alignItems(vertical = UiAlign.CENTER)) {
                 Text(vfxText("curve_title"), tags = listOf("insp-title"), modifier = Modifier.grow(1f).fontSize(10f))
-                InspectorButton(vfxText("curve_fade_out")) { preset(VfxCurve.ramp(1f, 0f)) }
-                InspectorButton(vfxText("curve_fade_in")) { preset(VfxCurve.ramp(0f, 1f)) }
-                InspectorButton(vfxText("curve_flat")) { preset(VfxCurve.flat(1f)) }
+                InspectorButton(vfxText("curve_fade_out")) { preset(AnimCurve.ramp(1f, 0f)) }
+                InspectorButton(vfxText("curve_fade_in")) { preset(AnimCurve.ramp(0f, 1f)) }
+                InspectorButton(vfxText("curve_flat")) { preset(AnimCurve.flat(1f)) }
                 VfxFieldLabel(vfxText("curve_scale"), width = 58f)
                 Row(modifier = Modifier.size(56.px)) {
                     NumberField(
@@ -84,12 +86,12 @@ private fun curveController(value: VfxValue.OverTime): TimelineController {
     return controller
 }
 
-private fun domainOf(input: VfxCurveInput, curve: VfxCurve): Float =
+private fun domainOf(input: VfxCurveInput, curve: AnimCurve): Float =
     if (input == VfxCurveInput.LIFETIME || input == VfxCurveInput.RANDOM || input == VfxCurveInput.PARENT_RANDOM) 1f else (curve.keys.maxOfOrNull { it.time } ?: 1f).coerceAtLeast(1f)
 
 private fun TimelineController.curve() = allProperties().single().curves.single()
 
-private fun TimelineController.replaceKeys(curve: VfxCurve) {
+private fun TimelineController.replaceKeys(curve: AnimCurve) {
     val target = curve()
     target.keyframes.clear()
     curve.keys.forEach { key -> target.keyframes.add(key.toEditor()) }
@@ -98,9 +100,9 @@ private fun TimelineController.replaceKeys(curve: VfxCurve) {
     frameCurves()
 }
 
-private fun TimelineController.readCurve(): VfxCurve {
+private fun TimelineController.readCurve(): AnimCurve {
     val target = curve()
-    return VfxCurve(target.keyframes.map { key -> key.toStored(target) })
+    return AnimCurve(target.keyframes.map { key -> key.toStored(target) })
 }
 
 private val Centered = UiPopupAlignment(

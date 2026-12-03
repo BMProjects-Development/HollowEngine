@@ -35,5 +35,8 @@
   "scene_source_placeholder": "None (empty node)",
   "scene_source_clear": "Clear scene source",
   "new_prefab": "New Prefab",
-  "delete": "Delete"
+  "delete": "Delete",
+  "add_to_scene": "Add to scene",
+  "search_add": "Search to add...",
+  "search_actions": "Search actions..."
 }

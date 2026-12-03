@@ -1,12 +1,12 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.montage
 
 import androidx.compose.runtime.*
-import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.Column
 import ru.hollowhorizon.hollowengine.client.ui.Row
+import ru.hollowhorizon.hollowengine.client.ui.ide.PartIcons
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentIcon
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeMontageDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimationExpressionEditing
 import ru.hollowhorizon.hollowengine.client.ui.ide.sceneComponentChoices
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackPreview
@@ -15,16 +15,14 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.playbackIns
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.models.BoneMask
+import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
-import ru.hollowhorizon.hollowengine.common.models.MontageBoneProperty
-import ru.hollowhorizon.hollowengine.common.models.MontageClip
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import java.util.Locale
 
-private const val MontageIcon = "hollowengine:textures/gui/icons/files/rig.svg"
+private const val MontageIcon = PartIcons.MODEL
 private const val ClipIcon = "hollowengine:textures/gui/icons/timeline/film.svg"
-private const val BoneIcon = "hollowengine:textures/gui/icons/graph.svg"
+private const val BoneIcon = PartIcons.NODE
 
 private val ModelExtensions = listOf("gltf", "glb", "geo.json", "fbx", "bbmodel")
 
@@ -33,18 +31,33 @@ private val ModelExtensions = listOf("gltf", "glb", "geo.json", "fbx", "bbmodel"
  * or component picked in the scene; for the root itself, the montage's own settings too.
  */
 internal fun montageInspectorTarget(
-    document: HollowIdeMontageDocument,
+    document: HollowIdeAnimationDocument,
     state: MontageEditorState,
     bones: List<String>,
 ): InspectorTarget {
-    when (val pick = state.pick) {
-        is MontagePick.Clip -> return InspectorTarget(
-            id = "montage-clip-${pick.id}",
-            title = document.montage.clips.firstOrNull { it.id == pick.id }?.animation ?: pick.id,
+    if (document.readOnly) {
+        val animation = document.montage
+        val clipTitle = state.title
+        return InspectorTarget(
+            id = "montage-readonly-${state.path}",
+            title = clipTitle,
             icon = ClipIcon,
-            subtitle = montageText("section_clip"),
-        ) { ClipFields(document, state, pick.id) }
+            subtitle = montageText("read_only_badge"),
+        ) {
+            Column(tags = listOf("insp-body")) {
+                Section(montageText("section_montage")) {
+                    Readonly(montageText("duration"), "${animation.duration}s")
+                    if (animation.previewTarget.isNotBlank()) {
+                        Readonly(montageText("preview_model"), animation.previewTarget)
+                    }
+                    Readonly(montageText("section_bone_keys"), animation.nodes.size.toString())
+                    Hint(montageText("read_only_hint"))
+                }
+            }
+        }
+    }
 
+    when (val pick = state.pick) {
         is MontagePick.Playback -> return playbackInspectorTarget(
             lanes = state.session.playback,
             pick = pick.pick,
@@ -107,17 +120,17 @@ private fun componentInspectorTarget(
 }
 
 @Composable
-private fun MontageFields(document: HollowIdeMontageDocument, preview: PlaybackPreview) {
+private fun MontageFields(document: HollowIdeAnimationDocument, preview: PlaybackPreview) {
     val montage = document.montage
     Column(tags = listOf("insp-body")) {
         Section(montageText("section_montage")) {
             FieldLabel(montageText("preview_model"), montageText("preview_model_hint"))
             AssetPathField(
-                value = montage.previewModel,
+                value = montage.previewTarget,
                 label = montageText("preview_model"),
                 id = "montage-preview-model",
                 candidates = { host -> host.assets(ModelExtensions) },
-            ) { value -> document.edit(mergeKey = "preview-model") { it.copy(previewModel = value.trim()) } }
+            ) { value -> document.edit(mergeKey = "preview-model") { it.copy(previewTarget = value.trim()) } }
             NumberRow(montageText("duration"), montage.duration, min = 0.05f) { value ->
                 document.edit(mergeKey = "duration") { it.copy(duration = value) }
             }
@@ -151,7 +164,8 @@ private fun BoneFields(state: MontageEditorState, bone: String) {
                             montageText("bone_${property.name.lowercase()}"),
                             session.boneValue(bone, property),
                             "bone-$bone-${property.name}",
-                            step = if (property == MontageBoneProperty.ROTATION) 1.0 else null,
+                            step = if (property == NodeTrackProperty.ROTATION) 1.0 else null,
+                            uniformLockable = property == NodeTrackProperty.SCALE,
                         ) { value ->
                             session.editBone(bone, property, value)
                         }
@@ -159,8 +173,8 @@ private fun BoneFields(state: MontageEditorState, bone: String) {
                 }
             }
             KeyedField(
-                "bone-visible", session.isBoneAnimated(bone, MontageBoneProperty.VISIBLE), onToggle = {
-                    session.toggleBone(bone, MontageBoneProperty.VISIBLE)
+                "bone-visible", session.isBoneAnimated(bone, NodeTrackProperty.VISIBLE), onToggle = {
+                    session.toggleBone(bone, NodeTrackProperty.VISIBLE)
                 }) {
                 ToggleRow(montageText("bone_visible"), session.isBoneShown(bone)) { shown ->
                     session.editBoneShown(bone, shown)
@@ -286,60 +300,6 @@ private fun ComponentWindowsHeader(state: MontageEditorState, key: MontageCompon
         session.addWindow(key, session.timeline.currentTime)
     }
 }
-
-@Composable
-private fun ClipFields(document: HollowIdeMontageDocument, state: MontageEditorState, id: String) {
-    val clip = document.montage.clips.firstOrNull { it.id == id } ?: return Hint(montageText("clip_removed"))
-    val session = state.session
-    fun edit(change: (MontageClip) -> MontageClip) = session.editClip(id, change)
-
-    Column(tags = listOf("insp-body")) {
-        Section(montageText("section_clip")) {
-            val names = state.viewer.animations.map { it.name }
-            TextRow(montageText("animation"), clip.animation, completions = assetCompletions(names)) { value ->
-                edit { it.copy(animation = value.trim()) }
-            }
-            NumberRow(montageText("start"), clip.start, min = 0f) { value -> edit { it.copy(start = value) } }
-            NumberRow(montageText("length"), clip.length, min = 0.05f) { value -> edit { it.copy(length = value) } }
-            NumberRow(montageText("from"), clip.from, min = 0f) { value -> edit { it.copy(from = value) } }
-            NumberRow(montageText("speed"), clip.speed) { value -> edit { it.copy(speed = value) } }
-            ToggleRow(
-                montageText("loop"), clip.loop, hint = montageText("loop_hint")
-            ) { value -> edit { it.copy(loop = value) } }
-            NumberRow(
-                montageText("fade_in"), clip.fadeIn, min = 0f, help = montageText("fade_hint")
-            ) { value -> edit { it.copy(fadeIn = value) } }
-            NumberRow(montageText("fade_out"), clip.fadeOut, min = 0f) { value -> edit { it.copy(fadeOut = value) } }
-            KeyedField(
-                "clip-weight", session.isWeightAnimated(id), onToggle = { session.toggleWeight(id) }) {
-                FieldLabel(
-                    montageText("weight") + ": " + montageText(if (session.isWeightAnimated(id)) "weight_keyed" else "weight_full"),
-                    montageText("weight_hint"),
-                )
-            }
-            TextRow(
-                montageText("mask"),
-                clip.mask.text(),
-                completions = assetCompletions(LocalEditorBones.current),
-                help = montageText("mask_hint")
-            ) { value ->
-                edit {
-                    it.copy(
-                        mask = BoneMask.of(
-                            *value.split(',').map(String::trim).filter(String::isNotEmpty).toTypedArray()
-                        )
-                    )
-                }
-            }
-        }
-        InspectorButton(montageText("remove_clip"), tags = listOf("danger")) {
-            document.edit(label = UndoLabel(montageKey("remove_clip"))) { montage -> montage.copy(clips = montage.clips.filterNot { it.id == id }) }
-            state.pick = null
-        }
-    }
-}
-
-private fun BoneMask.text(): String = (includes + excludes.map { "!$it" }).joinToString(", ")
 
 @Composable
 private fun MontageKeyStatusBanner(

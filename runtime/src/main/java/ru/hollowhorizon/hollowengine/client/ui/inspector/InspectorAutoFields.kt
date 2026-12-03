@@ -7,12 +7,16 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.json.*
 import net.minecraft.resources.ResourceLocation
+import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.VectorDescriptors
+import kotlin.math.abs
 
 /**
  * The generic component editor. One composable per serial kind, recursing the way the descriptor does.
@@ -112,8 +116,7 @@ fun KeyedField(id: String, animated: Boolean, onToggle: () -> Unit, editor: @Com
             id = "animate-$id",
             tags = if (animated) listOf("insp-key-toggle", "active") else listOf("insp-key-toggle"),
             modifier = Modifier.input(hoverable = true, clickable = true)
-                .tooltipOnHover(if (animated) InspectorLang.stopAnimating else InspectorLang.animate)
-                .onClick { event ->
+                .tooltipOnHover(if (animated) InspectorLang.stopAnimating else InspectorLang.animate).onClick { event ->
                     onToggle()
                     event.consume()
                 },
@@ -208,7 +211,8 @@ internal fun ValueEditor(
         NullableEditor(label, description, owner, descriptor, hints, value, path, onChange)
         return
     }
-    hints.widget?.let(InspectorWidgets::find)?.let { widget ->
+    val widgetId = hints.widget ?: descriptor.annotations.filterIsInstance<EditorWidget>().firstOrNull()?.id
+    widgetId?.let(InspectorWidgets::find)?.let { widget ->
         widget.Content(InspectorWidgetField(label, description, descriptor, value, path, onChange))
         return
     }
@@ -233,8 +237,36 @@ internal fun ValueEditor(
         StructureKind.MAP -> MapField(label, owner, descriptor, value, path, onChange)
 
         StructureKind.CLASS, StructureKind.OBJECT -> {
-            if (isCompactVector(descriptor)) VectorField(label, description, descriptor, value, path, onChange)
-            else NestedField(label, owner, descriptor, value, path, onChange)
+            val singleIndex = if (!isCompactVector(descriptor)) singleVisibleElementIndex(descriptor) else null
+            when {
+                isCompactVector(descriptor) -> VectorField(label, description, descriptor, value, path, onChange)
+                singleIndex != null -> {
+                    val elemName = descriptor.getElementName(singleIndex)
+                    val elemDesc = descriptor.getElementDescriptor(singleIndex)
+                    val body = value as? JsonObject ?: JsonObject(emptyMap())
+                    val innerValue = body[elemName] ?: ComponentJson.defaultJson(elemDesc)
+                    ValueEditor(
+                        label = label,
+                        description = description ?: ComponentLabels.fieldDescription(descriptor, singleIndex),
+                        owner = owner,
+                        descriptor = elemDesc,
+                        hints = FieldHints(
+                            range = ComponentLabels.range(descriptor, singleIndex),
+                            multiline = ComponentLabels.isMultiline(descriptor, singleIndex),
+                            asset = ComponentLabels.asset(descriptor, singleIndex),
+                            bone = ComponentLabels.isBone(descriptor, singleIndex),
+                            widget = ComponentLabels.widget(descriptor, singleIndex),
+                            initialValue = ComponentLabels.initialValue(descriptor, singleIndex),
+                            enumKey = ComponentLabels.fieldKey(owner, descriptor, singleIndex),
+                        ),
+                        value = innerValue,
+                        path = "$path/$elemName",
+                        onChange = { next -> onChange(body.withField(elemName, next)) },
+                    )
+                }
+
+                else -> NestedField(label, owner, descriptor, value, path, onChange)
+            }
         }
 
         PolymorphicKind.SEALED, PolymorphicKind.OPEN -> PolymorphicField(
@@ -414,7 +446,11 @@ private fun EnumField(
         FieldLabel(label, description)
         PillFlow {
             descriptor.elementNames.forEachIndexed { index, name ->
-                Pill(ComponentLabels.enumValueName(descriptor, index, fieldKey), name == current, id = "insp-choice$path/$name") {
+                Pill(
+                    ComponentLabels.enumValueName(descriptor, index, fieldKey),
+                    name == current,
+                    id = "insp-choice$path/$name"
+                ) {
                     onChange(JsonPrimitive(name))
                 }
             }
@@ -458,7 +494,12 @@ private fun ListVectorField(
     val numbers = List(size) { index -> (items.getOrNull(index) as? JsonPrimitive)?.doubleOrNull ?: 0.0 }
     val components = numbers.mapIndexed { index, number ->
         VectorComponent(VectorAxes[index], kind, number) { next ->
-            onChange(JsonArray(numbers.mapIndexed { other, old -> numberJson(kind, if (other == index) next else old) }))
+            onChange(JsonArray(numbers.mapIndexed { other, old ->
+                numberJson(
+                    kind,
+                    if (other == index) next else old
+                )
+            }))
         }
     }
     VectorRow(label, description, path, components)
@@ -472,15 +513,44 @@ internal fun Vec3Row(
     path: String,
     description: String? = null,
     step: Double? = null,
+    uniformLockable: Boolean = false,
     onChange: (Vec3f) -> Unit,
 ) {
     val numbers = floatArrayOf(value.x, value.y, value.z)
-    VectorRow(label, description, path, numbers.indices.map { index ->
-        VectorComponent(VectorAxes[index], PrimitiveKind.FLOAT, numbers[index].toDouble(), step) { next ->
-            val changed = numbers.copyOf().also { it[index] = next.toFloat() }
-            onChange(Vec3f(changed[0], changed[1], changed[2]))
-        }
-    })
+    var uniformLock by remember(path) { mutableStateOf(false) }
+    VectorRow(
+        label = label,
+        description = description,
+        path = path,
+        components = numbers.indices.map { index ->
+            VectorComponent(VectorAxes[index], PrimitiveKind.FLOAT, numbers[index].toDouble(), step) { next ->
+                val nextFloat = next.toFloat()
+                if (uniformLockable && uniformLock) {
+                    val old = numbers[index]
+                    if (abs(old) > 1e-4f) {
+                        val ratio = nextFloat / old
+                        onChange(Vec3f(numbers[0] * ratio, numbers[1] * ratio, numbers[2] * ratio))
+                    } else {
+                        onChange(Vec3f(nextFloat, nextFloat, nextFloat))
+                    }
+                } else {
+                    val changed = numbers.copyOf().also { it[index] = nextFloat }
+                    onChange(Vec3f(changed[0], changed[1], changed[2]))
+                }
+            }
+        },
+        headerTail = if (!uniformLockable) null else {
+            {
+                InspectorIconButton(
+                    id = "insp-scale-lock-$path",
+                    icon = if (uniformLock) VectorScaleLockIcon else VectorScaleUnlockIcon,
+                    tooltip = "hollowengine.gui.rig_editor.scale_uniform_lock".lang,
+                    active = uniformLock,
+                    tags = listOf("inline"),
+                ) { uniformLock = !uniformLock }
+            }
+        },
+    )
 }
 
 private class VectorComponent(
@@ -492,11 +562,27 @@ private class VectorComponent(
 )
 
 private val VectorAxes = listOf("x", "y", "z", "w")
+private const val VectorScaleLockIcon = "hollowengine:textures/gui/icons/timeline/lock.svg"
+private const val VectorScaleUnlockIcon = "hollowengine:textures/gui/icons/timeline/lock_open.svg"
 
 @Composable
-private fun VectorRow(label: String?, description: String?, path: String, components: List<VectorComponent>) {
+private fun VectorRow(
+    label: String?,
+    description: String?,
+    path: String,
+    components: List<VectorComponent>,
+    headerTail: HollowUiContent? = null,
+) {
     Column(tags = listOf("insp-field")) {
-        FieldLabel(label, description)
+        if (headerTail != null) {
+            Row(tags = listOf("insp-field-head")) {
+                FieldLabel(label, description)
+                Box(modifier = Modifier.grow(1f))
+                headerTail()
+            }
+        } else {
+            FieldLabel(label, description)
+        }
         Row(tags = listOf("insp-vector")) {
             components.forEach { component ->
                 NumberField(
@@ -578,25 +664,67 @@ private fun ListField(
             )
         }
         Column(tags = listOf("insp-nested-body")) {
+            val collapsibleItems = element.kind is StructureKind.CLASS || element.kind is PolymorphicKind
             items.forEachIndexed { index, item ->
                 key(index) {
-                    Row(tags = listOf("insp-list-item")) {
-                        Column(modifier = Modifier.grow(1f).gap(4.px)) {
-                            CompositionLocalProvider(LocalAnimatedFields provides animated?.nested(index.toString())) {
-                                ValueEditor(
-                                    label = "#${index + 1}",
-                                    description = null,
-                                    owner = owner,
-                                    descriptor = element,
-                                    hints = hints,
-                                    value = item,
-                                    path = "$path[$index]",
-                                    onChange = { onChange(items.withItem(index, it)) },
+                    if (collapsibleItems) {
+                        var itemExpanded by remember(index) { mutableStateOf(items.size <= 2 || index == items.lastIndex) }
+                        Column(tags = listOf("insp-list-card")) {
+                            Row(
+                                tags = listOf("insp-list-card-head"),
+                                modifier = Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
+                                    .onClick { event ->
+                                        if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) itemExpanded = !itemExpanded
+                                        event.consume()
+                                    },
+                            ) {
+                                DisclosureArrow(itemExpanded)
+                                Text(
+                                    listItemSummary(element, item, index),
+                                    tags = listOf("insp-list-card-title"),
                                 )
+                                InspectorIconButton(InspectorIcons.REMOVE, InspectorLang.remove) {
+                                    onChange(items.withoutItem(index))
+                                }
+                            }
+                            if (itemExpanded) {
+                                Column(tags = listOf("insp-list-card-body")) {
+                                    CompositionLocalProvider(
+                                        LocalAnimatedFields provides animated?.nested(index.toString()),
+                                    ) {
+                                        ValueEditor(
+                                            label = null,
+                                            description = null,
+                                            owner = owner,
+                                            descriptor = element,
+                                            hints = hints,
+                                            value = item,
+                                            path = "$path[$index]",
+                                            onChange = { onChange(items.withItem(index, it)) },
+                                        )
+                                    }
+                                }
                             }
                         }
-                        InspectorIconButton(InspectorIcons.REMOVE, InspectorLang.remove) {
-                            onChange(items.withoutItem(index))
+                    } else {
+                        Row(tags = listOf("insp-list-item")) {
+                            Column(modifier = Modifier.grow(1f).gap(4.px)) {
+                                CompositionLocalProvider(LocalAnimatedFields provides animated?.nested(index.toString())) {
+                                    ValueEditor(
+                                        label = "#${index + 1}",
+                                        description = null,
+                                        owner = owner,
+                                        descriptor = element,
+                                        hints = hints,
+                                        value = item,
+                                        path = "$path[$index]",
+                                        onChange = { onChange(items.withItem(index, it)) },
+                                    )
+                                }
+                            }
+                            InspectorIconButton(InspectorIcons.REMOVE, InspectorLang.remove) {
+                                onChange(items.withoutItem(index))
+                            }
                         }
                     }
                 }
@@ -676,7 +804,7 @@ private fun PolymorphicField(
     val selected = alternatives.firstOrNull { it.serialName == current } ?: alternatives.firstOrNull()
 
     Column(tags = listOf("insp-nested")) {
-        FieldLabel(label, description = null)
+        if (label != null) FieldLabel(label, description = null)
         if (alternatives.size > MaxKindPills) {
             var expanded by remember { mutableStateOf(false) }
             UiDropdown(
@@ -685,7 +813,10 @@ private fun PolymorphicField(
                 expanded = expanded,
                 onExpandedChange = { expanded = it },
                 items = alternatives.map { alternative ->
-                    UiDropdownItem(ComponentLabels.typeName(alternative), mark = UiMenuParts.radio(alternative.serialName == current)) {
+                    UiDropdownItem(
+                        ComponentLabels.typeName(alternative),
+                        mark = UiMenuParts.radio(alternative.serialName == current)
+                    ) {
                         if (alternative.serialName != current) onChange(ComponentJson.defaultOfSubclass(alternative))
                     }
                 },
@@ -711,6 +842,35 @@ private fun UnsupportedField(label: String?, descriptor: SerialDescriptor) {
     Column(tags = listOf("insp-field")) {
         FieldLabel(label, description = null)
         Text(InspectorLang.unsupported(descriptor.serialName), tags = listOf("insp-hint"))
+    }
+}
+
+private fun singleVisibleElementIndex(descriptor: SerialDescriptor): Int? {
+    var visible: Int? = null
+    for (index in 0 until descriptor.elementsCount) {
+        if (ComponentLabels.isHidden(descriptor, index)) continue
+        if (visible != null) return null
+        visible = index
+    }
+    return visible
+}
+
+private fun listItemSummary(descriptor: SerialDescriptor, value: JsonElement, index: Int): String {
+    val obj = value as? JsonObject ?: return "#${index + 1}"
+    val resolvedType = if (descriptor.kind is PolymorphicKind) {
+        val typeName = ComponentJson.discriminatorOf(obj)
+        typeName?.let { serial ->
+            ComponentJson.subclassDescriptors(descriptor).firstOrNull { it.serialName == serial }
+        }?.let(ComponentLabels::typeName)
+    } else null
+    val primary = listOf("animation", "name", "bone", "id").firstNotNullOfOrNull { key ->
+        (obj[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+    }
+    return when {
+        resolvedType != null && primary != null -> "$resolvedType: $primary"
+        resolvedType != null -> "#${index + 1} · $resolvedType"
+        primary != null -> "#${index + 1} · $primary"
+        else -> "#${index + 1}"
     }
 }
 

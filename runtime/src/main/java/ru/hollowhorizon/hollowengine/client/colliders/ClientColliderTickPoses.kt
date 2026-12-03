@@ -14,7 +14,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.*
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
-import ru.hollowhorizon.hollowengine.common.models.hasActiveMontages
+import ru.hollowhorizon.hollowengine.common.models.hasActiveAnimators
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 
 /**
@@ -27,7 +27,7 @@ object ClientColliderTickPoses {
     private val clientEvalContext = AnimatorEvaluationContext()
     private val tracks = ColliderPoseTracks(
         HISTORY_TICKS,
-        shouldTrack = { _, root -> root.hasActiveColliders() || root.hasActiveMontages() },
+        shouldTrack = { _, root -> root.hasActiveColliders() || root.hasActiveAnimators() },
         poseBeforeRead = ::poseClientModels,
     )
 
@@ -78,7 +78,7 @@ object ClientColliderTickPoses {
             (AttachmentRegistry.entitiesWithScene(it) + WorldObjects.all(it)).distinct()
         }.orEmpty()
         val posed =
-            entities.filter { EntityColliders.hasTargets(it) { true } || it.sceneObjectOrNull?.hasActiveMontages() == true }
+            entities.filter { EntityColliders.hasTargets(it) { true } || it.sceneObjectOrNull?.hasActiveAnimators() == true }
                 .mapNotNull { entity -> tracks.track(entity, advance = true)?.let { entity to it } }
         physical = posed.filter { (entity, _) -> isPhysical(entity) }
             .mapNotNull { (entity, track) -> PosedHost.of(entity, track.history) }

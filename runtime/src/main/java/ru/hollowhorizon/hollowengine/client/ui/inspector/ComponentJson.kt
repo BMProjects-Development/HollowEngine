@@ -11,6 +11,7 @@ import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.VirtualComponentRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeTypes
+import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerTypes
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
 import ru.hollowhorizon.hollowengine.common.utils.math.VectorDescriptors
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
@@ -41,6 +42,7 @@ internal object ComponentJson {
                 allowSpecialFloatingPointValues = true
                 serializersModule = SerializersModule {
                     ColliderShapeTypes.registerInto(this)
+                    AnimatorLayerTypes.registerInto(this)
                     ComponentDescriptorRegistry.registerVfxNodesInto(this)
                     VfxModuleTypes.registerInto(this)
                     SoundFilterTypes.registerInto(this)

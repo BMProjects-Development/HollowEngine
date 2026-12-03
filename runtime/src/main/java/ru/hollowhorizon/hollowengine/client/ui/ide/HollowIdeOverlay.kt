@@ -263,6 +263,10 @@ object HollowIdeOverlay {
         }
     }
 
+    internal fun pointerPosition(): Pair<Float, Float>? = runCatching {
+        activeRuntime().let { it.mouseX to it.mouseY }
+    }.getOrNull()?.takeIf { (x, y) -> x.isFinite() && y.isFinite() && (x > 0f || y > 0f) }
+
     private var lastFocusedFilePath by mutableStateOf<String?>(null)
     private val contributions = HollowIdeContributions(
         fileTypes,
@@ -347,6 +351,9 @@ object HollowIdeOverlay {
     /** Opens [path], starting it from [initial] when there is no such file yet. */
     fun openOrCreate(path: String, initial: () -> ByteArray): Boolean =
         model.createIfMissing(path, initial()) && openPath(path)
+
+    /** Refreshes the IDE project tree (e.g. after companion `.hemeta` files are created on disk). */
+    fun refreshProject() = model.tree.refresh()
 
     /** While Windows owns the gesture the IDE must not act on the input it keeps receiving. */
     private val nativeFileDragActive: Boolean
@@ -1337,7 +1344,7 @@ object HollowIdeOverlay {
                             payload = HollowIdeFileDrag(node.path, node.isDirectory),
                             icon = IconHelper.forPath(node.path, node.isDirectory).toString(),
                             label = node.name,
-                            externalFiles = model.exportFiles(model.selectedOr(node.path)),
+                            externalFiles = if (node.isVirtual) emptyList() else model.exportFiles(model.selectedOr(node.path)),
                         )
                     }
                 },
@@ -1372,9 +1379,11 @@ object HollowIdeOverlay {
                 onPaste = project::pasteInto,
                 onShowInExplorer = project::showInExplorer,
                 onDelete = project::delete,
+                onOverrideAnimation = project::overrideVirtualAnimation,
                 onDismiss = { project.closePopups() },
                 contributedActions = { menu ->
-                    contributions.projectActions(menu.path, menu.path.fromReadablePath().isDirectory)
+                    if (menu.path.isVirtualIdePath()) emptyList()
+                    else contributions.projectActions(menu.path, menu.path.fromReadablePath().isDirectory)
                 },
             )
         }

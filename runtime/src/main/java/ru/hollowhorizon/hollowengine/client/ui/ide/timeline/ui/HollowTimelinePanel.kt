@@ -35,6 +35,9 @@ fun HollowTimelineEditor(
     onSave: () -> Unit = {},
     onLoad: () -> Unit = {},
     features: TimelineFeatures = TimelineFeatures(),
+    toolbarCenter: HollowUiContent? = null,
+    showTracks: Boolean = true,
+    emptyContent: HollowUiContent? = null,
 ) {
     val bump = refresh
     val scroll = rememberScrollState()
@@ -46,7 +49,7 @@ fun HollowTimelineEditor(
     val playheadHold = remember(controller) { TimelinePlayheadHold() }
     val headerScroll = rememberScrollState()
     val isCurveView = controller.viewMode == TimelineViewMode.CURVES
-    val rows = timelineRows(controller, curveEditorOnly = isCurveView)
+    val rows = timelineRows(controller, curveEditorOnly = isCurveView, readOnly = features.readOnly)
     val rowsHeight = rows.sumOf { it.height.toDouble() }.toFloat()
     val pxPerSec = controller.pixelsPerSecond
     var laneViewport by remember { mutableStateOf(UiRect.Zero) }
@@ -107,7 +110,7 @@ fun HollowTimelineEditor(
             .style(TimelineStylesheet)
             .focusScope()
             .onKeyInput { input ->
-                if (keyboardActive && !input.repeat && curveTransforms.key(controller, input.key, input.modifiers)) {
+                if (!features.readOnly && keyboardActive && !input.repeat && curveTransforms.key(controller, input.key, input.modifiers)) {
                     input.consume()
                     bump()
                     return@onKeyInput
@@ -118,7 +121,21 @@ fun HollowTimelineEditor(
                 }
             },
     ) {
-        TimelineToolbar(controller, onCapture, onSave, onLoad, bump, features)
+        TimelineToolbar(
+            controller,
+            onCapture,
+            onSave,
+            onLoad,
+            bump,
+            features,
+            toolbarCenter = toolbarCenter,
+            showControls = showTracks,
+        )
+
+        if (!showTracks) {
+            emptyContent?.invoke()
+            return@Column
+        }
 
         Row(modifier = Modifier.size(100.percent, 0.px).grow(1f)) {
             TimelineHeaders(
@@ -130,6 +147,7 @@ fun HollowTimelineEditor(
                 contentHeight = scrollContentHeight,
                 trackScroll = if (isCurveView) headerScroll else scroll,
                 refresh = bump,
+                readOnly = features.readOnly,
             )
             HeaderSplitter(controller, bump)
 

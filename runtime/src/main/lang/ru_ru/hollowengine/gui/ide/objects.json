@@ -35,5 +35,8 @@
   "scene_source_placeholder": "Нет (пустая нода)",
   "scene_source_clear": "Очистить источник сцены",
   "new_prefab": "Новый префаб",
-  "delete": "Удалить"
+  "delete": "Удалить",
+  "add_to_scene": "Добавить в сцену",
+  "search_add": "Поиск элемента...",
+  "search_actions": "Поиск действий..."
 }

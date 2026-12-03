@@ -8,6 +8,8 @@ import ru.hollowhorizon.hollowengine.client.vfx.render.VfxBeamRenderer
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxModelNode
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxPrimitiveNode
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxTrailRenderer
+import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
+import ru.hollowhorizon.hollowengine.common.animation.ColorGradient
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -17,8 +19,6 @@ import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.color
-import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
 
 /**
  * A node drawn with a material.
@@ -39,9 +39,6 @@ abstract class VfxSurfaceSpec : VfxNodeSpec() {
     ): VfxSurfaceSpec
 
     override fun expressions(): List<String> = tint.sources() + material.expressions()
-
-    override fun animatables(): List<VfxAnimatable> =
-        listOf(color(VfxProperty.TINT, "tint", tint)) + material.uniforms.animatables()
 }
 
 /** How a plane is turned towards the viewer. */
@@ -80,8 +77,6 @@ data class VfxPlaneSpec(
     override fun withSurface(material: VfxMaterialSpec, tint: VfxColorValue) = copy(material = material, tint = tint)
 
     override fun expressions() = super.expressions() + particle.expressions()
-
-    override fun animatables() = super.animatables() + particle.animatables()
 }
 
 /**
@@ -95,8 +90,6 @@ abstract class VfxMeshSpec : VfxSurfaceSpec(), VfxParticleRendererSpec {
     abstract val geometry: MeshGeometry
 
     override fun expressions() = super.expressions() + particle.expressions()
-
-    override fun animatables() = super.animatables() + particle.animatables()
 }
 
 @Serializable
@@ -184,8 +177,6 @@ data class VfxModelSpec(
     override fun withParticle(particle: VfxAppearance) = copy(particle = particle)
 
     override fun expressions() = particle.expressions()
-
-    override fun animatables() = particle.animatables()
 }
 
 /** How a ribbon lays its texture along its length. */
@@ -211,12 +202,12 @@ enum class VfxRibbonUv {
 @SerialName("hollowengine:vfx/trail")
 data class VfxTrailSpec(
     override val material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE, blend = VfxBlend.ADDITIVE),
-    override val tint: VfxColorValue = VfxColorValue.Gradient(VfxGradient.fade()),
+    override val tint: VfxColorValue = VfxColorValue.Gradient(ColorGradient.fade()),
     /**
      * Blocks across, read from head (`p.progress` 0) to tail (1). Under an emitter the other
      * particle inputs are the particle's own, and its color multiplies the tint.
      */
-    val width: VfxValue = VfxValue.OverTime(VfxCurve.ramp(0.2f, 0f)),
+    val width: VfxValue = VfxValue.OverTime(AnimCurve.ramp(0.2f, 0f)),
     /** Seconds a point of the trail stays. */
     val lifetime: Float = 0.5f,
     /** How far the head moves before the trail takes a new point. */
@@ -232,11 +223,6 @@ data class VfxTrailSpec(
     override fun withSurface(material: VfxMaterialSpec, tint: VfxColorValue) = copy(material = material, tint = tint)
 
     override fun expressions() = super.expressions() + width.sources() + particle.color.sources()
-
-    override fun animatables() = super.animatables() + listOf(
-        scalar(VfxProperty.WIDTH, "width", width),
-        color(VfxProperty.COLOR, "color", particle.color),
-    )
 }
 
 /**
@@ -274,14 +260,6 @@ data class VfxBeamSpec(
     override fun withSurface(material: VfxMaterialSpec, tint: VfxColorValue) = copy(material = material, tint = tint)
 
     override fun expressions() = super.expressions() + width.sources() + noise.sources()
-
-    override fun animatables() = super.animatables() + listOf(
-        scalar(VfxProperty.WIDTH, "width", width),
-        scalar(VfxProperty.BEAM_NOISE, "beam_noise", noise),
-        VfxAnimatable(VfxProperty.BEAM_END, VfxAnimatables.key("beam_end"), VfxAnimatableKind.VEC3) {
-            floatArrayOf(end.x, end.y, end.z)
-        },
-    )
 }
 
 /** A plain white texture, for surfaces whose look comes from the tint or a shader. */

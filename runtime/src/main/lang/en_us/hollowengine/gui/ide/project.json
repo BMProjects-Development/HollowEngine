@@ -1,5 +1,6 @@
 {
   "copy_path": "Copy Path",
+  "override_animation": "Override Animation",
   "settings": "Project settings",
   "settings.title": "Project settings",
   "settings.saved": "Project settings saved",

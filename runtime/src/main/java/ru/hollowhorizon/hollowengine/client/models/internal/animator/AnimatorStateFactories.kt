@@ -46,7 +46,6 @@ object AnimatorStateFactories {
     init {
         register("hollowengine:animator/state/clip") { ClipState(it as ClipStateSpec) }
         register("hollowengine:animator/state/blend") { BlendState(it as BlendStateSpec) }
-        register("hollowengine:animator/state/montage") { MontageState(it as MontageStateSpec) }
     }
 
     fun register(typeId: String, factory: AnimatorStateFactory): ExtensionHandle = point.register(typeId.rl, factory)

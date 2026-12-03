@@ -44,13 +44,28 @@ abstract class VfxRendererNode<S : VfxNodeSpec>(
     private var tintSampler: VfxColorSampler = VfxSamplers.color(
         tintValue,
         expressions,
-        salt = VfxProperty.TINT.hashCode(),
-        drive = drive(VfxProperty.TINT),
+        salt = "tint".hashCode(),
     )
     private val tintScratch = MutableColor(1f, 1f, 1f, 1f)
     private val frameMatrix = Matrix4f()
 
+    override val rendersDraws: Boolean get() = true
+
     protected open fun bindRenderer() = Unit
+
+    protected open fun onRendererParametersChanged(previous: S, next: S) = bindRenderer()
+
+    override fun onParametersChanged(previous: S, next: S) {
+        val nextAppearance = (next as? VfxParticleRendererSpec)?.particle ?: appearance
+        val nextTint = (next as? VfxSurfaceSpec)?.tint ?: tintValue
+        registeredLook?.updateSpec(nextAppearance, this)
+        tintSampler = VfxSamplers.color(
+            nextTint,
+            expressions,
+            salt = "tint".hashCode(),
+        )
+        onRendererParametersChanged(previous, next)
+    }
 
     final override fun onBind() {
         registeredLook?.let { prev -> source?.removeLook(prev) }
@@ -74,8 +89,7 @@ abstract class VfxRendererNode<S : VfxNodeSpec>(
         tintSampler = VfxSamplers.color(
             nextTint,
             expressions,
-            salt = VfxProperty.TINT.hashCode(),
-            drive = drive(VfxProperty.TINT),
+            salt = "tint".hashCode(),
         )
         bindRenderer()
     }
@@ -88,7 +102,7 @@ abstract class VfxRendererNode<S : VfxNodeSpec>(
 
     protected fun batch(placement: Matrix4f, color: Color = Color.WHITE): VfxParticleBatch? {
         if (!isNodeActive) return null
-        val activeEffect = effect ?: return null
+        val host = runtime ?: return null
 
         tintSampler.eval(context, tintScratch)
         val tint = floatArrayOf(
@@ -100,7 +114,7 @@ abstract class VfxRendererNode<S : VfxNodeSpec>(
 
         val emitter = source
         if (emitter != null) {
-            if (emitter.particles.count == 0) return null
+            if (!emitter.isNodeActive || emitter.particles.count == 0) return null
             val local = owner.localTransform
             return VfxParticleBatch(
                 particles = emitter.particles,
@@ -116,7 +130,7 @@ abstract class VfxRendererNode<S : VfxNodeSpec>(
         }
 
         val particles = own ?: return null
-        particles.light[0] = activeEffect.lightAt(position)
+        particles.light[0] = host.lightAt(position)
         return VfxParticleBatch(
             particles = particles,
             look = look,
@@ -159,6 +173,11 @@ class VfxPrimitiveNode(
     private var registryRevision = -1
 
     override val readsLight: Boolean get() = material.lighting == VfxLighting.WORLD
+
+    override fun requiresFullRebind(previous: VfxSurfaceSpec, next: VfxSurfaceSpec): Boolean =
+        super.requiresFullRebind(previous, next) ||
+            previous.material.lighting != next.material.lighting ||
+            previous.material.shader != next.material.shader
 
     override fun bindRenderer() {
         material = spec.material
@@ -255,6 +274,13 @@ class VfxModelNode(
     private var loadedFor: String = ""
 
     override val readsLight: Boolean get() = !spec.emissive
+
+    override fun requiresFullRebind(previous: VfxModelSpec, next: VfxModelSpec): Boolean =
+        super.requiresFullRebind(previous, next) ||
+            previous.emissive != next.emissive ||
+            previous.model != next.model
+
+    override fun onRendererParametersChanged(previous: VfxModelSpec, next: VfxModelSpec) = Unit
 
     override fun bindRenderer() {
         if (loadedFor != spec.model) {

@@ -17,7 +17,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
 import ru.hollowhorizon.hollowengine.client.render.DebugLines
 import ru.hollowhorizon.hollowengine.client.render.DebugShapes
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
-import ru.hollowhorizon.hollowengine.client.scene.ModelPoseDriver
+import ru.hollowhorizon.hollowengine.client.scene.ScenePoseDriver
 import ru.hollowhorizon.hollowengine.client.scene.mountModelAsset
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.common.models.AnimationExpression
@@ -51,7 +51,7 @@ class ModelViewerState(
     var mount: ClientModelMount by mutableStateOf(loadModel(model))
         private set
 
-    internal val poseDriver = ModelPoseDriver()
+    internal val poseDriver = ScenePoseDriver()
     val animator: ModelAnimator get() = poseDriver.animator
 
     var showGrid: Boolean
@@ -366,7 +366,7 @@ fun Model(
                 state.zoomBy(event.scrollY)
                 event.consume()
             }
-            .drawBehind(key = state) {
+            .drawBehind(key = listOf(state.viewport.viewRevision, state.model, state.nodeVisibilityRevision)) {
                 state.draw(this)
             }
             .then(modifier ?: Modifier),

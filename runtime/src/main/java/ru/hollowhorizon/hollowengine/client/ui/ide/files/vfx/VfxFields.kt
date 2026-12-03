@@ -10,20 +10,21 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiTextOverflow
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.client.vfx.VfxExpressionLanguage
+import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import kotlin.math.abs
 
 /**
- * What the inspector calls when a field of an animatable property takes the focus, with the id of
- * that property.
+ * What the inspector calls when a field of an animatable component property takes the focus,
+ * with its `ComponentFields` field path (e.g. `"emission.rate"`).
  */
-val LocalVfxFieldFocus = staticCompositionLocalOf<(VfxProperty) -> Unit> { {} }
+val LocalVfxFieldFocus = staticCompositionLocalOf<(String) -> Unit> { {} }
 
 /**
- * What the timeline currently writes into a property, or null when it has no keys for it.
+ * What the active animation timeline currently writes into a component field path, or null when unkeyed.
  */
-val LocalVfxDriven = staticCompositionLocalOf<(VfxProperty) -> VfxDrivenValue?> { { null } }
+val LocalVfxDriven = staticCompositionLocalOf<(String) -> VfxDrivenValue?> { { null } }
 
 /**
  * The value a timeline track holds right now, and which of its channels track has keys on. While the
@@ -83,7 +84,7 @@ private fun VfxValue.asKind(kind: VfxValueKind): VfxValue {
     return when (kind) {
         VfxValueKind.CONST -> VfxValue.Const(sample)
         VfxValueKind.RANGE -> VfxValue.Range(sample, sample)
-        VfxValueKind.CURVE -> VfxValue.OverTime(VfxCurve.ramp(sample, 0f))
+        VfxValueKind.CURVE -> VfxValue.OverTime(AnimCurve.ramp(sample, 0f))
         VfxValueKind.EXPR -> VfxValue.Expr(formatNumber(sample))
     }
 }
@@ -115,7 +116,7 @@ fun VfxFieldLabel(label: String, hint: String? = null, width: Float = FieldLabel
 fun VfxValueRow(
     label: String,
     value: VfxValue,
-    property: VfxProperty? = null,
+    property: String? = null,
     hint: String? = null,
     channel: Int = 0,
     onChange: (VfxValue) -> Unit,
@@ -141,7 +142,7 @@ fun VfxValueRow(
 fun VfxVec3Row(
     label: String,
     value: VfxVec3Value,
-    property: VfxProperty? = null,
+    property: String? = null,
     hint: String? = null,
     uniform: Boolean = false,
     onChange: (VfxVec3Value) -> Unit,
@@ -193,7 +194,7 @@ fun VfxVec3Row(
 fun VfxFloat3Row(
     label: String,
     value: Vec3f,
-    property: VfxProperty? = null,
+    property: String? = null,
     hint: String? = null,
     step: Double? = null,
     onChange: (Vec3f) -> Unit,
@@ -207,6 +208,74 @@ fun VfxFloat3Row(
         if (driven != null) DrivenMark(property)
     }
 }
+
+/** Three scale axes on one line with a lock toggle that scales all three axes proportionally together. */
+@Composable
+fun VfxScaleRow(
+    label: String,
+    value: Vec3f,
+    key: String,
+    property: String? = null,
+    hint: String? = null,
+    onChange: (Vec3f) -> Unit,
+) {
+    val driven = property?.let { LocalVfxDriven.current(it) }
+    var uniformLock by remember(key) { mutableStateOf(false) }
+
+    fun applyAxis(axis: Int, next: Float) {
+        if (!uniformLock) {
+            onChange(
+                when (axis) {
+                    0 -> Vec3f(next, value.y, value.z)
+                    1 -> Vec3f(value.x, next, value.z)
+                    else -> Vec3f(value.x, value.y, next)
+                },
+            )
+            return
+        }
+        val old = when (axis) {
+            0 -> value.x
+            1 -> value.y
+            else -> value.z
+        }
+        if (abs(old) > 1e-4f) {
+            val ratio = next / old
+            onChange(Vec3f(value.x * ratio, value.y * ratio, value.z * ratio))
+        } else {
+            onChange(Vec3f(next, next, next))
+        }
+    }
+
+    Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER)) {
+        Row(
+            modifier = Modifier.size(VectorLabelWidth.px, UiLength.Fit).gap(4.px)
+                .alignItems(vertical = UiAlign.CENTER),
+        ) {
+            val hinted = !hint.isNullOrBlank()
+            Text(
+                label,
+                tags = if (hinted) listOf("insp-inline-label", "hinted") else listOf("insp-inline-label"),
+                modifier = Modifier.textWrap(false).textOverflow(UiTextOverflow.DOTS)
+                    .then(if (hinted) Modifier.tooltipOnHover(hint.orEmpty()) else Modifier),
+            )
+            IconButton(
+                id = "scale-lock-$key",
+                icon = if (uniformLock) ScaleLockIcon else ScaleUnlockIcon,
+                tooltip = "hollowengine.gui.rig_editor.scale_uniform_lock".lang,
+                iconSize = 10f,
+                active = uniformLock,
+                tags = listOf("inline"),
+            ) { uniformLock = !uniformLock }
+        }
+        AxisNumber("X", value.x, property, driven, 0, null) { applyAxis(0, it) }
+        AxisNumber("Y", value.y, property, driven, 1, null) { applyAxis(1, it) }
+        AxisNumber("Z", value.z, property, driven, 2, null) { applyAxis(2, it) }
+        if (driven != null) DrivenMark(property)
+    }
+}
+
+private const val ScaleLockIcon = "hollowengine:textures/gui/icons/timeline/lock.svg"
+private const val ScaleUnlockIcon = "hollowengine:textures/gui/icons/timeline/lock_open.svg"
 
 /** One plain number, for the settings that are not values: a duration, a limit, a step. */
 @Composable
@@ -244,7 +313,7 @@ fun VfxIntRow(
 private fun AxisNumber(
     axis: String,
     value: Float,
-    property: VfxProperty?,
+    property: String?,
     driven: VfxDrivenValue?,
     channel: Int,
     step: Double? = null,
@@ -271,12 +340,12 @@ private fun axisColor(axis: String): UiColor = when (axis) {
  * there until the playhead moves otherwise.
  */
 @Composable
-private fun DrivenCell(driven: VfxDrivenValue, property: VfxProperty?, channel: Int) {
+private fun DrivenCell(driven: VfxDrivenValue, property: String?, channel: Int) {
     NumberCell(driven.value(channel), property, whole = false) { driven.write(mapOf(channel to it)) }
 }
 
 @Composable
-private fun DrivenMark(property: VfxProperty?) {
+private fun DrivenMark(property: String?) {
     val focus = LocalVfxFieldFocus.current
     InspectorIconButton(
         KeyframeIcon,
@@ -288,7 +357,7 @@ private fun DrivenMark(property: VfxProperty?) {
 @Composable
 private fun NumberCell(
     value: Float,
-    property: VfxProperty?,
+    property: String?,
     whole: Boolean,
     step: Double? = null,
     onChange: (Float) -> Unit,
@@ -304,7 +373,7 @@ private fun NumberCell(
 }
 
 @Composable
-private fun TextCell(text: String, property: VfxProperty?, onChange: (String) -> Unit) {
+private fun TextCell(text: String, property: String?, onChange: (String) -> Unit) {
     val focus = LocalVfxFieldFocus.current
     val diagnostics = remember(text) { VfxExpressionEditing.diagnostics(text) }
     TextField(
@@ -324,7 +393,7 @@ private fun TextCell(text: String, property: VfxProperty?, onChange: (String) ->
 }
 
 @Composable
-private fun ValueCells(value: VfxValue, property: VfxProperty?, onChange: (VfxValue) -> Unit) {
+private fun ValueCells(value: VfxValue, property: String?, onChange: (VfxValue) -> Unit) {
     when (value) {
         is VfxValue.Const -> NumberCell(value.value, property, whole = false) { onChange(VfxValue.Const(it)) }
 
@@ -340,7 +409,7 @@ private fun ValueCells(value: VfxValue, property: VfxProperty?, onChange: (VfxVa
 }
 
 @Composable
-private fun CurveCell(value: VfxValue.OverTime, property: VfxProperty?, onChange: (VfxValue) -> Unit) {
+private fun CurveCell(value: VfxValue.OverTime, property: String?, onChange: (VfxValue) -> Unit) {
     val focus = LocalVfxFieldFocus.current
     var editing by remember { mutableStateOf(false) }
 
@@ -401,7 +470,7 @@ internal fun VfxSourcePicker(source: VfxCurveInput, onChange: (VfxCurveInput) ->
 }
 
 @Composable
-internal fun VfxCurvePreview(curve: VfxCurve, modifier: Modifier) {
+internal fun VfxCurvePreview(curve: AnimCurve, modifier: Modifier) {
     Box(
         modifier = modifier.drawBehind(key = curve) {
             val width = size.width
@@ -450,7 +519,7 @@ internal fun vfxText(name: String): String = "hollowengine.gui.vfx.$name".lang
 internal const val FieldLabelWidth = 84f
 
 /** Vectors carry three fields, so their short labels ("Position") get less of the line. */
-internal const val VectorLabelWidth = 48f
+internal const val VectorLabelWidth = 64f
 
 internal const val CurveCellHeight = 15f
 private const val CurvePreviewSteps = 40

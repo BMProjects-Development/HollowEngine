@@ -103,7 +103,8 @@ internal fun TimelineCurveGraph(
                 if (event.isRightButton()) {
                     if (pan.release()) {
                         val time = controller.timelineTimeAt(pan.pressLocalX, pxPerSec)
-                        menu = TimelineMenuState(pan.pressX, pan.pressY, null, time, locked = false)
+                        val locked = lanes.isEmpty() || lanes.all { it.locked }
+                        menu = TimelineMenuState(pan.pressX, pan.pressY, null, time, locked = locked)
                     }
                     refresh()
                     return@onRelease

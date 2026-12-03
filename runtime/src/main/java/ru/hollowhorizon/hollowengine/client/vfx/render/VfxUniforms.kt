@@ -6,7 +6,6 @@ import ru.hollowhorizon.hollowengine.client.vfx.*
 import ru.hollowhorizon.hollowengine.common.utils.MutableColor
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import ru.hollowhorizon.hollowengine.common.vfx.VfxSamplerSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxUniformSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxUniformValue
@@ -84,20 +83,18 @@ class VfxUniformBinding(
     }
 
     private fun reader(uniform: VfxUniformSpec, node: VfxBehaviorComponent<*>): Reader {
-        val property = VfxProperty.uniform(uniform.name)
-        val drive = node.drive(property)
-        val salt = property.hashCode()
+        val salt = uniform.name.hashCode()
         val expressions = node.expressions
         return when (val value = uniform.value) {
             is VfxUniformValue.Scalar -> scalarReader(
-                VfxSamplers.driven(VfxSamplers.scalar(value.value, expressions, 0f, VfxRangeMode.PER_PARTICLE, salt), drive)
+                VfxSamplers.scalar(value.value, expressions, 0f, VfxRangeMode.PER_PARTICLE, salt)
             )
 
             is VfxUniformValue.Vector -> vectorReader(
-                VfxSamplers.vec3(value.value, expressions, 0f, VfxRangeMode.PER_PARTICLE, salt, drive)
+                VfxSamplers.vec3(value.value, expressions, 0f, VfxRangeMode.PER_PARTICLE, salt)
             )
 
-            is VfxUniformValue.Color -> colorReader(VfxSamplers.color(value.value, expressions, salt, drive))
+            is VfxUniformValue.Color -> colorReader(VfxSamplers.color(value.value, expressions, salt))
         }
     }
 

@@ -164,8 +164,14 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
         })
     }
 
-    /** What the model's `.hemeta` says, or empty metadata when it has none. */
+    /** What the model's `.hemeta/index.toml` (or legacy `.hemeta`) says, or empty metadata when it has none. */
     fun metadata(location: ResourceLocation?): ModelMetadata = catalog.metadata(location)
+
+    /** Updates cached [ModelMetadata] in place (e.g. after editing `<model>.hemeta/index.toml` in the IDE). */
+    fun updateMetadata(location: ResourceLocation, metadata: ModelMetadata) {
+        catalog = catalog.withMetadata(location, metadata)
+        notifyModelPublished(location)
+    }
 
     /** The animator this model wears by default, named by its metadata. */
     fun animatorOf(location: ResourceLocation?): Animator? =

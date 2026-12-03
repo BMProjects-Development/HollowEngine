@@ -190,6 +190,7 @@ fun ToggleRow(
     checked: Boolean,
     switch: Boolean = false,
     hint: String? = null,
+    help: String? = null,
     onChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -201,10 +202,12 @@ fun ToggleRow(
     ) {
         if (switch) {
             Text(label, tags = listOf("insp-check-label"))
+            FieldHelp(help)
             Checkbox(checked = checked, variant = UiCheckboxVariant.SWITCH, onCheckedChange = onChange)
         } else {
             Checkbox(checked = checked, tags = listOf("insp-checkbox"), onCheckedChange = onChange)
             Text(label, tags = listOf("insp-check-label"))
+            FieldHelp(help)
         }
     }
 }

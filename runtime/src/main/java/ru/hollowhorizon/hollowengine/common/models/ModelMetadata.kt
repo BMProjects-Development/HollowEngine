@@ -8,7 +8,8 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForResourceLocation
 
 /**
- * What a model file says about itself, in a `<model>.hemeta` next to it.
+ * What a model file says about itself, stored in `<model>.hemeta/index.toml`
+ * (with fallback to legacy single-file `<model>.hemeta`).
  *
  * ```toml
  * preload = true
@@ -57,5 +58,8 @@ data class ModelMetadata(
                 EMPTY
             }
         }
+
+        /** Formats [metadata] as TOML suitable for `<model>.hemeta/index.toml`. */
+        fun format(metadata: ModelMetadata): String = toml.encodeToString(serializer(), metadata)
     }
 }

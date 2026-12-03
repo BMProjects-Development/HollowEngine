@@ -298,6 +298,9 @@ private fun strokeContour(
 
     val size = points.size
     val closed = contour.closed
+    if (lineJoin == UiPathStrokeLineJoin.Miter && tryStrokeMiterRibbon(points, closed, half, lineCap, out)) {
+        return
+    }
     val segments = if (closed) size else size - 1
     for (i in 0 until segments) addSegmentQuad(points[i], points[(i + 1) % size], half, out)
 
@@ -311,6 +314,70 @@ private fun strokeContour(
         addCap(points[1], points[0], half, lineCap, out)
         addCap(points[size - 2], points[size - 1], half, lineCap, out)
     }
+}
+
+private fun tryStrokeMiterRibbon(
+    points: List<UiPathPoint>,
+    closed: Boolean,
+    half: Float,
+    lineCap: UiPathStrokeLineCap,
+    out: MutableList<UiPathTriangle>,
+): Boolean {
+    val size = points.size
+    val segments = if (closed) size else size - 1
+    val normX = FloatArray(segments)
+    val normY = FloatArray(segments)
+    for (i in 0 until segments) {
+        val a = points[i]
+        val b = points[(i + 1) % size]
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        val len = sqrt(dx * dx + dy * dy)
+        if (len < StrokeEpsilon) return false
+        normX[i] = -dy / len
+        normY[i] = dx / len
+    }
+
+    val left = arrayOfNulls<UiPathPoint>(size)
+    val right = arrayOfNulls<UiPathPoint>(size)
+    for (i in 0 until size) {
+        val p = points[i]
+        if (!closed && i == 0) {
+            left[i] = UiPathPoint(p.x + normX[0] * half, p.y + normY[0] * half)
+            right[i] = UiPathPoint(p.x - normX[0] * half, p.y - normY[0] * half)
+        } else if (!closed && i == size - 1) {
+            val s = segments - 1
+            left[i] = UiPathPoint(p.x + normX[s] * half, p.y + normY[s] * half)
+            right[i] = UiPathPoint(p.x - normX[s] * half, p.y - normY[s] * half)
+        } else {
+            val prevSeg = (i - 1 + segments) % segments
+            val nextSeg = i % segments
+            val dot = normX[prevSeg] * normX[nextSeg] + normY[prevSeg] * normY[nextSeg]
+            val denom = 1f + dot
+            if (denom < 0.25f) return false
+            val scale = half / denom
+            val mx = (normX[prevSeg] + normX[nextSeg]) * scale
+            val my = (normY[prevSeg] + normY[nextSeg]) * scale
+            left[i] = UiPathPoint(p.x + mx, p.y + my)
+            right[i] = UiPathPoint(p.x - mx, p.y - my)
+        }
+    }
+
+    for (i in 0 until segments) {
+        val next = (i + 1) % size
+        val l0 = left[i]!!
+        val r0 = right[i]!!
+        val l1 = left[next]!!
+        val r1 = right[next]!!
+        out += UiPathTriangle(l0, l1, r1)
+        out += UiPathTriangle(l0, r1, r0)
+    }
+
+    if (!closed) {
+        addCap(points[1], points[0], half, lineCap, out)
+        addCap(points[size - 2], points[size - 1], half, lineCap, out)
+    }
+    return true
 }
 
 /** A segment [a]->[b] widened to [half] on each side: two triangles covering the offset rectangle. */

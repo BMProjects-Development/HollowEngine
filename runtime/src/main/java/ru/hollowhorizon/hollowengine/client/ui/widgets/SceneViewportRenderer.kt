@@ -27,7 +27,6 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.render.withOwnRenderTarget
 import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
-import ru.hollowhorizon.hollowengine.client.vfx.VfxEffect
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.client.vfx.render.*
@@ -43,9 +42,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Shared offscreen 3D viewport renderer for scenes, VFX, models, and montages: renders a scene
- * hierarchy (models, meshes, decals, bounds, debug overlays) and optional timeline-driven
- * [VfxEffect] into an offscreen [TextureTarget] with full post-processing support.
+ * Shared offscreen 3D viewport renderer for scenes, VFX, models, and animations: renders a scene
+ * hierarchy (models, meshes, decals, bounds, debug overlays) and standalone VFX components
+ * into an offscreen [TextureTarget] with full post-processing support.
  */
 internal class SceneViewportRenderer {
     private var target: TextureTarget? = null
@@ -60,7 +59,7 @@ internal class SceneViewportRenderer {
     fun render(
         viewport: SceneViewportState,
         sceneRoot: SceneObject?,
-        vfxEffect: VfxEffect?,
+        externalVfxUpdate: Boolean,
         rect: UiRect,
         stack: PoseStack,
     ) {
@@ -111,11 +110,16 @@ internal class SceneViewportRenderer {
                 if (sceneRoot != null && !sceneRoot.isRemoved && !sceneRoot.scene.isClosed) {
                     sceneRoot.ensureModelsReady()
                     (sceneRoot.scene.context as? ClientSceneContext)?.sounds?.updateAudition(viewport.playsSounds)
-                    if (vfxEffect == null) {
+                    if (!externalVfxUpdate) {
                         sceneRoot.scene.vfxEffects?.updatePreview(
                             viewport.effectClock?.invoke(),
-                            viewport.effectEmitting
+                            Vec3(eye.x.toDouble(), eye.y.toDouble(), eye.z.toDouble()),
                         )
+                    } else {
+                        sceneRoot.scene.vfxEffects?.let { vfx ->
+                            vfx.camera.set(eye.x, eye.y, eye.z)
+                            vfx.updateFrame()
+                        }
                     }
                     sceneRoot.scene.collectDraws(renderFrame, Matrix4f(), LightTexture.FULL_BRIGHT)
 
@@ -142,10 +146,8 @@ internal class SceneViewportRenderer {
                     }
 
                     renderFrame.meshesOrNull()?.draws?.let(vfxFrame.meshes::addAll)
-                    renderFrame.vfxOrNull()?.bindings?.forEach { binding ->
-                        if (binding.effect !== vfxEffect) {
-                            binding.effect.collect(vfxFrame, binding.placement)
-                        }
+                    renderFrame.vfxOrNull()?.entries?.forEach { entry ->
+                        entry.behavior.collect(vfxFrame, entry.placement)
                     }
 
                     if (viewport.showBoundingBox) {
@@ -161,10 +163,7 @@ internal class SceneViewportRenderer {
                     drawDebugOverlays(viewport, sceneRoot, buffers)
                 }
 
-                if (vfxEffect != null) {
-                    vfxEffect.camera.set(eye.x, eye.y, eye.z)
-                    vfxEffect.updateFrame()
-                    vfxEffect.collect(vfxFrame, Matrix4f())
+                if (externalVfxUpdate) {
                     vfxFrame.shake.copyInto(shake)
                 } else {
                     shake.fill(0f)

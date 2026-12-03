@@ -2,11 +2,11 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
 import androidx.compose.runtime.*
 import kotlinx.coroutines.isActive
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.Box
 import ru.hollowhorizon.hollowengine.client.ui.Modifier
 import ru.hollowhorizon.hollowengine.client.ui.drawBehind
 import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 /**
@@ -15,10 +15,9 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
 @Composable
 internal fun VfxMaterialPreview(state: VfxInspectorState, surface: VfxSurfaceSpec) {
     val preview = state.materialPreview
-    val previewScene = remember { Scene(SceneContext.CLIENT_DATA) }
+    val previewScene = remember { Scene(ClientSceneContext()) }
     val previewRoot = remember(previewScene) {
         previewScene.create("material_preview").apply {
-            attach(VfxComponent(), id = VfxBranch.clockId)
             create("surface")
         }
     }
@@ -28,7 +27,7 @@ internal fun VfxMaterialPreview(state: VfxInspectorState, surface: VfxSurfaceSpe
 
     val spec = remember(surface) { previewSpec(surface) }
     LaunchedEffect(spec) {
-        val target = previewRoot.children.firstOrNull { VfxBranch.clock(it) == null } ?: return@LaunchedEffect
+        val target = previewRoot.children.firstOrNull() ?: return@LaunchedEffect
         val existingSpec = VfxBranch.settings(target)
         if (existingSpec == null) {
             target.attach(spec, id = VfxBranch.settingsId)
@@ -64,7 +63,7 @@ internal fun VfxMaterialPreview(state: VfxInspectorState, surface: VfxSurfaceSpe
     Box(
         id = "vfx-material-preview",
         tags = listOf("vfx-material-preview"),
-        modifier = Modifier.drawBehind(key = preview) {
+        modifier = Modifier.drawBehind(key = listOf(preview.revision, preview.viewport.viewRevision, spec)) {
             preview.draw(this)
         },
     )

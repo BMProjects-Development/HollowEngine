@@ -9,59 +9,56 @@ import ru.hollowhorizon.hollowengine.client.sounds.SyncedSound
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.sounds.SoundMode
 import ru.hollowhorizon.hollowengine.common.sounds.SoundSource
-import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import ru.hollowhorizon.hollowengine.common.vfx.VfxSoundSpec
 import java.util.UUID
 
 /**
- * Plays the sound of a [VfxSoundSpec] node from where the node is, timed from when it turned on. In the world it
- * comes from the effect; in a preview, which has no place in the world, from all around the listener.
+ * Plays the sound of a [VfxSoundSpec] node from where the node is, timed from when it turned on.
  */
 class VfxSoundNode(
     owner: SceneObject,
     componentId: UUID,
     spec: VfxSoundSpec,
 ) : VfxBehaviorComponent<VfxSoundSpec>(owner, componentId, spec) {
-    private var volume: VfxFloatSampler = VfxSamplers.driven(VfxSamplers.scalar(spec.volume, expressions, 1f, VfxRangeMode.PER_PARTICLE), drive(VfxProperty.SOUND_VOLUME))
-    private var pitch: VfxFloatSampler = VfxSamplers.driven(VfxSamplers.scalar(spec.pitch, expressions, 1f, VfxRangeMode.PER_PARTICLE), drive(VfxProperty.SOUND_PITCH))
+    private var volume: VfxFloatSampler = VfxSamplers.scalar(spec.volume, expressions, 1f, VfxRangeMode.PER_PARTICLE)
+    private var pitch: VfxFloatSampler = VfxSamplers.scalar(spec.pitch, expressions, 1f, VfxRangeMode.PER_PARTICLE)
     private var source: SoundSource? = null
     private var inWorld: Boolean = false
     private var sound: SyncedSound? = null
 
-    /** The effect's time when the node turned on, NaN while it is off. */
     private var since = Float.NaN
     private var lastFrame = Long.MIN_VALUE
-
-    /** Last playback update. The sound falls silent once its effect stops updating. */
     private var lastSeen = 0L
 
+    override fun requiresFullRebind(previous: VfxSoundSpec, next: VfxSoundSpec): Boolean =
+        super.requiresFullRebind(previous, next) || previous.source != next.source
+
+    override fun onParametersChanged(previous: VfxSoundSpec, next: VfxSoundSpec) {
+        volume = VfxSamplers.scalar(next.volume, expressions, 1f, VfxRangeMode.PER_PARTICLE)
+        pitch = VfxSamplers.scalar(next.pitch, expressions, 1f, VfxRangeMode.PER_PARTICLE)
+    }
+
     override fun onBind() {
-        val currentEffect = effect ?: return
-        volume = VfxSamplers.driven(
-            VfxSamplers.scalar(spec.volume, expressions, 1f, VfxRangeMode.PER_PARTICLE),
-            drive(VfxProperty.SOUND_VOLUME),
-        )
-        pitch = VfxSamplers.driven(
-            VfxSamplers.scalar(spec.pitch, expressions, 1f, VfxRangeMode.PER_PARTICLE),
-            drive(VfxProperty.SOUND_PITCH),
-        )
+        val host = runtime ?: return
+        volume = VfxSamplers.scalar(spec.volume, expressions, 1f, VfxRangeMode.PER_PARTICLE)
+        pitch = VfxSamplers.scalar(spec.pitch, expressions, 1f, VfxRangeMode.PER_PARTICLE)
         source = spec.source.takeIf(String::isNotBlank)?.let { text ->
             runCatching { SoundSource.parse(text) }
-                .onFailure { HollowEngine.LOGGER.error("Invalid sound '{}' in effect {}", text, currentEffect.asset, it) }
+                .onFailure { HollowEngine.LOGGER.error("Invalid sound '{}' in effect {}", text, host.asset, it) }
                 .getOrNull()
         }
-        val nextInWorld = currentEffect.environment is VfxWorldEnvironment
+        val nextInWorld = host.environment is VfxWorldEnvironment
         if (sound == null || inWorld != nextInWorld) {
             sound?.close()
             inWorld = nextInWorld
-            sound = if (inWorld) SyncedSound() else SyncedSound("hollowengine:vfx-preview/${currentEffect.asset}/$key")
+            sound = if (inWorld) SyncedSound() else SyncedSound("hollowengine:vfx-preview/${host.asset}/$key")
         }
     }
 
     override fun update(dt: Float) {
-        val currentEffect = effect ?: return
+        val host = runtime ?: return
         val active = isNodeActive
-        if (active && since.isNaN()) since = currentEffect.time
+        if (active && since.isNaN()) since = host.time
         if (!active) since = Float.NaN
     }
 
@@ -89,9 +86,9 @@ class VfxSoundNode(
         lastSeen = System.nanoTime()
 
         val source = source ?: return
-        val currentEffect = effect ?: return
+        val host = runtime ?: return
         val activeSound = sound ?: return
-        if (since.isNaN() || currentEffect.isPaused || currentEffect.isStopping) {
+        if (since.isNaN() || host.isPaused || host.isStopping) {
             if (activeSound.isPlaying) activeSound.stop()
             return
         }
@@ -102,19 +99,19 @@ class VfxSoundNode(
                 mode = if (inWorld) it.mode else SoundMode.GLOBAL,
             )
         }
-        activeSound.update(source, playback, emitter(), (currentEffect.time - since).toDouble().coerceAtLeast(0.0))
+        activeSound.update(source, playback, emitter(), (host.time - since).toDouble().coerceAtLeast(0.0))
     }
 
     private fun emitter(): SoundEmitter = SoundEmitter {
-        val currentEffect = effect
+        val host = runtime
         when {
-            currentEffect == null || currentEffect.isClosed -> SoundEmitterState.Removed
+            host == null || host.isClosed -> SoundEmitterState.Removed
             System.nanoTime() - lastSeen > TIMEOUT -> SoundEmitterState.Removed
             !inWorld -> SoundEmitterState.Listener
             else -> {
                 val at = position
-                val velocity = Vec3(currentEffect.velocityX.toDouble(), currentEffect.velocityY.toDouble(), currentEffect.velocityZ.toDouble())
-                SoundEmitterState.Available(currentEffect.origin.add(at.x.toDouble(), at.y.toDouble(), at.z.toDouble()), velocity)
+                val velocity = Vec3(host.velocityX.toDouble(), host.velocityY.toDouble(), host.velocityZ.toDouble())
+                SoundEmitterState.Available(host.origin.add(at.x.toDouble(), at.y.toDouble(), at.z.toDouble()), velocity)
             }
         }
     }

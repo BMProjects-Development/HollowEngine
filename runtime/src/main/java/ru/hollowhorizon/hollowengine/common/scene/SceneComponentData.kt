@@ -6,8 +6,6 @@ import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
-import ru.hollowhorizon.hollowengine.common.vfx.VfxComponent
-import ru.hollowhorizon.hollowengine.common.vfx.VfxCurves
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import java.util.UUID
 
@@ -148,7 +146,7 @@ internal object SceneComponentData {
         if (syncOnly && type.syncPolicy != ComponentSyncPolicy.SYNC) return null
         @Suppress("UNCHECKED_CAST")
         val serializer = type.serializer as KSerializer<Any>
-        val format = if (value is VfxComponent || value is VfxCurves || value is VfxNodeSpec) {
+        val format = if (value is VfxNodeSpec) {
             NBTFormat.omittingDefaults
         } else NBTFormat
         return CompoundTag().apply {

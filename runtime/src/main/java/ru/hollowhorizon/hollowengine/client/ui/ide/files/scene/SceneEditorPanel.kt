@@ -5,8 +5,8 @@ import com.mojang.blaze3d.systems.RenderSystem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import org.lwjgl.glfw.GLFW
-import ru.hollowhorizon.hollowengine.client.editor.GizmoSettings
 import ru.hollowhorizon.hollowengine.client.editor.GizmoTarget
+import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoKeys
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.ui.*
@@ -15,22 +15,22 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorStylesheet
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.montageText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.vfxText
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.KeyInsertMenu
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineController
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineKeys
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.playbackText
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.PublishTimeline
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineColors
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineTarget
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.hasInspectableSelection
 import ru.hollowhorizon.hollowengine.client.ui.inspector.PublishInspector
-import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
-import ru.hollowhorizon.hollowengine.client.ui.widgets.IconButton
-import ru.hollowhorizon.hollowengine.client.ui.widgets.ViewAxes
+import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.PrefabDiagnostic
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val AutoSaveDelayMillis = 900L
@@ -38,6 +38,9 @@ private const val BONE_PICK_DRAG_THRESHOLD_SQ = 16f
 
 private const val PlayIcon = "hollowengine:textures/gui/icons/timeline/play.svg"
 private const val PauseIcon = "hollowengine:textures/gui/icons/timeline/pause.svg"
+private const val RecordIcon = "hollowengine:textures/gui/icons/timeline/record.svg"
+private const val KeyIcon = "hollowengine:textures/gui/icons/timeline/key_add.svg"
+private const val AnimIcon = "hollowengine:textures/gui/icons/timeline/film.svg"
 private const val RestartIcon = "hollowengine:textures/gui/icons/vfx/restart.svg"
 private const val FloorIcon = "hollowengine:textures/gui/icons/vfx/floor.svg"
 private const val ShapeIcon = "hollowengine:textures/gui/icons/vfx/handles.svg"
@@ -78,23 +81,47 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         else -> return
     }
     val state = remember(prefabDocument) {
-        prefabDocument.editorState { SceneEditorState(prefabDocument, vfxDocument, isVfxFile) }
+        prefabDocument.editorState {
+            SceneEditorState(
+                prefabDocument = prefabDocument,
+                vfxDocument = vfxDocument,
+                isVfxFile = isVfxFile,
+                assetPath = file.path,
+                onProjectFilesChanged = { HollowIdeOverlay.refreshProject() },
+            )
+        }
     }
     val title = file.path.substringAfterLast('/').substringBeforeLast('.')
     val source = "scene-${file.path}"
-    val hasTimeline = state.hasVfxTimeline
+    val hasLivePreview = state.hasLivePreview
 
-    LaunchedEffect(prefabDocument.revision, hasTimeline) {
+    LaunchedEffect(file.path) {
+        state.animations.refreshOptions()
+        if (isVfxFile && state.animations.activeOption == null && state.animations.options.isNotEmpty()) {
+            state.animations.select(state.animations.options.first())
+        }
+    }
+
+    LaunchedEffect(prefabDocument.revision, hasLivePreview) {
         file.updateDirty(prefabDocument.isModified)
-        if (hasTimeline) state.session.sync()
         if (isVfxFile && prefabDocument.isModified) {
             delay(AutoSaveDelayMillis.milliseconds)
             if (prefabDocument.isModified) file.save()
         }
     }
 
+    LaunchedEffect(prefabDocument.revision, state.animations.document?.revision) {
+        state.animations.session?.sync(prefabDocument.revision)
+        val animDoc = state.animations.document ?: return@LaunchedEffect
+        if (animDoc.isModified) {
+            delay(AutoSaveDelayMillis.milliseconds)
+            state.animations.saveIfModified()
+        }
+    }
+
     DisposableEffect(prefabDocument) {
         onDispose {
+            state.animations.close()
             RenderSystem.recordRenderCall {
                 state.preview.close()
                 state.materialPreview.close()
@@ -107,35 +134,36 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
             withFrameNanos { frameNanos ->
                 state.preview.advanceCamera(frameNanos)
                 state.frameIfNeeded()
-                if (state.hasVfxTimeline) {
-                    val rebuilt = state.preview.sync(vfxDocument, file.path)
+                val activeSession = state.animations.session
+                val activePlaying = activeSession?.timeline?.isPlaying ?: state.isPlaying
+                if (state.hasLivePreview) {
+                    state.preview.sync(vfxDocument, file.path)
                     state.playbackPreview.values.let { if (state.preview.data !== it) state.preview.data = it }
-                    val sought = state.preview.applyPendingSeek()
                     val delta = state.preview.deltaSinceLastFrame(frameNanos)
-                    if (state.session.timeline.isPlaying && delta > 0f) state.preview.advanceBy(delta)
-                    if (rebuilt || state.session.timeline.isPlaying && !sought) {
-                        state.session.timeline.followPlayhead(state.preview.timelineTime)
-                    }
+                    state.animations.stepPreview(delta)
+                    val sought = state.preview.applyPendingSeek()
+                    if (!sought && activePlaying && delta > 0f) state.preview.advanceBy(delta)
                 }
             }
         }
     }
 
     val selected = state.selectedAddress?.takeIf { vfxDocument.node(it) != null }
-    val timelineHasSelection = hasTimeline && state.session.timeline.hasInspectableSelection()
-    val playbackPick = if (hasTimeline) state.playbackPick else null
+    val activeSession = state.animations.session
 
     PublishInspector(
         source = source,
         key = listOf(
             selected,
             state.selectedComponent,
-            timelineHasSelection,
-            playbackPick,
             prefabDocument.revision,
             prefabDocument.prefab.base,
             prefabDocument.diagnostics,
-            hasTimeline,
+            hasLivePreview,
+            state.animations.activeOption,
+            state.animations.document?.revision,
+            state.animations.playbackPick,
+            activeSession?.timeline?.hasInspectableSelection(),
         ),
     ) {
         sceneEditorInspectorTarget(state, title)
@@ -147,25 +175,42 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
             prefabDocument.revision,
             state.selectedAddress,
             state.selectedComponent,
-            state.selectedLane,
             state.expanded.toList(),
             state.rootExpanded,
-            hasTimeline,
+            hasLivePreview,
         ),
     ) {
         sceneEditorTreeTarget(state, title)
     }
 
-    if (hasTimeline) {
-        PublishTimeline(source = source, key = file.path) {
+    val emptyTimelineController = remember(file.path) { TimelineController(UndoHistory()) }
+    PublishTimeline(
+        source = source,
+        key = listOf(
+            file.path,
+            state.animations.activeOption?.animId,
+            state.animations.options.size,
+            prefabDocument.readOnly
+        ),
+    ) {
+        val session = state.animations.session
+        if (session == null) {
             TimelineTarget(
-                id = source,
-                controller = state.session.timeline,
-                refresh = {
-                    state.session.commit()
-                    state.session.applyListing()
-                },
+                id = "scene-anim-${file.path}:none",
+                controller = emptyTimelineController,
+                refresh = {},
+                readOnly = true,
+                toolbarCenter = { SceneAnimationDropdown(state) },
+                showTracks = false,
+                emptyContent = { SceneNoAnimationTimelineBody() },
+            )
+        } else {
+            TimelineTarget(
+                id = "scene-anim-${file.path}:${state.animations.activeOption?.animId}",
+                controller = session.timeline,
+                refresh = session::commit,
                 recordable = true,
+                toolbarCenter = { SceneAnimationDropdown(state) },
             )
         }
     }
@@ -174,10 +219,20 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         tags = listOf("ide-file-panel"),
         modifier = Modifier.style(AnimatorStylesheet).background(AnimatorColors.Canvas).focusScope()
             .onKeyInput { input ->
-                if (!input.repeat && hasTimeline && TimelineKeys.handlePlayback(
-                        state.session.timeline, input.key, input.modifiers
+                if (input.repeat) return@onKeyInput
+                val session = state.animations.session
+                if (session != null && HollowKeys.INSERT_KEY.matches(input)) {
+                    state.keyMenu = state.pointerMenuRect()
+                    input.consume()
+                } else if (session != null && TimelineKeys.handlePlayback(
+                        session.timeline,
+                        input.key,
+                        input.modifiers
                     )
                 ) {
+                    input.consume()
+                } else if (hasLivePreview && HollowKeys.PLAY.matches(input)) {
+                    state.isPlaying = !state.isPlaying
                     input.consume()
                 }
             },
@@ -191,28 +246,54 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
                 id = "scene-viewport-focus-${System.identityHashCode(state)}",
                 modifier = Modifier.size(100.percent, 100.percent).focusScope(),
             ) {
-                SceneViewport(state, selected, hasTimeline)
+                SceneViewport(state, selected, hasLivePreview)
             }
-            SceneToolbar(state, hasTimeline)
-            if (hasTimeline) ParticleCounter(state.preview)
+            SceneToolbar(state, hasLivePreview)
+            KeyInsertMenu(
+                state.keyMenu,
+                onPick = { parts -> state.animations.keyPicked(state.selectedAddress, state.selectedComponent, parts) },
+            ) {
+                state.keyMenu = null
+            }
+            if (hasLivePreview) ParticleCounter(state.preview)
+        }
+        if (state.newAnimDialogOpen) {
+            NewSceneAnimationDialog(state) { state.newAnimDialogOpen = false }
         }
     }
 }
 
 @Composable
-private fun SceneToolbar(state: SceneEditorState, hasTimeline: Boolean) {
-    val timeline = state.session.timeline
+private fun SceneToolbar(state: SceneEditorState, hasLivePreview: Boolean) {
     val preview = state.preview
+    val timeline = state.animations.session?.timeline
+    val playing = timeline?.isPlaying ?: state.isPlaying
     Row(tags = listOf("viewport-toolbar"), modifier = Modifier.position(8.px, 8.px)) {
-        if (hasTimeline) {
+        if (hasLivePreview || timeline != null) {
             IconButton(
-                icon = if (timeline.isPlaying) PauseIcon else PlayIcon,
-                tooltip = HollowKeys.PLAY.hint(vfxText(if (timeline.isPlaying) "pause" else "play")),
+                icon = if (playing) PauseIcon else PlayIcon,
+                tooltip = HollowKeys.PLAY.hint(vfxText(if (playing) "pause" else "play")),
                 iconSize = 12f,
-                active = timeline.isPlaying,
-            ) { timeline.isPlaying = !timeline.isPlaying }
+                active = playing,
+            ) {
+                if (timeline != null) timeline.isPlaying = !timeline.isPlaying
+                else state.isPlaying = !state.isPlaying
+            }
+            if (timeline != null) {
+                IconButton(
+                    icon = RecordIcon,
+                    tooltip = montageText("record_auto_key"),
+                    iconSize = 12f,
+                    active = timeline.isRecording,
+                ) { timeline.isRecording = !timeline.isRecording }
+            }
             IconButton(RestartIcon, playbackText("preview_reset"), iconSize = 12f) {
                 state.playbackPreview.reset()
+            }
+            if (timeline != null) {
+                IconButton(KeyIcon, HollowKeys.INSERT_KEY.hint(montageText("key_picked")), iconSize = 12f) {
+                    state.animations.keyPicked(state.selectedAddress, state.selectedComponent)
+                }
             }
         }
         IconButton(ShapeIcon, vfxText("toggle_shape"), iconSize = 12f, active = preview.showShape) {
@@ -238,7 +319,61 @@ private fun SceneToolbar(state: SceneEditorState, hasTimeline: Boolean) {
 }
 
 @Composable
-private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasTimeline: Boolean) {
+private fun SceneAnimationDropdown(state: SceneEditorState) {
+    var animMenuOpen by remember { mutableStateOf(false) }
+    val activeAnim = state.animations.activeOption
+    val animItems = buildList {
+        add(
+            UiDropdownItem(
+                label = "hollowengine.gui.prefab_editor.no_animation".lang,
+                mark = UiMenuParts.radio(activeAnim == null),
+            ) { state.animations.select(null) },
+        )
+        for (option in state.animations.options) {
+            add(
+                UiDropdownItem(
+                    label = option.label,
+                    mark = UiMenuParts.radio(activeAnim?.animId == option.animId),
+                ) { state.animations.select(option) },
+            )
+        }
+        if (!state.prefabDocument.readOnly && state.assetPath.isNotBlank()) {
+            add(
+                UiDropdownItem(
+                    label = "+ " + "hollowengine.gui.prefab_editor.new_animation".lang,
+                    separatorBefore = true,
+                ) { state.newAnimDialogOpen = true },
+            )
+        }
+    }
+    UiDropdown(
+        id = "scene-anim-selector",
+        label = activeAnim?.label ?: "hollowengine.gui.prefab_editor.no_animation".lang,
+        expanded = animMenuOpen,
+        onExpandedChange = { animMenuOpen = it },
+        items = animItems,
+        icon = AnimIcon,
+        tags = listOf("timeline-dropdown"),
+    )
+}
+
+@Composable
+private fun SceneNoAnimationTimelineBody() {
+    Box(
+        id = "scene-timeline-empty",
+        mode = UiBoxMode.STACK,
+        modifier = Modifier.size(100.percent, 0.px).grow(1f).background(TimelineColors.Background),
+    ) {
+        Text(
+            "hollowengine.gui.prefab_editor.no_animation_timeline_hint".lang,
+            modifier = Modifier.align(horizontal = UiAlign.CENTER, vertical = UiAlign.CENTER).fontSize(11f)
+                .foreground(TimelineColors.Muted),
+        )
+    }
+}
+
+@Composable
+private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasLivePreview: Boolean) {
     val preview = state.preview
     val prefabDoc = state.prefabDocument
     val vfxDoc = state.vfxDocument
@@ -255,22 +390,11 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
             null
         } else {
             preview.captureProjector(session.projector)
-            if (hasTimeline) {
-                val displayNode = preview.node(selected)
-                VfxNodeTarget(
-                    vfxDoc,
-                    state,
-                    selected,
-                    if (displayNode == null) state.root else preview.displayRoot(state.root),
-                    displayNode ?: selectedNode,
-                    VfxBranch.nodeTransform(displayNode ?: selectedNode),
-                )
-            } else {
-                SceneObjectGizmoTarget(prefabDoc, selectedNode)
-            }
+            SceneObjectGizmoTarget(prefabDoc, selectedNode)
         }
     }
 
+    val activeSession = state.animations.session
     val gizmoKey = listOf(
         preview.viewport.viewRevision,
         session.drawRevision,
@@ -280,8 +404,10 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
         preview.showShape,
         selected,
         state.selectedComponent,
-        hasTimeline,
-        state.session.timeline.isRecording,
+        hasLivePreview,
+        state.animations.document?.revision,
+        activeSession?.timeline?.currentTime,
+        activeSession?.timeline?.isRecording,
     )
 
     Box(
@@ -294,13 +420,21 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
             state.viewportBounds = rect
         }.input(hoverable = true, draggable = true).cursor(UiCursorShape.HAND).focus().onKeyInput { input ->
             if (input.repeat) return@onKeyInput
-            if (hasTimeline && selected != null && !session.isBusy && HollowKeys.INSERT_KEY.matches(input)) {
-                val bounds = state.viewportBounds
-                state.keyMenu = UiRect(bounds.x + state.pointerX, bounds.y + state.pointerY, 0f, 0f)
+            val idle = !session.isBusy
+            if (idle && activeSession != null && HollowKeys.INSERT_KEY.matches(input)) {
+                state.keyMenu = state.pointerMenuRect()
                 input.consume()
                 return@onKeyInput
             }
-            val idle = !session.isBusy
+            if (idle && activeSession != null && TimelineKeys.handlePlayback(
+                    activeSession.timeline,
+                    input.key,
+                    input.modifiers
+                )
+            ) {
+                input.consume()
+                return@onKeyInput
+            }
             preview.captureProjector(session.projector)
             val taken = idle && UndoKeys.handle(
                 prefabDoc.history,
@@ -347,7 +481,7 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
                 val dx = event.localX - pressX
                 val dy = event.localY - pressY
                 if (dx * dx + dy * dy <= BONE_PICK_DRAG_THRESHOLD_SQ) {
-                    val displayRoot = if (hasTimeline) preview.displayRoot(state.root) else state.root
+                    val displayRoot = if (hasLivePreview) preview.displayRoot(state.root) else state.root
                     val hits = preview.viewport.bonesAt(displayRoot, event.localX, event.localY)
                     val picked = if (hits.isEmpty()) {
                         null
@@ -384,22 +518,19 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasT
             preview.zoom(event.scrollY)
             event.consume()
         }
-            .drawBehind(key = "${preview.revision}-${prefabDoc.root.scene.revision}-$hasTimeline-${preview.showSkeleton}-${preview.showColliders}") {
-                val displayRoot = if (hasTimeline) preview.displayRoot(state.root) else state.root
-                preview.drawScene(this, displayRoot, renderVfxEffect = hasTimeline)
+            .drawBehind(key = "${preview.revision}-${prefabDoc.root.scene.revision}-$hasLivePreview-${preview.showSkeleton}-${preview.showColliders}-${state.animations.document?.revision}-${activeSession?.timeline?.currentTime}") {
+                val displayRoot = if (hasLivePreview) preview.displayRoot(state.root) else state.root
+                preview.drawScene(this, displayRoot, externalVfxUpdate = hasLivePreview)
             },
     ) {
         Box(
             modifier = Modifier.size(100.percent, 100.percent).inputTransparent().drawBehind(key = gizmoKey) {
-                    preview.captureProjector(session.projector)
-                    session.draw(this, target(), sceneHost)
-                },
+                preview.captureProjector(session.projector)
+                session.draw(this, target(), sceneHost)
+            },
         )
         ViewAxes(state.cameraTurn, Modifier.align(UiAlign.END, UiAlign.START).margin(8.px).focusScope())
         GizmoRotationHint(session, Modifier.align(UiAlign.START, UiAlign.END).margin(8.px))
-        KeyInsertMenu(state.keyMenu, onPick = { parts -> selected?.let { state.session.insertKeys(it, parts) } }) {
-            state.keyMenu = null
-        }
         state.readout?.let { readout ->
             Text(
                 readout.text,

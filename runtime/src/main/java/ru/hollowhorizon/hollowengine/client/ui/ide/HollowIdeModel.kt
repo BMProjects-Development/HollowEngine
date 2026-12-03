@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.withLock
 import net.minecraft.client.Minecraft
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.ui.docking.DockItem
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectAnalysis
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectDocument
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
@@ -16,15 +17,18 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeReveal
 import ru.hollowhorizon.hollowengine.client.utils.IconHelper
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.coroutines.coroutineScope
+import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.toReadablePath
+import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.scripting.ide.SourceDocumentPath
 import java.io.File
 import java.io.IOException
 import java.nio.file.*
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.*
+import kotlin.time.Duration.Companion.milliseconds
 
 private const val AutoSaveDelayMillis = 900L
 
@@ -54,9 +58,10 @@ internal class HollowIdeModel(
                 payload = node,
                 icon = (if (node.isDirectory) null else fileTypes.iconForPath(node.path))
                     ?: IconHelper.forPath(node.path, node.isDirectory, node.expanded).toString(),
-                hasChildren = node.isDirectory,
+                hasChildren = node.hasChildren,
                 expanded = node.expanded,
                 selected = node.path in selectedTreePaths,
+                tags = if (node.isVirtual) listOf("virtual-file") else emptyList(),
             )
         }
     }
@@ -102,6 +107,7 @@ internal class HollowIdeModel(
             tree.toggle(node.path)
             return HollowIdeOpenResult.Directory
         }
+        if (node.hasChildren && !node.expanded) tree.toggle(node.path)
         return openFile(node.path)
     }
 
@@ -111,6 +117,9 @@ internal class HollowIdeModel(
         files[path]?.takeIf { it.readOnly }?.let { return HollowIdeOpenResult.File(it, created = false) }
         SourceDocumentPath.parse(path)?.let(::readSourceDocument)
             ?.let { return HollowIdeOpenResult.File(openReadOnly(path, it), created = true) }
+        if (HollowIdeVirtualSubfiles.isVirtualSubfilePath(path)) {
+            return openVirtualClip(path)
+        }
         if (path.isVirtualIdePath()) return HollowIdeOpenResult.Unsupported
         val file = try {
             path.fromReadablePath()
@@ -178,6 +187,15 @@ internal class HollowIdeModel(
         return HollowIdeOpenResult.File(opened, created = true)
     }
 
+    private fun openVirtualClip(path: String): HollowIdeOpenResult {
+        files[path]?.let { return HollowIdeOpenResult.File(it, created = false) }
+        val bytes = HollowIdeVirtualSubfiles.readVirtualAnimationBytes(path) ?: return HollowIdeOpenResult.Unsupported
+        val type = fileTypes.find("anim") ?: return HollowIdeOpenResult.Unsupported
+        val opened = HollowIdeOpenFile(path, type, HollowIdeAnimationDocument(bytes, locked = true), bytes)
+        files[path] = opened
+        return HollowIdeOpenResult.File(opened, created = true)
+    }
+
     fun updateText(path: String, text: String) {
         val file = files[path]?.takeUnless { it.readOnly } ?: return
         file.update(text)
@@ -197,8 +215,8 @@ internal class HollowIdeModel(
                     path, type, type.load(remote.path, content), bytes, remote, analysisProject = analysisProject,
                 )
             }
-        }.onFailure { HollowEngine.LOGGER.error("Could not open server file {}", remote.path, it) }
-            .getOrNull() ?: return null
+        }.onFailure { HollowEngine.LOGGER.error("Could not open server file {}", remote.path, it) }.getOrNull()
+            ?: return null
         opened.attachSaveHandler { !opened.readOnly && save(opened) }
         files[path] = opened
         return opened
@@ -264,8 +282,11 @@ internal class HollowIdeModel(
         return createFile(targetDirectory(parentPath), name) { content.toByteArray(Charsets.UTF_8) }
     }
 
-    fun createFileInDirectory(directory: String, name: String, content: (String) -> ByteArray): HollowIdeFileOperationResult =
-        createFile(directory.fromReadablePath(), name, content)
+    fun createFileInDirectory(
+        directory: String,
+        name: String,
+        content: (String) -> ByteArray,
+    ): HollowIdeFileOperationResult = createFile(directory.fromReadablePath(), name, content)
 
     private fun createFile(parent: File, name: String, content: (String) -> ByteArray): HollowIdeFileOperationResult {
         val cleanName = name.trim().replace('\\', '/').trim('/')
@@ -336,6 +357,7 @@ internal class HollowIdeModel(
     }
 
     fun rename(path: String, newName: String): HollowIdeFileOperationResult {
+        if (path.isVirtualIdePath()) return HollowIdeFileOperationResult.InvalidName
         val cleanName = newName.trim()
         if (cleanName.isBlank() || cleanName.any { it == '/' || it == '\\' }) return HollowIdeFileOperationResult.InvalidName
         val source = path.toPathInsideRoot() ?: return HollowIdeFileOperationResult.NotFound
@@ -343,13 +365,22 @@ internal class HollowIdeModel(
         val target =
             source.parent.resolve(cleanName).normalizeInsideRoot() ?: return HollowIdeFileOperationResult.InvalidName
         if (Files.exists(target)) return HollowIdeFileOperationResult.AlreadyExists
+        val companionSource =
+            if (Files.isRegularFile(source)) CompanionMeta.companionFolder(source).takeIf(Files::isDirectory) else null
+        val companionTarget = companionSource?.let { CompanionMeta.companionFolder(target).normalizeInsideRoot() }
+        if (companionTarget != null && Files.exists(companionTarget)) return HollowIdeFileOperationResult.AlreadyExists
         val opened = files[path]
         if (opened?.needsSave == true && !save(path)) return HollowIdeFileOperationResult.NotFound
-        val children = openFilesUnder(listOf(path)).filter { it !== opened }
+        val companionReadable = companionSource?.toReadablePathInsideRoot()
+        val affectedPaths = listOfNotNull(path, companionReadable)
+        val children = openFilesUnder(affectedPaths).filter { it !== opened }
         if (!saveModifiedFiles(children.filter { it.documentAutosave != null }.map { it.path })) {
             return HollowIdeFileOperationResult.NotFound
         }
         Files.move(source, target)
+        if (companionSource != null && companionTarget != null) {
+            Files.move(companionSource, companionTarget)
+        }
         children.forEach { closeFile(it.path) }
         val targetPath = target.toReadablePathInsideRoot()
         files.remove(path)
@@ -371,8 +402,18 @@ internal class HollowIdeModel(
     }
 
     fun delete(paths: List<String>): HollowIdeFileOperationResult {
-        val targets = paths.mapNotNull { it.toPathInsideRoot() }.filter { Files.exists(it) }
-            .filterNot { it == DirectoryManager.HOLLOW_ENGINE }.withoutNestedChildren()
+        val rawTargets =
+            paths.filterNot(String::isVirtualIdePath).mapNotNull { it.toPathInsideRoot() }.filter { Files.exists(it) }
+                .filterNot { it == DirectoryManager.HOLLOW_ENGINE }
+        val expanded = buildList {
+            for (target in rawTargets) {
+                add(target)
+                if (Files.isRegularFile(target)) {
+                    CompanionMeta.companionFolder(target).takeIf(Files::isDirectory)?.let(::add)
+                }
+            }
+        }
+        val targets = expanded.withoutNestedChildren()
         if (targets.isEmpty()) return HollowIdeFileOperationResult.NotFound
         val removedReadable = targets.map { it.toReadablePathInsideRoot() }
         val removed = openFilesUnder(removedReadable)
@@ -397,8 +438,9 @@ internal class HollowIdeModel(
 
     /** Flush edited documents before another application can move their files away. */
     fun exportFiles(paths: List<String>): List<File> {
-        saveModifiedFiles(openFilesUnder(paths).map { it.path })
-        return paths.mapNotNull { it.toPathInsideRoot() }.withoutNestedChildren().map { it.toFile() }
+        val physical = paths.filterNot(String::isVirtualIdePath)
+        saveModifiedFiles(openFilesUnder(physical).map { it.path })
+        return physical.mapNotNull { it.toPathInsideRoot() }.withoutNestedChildren().map { it.toFile() }
             .filter { it.exists() }
     }
 
@@ -461,7 +503,8 @@ internal class HollowIdeModel(
     fun moveInto(paths: List<String>, targetPath: String): HollowIdeFileOperationResult {
         val targetDir = targetDirectory(targetPath).toPath().normalizeInsideRoot()
             ?: return HollowIdeFileOperationResult.InvalidName
-        val sources = paths.mapNotNull { it.toPathInsideRoot() }.filter { Files.exists(it) }
+        val sources =
+            paths.filterNot(String::isVirtualIdePath).mapNotNull { it.toPathInsideRoot() }.filter { Files.exists(it) }
         if (sources.isEmpty()) return HollowIdeFileOperationResult.NotFound
         Files.createDirectories(targetDir)
 
@@ -469,10 +512,22 @@ internal class HollowIdeModel(
         sources.forEach { source ->
             if (source.parent == targetDir || targetDir.swallowedBy(source)) return@forEach
             val destination = uniqueDestination(targetDir, source.fileName.toString())
-            val openPath = source.toReadablePathInsideRoot()
-            val affected = openFilesUnder(listOf(openPath))
+            val companionSource = if (Files.isRegularFile(source)) CompanionMeta.companionFolder(source)
+                .takeIf(Files::isDirectory) else null
+            val companionDestination =
+                companionSource?.let { CompanionMeta.companionFolder(destination).normalizeInsideRoot() }
+            val openPaths = listOfNotNull(
+                source.toReadablePathInsideRoot(),
+                companionSource?.toReadablePathInsideRoot(),
+            )
+            val affected = openFilesUnder(openPaths)
             if (!saveModifiedFiles(affected.filter { it.documentAutosave != null }.map { it.path })) return@forEach
-            runCatching { Files.move(source, destination) }.onSuccess {
+            runCatching {
+                Files.move(source, destination)
+                if (companionSource != null && companionDestination != null && !Files.exists(companionDestination)) {
+                    Files.move(companionSource, companionDestination)
+                }
+            }.onSuccess {
                 moved++
                 affected.forEach { closeFile(it.path) }
             }
@@ -553,7 +608,7 @@ internal class HollowIdeModel(
             snapshotFlow { if (file.dirty) file.document.autosaveSnapshot() else null }.collectLatest { snapshot ->
                 if (snapshot == null) return@collectLatest
                 val revision = sync.revision()
-                withContext(Dispatchers.IO) { delay(AutoSaveDelayMillis) }
+                withContext(Dispatchers.IO) { delay(AutoSaveDelayMillis.milliseconds) }
                 val context = currentCoroutineContext()
                 file.autosaveInFlight = true
                 try {
@@ -599,7 +654,7 @@ internal class HollowIdeModel(
         val revision = sync.revision()
         pendingSaves.remove(path)?.cancel()
         val job = ioScope.launch(start = CoroutineStart.LAZY) {
-            delay(AutoSaveDelayMillis)
+            delay(AutoSaveDelayMillis.milliseconds)
             val context = currentCoroutineContext()
             runCatching {
                 sync.save(bytes, revision, context::ensureActive)
@@ -664,6 +719,7 @@ class HollowIdeOpenFile internal constructor(
         private set
 
     val readOnly: Boolean get() = document.readOnly
+
     /** Path relative to the project root, suitable for file matching and resolving siblings. */
     val projectPath: String get() = remoteLanguagePath ?: path
     val isRemote: Boolean get() = analysisProject != null
@@ -679,17 +735,18 @@ class HollowIdeOpenFile internal constructor(
             if (resolved.startsWith(DirectoryManager.HOLLOW_ENGINE.toRealPath())) Files.readAllBytes(resolved) else null
         }
     }
+
     internal val remoteLanguagePath: String? get() = remote?.path ?: remoteSourcePath
     internal val hasUnsavedChanges: Boolean get() = !readOnly && (dirty || document.isModified)
     val virtual: Boolean get() = remote != null || path.isVirtualIdePath()
     val text: String get() = requireNotNull(textOrNull) { "File '$path' is not a text document" }
     internal val textOrNull: String? get() = (document as? HollowIdeTextDocument)?.text
     val id: String = fileDockItemId(path)
-    val title: String get() = projectPath.substringAfterLast('/').ifEmpty { path }
-    internal val fileSync = if (!readOnly && !virtual &&
-        (document is HollowIdeTextDocument || document.autosaveSnapshot() != null)) {
-        HollowIdeFileSync(path.fromReadablePath().toPath(), initialContent)
-    } else null
+    val title: String get() = HollowIdeVirtualSubfiles.displayName(projectPath).ifEmpty { path }
+    internal val fileSync =
+        if (!readOnly && !virtual && (document is HollowIdeTextDocument || document.autosaveSnapshot() != null)) {
+            HollowIdeFileSync(path.fromReadablePath().toPath(), initialContent)
+        } else null
     internal val textFileSync get() = fileSync.takeIf { document is HollowIdeTextDocument }
     internal var documentAutosave: Job? = null
     internal var autosaveInFlight = false
@@ -778,8 +835,20 @@ class HollowIdeOpenFile internal constructor(
     }
 }
 
-internal class HollowIdeFileTree {
-    private val root = HollowIdeFileNode("HollowEngine", "", depth = 0, isDirectory = true).apply {
+internal class HollowIdeFileTree(
+    private val resolveFile: (String) -> File = { it.fromReadablePath() },
+    private val virtualChildrenProvider: (String) -> List<HollowIdeVirtualSubfiles.VirtualEntry> = HollowIdeVirtualSubfiles::listChildren,
+    private val supportsVirtualChildren: (String) -> Boolean = HollowIdeVirtualSubfiles::supportsVirtualChildren,
+) {
+    private val root = HollowIdeFileNode(
+        name = "HollowEngine",
+        path = "",
+        depth = 0,
+        isDirectory = true,
+        resolveFile = resolveFile,
+        virtualChildrenProvider = virtualChildrenProvider,
+        supportsVirtualChildren = supportsVirtualChildren,
+    ).apply {
         expanded = true
     }
     private var searchRoot: HollowIdeFileNode? = null
@@ -795,20 +864,50 @@ internal class HollowIdeFileTree {
 
     fun toggle(path: String) {
         val node = root.resolve(path) ?: return
-        if (!node.isDirectory) return
+        if (!node.hasChildren) return
         node.expanded = !node.expanded
         if (node.expanded) node.refresh()
     }
 
-    /** Opens every folder on the way to [path] so the node is actually visible in the tree. */
+    /** Opens every folder (and companion parent file) on the way to [path] so the node is visible in the tree. */
     fun expandTo(path: String) {
+        val ownerPath = CompanionMeta.ownerAssetPathOf(path)
+        if (ownerPath != null) {
+            expandPathSegments(ownerPath)
+            val owner = root.resolve(ownerPath) ?: return
+            if (owner.hasChildren && !owner.expanded) {
+                owner.expanded = true
+                owner.refresh()
+            }
+            val subRelative = path.removePrefix(CompanionMeta.companionFolderPath(ownerPath) + "/")
+            expandUnder(owner, CompanionMeta.companionFolderPath(ownerPath), subRelative)
+            return
+        }
+        expandPathSegments(path)
+    }
+
+    private fun expandPathSegments(path: String) {
         var node = root
         var prefix = ""
         for (segment in path.split('/')) {
             if (segment.isEmpty()) continue
             prefix = if (prefix.isEmpty()) segment else "$prefix/$segment"
             node = node.children.firstOrNull { it.path == prefix } ?: return
-            if (node.isDirectory && !node.expanded) {
+            if (node.hasChildren && !node.expanded) {
+                node.expanded = true
+                node.refresh()
+            }
+        }
+    }
+
+    private fun expandUnder(start: HollowIdeFileNode, basePrefix: String, relative: String) {
+        var node = start
+        var prefix = basePrefix
+        for (segment in relative.split('/')) {
+            if (segment.isEmpty()) continue
+            prefix = "$prefix/$segment"
+            node = node.children.firstOrNull { it.path == prefix } ?: return
+            if (node.hasChildren && !node.expanded) {
                 node.expanded = true
                 node.refresh()
             }
@@ -828,21 +927,107 @@ internal class HollowIdeFileNode(
     val path: String,
     val depth: Int,
     val isDirectory: Boolean,
+    val isVirtual: Boolean = false,
+    private var hasCompanionDirectory: Boolean = false,
+    private var hasVirtualSubfiles: Boolean = false,
+    private val resolveFile: (String) -> File = { it.fromReadablePath() },
+    private val virtualChildrenProvider: (String) -> List<HollowIdeVirtualSubfiles.VirtualEntry> = HollowIdeVirtualSubfiles::listChildren,
+    private val supportsVirtualChildren: (String) -> Boolean = HollowIdeVirtualSubfiles::supportsVirtualChildren,
 ) {
     val dropDirectoryPath: String = if (isDirectory) path else path.substringBeforeLast('/', "")
+    val hasChildren: Boolean get() = isDirectory || hasCompanionDirectory || hasVirtualSubfiles
     val children = mutableStateListOf<HollowIdeFileNode>()
     var expanded by mutableStateOf(false)
 
     fun refresh(expandedPaths: Set<String> = expandedPaths()) {
-        if (!isDirectory) return
-        val files = path.fromReadablePath().listFiles().orEmpty()
+        if (isVirtual) return
+        if (isDirectory) {
+            val files = resolveFile(path).listFiles().orEmpty()
+            val siblingFileNames = files.asSequence().filter { it.isFile }.mapTo(HashSet()) { it.name.lowercase() }
+            children.clear()
+            children += files.filterNot { file ->
+                    file.isDirectory && CompanionMeta.isCompanionFolderName(file.name) && CompanionMeta.parentFileName(
+                        file.name
+                    ).lowercase() in siblingFileNames
+                }.sortedWith(compareBy<File> { it.isFile }.thenBy { it.name.lowercase() }).map { file ->
+                    val childPath = if (path.isEmpty()) file.name else "$path/${file.name}"
+                    val companionDir = file.isFile && CompanionMeta.companionFolder(file).isDirectory
+                    val virtualChildren = file.isFile && supportsVirtualChildren(childPath)
+                    HollowIdeFileNode(
+                        name = file.name,
+                        path = childPath,
+                        depth = depth + 1,
+                        isDirectory = file.isDirectory,
+                        hasCompanionDirectory = companionDir,
+                        hasVirtualSubfiles = virtualChildren,
+                        resolveFile = resolveFile,
+                        virtualChildrenProvider = virtualChildrenProvider,
+                        supportsVirtualChildren = supportsVirtualChildren,
+                    ).apply {
+                        expanded = childPath in expandedPaths && hasChildren
+                        if (expanded) refresh(expandedPaths)
+                    }
+                }
+            return
+        }
+
+        val file = resolveFile(path)
+        val companionDir = CompanionMeta.companionFolder(file).takeIf { it.isDirectory }
+        hasCompanionDirectory = companionDir != null
+        hasVirtualSubfiles = supportsVirtualChildren(path)
         children.clear()
-        children += files.sortedWith(compareBy<File> { it.isFile }.thenBy { it.name.lowercase() }).map { file ->
-            val childPath = if (path.isEmpty()) file.name else "$path/${file.name}"
-            HollowIdeFileNode(file.name, childPath, depth + 1, file.isDirectory).apply {
-                expanded = childPath in expandedPaths
-                if (expanded) refresh(expandedPaths)
+        val isModelOwner = ModelPrefabImporter.isModelPath(path)
+        val companionPhysicalNames = HashSet<String>()
+        if (companionDir != null) {
+            val companionPath = CompanionMeta.companionFolderPath(path)
+            val companionFiles = companionDir.listFiles().orEmpty()
+            val companionFileNames =
+                companionFiles.asSequence().filter { it.isFile }.mapTo(HashSet()) { it.name.lowercase() }
+            companionPhysicalNames.addAll(companionFileNames)
+            children += companionFiles.filterNot { entry ->
+                    (isModelOwner && entry.isFile && entry.name.equals(
+                        CompanionMeta.INDEX_FILE,
+                        ignoreCase = true
+                    )) || (entry.isDirectory && CompanionMeta.isCompanionFolderName(entry.name) && CompanionMeta.parentFileName(
+                        entry.name
+                    ).lowercase() in companionFileNames)
+                }.map { entry ->
+                    val childPath = "$companionPath/${entry.name}"
+                    val nestedCompanion = entry.isFile && CompanionMeta.companionFolder(entry).isDirectory
+                    val nestedVirtual = entry.isFile && supportsVirtualChildren(childPath)
+                    HollowIdeFileNode(
+                        name = entry.name,
+                        path = childPath,
+                        depth = depth + 1,
+                        isDirectory = entry.isDirectory,
+                        hasCompanionDirectory = nestedCompanion,
+                        hasVirtualSubfiles = nestedVirtual,
+                        resolveFile = resolveFile,
+                        virtualChildrenProvider = virtualChildrenProvider,
+                        supportsVirtualChildren = supportsVirtualChildren,
+                    ).apply {
+                        expanded = childPath in expandedPaths && hasChildren
+                        if (expanded) refresh(expandedPaths)
+                    }
+                }
+        }
+        if (hasVirtualSubfiles) {
+            for (entry in virtualChildrenProvider(path)) {
+                if (entry.name.lowercase() in companionPhysicalNames) continue
+                children += HollowIdeFileNode(
+                    name = entry.name,
+                    path = entry.path,
+                    depth = depth + 1,
+                    isDirectory = false,
+                    isVirtual = true,
+                    resolveFile = resolveFile,
+                    virtualChildrenProvider = virtualChildrenProvider,
+                    supportsVirtualChildren = supportsVirtualChildren,
+                )
             }
+        }
+        if (children.size > 1) {
+            children.sortWith(compareBy<HollowIdeFileNode> { !it.isDirectory }.thenBy { it.name.lowercase() })
         }
     }
 
@@ -858,25 +1043,61 @@ internal class HollowIdeFileNode(
 
     fun resolve(targetPath: String): HollowIdeFileNode? {
         if (targetPath.isEmpty()) return this
+        val ownerPath = CompanionMeta.ownerAssetPathOf(targetPath)
+        if (ownerPath != null) {
+            val owner = resolveDirect(ownerPath) ?: return null
+            if (owner.children.isEmpty()) owner.refresh()
+            val companionPrefix = CompanionMeta.companionFolderPath(ownerPath)
+            val rest = targetPath.removePrefix("$companionPrefix/")
+            var cursor = owner
+            var currentPath = companionPrefix
+            for (segment in rest.split('/').filter(String::isNotEmpty)) {
+                currentPath = "$currentPath/$segment"
+                if (cursor.hasChildren && cursor.children.none { it.path == currentPath }) cursor.refresh()
+                cursor = cursor.children.firstOrNull { it.path == currentPath } ?: return null
+            }
+            return cursor
+        }
+        if (HollowIdeVirtualSubfiles.isVirtualSubfilePath(targetPath)) {
+            val ownerPathPart = targetPath.substringBefore('#')
+            val owner = resolveDirect(ownerPathPart) ?: return null
+            if (owner.children.isEmpty()) owner.refresh()
+            return owner.children.firstOrNull { it.path == targetPath }
+        }
+        return resolveDirect(targetPath)
+    }
+
+    private fun resolveDirect(targetPath: String): HollowIdeFileNode? {
         var node = this
         var currentPath = ""
         for (segment in targetPath.split('/').filter(String::isNotEmpty)) {
             currentPath = if (currentPath.isEmpty()) segment else "$currentPath/$segment"
-            if (node.isDirectory && node.children.none { it.path == currentPath }) node.refresh()
+            if (node.hasChildren && node.children.none { it.path == currentPath }) node.refresh()
             node = node.children.firstOrNull { it.path == currentPath } ?: return null
         }
         return node
     }
 
-    fun searchSnapshot(): HollowIdeFileNode = HollowIdeFileNode(name, path, depth, isDirectory).also { snapshot ->
+    fun searchSnapshot(): HollowIdeFileNode = HollowIdeFileNode(
+        name = name,
+        path = path,
+        depth = depth,
+        isDirectory = isDirectory,
+        isVirtual = isVirtual,
+        hasCompanionDirectory = hasCompanionDirectory,
+        hasVirtualSubfiles = hasVirtualSubfiles,
+        resolveFile = resolveFile,
+        virtualChildrenProvider = virtualChildrenProvider,
+        supportsVirtualChildren = supportsVirtualChildren,
+    ).also { snapshot ->
         snapshot.expanded = expanded
         snapshot.refreshRecursively()
     }
 
     private fun refreshRecursively() {
         refresh()
-        children.asSequence().filter(HollowIdeFileNode::isDirectory)
-            .filterNot { Files.isSymbolicLink(it.path.fromReadablePath().toPath()) }
+        children.asSequence().filter { it.isDirectory || it.hasCompanionDirectory }
+            .filterNot { Files.isSymbolicLink(resolveFile(it.path).toPath()) }
             .forEach(HollowIdeFileNode::refreshRecursively)
     }
 

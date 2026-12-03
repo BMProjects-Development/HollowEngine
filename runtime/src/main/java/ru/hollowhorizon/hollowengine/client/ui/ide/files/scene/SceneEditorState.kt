@@ -5,45 +5,49 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.setValue
 import ru.hollowhorizon.hollowengine.client.editor.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.SegmentLane
-import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineEdits
-import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackPick
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackPreview
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitCameraTurn
+import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import ru.hollowhorizon.hollowengine.common.vfx.keyString
 import java.util.*
 
 /**
  * Unified editor state for both `.prefab` and `.vfx` scenes: owns the offscreen preview camera,
- * tree selection/expansion, unified [GizmoSession], and contextual VFX timeline/playback state.
+ * tree selection/expansion, unified [GizmoSession], and live VFX simulation state.
  */
 internal class SceneEditorState(
     val prefabDocument: HollowIdePrefabDocument,
     val vfxDocument: HollowIdeVfxDocument,
     val isVfxFile: Boolean,
+    val assetPath: String = "",
+    onProjectFilesChanged: () -> Unit = {},
 ) : VfxInspectorState() {
     val root: SceneObject get() = prefabDocument.root
-    val hasVfxTimeline: Boolean get() = isVfxFile || VfxBranch.clock(root) != null
-
     val preview = VfxPreviewState()
-    val session = VfxTimelineSession(vfxDocument, preview).also { it.timeline.isPlaying = true }
     val playbackPreview = PlaybackPreview()
-    var playbackPick by mutableStateOf<PlaybackPick?>(null)
+    val animations = SceneAnimationHost(
+        assetPath = assetPath,
+        prefabDocument = prefabDocument,
+        preview = preview,
+        onProjectFilesChanged = onProjectFilesChanged,
+    )
+    val hasLivePreview: Boolean get() = isVfxFile || animations.hasActiveTimeline || hasSimulatableComponents(root)
+    var isPlaying by mutableStateOf(true)
+    var keyMenu by mutableStateOf<UiRect?>(null)
+    var newAnimDialogOpen by mutableStateOf(false)
 
     var selectedAddress by mutableStateOf<SceneAddress?>(null)
         private set
     var selectedComponent by mutableStateOf<UUID?>(null)
-        private set
-    var selectedLane by mutableStateOf<String?>(null)
         private set
 
     val expanded = mutableStateSetOf<String>()
@@ -53,7 +57,6 @@ internal class SceneEditorState(
     val cameraTurn = OrbitCameraTurn(preview)
 
     var viewportBounds = UiRect.Zero
-    var keyMenu by mutableStateOf<UiRect?>(null)
     var pointerX = 0f
     var pointerY = 0f
     var readout by mutableStateOf<GizmoReadout?>(null)
@@ -61,12 +64,6 @@ internal class SceneEditorState(
     private var framedRoot: SceneObject? = null
 
     init {
-        vfxDocument.onNodeEdit = { address, before, after ->
-            if (hasVfxTimeline) session.recordNodeEdit(address, before, after)
-        }
-        preview.held = { address, property ->
-            if (hasVfxTimeline) session.held(address, property) else null
-        }
         preview.selectedNode = { selectedAddress?.let(::displayNode) }
         preview.viewport.selectedComponentId = { selectedComponent }
         preview.selection = {
@@ -74,11 +71,10 @@ internal class SceneEditorState(
                 displayNode(address)?.let { node -> Vec3f(node.worldTransform.getTranslation()) }
             }
         }
-        session.playback.onPick = { pick -> playbackPick = pick }
         playbackPreview.onReset = {
             preview.data = playbackPreview.values
             preview.restart()
-            session.timeline.followPlayhead(0f)
+            animations.session?.timeline?.applyCurrentTime(0f)
         }
     }
 
@@ -91,13 +87,9 @@ internal class SceneEditorState(
 
     fun beginGesture() {
         prefabDocument.history.begin()
-        if (hasVfxTimeline) {
-            session.timeline.beginHistoryTransaction(TimelineEdits.RECORD_KEYS)
-        }
     }
 
     fun endGesture() {
-        if (hasVfxTimeline) session.timeline.commitHistoryTransaction()
         prefabDocument.history.commit()
     }
 
@@ -105,63 +97,47 @@ internal class SceneEditorState(
         gizmo.settle()
         selectedAddress = address
         selectedComponent = null
-        selectedLane = null
-        playbackPick = null
-        if (hasVfxTimeline) {
-            session.select(address)
-            session.timeline.clearSelection()
-        }
+        animations.syncSelection(address, null)
     }
 
     fun selectComponent(address: SceneAddress, componentId: UUID) {
         gizmo.settle()
         selectedAddress = address
         selectedComponent = componentId
-        selectedLane = null
-        playbackPick = null
-        if (hasVfxTimeline) {
-            session.select(address)
-            session.timeline.clearSelection()
-        }
+        animations.syncSelection(address, componentId)
     }
 
-    fun selectLane(id: String, lane: SegmentLane) {
-        selectNode(null)
-        selectedLane = id
-        session.selectLane(lane)
+    fun pointerMenuRect(): UiRect {
+        HollowIdeOverlay.pointerPosition()?.let { (px, py) -> return UiRect(px, py, 0f, 0f) }
+        val x = if (pointerX.isFinite() && pointerX > 0f) viewportBounds.x + pointerX else viewportBounds.x + viewportBounds.width * 0.5f
+        val y = if (pointerY.isFinite() && pointerY > 0f) viewportBounds.y + pointerY else viewportBounds.y + viewportBounds.height * 0.5f
+        return UiRect(x, y, 0f, 0f)
     }
 
     fun revealNode(address: SceneAddress?) {
         if (address == null) rootExpanded = true else expanded.add(address.keyString())
     }
 
-    fun focusProperty(address: SceneAddress, property: VfxProperty) = session.focus(address, property)
-
     private fun displayNode(address: SceneAddress): SceneObject? =
-        (if (hasVfxTimeline) preview.node(address) else null) ?: vfxDocument.node(address)
+        (if (hasLivePreview) preview.node(address) else null) ?: vfxDocument.node(address)
 
     fun nodeEnabled(node: SceneObject): Boolean {
-        if (hasVfxTimeline) {
-            if (session.timeline.isRecording) return session.nodeEnabledAtPlayhead(node)
-            preview.timelineTime
+        if (node.isRemoved) return false
+        return nodeEnabled(node.address)
+    }
+
+    fun nodeEnabled(address: SceneAddress): Boolean {
+        if (hasLivePreview) {
             preview.revision
-            return preview.node(node.address)?.enabled ?: node.enabled
+            return preview.node(address)?.takeUnless { it.isRemoved }?.enabled
+                ?: vfxDocument.node(address)?.takeUnless { it.isRemoved }?.enabled
+                ?: false
         }
-        return node.enabled
+        return vfxDocument.node(address)?.takeUnless { it.isRemoved }?.enabled ?: false
     }
 
     fun setNodeEnabled(address: SceneAddress, enabled: Boolean): Boolean {
         if (vfxDocument.readOnly) return false
-        val node = vfxDocument.node(address) ?: return false
-        if (hasVfxTimeline && session.timeline.isRecording) {
-            session.recordNodeEnabled(node, enabled)?.let { return it }
-        }
-        if (hasVfxTimeline && node.enabled == enabled) {
-            val display = preview.node(address) ?: return false
-            if (display.enabled == enabled) return false
-            display.setEnabled(enabled)
-            return true
-        }
         return vfxDocument.setNodeEnabled(address, enabled)
     }
 
@@ -183,12 +159,16 @@ internal class SceneEditorState(
 
         override fun <T : Any> editComponent(node: SceneObject, componentId: UUID, next: T, mergeKey: String?) {
             if (node.isRemoved) return
-            if (hasVfxTimeline && next is VfxNodeSpec && VfxBranch.settingsBinding(node) == componentId) {
-                vfxDocument.editNodeSpec(node.address, next)
+            val afterSpec = when (val result = animations.recordSpecEditIfRecording(node, componentId, next)) {
+                SceneAnimationHost.SpecRecordResult.HandledByAnimation -> return
+                is SceneAnimationHost.SpecRecordResult.ApplyToPrefab -> result.spec
+            }
+            if (afterSpec is VfxNodeSpec && VfxBranch.settingsBinding(node) == componentId) {
+                vfxDocument.editNodeSpec(node.address, afterSpec)
                 return
             }
             val encoded =
-                SceneComponentData.encode(next, node.componentEnabled(componentId), syncOnly = false) ?: return
+                SceneComponentData.encode(afterSpec, node.componentEnabled(componentId), syncOnly = false) ?: return
             prefabDocument.edit(
                 SceneEdit.Component(
                     node.address,
@@ -200,9 +180,17 @@ internal class SceneEditorState(
             )
         }
 
-        override fun driven(node: SceneObject, property: VfxProperty): VfxDrivenValue? {
-            if (!hasVfxTimeline || node.isRemoved) return null
-            return vfxDrivenLookup(vfxDocument, this@SceneEditorState, node.address)(property)
+        override fun driven(node: SceneObject, componentId: UUID, fieldPath: String): VfxDrivenValue? =
+            animations.drivenValue(node, componentId, fieldPath)
+    }
+
+    private companion object {
+        fun hasSimulatableComponents(node: SceneObject): Boolean {
+            if (node.components.values.any { it is VfxNodeSpec || it is AnimatorComponent }) return true
+            for (child in node.children) {
+                if (hasSimulatableComponents(child)) return true
+            }
+            return false
         }
     }
 }

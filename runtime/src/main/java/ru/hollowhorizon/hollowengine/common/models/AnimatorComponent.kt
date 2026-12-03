@@ -4,10 +4,11 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.client.scene.ClientModelAnimator
+import ru.hollowhorizon.hollowengine.client.scene.SceneAnimator
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
@@ -24,12 +25,15 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 @Serializable
 @SerialName("hollowengine:animator")
 @EditorIcon("hollowengine:textures/gui/icons/files/animator.svg")
-@Runtime(ClientModelAnimator::class, LogicalSide.CLIENT)
+@Runtime(SceneAnimator::class, LogicalSide.CLIENT)
 data class AnimatorComponent(
     @EditorAsset("animator")
+    @EditorNotAnimated
     val animator: String = "",
     @EditorDescription("hollowengine.component.hollowengine.animator.target.hint")
+    @EditorNotAnimated
     val target: SceneAddress? = null,
+    @EditorNotAnimated
     val layers: List<AnimatorLayerSpec> = emptyList(),
 ) {
     fun withLayer(layer: AnimatorLayerSpec): AnimatorComponent =
@@ -59,4 +63,20 @@ internal fun SceneObject.activeAnimatorLayersFor(target: SceneObject): List<Anim
     }
     visit(this)
     return result
+}
+
+/** Whether any active node in this [SceneObject] subtree carries an enabled [AnimatorComponent] with layers or a controller. */
+internal fun SceneObject.hasActiveAnimators(): Boolean {
+    if (isRemoved || !isActive) return false
+    for ((id, component) in components) {
+        if (component is AnimatorComponent && componentEnabled(id) &&
+            (component.layers.isNotEmpty() || component.animator.isNotBlank())
+        ) {
+            return true
+        }
+    }
+    for (child in physicalChildren) {
+        if (child.hasActiveAnimators()) return true
+    }
+    return false
 }

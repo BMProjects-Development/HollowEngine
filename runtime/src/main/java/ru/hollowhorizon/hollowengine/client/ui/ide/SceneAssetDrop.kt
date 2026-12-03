@@ -2,12 +2,18 @@ package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
+import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
+import ru.hollowhorizon.hollowengine.common.colliders.ServerColliderAssets
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
+import ru.hollowhorizon.hollowengine.common.models.ModelMetadata
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
@@ -17,8 +23,7 @@ import java.util.*
 internal object SceneAssetDrop {
     fun accepts(file: HollowIdeFileDrag): Boolean =
         !file.isDirectory && (file.path.endsWith(ScenePrefab.EXTENSION, ignoreCase = true) || file.path.endsWith(
-            VfxFormat.EXTENSION,
-            ignoreCase = true
+            VfxFormat.EXTENSION, ignoreCase = true
         ) || isModelFile(file.path))
 
     private fun isModelFile(path: String): Boolean = path.startsWith("assets/") && ModelPrefabImporter.isModelPath(path)
@@ -39,11 +44,51 @@ internal object SceneAssetDrop {
         } else null
 
     fun onLocalFileSaved(path: String) {
+        if (path.endsWith(AnimationAssets.SUFFIX, ignoreCase = true) || path.endsWith(
+                AnimationAssets.LEGACY_SUFFIX,
+                ignoreCase = true
+            )
+        ) {
+            val animId = animationReference(path)
+            if (animId != null) {
+                runCatching { AnimationFormat.read(path.fromReadablePath().readText()) }.onSuccess { asset ->
+                    AnimationAssets.put(animId, asset)
+                }
+            }
+            return
+        }
+        if (CompanionMeta.isCompanionIndexPath(path)) {
+            val ownerPath = CompanionMeta.ownerAssetPathOf(path)
+            if (ownerPath != null && isModelFile(ownerPath)) {
+                val modelId = ResourceLocation.tryParse(projectPathReference(ownerPath))
+                if (modelId != null) {
+                    val metadata = runCatching {
+                        ModelMetadata.parse(path.fromReadablePath().readText(), modelId.toString())
+                    }.getOrDefault(ModelMetadata.EMPTY)
+                    HollowModelManager.updateMetadata(modelId, metadata)
+                    ServerColliderAssets.invalidate(modelId.toString())
+                }
+            }
+            return
+        }
         val id = effectReference(path) ?: return
         val client = Minecraft.getInstance()
         client.execute { ScenePrefabs.reloadEffect(id, LogicalSide.CLIENT, client.resourceManager) }
         client.singleplayerServer?.let { server ->
             server.execute { ScenePrefabs.reloadEffect(id, LogicalSide.SERVER, server.resourceManager) }
+        }
+    }
+
+    fun animationReference(path: String): String? {
+        val normalized = path.replace('\\', '/').trimStart('/')
+        return when {
+            normalized.startsWith("assets/") -> projectPathReference(normalized).takeIf { ':' in it }
+            normalized.startsWith(ScenePrefabs.PREFIX) -> ResourceLocation.tryBuild(
+                ScenePrefabs.sandboxNamespace,
+                normalized
+            )?.toString()
+
+            else -> null
         }
     }
 

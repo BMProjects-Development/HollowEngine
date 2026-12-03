@@ -23,6 +23,7 @@ class InspectorTarget(
     val subtitle: String? = null,
     val styles: List<String> = emptyList(),
     val history: UndoHistory? = null,
+    val headerContent: HollowUiContent? = null,
     val content: HollowUiContent,
 )
 
@@ -79,9 +80,14 @@ fun InspectorPanel(
         if (leading != null || trailing != null || target != null) {
             Row(tags = listOf("insp-head")) {
                 leading?.invoke()
-                target?.icon?.let { Image(it, tags = listOf("insp-icon")) }
-                target?.let { Text(it.title, tags = listOf("insp-title")) }
-                target?.subtitle?.let { Text(it, tags = listOf("insp-subtitle")) }
+                val customHeader = target?.headerContent
+                if (customHeader != null) {
+                    customHeader()
+                } else {
+                    target?.icon?.let { Image(it, tags = listOf("insp-icon")) }
+                    target?.let { Text(it.title, tags = listOf("insp-title")) }
+                    target?.subtitle?.let { Text(it, tags = listOf("insp-subtitle")) }
+                }
                 trailing?.invoke()
             }
         }

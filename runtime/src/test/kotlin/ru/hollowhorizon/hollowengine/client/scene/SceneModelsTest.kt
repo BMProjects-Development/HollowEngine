@@ -13,14 +13,16 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorit
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.poseContributor
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
+import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import java.util.*
 import kotlin.test.*
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
@@ -92,7 +94,7 @@ class SceneModelsTest {
             node.setSceneSource(SceneSource("test:models/prop_b.gltf"))
             val remounted = assertNotNull(ClientModelMount.ofRoot(node))
             assertTrue(remounted.isMounted)
-            assertNull(node.importedChild(ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment("arm")))
+            assertNull(node.importedChild(ScenePathSegment("arm")))
             assertNotNull(remounted.findNode("leg"))
             assertTrue(child in node.children)
 
@@ -139,11 +141,9 @@ class SceneModelsTest {
     }
 
     @Test
-    fun `ClientModelAnimator drives one targeted model anywhere in hierarchy and resets cleanly when retargeted`() {
+    fun `SceneAnimator drives one targeted model anywhere in hierarchy and resets cleanly when retargeted`() {
         val animDesc = ComponentDescriptor(
-            "test:scene_models_animator".rl,
-            AnimatorComponent::class,
-            AnimatorComponent.serializer()
+            "test:scene_models_animator".rl, AnimatorComponent::class, AnimatorComponent.serializer()
         )
         val regAnim = ComponentDescriptorRegistry.descriptorOrNull(AnimatorComponent::class) == null
         if (regAnim) ComponentDescriptorRegistry.register(animDesc)
@@ -165,10 +165,7 @@ class SceneModelsTest {
                 name = "lift",
                 nodes = mapOf(
                     0 to AnimationData(
-                        translation = translation,
-                        rotation = null,
-                        scale = null,
-                        weights = null
+                        translation = translation, rotation = null, scale = null, weights = null
                     )
                 ),
             )
@@ -189,7 +186,7 @@ class SceneModelsTest {
                 val ownNode = scene.create("own_node")
                 mountModelFlow(MutableStateFlow(assetA), root = ownNode).use { ownMount ->
                     val ownAnimatorId = ownNode.attach(AnimatorComponent(animator = animatorAssetId.toString()))
-                    val ownRuntime = assertNotNull(ownNode.modelAnimatorComponent())
+                    val ownRuntime = assertNotNull(ownNode.sceneAnimatorComponent())
 
                     assertSame(ownRuntime, ownMount.activeAnimator())
                     ownRuntime.advance(AnimatorEvaluationContext().apply { gameTime = 0.25f }, frame = 1L)
@@ -203,7 +200,7 @@ class SceneModelsTest {
                             val animId = sibling.attach(
                                 AnimatorComponent(animator = animatorAssetId.toString(), target = rootA.address),
                             )
-                            val animRuntime = assertNotNull(sibling.modelAnimatorComponent())
+                            val animRuntime = assertNotNull(sibling.sceneAnimatorComponent())
 
                             assertSame(animRuntime, flowA.activeAnimator())
                             assertNull(flowB.activeAnimator())
@@ -213,7 +210,7 @@ class SceneModelsTest {
                             assertEquals(2L, animRuntime.driver.posedFrame)
                             assertEquals(2f, flowA.findNode("bone_a")!!.localTransform.translation.y, 0.05f)
 
-                            // Retargeting switches the bound mount, unbinds the previous one, and resets the driver.
+                            // Retargeting switches the bound target, unbinds the previous one, and resets the driver.
                             sibling.setComponent(
                                 animId,
                                 AnimatorComponent(animator = animatorAssetId.toString(), target = rootB.address),
@@ -236,7 +233,7 @@ class SceneModelsTest {
                     deferredCtrl.attach(
                         AnimatorComponent(animator = animatorAssetId.toString(), target = deferredTarget.address),
                     )
-                    val deferredRuntime = assertNotNull(deferredCtrl.modelAnimatorComponent())
+                    val deferredRuntime = assertNotNull(deferredCtrl.sceneAnimatorComponent())
                     mountModelFlow(MutableStateFlow(assetA), root = deferredTarget).use { deferredMount ->
                         assertSame(deferredRuntime, deferredMount.activeAnimator())
                     }
@@ -250,18 +247,17 @@ class SceneModelsTest {
     }
 
     @Test
-    fun `AnimatorComponent layers and MontageComponent compose cleanly on any targeted model`() {
+    fun `AnimatorComponent composes baked clips and anim assets on models and plain SceneObject hierarchies`() {
         val animDesc = ComponentDescriptor(
-            "test:scene_models_animator_layers".rl,
-            AnimatorComponent::class,
-            AnimatorComponent.serializer()
+            "test:scene_models_animator_layers".rl, AnimatorComponent::class, AnimatorComponent.serializer()
         )
-        val montageDesc =
-            ComponentDescriptor("test:scene_models_montage".rl, MontageComponent::class, MontageComponent.serializer())
+        val colliderDesc = ComponentDescriptor(
+            "test:scene_models_collider".rl, Collider::class, Collider.serializer()
+        )
         val regAnim = ComponentDescriptorRegistry.descriptorOrNull(AnimatorComponent::class) == null
-        val regMontage = ComponentDescriptorRegistry.descriptorOrNull(MontageComponent::class) == null
+        val regCollider = ComponentDescriptorRegistry.descriptorOrNull(Collider::class) == null
         if (regAnim) ComponentDescriptorRegistry.register(animDesc)
-        if (regMontage) ComponentDescriptorRegistry.register(montageDesc)
+        if (regCollider) ComponentDescriptorRegistry.register(colliderDesc)
         try {
             val translation = object : Interpolator<Vec3f> {
                 override val duration: Float = 1f
@@ -271,10 +267,7 @@ class SceneModelsTest {
                 name = "jump",
                 nodes = mapOf(
                     0 to AnimationData(
-                        translation = translation,
-                        rotation = null,
-                        scale = null,
-                        weights = null
+                        translation = translation, rotation = null, scale = null, weights = null
                     )
                 ),
             )
@@ -284,35 +277,98 @@ class SceneModelsTest {
                 emptySet(),
                 animations = listOf(clip)
             )
+            val fxAnimId = "test:animations/fx_overlay"
+            val spawnedColliderId = UUID.randomUUID()
+            val colliderTag = checkNotNull(SceneComponentData.encode(Collider(id = "hit"), enabled = true))
+            AnimationAssets.put(
+                fxAnimId,
+                AnimationAsset(
+                    duration = 2f,
+                    sceneOps = listOf(
+                        AnimationSceneOp(
+                            PrefabOp.SetComponent(listOf(ScenePathSegment("bone")), spawnedColliderId, colliderTag),
+                        ),
+                    ),
+                ),
+            )
 
             Scene(ClientSceneContext()).use { scene ->
                 val modelNode = scene.create("model_node")
                 val controllerNode = scene.create("controller_node")
-                val montageNode = scene.create("montage_node")
                 mountModelFlow(MutableStateFlow(asset), root = modelNode).use { mount ->
                     val clipLayer =
                         ClipAnimationLayerSpec(id = "npc:jump", animation = "jump", playMode = AnimationPlayMode.Loop)
-                    controllerNode.attach(AnimatorComponent(target = modelNode.address, layers = listOf(clipLayer)))
-                    val animRuntime = assertNotNull(controllerNode.modelAnimatorComponent())
-
-                    val montageLayer = MontageLayerSpec(id = "montage:test", montage = "test:montages/none")
-                    val montageId = montageNode.attach(
-                        MontageComponent(
-                            montages = listOf(montageLayer),
-                            target = modelNode.address
-                        )
+                    val animLayer = ClipAnimationLayerSpec(
+                        id = "fx:overlay", animation = fxAnimId, playMode = AnimationPlayMode.Loop
                     )
-                    assertEquals(listOf(montageLayer), mount.activeMontageLayers())
+                    controllerNode.attach(
+                        AnimatorComponent(target = modelNode.address, layers = listOf(clipLayer, animLayer))
+                    )
+                    val animRuntime = assertNotNull(controllerNode.sceneAnimatorComponent())
 
                     animRuntime.advance(AnimatorEvaluationContext().apply { gameTime = 0.5f }, frame = 1L)
                     assertEquals(3f, mount.findNode("bone")!!.localTransform.translation.y, 0.05f)
-
-                    montageNode.detach(montageId)
-                    assertTrue(mount.activeMontageLayers().isEmpty())
+                    assertNotNull(mount.findNode("bone")!!.component(spawnedColliderId))
                 }
+
+                val plainRoot = scene.create("door_prefab")
+                val panel = plainRoot.create("panel").apply {
+                    localTransform.translate(1f, 0f, 0f)
+                }
+                val panelColliderId = panel.attach(Collider(id = "door_box", offset = Vec3f(0f, 0f, 0f)))
+                val plainAnimId = "test:animations/door_open"
+                AnimationAssets.put(
+                    plainAnimId,
+                    AnimationAsset(
+                        duration = 2f,
+                        nodes = listOf(
+                            NodeAnimationTrack(
+                                node = "panel",
+                                property = NodeTrackProperty.POSITION,
+                                curves = listOf(
+                                    TrackCurve(0, keys = listOf(CurveKey(0f, 4f, CurveInterpolation.LINEAR))),
+                                ),
+                            ),
+                            NodeAnimationTrack(
+                                node = "panel",
+                                property = NodeTrackProperty.VISIBLE,
+                                curves = listOf(
+                                    TrackCurve(0, keys = listOf(CurveKey(0f, 0f, CurveInterpolation.LINEAR))),
+                                ),
+                            ),
+                        ),
+                        properties = listOf(
+                            PropertyAnimationTrack(
+                                path = listOf(ScenePathSegment("panel")),
+                                componentId = panelColliderId,
+                                property = "offset",
+                                curves = listOf(
+                                    TrackCurve(1, keys = listOf(CurveKey(0f, 2.5f, CurveInterpolation.LINEAR))),
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+                plainRoot.attach(
+                    AnimatorComponent(
+                        layers = listOf(
+                            ClipAnimationLayerSpec(
+                                id = "open", animation = plainAnimId, playMode = AnimationPlayMode.Loop
+                            )
+                        )
+                    )
+                )
+                val plainRuntime = assertNotNull(plainRoot.sceneAnimatorComponent())
+                plainRuntime.advance(AnimatorEvaluationContext().apply { gameTime = 0.5f }, frame = 10L)
+                assertEquals(5f, panel.localTransform.translation.x, 1e-4f)
+                assertFalse(panel.isVisible)
+                assertEquals(2.5f, (panel.component(panelColliderId) as Collider).offset.y, 1e-4f)
+
+                plainRuntime.advance(AnimatorEvaluationContext().apply { gameTime = 1.0f }, frame = 11L)
+                assertEquals(5f, panel.localTransform.translation.x, 1e-4f)
             }
         } finally {
-            if (regMontage) ComponentDescriptorRegistry.unregisterDescriptor(montageDesc.id)
+            if (regCollider) ComponentDescriptorRegistry.unregisterDescriptor(colliderDesc.id)
             if (regAnim) ComponentDescriptorRegistry.unregisterDescriptor(animDesc.id)
         }
     }
@@ -338,7 +394,7 @@ class SceneModelsTest {
                 assertEquals(1, root.sceneModels().size)
                 assertEquals(modelLoc, root.sceneModels().single().model)
                 assertSame(mount, root.sceneModels().single().resolveClientMount())
-                assertNotNull(root.importedChild(ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment("spine")))
+                assertNotNull(root.importedChild(ScenePathSegment("spine")))
 
                 root.setSceneSource(null)
                 assertNull(ClientModelMount.ofRoot(root))
@@ -415,7 +471,11 @@ class SceneModelsTest {
                     )
                     node.attach(
                         AnimatorComponent(
-                            layers = listOf(ClipAnimationLayerSpec(id = "walk", animation = "step", playMode = AnimationPlayMode.Loop))
+                            layers = listOf(
+                                ClipAnimationLayerSpec(
+                                    id = "walk", animation = "step", playMode = AnimationPlayMode.Loop
+                                )
+                            )
                         )
                     )
 

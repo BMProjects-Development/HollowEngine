@@ -10,7 +10,7 @@ import ru.hollowhorizon.hollowengine.client.render.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
 import ru.hollowhorizon.hollowengine.client.utils.shouldOverrideShaders
 import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
-import ru.hollowhorizon.hollowengine.client.vfx.VfxEffect
+import ru.hollowhorizon.hollowengine.client.vfx.VfxPlayback
 import ru.hollowhorizon.hollowengine.client.vfx.VfxScenes
 import ru.hollowhorizon.hollowengine.client.vfx.vfxOrNull
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
@@ -90,21 +90,21 @@ object VfxWorldRenderer {
         activePasses.clear()
         world.meshesOrNull()?.draws?.let(frame.meshes::addAll)
         world.decalsOrNull()?.draws?.let(frame.decals::addAll)
-        val boundEffects = world.vfxOrNull()?.bindings?.takeIf { it.isNotEmpty() }?.let(::ArrayList).orEmpty()
+        val boundEntries = world.vfxOrNull()?.entries?.takeIf { it.isNotEmpty() }?.let(::ArrayList).orEmpty()
         activePasses.absorbCommandsFrom(world)
         world.clear()
         deferred = null
         frameView = null
-        if (scene == null && boundEffects.isEmpty() && frame.decals.isEmpty() && frame.meshes.isEmpty() && activePasses.isEmpty) {
+        if (scene == null && boundEntries.isEmpty() && frame.decals.isEmpty() && frame.meshes.isEmpty() && activePasses.isEmpty) {
             if (!WorldCameraPreviewRenderer.isRendering) shake.fill(0f)
             return
         }
 
         val levelPose = event.poseStack.last().pose()
-        scene?.forEachEffect { effect, _ ->
-            effect.collectInWorld(frame, placeInWorld(effect, levelPose, camera.x, camera.y, camera.z), camera)
+        scene?.forEachPlayback { playback ->
+            playback.collectInWorld(frame, placeInWorld(playback, levelPose, camera.x, camera.y, camera.z), camera)
         }
-        boundEffects.forEach { binding -> binding.effect.collectInWorld(frame, binding.placement, camera) }
+        boundEntries.forEach { entry -> entry.behavior.collectInWorld(frame, entry.placement, camera) }
         if (!WorldCameraPreviewRenderer.isRendering) frame.shake.copyInto(shake)
         if (frame.isEmpty && activePasses.isEmpty) return
 
@@ -141,14 +141,14 @@ object VfxWorldRenderer {
     }
 
     private fun placeInWorld(
-        effect: VfxEffect,
+        playback: VfxPlayback,
         levelPose: Matrix4f,
         cameraX: Double,
         cameraY: Double,
         cameraZ: Double,
     ): Matrix4f = Matrix4f(levelPose).translate(
-        (effect.origin.x - cameraX).toFloat(),
-        (effect.origin.y - cameraY).toFloat(),
-        (effect.origin.z - cameraZ).toFloat(),
+        (playback.position.x - cameraX).toFloat(),
+        (playback.position.y - cameraY).toFloat(),
+        (playback.position.z - cameraZ).toFloat(),
     )
 }

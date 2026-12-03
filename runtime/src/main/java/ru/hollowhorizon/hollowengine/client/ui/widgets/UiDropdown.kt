@@ -134,6 +134,7 @@ fun ContextMenu(
     onBounds: (UiRect) -> Unit = {},
     onExpandedChange: (Boolean) -> Unit = {},
 ) {
+    if (items.isEmpty()) return
     val anyLeading = items.any { it.mark != null }
     val maxHeight = LocalUiViewport.current.height * MenuHeightShare
     var openSubmenu by remember { mutableStateOf<Int?>(null) }

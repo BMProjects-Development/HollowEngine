@@ -1,5 +1,12 @@
 {
   "add_component": "Add Component",
   "all_components_added": "All components added",
+  "cancel": "Cancel",
+  "create": "Create",
+  "new_animation": "New Animation",
+  "new_animation_name": "Animation Name",
+  "new_animation_title": "New Prefab Animation",
+  "no_animation": "Not selected",
+  "no_animation_timeline_hint": "No .anim selected for this prefab/effect. Select one on the toolbar or create a new animation to edit keyframes here.",
   "prefab_components": "Prefab Components"
 }
