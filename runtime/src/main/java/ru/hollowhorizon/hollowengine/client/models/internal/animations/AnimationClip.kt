@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
 import ru.hollowhorizon.hollowengine.client.models.bedrock.Query
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.interpolations.Interpolator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.BonePose
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
 import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
@@ -81,14 +82,10 @@ class AuthoredAnimationClip(
         val pose = AnimationPose()
         if (target == null || asset.nodes.isEmpty()) return pose
         for (track in asset.nodes) {
-            if (track.property == NodeTrackProperty.VISIBLE) continue
-            val nodeIndex =
-                resolveNodeIndex(target, track)?.takeIf { allowedNodes == null || it in allowedNodes } ?: continue
-            val bone = pose[nodeIndex] ?: pose.bone(nodeIndex).also { it.cover = 1f }
-            val rest =
-                if (track.absoluteOrigin) target.poseNodesByIndex[nodeIndex]?.let(target::restTransformOf) else null
             when (track.property) {
                 NodeTrackProperty.POSITION -> {
+                    val bone = resolvePoseBone(pose, target, allowedNodes, track) ?: continue
+                    val rest = resolveRest(target, track, bone.node)
                     val value = if (rest != null) {
                         sampleAbsoluteVec3(track, time, rest.translation) - rest.translation
                     } else {
@@ -98,6 +95,8 @@ class AuthoredAnimationClip(
                 }
 
                 NodeTrackProperty.ROTATION -> {
+                    val bone = resolvePoseBone(pose, target, allowedNodes, track) ?: continue
+                    val rest = resolveRest(target, track, bone.node)
                     val rotation = if (rest != null) {
                         val absEuler = sampleAbsoluteVec3(track, time, rest.rotation.eulerDegreesXyz())
                         rest.rotation.conjugate() * eulerRotationXyz(absEuler)
@@ -108,6 +107,8 @@ class AuthoredAnimationClip(
                 }
 
                 NodeTrackProperty.SCALE -> {
+                    val bone = resolvePoseBone(pose, target, allowedNodes, track) ?: continue
+                    val rest = resolveRest(target, track, bone.node)
                     val scale = if (rest != null) {
                         val absScale = sampleAbsoluteVec3(track, time, rest.scale)
                         Vec3f(
@@ -122,15 +123,30 @@ class AuthoredAnimationClip(
                 }
 
                 NodeTrackProperty.WEIGHTS -> {
+                    val bone = resolvePoseBone(pose, target, allowedNodes, track) ?: continue
                     val weights = track.weightsAt(time)
                     if (weights.isNotEmpty()) bone.weights = weights
                 }
 
-                NodeTrackProperty.VISIBLE -> Unit
+                NodeTrackProperty.ENABLED -> Unit
             }
         }
         return pose
     }
+
+    private fun resolvePoseBone(
+        pose: AnimationPose,
+        target: PoseTarget,
+        allowedNodes: Set<Int>?,
+        track: NodeAnimationTrack,
+    ): BonePose? {
+        val nodeIndex =
+            resolveNodeIndex(target, track)?.takeIf { allowedNodes == null || it in allowedNodes } ?: return null
+        return pose[nodeIndex] ?: pose.bone(nodeIndex).also { it.cover = 1f }
+    }
+
+    private fun resolveRest(target: PoseTarget, track: NodeAnimationTrack, nodeIndex: Int): TrsTransformF? =
+        if (track.absoluteOrigin) target.poseNodesByIndex[nodeIndex]?.let(target::restTransformOf) else null
 
     private fun sampleAbsoluteVec3(track: NodeAnimationTrack, time: Float, fallback: Vec3f): Vec3f {
         var x = fallback.x

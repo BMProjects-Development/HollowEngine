@@ -14,6 +14,7 @@ import net.minecraft.nbt.TagParser
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.migration.LegacySceneTreeMigration
+import ru.hollowhorizon.hollowengine.common.scene.migration.upgradeLegacyMounts
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat

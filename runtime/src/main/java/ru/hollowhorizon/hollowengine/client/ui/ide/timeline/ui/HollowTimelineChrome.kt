@@ -215,43 +215,61 @@ internal fun TimelineToolbar(
             refresh()
         }
 
-        val overflowItems = listOfNotNull(
-            if (features.readOnly) null else UiDropdownItem(
-                TimelineLang.DELETE_SELECTED.lang,
-                mark = UiMenuParts.icon(TimelineIcons.DELETE),
-                enabled = controller.selectedKeyframes.isNotEmpty(),
-                tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut),
-            ) {
-                controller.deleteSelectedKeyframes(); refresh()
-            },
-            if (features.readOnly) null else UiDropdownItem(
-                TimelineLang.SMOOTH_SELECTED.lang,
-                mark = UiMenuParts.icon(TimelineIcons.SMOOTH),
-                enabled = controller.canEditSelectedCurves,
-                tail = UiMenuParts.shortcut(HollowKeys.SMOOTH_KEYS.shortcut),
-            ) {
-                controller.smoothSelectedKeyframes(); refresh()
-            },
-            if (!features.cameraPreview) null else UiDropdownItem(
-                if (controller.isCameraPreviewEnabled) TimelineLang.CAMERA_PREVIEW_ON.lang
-                else TimelineLang.CAMERA_PREVIEW_OFF.lang,
-                mark = UiMenuParts.icon(TimelineIcons.FILM),
-                closeOnClick = false,
-                separatorBefore = !features.readOnly,
-            ) {
-                controller.applyCameraPreviewEnabled(!controller.isCameraPreviewEnabled)
-                refresh()
-            },
-            if (!features.storage || features.readOnly) null else UiDropdownItem(
-                TimelineLang.SAVE.lang,
-                mark = UiMenuParts.icon(TimelineIcons.SAVE),
-                separatorBefore = true,
-            ) { onSave() },
-            if (!features.storage || features.readOnly) null else UiDropdownItem(
-                TimelineLang.LOAD.lang,
-                mark = UiMenuParts.icon(TimelineIcons.LOAD),
-            ) { onLoad() },
-        )
+        val overflowItems = buildList {
+            if (!features.readOnly) {
+                add(
+                    UiDropdownItem(
+                        TimelineLang.DELETE_SELECTED.lang,
+                        mark = UiMenuParts.icon(TimelineIcons.DELETE),
+                        enabled = controller.selectedKeyframes.isNotEmpty(),
+                        tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut),
+                    ) {
+                        controller.deleteSelectedKeyframes()
+                        refresh()
+                    },
+                )
+                add(
+                    UiDropdownItem(
+                        TimelineLang.SMOOTH_SELECTED.lang,
+                        mark = UiMenuParts.icon(TimelineIcons.SMOOTH),
+                        enabled = controller.canEditSelectedCurves,
+                        tail = UiMenuParts.shortcut(HollowKeys.SMOOTH_KEYS.shortcut),
+                    ) {
+                        controller.smoothSelectedKeyframes()
+                        refresh()
+                    },
+                )
+            }
+            if (features.cameraPreview) {
+                add(
+                    UiDropdownItem(
+                        if (controller.isCameraPreviewEnabled) TimelineLang.CAMERA_PREVIEW_ON.lang
+                        else TimelineLang.CAMERA_PREVIEW_OFF.lang,
+                        mark = UiMenuParts.icon(TimelineIcons.FILM),
+                        closeOnClick = false,
+                        separatorBefore = isNotEmpty(),
+                    ) {
+                        controller.applyCameraPreviewEnabled(!controller.isCameraPreviewEnabled)
+                        refresh()
+                    },
+                )
+            }
+            if (features.storage && !features.readOnly) {
+                add(
+                    UiDropdownItem(
+                        TimelineLang.SAVE.lang,
+                        mark = UiMenuParts.icon(TimelineIcons.SAVE),
+                        separatorBefore = isNotEmpty(),
+                    ) { onSave() },
+                )
+                add(
+                    UiDropdownItem(
+                        TimelineLang.LOAD.lang,
+                        mark = UiMenuParts.icon(TimelineIcons.LOAD),
+                    ) { onLoad() },
+                )
+            }
+        }
         if (overflowItems.isNotEmpty()) {
             Box(modifier = Modifier.onPlaced { menuAnchor = it }) {
                 TimelineButton(TimelineIcons.MORE, "timeline-overflow", TimelineLang.MORE.lang, active = menuOpen) {

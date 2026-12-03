@@ -173,11 +173,11 @@ private fun BoneFields(state: MontageEditorState, bone: String) {
                 }
             }
             KeyedField(
-                "bone-visible", session.isBoneAnimated(bone, NodeTrackProperty.VISIBLE), onToggle = {
-                    session.toggleBone(bone, NodeTrackProperty.VISIBLE)
+                "bone-enabled", session.isBoneAnimated(bone, NodeTrackProperty.ENABLED), onToggle = {
+                    session.toggleBone(bone, NodeTrackProperty.ENABLED)
                 }) {
-                ToggleRow(montageText("bone_visible"), session.isBoneShown(bone)) { shown ->
-                    session.editBoneShown(bone, shown)
+                ToggleRow(montageText("bone_enabled"), session.isBoneShown(bone)) { enabled ->
+                    session.editBoneShown(bone, enabled)
                 }
             }
         }

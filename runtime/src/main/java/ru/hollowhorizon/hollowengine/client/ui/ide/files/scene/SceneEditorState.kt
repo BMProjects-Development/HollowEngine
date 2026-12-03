@@ -5,7 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.setValue
 import ru.hollowhorizon.hollowengine.client.editor.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
+import ru.hollowhorizon.hollowengine.client.ui.UiPointer
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
@@ -107,8 +107,8 @@ internal class SceneEditorState(
         animations.syncSelection(address, componentId)
     }
 
-    fun pointerMenuRect(): UiRect {
-        HollowIdeOverlay.pointerPosition()?.let { (px, py) -> return UiRect(px, py, 0f, 0f) }
+    fun pointerMenuRect(pointer: UiPointer = UiPointer.Unknown): UiRect {
+        if (pointer.isKnown) return UiRect(pointer.x, pointer.y, 0f, 0f)
         val x = if (pointerX.isFinite() && pointerX > 0f) viewportBounds.x + pointerX else viewportBounds.x + viewportBounds.width * 0.5f
         val y = if (pointerY.isFinite() && pointerY > 0f) viewportBounds.y + pointerY else viewportBounds.y + viewportBounds.height * 0.5f
         return UiRect(x, y, 0f, 0f)

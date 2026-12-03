@@ -269,7 +269,7 @@ class VfxSceneHierarchyTest {
             nodes = listOf(
                 NodeAnimationTrack(
                     node = "emitter",
-                    property = NodeTrackProperty.VISIBLE,
+                    property = NodeTrackProperty.ENABLED,
                     curves = listOf(
                         TrackCurve(
                             keys = listOf(
@@ -298,13 +298,13 @@ class VfxSceneHierarchyTest {
 
                 val animator = assertNotNull(root.sceneAnimatorComponent())
                 animator.advance(AnimatorEvaluationContext().apply { time = 0f }, frame = 1L)
-                assertTrue(node.isVisible)
+                assertTrue(node.enabled)
 
                 animator.advance(AnimatorEvaluationContext().apply { time = 12f }, frame = 2L) // 0.6s
-                assertFalse(node.isVisible)
+                assertFalse(node.enabled)
 
                 animator.advance(AnimatorEvaluationContext().apply { time = 22f }, frame = 3L) // 1.1s
-                assertTrue(node.isVisible)
+                assertTrue(node.enabled)
             }
         } finally {
             AnimationAssets.put(animId, AnimationAsset())

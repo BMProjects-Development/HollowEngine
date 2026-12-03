@@ -263,10 +263,6 @@ object HollowIdeOverlay {
         }
     }
 
-    internal fun pointerPosition(): Pair<Float, Float>? = runCatching {
-        activeRuntime().let { it.mouseX to it.mouseY }
-    }.getOrNull()?.takeIf { (x, y) -> x.isFinite() && y.isFinite() && (x > 0f || y > 0f) }
-
     private var lastFocusedFilePath by mutableStateOf<String?>(null)
     private val contributions = HollowIdeContributions(
         fileTypes,
@@ -1379,15 +1375,31 @@ object HollowIdeOverlay {
                 onPaste = project::pasteInto,
                 onShowInExplorer = project::showInExplorer,
                 onDelete = project::delete,
-                onOverrideAnimation = project::overrideVirtualAnimation,
                 onDismiss = { project.closePopups() },
-                contributedActions = { menu ->
-                    if (menu.path.isVirtualIdePath()) emptyList()
-                    else contributions.projectActions(menu.path, menu.path.fromReadablePath().isDirectory)
-                },
+                contributedActions = ::projectContextActions,
             )
         }
     }
+
+    private fun projectContextActions(menu: ProjectContextMenu): List<HollowIdeProjectActionEntry> = buildList {
+        for (rule in builtInProjectActionRules) {
+            rule(menu)?.let(::add)
+        }
+        if (!menu.path.isVirtualIdePath()) {
+            addAll(contributions.projectActions(menu.path, menu.path.fromReadablePath().isDirectory))
+        }
+    }
+
+    private val builtInProjectActionRules: List<(ProjectContextMenu) -> HollowIdeProjectActionEntry?> = listOf(
+        { menu ->
+            if (!menu.isVirtual || !HollowIdeVirtualSubfiles.isVirtualSubfilePath(menu.path)) null
+            else HollowIdeProjectActionEntry(
+                label = "hollowengine.gui.ide.project.override_animation".lang,
+                icon = ProjectMenuIcons.NEW_FILE,
+                id = "override-animation",
+            ) { project.overrideVirtualAnimation(menu.path) }
+        },
+    )
 
     @Composable
     private fun ProjectSourceDropdown() {

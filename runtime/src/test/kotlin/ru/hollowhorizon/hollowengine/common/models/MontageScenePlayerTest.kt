@@ -396,7 +396,7 @@ class MontageScenePlayerTest {
                         ),
                         NodeAnimationTrack(
                             node = "joint",
-                            property = NodeTrackProperty.VISIBLE,
+                            property = NodeTrackProperty.ENABLED,
                             curves = listOf(
                                 TrackCurve(
                                     0, visible = true, keys = listOf(CurveKey(0f, 0f, CurveInterpolation.LINEAR))
@@ -422,17 +422,17 @@ class MontageScenePlayerTest {
                 assertEquals(1, rightNode.components.values.filterIsInstance<Collider>().size)
                 assertEquals(0.1f, (leftNode.component(leftSoundId) as Sound).playback.volume, 1e-5f)
                 assertEquals(0.9f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
-                assertTrue(leftNode.isVisible)
-                assertFalse(rightNode.isVisible)
+                assertTrue(leftNode.enabled)
+                assertFalse(rightNode.enabled)
 
                 val nextPlayer = AnimationScenePlayer()
-                val visibilityOnly = asset.copy(sceneOps = emptyList(), properties = emptyList())
-                nextPlayer.apply(mount.sceneRoot, target, listOf(AnimationMoment(visibilityOnly, 0f, 1f)))
+                val enabledOnly = asset.copy(sceneOps = emptyList(), properties = emptyList())
+                nextPlayer.apply(mount.sceneRoot, target, listOf(AnimationMoment(enabledOnly, 0f, 1f)))
                 player.clear()
-                assertFalse(rightNode.isVisible)
+                assertFalse(rightNode.enabled)
                 assertEquals(0.9f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
                 nextPlayer.clear()
-                assertFalse(rightNode.isVisible)
+                assertFalse(rightNode.enabled)
             }
         }
     }

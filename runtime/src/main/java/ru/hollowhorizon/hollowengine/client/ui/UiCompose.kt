@@ -16,6 +16,9 @@ import ru.hollowhorizon.hollowengine.client.ui.text.Shadow
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import kotlin.coroutines.CoroutineContext
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 typealias HollowUiContent = @Composable () -> Unit
 
@@ -37,7 +40,7 @@ private fun Modifier?.styleReferences(): List<UiStylesheetReference> = when (thi
     else -> emptyList()
 }
 
-private const val RecoveryWindowNanos = 2_000_000_000L
+private val RecoveryWindow = 2.seconds
 private const val MaxCrashRecoveriesInWindow = 5
 
 class HollowUiComposition(
@@ -52,19 +55,15 @@ class HollowUiComposition(
         ),
     )
 
-    @Volatile
     private var recomposer = Recomposer(scope.coroutineContext)
 
-    @Volatile
     private var applier = HollowUiApplier(rootNode)
 
-    @Volatile
     private var composition = Composition(applier, recomposer)
 
-    @Volatile
     private var lastContent: HollowUiContent? = null
 
-    private val failureTimestamps = ArrayDeque<Long>()
+    private val failureTimestamps = ArrayDeque<TimeMark>()
 
     private val recomposerJob: Job = scope.launch {
         while (isActive) {
@@ -81,7 +80,6 @@ class HollowUiComposition(
         }
     }
 
-    @Volatile
     private var observedChangeCount = recomposer.changeCount
 
     fun setContent(content: HollowUiContent): BoxNode {
@@ -121,11 +119,10 @@ class HollowUiComposition(
     }
 
     private fun recoverFromCrash(error: Throwable) {
-        val now = System.nanoTime()
-        while (failureTimestamps.isNotEmpty() && now - failureTimestamps.first() > RecoveryWindowNanos) {
+        while (failureTimestamps.isNotEmpty() && failureTimestamps.first().elapsedNow() > RecoveryWindow) {
             failureTimestamps.removeFirst()
         }
-        failureTimestamps.addLast(now)
+        failureTimestamps.addLast(TimeSource.Monotonic.markNow())
         val tooManyCrashes = failureTimestamps.size >= MaxCrashRecoveriesInWindow
 
         runCatching { composition.dispose() }

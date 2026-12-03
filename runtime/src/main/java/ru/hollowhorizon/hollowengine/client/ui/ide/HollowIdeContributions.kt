@@ -103,7 +103,7 @@ internal class HollowIdeContributions(
         }
         return HollowIdeExtensionPoints.PROJECT_ACTIONS.registrations.flatMap { registration ->
             registration.call(emptyList()) { it.actions(actionContext) }.map { action ->
-                HollowIdeProjectActionEntry(action.label.lang, action.icon) {
+                HollowIdeProjectActionEntry(action.label.lang, action.icon, id = action.id) {
                     registration.call(Unit) { action.run(actionContext) }
                 }
             }
@@ -144,5 +144,6 @@ internal class HollowIdeContributions(
 internal class HollowIdeProjectActionEntry(
     val label: String,
     val icon: String?,
+    val id: String = "",
     val run: () -> Unit,
 )

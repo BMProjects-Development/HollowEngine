@@ -82,28 +82,6 @@ internal val prefabOpListSerializer: KSerializer<List<PrefabOp>> by lazy {
     ListSerializer(PrefabOp.serializer())
 }
 
-/** Upgrades the old creation operation before decoding the current schema. */
-internal fun CompoundTag.upgradeLegacyMount(): CompoundTag? {
-    val mount = get("mount_prefab") as? CompoundTag ?: return null
-    val params = CompoundTag()
-    for (key in mount.allKeys) params.put(if (key == "prefab") "source" else key, checkNotNull(mount[key]))
-    return CompoundTag().apply { put("add_node", params) }
-}
-
-internal fun ListTag.upgradeLegacyMounts(): ListTag? {
-    var upgraded: ListTag? = null
-    for (index in indices) {
-        val entry = this[index]
-        val mount = (entry as? CompoundTag)?.upgradeLegacyMount()
-        if (mount != null && upgraded == null) {
-            upgraded = ListTag()
-            for (previous in 0 until index) upgraded.add(this[previous])
-        }
-        upgraded?.add(mount ?: entry)
-    }
-    return upgraded
-}
-
 internal val PrefabOp.targetPath: List<ScenePathSegment>
     get() = when (this) {
         is PrefabOp.AddNode -> parent

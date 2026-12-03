@@ -183,6 +183,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         sceneEditorTreeTarget(state, title)
     }
 
+    val currentPointer by rememberUpdatedState(LocalPointer.current)
     val emptyTimelineController = remember(file.path) { TimelineController(UndoHistory()) }
     PublishTimeline(
         source = source,
@@ -222,7 +223,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
                 if (input.repeat) return@onKeyInput
                 val session = state.animations.session
                 if (session != null && HollowKeys.INSERT_KEY.matches(input)) {
-                    state.keyMenu = state.pointerMenuRect()
+                    state.keyMenu = state.pointerMenuRect(currentPointer)
                     input.consume()
                 } else if (session != null && TimelineKeys.handlePlayback(
                         session.timeline,
@@ -378,6 +379,7 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
     val prefabDoc = state.prefabDocument
     val vfxDoc = state.vfxDocument
     val session = state.gizmo
+    val currentPointer by rememberUpdatedState(LocalPointer.current)
     var pressX by remember { mutableStateOf(0f) }
     var pressY by remember { mutableStateOf(0f) }
     var pressButton by remember { mutableStateOf(-1) }
@@ -422,7 +424,7 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
             if (input.repeat) return@onKeyInput
             val idle = !session.isBusy
             if (idle && activeSession != null && HollowKeys.INSERT_KEY.matches(input)) {
-                state.keyMenu = state.pointerMenuRect()
+                state.keyMenu = state.pointerMenuRect(currentPointer)
                 input.consume()
                 return@onKeyInput
             }
