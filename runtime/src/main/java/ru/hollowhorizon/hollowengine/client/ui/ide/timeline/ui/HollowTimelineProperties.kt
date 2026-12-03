@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 
 /**
  * What is selected on a timeline: the keys and their curve, or the work area.
@@ -136,7 +137,7 @@ private fun CurveSection(
                 }
             }
         }
-        if (keyframe.interpolation != KeyInterpolation.BEZIER) return@Section
+        if (keyframe.interpolation != CurveInterpolation.BEZIER) return@Section
 
         Text(TimelineLang.HANDLES.lang, modifier = Modifier.fontSize(9f).foreground(TimelineColors.Muted))
         PillFlow(id = "timeline-handle-modes") {

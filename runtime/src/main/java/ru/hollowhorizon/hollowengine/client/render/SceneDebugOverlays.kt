@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.common.colliders.EntityCollider
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.extension
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.sounds.outline
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
@@ -117,7 +118,22 @@ internal object SceneDebugOverlays {
         }
     }
 
+    private class BoneColorsCache : AutoCloseable {
+        var root: SceneObject? = null
+        var revision: Int = Int.MIN_VALUE
+        var colors: Map<String, Int> = emptyMap()
+
+        override fun close() {
+            root = null
+            colors = emptyMap()
+        }
+    }
+
     fun boneColors(root: SceneObject): Map<String, Int> {
+        val cache = root.scene.extension(::BoneColorsCache)
+        val revision = root.branchRevision
+        if (cache.root === root && cache.revision == revision) return cache.colors
+
         val colors = HashMap<String, Int>()
         val activeNodes = ArrayList<SceneObject>()
         visitActive(root) { node ->
@@ -139,6 +155,9 @@ internal object SceneDebugOverlays {
                 }
             }
         }
+        cache.root = root
+        cache.revision = revision
+        cache.colors = colors
         return colors
     }
 

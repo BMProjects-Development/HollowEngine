@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.history.SnapshotStep
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
+import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
@@ -36,9 +37,10 @@ class HollowIdeAnimatorDocument(bytes: ByteArray) : HollowIdeFileDocument, UndoO
     override var isModified by mutableStateOf(false)
         private set
 
+    private val changes = ChangeSignal()
+
     /** Bumped on every accepted edit, for anything that wants to react without diffing the animator. */
-    var revision by mutableStateOf(0)
-        private set
+    val revision: Int get() = changes.version
 
     /** What the editor keeps while the file stays open, such as where the view was, across tab switches. */
     private var editorState: Any? = null
@@ -68,7 +70,7 @@ class HollowIdeAnimatorDocument(bytes: ByteArray) : HollowIdeFileDocument, UndoO
     private fun apply(next: Animator) {
         animator = next
         isModified = true
-        revision++
+        changes.markChanged()
     }
 
     override fun encode(): ByteArray {
@@ -84,7 +86,7 @@ class HollowIdeAnimatorDocument(bytes: ByteArray) : HollowIdeFileDocument, UndoO
         if (!broken && !readOnly && animator == before) return
         history.clear()
         isModified = false
-        revision++
+        changes.markChanged()
     }
 
     override fun markSaved() {

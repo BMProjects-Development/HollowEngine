@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 import kotlin.math.abs
 
 private const val TimelineKeyframeSize = 10f
@@ -365,8 +366,8 @@ private fun KeyConnections(controller: TimelineController, row: TimelineRow, pxP
         val x = controller.timeX(first.time, pxPerSec)
         val width = (second.time - first.time) * pxPerSec
         if (width <= 1f) continue
-        val hold = first.interpolation == KeyInterpolation.CONSTANT
-        val spline = first.interpolation == KeyInterpolation.BEZIER
+        val hold = first.interpolation == CurveInterpolation.CONSTANT
+        val spline = first.interpolation == CurveInterpolation.BEZIER
         val thickness = if (spline) 3f else 2f
         Box(
             modifier = Modifier.position(x.px, (row.height * 0.5f - thickness * 0.5f).px).size(width.px, thickness.px)

@@ -1,11 +1,12 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.timeline
 
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
+import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 
 internal data class KeyframeState(
     val time: Float,
     val value: Float,
-    val interpolation: KeyInterpolation,
+    val interpolation: CurveInterpolation,
     val handleMode: HandleMode,
     val incoming: KeyTangent,
     val outgoing: KeyTangent,

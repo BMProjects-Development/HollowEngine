@@ -2,8 +2,8 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.HandleMode
-import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.KeyInterpolation
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.RotationMode
+import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 
 @Serializable
 enum class CutsceneNodeKind {
@@ -64,9 +64,9 @@ object CutsceneEnums {
     const val DEFAULT_ROTATION_MODE = "euler"
 
     private val interpolations = mapOf(
-        "constant" to KeyInterpolation.CONSTANT,
-        "linear" to KeyInterpolation.LINEAR,
-        DEFAULT_INTERPOLATION to KeyInterpolation.BEZIER,
+        "constant" to CurveInterpolation.CONSTANT,
+        "linear" to CurveInterpolation.LINEAR,
+        DEFAULT_INTERPOLATION to CurveInterpolation.BEZIER,
     )
 
     private val handles = mapOf(
@@ -81,9 +81,9 @@ object CutsceneEnums {
         "quaternion" to RotationMode.QUATERNION,
     )
 
-    fun interpolation(name: String): KeyInterpolation = interpolations[name] ?: KeyInterpolation.BEZIER
+    fun interpolation(name: String): CurveInterpolation = interpolations[name] ?: CurveInterpolation.BEZIER
 
-    fun nameOf(value: KeyInterpolation): String = interpolations.entries.first { it.value == value }.key
+    fun nameOf(value: CurveInterpolation): String = interpolations.entries.first { it.value == value }.key
 
     fun handleMode(name: String): HandleMode = handles[name] ?: HandleMode.AUTO
 

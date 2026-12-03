@@ -3,8 +3,8 @@ package ru.hollowhorizon.hollowengine.common.vfx
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
-import ru.hollowhorizon.hollowengine.common.animation.ColorGradient
-import ru.hollowhorizon.hollowengine.common.animation.Rgba
+import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
 
 /**
  * What a number in an effect may be driven by.
@@ -98,7 +98,7 @@ data class VfxVec3Value(
 sealed interface VfxColorValue {
     @Serializable
     @SerialName("solid")
-    data class Solid(val color: Rgba = Rgba.WHITE) : VfxColorValue
+    data class Solid(val color: Color = Color.WHITE) : VfxColorValue
 
     @Serializable
     @SerialName("gradient")

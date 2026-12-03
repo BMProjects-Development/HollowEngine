@@ -118,10 +118,7 @@ object VfxSamplers {
         is VfxColorValue.Gradient -> {
             val gradient = value.gradient
             val axis = axis(value.input)
-            VfxColorSampler { context, into ->
-                val stop = gradient.colorAt(axis.eval(context))
-                into.set(stop.r, stop.g, stop.b, stop.a)
-            }
+            VfxColorSampler { context, into -> gradient.colorAt(axis.eval(context), into) }
         }
 
         is VfxColorValue.Channels -> {

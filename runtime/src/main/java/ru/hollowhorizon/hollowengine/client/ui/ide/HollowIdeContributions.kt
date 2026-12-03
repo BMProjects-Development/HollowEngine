@@ -1,12 +1,10 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import net.minecraft.client.Minecraft
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoint
+import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.client.ui.docking.DockingState
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
@@ -27,9 +25,10 @@ internal class HollowIdeContributions(
     private val onLanguagesChanged: () -> Unit,
     private val onPreviewsChanged: () -> Unit,
 ) {
+    private val changes = ChangeSignal()
+
     /** Read by compositions that list contributions, so they are rebuilt when an addon comes or goes. */
-    var revision by mutableIntStateOf(0)
-        private set
+    val revision: Int get() = changes.version
 
     fun start() {
         HollowIdeExtensionPoints.FILE_TYPES.observeOnClient { change ->
@@ -56,7 +55,7 @@ internal class HollowIdeContributions(
         HollowIdeExtensionPoints.PANELS.registrations.firstOrNull { it.qualifiedId == id }?.toToolWindow()
 
     fun windowMenu(): List<HollowIdeToolWindow> {
-        revision
+        changes.observe()
         return HollowIdeExtensionPoints.PANELS.registrations
             .filter { it.value.showInWindowMenu }
             .map { it.toToolWindow() }
@@ -67,13 +66,13 @@ internal class HollowIdeContributions(
 
     @Composable
     fun PanelContent(id: String) {
-        revision
+        changes.observe()
         val panel = HollowIdeExtensionPoints.PANELS.registrations.firstOrNull { it.qualifiedId == id } ?: return
         panel.value.content(context)
     }
 
     fun menuItems(menu: HollowIdeMenu): List<UiDropdownItem> {
-        revision
+        changes.observe()
         return HollowIdeExtensionPoints.MENU_ITEMS.registrations
             .filter { it.value.menu == menu && it.call(false) { item -> item.isVisible(context) } }
             .mapIndexed { index, registration ->
@@ -95,7 +94,7 @@ internal class HollowIdeContributions(
     }
 
     fun projectActions(path: String, isDirectory: Boolean): List<HollowIdeProjectActionEntry> {
-        revision
+        changes.observe()
         val actionContext = object : HollowIdeProjectActionContext {
             override val ide: HollowIdeContext = context
             override val path: String = path
@@ -118,7 +117,7 @@ internal class HollowIdeContributions(
         observe { change ->
             Minecraft.getInstance().execute {
                 onChange(change)
-                revision++
+                changes.markChanged()
             }
         }
     }

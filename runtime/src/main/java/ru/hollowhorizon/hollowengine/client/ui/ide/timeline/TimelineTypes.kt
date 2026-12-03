@@ -172,11 +172,7 @@ internal object ColorChannelsPropertyType : PropertyType<FloatArray> {
 internal fun CurveKey.toEditor(): Keyframe = Keyframe(
     time = time,
     value = value,
-    interpolation = when (interpolation) {
-        CurveInterpolation.CONSTANT -> KeyInterpolation.CONSTANT
-        CurveInterpolation.LINEAR -> KeyInterpolation.LINEAR
-        CurveInterpolation.BEZIER -> KeyInterpolation.BEZIER
-    },
+    interpolation = interpolation,
     handleMode = HandleMode.FREE,
     incoming = KeyTangent(inTime, inValue),
     outgoing = KeyTangent(outTime, outValue),
@@ -188,11 +184,7 @@ internal fun Keyframe.toStored(curve: ChannelCurve): CurveKey {
     return CurveKey(
         time = time,
         value = value,
-        interpolation = when (interpolation) {
-            KeyInterpolation.CONSTANT -> CurveInterpolation.CONSTANT
-            KeyInterpolation.LINEAR -> CurveInterpolation.LINEAR
-            KeyInterpolation.BEZIER -> CurveInterpolation.BEZIER
-        },
+        interpolation = interpolation,
         inTime = tangents.incoming.time,
         inValue = tangents.incoming.value,
         outTime = tangents.outgoing.time,

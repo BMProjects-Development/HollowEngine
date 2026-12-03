@@ -96,17 +96,21 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             val context = owner.scene.context
             if (!next) {
                 suspend(owner, id, context, failures)
-            } else if (!failures.capture {
-                lifecycle?.activate()
-                context.onComponentStateChanged(owner, id, data, ComponentActivity.ACTIVE)
-            }) {
-                active = false
-                enabled = false
-                suspend(owner, id, context, failures)
+            } else {
+                owner.scene.trackActiveComponent(data::class, owner, id)
+                if (!failures.capture {
+                    lifecycle?.activate()
+                    context.onComponentStateChanged(owner, id, data, ComponentActivity.ACTIVE)
+                }) {
+                    active = false
+                    enabled = false
+                    suspend(owner, id, context, failures)
+                }
             }
         }
 
         private fun suspend(owner: ComponentOwner, id: UUID, context: SceneContext, failures: SceneFailures) {
+            owner.scene.untrackActiveComponent(data::class, owner, id)
             failures.capture { lifecycle?.suspend() }
             failures.capture { context.onComponentStateChanged(owner, id, data, ComponentActivity.SUSPENDED) }
         }

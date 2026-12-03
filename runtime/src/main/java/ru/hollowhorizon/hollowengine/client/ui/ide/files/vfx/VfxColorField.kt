@@ -7,9 +7,9 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
-import ru.hollowhorizon.hollowengine.common.animation.ColorGradient
-import ru.hollowhorizon.hollowengine.common.animation.ColorGradientStop
-import ru.hollowhorizon.hollowengine.common.animation.Rgba
+import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
+import ru.hollowhorizon.hollowengine.common.utils.ColorGradientStop
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 /**
@@ -35,7 +35,7 @@ fun VfxColorRow(
 
     if (driven != null) {
         val authored = value.constants()
-        val shown = Rgba(
+        val shown = Color(
             if (driven.drives(0)) driven.value(0) else authored[0],
             if (driven.drives(1)) driven.value(1) else authored[1],
             if (driven.drives(2)) driven.value(2) else authored[2],
@@ -66,7 +66,7 @@ fun VfxColorRow(
                     value = shown.toUi(),
                     onValueChange = { picked ->
                         val was = shown.channels()
-                        val now = picked.toRgba().channels()
+                        val now = picked.toColor().channels()
                         driven.write(now.indices.filter { now[it] != was[it] }.associateWith { now[it] })
                     },
                 )
@@ -113,7 +113,7 @@ fun VfxColorRow(
         when (value) {
             is VfxColorValue.Solid -> ColorPicker(
                 value = value.color.toUi(),
-                onValueChange = { onChange(VfxColorValue.Solid(it.toRgba())) },
+                onValueChange = { onChange(VfxColorValue.Solid(it.toColor())) },
             )
 
             is VfxColorValue.Gradient -> GradientEditor(value, onChange)
@@ -133,7 +133,7 @@ private fun GradientEditor(value: VfxColorValue.Gradient, onChange: (VfxColorVal
             InspectorButton(vfxText("stop_add")) {
                 val last = value.gradient.stops.lastOrNull()
                 val position = ((last?.position ?: 0f) + 0.25f).coerceAtMost(1f)
-                val stops = value.gradient.stops + ColorGradientStop(position, last?.color ?: Rgba.WHITE)
+                val stops = value.gradient.stops + ColorGradientStop(position, last?.color ?: Color.WHITE)
                 onChange(value.copy(gradient = ColorGradient(stops.sortedBy { it.position })))
             }
         }
@@ -178,7 +178,7 @@ private fun GradientEditor(value: VfxColorValue.Gradient, onChange: (VfxColorVal
                     onChange(
                         value.copy(
                             gradient = value.gradient.withStop(
-                                editing, stop.copy(color = picked.toRgba())
+                                editing, stop.copy(color = picked.toColor())
                             )
                         )
                     )
@@ -280,11 +280,11 @@ private fun ColorGradient.withStop(index: Int, stop: ColorGradientStop): ColorGr
 
 private fun ColorGradient.withoutStop(index: Int): ColorGradient = ColorGradient(stops.filterIndexed { at, _ -> at != index })
 
-internal fun Rgba.toUi(): UiColor = UiColor(r, g, b, a)
+internal fun Color.toUi(): UiColor = UiColor(r, g, b, a)
 
-internal fun UiColor.toRgba(): Rgba = Rgba(red, green, blue, alpha)
+internal fun UiColor.toColor(): Color = Color(red, green, blue, alpha)
 
-private fun Rgba.channels(): FloatArray = floatArrayOf(r, g, b, a)
+private fun Color.channels(): FloatArray = floatArrayOf(r, g, b, a)
 
 private const val PaletteWidth = 26f
 private const val RemoveIcon = "hollowengine:textures/gui/icons/vfx/remove.svg"

@@ -2,13 +2,19 @@ package ru.hollowhorizon.hollowengine.common.animation
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.abs
 
-/** How the segment starting at a key reaches the next one; mirrors the timeline editor modes. */
+/** How the segment starting at a key reaches the next one. */
 @Serializable
 enum class CurveInterpolation {
-    CONSTANT, LINEAR, BEZIER,
+    /** Holds the value until the next key, then jumps (step interpolation). */
+    CONSTANT,
+
+    /** A straight line, no handles involved (linear interpolation). */
+    LINEAR,
+
+    /** Follows the cubic spline described by the two keys' facing handles. */
+    BEZIER,
 }
 
 /**
@@ -52,56 +58,84 @@ data class AnimCurve(val keys: List<CurveKey> = emptyList()) {
         return when (start.interpolation) {
             CurveInterpolation.CONSTANT -> start.value
             CurveInterpolation.LINEAR -> start.value + (end.value - start.value) * ((time - start.time) / span)
-            CurveInterpolation.BEZIER -> bezier(start, end, span, time)
+            CurveInterpolation.BEZIER -> sampleBezierSegment(
+                startTime = start.time,
+                startValue = start.value,
+                outTime = start.outTime,
+                outValue = start.outValue,
+                endTime = end.time,
+                endValue = end.value,
+                inTime = end.inTime,
+                inValue = end.inValue,
+                time = time,
+            )
         }
-    }
-
-    private fun bezier(start: CurveKey, end: CurveKey, span: Float, time: Float): Float {
-        val outLength = start.outTime.coerceAtLeast(0f)
-        val inLength = (-end.inTime).coerceAtLeast(0f)
-        val total = outLength + inLength
-        val scale = if (total > span) span / total else 1f
-
-        val p1 = start.value + start.outValue * scale
-        val p2 = end.value + end.inValue * scale
-        val x1 = start.time + outLength * scale
-        val x2 = end.time - inLength * scale
-
-        return cubic(start.value, p1, p2, end.value, solve(start.time, x1, x2, end.time, time))
-    }
-
-    private fun solve(x0: Float, x1: Float, x2: Float, x3: Float, time: Float): Float {
-        var s = ((time - x0) / (x3 - x0)).coerceIn(0f, 1f)
-        repeat(NEWTON_STEPS) {
-            val error = cubic(x0, x1, x2, x3, s) - time
-            if (abs(error) <= EPSILON) return s
-            val slope = slope(x0, x1, x2, x3, s)
-            if (abs(slope) <= EPSILON) return@repeat
-            s = (s - error / slope).coerceIn(0f, 1f)
-        }
-        var low = 0f
-        var high = 1f
-        repeat(BISECTION_STEPS) {
-            s = (low + high) * 0.5f
-            if (cubic(x0, x1, x2, x3, s) < time) low = s else high = s
-        }
-        return s
-    }
-
-    private fun cubic(a: Float, b: Float, c: Float, d: Float, s: Float): Float {
-        val inverse = 1f - s
-        return inverse * inverse * inverse * a + 3f * inverse * inverse * s * b + 3f * inverse * s * s * c + s * s * s * d
-    }
-
-    private fun slope(a: Float, b: Float, c: Float, d: Float, s: Float): Float {
-        val inverse = 1f - s
-        return 3f * inverse * inverse * (b - a) + 6f * inverse * s * (c - b) + 3f * s * s * (d - c)
     }
 
     companion object {
         private const val EPSILON = 1.0e-5f
         private const val NEWTON_STEPS = 8
         private const val BISECTION_STEPS = 24
+
+        /** Samples one cubic Bezier segment defined by key times, values, and curve-space tangent offsets. */
+        fun sampleBezierSegment(
+            startTime: Float,
+            startValue: Float,
+            outTime: Float,
+            outValue: Float,
+            endTime: Float,
+            endValue: Float,
+            inTime: Float,
+            inValue: Float,
+            time: Float,
+        ): Float {
+            val span = endTime - startTime
+            if (span <= EPSILON) return endValue
+            if (time <= startTime) return startValue
+            if (time >= endTime) return endValue
+
+            val outLength = outTime.coerceAtLeast(0f)
+            val inLength = (-inTime).coerceAtLeast(0f)
+            val total = outLength + inLength
+            val scale = if (total > span) span / total else 1f
+
+            val p1 = startValue + outValue * scale
+            val p2 = endValue + inValue * scale
+            val x1 = startTime + outLength * scale
+            val x2 = endTime - inLength * scale
+
+            return cubic(startValue, p1, p2, endValue, solveForTime(startTime, x1, x2, endTime, time))
+        }
+
+        private fun solveForTime(x0: Float, x1: Float, x2: Float, x3: Float, time: Float): Float {
+            var s = ((time - x0) / (x3 - x0)).coerceIn(0f, 1f)
+            repeat(NEWTON_STEPS) {
+                val error = cubic(x0, x1, x2, x3, s) - time
+                if (abs(error) <= EPSILON) return s
+                val slope = cubicSlope(x0, x1, x2, x3, s)
+                if (abs(slope) <= EPSILON) return@repeat
+                s = (s - error / slope).coerceIn(0f, 1f)
+            }
+            if (abs(cubic(x0, x1, x2, x3, s) - time) <= EPSILON) return s
+
+            var low = 0f
+            var high = 1f
+            repeat(BISECTION_STEPS) {
+                s = (low + high) * 0.5f
+                if (cubic(x0, x1, x2, x3, s) < time) low = s else high = s
+            }
+            return s
+        }
+
+        private fun cubic(a: Float, b: Float, c: Float, d: Float, s: Float): Float {
+            val inverse = 1f - s
+            return inverse * inverse * inverse * a + 3f * inverse * inverse * s * b + 3f * inverse * s * s * c + s * s * s * d
+        }
+
+        private fun cubicSlope(a: Float, b: Float, c: Float, d: Float, s: Float): Float {
+            val inverse = 1f - s
+            return 3f * inverse * inverse * (b - a) + 6f * inverse * s * (c - b) + 3f * s * s * (d - c)
+        }
 
         /** A curve that holds [value] for its whole span. */
         fun flat(value: Float): AnimCurve = AnimCurve(listOf(CurveKey(0f, value), CurveKey(1f, value)))
@@ -117,52 +151,3 @@ data class TrackCurve(
     val visible: Boolean = true,
     val keys: List<CurveKey> = emptyList(),
 )
-
-/** A color as serialized in curves, gradients, and VFX data. */
-@Serializable
-data class Rgba(val r: Float = 1f, val g: Float = 1f, val b: Float = 1f, val a: Float = 1f) {
-    companion object {
-        val WHITE = Rgba()
-
-        fun of(color: Color) = Rgba(color.r, color.g, color.b, color.a)
-    }
-}
-
-@Serializable
-data class ColorGradientStop(val position: Float = 0f, val color: Rgba = Rgba.WHITE)
-
-/** Color over a normalized axis. Stops are kept sorted by the editor and sampled linearly. */
-@Serializable
-data class ColorGradient(val stops: List<ColorGradientStop> = emptyList()) {
-    fun colorAt(position: Float, fallback: Rgba = Rgba.WHITE): Rgba {
-        if (stops.isEmpty()) return fallback
-        val first = stops.first()
-        if (stops.size == 1 || position <= first.position) return first.color
-        val last = stops.last()
-        if (position >= last.position) return last.color
-
-        var index = 0
-        while (index < stops.lastIndex && stops[index + 1].position <= position) index++
-        val start = stops[index]
-        val end = stops[index + 1]
-        val span = end.position - start.position
-        if (span <= 1.0e-5f) return end.color
-
-        val t = (position - start.position) / span
-        return Rgba(
-            start.color.r + (end.color.r - start.color.r) * t,
-            start.color.g + (end.color.g - start.color.g) * t,
-            start.color.b + (end.color.b - start.color.b) * t,
-            start.color.a + (end.color.a - start.color.a) * t,
-        )
-    }
-
-    companion object {
-        fun fade(color: Rgba = Rgba.WHITE) = ColorGradient(
-            listOf(
-                ColorGradientStop(0f, color),
-                ColorGradientStop(1f, color.copy(a = 0f)),
-            )
-        )
-    }
-}
