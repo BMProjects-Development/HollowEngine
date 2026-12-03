@@ -24,7 +24,6 @@ internal fun HollowIdeProjectContextMenu(
     onPaste: (String) -> Unit,
     onShowInExplorer: (String) -> Unit,
     onDelete: (String) -> Unit,
-    onOverrideAnimation: (String) -> Unit = {},
     onDismiss: () -> Unit,
     contributedActions: (ProjectContextMenu) -> List<HollowIdeProjectActionEntry> = { emptyList() },
 ) {
@@ -40,14 +39,17 @@ internal fun HollowIdeProjectContextMenu(
         onDismiss = onDismiss,
     ) {
         if (menu.isVirtual) {
-            if (HollowIdeVirtualSubfiles.isVirtualSubfilePath(menu.path)) {
+            contributedActions(menu).forEach { action ->
                 ProjectMenuItem(
-                    "hollowengine.gui.ide.project.override_animation".lang,
+                    action.label,
                     "",
-                    ProjectMenuIcons.NEW_FILE,
+                    action.icon,
                     closeScripts,
-                    id = "project-override-animation",
-                ) { onOverrideAnimation(menu.path) }
+                    id = action.id.takeIf(String::isNotEmpty)?.let { "project-action-$it" },
+                ) {
+                    onDismiss()
+                    action.run()
+                }
             }
             ProjectMenuItem(
                 "hollowengine.gui.ide.project.copy_path".lang,
@@ -104,7 +106,13 @@ internal fun HollowIdeProjectContextMenu(
             "Delete", HollowKeys.DELETE.shortcut.orEmpty(), ProjectMenuIcons.DELETE, closeScripts
         ) { onDelete(menu.path) }
         contributedActions(menu).forEach { action ->
-            ProjectMenuItem(action.label, "", action.icon, closeScripts) {
+            ProjectMenuItem(
+                action.label,
+                "",
+                action.icon,
+                closeScripts,
+                id = action.id.takeIf(String::isNotEmpty)?.let { "project-action-$it" },
+            ) {
                 onDismiss()
                 action.run()
             }
@@ -270,7 +278,7 @@ internal fun HollowIdeFileOperationResult.notifyFailure() {
 }
 
 /** The icons of the project menu, drawn in the family of the rest of the IDE. */
-private object ProjectMenuIcons {
+internal object ProjectMenuIcons {
     private const val ROOT = "hollowengine:textures/gui/icons/actions/"
 
     const val NEW_FILE = ROOT + "new_file.svg"

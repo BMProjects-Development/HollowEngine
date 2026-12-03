@@ -178,6 +178,7 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
             MontageBoneGizmoTarget(session, node)
         }
     }
+    val currentPointer by rememberUpdatedState(LocalPointer.current)
     val cameraTurn = remember(viewer) { OrbitCameraTurn(viewer) }
     var pressX by remember(viewer) { mutableStateOf(0f) }
     var pressY by remember(viewer) { mutableStateOf(0f) }
@@ -189,7 +190,7 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
             .onKeyInput { input ->
                 val keying = !readOnly && !input.repeat && HollowKeys.INSERT_KEY.matches(input)
                 if (keying) {
-                    state.keyMenu = state.pointerMenuRect()
+                    state.keyMenu = state.pointerMenuRect(currentPointer)
                     input.consume()
                 } else if (!input.repeat && TimelineKeys.handlePlayback(session.timeline, input.key, input.modifiers)) {
                     input.consume()
@@ -218,7 +219,7 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
                 .onKeyInput { input ->
                     if (input.repeat) return@onKeyInput
                     if (!readOnly && !gizmo.isBusy && HollowKeys.INSERT_KEY.matches(input)) {
-                        state.keyMenu = state.pointerMenuRect()
+                        state.keyMenu = state.pointerMenuRect(currentPointer)
                         input.consume()
                         return@onKeyInput
                     }
@@ -525,8 +526,8 @@ internal class MontageEditorState(val document: HollowIdeAnimationDocument, val 
     fun componentLabelFor(key: MontageComponentKey): String =
         session.componentEntry(key)?.let { componentLabel(it.spec) } ?: key.id.toString()
 
-    fun pointerMenuRect(): UiRect {
-        HollowIdeOverlay.pointerPosition()?.let { (px, py) -> return UiRect(px, py, 0f, 0f) }
+    fun pointerMenuRect(pointer: UiPointer = UiPointer.Unknown): UiRect {
+        if (pointer.isKnown) return UiRect(pointer.x, pointer.y, 0f, 0f)
         val x = if (pointerX.isFinite()) viewportRect.x + pointerX else viewportRect.x + viewportRect.width * 0.5f
         val y = if (pointerY.isFinite()) viewportRect.y + pointerY else viewportRect.y + viewportRect.height * 0.5f
         return UiRect(x, y, 0f, 0f)

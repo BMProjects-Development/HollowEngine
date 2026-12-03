@@ -91,7 +91,7 @@ class ModelInstanceIsolationTests {
             key, AnimationAsset(
                 duration = 1f, nodes = listOf(
                     NodeAnimationTrack(
-                        "Root", NodeTrackProperty.VISIBLE, listOf(
+                        "Root", NodeTrackProperty.ENABLED, listOf(
                             TrackCurve(0, keys = listOf(CurveKey(0f, 0f), CurveKey(0.9f, 1f), CurveKey(1f, 0f)))
                         )
                     ),
@@ -110,26 +110,26 @@ class ModelInstanceIsolationTests {
         )
         driver.animator.add(layer)
         driver.update(mount, at(0), frame = 0L)
-        assertFalse(node.isVisible)
-        assertTrue(node.isActive)
+        assertFalse(node.enabled)
+        assertFalse(node.isActive)
 
-        node.isVisible = true
-        assertTrue(node.isVisible)
+        node.setEnabled(true)
+        assertTrue(node.enabled)
         driver.update(mount, at(5), frame = 1L)
-        assertFalse(node.isVisible)
+        assertFalse(node.enabled)
 
         driver.update(mount, at(19), frame = 2L)
-        assertTrue(node.isVisible)
+        assertTrue(node.enabled)
         driver.update(mount, at(22), frame = 3L)
         driver.update(mount, at(24), frame = 4L)
-        assertFalse(node.isVisible)
+        assertFalse(node.enabled)
 
         val show = "$key/show"
         AnimationAssets.put(
             show, AnimationAsset(
                 duration = 1f, nodes = listOf(
                     NodeAnimationTrack(
-                        "Root", NodeTrackProperty.VISIBLE, listOf(
+                        "Root", NodeTrackProperty.ENABLED, listOf(
                             TrackCurve(0, keys = listOf(CurveKey(0f, 1f)))
                         )
                     ),
@@ -147,7 +147,7 @@ class ModelInstanceIsolationTests {
             )
         )
         driver.update(mount, at(26), frame = 5L)
-        assertTrue(node.isVisible)
+        assertTrue(node.enabled)
         mount.close()
     }
 

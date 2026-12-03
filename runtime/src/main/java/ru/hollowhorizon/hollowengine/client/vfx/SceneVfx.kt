@@ -4,19 +4,13 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.LightTexture
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec3
-import org.joml.Matrix4d
 import org.joml.Matrix4dc
 import org.joml.Matrix4f
-import org.joml.Quaternionf
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
+import ru.hollowhorizon.hollowengine.client.scene.WorldSceneSystem
+import ru.hollowhorizon.hollowengine.client.scene.WorldSceneSystems
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
-import ru.hollowhorizon.hollowengine.common.colliders.hostPosition
-import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
-import ru.hollowhorizon.hollowengine.common.events.ClientOnly
-import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
-import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
-import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
@@ -25,6 +19,8 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.*
 import kotlin.math.ceil
 import kotlin.random.Random
+import kotlin.time.DurationUnit
+import kotlin.time.TimeSource
 
 internal val Scene.vfxEffects: SceneVfxEffects?
     get() = extensionOrNull()
@@ -36,7 +32,7 @@ internal val Scene.vfxEffects: SceneVfxEffects?
  * decals, sounds, camera shakes, sky/post passes) directly on its owning [SceneObject] — without
  * needing a separate controller component.
  */
-class SceneVfxEffects : AutoCloseable {
+class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
     private val registered = LinkedHashSet<VfxBehaviorComponent<*>>()
     private val activeBehaviors = LinkedHashSet<VfxBehaviorComponent<*>>()
     private var orderedBehaviors: List<VfxBehaviorComponent<*>> = emptyList()
@@ -122,7 +118,12 @@ class SceneVfxEffects : AutoCloseable {
             }
         }
 
-    internal fun scene(): Scene? = registered.firstOrNull()?.owner?.scene
+    override fun shouldRemove(): Boolean = !hasDraws
+
+    override fun updateWorld(scene: Scene, host: Entity, sceneToWorld: Matrix4dc, cameraPosition: Vec3) {
+        if (host.isRemoved) return
+        updateWorld(sceneToWorld, cameraPosition)
+    }
 
     fun register(behavior: VfxBehaviorComponent<*>) {
         val wasInactive = activeBehaviors.isEmpty()
@@ -135,7 +136,7 @@ class SceneVfxEffects : AutoCloseable {
         } else {
             behavior.runtime = this
         }
-        if (wasInactive) ActiveSceneVfx.register(this)
+        if (wasInactive) ActiveSceneVfx.register(behavior.owner.scene, this)
     }
 
     internal fun onBehaviorSuspended(behavior: VfxBehaviorComponent<*>) {
@@ -345,7 +346,7 @@ class SceneVfxEffects : AutoCloseable {
     fun updatePreview(seconds: Float?, viewCamera: Vec3 = Vec3.ZERO) {
         environment = PreviewFloor
         if (seconds == null) {
-            val now = (System.nanoTime() - PreviewEpoch) / NANOS_PER_TICK
+            val now = PreviewEpoch.elapsedNow().toDouble(DurationUnit.SECONDS).toFloat() * TICKS_PER_SECOND
             val dt = when {
                 lastPreviewTime.isNaN() -> 0f
                 else -> ((now - lastPreviewTime) / TICKS_PER_SECOND).coerceIn(0f, MAX_STEP_SECONDS)
@@ -437,46 +438,13 @@ class SceneVfxEffects : AutoCloseable {
     }
 }
 
-/** Self-contained update loop for all active world [SceneVfxEffects]. */
-@ClientOnly
+/** Registry facade for all active world [SceneVfxEffects]. */
 internal object ActiveSceneVfx {
-    private val systems = Collections.newSetFromMap(IdentityHashMap<SceneVfxEffects, Boolean>())
-    private val sceneToWorld = Matrix4d()
-    private val rotation = Quaternionf()
+    val activeCount: Int get() = WorldSceneSystems.activeCountOf(SceneVfxEffects::class.java)
 
-    val activeCount: Int get() = systems.size
+    fun register(scene: Scene, vfx: SceneVfxEffects) = WorldSceneSystems.register(scene, vfx)
 
-    fun register(vfx: SceneVfxEffects) {
-        systems.add(vfx)
-    }
-
-    fun unregister(vfx: SceneVfxEffects) {
-        systems.remove(vfx)
-    }
-
-    @SubscribeEvent(5)
-    fun onUpdateVfx(event: RenderLevelStageEvent) {
-        if (event.stage != RenderStage.AFTER_SKY || systems.isEmpty()) return
-        val level = Minecraft.getInstance().level ?: return
-        for (vfx in systems.toList()) {
-            if (!vfx.hasDraws) {
-                systems.remove(vfx)
-                continue
-            }
-            val scene = vfx.scene() ?: continue
-            if (scene.isClosed) {
-                systems.remove(vfx)
-                continue
-            }
-            val host = scene.context.capability(Entity::class) ?: continue
-            if (host.level() !== level || host.isRemoved) continue
-            val position = hostPosition(host, event.partialTick)
-            val hostRot = hostRotation(host, event.partialTick)
-            sceneToWorld.translation(position.x, position.y, position.z)
-                .rotate(rotation.set(hostRot.x, hostRot.y, hostRot.z, hostRot.w))
-            vfx.updateWorld(sceneToWorld, event.camera.position)
-        }
-    }
+    fun unregister(vfx: SceneVfxEffects) = WorldSceneSystems.unregister(vfx)
 }
 
 /** One placed VFX behavior, already simulated, with the scene-to-view placement matrix. */
@@ -485,5 +453,4 @@ class VfxRenderEntry(val behavior: VfxBehaviorComponent<*>, val placement: Matri
 /** The ground of an effect played in a preview: the floor the scene stands on, at its origin. */
 private val PreviewFloor = VfxPlaneEnvironment()
 
-private const val NANOS_PER_TICK = 50_000_000f
-private val PreviewEpoch = System.nanoTime()
+private val PreviewEpoch = TimeSource.Monotonic.markNow()

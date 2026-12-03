@@ -386,7 +386,7 @@ internal class MontageTimelineSession(
             val track = timeline.addProperty(
                 path,
                 when (property) {
-                    NodeTrackProperty.VISIBLE -> AnimProperty(id, name, TogglePropertyType, rest)
+                    NodeTrackProperty.ENABLED -> AnimProperty(id, name, TogglePropertyType, rest)
                     NodeTrackProperty.ROTATION -> AnimProperty(
                         id, name, RotationPropertyType(RotationMode.EULER), Vec3f(rest, rest, rest)
                     )
@@ -398,18 +398,18 @@ internal class MontageTimelineSession(
         }
     }
 
-    /** Whether the montage draws [bone] at the playhead. */
+    /** Whether [bone] is enabled in the montage at the playhead. */
     fun isBoneShown(bone: String): Boolean {
         if (holding) heldVisibility[bone]?.let { return it }
-        val track = propertyOf(boneId(bone, NodeTrackProperty.VISIBLE)) ?: return true
+        val track = propertyOf(boneId(bone, NodeTrackProperty.ENABLED)) ?: return true
         @Suppress("UNCHECKED_CAST") return (track as AnimProperty<Float>).valueAt(timeline.currentTime) >= 0.5f
     }
 
-    /** Keys whether [bone] is drawn at the playhead. */
+    /** Keys whether [bone] is enabled at the playhead. */
     fun keyBoneShown(bone: String, shown: Boolean) {
         if (!timeline.isRecording) return
         touchBone(bone)
-        val track = propertyOf(boneId(bone, NodeTrackProperty.VISIBLE)) ?: return
+        val track = propertyOf(boneId(bone, NodeTrackProperty.ENABLED)) ?: return
         heldVisibility.remove(bone)
         val was = if (isBoneShown(bone)) 1f else 0f
         val now = if (shown) 1f else 0f
@@ -566,7 +566,7 @@ internal class MontageTimelineSession(
                 NodeTrackProperty.POSITION -> held.position
                 NodeTrackProperty.ROTATION -> held.rotation.eulerDegreesXyz()
                 NodeTrackProperty.SCALE -> held.scale
-                NodeTrackProperty.VISIBLE, NodeTrackProperty.WEIGHTS -> Vec3f.ZERO
+                NodeTrackProperty.ENABLED, NodeTrackProperty.WEIGHTS -> Vec3f.ZERO
             }
             val keyed = keyedValue(bone, property)
             abs(heldValue.x - keyed.x) > EPSILON || abs(heldValue.y - keyed.y) > EPSILON || abs(heldValue.z - keyed.z) > EPSILON
@@ -601,14 +601,14 @@ internal class MontageTimelineSession(
 
     fun toggleBone(bone: String, property: NodeTrackProperty) {
         touchBone(bone)
-        val values = if (property == NodeTrackProperty.VISIBLE) {
+        val values = if (property == NodeTrackProperty.ENABLED) {
             floatArrayOf(if (isBoneShown(bone)) 1f else 0f)
         } else {
             val current = boneValue(bone, property)
             floatArrayOf(current.x, current.y, current.z)
         }
         toggle(boneId(bone, property), values)
-        if (property == NodeTrackProperty.VISIBLE && isBoneAnimated(bone, property)) {
+        if (property == NodeTrackProperty.ENABLED && isBoneAnimated(bone, property)) {
             heldVisibility.remove(bone)
         } else if (!hasHeldBone(bone)) {
             heldBones.remove(bone)
@@ -701,7 +701,7 @@ internal class MontageTimelineSession(
                 )
             } + heldVisibility.map { (bone, shown) ->
                 val flag = if (shown) 1f else 0f
-                fixedTrack(bone, NodeTrackProperty.VISIBLE, Vec3f(flag, flag, flag))
+                fixedTrack(bone, NodeTrackProperty.ENABLED, Vec3f(flag, flag, flag))
             }
             val replaced = held.mapTo(HashSet()) { it.node to it.property }
             result = result.copy(nodes = result.nodes.filterNot { (it.node to it.property) in replaced } + held)

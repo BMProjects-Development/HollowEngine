@@ -163,7 +163,7 @@ internal object LegacyVfxMigration {
                         node = nodeName,
                         property = nodeProp,
                         curves = curve.curves,
-                        absoluteOrigin = nodeProp != NodeTrackProperty.VISIBLE,
+                        absoluteOrigin = nodeProp != NodeTrackProperty.ENABLED,
                         path = path,
                     )
                 } else {
@@ -332,7 +332,7 @@ internal object LegacyVfxMigration {
                     node = targetNode.name,
                     property = nodeProperty,
                     curves = track.curves,
-                    absoluteOrigin = nodeProperty != NodeTrackProperty.VISIBLE,
+                    absoluteOrigin = nodeProperty != NodeTrackProperty.ENABLED,
                     path = path,
                 )
                 continue
@@ -361,7 +361,7 @@ internal object LegacyVfxMigration {
         "transform.position" -> NodeTrackProperty.POSITION
         "transform.rotation" -> NodeTrackProperty.ROTATION
         "transform.scale" -> NodeTrackProperty.SCALE
-        "enabled" -> NodeTrackProperty.VISIBLE
+        "enabled" -> NodeTrackProperty.ENABLED
         else -> null
     }
 

@@ -331,7 +331,7 @@ class SceneModelsTest {
                             ),
                             NodeAnimationTrack(
                                 node = "panel",
-                                property = NodeTrackProperty.VISIBLE,
+                                property = NodeTrackProperty.ENABLED,
                                 curves = listOf(
                                     TrackCurve(0, keys = listOf(CurveKey(0f, 0f, CurveInterpolation.LINEAR))),
                                 ),
@@ -361,7 +361,7 @@ class SceneModelsTest {
                 val plainRuntime = assertNotNull(plainRoot.sceneAnimatorComponent())
                 plainRuntime.advance(AnimatorEvaluationContext().apply { gameTime = 0.5f }, frame = 10L)
                 assertEquals(5f, panel.localTransform.translation.x, 1e-4f)
-                assertFalse(panel.isVisible)
+                assertFalse(panel.enabled)
                 assertEquals(2.5f, (panel.component(panelColliderId) as Collider).offset.y, 1e-4f)
 
                 plainRuntime.advance(AnimatorEvaluationContext().apply { gameTime = 1.0f }, frame = 11L)

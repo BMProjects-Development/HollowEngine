@@ -19,6 +19,8 @@ import ru.hollowhorizon.hollowengine.common.playback.PlaybackSections
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackStep
 import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.migration.upgradeLegacyMount
+import ru.hollowhorizon.hollowengine.common.scene.migration.upgradeLegacyMountJson
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
@@ -76,7 +78,7 @@ data class AnimationWindow(val start: Float = 0f, val end: Float? = null) {
 /** A prefab/scene operation active during [windows] of an animation (non-persisted runtime effect). */
 @Serializable
 data class AnimationSceneOp(
-    @Serializable(with = PrefabOpAnimationSerializer::class) val op: PrefabOp,
+    @Serializable(with = PrefabOpJsonSerializer::class) val op: PrefabOp,
     val windows: List<AnimationWindow> = listOf(AnimationWindow()),
 ) {
     fun isActive(time: Float): Boolean = windows.any { it.contains(time) }
@@ -93,8 +95,8 @@ enum class NodeTrackProperty(val rest: Float) {
 
     SCALE(1f),
 
-    /** Whether the node, and what hangs under it, is visible/enabled: shown from 0.5 up. */
-    VISIBLE(1f),
+    /** Whether the node, and what hangs under it, is enabled: enabled from 0.5 up. */
+    ENABLED(1f),
 
     /** Morph target weights (one curve channel per morph target index). */
     WEIGHTS(0f),
@@ -131,8 +133,8 @@ data class NodeAnimationTrack(
         }
     }
 
-    /** Sampled visibility/enabled flag at [time]. */
-    fun visibleAt(time: Float): Boolean {
+    /** Sampled enabled flag at [time] (`true` from 0.5 up). */
+    fun enabledAt(time: Float): Boolean {
         val value = curves.firstOrNull { it.channel == 0 && it.visible }?.keys?.takeIf { it.isNotEmpty() }
             ?.let { AnimCurve(it).valueAt(time, property.rest, stepped = true) } ?: property.rest
         return value >= 0.5f
@@ -152,7 +154,11 @@ data class PropertyAnimationTrack(
     val curves: List<TrackCurve> = emptyList(),
 )
 
-private object PrefabOpAnimationSerializer : KSerializer<PrefabOp> {
+/**
+ * Adapts [PrefabOp]'s Minecraft [CompoundTag] fields to/from SNBT strings when encoding `.anim` files as JSON,
+ * while delegating NBT and binary formats directly to [PrefabOp.serializer].
+ */
+private object PrefabOpJsonSerializer : KSerializer<PrefabOp> {
     private val delegate = PrefabOp.serializer()
     private val pathSerializer = ListSerializer(ScenePathSegment.serializer())
 
@@ -232,17 +238,18 @@ private object PrefabOpAnimationSerializer : KSerializer<PrefabOp> {
         }
         if (decoder !is JsonDecoder) return delegate.deserialize(decoder)
         val json = decoder.json
-        val obj = decoder.decodeJsonElement() as? JsonObject
+        val rawObj = decoder.decodeJsonElement() as? JsonObject
             ?: throw SerializationException("Expected JSON object for PrefabOp")
+        val obj = rawObj.upgradeLegacyMountJson() ?: rawObj
         val type = decodeStringOrNull(obj, "type") ?: throw SerializationException("Missing PrefabOp type")
         return when (type) {
-            "add_node", "mount_prefab" -> PrefabOp.AddNode(
+            "add_node" -> PrefabOp.AddNode(
                 parent = decodePath(json, obj, "parent", required = false),
                 name = decodeString(obj, "name"),
                 pose = decodeTag(obj, "pose", required = false),
                 enabled = decodeBooleanOrNull(obj, "enabled") ?: true,
                 id = decodeUuid(obj, "id", defaultRandom = true),
-                source = if (type == "mount_prefab") decodeString(obj, "prefab") else decodeStringOrNull(obj, "source"),
+                source = decodeStringOrNull(obj, "source"),
             )
 
             "set_pose" -> PrefabOp.SetPose(

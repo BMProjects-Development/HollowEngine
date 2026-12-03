@@ -6,7 +6,7 @@
   "bone_position": "Position",
   "bone_rotation": "Rotation",
   "bone_scale": "Scale",
-  "bone_visible": "Shown",
+  "bone_enabled": "Enabled",
   "group_weights": "Clip weights",
   "key_picked": "Key what is picked where the playhead is: a bone whole, or where an attachment is placed and its animated fields",
   "remove_window": "Remove this stretch",

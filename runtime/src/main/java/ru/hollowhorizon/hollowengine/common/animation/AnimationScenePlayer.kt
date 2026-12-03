@@ -9,7 +9,7 @@ import java.util.*
 import kotlin.reflect.KClass
 
 /**
- * Applies `.anim` scene effects (timed `sceneOps`, `ComponentFields` property tracks, and node visibility)
+ * Applies `.anim` scene effects (timed `sceneOps`, `ComponentFields` property tracks, and node enabled state)
  * directly onto a live [SceneObject] subtree.
  */
 internal class AnimationScenePlayer {
@@ -49,7 +49,7 @@ internal class AnimationScenePlayer {
             frameAttached = frameAttached,
         )
         applyDrivenTracks(root, target, moments, createdByPath, frameAttached, frameModified)
-        applyNodeVisibility(root, target, moments, createdByPath)
+        applyNodeEnabled(root, target, moments, createdByPath)
 
         finishDrivenComponents(frameModified)
         detachStaleComponents(frameAttached)
@@ -175,7 +175,7 @@ internal class AnimationScenePlayer {
         }
     }
 
-    private fun applyNodeVisibility(
+    private fun applyNodeEnabled(
         root: SceneObject,
         target: PoseTarget?,
         moments: List<AnimationMoment>,
@@ -184,15 +184,15 @@ internal class AnimationScenePlayer {
         var values: MutableMap<SceneObject, Boolean>? = null
         for (moment in moments) {
             for (track in moment.animation.nodes) {
-                if (track.property != NodeTrackProperty.VISIBLE) continue
+                if (track.property != NodeTrackProperty.ENABLED) continue
                 val node = resolveNodeTrack(root, target, track, createdByPath) ?: continue
                 if (node.isRemoved) continue
                 val keyedNodes = values ?: LinkedHashMap<SceneObject, Boolean>().also { values = it }
-                keyedNodes[node] = track.visibleAt(moment.time)
+                keyedNodes[node] = track.enabledAt(moment.time)
             }
         }
-        for ((node, visible) in values.orEmpty()) {
-            node.isVisible = visible
+        for ((node, enabled) in values.orEmpty()) {
+            node.setEnabled(enabled)
         }
     }
 
