@@ -121,27 +121,10 @@ internal class HollowIdeFileNode(
             val siblingFileNames = files.asSequence().filter { it.isFile }.mapTo(HashSet()) { it.name.lowercase() }
             children.clear()
             children += files.filterNot { file ->
-                file.isDirectory && CompanionMeta.isCompanionFolderName(file.name) && CompanionMeta.parentFileName(
-                    file.name
-                ).lowercase() in siblingFileNames
+                isHiddenCompanionFolder(file, siblingFileNames)
             }.sortedWith(compareBy<File> { it.isFile }.thenBy { it.name.lowercase() }).map { file ->
                 val childPath = if (path.isEmpty()) file.name else "$path/${file.name}"
-                val companionDir = file.isFile && CompanionMeta.companionFolder(file).isDirectory
-                val virtualChildren = file.isFile && supportsVirtualChildren(childPath)
-                HollowIdeFileNode(
-                    name = file.name,
-                    path = childPath,
-                    depth = depth + 1,
-                    isDirectory = file.isDirectory,
-                    hasCompanionDirectory = companionDir,
-                    hasVirtualSubfiles = virtualChildren,
-                    resolveFile = resolveFile,
-                    virtualChildrenProvider = virtualChildrenProvider,
-                    supportsVirtualChildren = supportsVirtualChildren,
-                ).apply {
-                    expanded = childPath in expandedPaths && hasChildren
-                    if (expanded) refresh(expandedPaths)
-                }
+                createChildNode(file, childPath, expandedPaths)
             }
             return
         }
@@ -162,27 +145,9 @@ internal class HollowIdeFileNode(
             children += companionFiles.filterNot { entry ->
                 (isModelOwner && entry.isFile && entry.name.equals(
                     CompanionMeta.INDEX_FILE, ignoreCase = true
-                )) || (entry.isDirectory && CompanionMeta.isCompanionFolderName(entry.name) && CompanionMeta.parentFileName(
-                    entry.name
-                ).lowercase() in companionFileNames)
+                )) || isHiddenCompanionFolder(entry, companionFileNames)
             }.map { entry ->
-                val childPath = "$companionPath/${entry.name}"
-                val nestedCompanion = entry.isFile && CompanionMeta.companionFolder(entry).isDirectory
-                val nestedVirtual = entry.isFile && supportsVirtualChildren(childPath)
-                HollowIdeFileNode(
-                    name = entry.name,
-                    path = childPath,
-                    depth = depth + 1,
-                    isDirectory = entry.isDirectory,
-                    hasCompanionDirectory = nestedCompanion,
-                    hasVirtualSubfiles = nestedVirtual,
-                    resolveFile = resolveFile,
-                    virtualChildrenProvider = virtualChildrenProvider,
-                    supportsVirtualChildren = supportsVirtualChildren,
-                ).apply {
-                    expanded = childPath in expandedPaths && hasChildren
-                    if (expanded) refresh(expandedPaths)
-                }
+                createChildNode(entry, "$companionPath/${entry.name}", expandedPaths)
             }
         }
         if (hasVirtualSubfiles) {
@@ -286,5 +251,33 @@ internal class HollowIdeFileNode(
 
     private fun matches(filter: String): Boolean {
         return path.contains(filter, ignoreCase = true) || children.any { it.matches(filter) }
+    }
+
+    private fun isHiddenCompanionFolder(file: File, siblingFileNames: Set<String>): Boolean {
+        return file.isDirectory && CompanionMeta.isCompanionFolderName(file.name) &&
+            CompanionMeta.parentFileName(file.name).lowercase() in siblingFileNames
+    }
+
+    private fun createChildNode(
+        file: File,
+        childPath: String,
+        expandedPaths: Set<String>,
+    ): HollowIdeFileNode {
+        val companionDir = file.isFile && CompanionMeta.companionFolder(file).isDirectory
+        val virtualChildren = file.isFile && supportsVirtualChildren(childPath)
+        return HollowIdeFileNode(
+            name = file.name,
+            path = childPath,
+            depth = depth + 1,
+            isDirectory = file.isDirectory,
+            hasCompanionDirectory = companionDir,
+            hasVirtualSubfiles = virtualChildren,
+            resolveFile = resolveFile,
+            virtualChildrenProvider = virtualChildrenProvider,
+            supportsVirtualChildren = supportsVirtualChildren,
+        ).apply {
+            expanded = childPath in expandedPaths && hasChildren
+            if (expanded) refresh(expandedPaths)
+        }
     }
 }
