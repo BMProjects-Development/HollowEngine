@@ -9,8 +9,7 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
-import ru.hollowhorizon.hollowengine.common.utils.nbt.loadAsNBT
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import java.io.InputStream
 
 /**
@@ -26,10 +25,18 @@ object ServerColliderAssets : ResourceManagerReloadListener {
     }
 
     private val cache = HashMap<String, Assets>()
+    private val animators = HashMap<ResourceLocation, Animator?>()
 
     fun of(model: String): Assets = cache.getOrPut(model) { load(model) }
 
     fun animatorOf(model: String): Animator? = of(model).animator
+
+    fun animatorById(location: ResourceLocation): Animator? {
+        if (location.toString() == StandardPlayerAnimatorPreset.ID) {
+            return StandardPlayerAnimatorPreset.create()
+        }
+        return animators.getOrPut(location) { readAnimatorBytes(location) }
+    }
 
     fun runsOnServer(model: String): Boolean = of(model).runsOnServer
 
@@ -42,8 +49,15 @@ object ServerColliderAssets : ResourceManagerReloadListener {
         }
     }
 
+    /** Forgets a cached `.animator` asset (for example after saving it in the IDE). */
+    fun invalidateAnimator(id: String) {
+        ResourceLocation.tryParse(id)?.let(animators::remove)
+        cache.clear()
+    }
+
     override fun onResourceManagerReload(resourceManager: ResourceManager) {
         cache.clear()
+        animators.clear()
         ServerModelAnimationMetadata.clearCache()
         ModelPrefabImporter.invalidate(LogicalSide.SERVER)
         Scene.reloadAll(LogicalSide.SERVER)
@@ -61,12 +75,16 @@ object ServerColliderAssets : ResourceManagerReloadListener {
         } ?: read(CompanionMeta.legacyMetadataLocation(location)) {
             ModelMetadata.parse(it.readBytes().decodeToString(), model)
         }
-        val controller = metadata?.animationController
-        return when (controller?.toString()) {
-            null -> null
-            StandardPlayerAnimatorPreset.ID -> StandardPlayerAnimatorPreset.create()
-            else -> read(controller) { NBTFormat.deserialize(Animator.serializer(), it.loadAsNBT()) }
-        }
+        val controller = metadata?.animationController ?: return null
+        return animatorById(controller)
+    }
+
+    private fun readAnimatorBytes(location: ResourceLocation): Animator? {
+        read(location) { AnimatorNbt.read(it.readBytes()) }?.let { return it }
+        val bytes = ScenePrefabs.readCompanion(location) ?: return null
+        return runCatching { AnimatorNbt.read(bytes) }
+            .onFailure { HollowEngine.LOGGER.warn("Could not read '{}' for colliders: {}", location, it.message) }
+            .getOrNull()
     }
 
     private fun <T> read(location: ResourceLocation, decode: (InputStream) -> T): T? {

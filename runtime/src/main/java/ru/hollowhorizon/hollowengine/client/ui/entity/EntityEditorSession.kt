@@ -12,6 +12,8 @@ import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.client.ui.UiEntityView
+import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
+import ru.hollowhorizon.hollowengine.client.ui.ide.IdeInspectorHost
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentJson
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
 import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetSources
@@ -329,6 +331,17 @@ internal class EntityEditorSession(
     override fun pickAsset(request: InspectorAssetRequest) {
         pendingPicker = request
     }
+
+    override val canOpenAssets: Boolean get() = HollowIdeOverlay.isAvailable()
+
+    override fun openAsset(path: String): Boolean =
+        if (HollowIdeOverlay.isAvailable()) IdeInspectorHost.openAsset(path) else false
+
+    override fun canCreateAsset(extensions: List<String>): Boolean =
+        HollowIdeOverlay.isAvailable() && IdeInspectorHost.canCreateAsset(extensions)
+
+    override fun createAsset(extensions: List<String>, ownerAssetPath: String?): String? =
+        if (HollowIdeOverlay.isAvailable()) IdeInspectorHost.createAsset(extensions, ownerAssetPath) else null
 
     override fun assets(extensions: List<String>): List<String> = extensions.flatMap { extension ->
         snapshot.scriptFiles.filter { it.endsWith(extension) } + EditorAssetSources.list(extension)

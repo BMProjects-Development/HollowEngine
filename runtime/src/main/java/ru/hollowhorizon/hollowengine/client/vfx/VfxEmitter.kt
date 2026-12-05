@@ -1,6 +1,10 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
+import org.joml.Matrix4f
+import org.joml.Matrix4fc
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
@@ -47,6 +51,22 @@ class VfxEmitter(
 
     /** The renderers directly under this emitter look up their channels here while it simulates. */
     private val looks = ArrayList<VfxParticleLook>()
+    private val children = VfxEmitterBlueprints()
+
+    override val rendersDraws: Boolean get() = true
+
+    override val hasDraws: Boolean
+        get() {
+            if (!isNodeActive) return false
+            syncChildren()
+            return children.hasDraws
+        }
+
+    override val readsLight: Boolean
+        get() {
+            syncChildren()
+            return children.readsLight
+        }
 
     fun addLook(look: VfxParticleLook) {
         if (look !in looks) looks += look
@@ -75,12 +95,12 @@ class VfxEmitter(
 
     val isFinished: Boolean
         get() {
-            if (particles.count > 0) return false
+            if (particles.count > 0 || !children.isFinished) return false
             val source = subInput?.source ?: return stopping || isExpired()
             return stopping || source.isFinished
         }
 
-    override val isIdle: Boolean get() = particles.count == 0
+    override val isIdle: Boolean get() = particles.count == 0 && children.isIdle
 
     private val spawnOrigin = MutableVec3f()
     private var spawnRotation: QuatF = QuatF.IDENTITY
@@ -103,16 +123,33 @@ class VfxEmitter(
         restart()
     }
 
+    override fun activate() {
+        super.activate()
+        children.markDirty()
+        syncChildren()
+    }
+
+    override fun suspend() {
+        children.suspendAll()
+        super.suspend()
+    }
+
+    override fun remove() {
+        children.removeAll()
+        super.remove()
+    }
+
+    override fun close() {
+        children.removeAll()
+    }
+
     override fun onBind() {
         val targetCapacity = spec.emission.maxParticles.coerceIn(1, MAX_PARTICLES_PER_EMITTER)
         if (particles.capacity != targetCapacity) {
             particles = VfxParticles(targetCapacity)
             looks.clear()
             restart()
-            // Rebind child renderers to the new VfxParticles buffer
-            for (child in owner.children) {
-                child.vfxBehavior()?.invalidateBinding()
-            }
+            children.invalidateBindings()
         } else if (born == 0 && age == 0f) {
             random = Random(seed)
             context.rng = random
@@ -120,7 +157,23 @@ class VfxEmitter(
             rollEmitterRandoms()
         }
         rebuildSamplersAndModules()
+        syncChildren()
     }
+
+    override fun rebindWithSeed(nextSeed: Int) {
+        super.rebindWithSeed(nextSeed)
+        children.rebindSeeds(nextSeed)
+    }
+
+    internal fun syncChildren() {
+        if (!active) return
+        val host = runtime ?: return
+        children.sync(this, host)
+    }
+
+    internal fun collectEmitters(out: MutableList<VfxEmitter>) = children.collectEmitters(out)
+
+    internal fun findBlueprint(node: SceneObject): VfxBehaviorComponent<*>? = children.find(node)
 
     override fun requiresFullRebind(previous: VfxEmitterSpec, next: VfxEmitterSpec): Boolean {
         if (super.requiresFullRebind(previous, next)) return true
@@ -157,7 +210,7 @@ class VfxEmitter(
                 VfxModuleRuntimes.create(module, VfxModuleContext(spec, expressions))
             }
         subInput = spec.subEmission?.let { sub ->
-            owner.parent?.vfxEmitter()?.let { source -> VfxSubEmitterInput(sub, source, this) }
+            parentEmitter?.let { source -> VfxSubEmitterInput(sub, source, this) }
         }
         val flipbook = spec.modules.filterIsInstance<VfxUvAnimationSpec>().firstOrNull { it.enabled }
         uvColumns = flipbook?.columns?.coerceAtLeast(1) ?: 1
@@ -167,16 +220,23 @@ class VfxEmitter(
     override fun stop(immediate: Boolean) {
         if (immediate) particles.clear()
         stopping = true
+        children.stopAll(immediate)
     }
 
     fun hold() {
         held = true
+        children.holdAll()
     }
 
     fun release() {
         if (!held) return
         held = false
+        children.releaseAll()
         if (subInput == null && !spec.emission.loop && isExpired()) startLoop()
+    }
+
+    override fun pause() {
+        children.pauseAll()
     }
 
     override fun restart() {
@@ -192,6 +252,7 @@ class VfxEmitter(
         held = false
         spawnDebt = spec.emission.burst.toFloat()
         rollEmitterRandoms()
+        children.restartAll()
     }
 
     private fun rollEmitterRandoms() {
@@ -216,15 +277,44 @@ class VfxEmitter(
             }
         }
         subInput?.place(simToRender)
+        syncChildren()
+        runtime?.let(children::placeAll)
     }
 
     override fun update(dt: Float) {
         if (dt <= 0f || !isNodeActive) return
+        syncChildren()
 
         val maxStep = spec.maxStep.coerceAtLeast(MIN_STEP)
         val steps = ceil(dt / maxStep).toInt().coerceIn(1, MAX_SUBSTEPS)
         val step = dt / steps
         repeat(steps) { advance(step) }
+        children.updateAll(dt)
+    }
+
+    override fun frame() {
+        if (!isNodeActive) return
+        children.frameAll()
+    }
+
+    override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
+        if (!isNodeActive) return
+        ensureBound()
+        syncChildren()
+        submitBlueprintDraws(frame, sceneToView)
+    }
+
+    internal fun submitBlueprintDraws(frame: RenderFrame, sceneToView: Matrix4fc) {
+        if (!isNodeActive) return
+        syncChildren()
+        children.submitToBucket(frame, sceneToView)
+    }
+
+    override fun collect(into: VfxDrawList, placement: Matrix4f) {
+        if (!isNodeActive) return
+        syncChildren()
+        val host = runtime ?: return
+        children.collectDraws(into, placement, host)
     }
 
     private fun advance(dt: Float) {
@@ -233,7 +323,7 @@ class VfxEmitter(
             age += dt
             if (enabled && !stopping) spawnEvents(input)
             input.events.clear()
-        } else if (!held) {
+        } else if (spec.subEmission == null && !held) {
             age += dt
             advanceEmission(dt)
         }
@@ -365,8 +455,9 @@ class VfxEmitter(
     }
 
     private fun fire(event: VfxParticleEvent, slot: Int, dt: Float) {
-        for (child in owner.children) {
-            val childInput = child.vfxEmitter()?.subInput ?: continue
+        for (child in children.emitters) {
+            if (!child.isNodeActive) continue
+            val childInput = child.subInput ?: continue
             if (childInput.source === this) childInput.take(event, slot, dt)
         }
     }
@@ -375,9 +466,8 @@ class VfxEmitter(
         if (hasSubEmitters()) fire(VfxParticleEvent.COLLISION, slot, dt)
     }
 
-    private fun hasSubEmitters(): Boolean = owner.children.any {
-        val childInput = it.vfxEmitter()?.subInput
-        childInput != null && childInput.source === this
+    private fun hasSubEmitters(): Boolean = children.emitters.any {
+        it.isNodeActive && it.subInput?.source === this
     }
 
     private fun die(slot: Int, dt: Float) {

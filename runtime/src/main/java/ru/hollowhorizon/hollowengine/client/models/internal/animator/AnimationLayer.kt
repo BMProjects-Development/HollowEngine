@@ -51,7 +51,17 @@ class PoseTarget(
     }
 
     fun acceptsPose(node: SceneObject): Boolean =
-        if (node.modelSource != null) node.acceptsPose else (!node.isRemoved && node.isBranchEnabled)
+        if (node.modelSource != null) node.acceptsPose else isEnabledInHierarchy(node)
+
+    private fun isEnabledInHierarchy(node: SceneObject): Boolean {
+        if (node.isRemoved || node.scene.isClosed) return false
+        var cursor: SceneObject? = node
+        while (cursor != null) {
+            if (!cursor.enabled || cursor.isRemoved) return false
+            cursor = cursor.physicalParent
+        }
+        return true
+    }
 
     fun restTransformOf(node: SceneObject): TrsTransformF {
         if (node.modelSource != null) return node.restTransform

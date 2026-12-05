@@ -132,7 +132,6 @@ class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
             behavior.runtime = this
             behavior.seed = computeNodeSeed(behavior.owner, registered.size)
             topologyDirty = true
-            rebindDependentChildren(behavior)
         } else {
             behavior.runtime = this
         }
@@ -149,7 +148,6 @@ class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
         val wasActive = activeBehaviors.remove(behavior)
         if (registered.remove(behavior)) {
             topologyDirty = true
-            rebindDependentChildren(behavior)
         }
         if (wasActive && activeBehaviors.isEmpty()) ActiveSceneVfx.unregister(this)
     }
@@ -249,7 +247,7 @@ class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
     fun collect(into: VfxDrawList, placement: Matrix4f) {
         ensureTopology()
         orderedBehaviors.forEach { behavior ->
-            if (isPaused && behavior.owner.parent?.vfxEmitter() == null) return@forEach
+            if (isPaused && behavior !is VfxEmitter) return@forEach
             behavior.collect(into, placement)
         }
     }
@@ -393,13 +391,23 @@ class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
     }
 
     private fun ensureTopology() {
+        for (behavior in registered) {
+            if (behavior is VfxEmitter && behavior.isNodeActive) behavior.syncChildren()
+        }
         if (!topologyDirty) return
         topologyDirty = false
         val sorted = registered
             .filterNot { it.owner.isRemoved }
             .sortedBy { depthOf(it.owner) }
         orderedBehaviors = sorted
-        orderedEmitters = sorted.filterIsInstance<VfxEmitter>()
+        orderedEmitters = buildList {
+            for (behavior in sorted) {
+                if (behavior is VfxEmitter) {
+                    add(behavior)
+                    behavior.collectEmitters(this)
+                }
+            }
+        }
         readsLightFlag = sorted.any { it.readsLight }
         sorted.forEach { behavior ->
             behavior.runtime = this
@@ -408,13 +416,6 @@ class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
         if (isPaused) {
             orderedEmitters.forEach(VfxEmitter::hold)
             orderedBehaviors.forEach(VfxBehaviorComponent<*>::pause)
-        }
-    }
-
-    private fun rebindDependentChildren(behavior: VfxBehaviorComponent<*>) {
-        if (behavior !is VfxEmitter) return
-        for (child in behavior.owner.children) {
-            child.vfxBehavior()?.invalidateBinding()
         }
     }
 

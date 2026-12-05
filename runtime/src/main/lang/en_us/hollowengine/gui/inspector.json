@@ -21,6 +21,8 @@
   "not_set": "Not set",
   "nothing_found": "Nothing found",
   "nothing_selected": "Select something to see its parameters",
+  "open_asset": "Open asset",
+  "create_asset": "Create new asset",
   "pick": "Pick from loaded assets",
   "remove": "Remove",
   "scene_node.clear": "Clear",

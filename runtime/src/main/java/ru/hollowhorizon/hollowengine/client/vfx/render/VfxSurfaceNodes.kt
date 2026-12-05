@@ -73,7 +73,7 @@ abstract class VfxRendererNode<S : VfxNodeSpec>(
 
         val nextAppearance = (spec as? VfxParticleRendererSpec)?.particle ?: appearance
         val nextTint = (spec as? VfxSurfaceSpec)?.tint ?: tintValue
-        val parentEmitter = owner.parent?.vfxEmitter()
+        val parentEmitter = this.parentEmitter
         source = parentEmitter
         own = if (parentEmitter == null &&
             (spec !is VfxParticleRendererSpec || VfxBranch.settings(owner.parent ?: owner) !is VfxEmitterSpec)

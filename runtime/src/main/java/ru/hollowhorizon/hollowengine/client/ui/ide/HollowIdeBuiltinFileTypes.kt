@@ -74,7 +74,7 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
             id = "anim",
             extensions = listOf(".anim", ".montage"),
             priority = 275,
-            loader = { _, bytes -> HollowIdeAnimationDocument(bytes) },
+            loader = { path, bytes -> HollowIdeAnimationDocument(bytes, locked = path.startsWith("resource://")) },
             editor = montageEditor,
         ),
     )
@@ -83,7 +83,7 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
             id = "animator",
             extensions = listOf(".animator"),
             priority = 260,
-            loader = { _, bytes -> HollowIdeAnimatorDocument(bytes) },
+            loader = { path, bytes -> HollowIdeAnimatorDocument(bytes, locked = path.startsWith("resource://")) },
             editor = animatorEditor,
         ),
     )

@@ -157,6 +157,7 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
 
         CompositionLocalProvider(
             LocalInspectorSceneOwner provides live,
+            LocalInspectorAssetPath provides state.assetPath.takeIf(String::isNotBlank),
             LocalVfxFieldFocus provides { path -> if (settingsId != null) state.animations.focusField(live, settingsId, path) },
             LocalVfxDriven provides { path -> settingsId?.let { state.animations.drivenValue(live, it, path) } },
         ) {
