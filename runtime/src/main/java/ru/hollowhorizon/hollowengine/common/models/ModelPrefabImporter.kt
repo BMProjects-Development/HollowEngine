@@ -24,7 +24,7 @@ fun interface ModelAssetProvider {
  * whose [Mesh] components reference the shared binary asset without duplicating vertex buffers.
  */
 object ModelPrefabImporter {
-    private val MODEL_EXTENSIONS = listOf(".gltf", ".glb", ".bbmodel", ".geo.json", ".fbx", ".obj")
+    internal val MODEL_EXTENSIONS = listOf(".gltf", ".glb", ".bbmodel", ".geo.json", ".fbx", ".obj")
     private val ITEM_SLOT_COMPONENT_ID = UUID.nameUUIDFromBytes("item".toByteArray(StandardCharsets.UTF_8))
 
     private class CachedPrefab(

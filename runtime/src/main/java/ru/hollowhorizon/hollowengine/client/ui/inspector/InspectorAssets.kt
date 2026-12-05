@@ -3,21 +3,9 @@ package ru.hollowhorizon.hollowengine.client.ui.inspector
 import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.IconHelper
-import ru.hollowhorizon.hollowengine.client.vfx.VfxAssets
-import ru.hollowhorizon.hollowengine.common.decals.Decal
-import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
-import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
-import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
-import ru.hollowhorizon.hollowengine.common.sounds.SoundSource
-import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
-import java.nio.file.Files
-import java.nio.file.Path
-import kotlin.io.path.extension
 
 
 private const val AssetCompletionLimit = 60
@@ -181,56 +169,6 @@ fun AssetPathField(
 object EditorAssetSources {
     private val providers = LinkedHashMap<String, () -> List<String>>()
 
-    init {
-        register(*HollowModelManager.allSupportedFormats.toTypedArray()) { HollowModelManager.allModels.map { it.toString() } }
-        register(VfxFormat.EXTENSION) { VfxAssets.ids.map { it.toString() } }
-        register(ScenePrefab.EXTENSION) { ScenePrefabs.list().map { it.toString() } }
-        register("animator", AnimatorAssets.SUFFIX) { listAnimators() }
-    }
-
-    private fun listAnimators(): List<String> {
-        val out = LinkedHashSet<String>()
-        out.addAll(AnimatorAssets.ids())
-        val manager = runCatching { Minecraft.getInstance()?.resourceManager }.getOrNull()
-        if (manager != null) {
-            AnimatorAssets.ROOTS.forEach { root ->
-                runCatching {
-                    manager.listResources(root) { it.path.endsWith(AnimatorAssets.SUFFIX) }.keys
-                }.getOrDefault(emptySet()).forEach { out.add(it.toString()) }
-            }
-        }
-        val projectRoot = DirectoryManager.HOLLOW_ENGINE
-        collectLocalAnimators(projectRoot, projectRoot.resolve("assets"), isAssets = true, out)
-        collectLocalAnimators(projectRoot, projectRoot.resolve("prefabs"), isAssets = false, out)
-        return out.sorted()
-    }
-
-    private fun collectLocalAnimators(
-        root: Path,
-        dir: Path,
-        isAssets: Boolean,
-        out: MutableSet<String>,
-    ) {
-        if (!Files.isDirectory(dir)) return
-        runCatching {
-            Files.walk(dir).use { stream ->
-                stream.filter { Files.isRegularFile(it) && it.extension.equals("animator", ignoreCase = true) }
-                    .forEach { file ->
-                        val rel = root.relativize(file).toString().replace('\\', '/')
-                        val id = if (isAssets) {
-                            val withoutAssets = rel.removePrefix("assets/")
-                            val ns = withoutAssets.substringBefore('/', "")
-                            val rest = withoutAssets.substringAfter('/', "")
-                            if (ns.isNotEmpty() && rest.isNotEmpty()) "$ns:$rest" else null
-                        } else {
-                            "${ScenePrefabs.sandboxNamespace}:$rel"
-                        }
-                        if (id != null && ResourceLocation.tryParse(id) != null) out.add(id)
-                    }
-            }
-        }
-    }
-
     fun register(vararg extensions: String, provider: () -> List<String>) {
         extensions.forEach {
             providers[it] = provider
@@ -238,21 +176,7 @@ object EditorAssetSources {
     }
 
     fun list(extension: String): List<String> =
-        providers[extension]?.invoke()?.sorted() ?: resourcesEndingWith(extension)
-
-    private fun resourcesEndingWith(extension: String): List<String> {
-        val manager = Minecraft.getInstance().resourceManager ?: return emptyList()
-        val root = when {
-            extension.endsWith("png") -> "textures"
-            extension.endsWith("ogg") || extension.endsWith("wav") -> "sounds"
-            extension.removePrefix(".") in SoundSource.fileExtensions -> "sounds"
-            extension in Decal.VideoExtensions -> "videos"
-            else -> "models"
-        }
-        return runCatching {
-            manager.listResources(root) { it.path.endsWith(extension) }.keys.map { it.toString() }.sorted()
-        }.getOrDefault(emptyList())
-    }
+        providers[extension]?.invoke()?.sorted() ?: EditorAssetRegistry.listCandidates(extension)
 }
 
 private val CenteredOnViewport = UiPopupAlignment(

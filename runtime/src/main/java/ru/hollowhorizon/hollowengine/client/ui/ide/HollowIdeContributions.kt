@@ -6,6 +6,8 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoint
 import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.client.ui.docking.DockingState
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetType
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
@@ -40,6 +42,12 @@ internal class HollowIdeContributions(
                 }
             }
         }
+        HollowIdeExtensionPoints.ASSET_TYPES.observeOnClient { change ->
+            when (change) {
+                is HollowAddonExtensionChange.Added -> installAssetType(change.extension)
+                is HollowAddonExtensionChange.Removed -> EditorAssetRegistry.unregister(change.extension.qualifiedId)
+            }
+        }
         HollowIdeExtensionPoints.PANELS.observeOnClient { change ->
             if (change is HollowAddonExtensionChange.Removed) dock.close(change.extension.qualifiedId)
         }
@@ -48,6 +56,7 @@ internal class HollowIdeContributions(
         HollowIdeExtensionPoints.LANGUAGES.observeOnClient { onLanguagesChanged() }
         HollowIdeExtensionPoints.PREVIEWS.observeOnClient { onPreviewsChanged() }
         HollowIdeExtensionPoints.FILE_TYPES.registrations.forEach(::installFileType)
+        HollowIdeExtensionPoints.ASSET_TYPES.registrations.forEach(::installAssetType)
     }
 
     /** A contributed panel as a tool window, found by its qualified id. */
@@ -111,6 +120,12 @@ internal class HollowIdeContributions(
 
     private fun installFileType(extension: HollowAddonExtension<HollowIdeFileType>) {
         if (fileTypes.find(extension.qualifiedId) == null) fileTypes.register(extension.qualifiedId, extension.value)
+    }
+
+    private fun installAssetType(extension: HollowAddonExtension<EditorAssetType>) {
+        if (EditorAssetRegistry.find(extension.qualifiedId) == null) {
+            EditorAssetRegistry.register(extension.qualifiedId, extension.value)
+        }
     }
 
     private fun <T : Any> ExtensionPoint<T>.observeOnClient(onChange: (HollowAddonExtensionChange<T>) -> Unit) {
