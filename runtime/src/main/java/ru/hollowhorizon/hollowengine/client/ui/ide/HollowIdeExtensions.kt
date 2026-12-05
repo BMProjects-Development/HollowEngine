@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
 import ru.hollowhorizon.hollowengine.client.ui.docking.DockPlacement
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeLanguageService
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.HollowIdeFilePreview
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetType
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonExtensions
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonRegistration
@@ -17,6 +18,7 @@ import ru.hollowhorizon.hollowengine.common.utils.rl
  */
 object HollowIdeExtensionPoints {
     val FILE_TYPES = ExtensionPoints.create("hollowengine:ide/file-types".rl, HollowIdeFileType::class)
+    val ASSET_TYPES = ExtensionPoints.create("hollowengine:ide/asset-types".rl, EditorAssetType::class)
     val PANELS = ExtensionPoints.create("hollowengine:ide/panels".rl, HollowIdePanel::class)
     val MENU_ITEMS = ExtensionPoints.create("hollowengine:ide/menu-items".rl, HollowIdeMenuItem::class)
     val FILE_ACTIONS = ExtensionPoints.create("hollowengine:ide/file-actions".rl, HollowIdeFileActionProvider::class)
@@ -150,6 +152,9 @@ fun interface HollowIdeProjectActionProvider {
 
 fun HollowAddonExtensions.registerIdeFileType(type: HollowIdeFileType): HollowAddonRegistration =
     register(HollowIdeExtensionPoints.FILE_TYPES, type.id, type, type.priority)
+
+fun HollowAddonExtensions.registerIdeAssetType(type: EditorAssetType): HollowAddonRegistration =
+    register(HollowIdeExtensionPoints.ASSET_TYPES, type.id, type)
 
 fun HollowAddonExtensions.registerIdePanel(
     panel: HollowIdePanel,

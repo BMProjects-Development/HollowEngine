@@ -31,6 +31,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectSourceDro
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectWorkspace
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineDock
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AssetPickerDialog
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.client.ui.inspector.LocalInspectorHost
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
@@ -377,7 +378,7 @@ object HollowIdeOverlay {
         val resource = manager.getResource(location).orElse(null) ?: return false
         val bytes = runCatching { resource.open().use { it.readAllBytes() } }.getOrNull() ?: return false
         val typeId = fileTypes.find(location.path, bytes)
-            ?.takeIf { it.id in ResourceOpenDirectTypes }
+            ?.takeIf { EditorAssetRegistry.supportsVirtualResourceOpen(location.path) }
             ?.id
             ?: assetFileTypeId(AssetResourceScope.CLIENT, location.path, bytes)
             ?: return false
@@ -2150,8 +2151,6 @@ object HollowIdeOverlay {
     }
 
 }
-
-private val ResourceOpenDirectTypes = setOf("animator", "anim", "model", "video", "audio")
 
 internal object EditorLang {
     private const val ROOT = "hollowengine.gui.ide.editor."
