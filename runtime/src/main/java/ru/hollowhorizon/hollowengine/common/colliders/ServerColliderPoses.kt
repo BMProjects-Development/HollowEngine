@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.models.ServerModelArmature
+import ru.hollowhorizon.hollowengine.common.models.activeAnimatorAssetFor
 import ru.hollowhorizon.hollowengine.common.models.hasActiveAnimators
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.sceneModels
@@ -47,7 +48,9 @@ object ServerColliderPoses {
             activeOwners.add(ref.owner)
             val instance = ServerModelArmature.ofRoot(ref.owner)?.ensureMounted() ?: continue
             val driver = drivers.getOrPut(ref.owner) { ServerModelPoseDriver() }
-            driver.update(entity, root, ref.owner, instance, ServerColliderAssets.animatorOf(ref.model))
+            val baseAnimator = root.activeAnimatorAssetFor(ref.owner)?.let(ServerColliderAssets::animatorById)
+                ?: ServerColliderAssets.animatorOf(ref.model)
+            driver.update(entity, root, ref.owner, instance, baseAnimator)
         }
         val iterator = drivers.entries.iterator()
         while (iterator.hasNext()) {

@@ -93,19 +93,23 @@ internal fun ModelMetadataSection(
             "hollowengine.gui.model_editor.animation_controller".lang,
             "hollowengine.gui.model_editor.animation_controller_hint".lang,
         )
-        AssetPathField(
-            value = metadata.animationController?.toString().orEmpty(),
-            label = "hollowengine.gui.model_editor.animation_controller".lang,
-            id = "model-meta-controller",
-            candidates = { host -> (AnimatorAssets.ids() + host.assets(listOf("animator"))).distinct().sorted() },
-            exists = { path ->
-                ResourceLocation.tryParse(path)?.let { AnimatorAssets.get(it) != null } == true || resourceExists(path)
-            },
-        ) { typed ->
-            val trimmed = typed.trim()
-            val controller = if (trimmed.isEmpty()) null else ResourceLocation.tryParse(trimmed)
-            if (trimmed.isEmpty() || controller != null) {
-                update(metadata.copy(animationController = controller))
+        CompositionLocalProvider(LocalInspectorAssetPath provides modelPath.takeIf(String::isNotBlank)) {
+            AssetPathField(
+                value = metadata.animationController?.toString().orEmpty(),
+                label = "hollowengine.gui.model_editor.animation_controller".lang,
+                id = "model-meta-controller",
+                candidates = { host -> host.assets(listOf("animator")) },
+                exists = { path ->
+                    ResourceLocation.tryParse(path)?.let { AnimatorAssets.get(it) != null } == true || resourceExists(path)
+                },
+                canOpen = true,
+                createExtensions = listOf("animator"),
+            ) { typed ->
+                val trimmed = typed.trim()
+                val controller = if (trimmed.isEmpty()) null else ResourceLocation.tryParse(trimmed)
+                if (trimmed.isEmpty() || controller != null) {
+                    update(metadata.copy(animationController = controller))
+                }
             }
         }
 

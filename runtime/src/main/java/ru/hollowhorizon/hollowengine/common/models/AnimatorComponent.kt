@@ -2,11 +2,13 @@ package ru.hollowhorizon.hollowengine.common.models
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.scene.SceneAnimator
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -33,6 +35,7 @@ data class AnimatorComponent(
     @EditorDescription("hollowengine.component.hollowengine.animator.target.hint")
     @EditorNotAnimated
     val target: SceneAddress? = null,
+    @EditorHidden
     @EditorNotAnimated
     val layers: List<AnimatorLayerSpec> = emptyList(),
 ) {
@@ -57,14 +60,31 @@ internal fun SceneObject.activeAnimatorLayersFor(target: SceneObject): List<Anim
         if (node.isRemoved || !node.isInBranch(this)) continue
         val component = node.component(ref.id) as? AnimatorComponent ?: continue
         if (component.layers.isEmpty()) continue
-        val matches = when (val address = component.target) {
-            null -> node === target
-            else -> node.resolveAddress(address) === target
-        }
-        if (matches) result.addAll(component.layers)
+        if (component.targetsNode(node, target)) result.addAll(component.layers)
     }
     return result
 }
+
+/** Returns the first explicit `.animator` asset id bound by an active [AnimatorComponent] in this branch targeting [target]. */
+internal fun SceneObject.activeAnimatorAssetFor(target: SceneObject): ResourceLocation? {
+    if (isRemoved || !isActive) return null
+    val bindings = scene.activeBindings(AnimatorComponent::class)
+    if (bindings.isEmpty()) return null
+    for (ref in bindings) {
+        val node = ref.owner as? SceneObject ?: continue
+        if (node.isRemoved || !node.isInBranch(this)) continue
+        val component = node.component(ref.id) as? AnimatorComponent ?: continue
+        if (component.animator.isBlank() || !component.targetsNode(node, target)) continue
+        ResourceLocation.tryParse(component.animator)?.let { return it }
+    }
+    return null
+}
+
+private fun AnimatorComponent.targetsNode(owner: SceneObject, targetNode: SceneObject): Boolean =
+    when (val address = target) {
+        null -> owner === targetNode
+        else -> owner.resolveAddress(address) === targetNode
+    }
 
 /** Whether any active node in this [SceneObject] subtree carries an enabled [AnimatorComponent] with layers or a controller. */
 internal fun SceneObject.hasActiveAnimators(): Boolean {

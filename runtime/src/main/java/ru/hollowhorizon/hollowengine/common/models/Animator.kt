@@ -2,9 +2,15 @@ package ru.hollowhorizon.hollowengine.common.models
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import net.minecraft.nbt.NbtIo
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackStep
+import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
+import ru.hollowhorizon.hollowengine.common.utils.nbt.save
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.util.*
 
 private const val LAYER_LANG = "hollowengine.component.hollowengine.animator.layer"
@@ -356,3 +362,16 @@ enum class AnimationPlayMode {
 const val ANY_STATE = "__any__"
 
 fun newAnimationLayerId(prefix: String): String = "$prefix:${UUID.randomUUID()}"
+
+/** Shared binary NBT serialization for `.animator` assets. */
+object AnimatorNbt {
+    fun read(bytes: ByteArray): Animator {
+        val tag = DataInputStream(ByteArrayInputStream(bytes)).use { NbtIo.read(it) }
+        return NBTFormat.deserialize(Animator.serializer(), tag)
+    }
+
+    fun write(animator: Animator): ByteArray {
+        val tag = NBTFormat.serialize(Animator.serializer(), animator)
+        return ByteArrayOutputStream().also { tag.save(it) }.toByteArray()
+    }
+}

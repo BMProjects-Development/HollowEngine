@@ -5,6 +5,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.delay
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
+import net.minecraft.resources.ResourceLocation
 import org.lwjgl.glfw.GLFW
 import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL30
@@ -45,6 +46,7 @@ import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
+import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.scripting.ide.*
 import ru.hollowhorizon.hollowengine.common.scripting.ide.ui.hssColorLiteralText
@@ -350,6 +352,38 @@ object HollowIdeOverlay {
 
     /** Refreshes the IDE project tree (e.g. after companion `.hemeta` files are created on disk). */
     fun refreshProject() = model.tree.refresh()
+
+    internal fun activeProjectPath(): String? = ideContext.activeFile?.projectPath
+
+    internal fun reloadOpenFile(path: String) {
+        val opened = model.files.values.firstOrNull { !it.virtual && it.projectPath == path } ?: return
+        val diskFile = DirectoryManager.HOLLOW_ENGINE.resolve(path)
+        if (!diskFile.toFile().isFile) return
+        runCatching { diskFile.toFile().readBytes() }.onSuccess { bytes ->
+            opened.refresh(bytes)
+        }
+    }
+
+    internal fun openVirtualAsset(virtualPath: String, typeId: String, bytes: ByteArray): Boolean {
+        val result = model.openVirtual(virtualPath, typeId, bytes)
+        if (result !is HollowIdeOpenResult.File) return false
+        collapsed = false
+        openFileDockItem(result.file)
+        return true
+    }
+
+    internal fun openResourceAsset(location: ResourceLocation): Boolean {
+        val manager = Minecraft.getInstance()?.resourceManager ?: return false
+        val resource = manager.getResource(location).orElse(null) ?: return false
+        val bytes = runCatching { resource.open().use { it.readAllBytes() } }.getOrNull() ?: return false
+        val typeId = fileTypes.find(location.path, bytes)
+            ?.takeIf { it.id in ResourceOpenDirectTypes }
+            ?.id
+            ?: assetFileTypeId(AssetResourceScope.CLIENT, location.path, bytes)
+            ?: return false
+        val virtualPath = "resource://client/assets/${location.namespace}/${location.path}"
+        return openVirtualAsset(virtualPath, typeId, bytes)
+    }
 
     /** While Windows owns the gesture the IDE must not act on the input it keeps receiving. */
     private val nativeFileDragActive: Boolean
@@ -2107,15 +2141,17 @@ object HollowIdeOverlay {
         )
     }
 
-    private fun isAvailable(): Boolean {
+    internal fun isAvailable(): Boolean {
         return when (HollowEngineConfig.editMode) {
             EditMode.DISABLED -> false
-            EditMode.CHAT_ONLY -> Minecraft.getInstance().screen is ChatScreen
+            EditMode.CHAT_ONLY -> Minecraft.getInstance()?.screen is ChatScreen
             else -> true
         }
     }
 
 }
+
+private val ResourceOpenDirectTypes = setOf("animator", "anim", "model", "video", "audio")
 
 internal object EditorLang {
     private const val ROOT = "hollowengine.gui.ide.editor."

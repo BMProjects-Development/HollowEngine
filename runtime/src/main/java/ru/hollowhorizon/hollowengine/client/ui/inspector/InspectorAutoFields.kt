@@ -376,6 +376,9 @@ private fun StringField(
                 AssetPickerButton(extension, text, label ?: extension.first()) { picked ->
                     onChange(JsonPrimitive(picked))
                 }
+                AssetActionButton(extension, text) { created ->
+                    onChange(JsonPrimitive(created))
+                }
             }
         }
     }

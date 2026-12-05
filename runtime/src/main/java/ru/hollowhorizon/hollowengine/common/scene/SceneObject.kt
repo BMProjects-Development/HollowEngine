@@ -82,15 +82,12 @@ class SceneObject internal constructor(
     val isolatesChildren: Boolean get() = componentState?.isolatesChildren == true
     val isTemplate: Boolean get() = physicalParent?.let { it.isolatesChildren || it.isTemplate } == true
     private val childrenActive: Boolean get() = isActive && !isolatesChildren
+    private val predictedChildrenActive: Boolean
+        get() = isActive && componentState?.isolatesChildrenWhenActive != true
 
     private var activeChanged = false
-    private var branchEnabledChanged = false
 
     override var isActive: Boolean = physicalParent?.childrenActive ?: !scene.isClosed
-        get() = !isRemoved && !scene.isClosed && field
-        private set
-
-    internal var isBranchEnabled: Boolean = physicalParent?.isBranchEnabled ?: !scene.isClosed
         get() = !isRemoved && !scene.isClosed && field
         private set
 
@@ -520,34 +517,23 @@ class SceneObject internal constructor(
     }
 
     private fun updateBranchActivity() {
-        val active = !isRemoved && !scene.isClosed && enabled && (physicalParent?.childrenActive ?: true)
-        val branchEnabled = !isRemoved && !scene.isClosed && enabled && (physicalParent?.isBranchEnabled ?: true)
-        val aChanged = isActive != active
-        val bChanged = isBranchEnabled != branchEnabled
-        if (!aChanged && !bChanged) return
-        if (aChanged) {
-            isActive = active
-            activeChanged = true
-        }
-        if (bChanged) {
-            isBranchEnabled = branchEnabled
-            branchEnabledChanged = true
-        }
+        val active = !isRemoved && !scene.isClosed && enabled && (physicalParent?.predictedChildrenActive ?: true)
+        if (isActive == active) return
+        isActive = active
+        activeChanged = true
         ownChildren?.forEach { it.updateBranchActivity() }
     }
 
     private fun notifyBranchActivity(failures: SceneFailures) {
-        if (!activeChanged && !branchEnabledChanged) return
-        val wasActiveChanged = activeChanged
+        if (!activeChanged) return
         activeChanged = false
-        branchEnabledChanged = false
-        if (isActive || isBranchEnabled) {
-            componentState?.refresh(failures, isActive)
-            if (wasActiveChanged) failures.capture { observer?.onActivityChanged(isActive) }
+        if (isActive) {
+            componentState?.refresh(failures, true)
+            failures.capture { observer?.onActivityChanged(true) }
             ownChildren?.forEach { it.notifyBranchActivity(failures) }
         } else {
             ownChildren?.asReversed()?.forEach { it.notifyBranchActivity(failures) }
-            if (wasActiveChanged) failures.capture { observer?.onActivityChanged(false) }
+            failures.capture { observer?.onActivityChanged(false) }
             componentState?.refresh(failures, false)
         }
     }

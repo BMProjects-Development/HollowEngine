@@ -46,7 +46,6 @@ interface TemplateChildrenOwner {
 
 /** Optional per-owner behavior. Callbacks run on the scene thread. */
 interface ComponentLifecycle {
-    val runsInTemplate: Boolean get() = false
     fun attach(owner: ComponentOwner, id: UUID) = Unit
     fun activate() = Unit
     fun change(value: Any) = Unit

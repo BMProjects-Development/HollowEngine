@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
@@ -13,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
+import ru.hollowhorizon.hollowengine.common.models.AnimatorNbt
 import ru.hollowhorizon.hollowengine.common.models.ModelMetadata
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -71,6 +73,16 @@ internal object SceneAssetDrop {
             }
             return
         }
+        if (path.endsWith(AnimatorAssets.SUFFIX, ignoreCase = true)) {
+            val animatorId = assetPathReference(path)?.let(ResourceLocation::tryParse)
+            if (animatorId != null) {
+                runCatching { AnimatorNbt.read(path.fromReadablePath().readBytes()) }.onSuccess { animator ->
+                    AnimatorAssets.register(animatorId, animator)
+                    ServerColliderAssets.invalidateAnimator(animatorId.toString())
+                }
+            }
+            return
+        }
         val id = effectReference(path) ?: return
         val client = Minecraft.getInstance()
         client.execute { ScenePrefabs.reloadEffect(id, LogicalSide.CLIENT, client.resourceManager) }
@@ -79,7 +91,9 @@ internal object SceneAssetDrop {
         }
     }
 
-    fun animationReference(path: String): String? {
+    fun animationReference(path: String): String? = assetPathReference(path)
+
+    fun assetPathReference(path: String): String? {
         val normalized = path.replace('\\', '/').trimStart('/')
         return when {
             normalized.startsWith("assets/") -> projectPathReference(normalized).takeIf { ':' in it }

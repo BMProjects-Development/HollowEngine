@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.Animation
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.interpolations.Interpolator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.definition
+import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
 import ru.hollowhorizon.hollowengine.common.attachments.components.*
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.Scene
@@ -538,6 +539,48 @@ class AnimatorRuntimeTests {
 
         assertEquals(10f, node.definition.baseTransform.translation.y, 0.0001f)
         assertEquals(11f, node.localTransform.translation.y, 0.0001f)
+    }
+
+    @Test
+    fun `AnimatorNbt roundtrip preserves layers and AnimatorComponent hides layers in inspector`() {
+        val original = Animator(
+            layers = listOf(
+                ClipAnimationLayerSpec(
+                    id = "main",
+                    animation = "hollowengine:animations/wave.anim",
+                    playMode = AnimationPlayMode.Loop,
+                ),
+            ),
+            layout = mapOf(graphKey("main", "idle") to GraphPoint(12f, -4f)),
+        )
+        val restored = AnimatorNbt.read(AnimatorNbt.write(original))
+        assertEquals(original, restored)
+
+        val descriptor = AnimatorComponent.serializer().descriptor
+        val layersIndex = (0 until descriptor.elementsCount).first { descriptor.getElementName(it) == "layers" }
+        assertTrue(ComponentLabels.isHidden(descriptor, layersIndex))
+    }
+
+    @Test
+    fun `activeAnimatorAssetFor resolves explicit animator on self and target nodes`() {
+        registerAnimatorDescriptor()
+        Scene(SceneContext.SERVER_DATA).use { scene ->
+            val root = scene.create("root")
+            val selfTarget = root.create("self_model")
+            selfTarget.attach(AnimatorComponent(animator = "test:self_ctrl.animator"))
+
+            val externalHolder = root.create("holder")
+            val remoteTarget = root.create("remote_model")
+            externalHolder.attach(
+                AnimatorComponent(
+                    animator = "test:remote_ctrl.animator",
+                    target = remoteTarget.address,
+                ),
+            )
+
+            assertEquals("test:self_ctrl.animator".rl, root.activeAnimatorAssetFor(selfTarget))
+            assertEquals("test:remote_ctrl.animator".rl, root.activeAnimatorAssetFor(remoteTarget))
+        }
     }
 
     private fun clip(

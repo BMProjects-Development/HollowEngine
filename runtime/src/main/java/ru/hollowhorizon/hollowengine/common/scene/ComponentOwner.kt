@@ -86,11 +86,8 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             id: UUID,
             ownerActive: Boolean,
             failures: SceneFailures,
-            allowTemplate: Boolean = true,
         ) {
-            val effectiveOwnerActive = ownerActive ||
-                (allowTemplate && lifecycle?.runsInTemplate == true && owner is SceneObject && owner.isBranchEnabled)
-            val next = enabled && effectiveOwnerActive
+            val next = enabled && ownerActive
             if (active == next) return
             active = next
             val context = owner.scene.context
@@ -116,7 +113,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         }
 
         fun finish(owner: ComponentOwner, id: UUID, failures: SceneFailures) {
-            refresh(owner, id, false, failures, allowTemplate = false)
+            refresh(owner, id, false, failures)
             failures.capture { lifecycle?.remove() }
             failures.capture { owner.scene.context.onComponentStateChanged(owner, id, data, ComponentActivity.REMOVED) }
         }
@@ -160,6 +157,9 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
 
     val isolatesChildren: Boolean
         get() = entries.values.any { it.active && (it.data as? TemplateChildrenOwner)?.isolatesChildren == true }
+
+    val isolatesChildrenWhenActive: Boolean
+        get() = entries.values.any { it.enabled && (it.data as? TemplateChildrenOwner)?.isolatesChildren == true }
 
     private fun updateTemplateIsolation(wasIsolated: Boolean, failures: SceneFailures) {
         if (owner is SceneObject && wasIsolated != isolatesChildren) {
@@ -327,8 +327,10 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     }
 
     fun refresh(failures: SceneFailures, active: Boolean) {
+        val wasIsolated = isolatesChildren
         val ordered = if (active) entries.entries else entries.entries.toList().asReversed()
         ordered.forEach { (id, entry) -> entry.refresh(owner, id, active, failures) }
+        if (active) updateTemplateIsolation(wasIsolated, failures)
     }
 
     fun finish(failures: SceneFailures) {

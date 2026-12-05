@@ -14,6 +14,8 @@ object InspectorLang {
     val pick: String get() = (ROOT + "pick").lang
     val search: String get() = (ROOT + "search").lang
     val nothingFound: String get() = (ROOT + "nothing_found").lang
+    val openAsset: String get() = (ROOT + "open_asset").lang
+    val createAsset: String get() = (ROOT + "create_asset").lang
     val close: String get() = (ROOT + "close").lang
     val animate: String get() = (ROOT + "animate").lang
     val stopAnimating: String get() = (ROOT + "stop_animating").lang
@@ -28,6 +30,8 @@ internal object InspectorIcons {
     const val ADD = "hollowengine:textures/gui/icons/add.svg"
     const val REMOVE = "hollowengine:textures/gui/icons/remove.svg"
     const val FOLDER = "hollowengine:textures/gui/icons/folder.svg"
+    const val OPEN = "hollowengine:textures/gui/icons/link.svg"
+    const val NEW_FILE = "hollowengine:textures/gui/icons/actions/new_file.svg"
     const val SEARCH = "hollowengine:textures/gui/icons/search.svg"
     const val CLOSE = "hollowengine:textures/gui/icons/cross.svg"
 }

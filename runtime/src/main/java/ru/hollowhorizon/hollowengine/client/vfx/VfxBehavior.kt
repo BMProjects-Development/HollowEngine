@@ -117,19 +117,26 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
     val rotation = MutableQuatF()
     val scale = MutableVec3f(Vec3f.ONES)
 
-    private var active = false
+    protected var active: Boolean = false
+        private set
     private var bound = false
     private var compiledSources: List<String> = emptyList()
     private val framePlacement = Matrix4f()
 
-    override val runsInTemplate: Boolean get() = true
+    internal var parentEmitter: VfxEmitter? = null
+        private set
 
     /** Whether this component submits visual draws into [VfxRenderBucket]. */
     protected open val rendersDraws: Boolean get() = false
 
     val isNodeActive: Boolean
-        get() = active && !owner.isRemoved && !owner.scene.isClosed && owner.isBranchEnabled && owner.isVisible &&
-            owner.componentEnabled(componentId)
+        get() {
+            if (!active || owner.isRemoved || owner.scene.isClosed || !owner.isVisible || !owner.componentEnabled(componentId)) {
+                return false
+            }
+            val parent = parentEmitter ?: return owner.isActive
+            return parent.isNodeActive && isEnabledUpTo(owner, parent.owner)
+        }
 
     override val hasDraws: Boolean get() = rendersDraws && isNodeActive
 
@@ -190,13 +197,58 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
     }
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
+        submitToBucket(frame, sceneToView)
+    }
+
+    internal fun submitToBucket(frame: RenderFrame, sceneToView: Matrix4fc) {
         if (!hasDraws) return
         ensureBound()
         val host = runtime ?: return
-        if (host.isPaused && owner.parent?.vfxEmitter() == null) return
+        if (host.isPaused && parentEmitter == null && this !is VfxEmitter) return
         framePlacement.set(sceneToView)
         val bucketPlacement = frame.vfx().submit(frame, this, framePlacement)
         if (bucketPlacement !== framePlacement) bucketPlacement.set(framePlacement)
+    }
+
+    internal fun activateBlueprint(host: SceneVfxEffects, parent: VfxEmitter, childSeed: Int) {
+        parentEmitter = parent
+        active = true
+        runtime = host
+        seed = childSeed
+        compileExpressions(spec)
+        ensureBound()
+        if (host.isPaused) {
+            (this as? VfxEmitter)?.hold()
+            pause()
+        }
+    }
+
+    internal fun resumeBlueprint(host: SceneVfxEffects, parent: VfxEmitter) {
+        parentEmitter = parent
+        runtime = host
+        if (!active) {
+            active = true
+            compileExpressions(spec)
+            ensureBound()
+            if (host.isPaused) {
+                (this as? VfxEmitter)?.hold()
+                pause()
+            }
+        }
+    }
+
+    internal fun suspendBlueprint() {
+        if (!active) return
+        active = false
+        pause()
+    }
+
+    internal fun removeBlueprint() {
+        active = false
+        close()
+        runtime = null
+        parentEmitter = null
+        bound = false
     }
 
     internal fun ensureBound() {
@@ -206,7 +258,7 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
         place()
     }
 
-    internal fun rebindWithSeed(nextSeed: Int) {
+    internal open fun rebindWithSeed(nextSeed: Int) {
         if (seed == nextSeed && bound) return
         seed = nextSeed
         bound = false
@@ -256,7 +308,7 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
         host.setCamera(viewCamera)
         fillContext(host)
         try {
-            if (!host.isPaused || owner.parent?.vfxEmitter() != null) {
+            if (!host.isPaused || parentEmitter != null || this is VfxEmitter) {
                 collect(into, placement)
             }
         } finally {
@@ -282,8 +334,25 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
     open fun frame() = Unit
 }
 
+internal fun isEnabledUpTo(node: SceneObject, ancestor: SceneObject): Boolean {
+    var cursor: SceneObject? = node
+    while (cursor != null) {
+        if (cursor.isRemoved || !cursor.enabled) return false
+        if (cursor === ancestor) return true
+        cursor = cursor.physicalParent
+    }
+    return false
+}
+
 internal fun SceneObject.vfxBehavior(): VfxBehaviorComponent<*>? {
     if (isRemoved) return null
+    if (isTemplate) {
+        var cursor = physicalParent
+        while (cursor != null && cursor.isTemplate) cursor = cursor.physicalParent
+        val binding = cursor?.let(VfxBranch::settingsBinding) ?: return null
+        val emitter = cursor.componentLifecycle(binding) as? VfxEmitter ?: return null
+        return emitter.findBlueprint(this)
+    }
     val binding = VfxBranch.settingsBinding(this) ?: return null
     return componentLifecycle(binding) as? VfxBehaviorComponent<*>
 }

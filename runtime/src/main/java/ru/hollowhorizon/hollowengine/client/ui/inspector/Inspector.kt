@@ -39,6 +39,16 @@ interface InspectorHost {
     val canPickAssets: Boolean get() = false
 
     fun pickAsset(request: InspectorAssetRequest) = Unit
+
+    /** Whether [openAsset] can navigate to the referenced asset in the editor. */
+    val canOpenAssets: Boolean get() = false
+
+    fun openAsset(path: String): Boolean = false
+
+    /** Whether [createAsset] can create a new file for at least one extension in [extensions]. */
+    fun canCreateAsset(extensions: List<String>): Boolean = false
+
+    fun createAsset(extensions: List<String>, ownerAssetPath: String? = null): String? = null
 }
 
 class InspectorAssetRequest(
@@ -49,6 +59,8 @@ class InspectorAssetRequest(
 )
 
 val LocalInspectorHost: ProvidableCompositionLocal<InspectorHost?> = compositionLocalOf { null }
+
+val LocalInspectorAssetPath: ProvidableCompositionLocal<String?> = compositionLocalOf { null }
 
 /**
  * The panel itself: heading, then the target's own fields under a scrollbar. [leading] is for chrome

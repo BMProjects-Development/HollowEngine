@@ -1,12 +1,15 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import androidx.compose.runtime.*
+import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.client.scene.ScenePoseDriver
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
+import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
@@ -29,10 +32,7 @@ import ru.hollowhorizon.hollowengine.common.animation.AnimationMoment
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.writeProjectFile
-import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
-import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
-import ru.hollowhorizon.hollowengine.common.models.ComponentFields
-import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
+import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import java.nio.file.Files
@@ -108,18 +108,22 @@ internal class SceneAnimationHost(
             }
         }
 
-        val rootAnimator =
-            prefabDocument.root.persistedComponents().values.filterIsInstance<AnimatorComponent>().flatMap { it.layers }
-                .filterIsInstance<ClipAnimationLayerSpec>()
-        for (layer in rootAnimator) {
-            val animId = layer.animation
-            if (animId.isBlank() || '#' in animId || !seenIds.add(animId)) continue
-            discovered += SceneAnimOption(
-                label = animId.substringAfterLast('/').removeSuffix(".anim"),
-                filePath = resolveLocalAnimPath(animId),
-                animId = animId,
-                isCompanion = false,
-            )
+        val rootAnimators = prefabDocument.root.persistedComponents().values.filterIsInstance<AnimatorComponent>()
+        for (component in rootAnimators) {
+            val referenced =
+                component.animator.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let(AnimatorAssets::get)
+            if (referenced != null) {
+                for (layer in referenced.layers) {
+                    when (layer) {
+                        is ClipAnimationLayerSpec -> addClipOption(layer.animation, seenIds, discovered)
+                        is AnimationControllerLayerSpec -> layer.states.filterIsInstance<ClipStateSpec>()
+                            .forEach { addClipOption(it.animation, seenIds, discovered) }
+                    }
+                }
+            }
+            component.layers.filterIsInstance<ClipAnimationLayerSpec>().forEach { layer ->
+                addClipOption(layer.animation, seenIds, discovered)
+            }
         }
 
         options = discovered
@@ -198,22 +202,41 @@ internal class SceneAnimationHost(
             prefabDocument.root.persistedComponents().entries.firstOrNull { it.value is AnimatorComponent }
         val compId = existingEntry?.key ?: UUID.randomUUID()
         val existingAnimator = existingEntry?.value as? AnimatorComponent
-        val nextAnimator = (existingAnimator ?: AnimatorComponent()).withLayer(
-            ClipAnimationLayerSpec(id = name, animation = animId),
+        val animatorPath = existingAnimator?.animator?.takeIf(String::isNotBlank)
+            ?.let { resolveLocalProjectPath(it, AnimatorAssets.SUFFIX) } ?: CompanionMeta.subfilePath(
+            assetPath,
+            "animator.animator"
         )
-        val encoded = SceneComponentData.encode(nextAnimator, enabled = true)
-        if (encoded != null) {
-            val beforeTag = existingEntry?.let { prefabDocument.root.editComponentData(compId, false) }
-            prefabDocument.edit(SceneEdit.Component(prefabDocument.root.address, compId, beforeTag, encoded))
+        val animatorId = SceneAssetDrop.assetPathReference(animatorPath)
+        if (animatorId != null) {
+            val animatorFile = rootDir.resolve(animatorPath)
+            val baseAnimator = if (Files.isRegularFile(animatorFile)) {
+                runCatching { AnimatorNbt.read(Files.readAllBytes(animatorFile)) }.getOrDefault(Animator())
+            } else {
+                Animator()
+            }
+            val updatedAnimator = baseAnimator.withLayer(ClipAnimationLayerSpec(id = name, animation = animId))
+            animatorFile.parent?.let { Files.createDirectories(it) }
+            writeProjectFile(animatorFile, AnimatorNbt.write(updatedAnimator))
+            ResourceLocation.tryParse(animatorId)?.let { AnimatorAssets.register(it, updatedAnimator) }
+            if (runCatching { Minecraft.getInstance() }.getOrNull() != null) {
+                HollowIdeOverlay.reloadOpenFile(animatorPath)
+            }
+
+            if (existingAnimator == null || existingAnimator.animator != animatorId) {
+                val nextAnimator = (existingAnimator ?: AnimatorComponent()).copy(animator = animatorId)
+                val encoded = SceneComponentData.encode(nextAnimator, enabled = true)
+                if (encoded != null) {
+                    val beforeTag = existingEntry?.let { prefabDocument.root.editComponentData(compId, false) }
+                    prefabDocument.edit(SceneEdit.Component(prefabDocument.root.address, compId, beforeTag, encoded))
+                }
+            }
         }
 
         onProjectFilesChanged()
         refreshOptions()
         val created = options.firstOrNull { it.animId == animId } ?: SceneAnimOption(
-            label = name,
-            filePath = subPath,
-            animId = animId,
-            isCompanion = true
+            label = name, filePath = subPath, animId = animId, isCompanion = true
         )
         select(created)
         return created
@@ -332,6 +355,20 @@ internal class SceneAnimationHost(
         previewLayerAdded = false
     }
 
+    private fun addClipOption(
+        animId: String,
+        seenIds: MutableSet<String>,
+        discovered: MutableList<SceneAnimOption>,
+    ) {
+        if (animId.isBlank() || '#' in animId || !seenIds.add(animId)) return
+        discovered += SceneAnimOption(
+            label = animId.substringAfterLast('/').removeSuffix(".anim"),
+            filePath = resolveLocalProjectPath(animId, ".anim", ".montage"),
+            animId = animId,
+            isCompanion = false,
+        )
+    }
+
     private fun cleanAnimName(raw: String): String? {
         val trimmed = raw.trim().removeSuffix(".anim").removeSuffix(".montage").trim()
         if (trimmed.isEmpty()) return null
@@ -339,13 +376,13 @@ internal class SceneAnimationHost(
         return trimmed
     }
 
-    private fun resolveLocalAnimPath(animId: String): String? {
-        val loc = ResourceLocation.tryParse(animId) ?: return null
-        val pathWithExt = if (loc.path.endsWith(".anim", ignoreCase = true) || loc.path.endsWith(
-                ".montage",
-                ignoreCase = true
-            )
-        ) loc.path else "${loc.path}.anim"
+    private fun resolveLocalProjectPath(assetId: String, vararg extensions: String): String? {
+        val loc = ResourceLocation.tryParse(assetId) ?: return null
+        val pathWithExt = if (extensions.any { loc.path.endsWith(it, ignoreCase = true) }) {
+            loc.path
+        } else {
+            loc.path + extensions.firstOrNull().orEmpty()
+        }
         if (loc.path.startsWith(ScenePrefabs.PREFIX) && Files.isRegularFile(rootDir.resolve(pathWithExt))) {
             return pathWithExt
         }

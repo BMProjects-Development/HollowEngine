@@ -164,6 +164,7 @@ class VfxTrailRenderer(
 
     private var own = FloatArray(maxPoints * 4)
     private var ownCount = 0
+    private var suppressedByDisabledEmitter = false
 
     private var points: FloatArray? = null
     private var registeredLook: VfxParticleLook? = null
@@ -199,8 +200,9 @@ class VfxTrailRenderer(
         minDistanceSquared = spec.minDistance * spec.minDistance
         width = scalar("width", spec.width, 0.2f)
 
-        val emitter = owner.parent?.vfxEmitter()
+        val emitter = this.parentEmitter
         source = emitter
+        suppressedByDisabledEmitter = emitter == null && VfxBranch.settings(owner.parent ?: owner) is VfxEmitterSpec
         points = emitter?.particles?.channel("trail:$key:points", maxPoints * 4)
         look = emitter?.let {
             VfxParticleLook(spec.particle, this, it.particles).also { created ->
@@ -228,6 +230,7 @@ class VfxTrailRenderer(
     override fun update(dt: Float) {
         val emitter = source
         if (emitter == null) {
+            if (suppressedByDisabledEmitter) return
             ownCount = age(own, 0, ownCount, dt)
             if (isNodeActive) {
                 val host = runtime ?: return
@@ -282,6 +285,7 @@ class VfxTrailRenderer(
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {
         if (!isNodeActive) return
+        if (source == null && suppressedByDisabledEmitter) return
         val host = runtime ?: return
         builder.begin()
 

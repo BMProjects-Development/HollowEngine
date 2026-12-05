@@ -242,6 +242,7 @@ internal fun SceneSourceSection(
                     },
                     exists = ::hasPrefabOrModel,
                     placeholder = placeholder,
+                    canOpen = true,
                 ) { next ->
                     draft = next
                     val trimmed = next.trim()
