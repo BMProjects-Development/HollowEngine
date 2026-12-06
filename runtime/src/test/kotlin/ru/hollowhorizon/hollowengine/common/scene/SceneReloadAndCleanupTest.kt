@@ -47,6 +47,9 @@ class SceneReloadAndCleanupTest {
     @Serializable
     private data class RemovedAddonComp(val value: Int = 42)
 
+    @Serializable
+    private data class LateAddonComp(val value: Int = 99)
+
     private val namespace = "test_reload_cleanup"
     private val stored = LinkedHashMap<ResourceLocation, ScenePrefab>()
     private val prefabSource = object : PrefabSource {
@@ -284,12 +287,12 @@ class SceneReloadAndCleanupTest {
         val rehydratableTypeId = "$namespace:late_addon_comp".rl
         val lateDescriptor = ComponentDescriptor(
             rehydratableTypeId,
-            RemovedAddonComp::class,
-            RemovedAddonComp.serializer(),
+            LateAddonComp::class,
+            LateAddonComp.serializer(),
             syncPolicy = ComponentSyncPolicy.NONE,
         )
         ComponentDescriptorRegistry.register(lateDescriptor)
-        val lateTag = checkNotNull(SceneComponentData.encode(RemovedAddonComp(99), enabled = true, syncOnly = false))
+        val lateTag = checkNotNull(SceneComponentData.encode(LateAddonComp(99), enabled = true, syncOnly = false))
         ComponentDescriptorRegistry.unregisterDescriptor(rehydratableTypeId)
 
         val staleRemovedId = UUID.randomUUID()
@@ -336,7 +339,7 @@ class SceneReloadAndCleanupTest {
         Scene(ClientSceneContext()).use { liveScene ->
             val root = liveScene.create("live")
             SceneTreeData.apply(root, snapshotWithInvalid, syncOnly = false)
-            // Keep an orphan unresolved override + a pending model unresolved override to verify both paths.
+            // Keep an orphan unresolved override + a pending model override + a missing addon prefab override.
             val orphan = root.create("orphan")
             orphan.unresolvedOps = listOf(
                 PrefabOp.SetEnabled(listOf(ScenePathSegment("MissingChild")), false),
@@ -347,6 +350,12 @@ class SceneReloadAndCleanupTest {
             pendingNode.unresolvedOps = listOf(
                 PrefabOp.SetEnabled(listOf(ScenePathSegment("AsyncBone")), false),
             )
+            val missingAddonPrefabNode = root.create("missing_addon_prefab")
+            missingAddonPrefabNode.setSceneSource(SceneSource("$namespace:unloaded_addon_prefab"))
+            assertFalse(missingAddonPrefabNode.sourceReady)
+            missingAddonPrefabNode.unresolvedOps = listOf(
+                PrefabOp.SetEnabled(listOf(ScenePathSegment("AddonBone")), false),
+            )
 
             // Re-register late descriptor, simulate SceneBindingsLifecycle + cleanupAll on reload.
             ComponentDescriptorRegistry.register(lateDescriptor)
@@ -355,24 +364,45 @@ class SceneReloadAndCleanupTest {
                 val report = SceneBindingCleanup.cleanupAll(LogicalSide.CLIENT, log = false)
 
                 assertEquals(1, report.affectedScenes)
-                assertEquals(mapOf(unknownTypeId.toString() to 1), report.droppedComponentTypes)
+                assertEquals(mapOf(unknownTypeId.toString() to 1), report.preservedComponentTypes)
+                assertEquals(mapOf(rehydratableTypeId.toString() to 1), report.rehydratedComponentTypes)
                 assertEquals(mapOf("orphan -> MissingChild" to 1), report.droppedOverridePaths)
                 assertEquals(1, report.droppedRemovedDefaults)
 
-                assertNull(root.component(unknownCompId))
-                assertEquals(RemovedAddonComp(99), root.component(rehydratableCompId))
+                // Missing component types and missing-prefab overrides are preserved intact rather than deleted.
+                assertNotNull(root.component(unknownCompId))
+                assertTrue(SceneComponentData.isUnknown(root.component(unknownCompId)!!))
+                assertEquals(LateAddonComp(99), root.component(rehydratableCompId))
                 assertNull(orphan.unresolvedOps)
                 assertNull(root.removedDefaults)
-                // Async-pending source must keep its deferred overrides!
                 assertNotNull(pendingNode.unresolvedOps)
+                assertNotNull(missingAddonPrefabNode.unresolvedOps)
+
+                // Saving and reloading without the addon preserves unknown component payloads and missing-prefab overrides.
+                val resaved = SceneTreeData.write(root, syncOnly = false)
+                val reloaded = liveScene.create("reloaded_after_save")
+                SceneTreeData.apply(reloaded, resaved, syncOnly = false)
+                assertNotNull(reloaded.component(unknownCompId))
+                assertTrue(SceneComponentData.isUnknown(reloaded.component(unknownCompId)!!))
+
+                // Once the missing addon returns, cleanup rehydrates the preserved component with its original data.
+                ComponentDescriptorRegistry.register(unknownDescriptor)
+                try {
+                    val reviveReport = SceneBindingCleanup.cleanupBranch(reloaded, log = false)
+                    assertEquals(mapOf(unknownTypeId.toString() to 1), reviveReport.rehydratedComponentTypes)
+                    assertEquals(RemovedAddonComp(77), reloaded.component(unknownCompId))
+                } finally {
+                    ComponentDescriptorRegistry.unregisterDescriptor(unknownTypeId)
+                }
             } finally {
                 ComponentDescriptorRegistry.unregisterDescriptor(rehydratableTypeId)
             }
 
-            // Once resources are loaded, applying stale entity NBT automatically prunes unknown components.
+            // Once resources are loaded, applying entity NBT with missing addon components preserves them while pruning stale defaults.
             val lateSpawn = liveScene.create("late_spawn")
             SceneTreeData.apply(lateSpawn, snapshotWithInvalid, syncOnly = false)
-            assertNull(lateSpawn.component(unknownCompId))
+            assertNotNull(lateSpawn.component(unknownCompId))
+            assertTrue(SceneComponentData.isUnknown(lateSpawn.component(unknownCompId)!!))
             assertNull(lateSpawn.removedDefaults)
         }
     }

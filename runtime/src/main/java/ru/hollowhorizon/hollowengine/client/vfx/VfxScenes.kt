@@ -9,12 +9,16 @@ import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
+import ru.hollowhorizon.hollowengine.client.scene.ScenePosePhaser
+import ru.hollowhorizon.hollowengine.client.scene.ScenePoseRequest
+import ru.hollowhorizon.hollowengine.client.scene.poseDriver
 import ru.hollowhorizon.hollowengine.client.scene.poseDriverOrNull
 import ru.hollowhorizon.hollowengine.client.scene.sceneAnimators
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.scene.extension
@@ -37,7 +41,6 @@ class VfxPlayback(
     private var lastX = Double.NaN
     private var lastY = Double.NaN
     private var lastZ = Double.NaN
-    private val animContext = AnimatorEvaluationContext()
 
     var scene: Scene = scene
         private set
@@ -106,14 +109,21 @@ class VfxPlayback(
         lastZ = next.z
 
         position = next
-        val animators = scene.sceneAnimators?.active
-        if (!animators.isNullOrEmpty()) {
-            animContext.time = gameTime
-            animContext.partialTick = partialTick
-            animContext.gameTime = gameTime / 20f
-            for (animator in animators.toList()) {
-                animator.advance(animContext)
+        val frame = TickHandler.renderFrame
+        val animators = scene.sceneAnimators?.active?.toList().orEmpty()
+        if (animators.isNotEmpty()) {
+            val requests = animators.mapNotNull { animator ->
+                val target = animator.preparePipeline() ?: return@mapNotNull null
+                val context = AnimatorEvaluationContext().also {
+                    it.time = gameTime
+                    it.partialTick = partialTick
+                    it.gameTime = gameTime / 20f
+                }
+                ScenePoseRequest(root = target, driver = target.poseDriver(), context = context)
             }
+            ScenePosePhaser.poseScene(root, requests, frame, evaluatePlainSceneWhenEmpty = false)
+        } else if (SceneConstraintSolver.needsEvaluation(root)) {
+            ScenePosePhaser.poseScene(root, emptyList(), frame)
         }
         host.moveTo(next)
         host.setCamera(camera)

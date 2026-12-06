@@ -10,40 +10,53 @@ import java.util.EnumMap
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Aggregated summary of stale bindings pruned from one or more scenes after load/reload. */
+/** Aggregated summary of bindings rehydrated, preserved, or pruned from one or more scenes after load/reload. */
 data class SceneBindingCleanupReport(
     val affectedScenes: Int = 0,
-    val droppedComponentTypes: Map<String, Int> = emptyMap(),
+    val preservedComponentTypes: Map<String, Int> = emptyMap(),
+    val rehydratedComponentTypes: Map<String, Int> = emptyMap(),
     val droppedOverridePaths: Map<String, Int> = emptyMap(),
     val droppedRemovedDefaults: Int = 0,
 ) {
     val isEmpty: Boolean
-        get() = droppedComponentTypes.isEmpty() && droppedOverridePaths.isEmpty() && droppedRemovedDefaults == 0
+        get() = preservedComponentTypes.isEmpty() &&
+            rehydratedComponentTypes.isEmpty() &&
+            droppedOverridePaths.isEmpty() &&
+            droppedRemovedDefaults == 0
 
     internal fun merge(other: SceneBindingCleanupReport): SceneBindingCleanupReport {
         if (other.isEmpty) return this
         if (isEmpty) return other
-        val types = LinkedHashMap(droppedComponentTypes)
-        other.droppedComponentTypes.forEach { (type, count) -> types[type] = (types[type] ?: 0) + count }
+        val preserved = LinkedHashMap(preservedComponentTypes)
+        other.preservedComponentTypes.forEach { (type, count) -> preserved[type] = (preserved[type] ?: 0) + count }
+        val rehydrated = LinkedHashMap(rehydratedComponentTypes)
+        other.rehydratedComponentTypes.forEach { (type, count) -> rehydrated[type] = (rehydrated[type] ?: 0) + count }
         val overrides = LinkedHashMap(droppedOverridePaths)
         other.droppedOverridePaths.forEach { (path, count) -> overrides[path] = (overrides[path] ?: 0) + count }
         return SceneBindingCleanupReport(
             affectedScenes = affectedScenes + other.affectedScenes,
-            droppedComponentTypes = types,
+            preservedComponentTypes = preserved,
+            rehydratedComponentTypes = rehydrated,
             droppedOverridePaths = overrides,
             droppedRemovedDefaults = droppedRemovedDefaults + other.droppedRemovedDefaults,
         )
     }
 
     fun formatSummary(side: LogicalSide): String = buildString {
-        append("Pruned invalid scene bindings on ").append(side.name.lowercase())
+        append("Reconciled scene bindings on ").append(side.name.lowercase())
         append(" across ").append(affectedScenes).append(" scene(s)")
-        val parts = ArrayList<String>(3)
-        if (droppedComponentTypes.isNotEmpty()) {
-            val formatted = droppedComponentTypes.entries.joinToString(", ") { (type, count) ->
+        val parts = ArrayList<String>(4)
+        if (preservedComponentTypes.isNotEmpty()) {
+            val formatted = preservedComponentTypes.entries.joinToString(", ") { (type, count) ->
                 if (count == 1) type else "$type x$count"
             }
-            parts += "missing component types [$formatted]"
+            parts += "preserved missing component types [$formatted]"
+        }
+        if (rehydratedComponentTypes.isNotEmpty()) {
+            val formatted = rehydratedComponentTypes.entries.joinToString(", ") { (type, count) ->
+                if (count == 1) type else "$type x$count"
+            }
+            parts += "rehydrated component types [$formatted]"
         }
         if (droppedOverridePaths.isNotEmpty()) {
             val formatted = droppedOverridePaths.entries.joinToString(", ") { (path, count) ->
@@ -120,13 +133,10 @@ object SceneBindingCleanup {
             if (raw != null && key != null && ComponentDescriptorRegistry.descriptorOrNull(key) != null &&
                 SceneComponentData.set(owner, id, raw, syncOnly = false, replace = true)
             ) {
+                collector.recordRehydratedComponentType(key.toString())
                 continue
             }
-            val removed = if (owner is SceneObject) owner.detachInternal(id, recordDefaultRemoval = false)
-            else owner.detach(id)
-            if (removed) {
-                collector.recordComponentType(SceneComponentData.unknownTypeId(unknown) ?: "<unknown>")
-            }
+            collector.recordPreservedComponentType(SceneComponentData.unknownTypeId(unknown) ?: "<unknown>")
         }
     }
 
@@ -182,14 +192,7 @@ object SceneBindingCleanup {
 
         val parsed = ScenePrefabs.parse(source.location)
         val evaluated = parsed?.let { ScenePrefabs.evaluate(it, side = side) }
-        if (evaluated?.pending == true) return
-        if (evaluated == null) {
-            for (op in pending) {
-                collector.recordOverride(describeOverride(node, op.targetPath))
-            }
-            node.unresolvedOps = null
-            node.markBranchChanged()
-        }
+        if (evaluated == null || evaluated.pending) return
     }
 
     private fun describeOverride(node: SceneObject, path: List<ScenePathSegment>): String {
@@ -199,38 +202,44 @@ object SceneBindingCleanup {
     }
 
     private class Collector {
-        val componentTypes = LinkedHashMap<String, Int>()
+        val preservedComponentTypes = LinkedHashMap<String, Int>()
+        val rehydratedComponentTypes = LinkedHashMap<String, Int>()
         val overridePaths = LinkedHashMap<String, Int>()
         var removedDefaults = 0
-        var changed = false
+        var mutated = false
 
-        fun recordComponentType(typeId: String) {
-            changed = true
-            componentTypes[typeId] = (componentTypes[typeId] ?: 0) + 1
+        fun recordPreservedComponentType(typeId: String) {
+            preservedComponentTypes[typeId] = (preservedComponentTypes[typeId] ?: 0) + 1
+        }
+
+        fun recordRehydratedComponentType(typeId: String) {
+            mutated = true
+            rehydratedComponentTypes[typeId] = (rehydratedComponentTypes[typeId] ?: 0) + 1
         }
 
         fun recordOverride(path: String) {
-            changed = true
+            mutated = true
             overridePaths[path] = (overridePaths[path] ?: 0) + 1
         }
 
         fun recordRemovedDefaults(count: Int) {
-            changed = true
+            mutated = true
             removedDefaults += count
         }
 
         fun finish(scene: Scene, log: Boolean): SceneBindingCleanupReport {
-            if (!changed) return SceneBindingCleanupReport()
-            if (scene.context.side == LogicalSide.SERVER) {
-                scene.context.capability(Entity::class)?.let(EntityStateSync::markDirty)
-            }
             val report = SceneBindingCleanupReport(
                 affectedScenes = 1,
-                droppedComponentTypes = componentTypes,
+                preservedComponentTypes = preservedComponentTypes,
+                rehydratedComponentTypes = rehydratedComponentTypes,
                 droppedOverridePaths = overridePaths,
                 droppedRemovedDefaults = removedDefaults,
             )
-            if (log && !report.isEmpty) {
+            if (report.isEmpty) return SceneBindingCleanupReport()
+            if (mutated && scene.context.side == LogicalSide.SERVER) {
+                scene.context.capability(Entity::class)?.let(EntityStateSync::markDirty)
+            }
+            if (log) {
                 HollowEngine.LOGGER.warn("{}", report.formatSummary(scene.context.side))
             }
             return report

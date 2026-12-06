@@ -212,5 +212,17 @@
   "entity.colliders.overrides": "Changes",
   "entity.colliders.overrides.hint": "Changes made to the colliders of the model on this entity alone, by collider name. What is left unset stays as the rig has it. Scripts write these through entity.collider(name).",
   "entity.colliders.enabled": "Enabled",
-  "entity.colliders.enabled.hint": "A disabled collider is not there at all: it is not hit, clicked or bumped into."
+  "entity.colliders.enabled.hint": "A disabled collider is not there at all: it is not hit, clicked or bumped into.",
+  "constraint.child_of": "Child Of",
+  "constraint.child_of.hint": "Makes this scene object follow another scene object's transform with a local offset and influence, without changing hierarchy or baking into authored transforms.",
+  "constraint.child_of.target": "Target",
+  "constraint.child_of.target.hint": "Scene object to follow. Empty or missing targets leave the object unchanged.",
+  "constraint.child_of.influence": "Influence",
+  "constraint.child_of.influence.hint": "Blend weight from 0 (no effect) to 1 (fully follows the target).",
+  "constraint.child_of.positionOffset": "Position offset",
+  "constraint.child_of.positionOffset.hint": "Local translation offset applied in the target's space.",
+  "constraint.child_of.rotationOffset": "Rotation offset",
+  "constraint.child_of.rotationOffset.hint": "Local Euler rotation offset in degrees (X, then Y, then Z) applied in the target's space.",
+  "constraint.child_of.scaleOffset": "Scale offset",
+  "constraint.child_of.scaleOffset.hint": "Local scale multiplier applied in the target's space."
 }

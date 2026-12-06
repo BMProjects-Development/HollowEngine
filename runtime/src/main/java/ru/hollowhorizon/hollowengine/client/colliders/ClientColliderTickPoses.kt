@@ -4,18 +4,18 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.AABB
-import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
-import ru.hollowhorizon.hollowengine.client.scene.activeModelMounts
-import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
+import ru.hollowhorizon.hollowengine.client.scene.*
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.*
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
 import ru.hollowhorizon.hollowengine.common.models.hasActiveAnimators
+import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import java.util.*
 
 /**
  * The colliders of entities on this client, sampled tick by tick directly from the live [SceneObject] hierarchy.
@@ -24,10 +24,11 @@ object ClientColliderTickPoses {
     /** This tick and the one before: what a collider's motion is measured between, and what a frame lies between. */
     private const val HISTORY_TICKS = 2
 
-    private val clientEvalContext = AnimatorEvaluationContext()
     private val tracks = ColliderPoseTracks(
         HISTORY_TICKS,
-        shouldTrack = { _, root -> root.hasActiveColliders() || root.hasActiveAnimators() },
+        shouldTrack = { _, root ->
+            root.hasActiveColliders() || root.hasActiveAnimators() || SceneConstraintSolver.needsEvaluation(root)
+        },
         poseBeforeRead = ::poseClientModels,
     )
 
@@ -77,9 +78,11 @@ object ClientColliderTickPoses {
         val entities = level?.let {
             (AttachmentRegistry.entitiesWithScene(it) + WorldObjects.all(it)).distinct()
         }.orEmpty()
-        val posed =
-            entities.filter { EntityColliders.hasTargets(it) { true } || it.sceneObjectOrNull?.hasActiveAnimators() == true }
-                .mapNotNull { entity -> tracks.track(entity, advance = true)?.let { entity to it } }
+        val posed = entities.filter {
+            EntityColliders.hasTargets(it) { true } || it.sceneObjectOrNull?.hasActiveAnimators() == true || it.sceneObjectOrNull?.let(
+                SceneConstraintSolver::needsEvaluation
+            ) == true
+        }.mapNotNull { entity -> tracks.track(entity, advance = true)?.let { entity to it } }
         physical = posed.filter { (entity, _) -> isPhysical(entity) }
             .mapNotNull { (entity, track) -> PosedHost.of(entity, track.history) }
         hosts = posed.mapNotNull { (entity, track) ->
@@ -97,29 +100,78 @@ object ClientColliderTickPoses {
     ) {
         val gameTime = entity.level().gameTime
         root.ensureModelsReady()
-        for (mount in root.activeModelMounts()) {
+
+        val mounts = root.activeModelMounts()
+        val animators = root.scene.sceneAnimators?.active?.toList().orEmpty()
+        val seenDrivers = Collections.newSetFromMap(IdentityHashMap<ScenePoseDriver, Boolean>())
+        val targets = ArrayList<TickPoseTarget>(mounts.size + animators.size)
+
+        for (mount in mounts) {
             mount.syncBindings()
+            val driver = mount.poseDriver
             val animator = mount.activeAnimator()
             if (animator != null) {
-                if (!mount.poseDriver.hasPose) {
-                    fillAnimationVariables(clientEvalContext, entity, 0f, gameTime)
-                    clientEvalContext.modelToWorld = resolveNodeWorldTransform(entity, 0f)
-                    animator.advance(clientEvalContext)
-                }
-                continue
+                animator.preparePipeline(mount)
+            } else {
+                driver.animator.configure(HollowModelManager.animatorOf(mount.location))
             }
-            if (!mount.poseDriver.hasPose || mount.poseDriver.posePeriod != gameTime) {
-                mount.poseDriver.posePeriod = gameTime
-                mount.poseDriver.animator.configure(HollowModelManager.animatorOf(mount.location))
-                fillAnimationVariables(clientEvalContext, entity, 0f, gameTime)
-                clientEvalContext.modelToWorld = resolveNodeWorldTransform(entity, 0f)
-                val nextFrame = if (mount.poseDriver.posedFrame == TickHandler.renderFrame) {
-                    TickHandler.renderFrame + 1L
-                } else {
-                    TickHandler.renderFrame
-                }
-                mount.poseDriver.update(mount, clientEvalContext, nextFrame)
+            if (!seenDrivers.add(driver)) continue
+            targets += TickPoseTarget(mount.sceneRoot, driver, mount)
+        }
+
+        for (animator in animators) {
+            val target = animator.preparePipeline() ?: continue
+            val driver = target.poseDriver()
+            if (!seenDrivers.add(driver)) continue
+            targets += TickPoseTarget(target, driver, mount = null)
+        }
+
+        val worldTransform = resolveNodeWorldTransform(entity, 0f)
+        poseClientTickScene(root, targets, gameTime) {
+            AnimatorEvaluationContext().also {
+                fillAnimationVariables(it, entity, 0f, gameTime)
+                it.modelToWorld = worldTransform
             }
         }
     }
+
+    /**
+     * Poses all client collider targets strictly gated by [gameTime] (never skipped because `renderFrame` did not
+     * advance between ticks) while leaving render-frame bookkeeping (`posedFrame`) untouched.
+     */
+    internal fun poseClientTickScene(
+        root: SceneObject,
+        targets: List<TickPoseTarget>,
+        gameTime: Long,
+        makeContext: () -> AnimatorEvaluationContext,
+    ) {
+        if (targets.isEmpty()) {
+            if (SceneConstraintSolver.needsEvaluation(root)) {
+                ScenePosePhaser.poseScene(root, emptyList(), Long.MIN_VALUE)
+            }
+            return
+        }
+
+        val anyNeedsPose = targets.any { entry -> !entry.driver.hasPose || entry.driver.posedTick != gameTime }
+        if (!anyNeedsPose) return
+
+        val requests = targets.map { entry ->
+            entry.driver.posedTick = gameTime
+            ScenePoseRequest(
+                root = entry.root,
+                driver = entry.driver,
+                context = makeContext(),
+                mount = entry.mount,
+                force = true,
+                updateRenderFrame = false,
+            )
+        }
+        ScenePosePhaser.poseScene(root, requests, frame = Long.MIN_VALUE, evaluatePlainSceneWhenEmpty = false)
+    }
+
+    internal data class TickPoseTarget(
+        val root: SceneObject,
+        val driver: ScenePoseDriver,
+        val mount: ClientModelMount?,
+    )
 }

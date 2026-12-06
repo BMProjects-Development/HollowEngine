@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiKeyInput
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.entities.objects.LookupWorldObjectPacket
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectFavorite
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
@@ -40,6 +41,70 @@ internal enum class WorldSceneScope(val key: String) {
     NEARBY("scope.nearby"), IN_VIEW("scope.in_view"), LOADED("scope.loaded"),
 }
 
+internal sealed interface WorldObjectUuidLookupState {
+    data object Pending : WorldObjectUuidLookupState
+    data class Found(val name: String, val dimension: String) : WorldObjectUuidLookupState
+    data object NotFound : WorldObjectUuidLookupState
+}
+
+/**
+ * Pure generation-tracked cache for pasted-UUID lookups in the world scene search box:
+ * invalidates on query change/clear, ignores stale/late replies, and supports explicit retry on misses.
+ */
+internal class WorldObjectUuidLookupCache(
+    private val onStateChanged: () -> Unit = {},
+) {
+    var activeUuid: UUID? = null
+        private set
+    var requestId: Int = 0
+        private set
+    var state: WorldObjectUuidLookupState? = null
+        private set
+
+    fun query(directUuid: UUID?, sendRequest: (UUID, Int) -> Unit): WorldObjectUuidLookupState? {
+        if (directUuid == null) {
+            invalidate()
+            return null
+        }
+        if (activeUuid == directUuid && state != null) {
+            return state
+        }
+        val nextId = ++requestId
+        activeUuid = directUuid
+        state = WorldObjectUuidLookupState.Pending
+        sendRequest(directUuid, nextId)
+        return state
+    }
+
+    fun accept(uuid: UUID, replyRequestId: Int, found: Boolean, name: String, dimension: String): Boolean {
+        if (uuid != activeUuid || replyRequestId != requestId) return false
+        state = if (found) WorldObjectUuidLookupState.Found(name, dimension) else WorldObjectUuidLookupState.NotFound
+        onStateChanged()
+        return true
+    }
+
+    fun retry(uuid: UUID, sendRequest: (UUID, Int) -> Unit): Boolean {
+        if (activeUuid != uuid || state !is WorldObjectUuidLookupState.NotFound) return false
+        val nextId = ++requestId
+        state = WorldObjectUuidLookupState.Pending
+        onStateChanged()
+        sendRequest(uuid, nextId)
+        return true
+    }
+
+    fun clear() {
+        if (invalidate()) onStateChanged()
+    }
+
+    private fun invalidate(): Boolean {
+        if (activeUuid == null && state == null) return false
+        activeUuid = null
+        state = null
+        requestId++
+        return true
+    }
+}
+
 /**
  * Objects of the level the player is in, as the scene window shows them while no open file has a
  * hierarchy of its own.
@@ -50,6 +115,9 @@ internal object WorldObjectScene {
     private const val ROOT = "world"
     private const val FAVORITES = "favorites"
     private const val FAVORITE_ROW = "fav:"
+    private const val UNLOADED_ROW = "unloaded:"
+    private const val LOOKUP_PENDING_ROW = "lookup-pending:"
+    private const val LOOKUP_MISSING_ROW = "lookup-missing:"
     private const val LANG = WorldObjectEditing.LANG
 
     /** In blocks from the camera: what "nearby" means, and how far "in view" still looks. */
@@ -75,6 +143,13 @@ internal object WorldObjectScene {
     /** The level favorites were last asked for, while the player may edit it. */
     private var favoritesAskedFor: Level? = null
 
+    private var uuidLookupRevision by mutableStateOf(0)
+    private val uuidLookup = WorldObjectUuidLookupCache { uuidLookupRevision++ }
+
+    internal fun acceptLookup(uuid: UUID, requestId: Int, found: Boolean, name: String, dimension: String) {
+        uuidLookup.accept(uuid, requestId, found, name, dimension)
+    }
+
     init {
         WorldObjects.onChanged { level -> if (level.isClientSide) dirty = true }
     }
@@ -86,6 +161,7 @@ internal object WorldObjectScene {
         val asking = level?.takeIf { permitted }
         if (asking !== favoritesAskedFor) {
             favoritesAskedFor = asking
+            uuidLookup.clear()
             if (asking != null) WorldObjectEditing.requestFavorites() else WorldObjectEditing.acceptFavorites(emptyList())
         }
 
@@ -163,9 +239,49 @@ internal object WorldObjectScene {
                 entity != null && WorldSceneComponentEditor.placeAsset(file, entity, selection?.address)
             },
             search = { query ->
-                val matches = all.filter { it.label.contains(query, ignoreCase = true) }
-                val favoriteMatches = favorites.filter { it.name.contains(query, ignoreCase = true) }
-                tree(matches, favoriteMatches, byId, selected, expandAll = true)
+                val matches = all.filter {
+                    it.label.contains(query, ignoreCase = true) ||
+                        it.uuid.toString().contains(query, ignoreCase = true)
+                }
+                val favoriteMatches = favorites.filter {
+                    it.name.contains(query, ignoreCase = true) ||
+                        it.uuid.toString().contains(query, ignoreCase = true)
+                }
+                val items = tree(matches, favoriteMatches, byId, selected, expandAll = true).toMutableList()
+                uuidLookupRevision
+                val directUuid = parseUuid(query.trim())
+                    ?.takeIf { it !in byId && favorites.none { favorite -> favorite.uuid == it } }
+                val state = uuidLookup.query(directUuid) { id, reqId ->
+                    LookupWorldObjectPacket(id, reqId).send()
+                }
+                if (directUuid != null && state != null) {
+                    items += when (state) {
+                        WorldObjectUuidLookupState.Pending -> UiTreeItem(
+                            id = LOOKUP_PENDING_ROW + directUuid,
+                            label = "$LANG.lookup_searching".lang(directUuid.toString()),
+                            depth = 1,
+                            payload = null,
+                            icon = WorldObjectEditing.WORLD_ICON,
+                        )
+
+                        is WorldObjectUuidLookupState.Found -> UiTreeItem(
+                            id = UNLOADED_ROW + directUuid,
+                            label = "$LANG.not_loaded".lang(state.name.ifBlank { directUuid.toString() }),
+                            depth = 1,
+                            payload = null,
+                            icon = WorldObjectEditing.WORLD_ICON,
+                        )
+
+                        WorldObjectUuidLookupState.NotFound -> UiTreeItem(
+                            id = LOOKUP_MISSING_ROW + directUuid,
+                            label = "$LANG.lookup_not_found".lang(directUuid.toString()),
+                            depth = 1,
+                            payload = null,
+                            icon = WorldObjectEditing.EMPTY_ICON,
+                        )
+                    }
+                }
+                items
             },
             toolbar = toolbar,
             rowTail = { item ->
@@ -311,6 +427,25 @@ internal object WorldObjectScene {
             ) + context?.let { ide -> HollowIdeExtensionPoints.WORLD_SCENE_ACTIONS.extensions.map { it.item(ide) } }.orEmpty()
         }
         objectOf(id)?.let { return WorldObjectEditing.menu(it, inScene = true) }
+        val unloadedUuid = unloadedUuid(id)?.takeIf { it !in byId }
+        if (unloadedUuid != null) {
+            return listOf(
+                UiDropdownItem("$LANG.go_to".lang, mark = UiMenuParts.icon(WorldObjectEditing.WORLD_ICON)) {
+                    WorldObjectEditing.goTo(unloadedUuid)
+                },
+                UiDropdownItem("$LANG.favorite_add".lang, mark = UiMenuParts.icon(WorldObjectEditing.FAVORITE_ICON)) {
+                    WorldObjectEditing.setFavorite(unloadedUuid, true)
+                },
+            )
+        }
+        val missingUuid = missingLookupUuid(id)?.takeIf { it !in byId }
+        if (missingUuid != null) {
+            return listOf(
+                UiDropdownItem("$LANG.lookup_retry".lang, mark = UiMenuParts.icon(WorldObjectEditing.WORLD_ICON)) {
+                    uuidLookup.retry(missingUuid) { uuid, reqId -> LookupWorldObjectPacket(uuid, reqId).send() }
+                },
+            )
+        }
         val bookmarked = favoriteUuid(id)?.takeIf { it !in byId } ?: return emptyList()
         return listOf(
             UiDropdownItem("$LANG.go_to".lang, mark = UiMenuParts.icon(WorldObjectEditing.WORLD_ICON)) {
@@ -380,6 +515,12 @@ internal object WorldObjectScene {
 
     private fun favoriteUuid(id: String): UUID? =
         id.takeIf { it.startsWith(FAVORITE_ROW) }?.removePrefix(FAVORITE_ROW)?.let(::parseUuid)
+
+    private fun unloadedUuid(id: String): UUID? =
+        id.takeIf { it.startsWith(UNLOADED_ROW) }?.removePrefix(UNLOADED_ROW)?.let(::parseUuid)
+
+    private fun missingLookupUuid(id: String): UUID? =
+        id.takeIf { it.startsWith(LOOKUP_MISSING_ROW) }?.removePrefix(LOOKUP_MISSING_ROW)?.let(::parseUuid)
 
     private fun parseUuid(id: String): UUID? = runCatching { UUID.fromString(id) }.getOrNull()
 }

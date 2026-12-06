@@ -30,8 +30,8 @@ sealed interface SoundFilterStage {
         SoundFilterStage
 }
 
-/** Turns one kind of [SoundFilterSpec] into what it does; null when it does nothing. */
-fun interface SoundFilterFactory<S : SoundFilterSpec> {
+/** Turns one kind of [SoundFilter] into what it does; null when it does nothing. */
+fun interface SoundFilterFactory<S : SoundFilter> {
     fun stage(spec: S): SoundFilterStage?
 }
 
@@ -86,14 +86,14 @@ object SoundFilterFactories {
         }
     }
 
-    fun <S : SoundFilterSpec> register(typeId: String, factory: SoundFilterFactory<S>): ExtensionHandle =
+    fun <S : SoundFilter> register(typeId: String, factory: SoundFilterFactory<S>): ExtensionHandle =
         point.register(typeId.rl, factory)
 
-    fun stage(spec: SoundFilterSpec): SoundFilterStage? {
+    fun stage(spec: SoundFilter): SoundFilterStage? {
         val type = SoundFilterTypes.all.firstOrNull { it.specClass.isInstance(spec) }
         val factory = type?.let { point.find(it.key) }
         if (factory == null) {
-            val name = type?.id ?: spec::class.simpleName.orEmpty()
+            val name = (spec as? UnknownSoundFilter)?.typeId ?: type?.id ?: spec::class.simpleName.orEmpty()
             if (warned.add(name)) HollowEngine.LOGGER.warn("Sound filter '{}' has no sound on this client", name)
             return null
         }

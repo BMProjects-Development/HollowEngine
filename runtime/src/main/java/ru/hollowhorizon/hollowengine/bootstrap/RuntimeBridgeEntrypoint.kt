@@ -96,6 +96,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlayPoint
 import ru.hollowhorizon.hollowengine.client.ui.notification.NotificationOverlay
 import ru.hollowhorizon.hollowengine.client.ui.panels.UiPanels
+import ru.hollowhorizon.hollowengine.client.ui.screen.WorldRegistryWarningClient
 import ru.hollowhorizon.hollowengine.client.ui.script.UiScriptHudHost
 import ru.hollowhorizon.hollowengine.client.utils.HollowCoreLoader
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxWorldRenderer
@@ -285,8 +286,8 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         return RuntimeBridge.ChatResult(event.message, event.isCanceled)
     }
 
-    override fun onServerLevelSave(level: ServerLevel) {
-        LevelEvent.Save.post(LevelEvent.Save(level))
+    override fun onServerLevelSave(level: ServerLevel, skipSave: Boolean) {
+        LevelEvent.Save.post(LevelEvent.Save(level, skipSave))
     }
 
     override fun onServerLevelNeighborNotify(level: ServerLevel, pos: BlockPos, sides: MutableSet<Direction>): Boolean {
@@ -597,6 +598,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onServerLevelsCreated(server: MinecraftServer) {
         ServerRuntimeState.load(server)
+        ServerRuntimeState.context(server).checkRegistrySnapshots()
         if (SceneBindingsLifecycle.areResourcesLoaded(LogicalSide.SERVER)) {
             SceneBindingCleanup.cleanupAll(LogicalSide.SERVER)
         }
@@ -653,6 +655,9 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         RuntimeDispatcherState.createClient(client)
         DiscordRichPresence.start()
     }
+
+    override fun onBeforeOpenSingleplayerWorld(levelRoot: Path, proceed: Runnable, onCancel: Runnable): Boolean =
+        WorldRegistryWarningClient.confirmSingleplayerWorldOpen(levelRoot, proceed, onCancel)
 
     override fun onClientTick(client: Minecraft) {
         HollowIdeGameViewport.beginFrame(client)

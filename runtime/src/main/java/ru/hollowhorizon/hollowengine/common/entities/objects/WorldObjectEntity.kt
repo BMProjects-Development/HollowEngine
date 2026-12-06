@@ -17,6 +17,7 @@ import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.bodyComponent
 import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
+import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjectsOrNull
 import ru.hollowhorizon.hollowengine.common.registry.ModEntities
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
@@ -68,6 +69,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         positionTarget = null
         setOldPosAndRot()
         if (level().isClientSide) predictedUntil = tickCount + PREDICTION_TICKS
+        else server?.worldObjectsOrNull?.onUpdated(this)
     }
 
     override fun tick() {
@@ -118,6 +120,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         if (name != shownName) {
             shownName = name
             WorldObjects.changed(level())
+            if (!level().isClientSide) server?.worldObjectsOrNull?.onUpdated(this)
         }
     }
 
@@ -127,13 +130,20 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         WorldObjects.changed(level())
     }
 
+    internal var hasActiveLevelCallback: Boolean = false
+        private set
+
     override fun setLevelCallback(callback: EntityInLevelCallback) {
         super.setLevelCallback(callback)
         if (callback === EntityInLevelCallback.NULL) {
+            hasActiveLevelCallback = false
             WorldObjects.remove(this)
+            if (!level().isClientSide) server?.worldObjectsOrNull?.onDetached(this)
         } else {
+            hasActiveLevelCallback = true
             AttachmentRegistry.attachmentsOrNull(this)
             WorldObjects.add(this)
+            if (!level().isClientSide) server?.worldObjectsOrNull?.onJoined(this)
         }
     }
 
@@ -179,7 +189,10 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     }
 
     override fun addAdditionalSaveData(tag: CompoundTag) {
-        if (!level().isClientSide) WorldObjectFavorites.refresh(this)
+        if (!level().isClientSide) {
+            WorldObjectFavorites.refresh(this)
+            server?.worldObjectsOrNull?.onUpdated(this)
+        }
     }
 
     override fun remove(reason: RemovalReason) {

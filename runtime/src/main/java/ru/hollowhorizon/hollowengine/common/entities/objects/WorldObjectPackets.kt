@@ -18,10 +18,12 @@ import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.editor.WorldHistory
 import ru.hollowhorizon.hollowengine.client.editor.WorldObjectEditing
+import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectScene
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
 import ru.hollowhorizon.hollowengine.common.attachments.editor.canEditEntities
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
+import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjectsOrNull
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddressRewriter
@@ -343,14 +345,22 @@ class GoToWorldObjectPacket(val uuid: @Serializable(ForUuid::class) UUID) : Holl
         if (!player.canEditEntities()) return
         val traveler = player as? ServerPlayer ?: return
         val server = traveler.server
-        val loaded = server.allLevels.firstNotNullOfOrNull { it.getEntity(uuid) as? WorldObjectEntity }
+        val index = server.worldObjectsOrNull
+        val loaded = index?.loadedEntity(uuid)
+            ?: server.allLevels.firstNotNullOfOrNull { it.getEntity(uuid) as? WorldObjectEntity }
         val (level, target) = if (loaded != null) {
             loaded.level() as ServerLevel to loaded.position()
         } else {
-            val favorite = WorldObjectFavorites.of(server)[uuid] ?: return
-            val dimension = ResourceLocation.tryParse(favorite.dimension) ?: return
-            val level = server.getLevel(ResourceKey.create(Registries.DIMENSION, dimension)) ?: return
-            level to Vec3(favorite.x, favorite.y, favorite.z)
+            val indexed = index?.record(uuid)
+            if (indexed != null) {
+                val level = server.getLevel(indexed.dimension) ?: return
+                level to indexed.position
+            } else {
+                val favorite = WorldObjectFavorites.of(server)[uuid] ?: return
+                val dimension = ResourceLocation.tryParse(favorite.dimension) ?: return
+                val level = server.getLevel(ResourceKey.create(Registries.DIMENSION, dimension)) ?: return
+                level to Vec3(favorite.x, favorite.y, favorite.z)
+            }
         }
 
         val heading =
@@ -380,8 +390,15 @@ class SetWorldObjectFavoritePacket(val uuid: @Serializable(ForUuid::class) UUID,
             WorldObjectFavorites.remove(server, uuid)
             return
         }
-        val target = server.allLevels.firstNotNullOfOrNull { it.getEntity(uuid) as? WorldObjectEntity } ?: return
-        WorldObjectFavorites.add(target)
+        val index = server.worldObjectsOrNull
+        val target = index?.loadedEntity(uuid)
+            ?: server.allLevels.firstNotNullOfOrNull { it.getEntity(uuid) as? WorldObjectEntity }
+        if (target != null) {
+            WorldObjectFavorites.add(target)
+        } else {
+            val record = index?.record(uuid) ?: return
+            WorldObjectFavorites.add(server, record)
+        }
     }
 }
 
@@ -399,4 +416,55 @@ class RequestWorldObjectFavoritesPacket : HollowPacket {
 @Serializable
 class WorldObjectFavoritesPacket(val favorites: List<WorldObjectFavorite>) : HollowPacket {
     override fun handle(player: Player) = WorldObjectEditing.acceptFavorites(favorites)
+}
+
+/** Looks up [uuid] in the server's world-object index without loading chunks and returns real metadata or not-found. */
+@HollowPacketHandler(HollowPacketHandler.Direction.TO_SERVER)
+@Serializable
+class LookupWorldObjectPacket(
+    val uuid: @Serializable(ForUuid::class) UUID,
+    val requestId: Int = 0,
+) : HollowPacket {
+    override fun handle(player: Player) {
+        if (!player.canEditEntities()) return
+        val serverPlayer = player as? ServerPlayer ?: return
+        val server = serverPlayer.server
+        val record = server.worldObjectsOrNull?.record(uuid)
+        if (record != null) {
+            WorldObjectLookupResultPacket(
+                uuid = uuid,
+                requestId = requestId,
+                found = true,
+                name = record.name,
+                dimension = record.dimension.location().toString(),
+            ).send(serverPlayer)
+            return
+        }
+        val favorite = WorldObjectFavorites.of(server)[uuid]
+        if (favorite != null) {
+            WorldObjectLookupResultPacket(
+                uuid = uuid,
+                requestId = requestId,
+                found = true,
+                name = favorite.name,
+                dimension = favorite.dimension,
+            ).send(serverPlayer)
+            return
+        }
+        WorldObjectLookupResultPacket(uuid = uuid, requestId = requestId, found = false).send(serverPlayer)
+    }
+}
+
+@HollowPacketHandler(HollowPacketHandler.Direction.TO_CLIENT)
+@Serializable
+class WorldObjectLookupResultPacket(
+    val uuid: @Serializable(ForUuid::class) UUID,
+    val requestId: Int = 0,
+    val found: Boolean,
+    val name: String = "",
+    val dimension: String = "",
+) : HollowPacket {
+    override fun handle(player: Player) {
+        WorldObjectScene.acceptLookup(uuid, requestId, found, name, dimension)
+    }
 }

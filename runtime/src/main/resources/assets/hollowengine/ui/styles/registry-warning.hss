@@ -1,0 +1,91 @@
+@import "hollowengine:ui/styles/theme.hss";
+@import "hollowengine:ui/styles/buttons.hss";
+
+.rw-backdrop {
+    size: 100% 100%;
+    background: alpha($bg-window, 0.78);
+    font-family: $font;
+}
+
+.rw-card {
+    size: 460px fit;
+    max-size: 90% 85%;
+    padding: 14px;
+    gap: 10px;
+    background: $bg-panel;
+    border: 1px $border;
+    border-radius: $radius-large;
+}
+
+.rw-header {
+    size: 100% fit;
+    gap: 3px;
+}
+
+.rw-title {
+    font-size: $font-size-title;
+    foreground: $warning;
+}
+
+.rw-summary {
+    font-size: $font-size;
+    foreground: $text-strong;
+}
+
+.rw-description {
+    size: 100% fit;
+    font-size: $font-size;
+    foreground: $text;
+}
+
+.rw-list {
+    size: 100% fit;
+    max-size: 100% 210px;
+    padding: 8px;
+    gap: 8px;
+    background: $bg-field;
+    border: 1px $divider;
+    border-radius: $radius;
+    @apply $thin-scroll;
+}
+
+.rw-group {
+    size: 100% fit;
+    gap: 3px;
+}
+
+.rw-group-header {
+    size: 100% fit;
+    gap: 6px;
+    align-items: start center;
+}
+
+.rw-group-title {
+    font-size: $font-size;
+    foreground: $text-strong;
+}
+
+.rw-group-id {
+    font-family: $font-code;
+    font-size: $font-size-small;
+    foreground: $text-muted;
+}
+
+.rw-entry {
+    padding: 0px 0px 0px 8px;
+    font-family: $font-code;
+    font-size: $font-size-small;
+    foreground: $danger;
+}
+
+.rw-note {
+    size: 100% fit;
+    font-size: $font-size-small;
+    foreground: $text-muted;
+}
+
+.rw-actions {
+    size: 100% fit;
+    gap: 8px;
+    align-items: end center;
+}

@@ -34,7 +34,7 @@ public class ServerLevelMixin {
 
     @Inject(method = "save", at = @At("TAIL"))
     private void hollowengine$onSave(ProgressListener listener, boolean flush, boolean skipSave, CallbackInfo ci) {
-        BootstrapRuntimeManager.bridge().onServerLevelSave((ServerLevel) (Object) this);
+        BootstrapRuntimeManager.bridge().onServerLevelSave((ServerLevel) (Object) this, skipSave);
     }
 
     @Inject(method = "updateNeighborsAtExceptFromFacing", at = @At("HEAD"), cancellable = true)

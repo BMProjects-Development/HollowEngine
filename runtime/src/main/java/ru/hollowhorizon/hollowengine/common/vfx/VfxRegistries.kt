@@ -92,6 +92,10 @@ object VfxModuleTypes {
     fun registerInto(builder: SerializersModuleBuilder) {
         builder.polymorphic(VfxModuleSpec::class) {
             all.forEach { type -> subclass(type) }
+            defaultDeserializer { typeId -> typeId?.let(UnknownVfxModuleSpec::deserializerFor) }
+        }
+        builder.polymorphicDefaultSerializer(VfxModuleSpec::class) { spec ->
+            (spec as? UnknownVfxModuleSpec)?.serializer()
         }
     }
 

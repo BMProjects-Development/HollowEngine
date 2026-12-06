@@ -150,7 +150,7 @@ data class SoundPlayback(
     val doppler: Float = 1f,
     @EditorName("$LANG.filters")
     @EditorDescription("$LANG.filters.hint")
-    val filters: List<SoundFilterSpec> = emptyList(),
+    val filters: List<SoundFilter> = emptyList(),
 ) {
     init {
         require(fadeIn.isFinite() && fadeIn >= 0f && fadeOut.isFinite() && fadeOut >= 0f)

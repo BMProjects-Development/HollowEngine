@@ -30,6 +30,14 @@ internal object SceneComponentData {
         }
     }
 
+    fun restoreUnknown(owner: ComponentOwner, id: UUID, raw: CompoundTag) {
+        val unresolved = Unresolved(raw.copy())
+        when (owner) {
+            is Scene -> owner.restoreUnknown(unresolved, id)
+            is SceneObject -> owner.restoreUnknown(unresolved, id)
+        }
+    }
+
     fun apply(
         owner: ComponentOwner,
         tag: CompoundTag,
@@ -45,11 +53,7 @@ internal object SceneComponentData {
             val id = runCatching { UUID.fromString(key) }.getOrNull() ?: continue
             val item = tag.getCompound(key)
             if (!set(owner, id, item, syncOnly, replace = true) && !syncOnly && owner.component(id) == null) {
-                val unresolved = Unresolved(item.copy())
-                when (owner) {
-                    is Scene -> owner.restoreUnknown(unresolved, id)
-                    is SceneObject -> owner.restoreUnknown(unresolved, id)
-                }
+                restoreUnknown(owner, id, item)
             }
         }
         if (owner is SceneObject) {

@@ -36,6 +36,7 @@ import ru.hollowhorizon.hollowengine.common.events.client.render.RenderEntityEve
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.models.StandardPlayerAnimatorPreset
+import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
@@ -148,7 +149,13 @@ object RenderManager {
         culled: Boolean,
     ) {
         val frame = TickHandler.renderFrame
-        for (mount in root.activeModelMounts()) {
+        val mounts = root.activeModelMounts()
+        val animators = root.scene.sceneAnimators?.active?.toList().orEmpty()
+        val seenDrivers = Collections.newSetFromMap(IdentityHashMap<ScenePoseDriver, Boolean>())
+        val candidates = ArrayList<PoseCandidate>(mounts.size + animators.size)
+        var hasAnyPoseDrivers = false
+
+        for (mount in mounts) {
             mount.syncBindings()
             val driver = mount.poseDriver
             val animator = mount.activeAnimator()
@@ -157,28 +164,54 @@ object RenderManager {
             } else {
                 driver.animator.configure(HollowModelManager.animatorOf(mount.location))
             }
-            if (driver.posedFrame == frame) continue
+            hasAnyPoseDrivers = true
+            if (!seenDrivers.add(driver) || driver.posedFrame == frame) continue
 
             val lastBounds = if (frustum != null && culled && driver.hasPose) mount.calculateBounds() else null
             val lastWorldBounds = lastBounds?.let { buildNodeRenderBounds(it, worldTransform) }
             val hidden =
                 frustum != null && lastWorldBounds != null && !frustum.isVisible(lastWorldBounds.inflate(POSE_MARGIN))
-            if (!hidden && posesThisFrame(driver, entity, culled)) {
-                driver.update(mount, animationContext(entity, partialTick, worldTransform), frame)
-            }
+            val wantsPose = !hidden && posesThisFrame(driver, entity, culled)
+            candidates += PoseCandidate(mount.sceneRoot, driver, mount, wantsPose)
         }
-        val animators = root.scene.sceneAnimators?.active
-        if (!animators.isNullOrEmpty()) {
-            for (animator in animators.toList()) {
-                val target = animator.preparePipeline() ?: continue
-                val driver = target.poseDriver()
-                if (driver.posedFrame == frame) continue
-                if (posesThisFrame(driver, entity, culled)) {
-                    driver.update(target, animationContext(entity, partialTick, worldTransform), frame)
-                }
-            }
+
+        for (animator in animators) {
+            val target = animator.preparePipeline() ?: continue
+            val driver = target.poseDriver()
+            hasAnyPoseDrivers = true
+            if (!seenDrivers.add(driver) || driver.posedFrame == frame) continue
+            val wantsPose = posesThisFrame(driver, entity, culled)
+            candidates += PoseCandidate(target, driver, mount = null, wantsPose = wantsPose)
         }
+
+        val hasConstraints = SceneConstraintSolver.needsEvaluation(root)
+        if (!hasAnyPoseDrivers) {
+            if (hasConstraints) {
+                ScenePosePhaser.poseScene(root, emptyList(), frame)
+            }
+            return
+        }
+
+        if (candidates.none { it.wantsPose }) return
+
+        val selected = if (hasConstraints) candidates else candidates.filter { it.wantsPose }
+        val requests = selected.map { candidate ->
+            ScenePoseRequest(
+                root = candidate.root,
+                driver = candidate.driver,
+                context = animationContext(entity, partialTick, worldTransform),
+                mount = candidate.mount,
+            )
+        }
+        ScenePosePhaser.poseScene(root, requests, frame, evaluatePlainSceneWhenEmpty = false)
     }
+
+    private data class PoseCandidate(
+        val root: SceneObject,
+        val driver: ScenePoseDriver,
+        val mount: ClientModelMount?,
+        val wantsPose: Boolean,
+    )
 
     /**
      * Whether [driver] of [host] is posed this frame or keeps the pose it has.

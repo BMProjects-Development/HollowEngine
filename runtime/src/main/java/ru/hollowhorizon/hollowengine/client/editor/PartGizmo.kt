@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.editor
 
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
+import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
@@ -13,6 +14,7 @@ internal sealed class PartGizmo(
     val key: String,
 ) {
     abstract val label: String
+    open val canEditTransform: Boolean get() = true
 
     fun beginGesture() {
         WorldHistory.history.begin()
@@ -31,6 +33,7 @@ internal sealed class PartGizmo(
 
     /** Moves the part so it ends up where the gizmo puts it. */
     fun apply(values: GizmoTransformValues, partialTick: Float) {
+        if (!canEditTransform) return
         val inParent = MutableMat4f()
         toWorld(partialTick).mul(parent(), MutableMat4f()).invert(inParent)
         inParent.mul(TrsTransformF().setCompositionOf(values.translation, values.rotation, values.scale).matrixF)
@@ -64,7 +67,11 @@ internal class SceneNodeGizmo(
     key: String,
 ) : PartGizmo(entity, key) {
     override val label: String get() = node.name
+    override val canEditTransform: Boolean get() = !SceneConstraintSolver.hasEffectiveConstraint(node)
     override fun local(): Mat4f = node.worldTransform
     override fun parent(): Mat4f = node.parent?.worldTransform ?: Mat4f.IDENTITY
-    override fun place(relative: TrsTransformF) = write(relative)
+    override fun place(relative: TrsTransformF) {
+        if (!canEditTransform) return
+        write(relative)
+    }
 }

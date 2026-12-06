@@ -16,6 +16,9 @@ import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.resolveRelative
+import java.util.Collections
+import java.util.IdentityHashMap
 
 /**
  * Binds a `.animator` asset to a [SceneObject], driving animation playback on one target model
@@ -80,11 +83,25 @@ internal fun SceneObject.activeAnimatorAssetFor(target: SceneObject): ResourceLo
     return null
 }
 
-private fun AnimatorComponent.targetsNode(owner: SceneObject, targetNode: SceneObject): Boolean =
-    when (val address = target) {
-        null -> owner === targetNode
-        else -> owner.resolveAddress(address) === targetNode
+/**
+ * Resolves this component's target [SceneObject] relative to [owner], matching client [SceneAnimator] semantics:
+ * - `target == null` targets [owner] itself;
+ * - `target.instanceId == SceneAddress.SELF` resolves relative to [owner] (not a prefab/source root);
+ * - an explicit non-null target that fails to resolve or is removed returns `null` (never falls back to [owner]).
+ */
+internal fun AnimatorComponent.resolveTarget(owner: SceneObject): SceneObject? {
+    if (owner.isRemoved || owner.scene.isClosed) return null
+    val address = target ?: return owner
+    val resolved = if (address.instanceId == SceneAddress.SELF) {
+        if (address.importedPath.isEmpty()) owner else owner.resolveRelative(address.importedPath)
+    } else {
+        owner.scene.resolve(address)
     }
+    return resolved?.takeUnless { it.isRemoved }
+}
+
+private fun AnimatorComponent.targetsNode(owner: SceneObject, targetNode: SceneObject): Boolean =
+    resolveTarget(owner) === targetNode
 
 /** Whether any active node in this [SceneObject] subtree carries an enabled [AnimatorComponent] with layers or a controller. */
 internal fun SceneObject.hasActiveAnimators(): Boolean {
@@ -96,4 +113,26 @@ internal fun SceneObject.hasActiveAnimators(): Boolean {
         if (component.layers.isNotEmpty() || component.animator.isNotBlank()) return true
     }
     return false
+}
+
+/**
+ * Resolves all distinct active target [SceneObject]s driven by enabled [AnimatorComponent]s in this subtree
+ * (including plain non-model nodes targeted by standalone animators/montages).
+ */
+internal fun SceneObject.activeAnimatorTargets(): List<SceneObject> {
+    if (isRemoved || !isActive) return emptyList()
+    val bindings = scene.activeBindings(AnimatorComponent::class)
+    if (bindings.isEmpty()) return emptyList()
+    val seen = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
+    val result = ArrayList<SceneObject>()
+    for (ref in bindings) {
+        val owner = ref.owner as? SceneObject ?: continue
+        if (owner.isRemoved || !owner.isInBranch(this)) continue
+        val component = owner.component(ref.id) as? AnimatorComponent ?: continue
+        if (component.layers.isEmpty() && component.animator.isBlank()) continue
+        val target = component.resolveTarget(owner) ?: continue
+        if (target.isRemoved || !target.isActive || !target.isInBranch(this)) continue
+        if (seen.add(target)) result += target
+    }
+    return result
 }

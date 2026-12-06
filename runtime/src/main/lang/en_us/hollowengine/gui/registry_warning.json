@@ -1,0 +1,14 @@
+{
+  "title": "Missing Addon Types Detected",
+  "summary": "%s registered type(s) across %s registry(ies) were present in this world before and are now missing.",
+  "description": "One or more addons or extensions used in this world are not loaded. Objects referencing missing types will lose that addon's active behavior until the addons are restored, while their stored data is kept intact as placeholders.",
+  "preserved_note": "Both the missing component/extension data and this world's registry snapshot are preserved until the providing addons return.",
+  "back": "Back",
+  "continue": "Continue",
+  "registry.components": "Scene Components",
+  "registry.animator_layers": "Animator Layers",
+  "registry.animator_states": "Animator States",
+  "registry.collider_shapes": "Collider Shapes",
+  "registry.vfx_modules": "VFX Modules",
+  "registry.sound_filters": "Sound Filters"
+}

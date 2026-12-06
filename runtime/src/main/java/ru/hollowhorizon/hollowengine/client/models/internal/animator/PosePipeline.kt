@@ -39,7 +39,7 @@ fun poseContributor(
  */
 class PosePipeline {
     private val contributors = LinkedHashMap<Any, PoseContributor>()
-    private var ordered: List<PoseContributor>? = null
+    private var ordered: List<Pair<Any, PoseContributor>>? = null
 
     val variables: MutableMap<String, Float> = HashMap()
     private var lastTicks: Float = Float.NaN
@@ -73,17 +73,38 @@ class PosePipeline {
 
     val isEmpty: Boolean get() = contributors.values.none { it.keepsPoseLive }
 
-    fun evaluate(target: PoseTarget, context: AnimatorEvaluationContext) {
+    fun prepare(target: PoseTarget, context: AnimatorEvaluationContext) {
         context.modelVariables = variables
         context.variableDefaults = target.molangDefaults
         context.temporaries.clear()
         context.deltaTime = deltaSeconds(context.time)
         context.animations.clear()
+    }
+
+    fun evaluateRange(
+        target: PoseTarget,
+        context: AnimatorEvaluationContext,
+        minPriority: Int = Int.MIN_VALUE,
+        maxPriority: Int = Int.MAX_VALUE,
+        skipKey: Any? = null,
+    ) {
         if (contributors.isEmpty()) return
-        val snapshot = ordered ?: contributors.values.sortedBy { it.priority }.also { ordered = it }
-        for (contributor in snapshot) {
+        val snapshot = ordered ?: contributors.entries
+            .sortedBy { it.value.priority }
+            .map { it.key to it.value }
+            .also { ordered = it }
+        for ((key, contributor) in snapshot) {
+            val priority = contributor.priority
+            if (priority < minPriority) continue
+            if (priority > maxPriority) break
+            if (key === skipKey) continue
             if (contributor.isActive) contributor.evaluate(target, context)
         }
+    }
+
+    fun evaluate(target: PoseTarget, context: AnimatorEvaluationContext) {
+        prepare(target, context)
+        evaluateRange(target, context)
     }
 
     fun resetTiming() {
@@ -93,9 +114,14 @@ class PosePipeline {
 
     private fun deltaSeconds(nowTicks: Float): Float {
         val previous = lastTicks
+        if (previous.isNaN()) {
+            lastTicks = nowTicks
+            return 0f
+        }
+        val diff = nowTicks - previous
+        if (diff <= 0f) return 0f
         lastTicks = nowTicks
-        if (previous.isNaN()) return 0f
-        return ((nowTicks - previous) / TICKS_PER_SECOND).coerceIn(0f, 1f)
+        return (diff / TICKS_PER_SECOND).coerceIn(0f, 1f)
     }
 
     private companion object {

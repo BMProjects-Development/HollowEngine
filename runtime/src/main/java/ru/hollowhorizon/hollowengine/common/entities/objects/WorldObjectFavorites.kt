@@ -9,6 +9,7 @@ import net.minecraft.server.MinecraftServer
 import net.minecraft.util.datafix.DataFixTypes
 import net.minecraft.world.level.saveddata.SavedData
 import ru.hollowhorizon.hollowengine.common.attachments.editor.canEditEntities
+import ru.hollowhorizon.hollowengine.common.entities.objects.registry.WorldObjectRecord
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.*
 
@@ -83,6 +84,21 @@ class WorldObjectFavorites private constructor() : SavedData() {
         fun add(target: WorldObjectEntity) {
             val server = target.server ?: return
             of(server).put(entryOf(target))
+            broadcast(server)
+        }
+
+        /** Bookmarks an indexed object from its persistent [record] without loading its chunk. */
+        fun add(server: MinecraftServer, record: WorldObjectRecord) {
+            of(server).put(
+                WorldObjectFavorite(
+                    record.uuid,
+                    record.name,
+                    record.dimension.location().toString(),
+                    record.position.x,
+                    record.position.y,
+                    record.position.z,
+                )
+            )
             broadcast(server)
         }
 

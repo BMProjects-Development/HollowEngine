@@ -54,7 +54,7 @@ internal object SceneTreeData {
     fun writeNode(node: SceneObject, syncOnly: Boolean): CompoundTag = write(node, syncOnly).apply {
         putString("name", node.name)
         if (!node.enabled) putBoolean("enabled", false)
-        node.localTransform.takeUnless { it.hasIdentityPose() }?.let { put("pose", writePose(it)) }
+        node.authoredLocalTransform.takeUnless { it.hasIdentityPose() }?.let { put("pose", writePose(it)) }
     }
 
     fun branchTag(
@@ -118,11 +118,13 @@ internal object SceneTreeData {
         val id = node.createdId
         if (id != null) {
             if (!isRoot) {
-                val poseTag = node.localTransform.takeUnless { it.hasIdentityPose() }?.let(::writePose)
+                val poseTag = node.authoredLocalTransform.takeUnless { it.hasIdentityPose() }?.let(::writePose)
                 ops += PrefabOp.AddNode(path.dropLast(1), node.name, poseTag, node.enabled, id, node.sceneSource?.location)
             }
         } else {
-            if (node.isRestTransformOverridden()) ops += PrefabOp.SetPose(path, writePose(node.localTransform))
+            if (node.isRestTransformOverridden()) {
+                ops += PrefabOp.SetPose(path, writePose(node.restTransformOverride ?: node.authoredLocalTransform))
+            }
             if (node.enabled != node.defaultEnabled) ops += PrefabOp.SetEnabled(path, node.enabled)
             if (!isRoot && node.isSceneSourceOverridden) ops += PrefabOp.SetSource(path, node.sceneSource?.location)
         }
@@ -412,7 +414,7 @@ internal object SceneTreeData {
             }
             is PrefabOp.SetComponent -> {
                 if (!SceneComponentData.set(target, op.id, op.component, syncOnly, replace = true) && !syncOnly && target.component(op.id) == null) {
-                    target.restoreUnknown(SceneComponentData.readPrefab(op.component).data, op.id)
+                    SceneComponentData.restoreUnknown(target, op.id, op.component)
                 }
             }
             is PrefabOp.RemoveComponent -> {
@@ -471,14 +473,15 @@ internal object SceneTreeData {
     private fun applyNodePlacement(node: SceneObject, pose: TrsTransformF?, enabled: Boolean?, clearPoseIfMissing: Boolean) {
         if (node.createdId == null) {
             if (pose != null) {
-                if (!node.isRestTransformOverridden() || !pose.hasSamePoseAs(node.localTransform)) node.setRestTransformOverride(pose)
+                val currentAuthored = node.restTransformOverride ?: node.authoredLocalTransform
+                if (!node.isRestTransformOverridden() || !pose.hasSamePoseAs(currentAuthored)) node.setRestTransformOverride(pose)
             } else if (clearPoseIfMissing && node.isRestTransformOverridden()) {
                 node.setRestTransformOverride(null)
             }
         } else {
             if (pose != null) {
-                if (!node.localTransform.hasSamePoseAs(pose)) node.localTransform.set(pose)
-            } else if (clearPoseIfMissing && !node.localTransform.hasIdentityPose()) {
+                if (!node.authoredLocalTransform.hasSamePoseAs(pose)) node.localTransform.set(pose)
+            } else if (clearPoseIfMissing && !node.authoredLocalTransform.hasIdentityPose()) {
                 node.localTransform.setIdentity()
             }
         }

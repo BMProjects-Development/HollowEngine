@@ -9,8 +9,11 @@ import net.minecraft.nbt.Tag
 import net.minecraft.server.MinecraftServer
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.addons.project.remote.RemoteProjectService
+import ru.hollowhorizon.hollowengine.common.entities.objects.registry.ServerWorldObjects
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.npcs.registry.ServerNpcs
+import ru.hollowhorizon.hollowengine.common.registry.WorldRegistryDiff
+import ru.hollowhorizon.hollowengine.common.registry.WorldRegistrySnapshotStore
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
@@ -43,7 +46,15 @@ class ServerRuntimeContext(
     internal val remoteProject by lazy { RemoteProjectService() }
     val scriptRuns = ScriptRunService(server, scope, sceneState)
     val npcs = ServerNpcs(server, levelRoot.resolve("hollowengine").resolve("npcs.dat"))
+    val worldObjects = ServerWorldObjects(server, levelRoot.resolve("hollowengine").resolve("world-objects.dat"))
+    internal val registrySnapshots =
+        WorldRegistrySnapshotStore(WorldRegistrySnapshotStore.snapshotFile(levelRoot))
     private var disposed = false
+
+    val registryDiff: WorldRegistryDiff get() = registrySnapshots.lastDiff
+
+    /** Recomputes missing-type warnings against the retained baseline using live registrations. */
+    fun currentRegistryDiff(): WorldRegistryDiff = registrySnapshots.currentDiff()
 
     val scene: Scene
         get() {
@@ -51,9 +62,21 @@ class ServerRuntimeContext(
             return sceneState
         }
 
+    internal fun checkRegistrySnapshots(): WorldRegistryDiff {
+        val diff = registrySnapshots.loadAndCheck()
+        registrySnapshots.save()
+        if (diff.hasMissing) {
+            HollowEngine.LOGGER.warn("{}", diff.formatWarningLog(server.isDedicatedServer))
+        } else if (diff.hasAdded) {
+            HollowEngine.LOGGER.info("{}", diff.formatAdditionsLog())
+        }
+        return diff
+    }
+
     fun serialize(tag: CompoundTag) {
         val components = SceneComponentData.write(sceneState, syncOnly = false)
         if (!components.isEmpty) tag.put(SCENE_COMPONENTS_KEY, components)
+        registrySnapshots.save()
     }
 
     fun deserialize(tag: CompoundTag) {
@@ -91,12 +114,20 @@ class ServerRuntimeContext(
             npcs.close()
         } finally {
             try {
-                stopScripts()
+                worldObjects.close()
             } finally {
                 try {
-                    sceneState.close()
+                    registrySnapshots.close()
                 } finally {
-                    SharedScriptClasses.clearInstances()
+                    try {
+                        stopScripts()
+                    } finally {
+                        try {
+                            sceneState.close()
+                        } finally {
+                            SharedScriptClasses.clearInstances()
+                        }
+                    }
                 }
             }
         }

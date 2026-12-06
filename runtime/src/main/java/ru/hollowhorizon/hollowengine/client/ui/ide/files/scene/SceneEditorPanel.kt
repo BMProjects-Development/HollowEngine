@@ -31,6 +31,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.PrefabDiagnostic
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val AutoSaveDelayMillis = 900L
@@ -388,7 +389,13 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
     val sceneHost = state.gizmoHost(selected)
     val target: () -> GizmoTarget? = {
         val selectedNode = selected?.let(vfxDoc::node)
-        if (selected == null || selectedNode == null || selectedNode === state.root || preview.viewportWidth <= 1f) {
+        if (
+            selected == null ||
+            selectedNode == null ||
+            selectedNode === state.root ||
+            SceneConstraintSolver.hasEffectiveConstraint(selectedNode) ||
+            preview.viewportWidth <= 1f
+        ) {
             null
         } else {
             preview.captureProjector(session.projector)

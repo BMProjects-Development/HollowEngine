@@ -88,10 +88,10 @@ class UnknownColliderShapeSpec(val typeId: String, val payload: CompoundTag) : C
         override val descriptor: SerialDescriptor = SerialDescriptor(typeId, ForCompoundNBT.descriptor)
 
         override fun serialize(encoder: Encoder, value: ColliderShapeSpec) =
-            ForCompoundNBT.serialize(encoder, (value as UnknownColliderShapeSpec).payload)
+            ForCompoundNBT.serializePolymorphicPayload(encoder, typeId, (value as UnknownColliderShapeSpec).payload)
 
         override fun deserialize(decoder: Decoder): UnknownColliderShapeSpec =
-            UnknownColliderShapeSpec(typeId, ForCompoundNBT.deserialize(decoder))
+            UnknownColliderShapeSpec(typeId, ForCompoundNBT.deserializePolymorphicPayload(decoder))
     }
 
     companion object {

@@ -37,6 +37,7 @@ internal class MontageBoneGizmoTarget(
     )
 
     override fun place(values: GizmoTransformValues, mode: GizmoEditMode) {
+        if (SceneConstraintSolver.hasEffectiveConstraint(boneNode)) return
         when (mode) {
             GizmoEditMode.TRANSLATE -> {
                 val localPos =
@@ -59,14 +60,16 @@ internal class MontageBoneGizmoTarget(
     }
 
     override fun restore() {
+        if (SceneConstraintSolver.hasEffectiveConstraint(boneNode)) return
         session.editBone(boneName, NodeTrackProperty.POSITION, startPose.position)
         session.editBone(boneName, NodeTrackProperty.ROTATION, startPose.rotation.eulerDegreesXyz())
         session.editBone(boneName, NodeTrackProperty.SCALE, startPose.scale)
     }
 
-    override val canReset: Boolean get() = true
+    override val canReset: Boolean get() = !SceneConstraintSolver.hasEffectiveConstraint(boneNode)
 
     override fun reset(mode: GizmoEditMode): Boolean {
+        if (SceneConstraintSolver.hasEffectiveConstraint(boneNode)) return false
         when (mode) {
             GizmoEditMode.TRANSLATE -> session.editBone(boneName, NodeTrackProperty.POSITION, Vec3f.ZERO)
             GizmoEditMode.ROTATE -> session.editBone(boneName, NodeTrackProperty.ROTATION, Vec3f.ZERO)
