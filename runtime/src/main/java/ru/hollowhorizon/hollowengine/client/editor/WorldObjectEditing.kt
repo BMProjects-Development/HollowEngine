@@ -29,6 +29,7 @@ import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.scene.baseTransform
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
@@ -271,7 +272,7 @@ object WorldObjectEditing {
     /** World pose that gizmo handles. */
     internal fun gizmoTransform(target: WorldObjectEntity, partialTick: Float): TrsTransformF {
         val pos = target.positionAt(partialTick)
-        val local = target.sceneObjectOrNull?.localTransform
+        val local = target.sceneObjectOrNull?.let { it.persistedTransformOrNull ?: it.baseTransform() }
         val offset = local?.translation ?: Vec3f.ZERO
         return TrsTransformF().setCompositionOf(
             Vec3f((pos.x + offset.x).toFloat(), (pos.y + offset.y).toFloat(), (pos.z + offset.z).toFloat()),

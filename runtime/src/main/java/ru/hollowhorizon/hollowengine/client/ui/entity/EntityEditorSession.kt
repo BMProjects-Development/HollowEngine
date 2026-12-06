@@ -298,7 +298,8 @@ internal class EntityEditorSession(
         return applySceneEdit(SceneEdit.Pose(node.address, before, after))
     }
 
-    fun nodePose(node: SceneObject): TrsTransformF = TrsTransformF().set(node.localTransform)
+    fun nodePose(node: SceneObject): TrsTransformF =
+        TrsTransformF().set(node.persistedTransformOrNull ?: node.baseTransform())
 
     fun setSceneSource(node: SceneObject, source: SceneSource?): Boolean {
         if (node.isRemoved || node.isSynthetic || node.sceneSource == source) return false

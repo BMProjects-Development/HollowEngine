@@ -22,15 +22,17 @@ import kotlin.io.path.exists
 import kotlin.io.path.name
 
 /**
- * Persistent UUID and spatial metadata index of `hollowengine:object` entities for one server/world.
- *
- * Patterned on [ru.hollowhorizon.hollowengine.common.npcs.registry.NpcRegistry]: stores lightweight
- * [WorldObjectRecord] metadata in a single compressed NBT file with atomic replacement and `_old` backup, while
- * chunks continue to own entity persistence and ticking.
+ * The `hollowengine:object` registry of one world, kept outside chunks like [ru.hollowhorizon.hollowengine.common.npcs.registry.NpcRegistry]:
+ * one compressed NBT file holding every object's [WorldObjectRecord] and serialized entity NBT, replaced atomically
+ * with an `_old` backup. [flush] hands snapshots to a background writer so saving does not block the server tick.
  */
 class WorldObjectIndex(private val file: Path) {
     private val records = HashMap<UUID, WorldObjectRecord>()
+    private val byId = HashMap<String, UUID>()
     private val byChunk = HashMap<ResourceKey<Level>, Long2ObjectOpenHashMap<MutableSet<UUID>>>()
+
+    /** Serialized entity NBT per object UUID. Tags are never mutated once stored, so background snapshots share them safely. */
+    private val entities = HashMap<UUID, CompoundTag>()
     private var changed = false
 
     private val pending = AtomicReference<CompoundTag?>()
@@ -45,23 +47,42 @@ class WorldObjectIndex(private val file: Path) {
 
     val all: Collection<WorldObjectRecord> get() = records.values.toList()
 
-    /** Reads the index file, or its previous backup if a crash left the primary file broken or missing. */
+    /** Reads the registry file, or its previous backup if a crash left the primary file missing or corrupted. */
     fun load() {
         records.clear()
+        byId.clear()
         byChunk.clear()
+        entities.clear()
         changed = false
 
         val tag = readTag(file) ?: readTag(backup) ?: return
         tag.getList(OBJECTS_KEY, Tag.TAG_COMPOUND.toInt()).forEach { element ->
             val entry = element as? CompoundTag ?: return@forEach
-            val record = WorldObjectRecord.load(entry) ?: return@forEach
-            index(record)
+            if (entry.contains(RECORD_KEY, Tag.TAG_COMPOUND.toInt())) {
+                val record = WorldObjectRecord.load(entry.getCompound(RECORD_KEY)) ?: return@forEach
+                index(record)
+                if (entry.contains(ENTITY_KEY, Tag.TAG_COMPOUND.toInt())) {
+                    entities[record.uuid] = entry.getCompound(ENTITY_KEY)
+                }
+            } else {
+                // Legacy v1 format: metadata-only entry; entity NBT will be adopted when its chunk next loads.
+                val record = WorldObjectRecord.load(entry) ?: return@forEach
+                index(record)
+            }
         }
     }
 
     operator fun get(uuid: UUID): WorldObjectRecord? = records[uuid]
 
+    operator fun get(id: String): WorldObjectRecord? = byId[id]?.let(records::get)
+
     operator fun contains(uuid: UUID): Boolean = uuid in records
+
+    /** A copy of the object's saved entity NBT, or `null` if none is stored yet (e.g. unmigrated v1 record). */
+    fun entityNbt(uuid: UUID): CompoundTag? = entities[uuid]?.copy()
+
+    /** Whether full entity NBT is stored for [uuid]. */
+    fun hasEntityNbt(uuid: UUID): Boolean = uuid in entities
 
     fun inDimension(dimension: ResourceKey<Level>): List<WorldObjectRecord> {
         val chunks = byChunk[dimension] ?: return emptyList()
@@ -97,8 +118,30 @@ class WorldObjectIndex(private val file: Path) {
             .sortedBy { it.position.distanceToSqr(center) }
     }
 
-    /** Inserts or updates [record], reindexing dimension and chunk buckets whenever metadata changes. */
-    fun put(record: WorldObjectRecord): Boolean {
+    /**
+     * Inserts or updates [record] together with its serialized [entity] NBT, which the registry takes over
+     * (callers must not mutate [entity] afterwards).
+     *
+     * @throws IllegalStateException when [record.id] already belongs to a different object or an object changes its id.
+     */
+    fun put(record: WorldObjectRecord, entity: CompoundTag): Boolean {
+        validateId(record)
+        var modified = false
+        if (records[record.uuid] != record) {
+            unindex(record.uuid)
+            index(record)
+            modified = true
+        }
+        if (entities.put(record.uuid, entity) != entity) {
+            modified = true
+        }
+        if (modified) changed = true
+        return modified
+    }
+
+    /** Updates metadata only while keeping any existing entity NBT intact. */
+    fun putMetadata(record: WorldObjectRecord): Boolean {
+        validateId(record)
         if (records[record.uuid] == record) return false
         unindex(record.uuid)
         index(record)
@@ -106,13 +149,23 @@ class WorldObjectIndex(private val file: Path) {
         return true
     }
 
+    /** Adopts a newly discovered entity (or fills in entity NBT for an unmigrated v1 record). */
+    fun adopt(record: WorldObjectRecord, entity: CompoundTag): WorldObjectRecord {
+        val existing = records[record.uuid]
+        if (existing != null && hasEntityNbt(record.uuid)) return existing
+        val merged = if (existing?.id != null && record.id == null) record.copy(id = existing.id) else record
+        put(merged, entity)
+        return merged
+    }
+
     fun remove(uuid: UUID): Boolean {
         if (!unindex(uuid)) return false
+        entities -= uuid
         changed = true
         return true
     }
 
-    /** Hands changed metadata to a background writer; a failed write is retried by the next flush. */
+    /** Hands changed state to a background writer; a failed write is retried by the next flush. */
     fun flush() {
         if (!changed && !lastWriteFailed) return
         changed = false
@@ -130,10 +183,25 @@ class WorldObjectIndex(private val file: Path) {
         }
     }
 
+    private fun validateId(record: WorldObjectRecord) {
+        records[record.uuid]?.let {
+            check(it.id == record.id) { "WorldObject ${record.uuid} cannot change its id" }
+        }
+        record.id?.let { id ->
+            val holder = byId[id]?.takeIf { it != record.uuid }
+            check(holder == null) { "WorldObject id '$id' already belongs to $holder" }
+        }
+    }
+
     private fun snapshot(): CompoundTag = CompoundTag().apply {
         putInt(VERSION_KEY, FORMAT_VERSION)
         put(OBJECTS_KEY, ListTag().apply {
-            records.values.forEach { record -> add(record.save()) }
+            records.values.forEach { record ->
+                add(CompoundTag().apply {
+                    put(RECORD_KEY, record.save())
+                    entities[record.uuid]?.let { put(ENTITY_KEY, it) }
+                })
+            }
         })
     }
 
@@ -144,12 +212,14 @@ class WorldObjectIndex(private val file: Path) {
 
     private fun index(record: WorldObjectRecord) {
         records[record.uuid] = record
+        record.id?.let { byId[it] = record.uuid }
         byChunk.getOrPut(record.dimension, ::Long2ObjectOpenHashMap)
             .computeIfAbsent(record.chunk) { linkedSetOf() } += record.uuid
     }
 
     private fun unindex(uuid: UUID): Boolean {
         val record = records.remove(uuid) ?: return false
+        record.id?.let { if (byId[it] == uuid) byId.remove(it) }
         byChunk[record.dimension]?.let { chunks ->
             chunks.get(record.chunk)?.let { uuids ->
                 uuids -= uuid
@@ -165,7 +235,7 @@ class WorldObjectIndex(private val file: Path) {
         return try {
             NbtIo.readCompressed(path, NbtAccounter.unlimitedHeap())
         } catch (exception: Exception) {
-            HollowEngine.LOGGER.warn("Failed to read world object index from {}", path, exception)
+            HollowEngine.LOGGER.warn("Failed to read world object registry from {}", path, exception)
             null
         }
     }
@@ -177,10 +247,10 @@ class WorldObjectIndex(private val file: Path) {
             temporary = Files.createTempFile(file.parent, file.name + "-", TEMPORARY_SUFFIX)
             NbtIo.writeCompressed(tag, temporary)
             val replaced = Util.safeReplaceOrMoveFile(file, temporary, backup, false)
-            if (!replaced) HollowEngine.LOGGER.error("Failed to replace world object index {}", file)
+            if (!replaced) HollowEngine.LOGGER.error("Failed to replace world object registry {}", file)
             replaced
         } catch (exception: Exception) {
-            HollowEngine.LOGGER.error("Failed to write world object index {}", file, exception)
+            HollowEngine.LOGGER.error("Failed to write world object registry {}", file, exception)
             false
         }
         if (!written) temporary?.let { runCatching { Files.deleteIfExists(it) } }
@@ -188,9 +258,11 @@ class WorldObjectIndex(private val file: Path) {
     }
 
     private companion object {
-        const val FORMAT_VERSION = 1
+        const val FORMAT_VERSION = 2
         const val VERSION_KEY = "version"
         const val OBJECTS_KEY = "objects"
+        const val RECORD_KEY = "record"
+        const val ENTITY_KEY = "entity"
         const val BACKUP_SUFFIX = "_old"
         const val TEMPORARY_SUFFIX = ".tmp"
     }

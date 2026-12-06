@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.common.scene
 import kotlinx.serialization.Serializable
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.client.editor.GizmoEditMode
+import ru.hollowhorizon.hollowengine.client.editor.GizmoTransformValues
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
@@ -10,6 +12,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelAssetS
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.bytes
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneObjectGizmoTarget
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
@@ -18,7 +21,10 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ModelNodeSource
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.models.setModelSource
+import ru.hollowhorizon.hollowengine.common.utils.math.MutableQuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.utils.math.deg
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.UUID
@@ -582,6 +588,26 @@ class SceneEditTest {
             assertSame(SceneContext.SERVER, SceneContext.forSide(LogicalSide.SERVER))
         } finally {
             ComponentDescriptorRegistry.unregisterDescriptor(behaviorType)
+        }
+    }
+
+    @Test
+    fun `scene gizmo rotate preserves persisted translation and scale instead of animated localTransform`() {
+        HollowIdePrefabDocument(ByteArray(0)).use { document ->
+            val node = document.addNode(document.root, "lamp", TrsTransformF().translate(1f, 2f, 3f).scale(2f))
+            node.localTransform.setCompositionOf(Vec3f(50f, 60f, 70f), node.localTransform.rotation, Vec3f(9f, 9f, 9f))
+
+            val gizmo = SceneObjectGizmoTarget(document, node)
+            val rotated = MutableQuatF().rotate(90f.deg, Vec3f.Y_AXIS)
+            gizmo.place(GizmoTransformValues(Vec3f(50f, 60f, 70f), rotated, Vec3f(9f, 9f, 9f)), GizmoEditMode.ROTATE)
+
+            val saved = assertNotNull(node.persistedTransformOrNull)
+            assertEquals(1f, saved.translation.x, 1e-4f)
+            assertEquals(2f, saved.translation.y, 1e-4f)
+            assertEquals(3f, saved.translation.z, 1e-4f)
+            assertEquals(2f, saved.scale.x, 1e-4f)
+            assertEquals(2f, saved.scale.y, 1e-4f)
+            assertEquals(2f, saved.scale.z, 1e-4f)
         }
     }
 }

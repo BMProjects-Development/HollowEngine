@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.common.entities.objects.WorldBranchOpKind
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldBranchOpResultPacket
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
+import ru.hollowhorizon.hollowengine.common.scene.baseTransform
 import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.UUID
@@ -96,7 +97,9 @@ internal object WorldObjectHistory {
 
     fun capture(target: WorldObjectEntity): WorldObjectTransform = WorldObjectTransform(
         position = target.positionAt(1f),
-        localTransform = TrsTransformF().also { target.sceneObjectOrNull?.localTransform?.let(it::set) },
+        localTransform = TrsTransformF().also { targetTransform ->
+            target.sceneObjectOrNull?.let { it.persistedTransformOrNull ?: it.baseTransform() }?.let(targetTransform::set)
+        },
     )
 
     private fun same(a: WorldObjectTransform, b: WorldObjectTransform): Boolean =

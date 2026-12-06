@@ -1,7 +1,9 @@
 package ru.hollowhorizon.hollowengine.common.entities.objects.registry
 
+import kotlinx.coroutines.CancellationException
 import net.minecraft.resources.ResourceKey
 import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.common.coroutines.Ref
@@ -10,10 +12,7 @@ import ru.hollowhorizon.hollowengine.common.utils.currentServer
 import java.util.UUID
 
 /**
- * Stable UUID handle to a [WorldObjectEntity] that works before its chunk loads and after its chunk unloads.
- *
- * Implements [Ref] so existing coroutine, editor, and cutscene reference infrastructure can await or read it
- * without forcing chunk loading.
+ * Stable UUID handle to a [WorldObjectEntity] owned by [ServerWorldObjects], valid whether its chunk is loaded or not.
  */
 class WorldObjectRef(
     val uuid: UUID,
@@ -21,16 +20,18 @@ class WorldObjectRef(
 ) : Ref<WorldObjectEntity> {
     private val objects: ServerWorldObjects get() = serverProvider().worldObjects
 
-    /** Whether the world object still exists in this server's index or loaded levels. */
+    /** Whether this object still exists in the server registry. */
     val exists: Boolean get() = objects.record(uuid) != null
 
-    /** Whether the world object's live entity is currently loaded in a chunk. */
+    /** Whether this object's live body currently stands in a loaded chunk. */
     val isLoaded: Boolean get() = objects.isLoaded(uuid)
 
-    override val isLinkAlive: Boolean get() = isLoaded
+    override val isLinkAlive: Boolean get() = exists
 
-    /** Current metadata (live when loaded, persisted when unloaded), or null if absent; never loads chunks. */
+    /** Current metadata (live when instantiated, persisted otherwise), or `null` if absent; never loads chunks. */
     val metadata: WorldObjectRecord? get() = objects.record(uuid)
+
+    val id: String? get() = metadata?.id
 
     val name: String? get() = metadata?.name
 
@@ -38,29 +39,36 @@ class WorldObjectRef(
 
     val position: Vec3? get() = metadata?.position
 
-    /** Returns the live loaded entity when its chunk is loaded, or null without forcing chunk loading. */
+    /** Returns the live loaded body when its chunk is loaded, or `null` without building an off-world instance. */
     fun loadedOrNull(): WorldObjectEntity? = objects.loadedEntity(uuid)
 
     /**
-     * Returns the live entity immediately when loaded, otherwise suspends until it genuinely attaches to a server
-     * level without forcing chunk loading.
+     * Returns the object's single [WorldObjectEntity]: its live body when loaded, otherwise an off-world instance
+     * built from the server registry that becomes the body once its chunk loads. Returns `null` once despawned.
      */
-    override suspend fun resolve(): WorldObjectEntity = objects.awaitLoaded(uuid)
+    fun resolveOrNull(): WorldObjectEntity? = objects.resolve(uuid)
 
-    /**
-     * Discards this world object and forgets its metadata if currently loaded; returns `false` and retains
-     * metadata when unloaded or absent.
-     */
-    fun remove(): Boolean = objects.remove(uuid)
+    /** Resolves the object immediately (loaded or off-world), or cancels if it no longer exists. */
+    override suspend fun resolve(): WorldObjectEntity =
+        resolveOrNull() ?: throw CancellationException("WorldObject $uuid no longer exists")
 
-    override fun equals(other: Any?): Boolean = other is WorldObjectRef && other.uuid == uuid
+    /** Moves this object to [position] in [level], even across unloaded chunks or dimensions. */
+    fun teleportTo(level: ServerLevel, position: Vec3) = objects.teleport(uuid, level, position)
 
-    override fun hashCode(): Int = uuid.hashCode()
+    /** Removes this object for good, whether loaded or unloaded. */
+    fun despawn(): Boolean = objects.despawn(uuid)
 
-    override fun toString(): String = "WorldObjectRef($uuid)"
+    /** Alias for [despawn]. */
+    fun remove(): Boolean = despawn()
+
+    override fun equals(other: Any?) = other is WorldObjectRef && other.uuid == uuid
+
+    override fun hashCode() = uuid.hashCode()
+
+    override fun toString() = "WorldObjectRef($uuid)"
 }
 
-/** Handle to this world object in its owning server's UUID index. */
+/** Handle to this world object in its owning server's registry. */
 val WorldObjectEntity.ref: WorldObjectRef
     get() = WorldObjectRef(uuid) { requireNotNull(server) { "WorldObjectEntity $uuid is not bound to a server" } }
 

@@ -5,7 +5,6 @@ import ru.hollowhorizon.hollowengine.client.editor.GizmoTarget
 import ru.hollowhorizon.hollowengine.client.editor.GizmoTransformValues
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
-import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
@@ -17,7 +16,7 @@ internal class SceneObjectGizmoTarget(
     private val document: HollowIdePrefabDocument,
     private val node: SceneObject,
 ) : GizmoTarget {
-    private val startLocal = TrsTransformF().set(node.localTransform)
+    private val startLocal = TrsTransformF().set(node.persistedTransformOrNull ?: node.baseTransform())
     private val parentWorldRotation = node.parent?.let(::worldRotationOf) ?: QuatF.IDENTITY
     private val worldToParent = node.parent?.worldTransform?.let { parentMatrix ->
         MutableMat4f().takeIf(parentMatrix::invert)
@@ -65,25 +64,25 @@ internal class SceneObjectGizmoTarget(
 
     override fun reset(mode: GizmoEditMode): Boolean {
         if (isConstrained) return false
-        val rest = node.modelSource?.restTransform
+        val rest = node.baseTransform()
         val next = TrsTransformF().set(startLocal)
         when (mode) {
             GizmoEditMode.TRANSLATE -> next.setCompositionOf(
-                rest?.translation ?: Vec3f.ZERO,
+                rest.translation,
                 startLocal.rotation,
                 startLocal.scale,
             )
 
             GizmoEditMode.ROTATE -> next.setCompositionOf(
                 startLocal.translation,
-                rest?.rotation ?: QuatF.IDENTITY,
+                rest.rotation,
                 startLocal.scale,
             )
 
             GizmoEditMode.SCALE -> next.setCompositionOf(
                 startLocal.translation,
                 startLocal.rotation,
-                rest?.scale ?: Vec3f.ONES,
+                rest.scale,
             )
         }
         writePose(next)
