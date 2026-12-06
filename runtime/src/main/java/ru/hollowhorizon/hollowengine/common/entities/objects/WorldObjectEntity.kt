@@ -130,20 +130,13 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         WorldObjects.changed(level())
     }
 
-    internal var hasActiveLevelCallback: Boolean = false
-        private set
-
     override fun setLevelCallback(callback: EntityInLevelCallback) {
         super.setLevelCallback(callback)
         if (callback === EntityInLevelCallback.NULL) {
-            hasActiveLevelCallback = false
             WorldObjects.remove(this)
-            if (!level().isClientSide) server?.worldObjectsOrNull?.onDetached(this)
         } else {
-            hasActiveLevelCallback = true
             AttachmentRegistry.attachmentsOrNull(this)
             WorldObjects.add(this)
-            if (!level().isClientSide) server?.worldObjectsOrNull?.onJoined(this)
         }
     }
 
@@ -191,7 +184,6 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     override fun addAdditionalSaveData(tag: CompoundTag) {
         if (!level().isClientSide) {
             WorldObjectFavorites.refresh(this)
-            server?.worldObjectsOrNull?.onUpdated(this)
         }
     }
 

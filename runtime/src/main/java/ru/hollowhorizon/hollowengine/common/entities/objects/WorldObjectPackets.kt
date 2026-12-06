@@ -23,6 +23,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
 import ru.hollowhorizon.hollowengine.common.attachments.editor.canEditEntities
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
+import ru.hollowhorizon.hollowengine.common.entities.objects.registry.ServerWorldObjects
+import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjects
 import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjectsOrNull
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
@@ -65,11 +67,10 @@ class SpawnPrefabPacket(
             return
         }
         name?.takeIf(String::isNotBlank)?.let { created.customName = it.literal }
-        if (!level.addFreshEntity(created)) {
-            created.closeScene()
-            return
+        level.server.worldObjects.spawn(created)
+        if (level.server.worldObjects.isLoaded(created.uuid)) {
+            WorldObjectSpawnedPacket(created.id).send(player)
         }
-        WorldObjectSpawnedPacket(created.id).send(player)
     }
 }
 
@@ -332,8 +333,8 @@ class DuplicateWorldObjectPacket(val entityId: Int) : HollowPacket {
 
     /** A copy of [source] with its full scene tree, components, and scripts. */
     private fun duplicate(source: WorldObjectEntity): WorldObjectEntity? {
-        val tag = CompoundTag()
-        if (!source.save(tag)) return null
+        val level = source.level() as? ServerLevel ?: return null
+        val tag = ServerWorldObjects.saveEntity(source)
         val copyUuid = UUID.randomUUID()
         tag.putUUID("UUID", copyUuid)
         if (tag.contains("HollowEngine", Tag.TAG_COMPOUND.toInt())) {
@@ -342,8 +343,9 @@ class DuplicateWorldObjectPacket(val entityId: Int) : HollowPacket {
                 SceneAddressRewriter.remapAddressInstance(engineTag.getCompound("scene"), source.uuid, copyUuid)
             }
         }
-        val copy = EntityType.create(tag, source.level()).orElse(null) as? WorldObjectEntity ?: return null
-        return copy.takeIf { source.level().addFreshEntity(it) }
+        val copy = EntityType.create(tag, level).orElse(null) as? WorldObjectEntity ?: return null
+        level.server.worldObjects.spawn(copy)
+        return copy.takeIf { level.server.worldObjects.isLoaded(copy.uuid) }
     }
 }
 

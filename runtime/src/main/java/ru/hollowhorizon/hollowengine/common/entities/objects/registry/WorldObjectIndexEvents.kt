@@ -4,8 +4,15 @@ import net.minecraft.server.level.ServerLevel
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.EntityEvent
+import ru.hollowhorizon.hollowengine.common.events.entity.EntityLoadedEvent
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
-import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
+
+@SubscribeEvent
+fun onWorldObjectJoinedLevel(event: EntityLoadedEvent) {
+    val entity = event.entity as? WorldObjectEntity ?: return
+    if (entity.level().isClientSide) return
+    entity.server?.worldObjectsOrNull?.onJoined(entity)
+}
 
 @SubscribeEvent
 fun onWorldObjectRemoved(event: EntityEvent.Removed) {
@@ -15,8 +22,8 @@ fun onWorldObjectRemoved(event: EntityEvent.Removed) {
 }
 
 @SubscribeEvent
-fun onWorldObjectServerTick(event: TickEvent.Server) {
-    event.server.worldObjectsOrNull?.flushPending()
+fun onWorldObjectChunkLoaded(event: LevelEvent.ChunkEntitiesLoaded) {
+    event.serverLevel.server.worldObjectsOrNull?.onChunkEntitiesLoaded(event.serverLevel, event.chunk.toLong())
 }
 
 @SubscribeEvent

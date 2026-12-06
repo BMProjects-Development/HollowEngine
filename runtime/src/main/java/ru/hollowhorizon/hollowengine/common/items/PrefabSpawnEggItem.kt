@@ -26,6 +26,7 @@ import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.common.attachments.editor.canEditEntities
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
+import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjects
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.item.BuildTabContentsEvent
@@ -179,8 +180,9 @@ class PrefabSpawnEggItem : Item(Properties()) {
                 return null
             }
             created.customName = displayNameOf(prefabId)
-            if (!level.addFreshEntity(created)) {
-                created.closeScene()
+            level.server.worldObjects.spawn(created)
+            if (!level.server.worldObjects.isLoaded(created.uuid)) {
+                level.server.worldObjects.despawn(created.uuid)
                 return null
             }
             level.gameEvent(actor, GameEvent.ENTITY_PLACE, BlockPos.containing(position))

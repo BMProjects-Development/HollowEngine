@@ -15,30 +15,37 @@ import java.util.UUID
 
 /**
  * Persistent metadata known about a [ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity]
- * without loading its chunk or keeping a live entity reference.
+ * without reading its entity NBT or loading its chunk.
+ *
+ * @property id optional unique author identifier (e.g. `tavern:mug`), null for anonymous objects.
  */
 data class WorldObjectRecord(
     val uuid: UUID,
     val name: String,
     val dimension: ResourceKey<Level>,
     val position: Vec3,
+    val id: String? = null,
 ) {
     val chunk: Long
         get() = ChunkPos.asLong(SectionPos.blockToSectionCoord(position.x), SectionPos.blockToSectionCoord(position.z))
 
-    fun save(): CompoundTag = CompoundTag().apply {
-        putUUID(UUID_KEY, uuid)
-        if (name.isNotEmpty()) putString(NAME_KEY, name)
-        putString(DIMENSION_KEY, dimension.location().toString())
-        put(POSITION_KEY, ListTag().apply {
+    fun save(): CompoundTag {
+        val tag = CompoundTag()
+        tag.putUUID(UUID_KEY, uuid)
+        id?.takeIf(String::isNotBlank)?.let { tag.putString(ID_KEY, it) }
+        if (name.isNotEmpty()) tag.putString(NAME_KEY, name)
+        tag.putString(DIMENSION_KEY, dimension.location().toString())
+        tag.put(POSITION_KEY, ListTag().apply {
             add(DoubleTag.valueOf(position.x))
             add(DoubleTag.valueOf(position.y))
             add(DoubleTag.valueOf(position.z))
         })
+        return tag
     }
 
     companion object {
         private const val UUID_KEY = "uuid"
+        private const val ID_KEY = "id"
         private const val NAME_KEY = "name"
         private const val DIMENSION_KEY = "dimension"
         private const val POSITION_KEY = "pos"
@@ -58,6 +65,7 @@ data class WorldObjectRecord(
                 name = tag.getString(NAME_KEY),
                 dimension = ResourceKey.create(Registries.DIMENSION, dimensionId),
                 position = Vec3(x, y, z),
+                id = tag.getString(ID_KEY).ifEmpty { null },
             )
         }
     }

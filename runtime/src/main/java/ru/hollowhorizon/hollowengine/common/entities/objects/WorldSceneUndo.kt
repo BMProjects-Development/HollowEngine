@@ -8,6 +8,7 @@ import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
+import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjectsOrNull
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.literal
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -244,7 +245,9 @@ internal class WorldSceneUndo {
         }
 
         val recreated = WorldObjectEntity(level)
-        if (WorldObjects.find(level, saved.extractedEntityUuid) == null) {
+        if (WorldObjects.find(level, saved.extractedEntityUuid) == null &&
+            level.server.worldObjectsOrNull?.get(saved.extractedEntityUuid) == null
+        ) {
             recreated.uuid = saved.extractedEntityUuid
         } else {
             saved.extractedEntityUuid = recreated.uuid
