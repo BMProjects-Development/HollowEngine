@@ -13,6 +13,8 @@ import ru.hollowhorizon.hollowengine.common.colliders.CollidersComponent
 import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
 import ru.hollowhorizon.hollowengine.common.entities.EntityBodies
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
+import ru.hollowhorizon.hollowengine.common.events.factory.post
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.UUID
@@ -92,8 +94,7 @@ interface SceneContext {
         ): SceneContext = when (side) {
             LogicalSide.CLIENT -> ClientSceneContext(hostEntity)
             LogicalSide.SERVER -> if (hostEntity == null && hostScope == null) SERVER else ServerSceneContext(
-                hostEntity,
-                hostScope
+                hostEntity, hostScope
             )
         }
     }
@@ -147,11 +148,46 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     private var mutating = false
     private var flushingDeferred = false
     private var deferred: ArrayDeque<() -> Unit>? = null
-    internal var revision: Int = 0
-        private set
     private var externalTransformVersion: Int = 0
     private var hasExternalTransformVersion: Boolean = false
     internal val hasExternalTransformParent: Boolean get() = transformParent != null
+
+    /** Event stream fired when scene hierarchy, components, or persisted transforms change. */
+    val onChanged = EventHandler<SceneChangedEvent>()
+
+    /** Explicit saving/persistence change gate (muted during per-frame pose evaluation). */
+    val saving = Saving()
+
+    inner class Saving {
+        internal var muted = false
+
+        fun markChanged(kind: SceneChangedEvent.Kind = SceneChangedEvent.Kind.TRANSFORM, node: SceneObject? = null) {
+            if (muted && kind == SceneChangedEvent.Kind.TRANSFORM) return
+            onChanged.post { SceneChangedEvent(this@Scene, kind, persistent = true, node = node) }
+        }
+
+        internal inline fun <T> muted(block: () -> T): T {
+            val previous = muted
+            muted = true
+            return try {
+                block()
+            } finally {
+                muted = previous
+            }
+        }
+    }
+
+    internal fun notifyChanged(
+        kind: SceneChangedEvent.Kind,
+        persistent: Boolean = true,
+        node: SceneObject? = null,
+    ) {
+        if (persistent) {
+            saving.markChanged(kind, node)
+        } else {
+            onChanged.post { SceneChangedEvent(this, kind, persistent = false, node = node) }
+        }
+    }
 
     internal fun syncExternalTransformParent() {
         val parent = transformParent ?: return
@@ -159,7 +195,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         if (!hasExternalTransformVersion || version != externalTransformVersion) {
             externalTransformVersion = version
             hasExternalTransformVersion = true
-            for (root in roots) root.markWorldDirty()
+            for (root in roots) root.markWorldTransformChanged()
         }
     }
 
@@ -203,7 +239,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         createObject(null, name, id, persistent = persistent).also {
             roots.add(it)
             rootSnapshot = null
-            if (persistent) markChanged()
+            notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = persistent, node = it)
         }
     }
 
@@ -228,7 +264,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         if (!isClosed) {
             isClosed = true
             untrackLive(this)
-            markChanged()
+            notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = true)
             val failures = SceneFailures()
             roots.toList().asReversed().forEach { it.removeInternal(failures) }
             roots.clear()
@@ -239,6 +275,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
                 if (ext is AutoCloseable) failures.capture { ext.close() }
             }
             extensions = null
+            onChanged.clear()
             failures.throwIfAny()
         }
     }
@@ -322,13 +359,9 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         if (parent == null) {
             if (roots.remove(node)) {
                 rootSnapshot = null
-                if (node.isPersistent) markChanged()
+                notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = node.isPersistent, node = node)
             }
         } else parent.forgetChild(node)
-    }
-
-    internal fun markChanged() {
-        revision++
     }
 
     internal fun checkOpen() = check(!isClosed) { "Scene is closed" }
@@ -428,5 +461,5 @@ inline fun <reified T : Any> Scene.extension(noinline create: () -> T): T = exte
 fun SceneContext.createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? {
     if (!runsLifecycles) return null
     return (value as? ComponentLifecycle) ?: (value as? ComponentBehavior)?.bind(owner, id)
-        ?: ComponentRuntimeRegistry.create(owner, id, value)
+    ?: ComponentRuntimeRegistry.create(owner, id, value)
 }

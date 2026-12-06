@@ -7,7 +7,6 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.scene.migration.LegacySceneTreeMigration
 import ru.hollowhorizon.hollowengine.common.scene.migration.applyLegacySceneComponents
 import ru.hollowhorizon.hollowengine.common.scene.migration.upgradeLegacyMounts
-import ru.hollowhorizon.hollowengine.common.scene.pose.authoredLocalTransform
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import java.util.*
@@ -55,7 +54,7 @@ internal object SceneTreeData {
     fun writeNode(node: SceneObject, syncOnly: Boolean): CompoundTag = write(node, syncOnly).apply {
         putString("name", node.name)
         if (!node.enabled) putBoolean("enabled", false)
-        node.authoredLocalTransform.takeUnless { it.hasIdentityPose() }?.let { put("pose", writePose(it)) }
+        node.localTransform.takeUnless { it.hasIdentityPose() }?.let { put("pose", writePose(it)) }
     }
 
     fun branchTag(
@@ -119,12 +118,12 @@ internal object SceneTreeData {
         val id = node.createdId
         if (id != null) {
             if (!isRoot) {
-                val poseTag = node.authoredLocalTransform.takeUnless { it.hasIdentityPose() }?.let(::writePose)
+                val poseTag = node.localTransform.takeUnless { it.hasIdentityPose() }?.let(::writePose)
                 ops += PrefabOp.AddNode(path.dropLast(1), node.name, poseTag, node.enabled, id, node.sceneSource?.location)
             }
         } else {
             if (node.isRestTransformOverridden()) {
-                ops += PrefabOp.SetPose(path, writePose(node.restTransformOverride ?: node.authoredLocalTransform))
+                ops += PrefabOp.SetPose(path, writePose(node.restTransformOverride ?: node.localTransform))
             }
             if (node.enabled != node.defaultEnabled) ops += PrefabOp.SetEnabled(path, node.enabled)
             if (!isRoot && node.isSceneSourceOverridden) ops += PrefabOp.SetSource(path, node.sceneSource?.location)
@@ -338,7 +337,7 @@ internal object SceneTreeData {
             val nextDeferred = deferredByMount[node]?.takeIf { it.isNotEmpty() }
             if (node.unresolvedOps != nextDeferred) {
                 node.unresolvedOps = nextDeferred
-                node.markBranchChanged()
+                node.scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = node.isPersistent, node = node)
             }
         }
         SceneComponentData.apply(node, patch?.components ?: CompoundTag(), syncOnly, patch?.removedDefaults ?: emptySet())
@@ -474,15 +473,15 @@ internal object SceneTreeData {
     private fun applyNodePlacement(node: SceneObject, pose: TrsTransformF?, enabled: Boolean?, clearPoseIfMissing: Boolean) {
         if (node.createdId == null) {
             if (pose != null) {
-                val currentAuthored = node.restTransformOverride ?: node.authoredLocalTransform
+                val currentAuthored = node.restTransformOverride ?: node.localTransform
                 if (!node.isRestTransformOverridden() || !pose.hasSamePoseAs(currentAuthored)) node.setRestTransformOverride(pose)
             } else if (clearPoseIfMissing && node.isRestTransformOverridden()) {
                 node.setRestTransformOverride(null)
             }
         } else {
             if (pose != null) {
-                if (!node.authoredLocalTransform.hasSamePoseAs(pose)) node.localTransform.set(pose)
-            } else if (clearPoseIfMissing && !node.authoredLocalTransform.hasIdentityPose()) {
+                if (!node.localTransform.hasSamePoseAs(pose)) node.localTransform.set(pose)
+            } else if (clearPoseIfMissing && !node.localTransform.hasIdentityPose()) {
                 node.localTransform.setIdentity()
             }
         }

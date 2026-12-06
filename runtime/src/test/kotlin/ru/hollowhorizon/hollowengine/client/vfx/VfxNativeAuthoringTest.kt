@@ -704,7 +704,8 @@ class VfxNativeAuthoringTest {
             val group = holder.children.single()
             val marker = group.children.last()
             val initialChildrenCount = group.children.size
-            val revisionBefore = scene.revision
+            var saveEvents = 0
+            scene.onChanged.register { if (it.persistent) saveEvents++ }
             val system = assertNotNull(scene.vfxEffects)
 
             system.updatePreview(0.2f)
@@ -713,7 +714,7 @@ class VfxNativeAuthoringTest {
             val entry = frame1.vfxOrNull()!!.entries.single()
             assertSame(marker, entry.behavior.owner)
             assertEquals(2f, marker.localTransform.translation.x)
-            assertEquals(revisionBefore, scene.revision)
+            assertEquals(0, saveEvents)
             assertEquals(initialChildrenCount, group.children.size)
 
             val draws1 = VfxDrawList()
@@ -721,9 +722,10 @@ class VfxNativeAuthoringTest {
             assertEquals(12f, draws1.quads.single().batch.matrix.m30(), 1e-4f)
             assertTrue(system.particleCount > 0)
 
-            // Move animated bone and confirm playback tracks without resetting or mutating holder.
-            bone.localTransform.translation.set(25f, 0f, 0f)
-            bone.markPoseDirty()
+            // Move animated bone inside muted pose evaluation and confirm playback tracks without triggering saving.
+            scene.saving.muted {
+                bone.localTransform.set(TrsTransformF().translate(25f, 0f, 0f))
+            }
             val countBeforeMove = system.particleCount
             system.updatePreview(0.45f)
             val frame2 = RenderFrame(isPreview = true)
@@ -731,7 +733,7 @@ class VfxNativeAuthoringTest {
             val entry2 = frame2.vfxOrNull()!!.entries.single()
             assertSame(entry.behavior, entry2.behavior)
             assertTrue(system.particleCount > countBeforeMove)
-            assertEquals(revisionBefore, scene.revision)
+            assertEquals(0, saveEvents)
             assertEquals(initialChildrenCount, group.children.size)
 
             val draws2 = VfxDrawList()
@@ -785,14 +787,15 @@ class VfxNativeAuthoringTest {
             val address = plane.address
 
             val preview = VfxPreviewState()
-            val branchRevBefore = document.root.branchRevision
+            var documentEvents = 0
+            document.root.scene.onChanged.register { documentEvents++ }
             assertTrue(preview.sync(document, "editor:native"))
             val runtime = assertNotNull(preview.runtime)
             assertNotNull(preview.node(address))
             assertTrue(preview.node(address) !== plane)
             preview.advanceBy(0.25f)
             preview.seek(0.5f)
-            assertEquals(branchRevBefore, document.root.branchRevision)
+            assertEquals(0, documentEvents)
             assertFalse(preview.sync(document, "editor:native"))
             assertSame(runtime, preview.runtime)
             assertEquals(0.5f, preview.time, 1e-5f)

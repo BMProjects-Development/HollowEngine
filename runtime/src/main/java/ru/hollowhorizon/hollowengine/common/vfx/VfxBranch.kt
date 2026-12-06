@@ -7,7 +7,6 @@ import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyVfxMigration
-import ru.hollowhorizon.hollowengine.common.scene.pose.authoredLocalTransform
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
@@ -44,7 +43,7 @@ internal object VfxBranch {
     fun settingsEnabled(node: SceneObject): Boolean = settingsBinding(node)?.let(node::componentEnabled) ?: true
 
     internal fun nodeTransform(node: SceneObject): VfxTransform {
-        val pose = node.authoredLocalTransform
+        val pose = node.localTransform
         return VfxTransform(Vec3f(pose.translation), pose.rotation.eulerDegreesXyz(), Vec3f(pose.scale))
     }
 

@@ -6,7 +6,6 @@ import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
@@ -16,11 +15,11 @@ import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 private const val LANG = "hollowengine.component.hollowengine.constraint.child_of"
 
 /**
- * Constrains a [SceneObject]'s transient runtime pose to follow [target] with a local transform offset and bounded
- * [influence] (`0..1`), without reparenting the scene hierarchy or baking into authored transforms.
+ * Constrains a [SceneObject] to follow [target]'s world transform with a local offset, without reparenting the scene
+ * hierarchy.
  *
- * Evaluated during the `CONSTRAINT` phase of the pose pipeline:
- * `animator -> montage/overrides -> Child Of constraints -> authored constraints -> IK -> final world matrices`.
+ * Evaluated as a [ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseContributor] at
+ * `PosePriorities.CONSTRAINT`: `animator -> .anim/overrides -> Child Of -> authored constraints -> IK`.
  */
 @Registerable
 @AllowMultiple
@@ -33,10 +32,6 @@ data class ChildOf(
     @EditorName("$LANG.target")
     @EditorDescription("$LANG.target.hint")
     val target: SceneAddress? = null,
-    @EditorName("$LANG.influence")
-    @EditorDescription("$LANG.influence.hint")
-    @EditorRange(min = 0.0, max = 1.0, slider = true)
-    val influence: Float = 1f,
     @EditorName("$LANG.positionOffset")
     @EditorDescription("$LANG.positionOffset.hint")
     val positionOffset: Vec3f = Vec3f.ZERO,
@@ -47,9 +42,6 @@ data class ChildOf(
     @EditorDescription("$LANG.scaleOffset.hint")
     val scaleOffset: Vec3f = Vec3f.ONES,
 ) {
-    /** Clamped finite influence in `[0, 1]`; non-finite values evaluate as `0`. */
-    fun effectiveInfluence(): Float = if (influence.isFinite()) influence.coerceIn(0f, 1f) else 0f
-
     /** Local offset rotation as a normalized quaternion (Euler X -> Y -> Z). */
     fun offsetOrientation(): QuatF = eulerRotationXyz(sanitizeVector(rotationOffset, Vec3f.ZERO)).normed()
 

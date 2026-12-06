@@ -101,7 +101,12 @@ class EditWorldScenePacket(
             EntityStateSync.markDirty(entity)
             if (entity is WorldObjectEntity) entity.onComponentsChanged()
             if (sequence > 0) {
-                WorldSceneEditAckPacket(entityId, entityUuid, sequence, root.scene.revision).send(player)
+                WorldSceneEditAckPacket(
+                    entityId,
+                    entityUuid,
+                    sequence,
+                    AttachmentRegistry.attachments(entity).sceneRevision,
+                ).send(player)
             }
         } else {
             WorldSceneEditRejectedPacket(
@@ -110,7 +115,7 @@ class EditWorldScenePacket(
                 SceneTreeData.writeNode(root, syncOnly = true),
                 edit,
                 sequence,
-                root.scene.revision,
+                AttachmentRegistry.attachments(entity).sceneRevision,
             ).send(player)
         }
     }
@@ -187,7 +192,12 @@ class WorldObjectPosePacket(
         EntityStateSync.markDirty(target)
         target.onComponentsChanged()
         if (sequence > 0) {
-            WorldSceneEditAckPacket(target.id, target.uuid, sequence, root.scene.revision).send(serverPlayer)
+            WorldSceneEditAckPacket(
+                target.id,
+                target.uuid,
+                sequence,
+                AttachmentRegistry.attachments(target).sceneRevision,
+            ).send(serverPlayer)
         }
     }
 }

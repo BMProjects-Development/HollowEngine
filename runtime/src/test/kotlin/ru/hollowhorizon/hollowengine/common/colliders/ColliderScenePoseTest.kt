@@ -300,7 +300,8 @@ class ColliderScenePoseTest {
                     )
                 )
                 val saveBefore = SceneTreeData.write(root, syncOnly = false)
-                val revisionBefore = scene.revision
+                var saveEvents = 0
+                scene.onChanged.register { if (it.persistent) saveEvents++ }
 
                 scene.evaluatePoses(scopeRoot = root) {
                     AnimatorEvaluationContext().also { fillAnimationVariables(it, null, 0f, 20L) }
@@ -309,7 +310,7 @@ class ColliderScenePoseTest {
                 assertEquals(listOf("sword_arc"), active.map { it.name })
                 assertEquals(Vec3(3.0, 0.0, 0.0), active.single().volume.center)
                 assertEquals(saveBefore, SceneTreeData.write(root, syncOnly = false))
-                assertTrue(scene.revision >= revisionBefore)
+                assertEquals(0, saveEvents)
 
                 root.poseDriverOrNull()?.reset()
                 assertFalse(root.placeSceneColliders(MutableMat4f(), Vec3.ZERO).any { it.name == "sword_arc" })

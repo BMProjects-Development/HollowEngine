@@ -6,7 +6,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import net.minecraft.nbt.CompoundTag
-import ru.hollowhorizon.hollowengine.common.scene.pose.authoredLocalTransform
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.UUID
@@ -114,7 +113,7 @@ internal fun SceneObject.editComponentData(id: UUID, syncOnly: Boolean): Compoun
     component(id)?.let { SceneComponentData.encode(it, componentEnabled(id), syncOnly) }
 
 internal fun SceneObject.editPoseData(): CompoundTag? =
-    (if (createdId == null) (restTransformOverride ?: authoredLocalTransform).takeIf { isRestTransformOverridden() } else authoredLocalTransform)
+    (if (createdId == null) (restTransformOverride ?: localTransform).takeIf { isRestTransformOverridden() } else localTransform)
         ?.let(SceneTreeData::writePose)
 
 internal fun SceneObject.editBranchData(syncOnly: Boolean): CompoundTag =

@@ -29,21 +29,19 @@ class MeshSurface(
 ) {
     private var stretchScale: Vec3f? = null
     private var stretchedMatrix: MutableMat4f? = null
-    private var stretchedVersion = -1
     private var suppressedBy: MutableSet<Any>? = null
-    private var cachedMaterialRevision = -1
+    private var cachedMaterialRef: MaterialRef? = null
     private var cachedRegistryRevision = -1
     private var cachedMaterial: PbrMaterial = defaultMaterial
 
     val material: PbrMaterial
         get() {
             val id = meshId ?: return defaultMaterial
-            val revision = owner.branchRevision
+            val configured = (owner.component(id) as? Mesh)?.material ?: MaterialRef.Default
             val registryRevision = PbrMaterials.revision
-            if (cachedMaterialRevision != revision || cachedRegistryRevision != registryRevision) {
-                val configured = (owner.component(id) as? Mesh)?.material ?: MaterialRef.Default
+            if (cachedMaterialRef != configured || cachedRegistryRevision != registryRevision) {
                 cachedMaterial = resolveMaterial(configured, defaultMaterial)
-                cachedMaterialRevision = revision
+                cachedMaterialRef = configured
                 cachedRegistryRevision = registryRevision
             }
             return cachedMaterial
@@ -52,14 +50,8 @@ class MeshSurface(
     val matrix: Mat4f
         get() {
             val scale = stretchScale ?: return owner.worldTransform
-            val world = owner.worldTransform
-            val version = owner.worldVersion
-            val cached = stretchedMatrix
-            if (cached != null && stretchedVersion == version) return cached
-            val next = (cached ?: MutableMat4f()).set(world).scale(scale)
-            stretchedMatrix = next
-            stretchedVersion = version
-            return next
+            val target = stretchedMatrix ?: MutableMat4f().also { stretchedMatrix = it }
+            return target.set(owner.worldTransform).scale(scale)
         }
 
     val baseMorphWeights: FloatArray =
@@ -98,7 +90,6 @@ class MeshSurface(
         val normalized = scale?.takeUnless { it.x == 1f && it.y == 1f && it.z == 1f }
         if (stretchScale == normalized) return
         stretchScale = normalized
-        stretchedVersion = -1
     }
 
     fun skinMatrices(): Array<Mat4f> {

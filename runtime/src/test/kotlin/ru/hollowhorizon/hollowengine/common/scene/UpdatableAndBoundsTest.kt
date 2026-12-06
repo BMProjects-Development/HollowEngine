@@ -58,19 +58,20 @@ class UpdatableAndBoundsTest {
                 val node = scene.create("node")
                 val initial = MutableSlot("a", 1)
                 val id = node.attach(initial)
-                val revAfterAttach = scene.revision
+                var saveEvents = 0
+                scene.onChanged.register { if (it.persistent) saveEvents++ }
 
                 node.setComponent(id, MutableSlot("a", 1))
                 assertSame(initial, node.components[id])
                 assertEquals(1, initial.updateCalls)
-                assertEquals(revAfterAttach, scene.revision)
+                assertEquals(0, saveEvents)
                 assertEquals(0, context.valueChanges.size)
 
                 node.setComponent(id, MutableSlot("a", 2))
                 assertSame(initial, node.components[id])
                 assertEquals(2, initial.value)
                 assertEquals(2, initial.updateCalls)
-                assertEquals(revAfterAttach + 1, scene.revision)
+                assertEquals(1, saveEvents)
                 assertEquals(1, context.valueChanges.size)
                 assertSame(initial, context.valueChanges.single().second)
 
@@ -78,7 +79,7 @@ class UpdatableAndBoundsTest {
                 node.setComponent(id, replacement)
                 assertNotSame(initial, node.components[id])
                 assertSame(replacement, node.components[id])
-                assertEquals(revAfterAttach + 2, scene.revision)
+                assertEquals(2, saveEvents)
             }
         } finally {
             ComponentDescriptorRegistry.unregister(type)

@@ -13,7 +13,11 @@ import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.colliders.EntityCollider
 import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.events.EventListener
+import ru.hollowhorizon.hollowengine.common.events.eventListenerOf
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.extension
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
@@ -118,21 +122,25 @@ internal object SceneDebugOverlays {
         }
     }
 
-    private class BoneColorsCache : AutoCloseable {
+    private class BoneColorsCache(private val scene: Scene) : AutoCloseable {
         var root: SceneObject? = null
-        var revision: Int = Int.MIN_VALUE
+        var dirty: Boolean = true
         var colors: Map<String, Int> = emptyMap()
+        private val listener: EventListener<SceneChangedEvent> = scene.onChanged.register(
+            eventListenerOf { event ->
+                if (event.kind != SceneChangedEvent.Kind.TRANSFORM) dirty = true
+            })
 
         override fun close() {
+            scene.onChanged.unregister(listener)
             root = null
             colors = emptyMap()
         }
     }
 
     fun boneColors(root: SceneObject): Map<String, Int> {
-        val cache = root.scene.extension(::BoneColorsCache)
-        val revision = root.branchRevision
-        if (cache.root === root && cache.revision == revision) return cache.colors
+        val cache = root.scene.extension { BoneColorsCache(root.scene) }
+        if (cache.root === root && !cache.dirty) return cache.colors
 
         val colors = HashMap<String, Int>()
         val activeNodes = ArrayList<SceneObject>()
@@ -156,7 +164,7 @@ internal object SceneDebugOverlays {
             }
         }
         cache.root = root
-        cache.revision = revision
+        cache.dirty = false
         cache.colors = colors
         return colors
     }

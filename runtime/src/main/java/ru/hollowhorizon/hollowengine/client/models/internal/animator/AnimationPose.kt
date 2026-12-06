@@ -2,7 +2,6 @@ package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose.Companion.mix
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
-import ru.hollowhorizon.hollowengine.common.scene.pose.ensureTransientPoseBackup
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 class AnimationPose {
@@ -136,17 +135,18 @@ fun applyAnimationPose(
         val runtimeNode = nodes[nodeIndex] ?: return@forEach
         if (!target.acceptsPose(runtimeNode)) return@forEach
         target.markNodeAnimated(nodeIndex)
-        runtimeNode.ensureTransientPoseBackup()
-        val transform = runtimeNode.localTransform
         val base = target.restTransformOf(runtimeNode)
+        val transform = runtimeNode.localTransform
         val reference = referencePose?.get(nodeIndex)
         val boneWeight = clampedWeight * bonePose.cover.coerceIn(0f, 1f)
 
-        when (blendMode) {
-            LayerBlendMode.Override -> transform.applyOverride(bonePose, base, boneWeight)
-            LayerBlendMode.Additive -> transform.applyAdditive(bonePose, reference, boneWeight)
+        runtimeNode.scene.saving.muted {
+            when (blendMode) {
+                LayerBlendMode.Override -> transform.applyOverride(bonePose, base, boneWeight)
+                LayerBlendMode.Additive -> transform.applyAdditive(bonePose, reference, boneWeight)
+            }
+            transform.markDirty()
         }
-        runtimeNode.markPoseDirty()
 
         bonePose.weights?.let { weights ->
             target.applyMorphWeights(nodeIndex, weights, reference?.weights, blendMode, boneWeight)

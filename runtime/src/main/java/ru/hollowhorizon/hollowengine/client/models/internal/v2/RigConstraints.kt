@@ -5,7 +5,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExp
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.pose.ensureTransientPoseBackup
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import java.util.*
 import kotlin.math.abs
@@ -20,6 +19,7 @@ fun applyRigConstraintsToPose(
     grounding: RigGroundingState? = null,
     scaleMeshes: ((SceneObject, Vec3f) -> Unit)? = null,
 ) {
+    val scene = pose.firstOrNull()?.scene ?: return
     val chains = collectSceneIkChains(pose)
     if (chains.isEmpty()) return
     val nodes = HashMap<String, SceneObject>()
@@ -27,14 +27,18 @@ fun applyRigConstraintsToPose(
     val stretch: (List<SceneObject>, Float) -> Unit = { links, factor ->
         if (factor != 1f || scaleMeshes != null) stretchBranches(links, factor, scaleMeshes)
     }
-    val grounded = chains.filter { it.chain.ground }
-    val planted =
-        if (grounding != null && grounded.isNotEmpty()) plantFeet(grounded, nodes, context, grounding) else emptyMap()
+    scene.saving.muted {
+        val grounded = chains.filter { it.chain.ground }
+        val planted = grounding?.takeIf { grounded.isNotEmpty() }
+            ?.let { plantFeet(grounded, nodes, context, it) } ?: emptyMap()
 
-    chains.forEach { (bone, bindingId, chain) ->
-        val end = nodes[bone] ?: return@forEach
-        if (!chain.ground) solveChain(chain, end, context, goal = null, steps = false, stretch)
-        else planted[groundKey(bone, bindingId)]?.let { solveChain(chain, end, context, it.goal, steps = it.raised, stretch) }
+        chains.forEach { (bone, bindingId, chain) ->
+            val end = nodes[bone] ?: return@forEach
+            if (!chain.ground) solveChain(chain, end, context, goal = null, steps = false, stretch)
+            else planted[groundKey(bone, bindingId)]?.let {
+                solveChain(chain, end, context, it.goal, steps = it.raised, stretch)
+            }
+        }
     }
 }
 
@@ -63,7 +67,10 @@ fun IkChain.links(end: SceneObject): List<SceneObject> {
 /**
  * Resolves any scene node addressed by [address] into the model space of [reference].
  */
-fun resolveIkNodeMatrix(address: SceneAddress?, reference: SceneObject): Mat4f? {
+fun resolveIkNodeMatrix(
+    address: SceneAddress?,
+    reference: SceneObject,
+): Mat4f? {
     if (address == null) return null
     var top = reference
     while (true) top = top.poseParent ?: break
@@ -85,13 +92,11 @@ fun resolveIkNodeMatrix(address: SceneAddress?, reference: SceneObject): Mat4f? 
         return result
     }
 
-    if (modelRoot == null) return target.worldTransform
+    val targetWorld = target.worldTransform
+    if (modelRoot == null) return targetWorld
     val inverseRoot = MutableMat4f()
-    return if (modelRoot.worldTransform.invert(inverseRoot)) {
-        inverseRoot.mul(target.worldTransform)
-    } else {
-        target.worldTransform
-    }
+    if (modelRoot.worldTransform.invert(inverseRoot)) return inverseRoot.mul(targetWorld)
+    return targetWorld
 }
 
 private fun solveChain(
@@ -132,10 +137,9 @@ private fun solveChain(
     val stretch = 1f + (solution.stretch - 1f) * weight
     if (stretch != 1f) {
         for (i in 1..links.lastIndex) {
-            links[i].ensureTransientPoseBackup()
             val pose = links[i].localTransform
             pose.translation.set(Vec3f(pose.translation) * stretch)
-            links[i].markPoseDirty()
+            pose.markDirty()
         }
     }
     if (chain.stretch > 1f) stretchGeometry(links, stretch)
@@ -161,10 +165,8 @@ private fun solveChain(
 
     links.forEachIndexed { i, node ->
         val turn = solved[i] ?: return@forEachIndexed
-        node.ensureTransientPoseBackup()
-        val pose = node.localTransform
-        pose.rotation.set(original[i].mix(turn, weight).norm())
-        node.markPoseDirty()
+        node.localTransform.rotation.set(original[i].mix(turn, weight).norm())
+        node.localTransform.markDirty()
     }
 }
 
@@ -228,11 +230,10 @@ private fun stretchBranches(
         if (factor == 1f) continue
         bone.physicalChildren.forEach { child ->
             if (child === next || !child.acceptsPose || child.physicalChildren.any { it.modelSource != null }) return@forEach
-            child.ensureTransientPoseBackup()
             val transform = child.localTransform
             transform.translation.set(Vec3f(transform.translation) * scale)
             transform.scale.set(Vec3f(transform.scale) * scale)
-            child.markPoseDirty()
+            transform.markDirty()
         }
     }
 }

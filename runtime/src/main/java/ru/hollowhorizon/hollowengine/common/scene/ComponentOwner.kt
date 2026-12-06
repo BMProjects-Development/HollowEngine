@@ -349,8 +349,11 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
 
     private fun changed(bumpSceneRevision: Boolean = true) {
         snapshot = null
-        if (owner is SceneObject) owner.markBranchChanged(bumpSceneRevision)
-        else if (bumpSceneRevision) owner.scene.markChanged()
+        owner.scene.notifyChanged(
+            kind = SceneChangedEvent.Kind.COMPONENT,
+            persistent = bumpSceneRevision,
+            node = owner as? SceneObject,
+        )
     }
 
     private fun checkAttached() = check(!owner.isRemoved && !owner.scene.isClosed) { "Any owner has been removed" }

@@ -4,11 +4,15 @@ import org.joml.Matrix4f
 import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
+import ru.hollowhorizon.hollowengine.common.events.EventListener
+import ru.hollowhorizon.hollowengine.common.events.eventListenerOf
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.createLifecycle
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
-import java.util.UUID
+import java.util.*
 
 /**
  * Reconciles and drives child-template [VfxBehaviorComponent] blueprints under one owning [VfxEmitter]
@@ -26,7 +30,8 @@ internal class VfxEmitterBlueprints {
     var emitters: List<VfxEmitter> = emptyList()
         private set
 
-    private var lastBranchRevision = Int.MIN_VALUE
+    private var watchedScene: Scene? = null
+    private var sceneListener: EventListener<SceneChangedEvent>? = null
     private var dirty = true
 
     fun markDirty() {
@@ -41,10 +46,28 @@ internal class VfxEmitterBlueprints {
 
     val isFinished: Boolean get() = emitters.all { !it.isNodeActive || it.isFinished }
 
+    private fun watch(scene: Scene) {
+        if (watchedScene === scene) return
+        unwatch()
+        watchedScene = scene
+        sceneListener = scene.onChanged.register(
+            eventListenerOf { event ->
+                if (event.kind != SceneChangedEvent.Kind.TRANSFORM) dirty = true
+            })
+    }
+
+    private fun unwatch() {
+        val scene = watchedScene
+        val listener = sceneListener
+        if (scene != null && listener != null) scene.onChanged.unregister(listener)
+        watchedScene = null
+        sceneListener = null
+    }
+
     fun sync(emitter: VfxEmitter, host: SceneVfxEffects) {
         val owner = emitter.owner
-        if (!dirty && owner.branchRevision == lastBranchRevision) return
-        lastBranchRevision = owner.branchRevision
+        watch(owner.scene)
+        if (!dirty) return
         dirty = false
 
         val found = ArrayList<FoundSpec>()
@@ -71,8 +94,11 @@ internal class VfxEmitterBlueprints {
                     existing.removeBlueprint()
                     topologyChanged = true
                 }
-                val created = item.node.scene.context.createLifecycle(item.node, item.bindingId, item.spec)
-                    as? VfxBehaviorComponent<*> ?: continue
+                val created = item.node.scene.context.createLifecycle(
+                    item.node,
+                    item.bindingId,
+                    item.spec
+                ) as? VfxBehaviorComponent<*> ?: continue
                 entries[key] = created
                 topologyChanged = true
                 if (childEnabled) {
@@ -162,11 +188,11 @@ internal class VfxEmitterBlueprints {
     fun suspendAll() = behaviors.forEach(VfxBehaviorComponent<*>::suspendBlueprint)
 
     fun removeAll() {
+        unwatch()
         behaviors.forEach(VfxBehaviorComponent<*>::removeBlueprint)
         entries.clear()
         behaviors = emptyList()
         emitters = emptyList()
-        lastBranchRevision = Int.MIN_VALUE
         dirty = true
     }
 

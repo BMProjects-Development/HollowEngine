@@ -1,10 +1,12 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
-import ru.hollowhorizon.hollowengine.common.scene.pose.clearTransientPose
-import ru.hollowhorizon.hollowengine.common.scene.pose.setTransientPose
-import ru.hollowhorizon.hollowengine.common.utils.math.*
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseContributor
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.poseContributor
+import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
+import ru.hollowhorizon.hollowengine.common.utils.math.MutableQuatF
+import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.UUID
@@ -29,16 +31,12 @@ data class SceneConstraintReport(
     }
 }
 
-/** Per-scene runtime tracking for [ChildOf] cleanup and cycle log deduplication. */
+/** Per-scene runtime tracking for [ChildOf] cycle log deduplication. */
 internal class SceneConstraintState : AutoCloseable {
-    val appliedNodes: MutableSet<SceneObject> = Collections.newSetFromMap(IdentityHashMap())
     val loggedCycles: MutableSet<String> = HashSet()
     var lastReport: SceneConstraintReport = SceneConstraintReport.EMPTY
 
-    val hasAppliedNodes: Boolean get() = appliedNodes.isNotEmpty()
-
     override fun close() {
-        appliedNodes.clear()
         loggedCycles.clear()
         lastReport = SceneConstraintReport.EMPTY
     }
@@ -47,69 +45,43 @@ internal class SceneConstraintState : AutoCloseable {
 /**
  * Deterministic solver for [ChildOf] components on a live [SceneObject] hierarchy.
  *
- * Writes only to the transient pose layer so authored transforms are never baked or dirtied, solves dependency chains
- * in topological order (including physical parent edges), and explicitly detects and skips cycles without drift.
+ * Solves dependency chains in topological order (including physical parent edges), detects and skips cycles explicitly,
+ * and writes resolved local transforms directly into [SceneObject.localTransform] without triggering scene saving.
  */
 object SceneConstraintSolver {
     private data class BoundConstraint(
         val id: UUID,
         val constraint: ChildOf,
         val target: SceneObject,
-        val influence: Float,
     )
 
     /** True when any active, enabled [ChildOf] exists in [scene]. */
     fun hasActiveConstraints(scene: Scene): Boolean =
         !scene.isClosed && scene.activeBindings(ChildOf::class).isNotEmpty()
 
-    /** True when [root]'s scene has active constraints or previously applied transient constraint poses to clean up. */
-    fun needsEvaluation(root: SceneObject): Boolean = !root.isRemoved && needsEvaluation(root.scene)
+    /** True when [root]'s scene has any active, enabled [ChildOf]. */
+    fun hasActiveConstraints(root: SceneObject): Boolean = !root.isRemoved && hasActiveConstraints(root.scene)
 
-    /** True when [scene] has active constraints or previously applied transient constraint poses to clean up. */
-    fun needsEvaluation(scene: Scene): Boolean {
-        if (scene.isClosed) return false
-        return hasActiveConstraints(scene) || scene.extensionOrNull<SceneConstraintState>()?.hasAppliedNodes == true
-    }
-
-    /**
-     * True when [node] currently has at least one active, enabled [ChildOf] with positive influence resolving to an
-     * active target in the same scene.
-     */
+    /** True when [node] has at least one active, enabled [ChildOf] resolving to an active target in the same scene. */
     fun hasEffectiveConstraint(node: SceneObject): Boolean = collectResolvedConstraints(node).isNotEmpty()
 
-    /**
-     * Restores all transient poses previously written by [ChildOf] in [scene] before animation and montage passes run.
-     */
-    fun clearAppliedBeforeAnimation(scene: Scene) {
-        if (scene.isClosed) return
-        val state = scene.extensionOrNull<SceneConstraintState>() ?: return
-        if (state.appliedNodes.isEmpty()) return
-        for (node in state.appliedNodes) {
-            if (!node.isRemoved && !node.scene.isClosed) node.clearTransientPose()
-        }
-        state.appliedNodes.clear()
+    /** Creates a [PoseContributor] that evaluates scene [ChildOf] constraints at [PosePriorities.CONSTRAINT]. */
+    fun asContributor(sceneProvider: () -> Scene?): PoseContributor = poseContributor(
+        priority = PosePriorities.CONSTRAINT,
+        isActive = { sceneProvider()?.let(::hasActiveConstraints) == true },
+        keepsPoseLive = { sceneProvider()?.let(::hasActiveConstraints) == true },
+    ) { _, _ ->
+        sceneProvider()?.let(::evaluateScene)
     }
 
     /** Evaluates all active [ChildOf] constraints across [root]'s scene. */
-    fun evaluate(
-        root: SceneObject,
-        poseTarget: PoseTarget? = null,
-        touchedNodes: Set<SceneObject>? = null,
-    ): SceneConstraintReport = if (root.isRemoved || root.scene.isClosed) SceneConstraintReport.EMPTY
-    else evaluateScene(root.scene, poseTarget, touchedNodes)
+    fun evaluate(root: SceneObject): SceneConstraintReport =
+        if (root.isRemoved || root.scene.isClosed) SceneConstraintReport.EMPTY else evaluateScene(root.scene)
 
     /** Evaluates all active [ChildOf] constraints across [scene] in topological dependency order. */
-    fun evaluateScene(
-        scene: Scene,
-        poseTarget: PoseTarget? = null,
-        touchedNodes: Set<SceneObject>? = null,
-    ): SceneConstraintReport {
-        if (scene.isClosed) return SceneConstraintReport.EMPTY
-        val existingState = scene.extensionOrNull<SceneConstraintState>()
-        if (!hasActiveConstraints(scene) && existingState?.hasAppliedNodes != true) {
-            return SceneConstraintReport.EMPTY
-        }
-        val state = existingState ?: scene.extension(::SceneConstraintState)
+    fun evaluateScene(scene: Scene): SceneConstraintReport {
+        if (scene.isClosed || !hasActiveConstraints(scene)) return SceneConstraintReport.EMPTY
+        val state = scene.extension(::SceneConstraintState)
 
         val orderedNodes = collectOrderedConstrainedNodes(scene)
         val activeMap = IdentityHashMap<SceneObject, List<BoundConstraint>>(orderedNodes.size)
@@ -121,18 +93,6 @@ object SceneConstraintSolver {
                 activeNodes += node
             }
         }
-
-        for (previous in state.appliedNodes) {
-            if (!previous.isRemoved && !previous.scene.isClosed && !isTouchedByAnimation(
-                    previous,
-                    poseTarget,
-                    touchedNodes
-                )
-            ) {
-                previous.clearTransientPose()
-            }
-        }
-        state.appliedNodes.clear()
 
         if (activeNodes.isEmpty()) {
             state.lastReport = SceneConstraintReport.EMPTY
@@ -161,44 +121,43 @@ object SceneConstraintSolver {
         val detectedCycles = ArrayList<ChildOfCycle>()
         var evaluatedCount = 0
 
-        for (scc in sccs) {
-            if (scc.size == 1) {
-                val node = scc[0]
-                val skipped = selfCyclic[node]
-                if (skipped != null) detectedCycles += ChildOfCycle(scc)
-                val safe = activeMap.getValue(node).filter { skipped == null || it.id !in skipped }
-                if (evaluateNode(node, safe, poseTarget, touchedNodes, state)) evaluatedCount++
-            } else {
-                detectedCycles += ChildOfCycle(scc)
-                val cycleSet = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
-                cycleSet.addAll(scc)
-                val remaining = ArrayList<SceneObject>(scc.size)
-                val safeByMember = IdentityHashMap<SceneObject, List<BoundConstraint>>(scc.size)
-                for (member in scc) {
-                    val skipped = selfCyclic[member]
-                    val safe = activeMap.getValue(member).filter { bound ->
-                        (skipped == null || bound.id !in skipped) && !touchesAny(bound.target, cycleSet)
+        scene.saving.muted {
+            for (scc in sccs) {
+                if (scc.size == 1) {
+                    val node = scc[0]
+                    val skipped = selfCyclic[node]
+                    if (skipped != null) detectedCycles += ChildOfCycle(scc)
+                    val safe = activeMap.getValue(node).lastOrNull { skipped == null || it.id !in skipped }
+                    if (safe != null && applyConstraint(node, safe)) evaluatedCount++
+                } else {
+                    detectedCycles += ChildOfCycle(scc)
+                    val cycleSet = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
+                    cycleSet.addAll(scc)
+                    val remaining = ArrayList<SceneObject>(scc.size)
+                    val safeByMember = IdentityHashMap<SceneObject, BoundConstraint>(scc.size)
+                    for (member in scc) {
+                        val skipped = selfCyclic[member]
+                        val safe = activeMap.getValue(member).lastOrNull { bound ->
+                            (skipped == null || bound.id !in skipped) && !touchesAny(bound.target, cycleSet)
+                        } ?: continue
+                        remaining += member
+                        safeByMember[member] = safe
                     }
-                    if (safe.isEmpty()) continue
-                    remaining += member
-                    safeByMember[member] = safe
-                }
 
-                if (remaining.isEmpty()) continue
+                    if (remaining.isEmpty()) continue
 
-                val subSet =
-                    Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>()).apply { addAll(remaining) }
-                val subAdj = IdentityHashMap<SceneObject, LinkedHashSet<SceneObject>>(remaining.size)
-                for (member in remaining) {
-                    val deps = LinkedHashSet<SceneObject>()
-                    collectAncestorDeps(member.physicalParent, subSet, deps)
-                    subAdj[member] = deps
-                }
-                for (sub in tarjanSccs(remaining, subAdj)) {
-                    if (sub.size != 1) continue
-                    val member = sub[0]
-                    if (evaluateNode(member, safeByMember.getValue(member), poseTarget, touchedNodes, state)) {
-                        evaluatedCount++
+                    val subSet =
+                        Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>()).apply { addAll(remaining) }
+                    val subAdj = IdentityHashMap<SceneObject, LinkedHashSet<SceneObject>>(remaining.size)
+                    for (member in remaining) {
+                        val deps = LinkedHashSet<SceneObject>()
+                        collectAncestorDeps(member.physicalParent, subSet, deps)
+                        subAdj[member] = deps
+                    }
+                    for (sub in tarjanSccs(remaining, subAdj)) {
+                        if (sub.size != 1) continue
+                        val member = sub[0]
+                        if (applyConstraint(member, safeByMember.getValue(member))) evaluatedCount++
                     }
                 }
             }
@@ -208,22 +167,6 @@ object SceneConstraintSolver {
         val report = SceneConstraintReport(evaluatedCount = evaluatedCount, cycles = detectedCycles)
         state.lastReport = report
         return report
-    }
-
-    private fun evaluateNode(
-        node: SceneObject,
-        constraints: List<BoundConstraint>,
-        poseTarget: PoseTarget?,
-        touchedNodes: Set<SceneObject>?,
-        state: SceneConstraintState,
-    ): Boolean {
-        if (constraints.isEmpty()) return false
-        if (!isTouchedByAnimation(node, poseTarget, touchedNodes)) {
-            node.clearTransientPose()
-        }
-        if (!applyConstraints(node, constraints)) return false
-        state.appliedNodes += node
-        return true
     }
 
     private fun collectOrderedConstrainedNodes(scene: Scene): List<SceneObject> {
@@ -250,13 +193,11 @@ object SceneConstraintSolver {
         var result: ArrayList<BoundConstraint>? = null
         for ((id, component) in node.components) {
             if (component !is ChildOf || !node.componentEnabled(id)) continue
-            val influence = component.effectiveInfluence()
-            if (influence <= 0f) continue
             val address = component.target ?: continue
             val target = node.resolveAddress(address) ?: continue
             if (target.isRemoved || !target.isActive || target.scene !== node.scene) continue
             val list = result ?: ArrayList<BoundConstraint>(1).also { result = it }
-            list += BoundConstraint(id, component, target, influence)
+            list += BoundConstraint(id, component, target)
         }
         return result ?: emptyList()
     }
@@ -338,53 +279,23 @@ object SceneConstraintSolver {
         return result
     }
 
-    private fun isTouchedByAnimation(
-        node: SceneObject,
-        poseTarget: PoseTarget?,
-        touchedNodes: Set<SceneObject>?,
-    ): Boolean =
-        (poseTarget != null && poseTarget.nodeIndex(node) != null) || (touchedNodes != null && node in touchedNodes)
-
-    private fun applyConstraints(node: SceneObject, constraints: List<BoundConstraint>): Boolean {
+    private fun applyConstraint(node: SceneObject, bound: BoundConstraint): Boolean {
         val parentWorld = node.physicalParent?.worldTransform ?: node.scene.transformParent?.matrix
-        val invParent = if (parentWorld != null) {
-            val inverse = MutableMat4f()
-            if (!parentWorld.invert(inverse)) return false
-            inverse
+        val desiredWorld = MutableMat4f().set(bound.target.worldTransform).mul(bound.constraint.localOffsetMatrix())
+        val desiredLocal = if (parentWorld != null) {
+            val invParent = MutableMat4f()
+            if (!parentWorld.invert(invParent)) return false
+            invParent.mul(desiredWorld)
         } else {
-            null
+            desiredWorld
         }
 
-        val current = TrsTransformF().set(node.localTransform)
-        val offsetMatrix = MutableMat4f()
-        val desiredWorld = MutableMat4f()
-        val desiredLocal = MutableMat4f()
         val targetT = MutableVec3f()
         val targetR = MutableQuatF()
         val targetS = MutableVec3f()
-        var appliedAny = false
-
-        for (bound in constraints) {
-            val targetWorld = bound.target.worldTransform
-            bound.constraint.localOffsetMatrix(offsetMatrix)
-            desiredWorld.set(targetWorld).mul(offsetMatrix)
-            if (invParent != null) desiredLocal.set(invParent).mul(desiredWorld) else desiredLocal.set(desiredWorld)
-            desiredLocal.decompose(targetT, targetR, targetS)
-
-            val w = bound.influence
-            if (w >= 1f) {
-                current.setCompositionOf(targetT, targetR, targetS)
-            } else {
-                current.translation.mix(targetT, w)
-                current.rotation.mix(targetR, w, current.rotation)
-                current.scale.mix(targetS, w)
-                current.markDirty()
-            }
-            appliedAny = true
-        }
-
-        if (appliedAny) node.setTransientPose(current)
-        return appliedAny
+        desiredLocal.decompose(targetT, targetR, targetS)
+        node.localTransform.setCompositionOf(targetT, targetR, targetS)
+        return true
     }
 
     private fun logNewCycles(state: SceneConstraintState, cycles: List<ChildOfCycle>) {

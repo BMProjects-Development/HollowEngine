@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
 import ru.hollowhorizon.hollowengine.common.scene.ComponentActivity
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.sounds.*
+import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 
 internal val ClientSceneContext.sounds: SceneSounds?
     get() = systemFor(Sound::class) as? SceneSounds
@@ -93,8 +94,8 @@ internal class SceneSounds : SceneComponentSystem, WorldSceneSystem {
         private var emitter: SoundEmitter? = null
         private val toWorld = Matrix4d()
         private val lastSceneToWorld = Matrix4d()
+        private val lastNodeWorld = MutableMat4f()
         private val nodeToScene = Matrix4f()
-        private var worldVersion = 0
         private var position = Vec3.ZERO
         private var areas: List<SoundArea>? = null
         private var shape: SoundShape? = null
@@ -123,10 +124,9 @@ internal class SceneSounds : SceneComponentSystem, WorldSceneSystem {
                 emitter = SoundEmitter(it::sample)
             }
             val transform = node.worldTransform
-            val version = node.worldVersion
-            val moved = areas == null || worldVersion != version || lastSceneToWorld != sceneToWorld
+            val moved = areas == null || lastNodeWorld != transform || lastSceneToWorld != sceneToWorld
             if (moved) {
-                worldVersion = version
+                lastNodeWorld.set(transform)
                 lastSceneToWorld.set(sceneToWorld)
                 toWorld.set(sceneToWorld).mul(transform.copyTo(nodeToScene))
                 position = Vec3(toWorld.m30(), toWorld.m31(), toWorld.m32())

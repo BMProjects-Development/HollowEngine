@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.models
 
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.scene.pose.setRuntimeTransform
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.*
 
@@ -51,12 +50,13 @@ internal fun SceneObject.setModelSource(source: ModelNodeSource) {
     require(source.restTransform !== localTransform) { "The rest transform must not alias the scene object's pose" }
     scene.extension(::SceneModelIndex).bind(this, source)
     if (!isRestTransformOverridden()) {
-        defaultRestTransform?.let(::setRuntimeTransform)
+        defaultRestTransform?.takeUnless { localTransform.hasSamePoseAs(it) }?.let(localTransform::set)
     }
 }
 
 internal fun SceneObject.clearModelSource() {
-    setRuntimeTransform(restTransform)
+    val target = restTransform
+    if (!localTransform.hasSamePoseAs(target)) localTransform.set(target)
     scene.extensionOrNull<SceneModelIndex>()?.unbind(this)
 }
 

@@ -107,17 +107,15 @@ class SceneTest {
     }
 
     @Test
-    fun `world matrix version follows parent changes without reallocating`() {
+    fun `world matrix follows parent changes without reallocating`() {
         val scene = scene()
         val parent = scene.create("parent")
         val child = parent.create("child")
         val matrix = child.worldTransform
-        val initial = child.worldVersion
-        assertEquals(initial, child.worldVersion)
+        assertEquals(0f, matrix.getTranslation().x)
         assertSame(matrix, child.worldTransform)
 
         parent.localTransform.translate(2f, 0f, 0f)
-        assertNotEquals(initial, child.worldVersion)
         assertSame(matrix, child.worldTransform)
         assertEquals(2f, child.worldTransform.getTranslation().x)
         scene.close()

@@ -33,7 +33,7 @@ object ServerColliderPoses {
     )
 
     private fun shouldTrackEntity(entity: Entity, root: SceneObject): Boolean =
-        root.hasActiveColliders() || root.hasActiveAnimators() || SceneConstraintSolver.needsEvaluation(root) ||
+        root.hasActiveColliders() || root.hasActiveAnimators() || SceneConstraintSolver.hasActiveConstraints(root) ||
                 entity.sceneModels().any { ServerColliderAssets.runsOnServer(it.model) }
 
     private fun poseModels(entity: Entity, root: SceneObject) {

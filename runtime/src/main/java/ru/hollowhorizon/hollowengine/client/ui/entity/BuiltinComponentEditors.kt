@@ -1,9 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.entity
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
@@ -14,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.BodyComponent
 import ru.hollowhorizon.hollowengine.common.colliders.fitEntityBox
+import ru.hollowhorizon.hollowengine.common.events.eventListenerOf
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
@@ -48,7 +46,12 @@ private fun BodyExtras(scope: ComponentEditorScope) {
     val body = scope.component as? BodyComponent ?: return
     val root = session.entity?.sceneObjectOrNull ?: session.sceneRoot
     val pose = session.entity?.let { AttachmentRegistry.attachmentsOrNull(it)?.modelTransformOrNull }
-    val fit = remember(root, root.branchRevision, pose, pose?.modCount) {
+    var sceneChanges by remember(root) { mutableIntStateOf(0) }
+    DisposableEffect(root) {
+        val listener = root.scene.onChanged.register(eventListenerOf { sceneChanges++ })
+        onDispose { root.scene.onChanged.unregister(listener) }
+    }
+    val fit = remember(root, sceneChanges, pose, pose?.modCount) {
         fitEntityBox(root, pose?.matrixF ?: Mat4f.IDENTITY)
     } ?: return
 
@@ -69,9 +72,9 @@ private fun formatSize(value: Float): String = "%.2f".format(Locale.ROOT, value)
 private fun AnimatorExtras(scope: ComponentEditorScope) {
     val session = LocalEntityEditorSession.current ?: return
     val component = scope.component as? AnimatorComponent ?: return
-    val modelPath = session.selectedNode.sceneModels().firstOrNull()?.model
-        ?: session.entity?.sceneObjectOrNull?.sceneModels()?.firstOrNull()?.model
-        ?: return
+    val modelPath =
+        session.selectedNode.sceneModels().firstOrNull()?.model ?: session.entity?.sceneObjectOrNull?.sceneModels()
+            ?.firstOrNull()?.model ?: return
     val location = remember(modelPath) { ResourceLocation.tryParse(modelPath) } ?: return
     val model by remember(location) { HollowModelManager.getOrCreate(location) }.collectAsState()
     val names = model.animations.map { it.name }.sorted()
