@@ -421,6 +421,10 @@ open class Mat4f(
         scale?.set(sx, sy, sz)
 
         if (rotation != null) {
+            if (abs(sx) < 1e-6f || sy < 1e-6f || sz < 1e-6f) {
+                rotation.set(QuatF.IDENTITY)
+                return
+            }
             val r00 = m00 / sx; val r01 = m01 / sy; val r02 = m02 / sz
             val r10 = m10 / sx; val r11 = m11 / sy; val r12 = m12 / sz
             val r20 = m20 / sx; val r21 = m21 / sy; val r22 = m22 / sz
@@ -1722,6 +1726,10 @@ open class Mat4d(
         scale?.set(sx, sy, sz)
 
         if (rotation != null) {
+            if (abs(sx) < 1e-12 || sy < 1e-12 || sz < 1e-12) {
+                rotation.set(QuatD.IDENTITY)
+                return
+            }
             val r00 = m00 / sx; val r01 = m01 / sy; val r02 = m02 / sz
             val r10 = m10 / sx; val r11 = m11 / sy; val r12 = m12 / sz
             val r20 = m20 / sx; val r21 = m21 / sy; val r22 = m22 / sz

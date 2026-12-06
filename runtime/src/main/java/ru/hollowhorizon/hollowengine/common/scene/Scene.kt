@@ -13,14 +13,11 @@ import ru.hollowhorizon.hollowengine.common.colliders.CollidersComponent
 import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
 import ru.hollowhorizon.hollowengine.common.entities.EntityBodies
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
-import ru.hollowhorizon.hollowengine.common.models.ModelArmature
-import ru.hollowhorizon.hollowengine.common.models.ServerModelArmature
-import ru.hollowhorizon.hollowengine.common.models.ServerSceneAnimator
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.UUID
 import java.util.WeakHashMap
+import kotlin.collections.ArrayDeque
 import kotlin.reflect.KClass
 
 /** Context supplied by the owning server, entity, preview, or another scene host. */
@@ -30,11 +27,6 @@ interface SceneContext {
     val enforcesCapabilities: Boolean get() = false
     val preserveUnresolvedBindings: Boolean get() = !runsLifecycles
     fun <T : Any> capability(type: KClass<T>): T? = null
-    fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? =
-        if (!runsLifecycles) null
-        else (value as? ComponentLifecycle)
-            ?: (value as? ComponentBehavior)?.bind(owner, id)
-            ?: ComponentRuntimeRegistry.create(owner, id, value)
     fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) = Unit
     fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) = Unit
 
@@ -52,17 +44,12 @@ interface SceneContext {
             return when (type) {
                 MinecraftServer::class -> entity?.server as T?
                 ServerLevel::class -> (entity?.level() as? ServerLevel) as T?
-                CoroutineScope::class -> (hostScope ?: entity?.let { AttachmentRegistry.attachmentsOrNull(it)?.scope }) as T?
+                CoroutineScope::class -> (hostScope
+                    ?: entity?.let { AttachmentRegistry.attachmentsOrNull(it)?.scope }) as T?
+
                 else -> null
             }
         }
-
-        override fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? =
-            if (runsLifecycles && owner is SceneObject) when (value) {
-                is ModelArmature -> ServerModelArmature(owner, value)
-                is AnimatorComponent -> ServerSceneAnimator(owner, value)
-                else -> super.createLifecycle(owner, id, value)
-            } else super.createLifecycle(owner, id, value)
 
         override fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) {
             notifyHostEntity(value)
@@ -104,7 +91,10 @@ interface SceneContext {
             hostScope: CoroutineScope? = null,
         ): SceneContext = when (side) {
             LogicalSide.CLIENT -> ClientSceneContext(hostEntity)
-            LogicalSide.SERVER -> if (hostEntity == null && hostScope == null) SERVER else ServerSceneContext(hostEntity, hostScope)
+            LogicalSide.SERVER -> if (hostEntity == null && hostScope == null) SERVER else ServerSceneContext(
+                hostEntity,
+                hostScope
+            )
         }
     }
 }
@@ -138,8 +128,7 @@ data class SceneAddress(
         /** Sentinel [instanceId] for an address relative to the owning model root (used in reusable rig assets). */
         val SELF: UUID = UUID(0L, 0L)
 
-        fun self(vararg path: String): SceneAddress =
-            SceneAddress(SELF, path.map(::ScenePathSegment))
+        fun self(vararg path: String): SceneAddress = SceneAddress(SELF, path.map(::ScenePathSegment))
     }
 }
 
@@ -147,7 +136,8 @@ data class SceneAddress(
  * An in-memory hierarchy confined to its host's thread. Closing it removes children before owner components.
  * Persistence, synchronization, and attachment to Minecraft owners are provided by later integrations.
  */
-class Scene(val context: SceneContext, internal val transformParent: SceneTransformParent? = null) : ComponentOwner, AutoCloseable {
+class Scene(val context: SceneContext, internal val transformParent: SceneTransformParent? = null) : ComponentOwner,
+    AutoCloseable {
     private val roots = mutableListOf<SceneObject>()
     private var rootSnapshot: List<SceneObject>? = null
     private val created = mutableMapOf<UUID, SceneObject>()
@@ -192,6 +182,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         enabled: Boolean,
         persistent: Boolean,
     ): UUID = componentSet.add(value, id, enabled, persistent)
+
     internal fun restoreUnknown(value: Any, id: UUID) = componentSet.restoreUnknown(value, id)
     internal fun unknownComponents(): Map<UUID, Any> = componentSet.unknownComponents()
     internal fun isComponentPersistent(id: UUID): Boolean = componentSet.isPersistent(id)
@@ -203,6 +194,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     override fun componentEnabled(id: UUID): Boolean = componentSet.enabled(id)
     override fun setComponentEnabled(id: UUID, enabled: Boolean, persist: Boolean) =
         componentSet.setEnabled(id, enabled, persist)
+
     override fun detach(id: UUID): Boolean = componentSet.remove(id)
 
     fun create(name: String, id: UUID = UUID.randomUUID(), persistent: Boolean = true): SceneObject = mutate {
@@ -261,8 +253,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         if (bucket.isEmpty()) activeComponents.remove(type)
     }
 
-    internal fun activeBindings(type: KClass<*>): Set<SceneComponentRef> =
-        activeComponents[type] ?: emptySet()
+    internal fun activeBindings(type: KClass<*>): Set<SceneComponentRef> = activeComponents[type] ?: emptySet()
 
     internal fun createObject(
         parent: SceneObject?, name: String, id: UUID?, occurrence: Int = 1, synthetic: Boolean = false,
@@ -306,6 +297,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
             if (node.sceneSource != null && node.dependsOn(dependency)) return true
             return node.children.any(::branchDependsOn)
         }
+
         fun visit(node: SceneObject) {
             if (node.isRemoved) return
             if (node.customSourceReloader != null) {
@@ -335,7 +327,9 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         } else parent.forgetChild(node)
     }
 
-    internal fun markChanged() { revision++ }
+    internal fun markChanged() {
+        revision++
+    }
 
     internal fun checkOpen() = check(!isClosed) { "Scene is closed" }
 
@@ -430,3 +424,9 @@ internal fun requireUniqueName(siblings: List<SceneObject>, name: String, except
 inline fun <reified T : Any> Scene.extensionOrNull(): T? = extensionOrNull(T::class)
 
 inline fun <reified T : Any> Scene.extension(noinline create: () -> T): T = extension(T::class, create)
+
+fun SceneContext.createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? {
+    if (!runsLifecycles) return null
+    return (value as? ComponentLifecycle) ?: (value as? ComponentBehavior)?.bind(owner, id)
+        ?: ComponentRuntimeRegistry.create(owner, id, value)
+}

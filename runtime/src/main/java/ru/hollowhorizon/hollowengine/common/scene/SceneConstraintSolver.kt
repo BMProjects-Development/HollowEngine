@@ -349,7 +349,7 @@ object SceneConstraintSolver {
         val parentWorld = node.physicalParent?.worldTransform ?: node.scene.transformParent?.matrix
         val invParent = if (parentWorld != null) {
             val inverse = MutableMat4f()
-            if (!parentWorld.invert(inverse) || !inverse.isFinite()) return false
+            if (!parentWorld.invert(inverse)) return false
             inverse
         } else {
             null
@@ -359,16 +359,27 @@ object SceneConstraintSolver {
         val offsetMatrix = MutableMat4f()
         val desiredWorld = MutableMat4f()
         val desiredLocal = MutableMat4f()
+        val targetT = MutableVec3f()
+        val targetR = MutableQuatF()
+        val targetS = MutableVec3f()
         var appliedAny = false
 
         for (bound in constraints) {
             val targetWorld = bound.target.worldTransform
-            if (!targetWorld.isFinite()) continue
             bound.constraint.localOffsetMatrix(offsetMatrix)
             desiredWorld.set(targetWorld).mul(offsetMatrix)
             if (invParent != null) desiredLocal.set(invParent).mul(desiredWorld) else desiredLocal.set(desiredWorld)
-            val decomposed = desiredLocal.decomposeSafely(current.rotation.canonicalUnit()) ?: continue
-            current.blendTowards(decomposed, bound.influence)
+            desiredLocal.decompose(targetT, targetR, targetS)
+
+            val w = bound.influence
+            if (w >= 1f) {
+                current.setCompositionOf(targetT, targetR, targetS)
+            } else {
+                current.translation.mix(targetT, w)
+                current.rotation.mix(targetR, w, current.rotation)
+                current.scale.mix(targetS, w)
+                current.markDirty()
+            }
             appliedAny = true
         }
 

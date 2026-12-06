@@ -20,12 +20,12 @@ import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngine
 import ru.hollowhorizon.hollowengine.common.scene.pose.setTransientPose
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
+import ru.hollowhorizon.hollowengine.common.utils.math.MutableQuatF
+import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.utils.math.decomposeSafely
 import ru.hollowhorizon.hollowengine.common.utils.math.deg
-import ru.hollowhorizon.hollowengine.common.utils.math.isFinite
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.math.abs
 import kotlin.reflect.KClass
@@ -34,7 +34,6 @@ import kotlin.test.BeforeTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 
@@ -133,27 +132,28 @@ class ScenePoseAndConstraintTest {
     }
 
     @Test
-    fun `decomposeSafely handles rotations negative scale zero scale and rejects non-finite matrices`() {
+    fun `Mat4f decompose handles rotations negative scale and zero scale without NaN`() {
         val composed = TrsTransformF()
             .translate(1f, -2f, 3f)
             .rotate(45f.deg, Vec3f.Y_AXIS)
             .scale(Vec3f(-2f, 3f, 4f))
-        val decomposed = assertNotNull(composed.matrixF.decomposeSafely())
-        assertEquals(1f, decomposed.translation.x, 1e-4f)
-        assertEquals(-2f, decomposed.translation.y, 1e-4f)
-        assertEquals(3f, decomposed.translation.z, 1e-4f)
-        assertTrue(abs(decomposed.scale.x) > 1.99f && decomposed.scale.x < 0f)
-        assertEquals(3f, decomposed.scale.y, 1e-4f)
-        assertEquals(4f, decomposed.scale.z, 1e-4f)
+        val t = MutableVec3f()
+        val r = MutableQuatF()
+        val s = MutableVec3f()
+        composed.matrixF.decompose(t, r, s)
+        assertEquals(1f, t.x, 1e-4f)
+        assertEquals(-2f, t.y, 1e-4f)
+        assertEquals(3f, t.z, 1e-4f)
+        assertTrue(abs(s.x) > 1.99f && s.x < 0f)
+        assertEquals(3f, s.y, 1e-4f)
+        assertEquals(4f, s.z, 1e-4f)
+        assertTrue(r.x.isFinite() && r.y.isFinite() && r.z.isFinite() && r.w.isFinite())
 
         val zeroScale = MutableMat4f().setIdentity().translate(4f, 5f, 6f).scale(0f)
-        val zeroDecomposed = assertNotNull(zeroScale.decomposeSafely())
-        assertEquals(4f, zeroDecomposed.translation.x, 1e-4f)
-        assertEquals(0f, zeroDecomposed.scale.x, 1e-4f)
-
-        val nanMatrix = MutableMat4f().setIdentity().apply { m03 = Float.NaN }
-        assertFalse(nanMatrix.isFinite())
-        assertNull(nanMatrix.decomposeSafely())
+        zeroScale.decompose(t, r, s)
+        assertEquals(4f, t.x, 1e-4f)
+        assertEquals(0f, s.x, 1e-4f)
+        assertEquals(QuatF.IDENTITY, r)
     }
 
     @Test

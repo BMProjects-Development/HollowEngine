@@ -37,6 +37,8 @@ internal fun defaultItemSlotsFor(boneName: String): List<ItemSlot> = when (boneN
  */
 internal class ServerModelArmature(
     private val owner: SceneObject,
+    @Suppress("unused")
+    private val id: UUID,
     private var spec: ModelArmature,
 ) : ComponentLifecycle, ScenePoseModel {
     private var active = false
@@ -158,6 +160,8 @@ internal class ServerModelArmature(
  */
 internal class ServerSceneAnimator(
     override val owner: SceneObject,
+    @Suppress("unused")
+    private val id: UUID,
     private var spec: AnimatorComponent,
 ) : ComponentLifecycle, ScenePoseAnimator {
     private val baseAnimator = ModelAnimator()
