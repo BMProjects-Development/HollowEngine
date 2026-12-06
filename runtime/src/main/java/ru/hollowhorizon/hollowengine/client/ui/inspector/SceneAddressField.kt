@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.events.eventListenerOf
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.hasModelArmature
 import ru.hollowhorizon.hollowengine.common.models.modelSource
@@ -157,7 +158,13 @@ private fun SceneAddressPopup(
     onPick: (SceneAddress?) -> Unit,
 ) {
     var query by remember(id) { mutableStateOf("") }
-    val options = remember(owner, owner?.scene?.revision) {
+    var sceneChanges by remember(owner?.scene) { mutableIntStateOf(0) }
+    DisposableEffect(owner?.scene) {
+        val scene = owner?.scene
+        val listener = scene?.onChanged?.register(eventListenerOf { sceneChanges++ })
+        onDispose { if (scene != null && listener != null) scene.onChanged.unregister(listener) }
+    }
+    val options = remember(owner, sceneChanges) {
         owner?.let(SceneAddressPicker::collectOptions).orEmpty()
     }
     val matches = remember(options, query) {

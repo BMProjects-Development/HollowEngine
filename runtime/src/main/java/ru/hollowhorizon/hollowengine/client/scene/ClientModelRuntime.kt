@@ -17,15 +17,12 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstanceMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.meshSurfaces
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
+import ru.hollowhorizon.hollowengine.common.events.EventListener
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.events.eventListenerOf
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.scene.pose.NodePoseDriver
-import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriver
-import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
-import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngine
-import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
-import ru.hollowhorizon.hollowengine.common.scene.pose.posePipeline
+import ru.hollowhorizon.hollowengine.common.scene.pose.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -73,13 +70,16 @@ class ClientModelMount : AutoCloseable {
     internal var buildVersion: Int = 0
         private set
 
+    private var sceneChangeListener: EventListener<SceneChangedEvent>? = null
+    private var sceneChangeVersion: Int = 0
+
     private var manualPoseVersion: Int = 0
     internal val poseVersion: Int
-        get() = manualPoseVersion + (mountedRoot?.branchRevision ?: 0) + (mountedRoot?.worldVersion ?: 0)
+        get() = manualPoseVersion + sceneChangeVersion
 
     private var manualAppearanceVersion: Int = 0
     val appearanceVersion: Int
-        get() = manualAppearanceVersion + (mountedRoot?.branchRevision ?: 0)
+        get() = manualAppearanceVersion + sceneChangeVersion
 
     val sceneRoot: SceneObject
         get() = checkNotNull(mountedRoot) { "Model mount is not initialized" }
@@ -143,7 +143,6 @@ class ClientModelMount : AutoCloseable {
     }
 
     internal fun markPosed() {
-        mountedRoot?.worldTransform
         manualPoseVersion++
     }
 
@@ -196,6 +195,7 @@ class ClientModelMount : AutoCloseable {
         this.mountedRoot = root
         this.instance = ModelSceneInstance.mount(root, AssetModel.EMPTY)
         registerMount(root, this)
+        sceneChangeListener = root.scene.onChanged.register(eventListenerOf { sceneChangeVersion++ })
         root.scene.poseEngine.registerModel(poseModel)
         rebuild(flow.value)
         syncBindings()
@@ -242,6 +242,8 @@ class ClientModelMount : AutoCloseable {
         }
         clearObservers()
         if (root != null) {
+            sceneChangeListener?.let(root.scene.onChanged::unregister)
+            sceneChangeListener = null
             root.scene.poseEngineOrNull?.unregisterModel(root, poseModel)
             unregisterMount(root, this)
         }
@@ -376,9 +378,9 @@ class ClientModelMount : AutoCloseable {
                 testModelFlowResolver?.invoke(location.toString())?.value === AssetModel.EMPTY
 
             override fun isAsyncAvailable(location: ResourceLocation): Boolean =
-                testModelFlowResolver?.invoke(location.toString()) != null ||
-                    ModelResourceIO.exists(location) ||
-                    runCatching { HollowModelManager.hasResource(location) }.getOrDefault(false)
+                testModelFlowResolver?.invoke(location.toString()) != null || ModelResourceIO.exists(location) || runCatching {
+                    HollowModelManager.hasResource(location)
+                }.getOrDefault(false)
         }
     }
 }
@@ -389,8 +391,7 @@ class ClientModelMount : AutoCloseable {
  */
 class ClientModelArmature(
     private val owner: SceneObject,
-    @Suppress("unused")
-    private val id: UUID,
+    @Suppress("unused") private val id: UUID,
     private var spec: ModelArmature,
 ) : ComponentLifecycle {
     internal var mount: ClientModelMount? = null

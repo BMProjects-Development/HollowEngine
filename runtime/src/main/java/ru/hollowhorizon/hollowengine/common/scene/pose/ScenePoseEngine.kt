@@ -15,12 +15,9 @@ import java.util.IdentityHashMap
  *
  * Every mounted model ([ScenePoseModel]) and active animator ([ScenePoseAnimator]) registers itself here through its
  * component lifecycle (`activate`/`suspend`/`remove`), eliminating per-frame tree discovery across rendering,
- * colliders, VFX, and editors. One [evaluate] call runs the full 4-phase frame across the entire [ru.hollowhorizon.hollowengine.common.scene.Scene]:
- *
- * 0) clear prior-frame [ru.hollowhorizon.hollowengine.common.scene.ChildOf] transient poses,
- * 1) prepare + reset all participating targets and evaluate pre-constraint stages (`< CONSTRAINT`),
- * 2) evaluate scene-wide [SceneConstraintSolver.evaluateScene],
- * 3) evaluate post-constraint stages (`>= CONSTRAINT`: authored rig constraints, IK, physics).
+ * colliders, VFX, and editors. One [evaluate] call runs the full pose pipeline across the entire [Scene] inside
+ * `scene.saving.muted { ... }`, mutating [SceneObject.localTransform] directly so [SceneObject.worldTransform] updates
+ * lazily without a separate pose buffer.
  */
 internal class ScenePoseEngine : AutoCloseable {
     private val models = LinkedHashMap<SceneObject, ScenePoseModel>()
@@ -71,8 +68,8 @@ internal class ScenePoseEngine : AutoCloseable {
     }
 
     /**
-     * Evaluates every registered model, animator, and [ru.hollowhorizon.hollowengine.common.scene.ChildOf] constraint in [scene] (optionally scoped to
-     * [scopeRoot]) in deterministic phases.
+     * Evaluates every registered model, animator, and [ru.hollowhorizon.hollowengine.common.scene.ChildOf] constraint
+     * in [scene] (optionally scoped to [scopeRoot]).
      */
     fun evaluate(
         scene: Scene,
@@ -92,7 +89,6 @@ internal class ScenePoseEngine : AutoCloseable {
         val targets = ArrayList<SceneObject>(models.size + animators.size + extraTargets.size)
         val seenTargets = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
 
-        // Prepare registered animators first so models know whether an explicit animator owns their pipeline.
         if (animators.isNotEmpty()) {
             for (animator in animators.toList()) {
                 val target = animator.prepareForPose() ?: continue
@@ -103,7 +99,6 @@ internal class ScenePoseEngine : AutoCloseable {
             }
         }
 
-        // Collect all registered mounted models in scope.
         if (models.isNotEmpty()) {
             for (model in models.values.toList()) {
                 if (!model.isMounted || model.root.isRemoved || model.root.scene !== scene) continue
@@ -122,7 +117,7 @@ internal class ScenePoseEngine : AutoCloseable {
             }
         }
 
-        val hasConstraints = SceneConstraintSolver.needsEvaluation(scene)
+        val hasConstraints = SceneConstraintSolver.hasActiveConstraints(scene)
         if (targets.isEmpty()) {
             if (hasConstraints) SceneConstraintSolver.evaluateScene(scene)
             return
@@ -141,42 +136,36 @@ internal class ScenePoseEngine : AutoCloseable {
 
         if (candidates.isEmpty() || !anyWantsPose) return
 
-        // When ChildOf constraints exist, pose all participating targets together so cross-model targets stay in sync.
         val selected = if (hasConstraints) candidates else candidates.filter { it.wantsPose }
-        SceneConstraintSolver.clearAppliedBeforeAnimation(scene)
-
         val liveEffects = hasLiveEffects?.invoke() == true
         val pending = ArrayList<NodePoseDriver.PendingPose>(selected.size)
-        val touchedByAnimation = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
 
-        for (entry in selected) {
-            beforePose?.invoke(entry.target, entry.driver, entry.model)
-            val handle = entry.driver.prepareAndReset(
-                root = entry.target,
-                context = makeContext(entry.target),
-                frame = frame,
-                model = entry.model,
-                force = force,
-                updateRenderFrame = updateRenderFrame,
-                hasLiveEffects = liveEffects,
-            ) ?: continue
-            pending += handle
-            touchedByAnimation.addAll(handle.poseTarget.poseNodesByIndex.values)
-        }
+        scene.saving.muted {
+            for (entry in selected) {
+                beforePose?.invoke(entry.target, entry.driver, entry.model)
+                val handle = entry.driver.prepareAndReset(
+                    root = entry.target,
+                    context = makeContext(entry.target),
+                    frame = frame,
+                    model = entry.model,
+                    force = force,
+                    updateRenderFrame = updateRenderFrame,
+                    hasLiveEffects = liveEffects,
+                ) ?: continue
+                pending += handle
+            }
 
-        for (handle in pending) {
-            handle.driver.evaluatePreConstraint(handle)
-        }
+            for (handle in pending) {
+                handle.driver.evaluatePreConstraint(handle)
+            }
 
-        if (pending.isNotEmpty() && SceneConstraintSolver.needsEvaluation(scene)) {
-            SceneConstraintSolver.evaluateScene(
-                scene = scene,
-                touchedNodes = touchedByAnimation,
-            )
-        }
+            if (SceneConstraintSolver.hasActiveConstraints(scene)) {
+                SceneConstraintSolver.evaluateScene(scene)
+            }
 
-        for (handle in pending) {
-            handle.driver.finishPostConstraint(handle, hasLiveEffects = liveEffects)
+            for (handle in pending) {
+                handle.driver.finishPostConstraint(handle, hasLiveEffects = liveEffects)
+            }
         }
     }
 
@@ -226,7 +215,7 @@ internal fun Scene.evaluatePoses(
     val engine = poseEngineOrNull
     if (engine == null) {
         if (extraTargets.isEmpty()) {
-            if (SceneConstraintSolver.needsEvaluation(this)) {
+            if (SceneConstraintSolver.hasActiveConstraints(this)) {
                 SceneConstraintSolver.evaluateScene(this)
             }
             return

@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.common.animation
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.scene.pose.setRuntimeTransform
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.*
 import kotlin.reflect.KClass
@@ -220,8 +219,8 @@ internal class AnimationScenePlayer {
             }
         }
         frameSpawned += id
-        if (pose != null) {
-            node.setRuntimeTransform(pose)
+        if (pose != null && !node.localTransform.hasSamePoseAs(pose)) {
+            node.localTransform.set(pose)
         }
         if (enabled != null) node.setEnabled(enabled)
         if (node.sceneSource != source) {

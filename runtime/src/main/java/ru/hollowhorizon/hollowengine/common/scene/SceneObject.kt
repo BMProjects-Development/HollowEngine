@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseLayer
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -30,8 +29,6 @@ class SceneObject internal constructor(
         private set
     private var ownChildren: MutableList<SceneObject>? = null
     internal val physicalChildren: List<SceneObject> get() = ownChildren ?: emptyList()
-    internal var branchRevision: Int = 0
-        private set
 
     private var visibleChildren: List<SceneObject>? = null
     private var childIndex: SceneChildIndex? = null
@@ -73,7 +70,7 @@ class SceneObject internal constructor(
             checkAttached()
             if (localVisible == value) return@mutate
             localVisible = value
-            markBranchChanged(bumpSceneRevision = isPersistent)
+            scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = isPersistent, node = this)
             if (physicalParent?.isVisible != false) notifyBranchVisibility()
         }
     override var isRemoved: Boolean = false
@@ -102,60 +99,46 @@ class SceneObject internal constructor(
     /** Breaks the link to [sceneSource], promoting all imported children and default components into regular authored data. */
     fun unpackSceneSource() = unpackMountedSource()
 
-    private var worldTransformDirty: Boolean = true
-    private val cachedWorldTransform: MutableMat4f = MutableMat4f()
-    private var cachedWorldVersion: Int = 0
+    private inner class WorldTransformCache {
+        private var dirty = true
+        private val matrix = MutableMat4f()
 
-    internal val worldVersion: Int
-        get() {
-            worldTransform
-            return cachedWorldVersion
+        fun markChanged() {
+            if (dirty) return
+            dirty = true
+            ownChildren?.forEach { it.worldTransformCache.markChanged() }
         }
+
+        fun get(): Mat4f {
+            if (scene.hasExternalTransformParent) scene.syncExternalTransformParent()
+            if (!dirty) return matrix
+            val parentTransform = physicalParent?.worldTransform ?: scene.transformParent?.matrix
+            if (parentTransform == null) matrix.set(localTransformState.matrixF)
+            else matrix.set(parentTransform).mul(localTransformState.matrixF)
+            dirty = false
+            return matrix
+        }
+    }
+
+    private val worldTransformCache = WorldTransformCache()
 
     private val localTransformState = object : TrsTransformF() {
         override fun markDirty() {
             super.markDirty()
-            scene.extensionOrNull<ScenePoseLayer>()?.clearBackup(this@SceneObject)
-            markWorldDirty()
-            if (isPersistent) markBranchChanged()
-        }
-
-        fun markPoseDirty() {
-            super.markDirty()
-            markWorldDirty()
-        }
-
-        fun copyRuntime(value: TrsTransformF) {
-            translation.set(value.translation)
-            rotation.set(value.rotation)
-            scale.set(value.scale)
-            markPoseDirty()
+            worldTransformCache.markChanged()
+            if (isPersistent) scene.saving.markChanged(SceneChangedEvent.Kind.TRANSFORM, this@SceneObject)
         }
     }
 
     /** Local transform of this scene object. Use transform methods or call markDirty() after changing its mutable vectors directly. */
     val localTransform: TrsTransformF get() = localTransformState
 
-    internal fun markPoseDirty() {
-        localTransformState.markPoseDirty()
-    }
-
-    internal fun copyLocalTransformSilent(value: TrsTransformF) {
-        localTransformState.copyRuntime(value)
-    }
-
     /** Cached live view; copy it when the matrix must remain unchanged after later scene updates. */
-    val worldTransform: Mat4f
-        get() {
-            if (scene.hasExternalTransformParent) scene.syncExternalTransformParent()
-            if (!worldTransformDirty) return cachedWorldTransform
-            val parentTransform = physicalParent?.worldTransform ?: scene.transformParent?.matrix
-            if (parentTransform == null) cachedWorldTransform.set(localTransformState.matrixF)
-            else cachedWorldTransform.set(parentTransform).mul(localTransformState.matrixF)
-            worldTransformDirty = false
-            cachedWorldVersion++
-            return cachedWorldTransform
-        }
+    val worldTransform: Mat4f get() = worldTransformCache.get()
+
+    internal fun markWorldTransformChanged() {
+        worldTransformCache.markChanged()
+    }
 
     val address: SceneAddress
         get() {
@@ -169,21 +152,6 @@ class SceneObject internal constructor(
             return SceneAddress(checkNotNull(current.createdId), segments.asReversed())
         }
 
-    internal fun markWorldDirty() {
-        if (worldTransformDirty) return
-        worldTransformDirty = true
-        ownChildren?.forEach { it.markWorldDirty() }
-    }
-
-    internal fun markBranchChanged(bumpSceneRevision: Boolean = true) {
-        var node: SceneObject? = this
-        while (node != null) {
-            node.branchRevision++
-            node = node.physicalParent
-        }
-        if (bumpSceneRevision && isPersistent) scene.markChanged()
-    }
-
     fun rename(value: String) = scene.mutate {
         checkAttached()
         if (name == value) return@mutate
@@ -194,7 +162,7 @@ class SceneObject internal constructor(
         name = value
         occurrenceValue = 1
         index?.add(this)
-        markBranchChanged(bumpSceneRevision = isPersistent)
+        scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = isPersistent, node = this)
     }
 
     fun create(name: String, id: UUID = UUID.randomUUID(), persistent: Boolean = true): SceneObject = scene.mutate {
@@ -220,7 +188,7 @@ class SceneObject internal constructor(
         checkAttached()
         if (enabled == value) return@mutate
         enabled = value
-        markBranchChanged(bumpSceneRevision = isPersistent)
+        scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = isPersistent, node = this)
         val failures = SceneFailures()
         refreshActivity(failures)
         failures.throwIfAny()
@@ -340,7 +308,7 @@ class SceneObject internal constructor(
         physicalParent = newParent
         parent = newParent
         newParent.addChild(this)
-        markWorldDirty()
+        worldTransformCache.markChanged()
     }
 
     internal fun orderReconciledChildren(ordered: List<SceneObject>) {
@@ -359,7 +327,7 @@ class SceneObject internal constructor(
         }
         if (changed) {
             invalidateVisibleChildren()
-            markBranchChanged()
+            scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = isPersistent, node = this)
         }
     }
 
@@ -378,7 +346,7 @@ class SceneObject internal constructor(
             previous.forgetChild(this)
             physicalParent = newParent
             newParent.addChild(this)
-            markWorldDirty()
+            worldTransformCache.markChanged()
             val failures = SceneFailures()
             refreshActivity(failures)
             failures.throwIfAny()
@@ -419,7 +387,7 @@ class SceneObject internal constructor(
         val children = ownChildren ?: return
         if (children.remove(child)) {
             if (children.isEmpty()) ownChildren = null
-            markBranchChanged(bumpSceneRevision = child.isPersistent)
+            scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = child.isPersistent, node = this)
             val logical = if (child.isSynthetic) null else logicalOwner()
             if (logical != null && child.isPersistent == logical.isPersistent) logical.childIndex?.remove(child)
             invalidateVisibleChildren()
@@ -434,8 +402,7 @@ class SceneObject internal constructor(
         componentState?.finish(failures)
         failures.capture { observer?.onRemoved() }
         observer = null
-        scene.extensionOrNull<ScenePoseLayer>()?.clearBackup(this)
-        worldTransformDirty = true
+        worldTransformCache.markChanged()
         clearBaselines()
         isRemoved = true
         scene.forget(this)
@@ -466,7 +433,7 @@ class SceneObject internal constructor(
     private fun addChild(child: SceneObject) {
         val children = ownChildren ?: ArrayList<SceneObject>().also { ownChildren = it }
         children.add(child)
-        markBranchChanged(bumpSceneRevision = child.isPersistent)
+        scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = child.isPersistent, node = this)
         val logical = if (child.isSynthetic) null else logicalOwner()
         if (logical != null && child.isPersistent == logical.isPersistent) logical.childIndex?.add(child)
         invalidateVisibleChildren()

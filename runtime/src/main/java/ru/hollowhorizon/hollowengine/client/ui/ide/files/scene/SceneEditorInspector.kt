@@ -16,6 +16,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.hasInspectableSel
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.events.eventListenerOf
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
@@ -318,7 +319,12 @@ private fun RebindTargetPopup(
     onPick: (List<ScenePathSegment>) -> Unit,
 ) {
     var query by remember(id) { mutableStateOf("") }
-    val targets = remember(root, root.scene.revision) { BrokenOpRebindPicker.collectTargets(root) }
+    var sceneChanges by remember(root) { mutableIntStateOf(0) }
+    DisposableEffect(root) {
+        val listener = root.scene.onChanged.register(eventListenerOf { sceneChanges++ })
+        onDispose { root.scene.onChanged.unregister(listener) }
+    }
+    val targets = remember(root, sceneChanges) { BrokenOpRebindPicker.collectTargets(root) }
     val matches = remember(targets, query) {
         if (query.isBlank()) targets
         else targets.filter {

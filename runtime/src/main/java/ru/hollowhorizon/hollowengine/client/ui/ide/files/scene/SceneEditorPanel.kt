@@ -29,6 +29,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.hasInspectableSel
 import ru.hollowhorizon.hollowengine.client.ui.inspector.PublishInspector
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.events.eventListenerOf
 import ru.hollowhorizon.hollowengine.common.scene.PrefabDiagnostic
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
@@ -419,6 +420,12 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
         activeSession?.timeline?.isRecording,
     )
 
+    var sceneChanges by remember(prefabDoc.root.scene) { mutableIntStateOf(0) }
+    DisposableEffect(prefabDoc.root.scene) {
+        val listener = prefabDoc.root.scene.onChanged.register(eventListenerOf { sceneChanges++ })
+        onDispose { prefabDoc.root.scene.onChanged.unregister(listener) }
+    }
+
     Box(
         id = "scene-viewport-${System.identityHashCode(state)}",
         tags = listOf("ide-file-viewport"),
@@ -527,7 +534,7 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
             preview.zoom(event.scrollY)
             event.consume()
         }
-            .drawBehind(key = "${preview.revision}-${prefabDoc.root.scene.revision}-$hasLivePreview-${preview.showSkeleton}-${preview.showColliders}-${state.animations.document?.revision}-${activeSession?.timeline?.currentTime}") {
+            .drawBehind(key = "${preview.revision}-$sceneChanges-$hasLivePreview-${preview.showSkeleton}-${preview.showColliders}-${state.animations.document?.revision}-${activeSession?.timeline?.currentTime}") {
                 val displayRoot = if (hasLivePreview) preview.displayRoot(state.root) else state.root
                 preview.drawScene(this, displayRoot, externalVfxUpdate = hasLivePreview)
             },

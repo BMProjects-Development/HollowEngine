@@ -1,14 +1,13 @@
 package ru.hollowhorizon.hollowengine.common.scene.pose
 
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePipeline
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.poseContributor
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
 import ru.hollowhorizon.hollowengine.common.animation.AnimationScenePlayer
+import ru.hollowhorizon.hollowengine.common.events.EventListener
+import ru.hollowhorizon.hollowengine.common.events.eventListenerOf
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 
@@ -16,7 +15,8 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneObject
  * Per-target-node pose driver owned by [ScenePoseEngine] (or created standalone for isolated model previews/tests).
  *
  * Drives base animation, registered extra layers/montage contributors, `.anim` scene effects (`scenePlayer`),
- * authored rig constraints, and IK via [ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePipeline].
+ * `ChildOf` constraints, authored rig constraints, and IK via [PosePipeline], mutating [SceneObject.localTransform]
+ * directly inside `scene.saving.muted { ... }`.
  */
 internal class NodePoseDriver(
     val animator: ModelAnimator = ModelAnimator(),
@@ -27,7 +27,9 @@ internal class NodePoseDriver(
     private var activeInstance: ModelSceneInstance? = null
     private var activeModel: ScenePoseModel? = null
     private var cachedPlainTarget: PoseTarget? = null
-    private var cachedPlainRevision: Int = Int.MIN_VALUE
+    private var watchedScene: Scene? = null
+    private var hierarchyListener: EventListener<SceneChangedEvent>? = null
+    private var wasPosed: Boolean = false
 
     init {
         pipeline.register(animator, animator.asContributor(PosePriorities.ANIMATOR))
@@ -41,6 +43,10 @@ internal class NodePoseDriver(
                 val root = activeRoot ?: return@poseContributor
                 scenePlayer.apply(root, target, context.animations)
             },
+        )
+        pipeline.register(
+            CHILD_OF_CONSTRAINTS_KEY,
+            SceneConstraintSolver.asContributor { activeRoot?.scene },
         )
         pipeline.register(
             AUTHORED_CONSTRAINTS_KEY,
@@ -67,11 +73,6 @@ internal class NodePoseDriver(
         )
     }
 
-    private var settled = false
-    private var settledSceneRevision = 0
-    private var settledParentRevision = 0
-    private var settledPipelineRevision = Int.MIN_VALUE
-
     internal var posedFrame: Long = Long.MIN_VALUE
         private set
 
@@ -88,7 +89,6 @@ internal class NodePoseDriver(
         val model: ScenePoseModel?,
         val poseTarget: PoseTarget,
         val context: AnimatorEvaluationContext,
-        val parentRevision: Int,
     )
 
     /** Standalone single-node update convenience (for isolated previews and tests). */
@@ -102,16 +102,11 @@ internal class NodePoseDriver(
     ) {
         if (root.isRemoved || root.scene.isClosed) return
         if (updateRenderFrame && !force && posedFrame == frame) return
-        SceneConstraintSolver.clearAppliedBeforeAnimation(root.scene)
-        val pending = prepareAndReset(root, context, frame, model, force, updateRenderFrame) ?: return
-        evaluatePreConstraint(pending)
-        if (SceneConstraintSolver.needsEvaluation(root)) {
-            SceneConstraintSolver.evaluateScene(
-                scene = root.scene,
-                poseTarget = pending.poseTarget,
-            )
+        root.scene.saving.muted {
+            val pending = prepareAndReset(root, context, frame, model, force, updateRenderFrame) ?: return@muted
+            pipeline.evaluateRange(pending.poseTarget, pending.context)
+            completePose(pending, hasLiveEffects = false)
         }
-        finishPostConstraint(pending)
     }
 
     internal fun prepareAndReset(
@@ -129,25 +124,28 @@ internal class NodePoseDriver(
             posedFrame = frame
         }
 
-        val parentRevision = parentWorldVersion(root)
-        if (!hasLiveEffects && isSettled(root, model)) {
-            if (settledSceneRevision != root.branchRevision || settledParentRevision != parentRevision) {
-                model?.onSettledTransformChanged()
-                settledSceneRevision = root.branchRevision
-                settledParentRevision = parentRevision
-            }
-            return null
-        }
-
+        watchHierarchy(root.scene)
         activeRoot = root
         activeModel = model
         val instance = model?.takeIf { it.isMounted }?.prepareInstance()
         activeInstance = instance
+
+        val hasWork = !pipeline.isEmpty || hasLiveEffects
+        if (!hasWork && !wasPosed && (model == null || model.isSettledValid())) {
+            return null
+        }
+
         val poseTarget = if (instance != null) {
             instance.resetPose()
             instance.poseTarget()
         } else {
             plainTargetFor(root).also(PoseTarget::resetPose)
+        }
+
+        if (!hasWork) {
+            wasPosed = false
+            model?.onPosed()
+            return null
         }
 
         pipeline.prepare(poseTarget, context)
@@ -158,7 +156,6 @@ internal class NodePoseDriver(
             model = model,
             poseTarget = poseTarget,
             context = context,
-            parentRevision = parentRevision,
         )
     }
 
@@ -180,14 +177,14 @@ internal class NodePoseDriver(
         pipeline.evaluateRange(
             target = pending.poseTarget,
             context = pending.context,
-            minPriority = PosePriorities.CONSTRAINT,
+            minPriority = PosePriorities.CONSTRAINT + 1,
         )
-        pending.model?.onPosed()
+        completePose(pending, hasLiveEffects)
+    }
 
-        settled = pipeline.isEmpty && !hasLiveEffects && !SceneConstraintSolver.needsEvaluation(pending.root)
-        settledSceneRevision = pending.root.branchRevision
-        settledParentRevision = pending.parentRevision
-        settledPipelineRevision = pipeline.revision
+    private fun completePose(pending: PendingPose, hasLiveEffects: Boolean) {
+        pending.model?.onPosed()
+        wasPosed = !pipeline.isEmpty || hasLiveEffects
     }
 
     fun reset() {
@@ -195,40 +192,43 @@ internal class NodePoseDriver(
         pipeline.resetTiming()
         cachedPlainTarget?.resetPose()
         cachedPlainTarget = null
-        cachedPlainRevision = Int.MIN_VALUE
+        unwatchHierarchy()
         activeRoot = null
         activeInstance = null
         activeModel = null
-        settled = false
-        settledPipelineRevision = Int.MIN_VALUE
+        wasPosed = false
         posedFrame = Long.MIN_VALUE
         posedTick = Long.MIN_VALUE
         posePeriod = Long.MIN_VALUE
     }
 
     private fun plainTargetFor(root: SceneObject): PoseTarget {
-        val current = cachedPlainTarget
-        if (current != null && cachedPlainRevision == root.branchRevision) return current
-        current?.resetPose()
-        return PoseTarget.forHierarchy(root).also {
-            cachedPlainTarget = it
-            cachedPlainRevision = root.branchRevision
-        }
+        cachedPlainTarget?.let { return it }
+        return PoseTarget.forHierarchy(root).also { cachedPlainTarget = it }
     }
 
-    private fun isSettled(root: SceneObject, model: ScenePoseModel?): Boolean =
-        activeRoot === root &&
-            activeModel === model &&
-            settled &&
-            pipeline.isEmpty &&
-            settledPipelineRevision == pipeline.revision &&
-            (model == null || model.isSettledValid()) &&
-            !SceneConstraintSolver.needsEvaluation(root)
+    private fun watchHierarchy(scene: Scene) {
+        if (watchedScene === scene) return
+        unwatchHierarchy()
+        watchedScene = scene
+        hierarchyListener = scene.onChanged.register(
+            eventListenerOf { event ->
+                if (event.kind == SceneChangedEvent.Kind.HIERARCHY) {
+                    cachedPlainTarget = null
+                }
+            })
+    }
 
-    private fun parentWorldVersion(root: SceneObject): Int =
-        (root.physicalParent?.worldVersion ?: 0) * 31 + root.localTransform.modCount
+    private fun unwatchHierarchy() {
+        val scene = watchedScene
+        val listener = hierarchyListener
+        if (scene != null && listener != null) scene.onChanged.unregister(listener)
+        watchedScene = null
+        hierarchyListener = null
+    }
 
     private companion object {
+        val CHILD_OF_CONSTRAINTS_KEY = Any()
         val AUTHORED_CONSTRAINTS_KEY = Any()
         val IK_CONSTRAINTS_KEY = Any()
     }

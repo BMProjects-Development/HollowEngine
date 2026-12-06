@@ -39,8 +39,9 @@ class HollowAttachments internal constructor(entity: Entity) {
     private var dataStore: NbtDataStore? = null
     private var runtimeState: RuntimeAttachments? = null
     private var sceneRoot: SceneObject? = null
-    private var observedSceneRevision = 0
-    private var scenePending = false
+    private var syncRevision = 0
+    var scenePending = false
+        private set
     private var sceneSyncGuard: SceneSyncGuard? = null
 
     /** The entity's root [SceneObject], or null if it has not been created or has been removed. */
@@ -63,21 +64,19 @@ class HollowAttachments internal constructor(entity: Entity) {
             } else {
                 Scene(context).create("model", ENTITY_SCENE_ROOT_ID)
             }
-            return created.also {
-                sceneRoot = it
-                observedSceneRevision = it.scene.revision
+            created.scene.onChanged.register { event ->
+                if (event.persistent) {
+                    syncRevision++
+                    scenePending = true
+                }
             }
+            return created.also { sceneRoot = it }
         }
 
-    internal val sceneRevision: Int get() = sceneObjectOrNull?.scene?.revision ?: 0
-
-    internal val modelNodeOrNull: SceneObject? get() = sceneObjectOrNull
+    internal val sceneRevision: Int get() = syncRevision
 
     internal val modelTransformOrNull: TrsTransformF?
         get() = sceneObjectOrNull?.localTransform
-
-    /** The node that places the entity's model relative to the Minecraft entity. */
-    val modelNode: SceneObject get() = sceneObject
 
     internal fun setModelPose(pose: TrsTransformF?) {
         val current = modelTransformOrNull
@@ -88,18 +87,8 @@ class HollowAttachments internal constructor(entity: Entity) {
         }
     }
 
-    /** Called also before building a batch, since scripts can change the scene directly. */
-    internal fun observeModelSceneChange(): Boolean {
-        val version = sceneObjectOrNull?.scene?.revision ?: 0
-        if (version != observedSceneRevision) {
-            observedSceneRevision = version
-            scenePending = true
-        }
-        return scenePending
-    }
-
     internal fun takeModelSceneChange(): CompoundTag? {
-        if (!observeModelSceneChange()) return null
+        if (!scenePending) return null
         val data = modelSceneData(syncOnly = true) ?: CompoundTag()
         scenePending = false
         return data

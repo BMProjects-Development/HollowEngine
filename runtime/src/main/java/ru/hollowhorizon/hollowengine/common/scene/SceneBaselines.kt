@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.common.models.modelSource
-import ru.hollowhorizon.hollowengine.common.scene.pose.setRuntimeTransform
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.IdentityHashMap
 import java.util.UUID
@@ -171,9 +170,10 @@ internal fun SceneObject.setDefaultRestTransform(transform: TrsTransformF?) {
         ensureBaseline().defaultRestTransform = TrsTransformF().set(transform)
     }
     if (baselineOrNull()?.restTransformOverride == null) {
-        setRuntimeTransform(defaultRestTransform ?: modelSource?.restTransform ?: IDENTITY_TRANSFORM)
+        val effective = defaultRestTransform ?: modelSource?.restTransform ?: IDENTITY_TRANSFORM
+        if (!localTransform.hasSamePoseAs(effective)) localTransform.set(effective)
     }
-    markBranchChanged()
+    scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = isPersistent, node = this)
 }
 
 internal fun SceneObject.setRestTransformOverride(transform: TrsTransformF?) = scene.mutate {
@@ -188,12 +188,12 @@ internal fun SceneObject.setRestTransformOverride(transform: TrsTransformF?) = s
         }
         val effective = base ?: IDENTITY_TRANSFORM
         val changed = !localTransform.hasSamePoseAs(effective)
-        if (changed) setRuntimeTransform(effective)
-        if ((hadOverride || changed) && isPersistent) markBranchChanged()
+        if (changed) localTransform.set(effective)
+        else if (hadOverride && isPersistent) scene.saving.markChanged(SceneChangedEvent.Kind.TRANSFORM, this)
     } else {
         ensureBaseline().restTransformOverride = TrsTransformF().set(transform)
         localTransform.set(transform)
-        if (isPersistent) markBranchChanged()
+        if (isPersistent) scene.saving.markChanged(SceneChangedEvent.Kind.TRANSFORM, this)
     }
 }
 
@@ -255,7 +255,7 @@ internal fun SceneObject.applyRemovedDefaults(ids: Set<UUID>, isSynced: (UUID) -
     val changed = current.orEmpty() != next
     removedDefaults = next.takeIf { it.isNotEmpty() }
     for (id in ids) detachInternal(id, recordDefaultRemoval = false)
-    if (changed) markBranchChanged()
+    if (changed) scene.notifyChanged(SceneChangedEvent.Kind.COMPONENT, persistent = isPersistent, node = this)
 }
 
 internal fun SceneObject.clearRemovedDefaultOnAttach(id: UUID) {
@@ -267,5 +267,5 @@ internal fun SceneObject.clearRemovedDefaultOnAttach(id: UUID) {
 internal fun SceneObject.recordDefaultRemovalOnDetach(id: UUID) {
     if (defaultComponents?.containsKey(id) != true) return
     val removed = removedDefaults ?: LinkedHashSet<UUID>().also { removedDefaults = it }
-    if (removed.add(id)) markBranchChanged()
+    if (removed.add(id)) scene.notifyChanged(SceneChangedEvent.Kind.COMPONENT, persistent = isPersistent, node = this)
 }

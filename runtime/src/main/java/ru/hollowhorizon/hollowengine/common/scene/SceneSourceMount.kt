@@ -206,14 +206,14 @@ internal fun SceneObject.setSceneSourceState(source: SceneSource?, overridden: B
     if (isSceneSourceOverridden != authoredOverride) {
         mount().sourceOverridden = authoredOverride
         pruneMount()
-        if (!changed) markBranchChanged()
+        if (!changed) scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = isPersistent, node = this)
     }
     if (!changed) return@mutate
     setMountSource(source)
     if (createdId != null) pendingSourceOps = null
     resolvedDependencies = emptySet()
     sourceReady = false
-    markBranchChanged()
+    scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = isPersistent, node = this)
     if (source != null && scene.context.runsLifecycles) {
         scene.defer {
             if (!isRemoved && !scene.isClosed && sceneSource == source) {
@@ -241,7 +241,7 @@ internal fun SceneObject.unpackMountedSource() = scene.mutate {
     sourceMount = null
     clearBaselines()
     promoteImportedDescendants()
-    markBranchChanged()
+    scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = isPersistent, node = this)
 }
 
 internal fun SceneObject.mountSceneSource() {

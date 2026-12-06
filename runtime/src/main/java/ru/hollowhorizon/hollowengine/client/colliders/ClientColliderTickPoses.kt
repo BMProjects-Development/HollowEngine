@@ -26,7 +26,7 @@ object ClientColliderTickPoses {
     private val tracks = ColliderPoseTracks(
         HISTORY_TICKS,
         shouldTrack = { _, root ->
-            root.hasActiveColliders() || root.hasActiveAnimators() || SceneConstraintSolver.needsEvaluation(root)
+            root.hasActiveColliders() || root.hasActiveAnimators() || SceneConstraintSolver.hasActiveConstraints(root)
         },
         poseBeforeRead = ::poseClientModels,
     )
@@ -79,7 +79,7 @@ object ClientColliderTickPoses {
         }.orEmpty()
         val posed = entities.filter {
             EntityColliders.hasTargets(it) { true } || it.sceneObjectOrNull?.hasActiveAnimators() == true || it.sceneObjectOrNull?.let(
-                SceneConstraintSolver::needsEvaluation
+                SceneConstraintSolver::hasActiveConstraints
             ) == true
         }.mapNotNull { entity -> tracks.track(entity, advance = true)?.let { entity to it } }
         physical = posed.filter { (entity, _) -> isPhysical(entity) }

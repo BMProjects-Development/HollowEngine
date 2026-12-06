@@ -6,9 +6,10 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.RigGroundingState
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
+import ru.hollowhorizon.hollowengine.common.events.EventListener
+import ru.hollowhorizon.hollowengine.common.events.eventListenerOf
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.scene.pose.setRuntimeTransform
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.*
 
@@ -21,7 +22,11 @@ class ModelSceneInstance private constructor(
     private var imported = LinkedHashMap<Int, SceneObject>()
     private var authoredConstraintsApplied = false
     private var target: PoseTarget? = null
-    private var targetRevision: Int = Int.MIN_VALUE
+    private val hierarchyListener: EventListener<SceneChangedEvent> = root.scene.onChanged.register(
+        eventListenerOf { event ->
+            if (event.kind == SceneChangedEvent.Kind.HIERARCHY) target = null
+        }
+    )
 
     /** Imported pose nodes in hierarchy order, including loader-generated transforms. */
     val poseNodes: Collection<SceneObject> get() = imported.values
@@ -31,22 +36,17 @@ class ModelSceneInstance private constructor(
         if (imported[index] !== node) return
         imported.remove(index)
         target = null
-        targetRevision = Int.MIN_VALUE
     }
 
     /** Unified hierarchy [PoseTarget] backed by this instance's model bones and attached scene nodes. */
     fun poseTarget(): PoseTarget {
-        val existing = target
-        if (existing != null && targetRevision == root.branchRevision) return existing
+        target?.let { return it }
         return PoseTarget.forHierarchy(
             root = root,
             animations = model.animationsByName,
             molangDefaults = model.molangDefaults,
             includeRoot = false,
-        ).also {
-            target = it
-            targetRevision = root.branchRevision
-        }
+        ).also { target = it }
     }
 
     fun node(path: List<ScenePathSegment>): SceneObject? =
@@ -118,8 +118,11 @@ class ModelSceneInstance private constructor(
             }
             if ((node.modelSource as? NodeDefinition)?.visible != definition.visible) node.isVisible = definition.visible
             node.setModelSource(definition)
-            if (!node.isRestTransformOverridden() && node.defaultRestTransform == null) {
-                node.setRuntimeTransform(definition.baseTransform)
+            if (!node.isRestTransformOverridden() &&
+                node.defaultRestTransform == null &&
+                !node.localTransform.hasSamePoseAs(definition.baseTransform)
+            ) {
+                node.localTransform.set(definition.baseTransform)
             }
             next[definition.index] = node
             var geometry = definition.mesh != null
@@ -142,7 +145,6 @@ class ModelSceneInstance private constructor(
         this.model = replacement
         imported = next
         target = null
-        targetRevision = Int.MIN_VALUE
         authoredConstraintsApplied = false
         failures.throwIfAny()
         return removed
@@ -161,7 +163,9 @@ class ModelSceneInstance private constructor(
     fun applyAuthoredConstraints() {
         if (authoredConstraintsApplied) return
         val currentTarget = poseTarget()
-        model.constraints.forEach { it.apply(currentTarget) }
+        root.scene.saving.muted {
+            model.constraints.forEach { it.apply(currentTarget) }
+        }
         authoredConstraintsApplied = true
     }
 
@@ -171,7 +175,9 @@ class ModelSceneInstance private constructor(
         scaleMeshes: ((SceneObject, Vec3f) -> Unit)? = null,
     ) {
         applyAuthoredConstraints()
-        applyRigConstraintsToPose(poseNodes, context, grounding, scaleMeshes)
+        root.scene.saving.muted {
+            applyRigConstraintsToPose(poseNodes, context, grounding, scaleMeshes)
+        }
     }
 
     fun applyPose(
@@ -192,10 +198,10 @@ class ModelSceneInstance private constructor(
 
     /** Detaches binary model bindings while preserving non-synthetic imported nodes for source remounts. */
     internal fun detach() {
+        root.scene.onChanged.unregister(hierarchyListener)
         if (root.isRemoved || root.scene.isClosed) {
             imported.clear()
             target = null
-        targetRevision = Int.MIN_VALUE
             model = Model.EMPTY
             authoredConstraintsApplied = false
             return
@@ -217,7 +223,6 @@ class ModelSceneInstance private constructor(
         }
         imported.clear()
         target = null
-        targetRevision = Int.MIN_VALUE
         model = Model.EMPTY
         authoredConstraintsApplied = false
         root.hasMountedModel = false
@@ -225,6 +230,7 @@ class ModelSceneInstance private constructor(
     }
 
     override fun close() {
+        root.scene.onChanged.unregister(hierarchyListener)
         if (!root.isRemoved) root.hasMountedModel = false
         root.remove()
     }

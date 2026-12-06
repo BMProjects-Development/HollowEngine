@@ -73,7 +73,7 @@ object EntityStateSync {
     private fun sendBaseline(player: ServerPlayer, entity: Entity) {
         val data = dataOf(entity, owner = player === entity)
         val attachments = AttachmentRegistry.attachmentsOrNull(entity)
-        if (attachments != null && attachments.observeModelSceneChange()) markDirty(entity)
+        if (attachments != null && attachments.scenePending) markDirty(entity)
         val scene = attachments?.modelSceneData(syncOnly = true)
         val sceneRevision = if (scene != null) attachments.sceneRevision else 0
         if (data.isEmpty && scene == null) return

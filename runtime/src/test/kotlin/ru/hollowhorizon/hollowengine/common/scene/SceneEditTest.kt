@@ -18,7 +18,6 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ModelNodeSource
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.models.setModelSource
-import ru.hollowhorizon.hollowengine.common.scene.pose.setRuntimeTransform
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -501,19 +500,15 @@ class SceneEditTest {
                 override val restTransform = TrsTransformF()
             })
 
-            val startSceneRevision = scene.revision
-            val startBranchRevision = root.branchRevision
-            val startWorldVersion = bone.worldVersion
+            var saveEvents = 0
+            scene.onChanged.register { if (it.persistent) saveEvents++ }
 
-            bone.setRuntimeTransform(TrsTransformF().translate(2f, 0f, 0f))
+            scene.saving.muted { bone.localTransform.set(TrsTransformF().translate(2f, 0f, 0f)) }
             assertEquals(2f, bone.worldTransform.getTranslation().x)
-            assertNotEquals(startWorldVersion, bone.worldVersion)
-            assertEquals(startBranchRevision, root.branchRevision)
-            assertEquals(startSceneRevision, scene.revision)
+            assertEquals(0, saveEvents)
 
             bone.setRestTransformOverride(TrsTransformF().translate(0f, 5f, 0f))
-            assertNotEquals(startBranchRevision, root.branchRevision)
-            assertNotEquals(startSceneRevision, scene.revision)
+            assertTrue(saveEvents > 0)
         }
     }
 

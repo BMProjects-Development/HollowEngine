@@ -12,12 +12,8 @@ import ru.hollowhorizon.hollowengine.common.models.IkChain
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
-import ru.hollowhorizon.hollowengine.common.scene.pose.authoredLocalTransform
-import ru.hollowhorizon.hollowengine.common.scene.pose.clearTransientPose
 import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
-import ru.hollowhorizon.hollowengine.common.scene.pose.hasTransientPose
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngine
-import ru.hollowhorizon.hollowengine.common.scene.pose.setTransientPose
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableQuatF
@@ -34,6 +30,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 
@@ -70,7 +67,7 @@ class ScenePoseAndConstraintTest {
     }
 
     @Test
-    fun `worldTransform cache avoids redundant recomputation and updates on parent and external changes`() {
+    fun `worldTransform cache updates on parent and external changes without reallocating`() {
         var externalVersion = 1
         val externalMatrix = MutableMat4f().setIdentity().translate(10f, 0f, 0f)
         val parent = object : SceneTransformParent {
@@ -83,51 +80,40 @@ class ScenePoseAndConstraintTest {
             val mid = root.create("mid").apply { localTransform.translate(0f, 2f, 0f) }
             val leaf = mid.create("leaf").apply { localTransform.translate(0f, 0f, 3f) }
 
-            val v0 = leaf.worldVersion
-            assertEquals(11f, leaf.worldTransform.m03, 1e-5f)
-            assertEquals(2f, leaf.worldTransform.m13, 1e-5f)
-            assertEquals(3f, leaf.worldTransform.m23, 1e-5f)
-            assertEquals(v0, leaf.worldVersion)
-            assertEquals(v0, leaf.worldVersion)
+            val matrix = leaf.worldTransform
+            assertEquals(11f, matrix.m03, 1e-5f)
+            assertEquals(2f, matrix.m13, 1e-5f)
+            assertEquals(3f, matrix.m23, 1e-5f)
+            assertSame(matrix, leaf.worldTransform)
 
             root.localTransform.translate(4f, 0f, 0f)
-            val v1 = leaf.worldVersion
-            assertTrue(v1 > v0)
+            assertSame(matrix, leaf.worldTransform)
             assertEquals(15f, leaf.worldTransform.m03, 1e-5f)
-            assertEquals(v1, leaf.worldVersion)
 
             externalMatrix.setIdentity().translate(20f, 0f, 0f)
             externalVersion++
-            val v2 = leaf.worldVersion
-            assertTrue(v2 > v1)
+            assertSame(matrix, leaf.worldTransform)
             assertEquals(25f, leaf.worldTransform.m03, 1e-5f)
         }
     }
 
     @Test
-    fun `ScenePoseLayer preserves authored transform without polluting SceneObject revision`() {
+    fun `scene saving events fire on authored edits and stay muted during pose evaluation`() {
         Scene(SceneContext.SERVER).use { scene ->
-            val node = scene.create("box").apply { localTransform.translate(2f, 3f, 4f) }
-            val revBefore = scene.revision
-            val branchBefore = node.branchRevision
+            val parent = scene.create("parent").apply { localTransform.translate(1f, 0f, 0f) }
+            val node = parent.create("box").apply { localTransform.translate(2f, 3f, 4f) }
+            val events = ArrayList<SceneChangedEvent.Kind>()
+            scene.onChanged.register { if (it.persistent) events += it.kind }
 
-            node.setTransientPose(TrsTransformF().translate(9f, 8f, 7f))
-            assertTrue(node.hasTransientPose)
-            assertEquals(revBefore, scene.revision)
-            assertEquals(branchBefore, node.branchRevision)
-            assertEquals(9f, node.localTransform.translation.x, 1e-5f)
-            assertEquals(2f, node.authoredLocalTransform.translation.x, 1e-5f)
+            scene.saving.muted {
+                node.localTransform.set(TrsTransformF().translate(9f, 8f, 7f))
+            }
+            assertTrue(events.isEmpty())
+            assertEquals(10f, node.worldTransform.m03, 1e-5f)
 
-            node.clearTransientPose()
-            assertFalse(node.hasTransientPose)
-            assertEquals(2f, node.localTransform.translation.x, 1e-5f)
-            assertEquals(revBefore, scene.revision)
-
-            node.setTransientPose(TrsTransformF().translate(9f, 8f, 7f))
-            node.localTransform.setCompositionOf(Vec3f(5f, 6f, 7f), QuatF.IDENTITY, Vec3f.ONES)
-            assertFalse(node.hasTransientPose)
-            assertEquals(5f, node.authoredLocalTransform.translation.x, 1e-5f)
-            assertTrue(scene.revision > revBefore)
+            node.localTransform.translate(1f, 0f, 0f)
+            assertEquals(listOf(SceneChangedEvent.Kind.TRANSFORM), events)
+            assertEquals(11f, node.worldTransform.m03, 1e-5f)
         }
     }
 
@@ -167,16 +153,16 @@ class ScenePoseAndConstraintTest {
             a.attach(ChildOf(target = b.address, positionOffset = Vec3f(0f, 2f, 0f)))
             b.attach(ChildOf(target = c.address, positionOffset = Vec3f(1f, 0f, 0f)))
 
+            var saveEvents = 0
+            scene.onChanged.register { if (it.persistent) saveEvents++ }
+
             val report = SceneConstraintSolver.evaluateScene(scene)
             assertFalse(report.hasCycles)
             assertEquals(2, report.evaluatedCount)
+            assertEquals(0, saveEvents)
             assertEquals(11f, b.worldTransform.m03, 1e-4f)
             assertEquals(11f, a.worldTransform.m03, 1e-4f)
             assertEquals(2f, a.worldTransform.m13, 1e-4f)
-
-            SceneConstraintSolver.clearAppliedBeforeAnimation(scene)
-            assertEquals(0f, a.localTransform.translation.x, 1e-4f)
-            assertEquals(1f, a.localTransform.translation.z, 1e-4f)
 
             val anchor = root.create("anchor").apply { localTransform.translate(0f, 5f, 0f) }
             val d = root.create("d")

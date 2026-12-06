@@ -92,7 +92,7 @@ object AttachmentRegistry {
             AIComponentSystems.tickEntity(entity, root)
             if (level.isClientSide) {
                 state.tickSceneSyncGuard()
-            } else if (state.observeModelSceneChange()) {
+            } else if (state.scenePending) {
                 EntityStateSync.markDirty(entity)
             }
         }

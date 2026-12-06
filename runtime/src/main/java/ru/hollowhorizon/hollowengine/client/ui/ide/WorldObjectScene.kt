@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiKeyInput
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.entities.objects.LookupWorldObjectPacket
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectFavorite
@@ -187,7 +188,7 @@ internal object WorldObjectScene {
         val hasParts = model != null || (root != null && WorldObjectParts.hasVisibleParts(root))
         return WorldObjectRow(
             entity.id, entity.uuid, entity.name.string, icon, hasParts,
-            inScope(entity), root?.scene?.revision ?: 0,
+            inScope(entity), AttachmentRegistry.attachmentsOrNull(entity)?.sceneRevision ?: 0,
         )
     }
 

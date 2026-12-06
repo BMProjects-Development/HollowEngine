@@ -51,7 +51,7 @@ internal class ClientModelPoseModel(
     }
 
     override fun applyRigConstraints(instance: ModelSceneInstance, context: AnimatorEvaluationContext) {
-        instance.applyRigConstraints(context, grounding) { pose, scale -> pose.setMeshStretchScale(scale) }
+        instance.applyRigConstraints(context, grounding) { node, scale -> node.setMeshStretchScale(scale) }
     }
 
     override fun hasActiveIk(instance: ModelSceneInstance): Boolean = mount.scenePoseNodes.values.any { node ->

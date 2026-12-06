@@ -15,10 +15,8 @@ import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
-import ru.hollowhorizon.hollowengine.common.scene.pose.authoredLocalTransform
-import ru.hollowhorizon.hollowengine.common.scene.pose.clearTransientPose
+import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
 import ru.hollowhorizon.hollowengine.common.scene.resolveRelative
-import ru.hollowhorizon.hollowengine.common.scene.pose.setRuntimeTransform
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -44,6 +42,7 @@ class PoseTarget(
     private val masks = HashMap<BoneMask, Set<Int>>()
     private val animatedNodes = BitSet()
     private val fallbackMorphs = HashMap<Int, MorphState>()
+    private val plainRestTransforms = IdentityHashMap<SceneObject, TrsTransformF>()
     private val authoredClipCache = IdentityHashMap<AnimationAsset, AuthoredAnimationClip>()
 
     fun isNodeAnimated(index: Int): Boolean = index >= 0 && animatedNodes.get(index)
@@ -67,7 +66,7 @@ class PoseTarget(
 
     fun restTransformOf(node: SceneObject): TrsTransformF {
         if (node.modelSource != null) return node.restTransform
-        return node.authoredLocalTransform
+        return plainRestTransforms.getOrPut(node) { TrsTransformF().set(node.localTransform) }
     }
 
     /** Resolves a clip by local model name, virtual `model#clip` reference, or authored `.anim` asset id. */
@@ -129,22 +128,23 @@ class PoseTarget(
 
     fun resetPose() {
         animatedNodes.clear()
-        for ((index, node) in poseNodesByIndex) {
-            if (!acceptsPose(node)) continue
-            if (node.modelSource != null) {
-                node.setRuntimeTransform(node.restTransform)
+        val scene = (root ?: poseNodesByIndex.values.firstOrNull())?.scene
+        val resetBody: () -> Unit = {
+            for ((index, node) in poseNodesByIndex) {
+                if (!acceptsPose(node)) continue
+                val rest = if (node.modelSource != null) node.restTransform else plainRestTransforms[node]
+                if (rest != null && !node.localTransform.hasSamePoseAs(rest)) {
+                    node.localTransform.set(rest)
+                }
+                if (node.modelSource == null) continue
                 node.resetMeshMorphWeights()
                 fallbackMorphs[index]?.let { state ->
                     if (state.current.isNotEmpty()) state.base.copyInto(state.current)
                 }
-            } else {
-                node.clearTransientPose()
             }
         }
+        if (scene != null && !scene.isClosed) scene.saving.muted(resetBody) else resetBody()
     }
-
-    /** Clears captured rest snapshots for non-model nodes (for example after authored edits). */
-    fun refreshPlainRestTransforms() = Unit
 
     private fun fallbackMorphState(nodeIndex: Int, node: SceneObject): MorphState? {
         fallbackMorphs[nodeIndex]?.let { return it }
