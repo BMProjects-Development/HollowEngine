@@ -6,8 +6,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.RigGroundingState
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
-import ru.hollowhorizon.hollowengine.common.events.EventListener
-import ru.hollowhorizon.hollowengine.common.events.eventListenerOf
+import ru.hollowhorizon.hollowengine.common.events.factory.EventSubscription
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -22,11 +21,9 @@ class ModelSceneInstance private constructor(
     private var imported = LinkedHashMap<Int, SceneObject>()
     private var authoredConstraintsApplied = false
     private var target: PoseTarget? = null
-    private val hierarchyListener: EventListener<SceneChangedEvent> = root.scene.onChanged.register(
-        eventListenerOf { event ->
-            if (event.kind == SceneChangedEvent.Kind.HIERARCHY) target = null
-        }
-    )
+    private val hierarchySubscription: EventSubscription = root.scene.onChanged.register { event ->
+        if (event.kind == SceneChangedEvent.Kind.HIERARCHY) target = null
+    }
 
     /** Imported pose nodes in hierarchy order, including loader-generated transforms. */
     val poseNodes: Collection<SceneObject> get() = imported.values
@@ -198,7 +195,7 @@ class ModelSceneInstance private constructor(
 
     /** Detaches binary model bindings while preserving non-synthetic imported nodes for source remounts. */
     internal fun detach() {
-        root.scene.onChanged.unregister(hierarchyListener)
+        hierarchySubscription.close()
         if (root.isRemoved || root.scene.isClosed) {
             imported.clear()
             target = null
@@ -230,7 +227,7 @@ class ModelSceneInstance private constructor(
     }
 
     override fun close() {
-        root.scene.onChanged.unregister(hierarchyListener)
+        hierarchySubscription.close()
         if (!root.isRemoved) root.hasMountedModel = false
         root.remove()
     }

@@ -17,9 +17,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstanceMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.meshSurfaces
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
-import ru.hollowhorizon.hollowengine.common.events.EventListener
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.events.eventListenerOf
+import ru.hollowhorizon.hollowengine.common.events.factory.EventSubscription
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.*
@@ -70,7 +69,7 @@ class ClientModelMount : AutoCloseable {
     internal var buildVersion: Int = 0
         private set
 
-    private var sceneChangeListener: EventListener<SceneChangedEvent>? = null
+    private var sceneChangeSubscription: EventSubscription? = null
     private var sceneChangeVersion: Int = 0
 
     private var manualPoseVersion: Int = 0
@@ -195,7 +194,7 @@ class ClientModelMount : AutoCloseable {
         this.mountedRoot = root
         this.instance = ModelSceneInstance.mount(root, AssetModel.EMPTY)
         registerMount(root, this)
-        sceneChangeListener = root.scene.onChanged.register(eventListenerOf { sceneChangeVersion++ })
+        sceneChangeSubscription = root.scene.onChanged.register { sceneChangeVersion++ }
         root.scene.poseEngine.registerModel(poseModel)
         rebuild(flow.value)
         syncBindings()
@@ -241,9 +240,9 @@ class ClientModelMount : AutoCloseable {
             root.poseDriverOrNull()?.reset()
         }
         clearObservers()
+        sceneChangeSubscription?.close()
+        sceneChangeSubscription = null
         if (root != null) {
-            sceneChangeListener?.let(root.scene.onChanged::unregister)
-            sceneChangeListener = null
             root.scene.poseEngineOrNull?.unregisterModel(root, poseModel)
             unregisterMount(root, this)
         }

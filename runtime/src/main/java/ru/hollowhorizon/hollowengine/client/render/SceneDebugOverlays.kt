@@ -13,8 +13,7 @@ import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.colliders.EntityCollider
 import ru.hollowhorizon.hollowengine.common.decals.Decal
-import ru.hollowhorizon.hollowengine.common.events.EventListener
-import ru.hollowhorizon.hollowengine.common.events.eventListenerOf
+import ru.hollowhorizon.hollowengine.common.events.factory.EventSubscription
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
@@ -122,17 +121,16 @@ internal object SceneDebugOverlays {
         }
     }
 
-    private class BoneColorsCache(private val scene: Scene) : AutoCloseable {
+    private class BoneColorsCache(scene: Scene) : AutoCloseable {
         var root: SceneObject? = null
         var dirty: Boolean = true
         var colors: Map<String, Int> = emptyMap()
-        private val listener: EventListener<SceneChangedEvent> = scene.onChanged.register(
-            eventListenerOf { event ->
-                if (event.kind != SceneChangedEvent.Kind.TRANSFORM) dirty = true
-            })
+        private val subscription: EventSubscription = scene.onChanged.register { event ->
+            if (event.kind != SceneChangedEvent.Kind.TRANSFORM) dirty = true
+        }
 
         override fun close() {
-            scene.onChanged.unregister(listener)
+            subscription.close()
             root = null
             colors = emptyMap()
         }
