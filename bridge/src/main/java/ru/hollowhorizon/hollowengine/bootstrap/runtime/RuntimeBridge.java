@@ -114,7 +114,7 @@ public interface RuntimeBridge extends AutoCloseable {
 
     ChatResult onServerChat(ServerPlayer player, Component content);
 
-    void onServerLevelSave(ServerLevel level);
+    void onServerLevelSave(ServerLevel level, boolean skipSave);
 
     boolean onServerLevelNeighborNotify(ServerLevel level, BlockPos pos, Set<Direction> sides);
 
@@ -213,6 +213,14 @@ public interface RuntimeBridge extends AutoCloseable {
     void onServerStopped(MinecraftServer server);
 
     void onClientCreated(Minecraft client);
+
+    /**
+     * Called right before opening a singleplayer world so the runtime can warn the player about missing addon
+     * registries before the integrated server starts. Returns {@code true} if the open flow was intercepted.
+     */
+    default boolean onBeforeOpenSingleplayerWorld(Path levelRoot, Runnable proceed, Runnable onCancel) {
+        return false;
+    }
 
     void onClientTick(Minecraft client);
 

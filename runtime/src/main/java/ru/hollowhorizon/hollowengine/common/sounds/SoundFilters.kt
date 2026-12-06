@@ -1,17 +1,20 @@
 package ru.hollowhorizon.hollowengine.common.sounds
 
-import kotlinx.serialization.KSerializer
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
+import kotlinx.serialization.*
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.modules.PolymorphicModuleBuilder
 import kotlinx.serialization.modules.SerializersModuleBuilder
 import kotlinx.serialization.modules.polymorphic
+import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
+import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleRevision
 import kotlin.reflect.KClass
@@ -24,10 +27,10 @@ private const val LANG = "hollowengine.gui.sound_filter"
  * the client decides how it sounds.
  */
 @Serializable
-abstract class SoundFilterSpec
+abstract class SoundFilter
 
-/** One kind of [SoundFilterSpec]: how it is stored, and what the editor calls it. */
-class SoundFilterType<S : SoundFilterSpec>(
+/** One kind of [SoundFilter]: how it is stored, and what the editor calls it. */
+class SoundFilterType<S : SoundFilter>(
     val id: String,
     val specClass: KClass<S>,
     val serializer: KSerializer<S>,
@@ -54,14 +57,53 @@ object SoundFilterTypes {
     val all: List<SoundFilterType<*>> get() = point.extensions
 
     fun registerInto(builder: SerializersModuleBuilder) {
-        builder.polymorphic(SoundFilterSpec::class) {
+        builder.polymorphic(SoundFilter::class) {
             all.forEach { type -> subclass(type) }
+            defaultDeserializer { typeId -> typeId?.let(UnknownSoundFilter::deserializerFor) }
+        }
+        builder.polymorphicDefaultSerializer(SoundFilter::class) { spec ->
+            (spec as? UnknownSoundFilter)?.serializer()
         }
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun PolymorphicModuleBuilder<SoundFilterSpec>.subclass(type: SoundFilterType<*>) =
-        subclass(type.specClass as KClass<SoundFilterSpec>, type.serializer as KSerializer<SoundFilterSpec>)
+    private fun PolymorphicModuleBuilder<SoundFilter>.subclass(type: SoundFilterType<*>) =
+        subclass(type.specClass as KClass<SoundFilter>, type.serializer as KSerializer<SoundFilter>)
+}
+
+/**
+ * A sound filter whose type is not registered in this game, such as when the addon providing it is missing.
+ *
+ * Preserves its stored payload untouched so saving a scene or asset without that addon does not lose the filter
+ * or its parent sound component.
+ */
+class UnknownSoundFilter(
+    val typeId: String,
+    val payload: CompoundTag,
+) : SoundFilter() {
+    fun serializer(): KSerializer<SoundFilter> = Serializer(typeId)
+
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is UnknownSoundFilter && typeId == other.typeId && payload == other.payload)
+
+    override fun hashCode(): Int = 31 * typeId.hashCode() + payload.hashCode()
+
+    override fun toString(): String = "UnknownSoundFilterSpec($typeId)"
+
+    private class Serializer(private val typeId: String) : KSerializer<SoundFilter> {
+        @OptIn(ExperimentalSerializationApi::class)
+        override val descriptor: SerialDescriptor = SerialDescriptor(typeId, ForCompoundNBT.descriptor)
+
+        override fun serialize(encoder: Encoder, value: SoundFilter) =
+            ForCompoundNBT.serializePolymorphicPayload(encoder, typeId, (value as UnknownSoundFilter).payload)
+
+        override fun deserialize(decoder: Decoder): UnknownSoundFilter =
+            UnknownSoundFilter(typeId, ForCompoundNBT.deserializePolymorphicPayload(decoder))
+    }
+
+    companion object {
+        fun deserializerFor(typeId: String): DeserializationStrategy<SoundFilter> = Serializer(typeId)
+    }
 }
 
 /** Takes away what is above [cutoff], as a wall or water does. */
@@ -69,14 +111,12 @@ object SoundFilterTypes {
 @SerialName(LowPassFilter.TYPE_ID)
 @EditorName("$LANG.low_pass")
 data class LowPassFilter(
-    @EditorName("$LANG.cutoff")
-    @EditorDescription("$LANG.cutoff.hint")
-    @EditorRange(min = 20.0, max = 20000.0)
-    val cutoff: Float = 1000f,
-    @EditorName("$LANG.gain")
-    @EditorRange(min = 0.0, max = 1.0, slider = true)
-    val gain: Float = 1f,
-) : SoundFilterSpec() {
+    @EditorName("$LANG.cutoff") @EditorDescription("$LANG.cutoff.hint") @EditorRange(
+        min = 20.0,
+        max = 20000.0
+    ) val cutoff: Float = 1000f,
+    @EditorName("$LANG.gain") @EditorRange(min = 0.0, max = 1.0, slider = true) val gain: Float = 1f,
+) : SoundFilter() {
     companion object {
         const val TYPE_ID = "hollowengine:sound/low_pass"
     }
@@ -87,14 +127,12 @@ data class LowPassFilter(
 @SerialName(HighPassFilter.TYPE_ID)
 @EditorName("$LANG.high_pass")
 data class HighPassFilter(
-    @EditorName("$LANG.cutoff")
-    @EditorDescription("$LANG.cutoff.hint")
-    @EditorRange(min = 20.0, max = 20000.0)
-    val cutoff: Float = 1000f,
-    @EditorName("$LANG.gain")
-    @EditorRange(min = 0.0, max = 1.0, slider = true)
-    val gain: Float = 1f,
-) : SoundFilterSpec() {
+    @EditorName("$LANG.cutoff") @EditorDescription("$LANG.cutoff.hint") @EditorRange(
+        min = 20.0,
+        max = 20000.0
+    ) val cutoff: Float = 1000f,
+    @EditorName("$LANG.gain") @EditorRange(min = 0.0, max = 1.0, slider = true) val gain: Float = 1f,
+) : SoundFilter() {
     companion object {
         const val TYPE_ID = "hollowengine:sound/high_pass"
     }
@@ -105,16 +143,10 @@ data class HighPassFilter(
 @SerialName(BandPassFilter.TYPE_ID)
 @EditorName("$LANG.band_pass")
 data class BandPassFilter(
-    @EditorName("$LANG.low")
-    @EditorRange(min = 20.0, max = 20000.0)
-    val low: Float = 300f,
-    @EditorName("$LANG.high")
-    @EditorRange(min = 20.0, max = 20000.0)
-    val high: Float = 3000f,
-    @EditorName("$LANG.gain")
-    @EditorRange(min = 0.0, max = 1.0, slider = true)
-    val gain: Float = 1f,
-) : SoundFilterSpec() {
+    @EditorName("$LANG.low") @EditorRange(min = 20.0, max = 20000.0) val low: Float = 300f,
+    @EditorName("$LANG.high") @EditorRange(min = 20.0, max = 20000.0) val high: Float = 3000f,
+    @EditorName("$LANG.gain") @EditorRange(min = 0.0, max = 1.0, slider = true) val gain: Float = 1f,
+) : SoundFilter() {
     companion object {
         const val TYPE_ID = "hollowengine:sound/band_pass"
     }
@@ -125,36 +157,34 @@ data class BandPassFilter(
 @SerialName(ReverbFilter.TYPE_ID)
 @EditorName("$LANG.reverb")
 data class ReverbFilter(
-    @EditorName("$LANG.decay")
-    @EditorDescription("$LANG.decay.hint")
-    @EditorRange(min = 0.1, max = 20.0)
-    val decay: Float = 1.5f,
-    @EditorName("$LANG.density")
-    @EditorDescription("$LANG.density.hint")
-    @EditorRange(min = 0.0, max = 1.0, slider = true)
-    val density: Float = 1f,
-    @EditorName("$LANG.diffusion")
-    @EditorDescription("$LANG.diffusion.hint")
-    @EditorRange(min = 0.0, max = 1.0, slider = true)
-    val diffusion: Float = 1f,
-    @EditorName("$LANG.damping")
-    @EditorDescription("$LANG.damping.hint")
-    @EditorRange(min = 0.0, max = 1.0, slider = true)
-    val damping: Float = 0.1f,
-    @EditorName("$LANG.reflections")
-    @EditorRange(min = 0.0, max = 3.16)
-    val reflections: Float = 0.05f,
-    @EditorName("$LANG.reflections_delay")
-    @EditorRange(min = 0.0, max = 0.3)
-    val reflectionsDelay: Float = 0.007f,
-    @EditorName("$LANG.late")
-    @EditorRange(min = 0.0, max = 10.0)
-    val late: Float = 1.26f,
-    @EditorName("$LANG.wet")
-    @EditorDescription("$LANG.wet.hint")
-    @EditorRange(min = 0.0, max = 1.0, slider = true)
-    val wet: Float = 0.5f,
-) : SoundFilterSpec() {
+    @EditorName("$LANG.decay") @EditorDescription("$LANG.decay.hint") @EditorRange(
+        min = 0.1,
+        max = 20.0
+    ) val decay: Float = 1.5f,
+    @EditorName("$LANG.density") @EditorDescription("$LANG.density.hint") @EditorRange(
+        min = 0.0,
+        max = 1.0,
+        slider = true
+    ) val density: Float = 1f,
+    @EditorName("$LANG.diffusion") @EditorDescription("$LANG.diffusion.hint") @EditorRange(
+        min = 0.0,
+        max = 1.0,
+        slider = true
+    ) val diffusion: Float = 1f,
+    @EditorName("$LANG.damping") @EditorDescription("$LANG.damping.hint") @EditorRange(
+        min = 0.0,
+        max = 1.0,
+        slider = true
+    ) val damping: Float = 0.1f,
+    @EditorName("$LANG.reflections") @EditorRange(min = 0.0, max = 3.16) val reflections: Float = 0.05f,
+    @EditorName("$LANG.reflections_delay") @EditorRange(min = 0.0, max = 0.3) val reflectionsDelay: Float = 0.007f,
+    @EditorName("$LANG.late") @EditorRange(min = 0.0, max = 10.0) val late: Float = 1.26f,
+    @EditorName("$LANG.wet") @EditorDescription("$LANG.wet.hint") @EditorRange(
+        min = 0.0,
+        max = 1.0,
+        slider = true
+    ) val wet: Float = 0.5f,
+) : SoundFilter() {
     companion object {
         const val TYPE_ID = "hollowengine:sound/reverb"
     }
@@ -165,28 +195,24 @@ data class ReverbFilter(
 @SerialName(EchoFilter.TYPE_ID)
 @EditorName("$LANG.echo")
 data class EchoFilter(
-    @EditorName("$LANG.delay")
-    @EditorDescription("$LANG.delay.hint")
-    @EditorRange(min = 0.0, max = 0.207)
-    val delay: Float = 0.1f,
-    @EditorName("$LANG.stereo_delay")
-    @EditorRange(min = 0.0, max = 0.404)
-    val stereoDelay: Float = 0.1f,
-    @EditorName("$LANG.feedback")
-    @EditorDescription("$LANG.feedback.hint")
-    @EditorRange(min = 0.0, max = 1.0, slider = true)
-    val feedback: Float = 0.5f,
-    @EditorName("$LANG.damping")
-    @EditorRange(min = 0.0, max = 0.99, slider = true)
-    val damping: Float = 0.5f,
-    @EditorName("$LANG.spread")
-    @EditorRange(min = -1.0, max = 1.0, slider = true)
-    val spread: Float = -1f,
-    @EditorName("$LANG.wet")
-    @EditorDescription("$LANG.wet.hint")
-    @EditorRange(min = 0.0, max = 1.0, slider = true)
-    val wet: Float = 0.5f,
-) : SoundFilterSpec() {
+    @EditorName("$LANG.delay") @EditorDescription("$LANG.delay.hint") @EditorRange(
+        min = 0.0,
+        max = 0.207
+    ) val delay: Float = 0.1f,
+    @EditorName("$LANG.stereo_delay") @EditorRange(min = 0.0, max = 0.404) val stereoDelay: Float = 0.1f,
+    @EditorName("$LANG.feedback") @EditorDescription("$LANG.feedback.hint") @EditorRange(
+        min = 0.0,
+        max = 1.0,
+        slider = true
+    ) val feedback: Float = 0.5f,
+    @EditorName("$LANG.damping") @EditorRange(min = 0.0, max = 0.99, slider = true) val damping: Float = 0.5f,
+    @EditorName("$LANG.spread") @EditorRange(min = -1.0, max = 1.0, slider = true) val spread: Float = -1f,
+    @EditorName("$LANG.wet") @EditorDescription("$LANG.wet.hint") @EditorRange(
+        min = 0.0,
+        max = 1.0,
+        slider = true
+    ) val wet: Float = 0.5f,
+) : SoundFilter() {
     companion object {
         const val TYPE_ID = "hollowengine:sound/echo"
     }
@@ -212,7 +238,7 @@ data class DistortionFilter(
     @EditorDescription("$LANG.mix.hint")
     @EditorRange(min = 0.0, max = 1.0, slider = true)
     val mix: Float = 1f,
-) : SoundFilterSpec() {
+) : SoundFilter() {
     companion object {
         const val TYPE_ID = "hollowengine:sound/distortion"
     }

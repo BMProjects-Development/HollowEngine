@@ -171,7 +171,14 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
     val gizmoHost = remember(state) { MontageSceneGizmoHost(state) }
     val gizmoTarget: () -> GizmoTarget? = {
         val node = state.nodeAt(state.selectedPath)
-        if (readOnly || node == null || node === viewer.mount.sceneRoot || state.selectedPath.isEmpty() || viewer.viewport.viewportWidth <= 1f) {
+        if (
+            readOnly ||
+            node == null ||
+            node === viewer.mount.sceneRoot ||
+            state.selectedPath.isEmpty() ||
+            SceneConstraintSolver.hasEffectiveConstraint(node) ||
+            viewer.viewport.viewportWidth <= 1f
+        ) {
             null
         } else {
             viewer.viewport.captureProjector(gizmo.projector)

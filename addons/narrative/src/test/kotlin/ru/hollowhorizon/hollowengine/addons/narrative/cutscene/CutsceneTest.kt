@@ -1,11 +1,20 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
+import net.minecraft.core.registries.Registries
+import net.minecraft.resources.ResourceKey
+import net.minecraft.resources.ResourceLocation
+import net.minecraft.world.level.Level
+import net.minecraft.world.phys.Vec3
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
+import ru.hollowhorizon.hollowengine.common.entities.objects.registry.WorldObjectRecord
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CutsceneTest {
@@ -297,6 +306,94 @@ class CutsceneTest {
 
         assertEquals(null, playback.currentEnvironment.timeOfDay)
         assertEquals(null, playback.currentEnvironment.weather)
+    }
+
+    @Test
+    fun `cutscene UUID anchor uses live entity when loaded and indexed metadata fallback when unloaded`() {
+        val overworld = ResourceKey.create(Registries.DIMENSION, ResourceLocation.withDefaultNamespace("overworld"))
+        val nether = ResourceKey.create(Registries.DIMENSION, ResourceLocation.withDefaultNamespace("the_nether"))
+        val uuid = UUID.randomUUID()
+        val origin = CutsceneOrigin(1f, 2f, 3f, 45f)
+
+        // Loaded entity produces live entityId + UUID + fallback coordinates.
+        val liveAnchor = assertNotNull(
+            resolveCutsceneEntityAnchor(
+                targetUuid = uuid,
+                playerDimension = overworld,
+                loadedEntityId = 77,
+                loadedPosition = Vec3(10.0, 65.0, -4.0),
+                loadedYaw = 90f,
+                indexedRecord = null,
+            )
+        )
+        assertEquals(CutsceneAnchorKind.ENTITY, liveAnchor.kind)
+        assertEquals(77, liveAnchor.entityId)
+        assertEquals(uuid.toString(), liveAnchor.entityUuid)
+        assertTrue(liveAnchor.hasFallbackPosition)
+
+        // Unloaded indexed world object in the same dimension resolves to fallback coordinates without an entityId.
+        val record = WorldObjectRecord(uuid, "Stage", overworld, Vec3(24.0, 70.0, -12.0))
+        val fallbackAnchor = assertNotNull(
+            resolveCutsceneEntityAnchor(
+                targetUuid = uuid,
+                playerDimension = overworld,
+                loadedEntityId = null,
+                loadedPosition = null,
+                loadedYaw = null,
+                indexedRecord = record,
+                rotate = false,
+            )
+        )
+        assertEquals(-1, fallbackAnchor.entityId)
+        assertEquals(uuid.toString(), fallbackAnchor.entityUuid)
+        assertTrue(fallbackAnchor.hasFallbackPosition)
+
+        val resolvedFrame = CutsceneAnchors.resolveEntityAnchor(origin, fallbackAnchor, entity = null)
+        assertEquals(Vec3f(24f, 70f, -12f), resolvedFrame.origin)
+        assertEquals(45f, resolvedFrame.yaw)
+
+        // Different dimension or unknown UUID returns null instead of anchoring to origin.
+        assertNull(
+            resolveCutsceneEntityAnchor(
+                targetUuid = uuid,
+                playerDimension = nether,
+                loadedEntityId = null,
+                loadedPosition = null,
+                loadedYaw = null,
+                indexedRecord = record,
+            )
+        )
+        assertNull(
+            resolveCutsceneEntityAnchor(
+                targetUuid = uuid,
+                playerDimension = overworld,
+                loadedEntityId = null,
+                loadedPosition = null,
+                loadedYaw = null,
+                indexedRecord = null,
+            )
+        )
+
+        // Numeric entityId lookup falls back to UUID when the old entityId no longer resolves or belongs to another entity.
+        val otherUuid = UUID.randomUUID()
+        val reloaded = "reloaded" to uuid
+        val wrongEntity = "wrong" to otherUuid
+
+        val reacquiredAfterUnload = CutsceneAnchors.resolveAnchoredEntity(
+            anchor = liveAnchor,
+            findById = { null },
+            findByUuid = { id -> reloaded.takeIf { id == uuid } },
+            uuidOf = { it.second },
+        )
+        assertEquals(reloaded, reacquiredAfterUnload)
+
+        val reacquiredAfterIdReuse = CutsceneAnchors.resolveAnchoredEntity(
+            anchor = liveAnchor,
+            findById = { id -> wrongEntity.takeIf { id == 77 } },
+            findByUuid = { id -> reloaded.takeIf { id == uuid } },
+            uuidOf = { it.second },
+        )
+        assertEquals(reloaded, reacquiredAfterIdReuse)
     }
 
     private fun floatCurve(controller: TimelineController): ChannelCurve {

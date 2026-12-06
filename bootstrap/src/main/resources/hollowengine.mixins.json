@@ -58,6 +58,7 @@
     "client.SoundEngineMixin",
     "client.SoundMixin",
     "client.WindowMixin",
+    "client.WorldOpenFlowsMixin",
     "client.iris.IrisRenderingPipelineMixin",
     "client.iris.PipelineManagerMixin",
     "client.iris.ProgramSourceMixin",

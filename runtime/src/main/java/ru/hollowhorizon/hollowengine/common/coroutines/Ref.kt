@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.common.coroutines
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
+import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjectRef
 import ru.hollowhorizon.hollowengine.common.events.entity.EntityLoadedEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.player.PlayerEvent
 import ru.hollowhorizon.hollowengine.common.events.factory.await
@@ -19,6 +21,10 @@ interface Ref<T> {
 
 context(server: MinecraftServer)
 fun <T : Entity> entityRef(uuid: UUID, type: Class<T>): Ref<T> {
+    if (type == WorldObjectEntity::class.java) {
+        @Suppress("UNCHECKED_CAST")
+        return server.worldObjectRef(uuid) as Ref<T>
+    }
     return object : Ref<T> {
         override val isLinkAlive: Boolean
             get() = server.allLevels.any { type.isInstance(it.getEntity(uuid)) }

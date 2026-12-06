@@ -25,7 +25,7 @@ internal fun VfxModuleSections(document: VfxNodeEditing, state: VfxInspectorStat
         val title = if (module.enabled) name else "$name (${vfxText("off")})"
         Folding(
             state,
-            "module-${document.fieldKey}-${module.id}",
+            "module-${document.fieldKey}-$index-${module.id}",
             title,
             moduleIcon(module),
             trailing = {

@@ -57,10 +57,10 @@ class UnknownAnimatorStateSpec(
         override val descriptor: SerialDescriptor = SerialDescriptor(typeId, ForCompoundNBT.descriptor)
 
         override fun serialize(encoder: Encoder, value: AnimationControllerStateSpec) =
-            ForCompoundNBT.serialize(encoder, (value as UnknownAnimatorStateSpec).payload)
+            ForCompoundNBT.serializePolymorphicPayload(encoder, typeId, (value as UnknownAnimatorStateSpec).payload)
 
         override fun deserialize(decoder: Decoder): UnknownAnimatorStateSpec =
-            UnknownAnimatorStateSpec(typeId, ForCompoundNBT.deserialize(decoder))
+            UnknownAnimatorStateSpec(typeId, ForCompoundNBT.deserializePolymorphicPayload(decoder))
     }
 
     companion object {

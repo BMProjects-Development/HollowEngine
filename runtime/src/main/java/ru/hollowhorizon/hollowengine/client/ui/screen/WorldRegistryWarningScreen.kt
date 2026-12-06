@@ -1,0 +1,214 @@
+package ru.hollowhorizon.hollowengine.client.ui.screen
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import net.minecraft.client.gui.GuiGraphics
+import net.minecraft.world.level.storage.LevelResource
+import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.style.MinecraftHssResourceLoader
+import ru.hollowhorizon.hollowengine.client.ui.widgets.Button
+import ru.hollowhorizon.hollowengine.client.ui.widgets.UiButtonKind
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.client.utils.mc
+import ru.hollowhorizon.hollowengine.common.events.ClientOnly
+import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
+import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
+import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
+import ru.hollowhorizon.hollowengine.common.registry.MissingRegistryGroup
+import ru.hollowhorizon.hollowengine.common.registry.WorldRegistrySnapshotSources
+import ru.hollowhorizon.hollowengine.common.registry.WorldRegistrySnapshotStore
+import ru.hollowhorizon.hollowengine.common.registry.WorldRegistryWarningEvent
+import java.nio.file.Path
+
+private const val LANG = "hollowengine.gui.registry_warning"
+
+/**
+ * Coordinates missing-registry warnings both before opening a singleplayer world and when joining a server whose
+ * snapshot reports missing addon types.
+ */
+@ClientOnly
+internal object WorldRegistryWarningClient {
+    @Volatile
+    private var pending: List<MissingRegistryGroup>? = null
+
+    @Volatile
+    private var confirmedWorldRoot: Path? = null
+
+    /**
+     * Checks a singleplayer save's registry snapshot before the integrated server starts.
+     *
+     * Returns `true` if a confirmation screen was opened and the world-open flow should wait for the user's choice.
+     */
+    fun confirmSingleplayerWorldOpen(levelRoot: Path, proceed: Runnable, onCancel: Runnable): Boolean {
+        pending = null
+        confirmedWorldRoot = null
+        val normalizedRoot = levelRoot.toAbsolutePath().normalize()
+        val diff = WorldRegistrySnapshotStore.inspect(normalizedRoot)
+        if (!diff.hasMissing) return false
+        mc.setScreen(
+            WorldRegistryWarningScreen(
+                groups = diff.missingGroups(),
+                onContinue = {
+                    confirmedWorldRoot = normalizedRoot
+                    proceed.run()
+                },
+                onCancel = {
+                    confirmedWorldRoot = null
+                    onCancel.run()
+                },
+            )
+        )
+        return true
+    }
+
+    @SubscribeEvent
+    fun onWarning(event: WorldRegistryWarningEvent) {
+        if (event.groups.isNotEmpty()) pending = event.groups
+    }
+
+    @SubscribeEvent
+    fun onClientTick(event: TickEvent.Client) {
+        val groups = pending ?: return
+        val client = event.minecraft
+        if (client.level == null || client.player == null || client.screen != null) return
+        pending = null
+        val singleplayerRoot = client.singleplayerServer
+            ?.getWorldPath(LevelResource.ROOT)
+            ?.toAbsolutePath()
+            ?.normalize()
+        if (singleplayerRoot != null && singleplayerRoot == confirmedWorldRoot) {
+            confirmedWorldRoot = null
+            return
+        }
+        client.setScreen(WorldRegistryWarningScreen(groups))
+    }
+
+    @SubscribeEvent
+    fun onLevelUnload(event: LevelEvent.Unload) {
+        if (event.level.isClientSide) {
+            pending = null
+            confirmedWorldRoot = null
+        }
+    }
+}
+
+/**
+ * Warns the player when a world save is missing addon-managed HollowEngine registry types that were present when the
+ * world was previously saved.
+ *
+ * When [onCancel] is provided (singleplayer pre-load confirmation), the player can back out before any world data or
+ * chunks are loaded; otherwise (in-game / multiplayer notification) only [onContinue] / dismissal is shown.
+ */
+class WorldRegistryWarningScreen(
+    private val groups: List<MissingRegistryGroup>,
+    private val onContinue: (() -> Unit)? = null,
+    private val onCancel: (() -> Unit)? = null,
+) : HollowComposeUiScreen("$LANG.title".lang, MinecraftHssResourceLoader.load(STYLESHEET)) {
+
+    private var actionTaken = false
+
+    override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        if (mc.level == null) {
+            renderPanorama(graphics, partialTick)
+        }
+        super.render(graphics, mouseX, mouseY, partialTick)
+    }
+
+    @Composable
+    override fun Content() {
+        val totalMissing = groups.sumOf { it.missingIds.size }
+        Box(id = "registry-warning-backdrop", mode = UiBoxMode.STACK, tags = listOf("rw-backdrop")) {
+            Column(
+                id = "registry-warning-card",
+                tags = listOf("rw-card"),
+                modifier = Modifier.align(UiAlign.CENTER, UiAlign.CENTER),
+            ) {
+                Column(tags = listOf("rw-header")) {
+                    Text("$LANG.title".lang, tags = listOf("rw-title"))
+                    Text("$LANG.summary".lang.format(totalMissing, groups.size), tags = listOf("rw-summary"))
+                }
+
+                Text("$LANG.description".lang, tags = listOf("rw-description"))
+
+                Column(
+                    id = "registry-warning-list",
+                    tags = listOf("rw-list"),
+                    modifier = Modifier.scrollable(horizontal = false),
+                ) {
+                    groups.forEachIndexed { groupIndex, group ->
+                        key("group-$groupIndex-${group.registryId}") {
+                            Column(tags = listOf("rw-group")) {
+                                Row(tags = listOf("rw-group-header")) {
+                                    Text(registryLabel(group.registryId), tags = listOf("rw-group-title"))
+                                    Text(group.registryId, tags = listOf("rw-group-id"))
+                                }
+                                group.missingIds.forEachIndexed { itemIndex, typeId ->
+                                    key("item-$groupIndex-$itemIndex-$typeId") {
+                                        Text(typeId, tags = listOf("rw-entry"))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text("$LANG.preserved_note".lang, tags = listOf("rw-note"))
+
+                Row(id = "registry-warning-actions", tags = listOf("rw-actions")) {
+                    if (onCancel != null) {
+                        Button(
+                            label = "$LANG.back".lang,
+                            id = "registry-warning-back",
+                            kind = UiButtonKind.NORMAL,
+                        ) {
+                            cancel()
+                        }
+                    }
+                    Button(
+                        label = "$LANG.continue".lang,
+                        id = "registry-warning-continue",
+                        kind = UiButtonKind.PRIMARY,
+                    ) {
+                        proceed()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onClose() {
+        if (onCancel != null) cancel() else super.onClose()
+    }
+
+    override fun isPauseScreen(): Boolean = true
+
+    override fun shouldCloseOnEsc(): Boolean = true
+
+    private fun proceed() {
+        if (actionTaken) return
+        actionTaken = true
+        val callback = onContinue
+        if (callback != null) callback() else mc.setScreen(null)
+    }
+
+    private fun cancel() {
+        if (actionTaken) return
+        actionTaken = true
+        val callback = onCancel
+        if (callback != null) callback() else mc.setScreen(null)
+    }
+
+    private fun registryLabel(registryId: String): String = when (registryId) {
+        WorldRegistrySnapshotSources.COMPONENT_DESCRIPTORS -> "$LANG.registry.components".lang
+        WorldRegistrySnapshotSources.ANIMATOR_LAYER_TYPES -> "$LANG.registry.animator_layers".lang
+        WorldRegistrySnapshotSources.ANIMATOR_STATE_TYPES -> "$LANG.registry.animator_states".lang
+        WorldRegistrySnapshotSources.COLLIDER_SHAPE_TYPES -> "$LANG.registry.collider_shapes".lang
+        WorldRegistrySnapshotSources.VFX_MODULE_TYPES -> "$LANG.registry.vfx_modules".lang
+        WorldRegistrySnapshotSources.SOUND_FILTER_TYPES -> "$LANG.registry.sound_filters".lang
+        else -> registryId
+    }
+
+    private companion object {
+        const val STYLESHEET = "hollowengine:ui/styles/registry-warning.hss"
+    }
+}

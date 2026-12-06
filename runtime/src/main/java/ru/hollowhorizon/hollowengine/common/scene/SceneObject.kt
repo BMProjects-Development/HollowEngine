@@ -108,6 +108,7 @@ class SceneObject internal constructor(
     private var cachedWorldVersion: Int = 0
     private var inheritedVersion: Int = 0
     private var hasInheritedVersion: Boolean = false
+    private var authoredTransformBackup: TrsTransformF? = null
 
     internal val worldVersion: Int
         get() {
@@ -118,6 +119,7 @@ class SceneObject internal constructor(
     private val localTransformState = object : TrsTransformF() {
         override fun markDirty() {
             super.markDirty()
+            authoredTransformBackup = null
             worldTransformDirty = true
             if (isPersistent) markBranchChanged()
         }
@@ -138,11 +140,47 @@ class SceneObject internal constructor(
     /** Local transform of this scene object. Use transform methods or call markDirty() after changing its mutable vectors directly. */
     val localTransform: TrsTransformF get() = localTransformState
 
+    /**
+     * Authored local transform kept separate from transient runtime posing (animation, constraints, IK).
+     * Mutate [localTransform] for authored edits; do not mutate the returned transform directly.
+     */
+    val authoredLocalTransform: TrsTransformF
+        get() = authoredTransformBackup ?: localTransformState
+
+    internal val hasTransientPose: Boolean
+        get() = authoredTransformBackup != null
+
     internal fun markPoseDirty() {
         localTransformState.markPoseDirty()
     }
 
+    /** Captures the authored transform before an in-place transient pose write (animation, constraint, IK). */
+    internal fun ensureTransientPoseBackup() {
+        if (authoredTransformBackup == null) {
+            authoredTransformBackup = TrsTransformF().set(localTransformState)
+        }
+    }
+
+    /** Writes a transient runtime pose without mutating [authoredLocalTransform] or bumping scene revisions. */
+    internal fun setTransientPose(value: TrsTransformF) {
+        ensureTransientPoseBackup()
+        if (!localTransformState.hasSamePoseAs(value)) {
+            localTransformState.copyRuntime(value)
+        }
+    }
+
+    /** Restores [localTransform] to [authoredLocalTransform] and clears the transient pose layer. */
+    internal fun clearTransientPose() {
+        val authored = authoredTransformBackup ?: return
+        authoredTransformBackup = null
+        if (!localTransformState.hasSamePoseAs(authored)) {
+            localTransformState.copyRuntime(authored)
+        }
+    }
+
+    /** Resets [localTransform] to a rest/baseline transform without bumping scene revisions or keeping stale backups. */
     internal fun setRuntimeTransform(value: TrsTransformF) {
+        authoredTransformBackup = null
         if (!localTransformState.hasSamePoseAs(value)) {
             localTransformState.copyRuntime(value)
         }
@@ -456,6 +494,7 @@ class SceneObject internal constructor(
         failures.capture { observer?.onRemoved() }
         observer = null
         cachedWorldTransform = null
+        authoredTransformBackup = null
         worldTransformDirty = true
         clearBaselines()
         isRemoved = true

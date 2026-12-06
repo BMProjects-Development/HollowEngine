@@ -43,6 +43,7 @@ import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
+import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
 import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
 import ru.hollowhorizon.hollowengine.common.scene.applyTo
@@ -374,7 +375,7 @@ object TransformGizmoEditor {
 
     /** The selected node as the gizmo moves it, when it is on screen; made anew for each event. */
     private fun activeTarget(): EntryTarget? =
-        activeKey?.let(entries::get)?.takeIf { it.visible && it.working != null }?.let(::EntryTarget)
+        activeKey?.let(entries::get)?.takeIf { it.visible && it.editable && it.working != null }?.let(::EntryTarget)
 
     /**
      * A node of the world as the gizmo moves it. While a drag or a keyboard transform holds it, it is the node the
@@ -463,19 +464,27 @@ object TransformGizmoEditor {
         }
     }
 
-    private fun contextMenuItems(entryId: GizmoEntryId): List<UiDropdownItem> = listOf(
-        UiDropdownItem("Reset Transform", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/general.svg")) {
-            resetTransform(entryId)
-        },
-        UiDropdownItem("Copy Entity ID", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/copy.svg")) {
-            Minecraft.getInstance().keyboardHandler.clipboard = entryId.entityUuid.toString()
-            Minecraft.getInstance().player?.displayClientMessage(Component.literal("Entity id copied"), true)
-            contextMenuState = null
-        },
-        UiDropdownItem("Clear Selection", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/remove.svg")) {
-            clearSelection()
-        },
-    )
+    private fun contextMenuItems(entryId: GizmoEntryId): List<UiDropdownItem> = buildList {
+        if (entries[entryId]?.editable != false) {
+            add(
+                UiDropdownItem("Reset Transform", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/general.svg")) {
+                    resetTransform(entryId)
+                },
+            )
+        }
+        add(
+            UiDropdownItem("Copy Entity ID", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/copy.svg")) {
+                Minecraft.getInstance().keyboardHandler.clipboard = entryId.entityUuid.toString()
+                Minecraft.getInstance().player?.displayClientMessage(Component.literal("Entity id copied"), true)
+                contextMenuState = null
+            },
+        )
+        add(
+            UiDropdownItem("Clear Selection", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/remove.svg")) {
+                clearSelection()
+            },
+        )
+    }
 
     private fun drawGizmoLayer(scope: UiCanvasDrawScope) {
         if (!isEditorAvailable()) return
@@ -497,7 +506,7 @@ object TransformGizmoEditor {
         val active = activeKey?.let(entries::get)?.takeIf { it.visible }
         val sceneHost = activeSceneHost()
         if (active == null && sceneHost == null) return
-        session.draw(scope, active?.working?.let { EntryTarget(active) }, sceneHost)
+        session.draw(scope, active?.takeIf { it.editable }?.working?.let { EntryTarget(active) }, sceneHost)
     }
 
     /** Thinner bounding-box lines when the box is small/distant on screen. */
@@ -609,6 +618,7 @@ object TransformGizmoEditor {
             entry.entityId = host.id
             entry.target = target
             entry.visible = true
+            entry.editable = !SceneConstraintSolver.hasEffectiveConstraint(root)
             val dragging = draggingKey == entryId
             val display = displayResolved(entry, resolved, dragging)
             val bounds = worldBoundsOf(host, partialTick)
@@ -627,6 +637,7 @@ object TransformGizmoEditor {
             entry.worldObject = target
             entry.target = TransformGizmoTarget(TransformGizmoTargetType.TRANSFORM, "Object", TRANSFORM_ICON)
             entry.visible = true
+            entry.editable = target.sceneObjectOrNull?.let { !SceneConstraintSolver.hasEffectiveConstraint(it) } ?: true
             val dragging = draggingKey == entryId
             val resolved = ResolvedNodeTransform(WorldObjectEditing.gizmoTransform(target, partialTick), 0)
             val display = displayResolved(entry, resolved, dragging)
@@ -642,6 +653,7 @@ object TransformGizmoEditor {
             entry.part = part
             entry.target = TransformGizmoTarget(TransformGizmoTargetType.TRANSFORM, part.label, TRANSFORM_ICON)
             entry.visible = true
+            entry.editable = part.canEditTransform
             val dragging = draggingKey == entryId
             val display = displayResolved(entry, ResolvedNodeTransform(part.worldTransform(partialTick), 0), dragging)
             entry.updateFromResolved(display, buildGenericBounds(display.transform), dragging)
@@ -734,6 +746,7 @@ object TransformGizmoEditor {
     }
 
     private fun applyFromGizmo(entry: GizmoEntry, values: GizmoTransformValues) {
+        if (!entry.editable) return
         entry.part?.let { part ->
             if (values == entry.lastAppliedValues) return
             entry.lastAppliedValues = values
@@ -766,6 +779,7 @@ object TransformGizmoEditor {
         val level = Minecraft.getInstance().level ?: return
         val host = entry.entityId?.let(level::getEntity) ?: return
         val root = host.sceneObjectOrNull ?: return
+        if (SceneConstraintSolver.hasEffectiveConstraint(root)) return
         val normalized = pose.copyValidatedPoseTo(TrsTransformF()) ?: return
         val edit = SceneEdit.Pose(root.address, root.editPoseData(), SceneTreeData.writePose(normalized))
         if (!runCatching { edit.applyTo(root, syncOnly = true) }.getOrDefault(false)) return
@@ -776,6 +790,10 @@ object TransformGizmoEditor {
 
     private fun resetTransform(entryId: GizmoEntryId) {
         val entry = entries[entryId] ?: return
+        if (!entry.editable) {
+            contextMenuState = null
+            return
+        }
         entry.worldObject?.let { target ->
             WorldObjectEditing.resetRotationAndScale(target)
             refreshFromRuntime(entry)
@@ -799,6 +817,7 @@ object TransformGizmoEditor {
         var lastAppliedValues: GizmoTransformValues? = null
         var target: TransformGizmoTarget? = null
         var visible: Boolean = false
+        var editable: Boolean = true
         var lastResolved: ResolvedNodeTransform? = null
         var lastBounds: AABB? = null
         var lastAppliedTransform: TrsTransformF? = null

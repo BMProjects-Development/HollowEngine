@@ -41,7 +41,6 @@ class PoseTarget(
     private val masks = HashMap<BoneMask, Set<Int>>()
     private val animatedNodes = BitSet()
     private val fallbackMorphs = HashMap<Int, MorphState>()
-    private val plainRestTransforms = IdentityHashMap<SceneObject, TrsTransformF>()
     private val authoredClipCache = IdentityHashMap<AnimationAsset, AuthoredAnimationClip>()
 
     fun isNodeAnimated(index: Int): Boolean = index >= 0 && animatedNodes.get(index)
@@ -65,7 +64,7 @@ class PoseTarget(
 
     fun restTransformOf(node: SceneObject): TrsTransformF {
         if (node.modelSource != null) return node.restTransform
-        return plainRestTransforms.getOrPut(node) { TrsTransformF().set(node.localTransform) }
+        return node.authoredLocalTransform
     }
 
     /** Resolves a clip by local model name, virtual `model#clip` reference, or authored `.anim` asset id. */
@@ -136,15 +135,13 @@ class PoseTarget(
                     if (state.current.isNotEmpty()) state.base.copyInto(state.current)
                 }
             } else {
-                plainRestTransforms[node]?.let(node::setRuntimeTransform)
+                node.clearTransientPose()
             }
         }
     }
 
     /** Clears captured rest snapshots for non-model nodes (for example after authored edits). */
-    fun refreshPlainRestTransforms() {
-        plainRestTransforms.clear()
-    }
+    fun refreshPlainRestTransforms() = Unit
 
     private fun fallbackMorphState(nodeIndex: Int, node: SceneObject): MorphState? {
         fallbackMorphs[nodeIndex]?.let { return it }

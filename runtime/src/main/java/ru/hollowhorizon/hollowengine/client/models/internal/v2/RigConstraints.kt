@@ -131,6 +131,7 @@ private fun solveChain(
     val stretch = 1f + (solution.stretch - 1f) * weight
     if (stretch != 1f) {
         for (i in 1..links.lastIndex) {
+            links[i].ensureTransientPoseBackup()
             val pose = links[i].localTransform
             pose.translation.set(Vec3f(pose.translation) * stretch)
             links[i].markPoseDirty()
@@ -159,6 +160,7 @@ private fun solveChain(
 
     links.forEachIndexed { i, node ->
         val turn = solved[i] ?: return@forEachIndexed
+        node.ensureTransientPoseBackup()
         val pose = node.localTransform
         pose.rotation.set(original[i].mix(turn, weight).norm())
         node.markPoseDirty()
@@ -225,6 +227,7 @@ private fun stretchBranches(
         if (factor == 1f) continue
         bone.physicalChildren.forEach { child ->
             if (child === next || !child.acceptsPose || child.physicalChildren.any { it.modelSource != null }) return@forEach
+            child.ensureTransientPoseBackup()
             val transform = child.localTransform
             transform.translation.set(Vec3f(transform.translation) * scale)
             transform.scale.set(Vec3f(transform.scale) * scale)

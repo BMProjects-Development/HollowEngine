@@ -17,11 +17,13 @@ internal class SceneObjectGizmoTarget(
     private val document: HollowIdePrefabDocument,
     private val node: SceneObject,
 ) : GizmoTarget {
-    private val startLocal = TrsTransformF().set(node.localTransform)
+    private val startLocal = TrsTransformF().set(node.authoredLocalTransform)
     private val parentWorldRotation = node.parent?.let(::worldRotationOf) ?: QuatF.IDENTITY
     private val worldToParent = node.parent?.worldTransform?.let { parentMatrix ->
         MutableMat4f().takeIf(parentMatrix::invert)
     }
+
+    val isConstrained: Boolean get() = SceneConstraintSolver.hasEffectiveConstraint(node)
 
     override val values = GizmoTransformValues(
         Vec3f(node.worldTransform.getTranslation()),
@@ -30,6 +32,7 @@ internal class SceneObjectGizmoTarget(
     )
 
     override fun place(values: GizmoTransformValues, mode: GizmoEditMode) {
+        if (isConstrained) return
         val next = TrsTransformF().set(startLocal)
         when (mode) {
             GizmoEditMode.TRANSLATE -> {
@@ -54,12 +57,14 @@ internal class SceneObjectGizmoTarget(
     }
 
     override fun restore() {
+        if (isConstrained) return
         writePose(startLocal)
     }
 
-    override val canReset: Boolean get() = true
+    override val canReset: Boolean get() = !isConstrained
 
     override fun reset(mode: GizmoEditMode): Boolean {
+        if (isConstrained) return false
         val rest = node.modelSource?.restTransform
         val next = TrsTransformF().set(startLocal)
         when (mode) {
@@ -90,7 +95,7 @@ internal class SceneObjectGizmoTarget(
     override fun endEdit() = document.history.commit()
 
     private fun writePose(pose: TrsTransformF) {
-        if (node.isRemoved) return
+        if (node.isRemoved || isConstrained) return
         val normalized = pose.copyValidatedPoseTo(TrsTransformF()) ?: return
         document.edit(
             SceneEdit.Pose(node.address, node.editPoseData(), SceneTreeData.writePose(normalized)),

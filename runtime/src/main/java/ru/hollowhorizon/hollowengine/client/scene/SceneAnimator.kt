@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAsse
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
+import ru.hollowhorizon.hollowengine.common.models.resolveTarget
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.*
 
@@ -102,16 +103,7 @@ internal class SceneAnimator(
         configurePipeline(mount.sceneRoot, fallback)
     }
 
-    internal fun resolveTargetNode(): SceneObject? {
-        if (owner.isRemoved || owner.scene.isClosed) return null
-        val address = spec.target ?: return owner
-        val resolved = if (address.instanceId == SceneAddress.SELF) {
-            if (address.importedPath.isEmpty()) owner else owner.resolveRelative(address.importedPath)
-        } else {
-            owner.scene.resolve(address)
-        }
-        return resolved?.takeUnless { it.isRemoved }
-    }
+    internal fun resolveTargetNode(): SceneObject? = spec.resolveTarget(owner)
 
     internal fun isDriving(target: SceneObject): Boolean = active && boundTarget === target && !target.isRemoved
 

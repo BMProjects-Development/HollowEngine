@@ -27,6 +27,7 @@ import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.entities.objects.*
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
@@ -298,6 +299,7 @@ object WorldObjectEditing {
 
     /** Moves the object to where the gizmo left it. */
     internal fun applyGizmo(target: WorldObjectEntity, values: GizmoTransformValues) {
+        if (target.sceneObjectOrNull?.let(SceneConstraintSolver::hasEffectiveConstraint) == true) return
         val next = WorldObjectTransform(
             position = Vector3d(
                 values.translation.x.toDouble(),
@@ -311,6 +313,7 @@ object WorldObjectEditing {
 
     /** Clears the object's own rotation and scale, keeping its position in the world. */
     internal fun resetRotationAndScale(target: WorldObjectEntity) {
+        if (target.sceneObjectOrNull?.let(SceneConstraintSolver::hasEffectiveConstraint) == true) return
         val before = WorldObjectHistory.capture(target)
         val offset = before.localTransform.translation
         val worldOrigin = Vector3d(

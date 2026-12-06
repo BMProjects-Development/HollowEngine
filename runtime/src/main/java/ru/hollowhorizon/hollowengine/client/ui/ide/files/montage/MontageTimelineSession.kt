@@ -1075,6 +1075,7 @@ internal class MontageTimelineSession(
         is Sound -> Color("70BCD8")
         is Decal -> Color("C77DDB")
         is Collider -> Color("E05A5A")
+        is ChildOf -> Color("E6A94F")
         is IkChain -> Color("4FD1FF")
         is UiPanel -> Color("5FB3E6")
         else -> EventColor

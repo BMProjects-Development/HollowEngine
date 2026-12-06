@@ -85,7 +85,7 @@ class ManagedSound internal constructor(
         private set
 
     private val efx = SoundEfxChain()
-    private var appliedFilters: List<SoundFilterSpec>? = null
+    private var appliedFilters: List<SoundFilter>? = null
     private var channel: ChannelAccess.ChannelHandle? = null
     private var executor: Executor? = null
 

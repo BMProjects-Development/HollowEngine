@@ -140,6 +140,7 @@ fun applyAnimationPose(
         val runtimeNode = nodes[nodeIndex] ?: return@forEach
         if (!target.acceptsPose(runtimeNode)) return@forEach
         target.markNodeAnimated(nodeIndex)
+        runtimeNode.ensureTransientPoseBackup()
         val transform = runtimeNode.localTransform
         val base = target.restTransformOf(runtimeNode)
         val reference = referencePose?.get(nodeIndex)

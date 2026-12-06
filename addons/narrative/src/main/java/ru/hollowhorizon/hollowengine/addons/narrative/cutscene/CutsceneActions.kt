@@ -2,16 +2,18 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
 import kotlinx.serialization.Serializable
 import net.minecraft.core.BlockPos
+import net.minecraft.resources.ResourceKey
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
+import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
-import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneAnchor
-import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneAnchorKind
-import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneCameraSystem
-import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneStorage
+import ru.hollowhorizon.hollowengine.common.entities.objects.registry.WorldObjectRecord
+import ru.hollowhorizon.hollowengine.common.entities.objects.registry.WorldObjectRef
+import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjectsOrNull
 import ru.hollowhorizon.hollowengine.common.network.HollowAddonPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
+import java.util.UUID
 
 fun Player.playCutscene(path: String, loop: Boolean = false) {
     sendCutscene(path, loop, CutsceneAnchor.WHERE_RECORDED)
@@ -64,10 +66,98 @@ fun Player.playCutsceneNear(
         path, loop,
         CutsceneAnchor(
             kind = CutsceneAnchorKind.ENTITY,
+            x = target.x.toFloat(),
+            y = target.y.toFloat(),
+            z = target.z.toFloat(),
+            yaw = target.yRot,
             entityId = target.id,
+            entityUuid = target.uuid.toString(),
+            hasFallbackPosition = true,
             follow = follow,
             rotate = rotate,
         ),
+    )
+}
+
+/**
+ * Plays the cutscene anchored to a world object handle, using its live entity when loaded or falling back to its
+ * indexed [WorldObjectRecord] position without forcing chunk loads. Returns `false` if unknown or in another dimension.
+ */
+fun Player.playCutsceneNear(
+    path: String,
+    target: WorldObjectRef,
+    loop: Boolean = false,
+    follow: Boolean = true,
+    rotate: Boolean = true,
+): Boolean = playCutsceneNear(path, target.uuid, loop, follow, rotate)
+
+/**
+ * Plays the cutscene anchored to [targetUuid], using the live entity in the player's level when loaded or falling
+ * back to indexed [WorldObjectRecord] metadata without forcing chunk loads. Returns `false` if unknown or in another dimension.
+ */
+fun Player.playCutsceneNear(
+    path: String,
+    targetUuid: UUID,
+    loop: Boolean = false,
+    follow: Boolean = true,
+    rotate: Boolean = true,
+): Boolean {
+    val serverPlayer = this as? ServerPlayer ?: return false
+    val level = serverPlayer.serverLevel()
+    val objects = serverPlayer.server.worldObjectsOrNull
+    val liveEntity = objects?.loadedEntity(targetUuid)?.takeIf { it.level() === level }
+        ?: level.getEntity(targetUuid)?.takeIf { !it.isRemoved }
+    val record = if (liveEntity == null) objects?.record(targetUuid) else null
+    val anchor = resolveCutsceneEntityAnchor(
+        targetUuid = targetUuid,
+        playerDimension = level.dimension(),
+        loadedEntityId = liveEntity?.id,
+        loadedPosition = liveEntity?.position(),
+        loadedYaw = liveEntity?.yRot,
+        indexedRecord = record,
+        follow = follow,
+        rotate = rotate,
+    ) ?: return false
+    sendCutscene(path, loop, anchor)
+    return true
+}
+
+internal fun resolveCutsceneEntityAnchor(
+    targetUuid: UUID,
+    playerDimension: ResourceKey<Level>,
+    loadedEntityId: Int?,
+    loadedPosition: Vec3?,
+    loadedYaw: Float?,
+    indexedRecord: WorldObjectRecord?,
+    follow: Boolean = true,
+    rotate: Boolean = true,
+): CutsceneAnchor? {
+    if (loadedEntityId != null && loadedPosition != null) {
+        return CutsceneAnchor(
+            kind = CutsceneAnchorKind.ENTITY,
+            x = loadedPosition.x.toFloat(),
+            y = loadedPosition.y.toFloat(),
+            z = loadedPosition.z.toFloat(),
+            yaw = loadedYaw ?: 0f,
+            entityId = loadedEntityId,
+            entityUuid = targetUuid.toString(),
+            hasFallbackPosition = true,
+            follow = follow,
+            rotate = rotate,
+        )
+    }
+    val record = indexedRecord?.takeIf { it.dimension == playerDimension } ?: return null
+    return CutsceneAnchor(
+        kind = CutsceneAnchorKind.ENTITY,
+        x = record.position.x.toFloat(),
+        y = record.position.y.toFloat(),
+        z = record.position.z.toFloat(),
+        yaw = 0f,
+        entityId = -1,
+        entityUuid = targetUuid.toString(),
+        hasFallbackPosition = true,
+        follow = follow,
+        rotate = rotate,
     )
 }
 

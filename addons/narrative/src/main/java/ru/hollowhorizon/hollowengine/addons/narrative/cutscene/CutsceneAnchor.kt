@@ -3,7 +3,9 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 import kotlinx.serialization.Serializable
 import net.minecraft.client.Minecraft
 import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -62,6 +64,8 @@ data class CutsceneAnchor(
     val z: Float = 0f,
     val yaw: Float = 0f,
     val entityId: Int = -1,
+    val entityUuid: String = "",
+    val hasFallbackPosition: Boolean = false,
     val rotate: Boolean = true,
     val follow: Boolean = false,
 ) {
@@ -81,9 +85,46 @@ object CutsceneAnchors {
         }
 
         CutsceneAnchorKind.ENTITY -> {
-            val entity = anchor.entityId.takeIf { it >= 0 }?.let { Minecraft.getInstance().level?.getEntity(it) }
-            if (entity == null) origin.frame else frame(origin, entity, anchor.rotate)
+            val level = Minecraft.getInstance().level
+            val entity = if (level == null) {
+                null
+            } else {
+                resolveAnchoredEntity(
+                    anchor = anchor,
+                    findById = level::getEntity,
+                    findByUuid = { uuid -> WorldObjects.find(level, uuid) },
+                    uuidOf = Entity::getUUID,
+                )
+            }
+            resolveEntityAnchor(origin, anchor, entity)
         }
+    }
+
+    internal fun <E : Any> resolveAnchoredEntity(
+        anchor: CutsceneAnchor,
+        findById: (Int) -> E?,
+        findByUuid: (UUID) -> E?,
+        uuidOf: (E) -> UUID,
+    ): E? {
+        val expectedUuid = anchor.entityUuid.takeIf { it.isNotEmpty() }
+            ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        if (anchor.entityId >= 0) {
+            val byId = findById(anchor.entityId)
+            if (byId != null && (expectedUuid == null || uuidOf(byId) == expectedUuid)) {
+                return byId
+            }
+        }
+        return expectedUuid?.let(findByUuid)
+    }
+
+    internal fun resolveEntityAnchor(
+        origin: CutsceneOrigin,
+        anchor: CutsceneAnchor,
+        entity: Entity?,
+    ): CutsceneFrame = when {
+        entity != null -> frame(origin, entity, anchor.rotate)
+        anchor.hasFallbackPosition -> frame(origin, Vec3f(anchor.x, anchor.y, anchor.z), anchor.yaw, anchor.rotate)
+        else -> origin.frame
     }
 
     fun follows(anchor: CutsceneAnchor): Boolean = when (anchor.kind) {
