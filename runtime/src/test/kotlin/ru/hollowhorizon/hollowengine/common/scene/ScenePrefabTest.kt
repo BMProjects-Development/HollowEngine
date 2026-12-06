@@ -77,7 +77,7 @@ class ScenePrefabTest {
             val first = original.attach(Label("first"))
             val second = original.attach(Label("second"))
             val behavior = original.attach(Behavior("initial"))
-            val marker = original.create("marker").also { it.localTransform.translate(2f, 0f, 0f) }
+            val marker = original.create("marker").also { it.persistedTransform.translate(2f, 0f, 0f) }
 
             val initial = roundTrip(original)
             original.setComponent(first, Label("edited"))
@@ -119,7 +119,7 @@ class ScenePrefabTest {
             val template = scene.create("template")
             template.importChild("hand")
             val authored = template.importChild("hand")
-            authored.setRestTransformOverride(TrsTransformF().translate(3f, 0f, 0f))
+            authored.persistedTransform.set(TrsTransformF().translate(3f, 0f, 0f))
             val label = authored.attach(Label("held object"))
             val prefab = roundTrip(template)
 

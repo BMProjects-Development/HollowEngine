@@ -49,7 +49,7 @@ internal fun HollowIdePrefabDocument.createVfxBranch(
 internal fun HollowIdePrefabDocument.cloneVfxBranch(parent: SceneObject, source: SceneObject): SceneObject {
     val taken = parent.children.mapTo(HashSet()) { it.name }
     val name = uniqueName(source.name, taken)
-    val pose = TrsTransformF().set(source.localTransform)
+    val pose = TrsTransformF().set(source.persistedTransformOrNull ?: source.localTransform)
     val created = addNode(parent, name, pose, source.enabled)
     val oldSettingsId = VfxBranch.settingsBinding(source)
     val newSettingsId = oldSettingsId?.let { UUID.randomUUID() }

@@ -286,7 +286,7 @@ class SceneEditTest {
                 val joint = root.importChild("joint")
                 val component = joint.attach(Visible(1))
                 joint.setEnabled(false)
-                joint.setRestTransformOverride(TrsTransformF().translate(2f, 1f, 0f))
+                joint.persistedTransform.set(TrsTransformF().translate(2f, 1f, 0f))
                 val replica = client.create("root", checkNotNull(root.createdId))
                 val first = replica.importChild("joint")
                 val second = replica.importChild("joint")
@@ -299,7 +299,7 @@ class SceneEditTest {
 
                 joint.detach(component)
                 joint.setEnabled(true)
-                joint.setRestTransformOverride(null)
+                joint.resetPersistedTransform()
                 SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
                 assertTrue(second.enabled)
                 assertNull(second.component(component))
@@ -503,11 +503,11 @@ class SceneEditTest {
             var saveEvents = 0
             scene.onChanged.register { if (it.persistent) saveEvents++ }
 
-            scene.saving.muted { bone.localTransform.set(TrsTransformF().translate(2f, 0f, 0f)) }
+            bone.localTransform.set(TrsTransformF().translate(2f, 0f, 0f))
             assertEquals(2f, bone.worldTransform.getTranslation().x)
             assertEquals(0, saveEvents)
 
-            bone.setRestTransformOverride(TrsTransformF().translate(0f, 5f, 0f))
+            bone.persistedTransform.set(TrsTransformF().translate(0f, 5f, 0f))
             assertTrue(saveEvents > 0)
         }
     }

@@ -140,13 +140,11 @@ fun applyAnimationPose(
         val reference = referencePose?.get(nodeIndex)
         val boneWeight = clampedWeight * bonePose.cover.coerceIn(0f, 1f)
 
-        runtimeNode.scene.saving.muted {
-            when (blendMode) {
-                LayerBlendMode.Override -> transform.applyOverride(bonePose, base, boneWeight)
-                LayerBlendMode.Additive -> transform.applyAdditive(bonePose, reference, boneWeight)
-            }
-            transform.markDirty()
+        when (blendMode) {
+            LayerBlendMode.Override -> transform.applyOverride(bonePose, base, boneWeight)
+            LayerBlendMode.Additive -> transform.applyAdditive(bonePose, reference, boneWeight)
         }
+        transform.markDirty()
 
         bonePose.weights?.let { weights ->
             target.applyMorphWeights(nodeIndex, weights, reference?.weights, blendMode, boneWeight)

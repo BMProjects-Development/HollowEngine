@@ -121,44 +121,42 @@ object SceneConstraintSolver {
         val detectedCycles = ArrayList<ChildOfCycle>()
         var evaluatedCount = 0
 
-        scene.saving.muted {
-            for (scc in sccs) {
-                if (scc.size == 1) {
-                    val node = scc[0]
-                    val skipped = selfCyclic[node]
-                    if (skipped != null) detectedCycles += ChildOfCycle(scc)
-                    val safe = activeMap.getValue(node).lastOrNull { skipped == null || it.id !in skipped }
-                    if (safe != null && applyConstraint(node, safe)) evaluatedCount++
-                } else {
-                    detectedCycles += ChildOfCycle(scc)
-                    val cycleSet = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
-                    cycleSet.addAll(scc)
-                    val remaining = ArrayList<SceneObject>(scc.size)
-                    val safeByMember = IdentityHashMap<SceneObject, BoundConstraint>(scc.size)
-                    for (member in scc) {
-                        val skipped = selfCyclic[member]
-                        val safe = activeMap.getValue(member).lastOrNull { bound ->
-                            (skipped == null || bound.id !in skipped) && !touchesAny(bound.target, cycleSet)
-                        } ?: continue
-                        remaining += member
-                        safeByMember[member] = safe
-                    }
+        for (scc in sccs) {
+            if (scc.size == 1) {
+                val node = scc[0]
+                val skipped = selfCyclic[node]
+                if (skipped != null) detectedCycles += ChildOfCycle(scc)
+                val safe = activeMap.getValue(node).lastOrNull { skipped == null || it.id !in skipped }
+                if (safe != null && applyConstraint(node, safe)) evaluatedCount++
+            } else {
+                detectedCycles += ChildOfCycle(scc)
+                val cycleSet = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
+                cycleSet.addAll(scc)
+                val remaining = ArrayList<SceneObject>(scc.size)
+                val safeByMember = IdentityHashMap<SceneObject, BoundConstraint>(scc.size)
+                for (member in scc) {
+                    val skipped = selfCyclic[member]
+                    val safe = activeMap.getValue(member).lastOrNull { bound ->
+                        (skipped == null || bound.id !in skipped) && !touchesAny(bound.target, cycleSet)
+                    } ?: continue
+                    remaining += member
+                    safeByMember[member] = safe
+                }
 
-                    if (remaining.isEmpty()) continue
+                if (remaining.isEmpty()) continue
 
-                    val subSet =
-                        Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>()).apply { addAll(remaining) }
-                    val subAdj = IdentityHashMap<SceneObject, LinkedHashSet<SceneObject>>(remaining.size)
-                    for (member in remaining) {
-                        val deps = LinkedHashSet<SceneObject>()
-                        collectAncestorDeps(member.physicalParent, subSet, deps)
-                        subAdj[member] = deps
-                    }
-                    for (sub in tarjanSccs(remaining, subAdj)) {
-                        if (sub.size != 1) continue
-                        val member = sub[0]
-                        if (applyConstraint(member, safeByMember.getValue(member))) evaluatedCount++
-                    }
+                val subSet =
+                    Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>()).apply { addAll(remaining) }
+                val subAdj = IdentityHashMap<SceneObject, LinkedHashSet<SceneObject>>(remaining.size)
+                for (member in remaining) {
+                    val deps = LinkedHashSet<SceneObject>()
+                    collectAncestorDeps(member.physicalParent, subSet, deps)
+                    subAdj[member] = deps
+                }
+                for (sub in tarjanSccs(remaining, subAdj)) {
+                    if (sub.size != 1) continue
+                    val member = sub[0]
+                    if (applyConstraint(member, safeByMember.getValue(member))) evaluatedCount++
                 }
             }
         }

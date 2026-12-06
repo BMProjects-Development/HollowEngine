@@ -15,7 +15,7 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneObject
  *
  * Drives base animation, registered extra layers/montage contributors, `.anim` scene effects (`scenePlayer`),
  * `ChildOf` constraints, authored rig constraints, and IK via [PosePipeline], mutating [SceneObject.localTransform]
- * directly inside `scene.saving.muted { ... }`.
+ * directly without modifying [SceneObject.persistedTransformOrNull].
  */
 internal class NodePoseDriver(
     val animator: ModelAnimator = ModelAnimator(),
@@ -101,11 +101,9 @@ internal class NodePoseDriver(
     ) {
         if (root.isRemoved || root.scene.isClosed) return
         if (updateRenderFrame && !force && posedFrame == frame) return
-        root.scene.saving.muted {
-            val pending = prepareAndReset(root, context, frame, model, force, updateRenderFrame) ?: return@muted
-            pipeline.evaluateRange(pending.poseTarget, pending.context)
-            completePose(pending, hasLiveEffects = false)
-        }
+        val pending = prepareAndReset(root, context, frame, model, force, updateRenderFrame) ?: return
+        pipeline.evaluateRange(pending.poseTarget, pending.context)
+        completePose(pending, hasLiveEffects = false)
     }
 
     internal fun prepareAndReset(

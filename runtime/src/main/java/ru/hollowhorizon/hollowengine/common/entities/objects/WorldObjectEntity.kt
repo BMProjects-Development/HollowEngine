@@ -224,7 +224,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         }
         val safeScale = Vec3f(sanitizeScale(scale.x), sanitizeScale(scale.y), sanitizeScale(scale.z))
         TrsTransformF().setCompositionOf(Vec3f(translation), normalizedQuat, safeScale)
-            .copyValidatedPoseTo(root.localTransform)
+            .copyValidatedPoseTo(root.persistedTransform)
     }
 
     private fun sanitizeScale(value: Float): Float =

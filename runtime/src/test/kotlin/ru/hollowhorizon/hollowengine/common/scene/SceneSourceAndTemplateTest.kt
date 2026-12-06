@@ -62,7 +62,7 @@ class SceneSourceAndTemplateTest {
         val turretId = "$namespace:turret".rl
         stored[turretId] = capturePrefab { root ->
             val barrel = root.create("barrel")
-            barrel.localTransform.translate(0f, 1f, 0f)
+            barrel.persistedTransform.translate(0f, 1f, 0f)
             barrel.attach(Mesh(BuiltInMeshIds.CUBE), barrelMeshId)
         }
 
@@ -83,7 +83,7 @@ class SceneSourceAndTemplateTest {
             // Reloading after the prefab asset changes updates defaults and adds new children while preserving overrides.
             stored[turretId] = capturePrefab { root ->
                 val updatedBarrel = root.create("barrel")
-                updatedBarrel.localTransform.translate(0f, 1f, 0f)
+                updatedBarrel.persistedTransform.translate(0f, 1f, 0f)
                 updatedBarrel.attach(Mesh(BuiltInMeshIds.SPHERE), barrelMeshId)
                 root.create("scope")
             }

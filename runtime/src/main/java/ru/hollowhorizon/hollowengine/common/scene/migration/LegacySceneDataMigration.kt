@@ -37,7 +37,7 @@ internal fun applyLegacySceneComponents(root: SceneObject, data: CompoundTag, sy
             val nodeId = UUID.nameUUIDFromBytes("placement:${root.createdId}:$id".toByteArray(Charsets.UTF_8))
             val name = "effect_$id"
             val child = root.children.firstOrNull { it.createdId == nodeId } ?: root.create(name, nodeId)
-            child.localTransform.set(placement.localTransform())
+            child.persistedTransform.set(placement.localTransform())
             child
         } else null
         if (effect.isNotEmpty()) {

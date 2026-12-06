@@ -2,14 +2,32 @@ package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import java.util.IdentityHashMap
-import java.util.UUID
+import java.util.*
 
 internal data class DefaultComponent(val value: Any, val enabled: Boolean)
 
+internal class PersistedTransform(
+    private val node: SceneObject,
+    initial: TrsTransformF,
+) : TrsTransformF() {
+    internal var active: Boolean = false
+
+    init {
+        translation.set(initial.translation)
+        rotation.set(initial.rotation)
+        scale.set(initial.scale)
+        super.markDirty()
+    }
+
+    override fun markDirty() {
+        super.markDirty()
+        node.onPersistedTransformChanged(this)
+    }
+}
+
 /**
- * Provenance and baseline-default tracking for nodes populated from a prefab or model asset.
- * Stored once per scene in [SceneNodeBaselines] and pruned whenever a node returns to plain authored state.
+ * Provenance, prefab-default, and persisted-transform tracking for scene nodes.
+ * Stored once per scene in [SceneNodeBaselines] and pruned whenever a node returns to plain default state.
  */
 internal class MountedNodeBaseline {
     var defaultComponents: MutableMap<UUID, DefaultComponent>? = null
@@ -17,17 +35,11 @@ internal class MountedNodeBaseline {
     var enclosingImportedChildren: MutableSet<SceneObject>? = null
     var enclosingDefaultComponents: MutableSet<UUID>? = null
     var defaultEnabled: Boolean = true
-    var defaultRestTransform: TrsTransformF? = null
-    var restTransformOverride: TrsTransformF? = null
+    var prefabTransform: TrsTransformF? = null
+    var persistedTransform: PersistedTransform? = null
 
     fun isEmpty(): Boolean =
-        defaultComponents == null &&
-            removedDefaults == null &&
-            enclosingImportedChildren == null &&
-            enclosingDefaultComponents == null &&
-            defaultEnabled &&
-            defaultRestTransform == null &&
-            restTransformOverride == null
+        defaultComponents == null && removedDefaults == null && enclosingImportedChildren == null && enclosingDefaultComponents == null && defaultEnabled && prefabTransform == null && persistedTransform == null
 }
 
 internal class SceneNodeBaselines : AutoCloseable {
@@ -35,8 +47,7 @@ internal class SceneNodeBaselines : AutoCloseable {
 
     operator fun get(node: SceneObject): MountedNodeBaseline? = byNode[node]
 
-    fun getOrCreate(node: SceneObject): MountedNodeBaseline =
-        byNode.getOrPut(node, ::MountedNodeBaseline)
+    fun getOrCreate(node: SceneObject): MountedNodeBaseline = byNode.getOrPut(node, ::MountedNodeBaseline)
 
     fun prune(node: SceneObject) {
         val entry = byNode[node] ?: return
@@ -120,29 +131,80 @@ internal var SceneObject.enclosingDefaultComponents: MutableSet<UUID>?
 internal val SceneObject.defaultEnabled: Boolean
     get() = baselineOrNull()?.defaultEnabled ?: true
 
-internal val SceneObject.defaultRestTransform: TrsTransformF?
-    get() = baselineOrNull()?.defaultRestTransform
+internal val SceneObject.prefabTransform: TrsTransformF?
+    get() = baselineOrNull()?.prefabTransform
 
-internal val SceneObject.restTransformOverride: TrsTransformF?
-    get() = baselineOrNull()?.restTransformOverride
+internal fun SceneObject.baseTransformOrNull(): TrsTransformF? = prefabTransform ?: modelSource?.restTransform
 
-internal fun SceneObject.isRestTransformOverridden(): Boolean {
-    val baseline = baselineOrNull() ?: return false
-    val override = baseline.restTransformOverride ?: return false
-    val base = baseline.defaultRestTransform ?: modelSource?.restTransform
-    return base == null || !override.hasSamePoseAs(base)
+internal fun SceneObject.baseTransform(): TrsTransformF = baseTransformOrNull() ?: IDENTITY_TRANSFORM
+
+private fun SceneObject.matchesBaseTransform(transform: TrsTransformF): Boolean {
+    val base = baseTransformOrNull()
+    return if (base != null) transform.hasSamePoseAs(base) else transform.hasIdentityPose()
 }
 
-internal fun SceneObject.removeDefaultComponentInMutation(id: UUID, failures: SceneFailures) {
-    val previousDefault = defaultComponents?.remove(id)
-    if (defaultComponents?.isEmpty() == true) defaultComponents = null
-    removedDefaults?.let { removed ->
-        if (removed.remove(id) && removed.isEmpty()) removedDefaults = null
+internal fun SceneObject.getPersistedTransformOrNull(): TrsTransformF? {
+    val persisted = baselineOrNull()?.persistedTransform ?: return null
+    if (!persisted.active || matchesBaseTransform(persisted)) return null
+    return persisted
+}
+
+internal fun SceneObject.getOrCreatePersistedTransform(): TrsTransformF {
+    checkAttached()
+    val baseline = ensureBaseline()
+    val existing = baseline.persistedTransform
+    if (existing != null) return existing
+    return PersistedTransform(this, baseTransform()).also { baseline.persistedTransform = it }
+}
+
+internal fun SceneObject.clearPersistedTransform() {
+    checkAttached()
+    val baseline = baselineOrNull()
+    val existing = baseline?.persistedTransform
+    val wasActive = existing?.active == true
+    if (existing != null) {
+        existing.active = false
+        baseline.persistedTransform = null
+        pruneBaseline()
     }
-    val current = if (isPersistent) persistedComponent(id) else component(id)
-    val currentEnabled = if (isPersistent) persistedComponentEnabled(id) else componentEnabled(id)
-    if (previousDefault != null && current == previousDefault.value && currentEnabled == previousDefault.enabled) {
-        removeComponentInMutation(id, failures)
+    val effective = baseTransform()
+    if (!localTransform.hasSamePoseAs(effective)) localTransform.set(effective)
+    if (wasActive && isPersistent) {
+        scene.notifyChanged(SceneChangedEvent.Kind.TRANSFORM, persistent = true, node = this)
+    }
+}
+
+internal fun SceneObject.onPersistedTransformChanged(transform: PersistedTransform) {
+    if (isRemoved || scene.isClosed) return
+    val baseline = baselineOrNull()
+    if (matchesBaseTransform(transform)) {
+        val wasActive = transform.active
+        transform.active = false
+        if (baseline?.persistedTransform === transform) {
+            baseline.persistedTransform = null
+            pruneBaseline()
+        }
+        val effective = baseTransform()
+        if (!localTransform.hasSamePoseAs(effective)) localTransform.set(effective)
+        if (wasActive && isPersistent) {
+            scene.notifyChanged(SceneChangedEvent.Kind.TRANSFORM, persistent = true, node = this)
+        }
+    } else {
+        transform.active = true
+        ensureBaseline().persistedTransform = transform
+        if (!localTransform.hasSamePoseAs(transform)) localTransform.set(transform)
+        if (isPersistent) {
+            scene.notifyChanged(SceneChangedEvent.Kind.TRANSFORM, persistent = true, node = this)
+        }
+    }
+}
+
+internal fun SceneObject.dropUnmodifiedPersistedCache() {
+    val baseline = baselineOrNull() ?: return
+    val existing = baseline.persistedTransform ?: return
+    if (!existing.active) {
+        baseline.persistedTransform = null
+        pruneBaseline()
     }
 }
 
@@ -158,43 +220,29 @@ internal fun SceneObject.setDefaultEnabled(value: Boolean) {
     if (enabled == previous) setEnabled(value)
 }
 
-internal fun SceneObject.setDefaultRestTransform(transform: TrsTransformF?) {
+internal fun SceneObject.setPrefabTransform(transform: TrsTransformF?) {
     checkAttached()
-    require(createdId == null && !isSynthetic) { "Default rest overrides require an imported scene object" }
+    require(createdId == null && !isSynthetic) { "Prefab transforms require an imported scene object" }
     if (transform == null) {
         baselineOrNull()?.let {
-            it.defaultRestTransform = null
+            it.prefabTransform = null
             pruneBaseline()
         }
     } else {
-        ensureBaseline().defaultRestTransform = TrsTransformF().set(transform)
+        ensureBaseline().prefabTransform = TrsTransformF().set(transform)
     }
-    if (baselineOrNull()?.restTransformOverride == null) {
-        val effective = defaultRestTransform ?: modelSource?.restTransform ?: IDENTITY_TRANSFORM
+    val baseline = baselineOrNull()
+    val persisted = baseline?.persistedTransform
+    if (persisted != null && (!persisted.active || matchesBaseTransform(persisted))) {
+        persisted.active = false
+        baseline.persistedTransform = null
+        pruneBaseline()
+    }
+    if (persistedTransformOrNull == null) {
+        val effective = baseTransform()
         if (!localTransform.hasSamePoseAs(effective)) localTransform.set(effective)
     }
     scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = isPersistent, node = this)
-}
-
-internal fun SceneObject.setRestTransformOverride(transform: TrsTransformF?) = scene.mutate {
-    checkAttached()
-    require(createdId == null && !isSynthetic) { "Rest overrides require an imported scene object" }
-    val base = defaultRestTransform ?: modelSource?.restTransform
-    if (transform == null || (base != null && transform.hasSamePoseAs(base))) {
-        val hadOverride = baselineOrNull()?.restTransformOverride != null
-        baselineOrNull()?.let {
-            it.restTransformOverride = null
-            pruneBaseline()
-        }
-        val effective = base ?: IDENTITY_TRANSFORM
-        val changed = !localTransform.hasSamePoseAs(effective)
-        if (changed) localTransform.set(effective)
-        else if (hadOverride && isPersistent) scene.saving.markChanged(SceneChangedEvent.Kind.TRANSFORM, this)
-    } else {
-        ensureBaseline().restTransformOverride = TrsTransformF().set(transform)
-        localTransform.set(transform)
-        if (isPersistent) scene.saving.markChanged(SceneChangedEvent.Kind.TRANSFORM, this)
-    }
 }
 
 internal fun SceneObject.defaultComponentEntry(id: UUID): DefaultComponent? = defaultComponents?.get(id)
@@ -230,7 +278,7 @@ internal fun SceneObject.setDefaultComponent(id: UUID, value: Any, enabled: Bool
     }
 }
 
-internal fun SceneObject.removeDefaultComponent(id: UUID) {
+internal fun SceneObject.removeDefaultComponent(id: UUID, failures: SceneFailures? = null) {
     val previousDefault = defaultComponents?.remove(id)
     if (defaultComponents?.isEmpty() == true) defaultComponents = null
     removedDefaults?.let { removed ->
@@ -239,7 +287,8 @@ internal fun SceneObject.removeDefaultComponent(id: UUID) {
     val current = if (isPersistent) persistedComponent(id) else component(id)
     val currentEnabled = if (isPersistent) persistedComponentEnabled(id) else componentEnabled(id)
     if (previousDefault != null && current == previousDefault.value && currentEnabled == previousDefault.enabled) {
-        detachInternal(id, recordDefaultRemoval = false)
+        if (failures != null) removeComponentInMutation(id, failures)
+        else detachInternal(id, recordDefaultRemoval = false)
     }
 }
 

@@ -133,7 +133,7 @@ internal object SceneBranchTransfer {
 
         val sourceParentAddress = sourceParent.address
         val sourceName = branch.name
-        val sourceLocalPose = TrsTransformF().set(branch.localTransform)
+        val sourceLocalPose = TrsTransformF().set(branch.persistedTransformOrNull ?: branch.localTransform)
         val targetLocalPose = explicitLocalPose?.let { TrsTransformF().set(it) } ?: computeLocalPoseInTarget(
             sourcePosition,
             branch.worldTransform,
@@ -184,7 +184,7 @@ internal object SceneBranchTransfer {
         val sourceParent = branch.parent ?: return null
         val sourceParentAddress = sourceParent.address
         val sourceName = branch.name
-        val sourceLocalPose = TrsTransformF().set(branch.localTransform)
+        val sourceLocalPose = TrsTransformF().set(branch.persistedTransformOrNull ?: branch.localTransform)
         val extractedPlacement = computeExtractedPlacement(sourcePosition, branch.worldTransform)
         val full = SceneTreeData.writeNode(branch, syncOnly = false)
 

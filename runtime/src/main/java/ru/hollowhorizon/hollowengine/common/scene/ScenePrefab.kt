@@ -331,9 +331,12 @@ class ScenePrefab private constructor(
                             }
                             op.pose?.let { raw ->
                                 val pose = requireNotNull(SceneTreeData.readPose(raw)) { "Invalid prefab pose" }
-                                val prevPose = TrsTransformF().set(node.localTransform)
-                                rollback.addFirst { node.localTransform.set(prevPose) }
-                                node.localTransform.set(pose)
+                                val prevPersisted = node.persistedTransformOrNull?.let { TrsTransformF().set(it) }
+                                rollback.addFirst {
+                                    if (prevPersisted != null) node.persistedTransform.set(prevPersisted)
+                                    else node.resetPersistedTransform()
+                                }
+                                node.persistedTransform.set(pose)
                             }
                             if (node.enabled != op.enabled) {
                                 if (op.enabled) pendingActivations += node
@@ -349,17 +352,12 @@ class ScenePrefab private constructor(
                         is PrefabOp.SetPose -> {
                             val node = lookupOverrideTarget(op.path, "SetPose") ?: continue
                             val pose = requireNotNull(SceneTreeData.readPose(op.pose)) { "Invalid prefab pose" }
-                            val prevTransform = TrsTransformF().set(node.localTransform)
-                            val prevOverridden = node.createdId == null && node.isRestTransformOverridden()
+                            val prevPersisted = node.persistedTransformOrNull?.let { TrsTransformF().set(it) }
                             rollback.addFirst {
-                                if (node.createdId == null) {
-                                    node.setRestTransformOverride(if (prevOverridden) prevTransform else null)
-                                } else {
-                                    node.localTransform.set(prevTransform)
-                                }
+                                if (prevPersisted != null) node.persistedTransform.set(prevPersisted)
+                                else node.resetPersistedTransform()
                             }
-                            if (node.createdId == null) node.setRestTransformOverride(pose)
-                            else node.localTransform.set(pose)
+                            node.persistedTransform.set(pose)
                         }
 
                         is PrefabOp.SetEnabled -> {

@@ -91,7 +91,7 @@ class SceneTreeUnifiedAndObjectTest {
             val root = serverScene.create("entity")
             root.setSceneSource(SceneSource(rootId.toString()))
             val mount = assertNotNull(root.importedChild(ScenePathSegment("Mount")))
-            mount.setRestTransformOverride(TrsTransformF().apply { translation.set(Vec3f(1f, 2f, 3f)) })
+            mount.persistedTransform.set(TrsTransformF().apply { translation.set(Vec3f(1f, 2f, 3f)) })
             mount.setEnabled(false)
             mount.detach(removedCompId)
 

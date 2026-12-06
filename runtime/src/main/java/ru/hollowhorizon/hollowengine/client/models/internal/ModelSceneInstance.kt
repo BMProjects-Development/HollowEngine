@@ -115,10 +115,11 @@ class ModelSceneInstance private constructor(
             }
             if ((node.modelSource as? NodeDefinition)?.visible != definition.visible) node.isVisible = definition.visible
             node.setModelSource(definition)
-            if (!node.isRestTransformOverridden() &&
-                node.defaultRestTransform == null &&
+            if (node.persistedTransformOrNull == null &&
+                node.prefabTransform == null &&
                 !node.localTransform.hasSamePoseAs(definition.baseTransform)
             ) {
+                node.dropUnmodifiedPersistedCache()
                 node.localTransform.set(definition.baseTransform)
             }
             next[definition.index] = node
@@ -160,9 +161,7 @@ class ModelSceneInstance private constructor(
     fun applyAuthoredConstraints() {
         if (authoredConstraintsApplied) return
         val currentTarget = poseTarget()
-        root.scene.saving.muted {
-            model.constraints.forEach { it.apply(currentTarget) }
-        }
+        model.constraints.forEach { it.apply(currentTarget) }
         authoredConstraintsApplied = true
     }
 
@@ -172,9 +171,7 @@ class ModelSceneInstance private constructor(
         scaleMeshes: ((SceneObject, Vec3f) -> Unit)? = null,
     ) {
         applyAuthoredConstraints()
-        root.scene.saving.muted {
-            applyRigConstraintsToPose(poseNodes, context, grounding, scaleMeshes)
-        }
+        applyRigConstraintsToPose(poseNodes, context, grounding, scaleMeshes)
     }
 
     fun applyPose(

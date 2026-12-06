@@ -91,7 +91,7 @@ class VfxSceneHierarchyTest {
             assertEquals(3f, emitter.worldMatrix.m03, 1e-4f)
             assertTrue(runtime.particleCount >= 3)
 
-            bone.scene.saving.muted { bone.localTransform.set(TrsTransformF().translate(9f, 2f, 0f)) }
+            bone.localTransform.set(TrsTransformF().translate(9f, 2f, 0f))
             runtime.update(0.1f)
             assertEquals(9f, emitter.worldMatrix.m03, 1e-4f)
             assertEquals(2f, emitter.worldMatrix.m13, 1e-4f)

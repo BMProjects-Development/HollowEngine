@@ -249,7 +249,7 @@ internal object LegacyVfxMigration {
 
                 val child = parent.create(name, nodeId)
                 child.setEnabled(enabled)
-                child.localTransform.setCompositionOf(
+                child.persistedTransform.setCompositionOf(
                     transform.position,
                     eulerRotationXyz(transform.rotation),
                     transform.scale,

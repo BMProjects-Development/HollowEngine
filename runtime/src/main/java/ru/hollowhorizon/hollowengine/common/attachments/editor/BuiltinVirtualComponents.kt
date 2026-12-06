@@ -128,7 +128,7 @@ object BuiltinVirtualComponents {
     }
 
     private fun objectPlacement(entity: WorldObjectEntity): ObjectPlacement {
-        val local = entity.sceneObjectOrNull?.localTransform
+        val local = entity.sceneObjectOrNull?.let { it.persistedTransformOrNull ?: it.localTransform }
         val offset = local?.translation ?: Vec3f.ZERO
         return ObjectPlacement(
             position = Vec3d(entity.x + offset.x, entity.y + offset.y, entity.z + offset.z),
@@ -146,7 +146,7 @@ object BuiltinVirtualComponents {
             sanitizeScale(placement.scale.z),
         )
         TrsTransformF().setCompositionOf(Vec3f.ZERO, rotation, scale)
-            .copyValidatedPoseTo(entity.sceneObject.localTransform)
+            .copyValidatedPoseTo(entity.sceneObject.persistedTransform)
         EntityStateSync.markDirty(entity)
         entity.onComponentsChanged()
     }

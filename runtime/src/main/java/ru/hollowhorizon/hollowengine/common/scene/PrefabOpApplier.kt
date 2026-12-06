@@ -82,7 +82,7 @@ internal object PrefabOpApplier {
                         ?: continue
                     val child = parent.children.firstOrNull { it.createdId == op.id }
                         ?: parent.create(uniqueChildName(parent, op.name), op.id)
-                    op.pose?.let { SceneTreeData.readPose(it)?.let(child.localTransform::set) }
+                    op.pose?.let { SceneTreeData.readPose(it)?.let(child.persistedTransform::set) }
                     child.setEnabled(op.enabled)
                     op.source?.let { child.setSceneSource(SceneSource(it)) }
                     createdByPath[op.parent + ScenePathSegment(child.name, 1)] = child
@@ -91,8 +91,7 @@ internal object PrefabOpApplier {
                 is PrefabOp.SetPose -> {
                     val target = resolveOrReport(owner, op.path, op, index, createdByPath, deferMissing, diagnostics) ?: continue
                     val pose = SceneTreeData.readPose(op.pose) ?: continue
-                    if (target.createdId == null) target.setRestTransformOverride(pose)
-                    else target.localTransform.set(pose)
+                    target.persistedTransform.set(pose)
                 }
 
                 is PrefabOp.SetEnabled -> {
@@ -173,7 +172,7 @@ internal object PrefabOpApplier {
         }
         for ((segment, childEval) in node.children) {
             val child = target.importedChild(segment) ?: target.importModelChild(segment)
-            childEval.pose?.let { SceneTreeData.readPose(it)?.let(child::setDefaultRestTransform) }
+            childEval.pose?.let { SceneTreeData.readPose(it)?.let(child::setPrefabTransform) }
             childEval.enabled?.let(child::setDefaultEnabled)
             val nextSource = childEval.source?.let(::SceneSource)
             val nextOps = childEval.mountedOps.takeIf { it.isNotEmpty() }?.toList()
@@ -188,8 +187,8 @@ internal object PrefabOpApplier {
         if (applyPlacement) {
             if (target.createdId == null) {
                 val pose = node.pose?.let { SceneTreeData.readPose(it) }
-                if (pose != null || target.defaultRestTransform != null) {
-                    target.setDefaultRestTransform(pose)
+                if (pose != null || target.prefabTransform != null) {
+                    target.setPrefabTransform(pose)
                 }
             }
             target.setDefaultEnabled(node.enabled ?: true)

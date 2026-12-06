@@ -54,7 +54,7 @@ internal object SceneTreeData {
     fun writeNode(node: SceneObject, syncOnly: Boolean): CompoundTag = write(node, syncOnly).apply {
         putString("name", node.name)
         if (!node.enabled) putBoolean("enabled", false)
-        node.localTransform.takeUnless { it.hasIdentityPose() }?.let { put("pose", writePose(it)) }
+        node.persistedTransformOrNull?.let { put("pose", writePose(it)) }
     }
 
     fun branchTag(
@@ -118,12 +118,12 @@ internal object SceneTreeData {
         val id = node.createdId
         if (id != null) {
             if (!isRoot) {
-                val poseTag = node.localTransform.takeUnless { it.hasIdentityPose() }?.let(::writePose)
+                val poseTag = node.persistedTransformOrNull?.let(::writePose)
                 ops += PrefabOp.AddNode(path.dropLast(1), node.name, poseTag, node.enabled, id, node.sceneSource?.location)
             }
         } else {
-            if (node.isRestTransformOverridden()) {
-                ops += PrefabOp.SetPose(path, writePose(node.restTransformOverride ?: node.localTransform))
+            node.persistedTransformOrNull?.let {
+                ops += PrefabOp.SetPose(path, writePose(it))
             }
             if (node.enabled != node.defaultEnabled) ops += PrefabOp.SetEnabled(path, node.enabled)
             if (!isRoot && node.isSceneSourceOverridden) ops += PrefabOp.SetSource(path, node.sceneSource?.location)
@@ -471,19 +471,11 @@ internal object SceneTreeData {
     }
 
     private fun applyNodePlacement(node: SceneObject, pose: TrsTransformF?, enabled: Boolean?, clearPoseIfMissing: Boolean) {
-        if (node.createdId == null) {
-            if (pose != null) {
-                val currentAuthored = node.restTransformOverride ?: node.localTransform
-                if (!node.isRestTransformOverridden() || !pose.hasSamePoseAs(currentAuthored)) node.setRestTransformOverride(pose)
-            } else if (clearPoseIfMissing && node.isRestTransformOverridden()) {
-                node.setRestTransformOverride(null)
-            }
-        } else {
-            if (pose != null) {
-                if (!node.localTransform.hasSamePoseAs(pose)) node.localTransform.set(pose)
-            } else if (clearPoseIfMissing && !node.localTransform.hasIdentityPose()) {
-                node.localTransform.setIdentity()
-            }
+        if (pose != null) {
+            val current = node.persistedTransformOrNull
+            if (current == null || !pose.hasSamePoseAs(current)) node.persistedTransform.set(pose)
+        } else if (clearPoseIfMissing) {
+            node.resetPersistedTransform()
         }
         if (enabled != null && node.enabled != enabled) node.setEnabled(enabled)
     }

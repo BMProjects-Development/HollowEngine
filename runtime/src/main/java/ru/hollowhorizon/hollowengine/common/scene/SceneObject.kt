@@ -126,12 +126,23 @@ class SceneObject internal constructor(
         override fun markDirty() {
             super.markDirty()
             worldTransformCache.markChanged()
-            if (isPersistent) scene.saving.markChanged(SceneChangedEvent.Kind.TRANSFORM, this@SceneObject)
         }
     }
 
-    /** Local transform of this scene object. Use transform methods or call markDirty() after changing its mutable vectors directly. */
+    /** Runtime local transform of this scene object; mutations do not trigger persistence or network sync. */
     val localTransform: TrsTransformF get() = localTransformState
+
+    /**
+     * Saved/synced local transform of this scene object. Mutating it updates [localTransform] and notifies
+     * persistence/sync observers; matching the prefab/model base automatically clears the override.
+     */
+    val persistedTransform: TrsTransformF get() = getOrCreatePersistedTransform()
+
+    /** Saved/synced local transform override, or `null` when this node matches its prefab/model/identity base. */
+    val persistedTransformOrNull: TrsTransformF? get() = getPersistedTransformOrNull()
+
+    /** Clears any saved transform override and restores [localTransform] to this node's prefab/model/identity base. */
+    fun resetPersistedTransform() = clearPersistedTransform()
 
     /** Cached live view; copy it when the matrix must remain unchanged after later scene updates. */
     val worldTransform: Mat4f get() = worldTransformCache.get()
