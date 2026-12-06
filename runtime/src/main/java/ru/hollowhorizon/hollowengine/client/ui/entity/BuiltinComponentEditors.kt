@@ -11,7 +11,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.BodyComponent
 import ru.hollowhorizon.hollowengine.common.colliders.fitEntityBox
-import ru.hollowhorizon.hollowengine.common.events.eventListenerOf
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
@@ -46,11 +45,7 @@ private fun BodyExtras(scope: ComponentEditorScope) {
     val body = scope.component as? BodyComponent ?: return
     val root = session.entity?.sceneObjectOrNull ?: session.sceneRoot
     val pose = session.entity?.let { AttachmentRegistry.attachmentsOrNull(it)?.modelTransformOrNull }
-    var sceneChanges by remember(root) { mutableIntStateOf(0) }
-    DisposableEffect(root) {
-        val listener = root.scene.onChanged.register(eventListenerOf { sceneChanges++ })
-        onDispose { root.scene.onChanged.unregister(listener) }
-    }
+    val sceneChanges = root.scene.onChanged.observe()
     val fit = remember(root, sceneChanges, pose, pose?.modCount) {
         fitEntityBox(root, pose?.matrixF ?: Mat4f.IDENTITY)
     } ?: return

@@ -4,8 +4,7 @@ import org.joml.Matrix4f
 import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
-import ru.hollowhorizon.hollowengine.common.events.EventListener
-import ru.hollowhorizon.hollowengine.common.events.eventListenerOf
+import ru.hollowhorizon.hollowengine.common.events.factory.EventSubscription
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -31,7 +30,7 @@ internal class VfxEmitterBlueprints {
         private set
 
     private var watchedScene: Scene? = null
-    private var sceneListener: EventListener<SceneChangedEvent>? = null
+    private var sceneSubscription: EventSubscription? = null
     private var dirty = true
 
     fun markDirty() {
@@ -50,18 +49,15 @@ internal class VfxEmitterBlueprints {
         if (watchedScene === scene) return
         unwatch()
         watchedScene = scene
-        sceneListener = scene.onChanged.register(
-            eventListenerOf { event ->
-                if (event.kind != SceneChangedEvent.Kind.TRANSFORM) dirty = true
-            })
+        sceneSubscription = scene.onChanged.register { event ->
+            if (event.kind != SceneChangedEvent.Kind.TRANSFORM) dirty = true
+        }
     }
 
     private fun unwatch() {
-        val scene = watchedScene
-        val listener = sceneListener
-        if (scene != null && listener != null) scene.onChanged.unregister(listener)
+        sceneSubscription?.close()
+        sceneSubscription = null
         watchedScene = null
-        sceneListener = null
     }
 
     fun sync(emitter: VfxEmitter, host: SceneVfxEffects) {

@@ -4,8 +4,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
 import ru.hollowhorizon.hollowengine.common.animation.AnimationScenePlayer
-import ru.hollowhorizon.hollowengine.common.events.EventListener
-import ru.hollowhorizon.hollowengine.common.events.eventListenerOf
+import ru.hollowhorizon.hollowengine.common.events.factory.EventSubscription
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
@@ -28,7 +27,7 @@ internal class NodePoseDriver(
     private var activeModel: ScenePoseModel? = null
     private var cachedPlainTarget: PoseTarget? = null
     private var watchedScene: Scene? = null
-    private var hierarchyListener: EventListener<SceneChangedEvent>? = null
+    private var hierarchySubscription: EventSubscription? = null
     private var wasPosed: Boolean = false
 
     init {
@@ -211,20 +210,17 @@ internal class NodePoseDriver(
         if (watchedScene === scene) return
         unwatchHierarchy()
         watchedScene = scene
-        hierarchyListener = scene.onChanged.register(
-            eventListenerOf { event ->
-                if (event.kind == SceneChangedEvent.Kind.HIERARCHY) {
-                    cachedPlainTarget = null
-                }
-            })
+        hierarchySubscription = scene.onChanged.register { event ->
+            if (event.kind == SceneChangedEvent.Kind.HIERARCHY) {
+                cachedPlainTarget = null
+            }
+        }
     }
 
     private fun unwatchHierarchy() {
-        val scene = watchedScene
-        val listener = hierarchyListener
-        if (scene != null && listener != null) scene.onChanged.unregister(listener)
+        hierarchySubscription?.close()
+        hierarchySubscription = null
         watchedScene = null
-        hierarchyListener = null
     }
 
     private companion object {

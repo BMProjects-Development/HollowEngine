@@ -5,12 +5,12 @@ import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.events.eventListenerOf
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.hasModelArmature
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 
 /** The [SceneObject] whose component or attachment fields are currently being edited in the inspector. */
@@ -158,12 +158,7 @@ private fun SceneAddressPopup(
     onPick: (SceneAddress?) -> Unit,
 ) {
     var query by remember(id) { mutableStateOf("") }
-    var sceneChanges by remember(owner?.scene) { mutableIntStateOf(0) }
-    DisposableEffect(owner?.scene) {
-        val scene = owner?.scene
-        val listener = scene?.onChanged?.register(eventListenerOf { sceneChanges++ })
-        onDispose { if (scene != null && listener != null) scene.onChanged.unregister(listener) }
-    }
+    val sceneChanges = owner?.scene?.onChanged.observe { it.kind != SceneChangedEvent.Kind.TRANSFORM }
     val options = remember(owner, sceneChanges) {
         owner?.let(SceneAddressPicker::collectOptions).orEmpty()
     }
