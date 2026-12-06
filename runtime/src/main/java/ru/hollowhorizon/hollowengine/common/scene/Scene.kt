@@ -155,38 +155,12 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     /** Event stream fired when scene hierarchy, components, or persisted transforms change. */
     val onChanged = EventHandler<SceneChangedEvent>()
 
-    /** Explicit saving/persistence change gate (muted during per-frame pose evaluation). */
-    val saving = Saving()
-
-    inner class Saving {
-        internal var muted = false
-
-        fun markChanged(kind: SceneChangedEvent.Kind = SceneChangedEvent.Kind.TRANSFORM, node: SceneObject? = null) {
-            if (muted && kind == SceneChangedEvent.Kind.TRANSFORM) return
-            onChanged.post { SceneChangedEvent(this@Scene, kind, persistent = true, node = node) }
-        }
-
-        internal inline fun <T> muted(block: () -> T): T {
-            val previous = muted
-            muted = true
-            return try {
-                block()
-            } finally {
-                muted = previous
-            }
-        }
-    }
-
     internal fun notifyChanged(
         kind: SceneChangedEvent.Kind,
         persistent: Boolean = true,
         node: SceneObject? = null,
     ) {
-        if (persistent) {
-            saving.markChanged(kind, node)
-        } else {
-            onChanged.post { SceneChangedEvent(this, kind, persistent = false, node = node) }
-        }
+        onChanged.post { SceneChangedEvent(this, kind, persistent = persistent, node = node) }
     }
 
     internal fun syncExternalTransformParent() {

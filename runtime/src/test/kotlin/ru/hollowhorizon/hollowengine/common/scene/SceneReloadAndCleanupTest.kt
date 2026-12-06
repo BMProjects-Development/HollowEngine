@@ -146,7 +146,7 @@ class SceneReloadAndCleanupTest {
             val armL = assertNotNull(torso.importedChild(ScenePathSegment("Arm_L")))
             val legacyWing = assertNotNull(torso.importedChild(ScenePathSegment("LegacyWing")))
 
-            armL.setRestTransformOverride(TrsTransformF().translate(2f, 1f, 0f))
+            armL.persistedTransform.set(TrsTransformF().translate(2f, 1f, 0f))
             armL.setEnabled(false)
             armL.attach(ReloadNote("custom-arm"), noteId)
             val handAnchor = armL.create("HandAnchor")

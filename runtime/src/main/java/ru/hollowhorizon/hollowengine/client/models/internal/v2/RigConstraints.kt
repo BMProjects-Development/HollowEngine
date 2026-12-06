@@ -19,7 +19,6 @@ fun applyRigConstraintsToPose(
     grounding: RigGroundingState? = null,
     scaleMeshes: ((SceneObject, Vec3f) -> Unit)? = null,
 ) {
-    val scene = pose.firstOrNull()?.scene ?: return
     val chains = collectSceneIkChains(pose)
     if (chains.isEmpty()) return
     val nodes = HashMap<String, SceneObject>()
@@ -27,17 +26,15 @@ fun applyRigConstraintsToPose(
     val stretch: (List<SceneObject>, Float) -> Unit = { links, factor ->
         if (factor != 1f || scaleMeshes != null) stretchBranches(links, factor, scaleMeshes)
     }
-    scene.saving.muted {
-        val grounded = chains.filter { it.chain.ground }
-        val planted = grounding?.takeIf { grounded.isNotEmpty() }
-            ?.let { plantFeet(grounded, nodes, context, it) } ?: emptyMap()
+    val grounded = chains.filter { it.chain.ground }
+    val planted = grounding?.takeIf { grounded.isNotEmpty() }
+        ?.let { plantFeet(grounded, nodes, context, it) } ?: emptyMap()
 
-        chains.forEach { (bone, bindingId, chain) ->
-            val end = nodes[bone] ?: return@forEach
-            if (!chain.ground) solveChain(chain, end, context, goal = null, steps = false, stretch)
-            else planted[groundKey(bone, bindingId)]?.let {
-                solveChain(chain, end, context, it.goal, steps = it.raised, stretch)
-            }
+    chains.forEach { (bone, bindingId, chain) ->
+        val end = nodes[bone] ?: return@forEach
+        if (!chain.ground) solveChain(chain, end, context, goal = null, steps = false, stretch)
+        else planted[groundKey(bone, bindingId)]?.let {
+            solveChain(chain, end, context, it.goal, steps = it.raised, stretch)
         }
     }
 }

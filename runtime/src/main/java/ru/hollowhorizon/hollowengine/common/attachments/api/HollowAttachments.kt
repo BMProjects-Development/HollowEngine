@@ -79,11 +79,11 @@ class HollowAttachments internal constructor(entity: Entity) {
         get() = sceneObjectOrNull?.localTransform
 
     internal fun setModelPose(pose: TrsTransformF?) {
-        val current = modelTransformOrNull
+        val current = sceneObjectOrNull?.persistedTransformOrNull
         if (pose == null || pose.hasIdentityPose()) {
-            if (current != null && !current.hasIdentityPose()) current.setIdentity()
+            sceneObjectOrNull?.resetPersistedTransform()
         } else if (!pose.hasSamePoseAs(current)) {
-            pose.copyValidatedPoseTo(sceneObject.localTransform)
+            pose.copyValidatedPoseTo(sceneObject.persistedTransform)
         }
     }
 
@@ -102,7 +102,7 @@ class HollowAttachments internal constructor(entity: Entity) {
         if (data == null && sceneObjectOrNull == null) return
         val root = sceneObject
         if (data == null || data.isEmpty) {
-            root.localTransform.setIdentity()
+            root.resetPersistedTransform()
             root.setEnabled(true)
             root.rename(if (entity is WorldObjectEntity) "object" else "model")
         }

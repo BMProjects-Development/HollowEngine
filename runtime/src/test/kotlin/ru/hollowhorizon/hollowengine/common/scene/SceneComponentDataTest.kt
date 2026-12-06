@@ -87,7 +87,7 @@ class SceneComponentDataTest {
                 val copy = to.children.single()
                 assertEquals(owner.createdId, copy.createdId)
                 assertEquals(owner.sceneSource, copy.sceneSource)
-                owner.localTransform.translate(4f, 0f, 0f)
+                owner.persistedTransform.translate(4f, 0f, 0f)
                 SceneTreeData.apply(to, SceneTreeData.write(from, syncOnly = true), syncOnly = true)
                 assertSame(copy, to.children.single())
                 assertEquals(Vec3f(4f, 2f, 0f), copy.localTransform.translation)

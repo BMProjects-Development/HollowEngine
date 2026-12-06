@@ -16,6 +16,7 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
+import ru.hollowhorizon.hollowengine.common.scene.prefabTransform
 import ru.hollowhorizon.hollowengine.common.scene.resolveRelative
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -65,7 +66,8 @@ class PoseTarget(
     }
 
     fun restTransformOf(node: SceneObject): TrsTransformF {
-        if (node.modelSource != null) return node.restTransform
+        node.persistedTransformOrNull?.let { return it }
+        if (node.modelSource != null || node.prefabTransform != null) return node.restTransform
         return plainRestTransforms.getOrPut(node) { TrsTransformF().set(node.localTransform) }
     }
 
@@ -128,22 +130,21 @@ class PoseTarget(
 
     fun resetPose() {
         animatedNodes.clear()
-        val scene = (root ?: poseNodesByIndex.values.firstOrNull())?.scene
-        val resetBody: () -> Unit = {
-            for ((index, node) in poseNodesByIndex) {
-                if (!acceptsPose(node)) continue
-                val rest = if (node.modelSource != null) node.restTransform else plainRestTransforms[node]
-                if (rest != null && !node.localTransform.hasSamePoseAs(rest)) {
-                    node.localTransform.set(rest)
-                }
-                if (node.modelSource == null) continue
-                node.resetMeshMorphWeights()
-                fallbackMorphs[index]?.let { state ->
-                    if (state.current.isNotEmpty()) state.base.copyInto(state.current)
-                }
+        for ((index, node) in poseNodesByIndex) {
+            if (!acceptsPose(node)) continue
+            val rest = node.persistedTransformOrNull
+                ?: node.prefabTransform
+                ?: node.modelSource?.restTransform
+                ?: plainRestTransforms[node]
+            if (rest != null && !node.localTransform.hasSamePoseAs(rest)) {
+                node.localTransform.set(rest)
+            }
+            if (node.modelSource == null) continue
+            node.resetMeshMorphWeights()
+            fallbackMorphs[index]?.let { state ->
+                if (state.current.isNotEmpty()) state.base.copyInto(state.current)
             }
         }
-        if (scene != null && !scene.isClosed) scene.saving.muted(resetBody) else resetBody()
     }
 
     private fun fallbackMorphState(nodeIndex: Int, node: SceneObject): MorphState? {

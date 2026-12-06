@@ -288,7 +288,7 @@ private fun SceneObject.clearPrefabSourceContents(failures: SceneFailures) {
     }
     sourceImportedChildren = null
     sourceDefaultComponents?.toList()?.forEach { oldId ->
-        removeDefaultComponentInMutation(oldId, failures)
+        removeDefaultComponent(oldId, failures)
     }
     sourceDefaultComponents = null
 }

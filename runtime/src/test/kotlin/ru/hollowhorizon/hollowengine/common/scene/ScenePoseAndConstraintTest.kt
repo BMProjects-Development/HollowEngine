@@ -98,22 +98,36 @@ class ScenePoseAndConstraintTest {
     }
 
     @Test
-    fun `scene saving events fire on authored edits and stay muted during pose evaluation`() {
+    fun `persistedTransform fires save events and serializes while localTransform stays transient`() {
         Scene(SceneContext.SERVER).use { scene ->
-            val parent = scene.create("parent").apply { localTransform.translate(1f, 0f, 0f) }
-            val node = parent.create("box").apply { localTransform.translate(2f, 3f, 4f) }
+            val parent = scene.create("parent").apply { persistedTransform.translate(1f, 0f, 0f) }
+            val node = parent.create("box").apply { persistedTransform.translate(2f, 3f, 4f) }
             val events = ArrayList<SceneChangedEvent.Kind>()
             scene.onChanged.register { if (it.persistent) events += it.kind }
 
-            scene.saving.muted {
-                node.localTransform.set(TrsTransformF().translate(9f, 8f, 7f))
-            }
+            node.localTransform.set(TrsTransformF().translate(9f, 8f, 7f))
             assertTrue(events.isEmpty())
             assertEquals(10f, node.worldTransform.m03, 1e-5f)
+            assertEquals(2f, node.persistedTransformOrNull?.translation?.x)
 
-            node.localTransform.translate(1f, 0f, 0f)
+            val saved = SceneTreeData.writeNode(parent, syncOnly = false)
+            Scene(SceneContext.SERVER).use { reloaded ->
+                val replica = reloaded.create("parent", checkNotNull(parent.createdId))
+                SceneTreeData.apply(replica, saved, syncOnly = false)
+                val restoredNode = replica.children.single()
+                assertEquals(2f, restoredNode.localTransform.translation.x, 1e-5f)
+                assertEquals(3f, restoredNode.localTransform.translation.y, 1e-5f)
+                assertEquals(4f, restoredNode.localTransform.translation.z, 1e-5f)
+            }
+
+            node.persistedTransform.translate(1f, 0f, 0f)
             assertEquals(listOf(SceneChangedEvent.Kind.TRANSFORM), events)
-            assertEquals(11f, node.worldTransform.m03, 1e-5f)
+            assertEquals(3f, node.localTransform.translation.x, 1e-5f)
+            assertEquals(4f, node.worldTransform.m03, 1e-5f)
+
+            node.persistedTransform.setIdentity()
+            assertEquals(null, node.persistedTransformOrNull)
+            assertEquals(0f, node.localTransform.translation.x, 1e-5f)
         }
     }
 

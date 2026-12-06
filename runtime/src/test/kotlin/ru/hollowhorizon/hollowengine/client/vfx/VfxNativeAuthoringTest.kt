@@ -686,7 +686,7 @@ class VfxNativeAuthoringTest {
                 id = VfxBranch.settingsId,
             )
             val marker = group.create("marker")
-            marker.localTransform.translate(2f, 0f, 0f)
+            marker.persistedTransform.translate(2f, 0f, 0f)
             val spec = VfxPlaneSpec()
             marker.attach(spec, id = VfxBranch.settingsId)
             VfxBranch.mesh(spec)?.let { marker.attach(it, id = VfxBranch.meshId) }
@@ -722,10 +722,8 @@ class VfxNativeAuthoringTest {
             assertEquals(12f, draws1.quads.single().batch.matrix.m30(), 1e-4f)
             assertTrue(system.particleCount > 0)
 
-            // Move animated bone inside muted pose evaluation and confirm playback tracks without triggering saving.
-            scene.saving.muted {
-                bone.localTransform.set(TrsTransformF().translate(25f, 0f, 0f))
-            }
+            // Move animated bone via localTransform and confirm playback tracks without triggering saving.
+            bone.localTransform.set(TrsTransformF().translate(25f, 0f, 0f))
             val countBeforeMove = system.particleCount
             system.updatePreview(0.45f)
             val frame2 = RenderFrame(isPreview = true)

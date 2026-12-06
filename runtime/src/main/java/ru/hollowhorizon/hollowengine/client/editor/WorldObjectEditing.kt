@@ -339,7 +339,7 @@ object WorldObjectEditing {
 
     internal fun place(target: WorldObjectEntity, transform: WorldObjectTransform) {
         target.snapPosition(transform.position.x, transform.position.y, transform.position.z)
-        val validated = transform.localTransform.copyValidatedPoseTo(target.sceneObject.localTransform)
+        val validated = transform.localTransform.copyValidatedPoseTo(target.sceneObject.persistedTransform)
             ?: TrsTransformF()
         target.onComponentsChanged()
         val sequence = AttachmentRegistry.attachments(target).nextSceneEditSequence()

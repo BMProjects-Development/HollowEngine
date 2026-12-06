@@ -48,37 +48,35 @@ private class BBIKConstraint(
         val links = chain.map { nodes[it] ?: return }
         if (links.any { !it.acceptsPose }) return
         val endRotation = links.last().modelRotation()
-        control.scene.saving.muted {
-            links.forEach { link ->
-                link.localTransform.rotation.set(link.restTransform.rotation)
-                link.localTransform.markDirty()
+        links.forEach { link ->
+            link.localTransform.rotation.set(link.restTransform.rotation)
+            link.localTransform.markDirty()
+        }
+        val positions = links.map { it.modelMatrix().getTranslation() }
+        val solution = IkSolver.solve(
+            positions,
+            control.modelMatrix().getTranslation(),
+            pole?.let { nodes[it]?.modelMatrix()?.getTranslation() },
+            IkSolver.rotate(Vec3f.X_AXIS, links.first().modelRotation()),
+            maxStretch = 1f,
+        )
+        val current = positions.map { MutableVec3f(it) }
+        val original = links.map { MutableQuatF(it.localTransform.rotation) }
+        var above: QuatF = links.first().poseParent?.modelRotation() ?: QuatF.IDENTITY
+        for (i in 0 until links.lastIndex) {
+            val turn =
+                IkSolver.rotationBetween(current[i + 1] - current[i], solution.joints[i + 1] - solution.joints[i])
+            for (j in i + 1..links.lastIndex) {
+                current[j].set(current[i] + IkSolver.rotate(current[j] - current[i], turn))
             }
-            val positions = links.map { it.modelMatrix().getTranslation() }
-            val solution = IkSolver.solve(
-                positions,
-                control.modelMatrix().getTranslation(),
-                pole?.let { nodes[it]?.modelMatrix()?.getTranslation() },
-                IkSolver.rotate(Vec3f.X_AXIS, links.first().modelRotation()),
-                maxStretch = 1f,
-            )
-            val current = positions.map { MutableVec3f(it) }
-            val original = links.map { MutableQuatF(it.localTransform.rotation) }
-            var above: QuatF = links.first().poseParent?.modelRotation() ?: QuatF.IDENTITY
-            for (i in 0 until links.lastIndex) {
-                val turn =
-                    IkSolver.rotationBetween(current[i + 1] - current[i], solution.joints[i + 1] - solution.joints[i])
-                for (j in i + 1..links.lastIndex) {
-                    current[j].set(current[i] + IkSolver.rotate(current[j] - current[i], turn))
-                }
-                val global = turn * (above * original[i])
-                links[i].localTransform.rotation.set(above.inverted() * global)
-                links[i].localTransform.markDirty()
-                above = global
-            }
-            if (lockEndRotation) {
-                links.last().localTransform.rotation.set(above.inverted() * endRotation)
-                links.last().localTransform.markDirty()
-            }
+            val global = turn * (above * original[i])
+            links[i].localTransform.rotation.set(above.inverted() * global)
+            links[i].localTransform.markDirty()
+            above = global
+        }
+        if (lockEndRotation) {
+            links.last().localTransform.rotation.set(above.inverted() * endRotation)
+            links.last().localTransform.markDirty()
         }
     }
 }

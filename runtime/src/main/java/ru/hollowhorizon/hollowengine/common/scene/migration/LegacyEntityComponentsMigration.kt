@@ -224,8 +224,8 @@ internal object LegacyEntityComponentsMigration {
         applyPose: Boolean = true,
     ) {
         val (components, pose) = decodeLegacyNbt(tag)
-        if (applyPose && pose != null && root.localTransform.hasIdentityPose()) {
-            pose.copyValidatedPoseTo(root.localTransform)
+        if (applyPose && pose != null && root.persistedTransformOrNull == null) {
+            pose.copyValidatedPoseTo(root.persistedTransform)
         }
         if (components.isNotEmpty()) {
             migrateInto(root, components, isPlayer = isPlayer)

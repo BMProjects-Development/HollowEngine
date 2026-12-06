@@ -92,11 +92,7 @@ internal class AnimationScenePlayer {
                     is PrefabOp.SetPose -> {
                         val node = resolveOpNode(root, op.path, createdByPath) ?: continue
                         val pose = SceneTreeData.readPose(op.pose) ?: continue
-                        if (node.createdId == null) {
-                            if (!node.localTransform.hasSamePoseAs(pose) || !node.isRestTransformOverridden()) {
-                                node.setRestTransformOverride(pose)
-                            }
-                        } else if (!node.localTransform.hasSamePoseAs(pose)) node.localTransform.set(pose)
+                        if (!node.localTransform.hasSamePoseAs(pose)) node.localTransform.set(pose)
                     }
 
                     is PrefabOp.SetEnabled -> {

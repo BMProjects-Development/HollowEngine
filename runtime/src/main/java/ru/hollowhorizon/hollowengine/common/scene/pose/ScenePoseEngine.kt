@@ -15,9 +15,9 @@ import java.util.IdentityHashMap
  *
  * Every mounted model ([ScenePoseModel]) and active animator ([ScenePoseAnimator]) registers itself here through its
  * component lifecycle (`activate`/`suspend`/`remove`), eliminating per-frame tree discovery across rendering,
- * colliders, VFX, and editors. One [evaluate] call runs the full pose pipeline across the entire [Scene] inside
- * `scene.saving.muted { ... }`, mutating [SceneObject.localTransform] directly so [SceneObject.worldTransform] updates
- * lazily without a separate pose buffer.
+ * colliders, VFX, and editors. One [evaluate] call runs the full pose pipeline across the entire [Scene],
+ * mutating [SceneObject.localTransform] directly so [SceneObject.worldTransform] updates lazily without affecting
+ * [SceneObject.persistedTransformOrNull].
  */
 internal class ScenePoseEngine : AutoCloseable {
     private val models = LinkedHashMap<SceneObject, ScenePoseModel>()
@@ -140,32 +140,30 @@ internal class ScenePoseEngine : AutoCloseable {
         val liveEffects = hasLiveEffects?.invoke() == true
         val pending = ArrayList<NodePoseDriver.PendingPose>(selected.size)
 
-        scene.saving.muted {
-            for (entry in selected) {
-                beforePose?.invoke(entry.target, entry.driver, entry.model)
-                val handle = entry.driver.prepareAndReset(
-                    root = entry.target,
-                    context = makeContext(entry.target),
-                    frame = frame,
-                    model = entry.model,
-                    force = force,
-                    updateRenderFrame = updateRenderFrame,
-                    hasLiveEffects = liveEffects,
-                ) ?: continue
-                pending += handle
-            }
+        for (entry in selected) {
+            beforePose?.invoke(entry.target, entry.driver, entry.model)
+            val handle = entry.driver.prepareAndReset(
+                root = entry.target,
+                context = makeContext(entry.target),
+                frame = frame,
+                model = entry.model,
+                force = force,
+                updateRenderFrame = updateRenderFrame,
+                hasLiveEffects = liveEffects,
+            ) ?: continue
+            pending += handle
+        }
 
-            for (handle in pending) {
-                handle.driver.evaluatePreConstraint(handle)
-            }
+        for (handle in pending) {
+            handle.driver.evaluatePreConstraint(handle)
+        }
 
-            if (SceneConstraintSolver.hasActiveConstraints(scene)) {
-                SceneConstraintSolver.evaluateScene(scene)
-            }
+        if (SceneConstraintSolver.hasActiveConstraints(scene)) {
+            SceneConstraintSolver.evaluateScene(scene)
+        }
 
-            for (handle in pending) {
-                handle.driver.finishPostConstraint(handle, hasLiveEffects = liveEffects)
-            }
+        for (handle in pending) {
+            handle.driver.finishPostConstraint(handle, hasLiveEffects = liveEffects)
         }
     }
 
