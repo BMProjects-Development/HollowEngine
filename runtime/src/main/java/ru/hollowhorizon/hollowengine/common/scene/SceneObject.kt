@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseLayer
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -29,8 +30,6 @@ class SceneObject internal constructor(
         private set
     private var ownChildren: MutableList<SceneObject>? = null
     internal val physicalChildren: List<SceneObject> get() = ownChildren ?: emptyList()
-    internal var childrenRevision: Int = 0
-        private set
     internal var branchRevision: Int = 0
         private set
 
@@ -104,11 +103,8 @@ class SceneObject internal constructor(
     fun unpackSceneSource() = unpackMountedSource()
 
     private var worldTransformDirty: Boolean = true
-    private var cachedWorldTransform: MutableMat4f? = null
+    private val cachedWorldTransform: MutableMat4f = MutableMat4f()
     private var cachedWorldVersion: Int = 0
-    private var inheritedVersion: Int = 0
-    private var hasInheritedVersion: Boolean = false
-    private var authoredTransformBackup: TrsTransformF? = null
 
     internal val worldVersion: Int
         get() {
@@ -119,14 +115,14 @@ class SceneObject internal constructor(
     private val localTransformState = object : TrsTransformF() {
         override fun markDirty() {
             super.markDirty()
-            authoredTransformBackup = null
-            worldTransformDirty = true
+            scene.extensionOrNull<ScenePoseLayer>()?.clearBackup(this@SceneObject)
+            markWorldDirty()
             if (isPersistent) markBranchChanged()
         }
 
         fun markPoseDirty() {
             super.markDirty()
-            worldTransformDirty = true
+            markWorldDirty()
         }
 
         fun copyRuntime(value: TrsTransformF) {
@@ -140,74 +136,25 @@ class SceneObject internal constructor(
     /** Local transform of this scene object. Use transform methods or call markDirty() after changing its mutable vectors directly. */
     val localTransform: TrsTransformF get() = localTransformState
 
-    /**
-     * Authored local transform kept separate from transient runtime posing (animation, constraints, IK).
-     * Mutate [localTransform] for authored edits; do not mutate the returned transform directly.
-     */
-    val authoredLocalTransform: TrsTransformF
-        get() = authoredTransformBackup ?: localTransformState
-
-    internal val hasTransientPose: Boolean
-        get() = authoredTransformBackup != null
-
     internal fun markPoseDirty() {
         localTransformState.markPoseDirty()
     }
 
-    /** Captures the authored transform before an in-place transient pose write (animation, constraint, IK). */
-    internal fun ensureTransientPoseBackup() {
-        if (authoredTransformBackup == null) {
-            authoredTransformBackup = TrsTransformF().set(localTransformState)
-        }
-    }
-
-    /** Writes a transient runtime pose without mutating [authoredLocalTransform] or bumping scene revisions. */
-    internal fun setTransientPose(value: TrsTransformF) {
-        ensureTransientPoseBackup()
-        if (!localTransformState.hasSamePoseAs(value)) {
-            localTransformState.copyRuntime(value)
-        }
-    }
-
-    /** Restores [localTransform] to [authoredLocalTransform] and clears the transient pose layer. */
-    internal fun clearTransientPose() {
-        val authored = authoredTransformBackup ?: return
-        authoredTransformBackup = null
-        if (!localTransformState.hasSamePoseAs(authored)) {
-            localTransformState.copyRuntime(authored)
-        }
-    }
-
-    /** Resets [localTransform] to a rest/baseline transform without bumping scene revisions or keeping stale backups. */
-    internal fun setRuntimeTransform(value: TrsTransformF) {
-        authoredTransformBackup = null
-        if (!localTransformState.hasSamePoseAs(value)) {
-            localTransformState.copyRuntime(value)
-        }
+    internal fun copyLocalTransformSilent(value: TrsTransformF) {
+        localTransformState.copyRuntime(value)
     }
 
     /** Cached live view; copy it when the matrix must remain unchanged after later scene updates. */
     val worldTransform: Mat4f
         get() {
-            val external = if (physicalParent == null) scene.transformParent else null
-            if (external != null) {
-                val version = external.version
-                if (!hasInheritedVersion || version != inheritedVersion) {
-                    inheritedVersion = version
-                    hasInheritedVersion = true
-                    worldTransformDirty = true
-                }
-            }
-            val parentTransform = physicalParent?.worldTransform ?: external?.matrix
-            val result = cachedWorldTransform ?: MutableMat4f().also { cachedWorldTransform = it }
-            if (worldTransformDirty) {
-                if (parentTransform == null) result.set(localTransform.matrixF)
-                else result.set(parentTransform).mul(localTransform.matrixF)
-                worldTransformDirty = false
-                cachedWorldVersion++
-                markChildrenWorldDirty()
-            }
-            return result
+            if (scene.hasExternalTransformParent) scene.syncExternalTransformParent()
+            if (!worldTransformDirty) return cachedWorldTransform
+            val parentTransform = physicalParent?.worldTransform ?: scene.transformParent?.matrix
+            if (parentTransform == null) cachedWorldTransform.set(localTransformState.matrixF)
+            else cachedWorldTransform.set(parentTransform).mul(localTransformState.matrixF)
+            worldTransformDirty = false
+            cachedWorldVersion++
+            return cachedWorldTransform
         }
 
     val address: SceneAddress
@@ -223,22 +170,18 @@ class SceneObject internal constructor(
         }
 
     internal fun markWorldDirty() {
+        if (worldTransformDirty) return
         worldTransformDirty = true
-    }
-
-    internal fun markChildrenWorldDirty() {
         ownChildren?.forEach { it.markWorldDirty() }
     }
 
     internal fun markBranchChanged(bumpSceneRevision: Boolean = true) {
-        var nonPersistentBranch = false
         var node: SceneObject? = this
         while (node != null) {
-            if (!node.isPersistent) nonPersistentBranch = true
             node.branchRevision++
             node = node.physicalParent
         }
-        if (bumpSceneRevision && !nonPersistentBranch) scene.markChanged()
+        if (bumpSceneRevision && isPersistent) scene.markChanged()
     }
 
     fun rename(value: String) = scene.mutate {
@@ -415,7 +358,6 @@ class SceneObject internal constructor(
             }
         }
         if (changed) {
-            childrenRevision++
             invalidateVisibleChildren()
             markBranchChanged()
         }
@@ -477,7 +419,6 @@ class SceneObject internal constructor(
         val children = ownChildren ?: return
         if (children.remove(child)) {
             if (children.isEmpty()) ownChildren = null
-            childrenRevision++
             markBranchChanged(bumpSceneRevision = child.isPersistent)
             val logical = if (child.isSynthetic) null else logicalOwner()
             if (logical != null && child.isPersistent == logical.isPersistent) logical.childIndex?.remove(child)
@@ -493,8 +434,7 @@ class SceneObject internal constructor(
         componentState?.finish(failures)
         failures.capture { observer?.onRemoved() }
         observer = null
-        cachedWorldTransform = null
-        authoredTransformBackup = null
+        scene.extensionOrNull<ScenePoseLayer>()?.clearBackup(this)
         worldTransformDirty = true
         clearBaselines()
         isRemoved = true
@@ -526,7 +466,6 @@ class SceneObject internal constructor(
     private fun addChild(child: SceneObject) {
         val children = ownChildren ?: ArrayList<SceneObject>().also { ownChildren = it }
         children.add(child)
-        childrenRevision++
         markBranchChanged(bumpSceneRevision = child.isPersistent)
         val logical = if (child.isSynthetic) null else logicalOwner()
         if (logical != null && child.isPersistent == logical.isPersistent) logical.childIndex?.add(child)

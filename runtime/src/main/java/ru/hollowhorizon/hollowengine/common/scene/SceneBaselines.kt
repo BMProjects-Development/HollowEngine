@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.common.models.modelSource
+import ru.hollowhorizon.hollowengine.common.scene.pose.setRuntimeTransform
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.IdentityHashMap
 import java.util.UUID

@@ -11,15 +11,16 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredA
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.ClipLayer
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
-import ru.hollowhorizon.hollowengine.client.scene.ScenePoseDriver
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.client.scene.testModelFlowResolver
+import ru.hollowhorizon.hollowengine.client.scene.update
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.pose.NodePoseDriver
 import ru.hollowhorizon.hollowengine.common.sounds.LowPassFilter
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
@@ -460,7 +461,7 @@ class MontageScenePlayerTest {
                     ),
                 )
 
-                val driver = ScenePoseDriver()
+                val driver = NodePoseDriver()
                 val layer = ClipLayer(
                     ClipAnimationLayerSpec(
                         animation = key, playMode = AnimationPlayMode.Once, fadeIn = 0f, fadeOut = 0f

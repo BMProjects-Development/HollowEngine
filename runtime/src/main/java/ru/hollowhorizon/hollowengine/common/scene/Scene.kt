@@ -13,8 +13,10 @@ import ru.hollowhorizon.hollowengine.common.colliders.CollidersComponent
 import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
 import ru.hollowhorizon.hollowengine.common.entities.EntityBodies
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.ServerModelArmature
+import ru.hollowhorizon.hollowengine.common.models.ServerSceneAnimator
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.UUID
@@ -56,8 +58,11 @@ interface SceneContext {
         }
 
         override fun createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? =
-            if (runsLifecycles && owner is SceneObject && value is ModelArmature) ServerModelArmature(owner, value)
-            else super.createLifecycle(owner, id, value)
+            if (runsLifecycles && owner is SceneObject) when (value) {
+                is ModelArmature -> ServerModelArmature(owner, value)
+                is AnimatorComponent -> ServerSceneAnimator(owner, value)
+                else -> super.createLifecycle(owner, id, value)
+            } else super.createLifecycle(owner, id, value)
 
         override fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) {
             notifyHostEntity(value)
@@ -154,6 +159,20 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     private var deferred: ArrayDeque<() -> Unit>? = null
     internal var revision: Int = 0
         private set
+    private var externalTransformVersion: Int = 0
+    private var hasExternalTransformVersion: Boolean = false
+    internal val hasExternalTransformParent: Boolean get() = transformParent != null
+
+    internal fun syncExternalTransformParent() {
+        val parent = transformParent ?: return
+        val version = parent.version
+        if (!hasExternalTransformVersion || version != externalTransformVersion) {
+            externalTransformVersion = version
+            hasExternalTransformVersion = true
+            for (root in roots) root.markWorldDirty()
+        }
+    }
+
     var isClosed: Boolean = false
         private set
     val children: List<SceneObject> get() = rootSnapshot ?: buildList { addAll(roots) }.also { rootSnapshot = it }

@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.RigGroundingState
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.pose.setRuntimeTransform
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.*
 

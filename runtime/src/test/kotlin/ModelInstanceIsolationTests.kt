@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
+import ru.hollowhorizon.hollowengine.common.scene.pose.NodePoseDriver
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
@@ -84,7 +85,7 @@ class ModelInstanceIsolationTests {
     @Test
     fun `animation keeps its last visibility until another animation writes it`() {
         val mount = mountModelFlow(MutableStateFlow(modelWith(PbrMaterial(), floatArrayOf())))
-        val driver = ScenePoseDriver()
+        val driver = NodePoseDriver()
         val node = mount.sceneRoot.children.single()
         val key = "test:animations/scene_visibility"
         AnimationAssets.put(
@@ -159,7 +160,7 @@ class ModelInstanceIsolationTests {
                 MutableStateFlow(modelWith(PbrMaterial(), floatArrayOf())),
                 root = parent.create("model")
             )
-            val driver = ScenePoseDriver()
+            val driver = NodePoseDriver()
             driver.update(mount, contextAt(0f), frame = 0L)
             val node = mount.findNode("Root")!!
 
@@ -175,7 +176,7 @@ class ModelInstanceIsolationTests {
     fun `removed model scene is not recreated by resource updates`() {
         val flow = MutableStateFlow(modelWith(PbrMaterial(), floatArrayOf()))
         val mount = mountModelFlow(flow)
-        val driver = ScenePoseDriver()
+        val driver = NodePoseDriver()
         val root = mount.sceneRoot
         driver.update(mount, contextAt(0f), frame = 0L)
         root.remove()
@@ -315,7 +316,7 @@ class ModelInstanceIsolationTests {
 
         val flow = MutableStateFlow(model(2f))
         val mount = mountModelFlow(flow)
-        val driver = ScenePoseDriver()
+        val driver = NodePoseDriver()
         val root = mount.sceneRoot
         val hand = root.scene.resolve(root.address.copy(importedPath = listOf(ScenePathSegment("hand"))))!!
         val sword = hand.create("sword")
@@ -426,7 +427,7 @@ class ModelInstanceIsolationTests {
             animations = listOf(animation),
         )
         val mount = mountModelFlow(MutableStateFlow(model))
-        val driver = ScenePoseDriver()
+        val driver = NodePoseDriver()
         driver.animator.configure(
             Animator(
                 layers = listOf(
@@ -458,7 +459,7 @@ class ModelInstanceIsolationTests {
         val replacement = modelWith(PbrMaterial(), floatArrayOf())
         val flow = MutableStateFlow(original)
         val mount = mountModelFlow(flow)
-        val driver = ScenePoseDriver()
+        val driver = NodePoseDriver()
         driver.update(mount, contextAt(0f), frame = 0L)
 
         flow.value = replacement

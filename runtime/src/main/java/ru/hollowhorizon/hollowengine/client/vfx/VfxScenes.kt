@@ -9,19 +9,12 @@ import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
-import ru.hollowhorizon.hollowengine.client.scene.ScenePosePhaser
-import ru.hollowhorizon.hollowengine.client.scene.ScenePoseRequest
-import ru.hollowhorizon.hollowengine.client.scene.poseDriver
-import ru.hollowhorizon.hollowengine.client.scene.poseDriverOrNull
-import ru.hollowhorizon.hollowengine.client.scene.sceneAnimators
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
-import ru.hollowhorizon.hollowengine.common.scene.extension
+import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.vfx.VfxPlayPacket
 
 /**
@@ -56,12 +49,7 @@ class VfxPlayback(
     val isFinished: Boolean
         get() {
             if (entity != null && !entity.isAlive) return true
-            val animators = scene.sceneAnimators?.active.orEmpty()
-            val animatorsActive = animators.any { animator ->
-                val target = animator.resolveTargetNode() ?: return@any false
-                val driver = target.poseDriverOrNull() ?: return@any true
-                !driver.pipeline.isEmpty
-            }
+            val animatorsActive = scene.poseEngineOrNull?.hasActiveAnimators() == true
             if (runtime.isStopping) return runtime.isFinished
             return runtime.isFinished && !animatorsActive
         }
@@ -109,21 +97,12 @@ class VfxPlayback(
         lastZ = next.z
 
         position = next
-        val frame = TickHandler.renderFrame
-        val animators = scene.sceneAnimators?.active?.toList().orEmpty()
-        if (animators.isNotEmpty()) {
-            val requests = animators.mapNotNull { animator ->
-                val target = animator.preparePipeline() ?: return@mapNotNull null
-                val context = AnimatorEvaluationContext().also {
-                    it.time = gameTime
-                    it.partialTick = partialTick
-                    it.gameTime = gameTime / 20f
-                }
-                ScenePoseRequest(root = target, driver = target.poseDriver(), context = context)
+        scene.evaluatePoses(frame = TickHandler.renderFrame, scopeRoot = root) {
+            AnimatorEvaluationContext().also {
+                it.time = gameTime
+                it.partialTick = partialTick
+                it.gameTime = gameTime / 20f
             }
-            ScenePosePhaser.poseScene(root, requests, frame, evaluatePlainSceneWhenEmpty = false)
-        } else if (SceneConstraintSolver.needsEvaluation(root)) {
-            ScenePosePhaser.poseScene(root, emptyList(), frame)
         }
         host.moveTo(next)
         host.setCamera(camera)
@@ -174,10 +153,7 @@ class VfxScene(private val environment: VfxEnvironment) {
         while (iter.hasNext()) {
             val playback = iter.next()
             val assetId = playback.assetId ?: continue
-            val matches = assetId == id || ScenePrefabs.evaluate(
-                assetId,
-                side = LogicalSide.CLIENT
-            )?.dependencies?.contains(id) == true
+            val matches = assetId == id || ScenePrefabs.evaluate(assetId, side = LogicalSide.CLIENT)?.dependencies?.contains(id) == true
             if (!matches) continue
             if (!playback.reload(environment)) {
                 playback.close()

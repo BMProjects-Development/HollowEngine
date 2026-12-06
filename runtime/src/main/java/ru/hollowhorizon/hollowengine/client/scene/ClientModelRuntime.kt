@@ -20,6 +20,12 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.pose.NodePoseDriver
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriver
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngine
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
+import ru.hollowhorizon.hollowengine.common.scene.pose.posePipeline
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -54,8 +60,9 @@ class ClientModelMount : AutoCloseable {
     private var cachedSubmissions: StaticSubmissions? = null
     internal val posePipeline: PosePipeline
         get() = sceneRoot.posePipeline()
-    internal val poseDriver: ScenePoseDriver
+    internal val poseDriver: NodePoseDriver
         get() = sceneRoot.poseDriver()
+    internal val poseModel: ClientModelPoseModel = ClientModelPoseModel(this)
     internal var boundAnimator: SceneAnimator? = null
         private set
 
@@ -189,6 +196,7 @@ class ClientModelMount : AutoCloseable {
         this.mountedRoot = root
         this.instance = ModelSceneInstance.mount(root, AssetModel.EMPTY)
         registerMount(root, this)
+        root.scene.poseEngine.registerModel(poseModel)
         rebuild(flow.value)
         syncBindings()
     }
@@ -233,7 +241,10 @@ class ClientModelMount : AutoCloseable {
             root.poseDriverOrNull()?.reset()
         }
         clearObservers()
-        if (root != null) unregisterMount(root, this)
+        if (root != null) {
+            root.scene.poseEngineOrNull?.unregisterModel(root, poseModel)
+            unregisterMount(root, this)
+        }
         rootNodes = emptyList()
         allNodes = emptyList()
         nodesByIndex = emptyMap()
@@ -389,7 +400,10 @@ class ClientModelArmature(
 
     override fun activate() {
         active = true
-        if (!removed && mount == null && !owner.isRemoved && !owner.scene.isClosed) {
+        val existing = mount
+        if (existing != null && existing.isMounted && !owner.scene.isClosed) {
+            owner.scene.poseEngine.registerModel(existing.poseModel)
+        } else if (!removed && existing == null && !owner.isRemoved && !owner.scene.isClosed) {
             owner.scene.defer(::mountArmature)
         }
     }
@@ -405,6 +419,7 @@ class ClientModelArmature(
 
     override fun suspend() {
         active = false
+        mount?.let { owner.scene.poseEngineOrNull?.unregisterModel(owner, it.poseModel) }
     }
 
     override fun remove() {

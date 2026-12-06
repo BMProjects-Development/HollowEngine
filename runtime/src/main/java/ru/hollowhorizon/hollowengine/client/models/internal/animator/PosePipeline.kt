@@ -39,7 +39,7 @@ fun poseContributor(
  */
 class PosePipeline {
     private val contributors = LinkedHashMap<Any, PoseContributor>()
-    private var ordered: List<Pair<Any, PoseContributor>>? = null
+    private var ordered: List<PoseContributor>? = null
 
     val variables: MutableMap<String, Float> = HashMap()
     private var lastTicks: Float = Float.NaN
@@ -86,18 +86,14 @@ class PosePipeline {
         context: AnimatorEvaluationContext,
         minPriority: Int = Int.MIN_VALUE,
         maxPriority: Int = Int.MAX_VALUE,
-        skipKey: Any? = null,
     ) {
         if (contributors.isEmpty()) return
-        val snapshot = ordered ?: contributors.entries
-            .sortedBy { it.value.priority }
-            .map { it.key to it.value }
-            .also { ordered = it }
-        for ((key, contributor) in snapshot) {
+        val snapshot = ordered ?: contributors.values
+            .sortedBy { it.priority }.also { ordered = it }
+        for (contributor in snapshot) {
             val priority = contributor.priority
             if (priority < minPriority) continue
             if (priority > maxPriority) break
-            if (key === skipKey) continue
             if (contributor.isActive) contributor.evaluate(target, context)
         }
     }

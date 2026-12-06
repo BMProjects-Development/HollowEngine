@@ -6,6 +6,7 @@ import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.client.models.renderModel
@@ -21,6 +22,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSync
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -126,9 +129,9 @@ class ColliderScenePoseTest {
 
                 val armature = entity.componentLifecycle(ModelArmature.COMPONENT_ID) as ServerModelArmature
                 val instance = armature.ensureMounted()!!
-                ServerModelPoseDriver().update(
-                    entity = null, root = entity, modelRoot = entity, instance = instance, baseAnimatorSpec = null
-                )
+                scene.evaluatePoses(scopeRoot = entity) {
+                    AnimatorEvaluationContext().also { fillAnimationVariables(it, null, 1f, 0L) }
+                }
 
                 val drawn = renderModel(hip)
                 val drawnStep = drawn.sceneRoot.create("step").apply { localTransform.translate(0f, -3f, 0f) }
@@ -173,11 +176,9 @@ class ColliderScenePoseTest {
                 footNode.attach(Collider(id = "foot"))
                 footNode.attach(IkChain(target = step.address))
 
-                val armature = entity.componentLifecycle(ModelArmature.COMPONENT_ID) as ServerModelArmature
-                val instance = armature.ensureMounted()!!
-                ServerModelPoseDriver().update(
-                    entity = null, root = entity, modelRoot = entity, instance = instance, baseAnimatorSpec = null
-                )
+                scene.evaluatePoses(scopeRoot = entity) {
+                    AnimatorEvaluationContext().also { fillAnimationVariables(it, null, 1f, 0L) }
+                }
 
                 val center = entity.placeSceneColliders(MutableMat4f(), Vec3.ZERO).single().volume.center
                 assertEquals(goal.x.toDouble(), center.x, 1e-3)
@@ -301,26 +302,16 @@ class ColliderScenePoseTest {
                 val saveBefore = SceneTreeData.write(root, syncOnly = false)
                 val revisionBefore = scene.revision
 
-                val armature = root.componentLifecycle(ModelArmature.COMPONENT_ID) as ServerModelArmature
-                val instance = armature.ensureMounted()!!
-                val driver = ServerModelPoseDriver()
-
-                driver.update(
-                    entity = null,
-                    root = root,
-                    modelRoot = root,
-                    instance = instance,
-                    baseAnimatorSpec = null,
-                    gameTime = 20L,
-                    partialTick = 0f
-                )
+                scene.evaluatePoses(scopeRoot = root) {
+                    AnimatorEvaluationContext().also { fillAnimationVariables(it, null, 0f, 20L) }
+                }
                 val active = root.placeSceneColliders(MutableMat4f(), Vec3.ZERO)
                 assertEquals(listOf("sword_arc"), active.map { it.name })
                 assertEquals(Vec3(3.0, 0.0, 0.0), active.single().volume.center)
                 assertEquals(saveBefore, SceneTreeData.write(root, syncOnly = false))
                 assertTrue(scene.revision >= revisionBefore)
 
-                driver.reset()
+                root.poseDriverOrNull()?.reset()
                 assertFalse(root.placeSceneColliders(MutableMat4f(), Vec3.ZERO).any { it.name == "sword_arc" })
             }
         }

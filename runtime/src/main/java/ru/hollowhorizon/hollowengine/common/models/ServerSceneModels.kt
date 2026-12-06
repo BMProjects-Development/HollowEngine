@@ -4,15 +4,23 @@ import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
+import ru.hollowhorizon.hollowengine.common.colliders.ServerColliderAssets
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
+import ru.hollowhorizon.hollowengine.common.scene.pose.NodePoseDriver
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseAnimator
+import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseModel
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.scene.hasMountedModel
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriver
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngine
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import java.nio.charset.StandardCharsets
-import java.util.IdentityHashMap
-import java.util.UUID
-import java.util.WeakHashMap
+import java.util.*
 
 internal fun assetMeshComponentId(primitiveIndex: Int): UUID =
     UUID.nameUUIDFromBytes("hollowengine:asset_mesh:$primitiveIndex".toByteArray(StandardCharsets.UTF_8))
@@ -24,15 +32,22 @@ internal fun defaultItemSlotsFor(boneName: String): List<ItemSlot> = when (boneN
 }
 
 /**
- * Server-side lifecycle for [ModelArmature]: binds prefab-imported bone nodes to the shared binary [Model] asset.
+ * Server-side lifecycle for [ModelArmature]: binds prefab-imported bone nodes to the shared binary [Model] asset and
+ * registers this model directly into the scene's [ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseEngine].
  */
 internal class ServerModelArmature(
     private val owner: SceneObject,
     private var spec: ModelArmature,
-) : ComponentLifecycle {
+) : ComponentLifecycle, ScenePoseModel {
     private var active = false
     private var removed = false
     private var instance: ModelSceneInstance? = null
+
+    override val root: SceneObject get() = owner
+
+    override val isMounted: Boolean get() = active && !removed && !owner.isRemoved && !owner.scene.isClosed
+
+    internal val modelLocation: String get() = spec.model
 
     internal val sceneInstance: ModelSceneInstance?
         get() = instance?.takeUnless { it.root.isRemoved }
@@ -41,6 +56,7 @@ internal class ServerModelArmature(
         active = true
         track(this)
         if (!removed && !owner.isRemoved && !owner.scene.isClosed) {
+            owner.scene.poseEngine.registerModel(this)
             owner.scene.defer(::mount)
         }
     }
@@ -56,14 +72,29 @@ internal class ServerModelArmature(
 
     override fun suspend() {
         active = false
+        owner.scene.poseEngineOrNull?.unregisterModel(this)
     }
 
     override fun remove() {
         active = false
         removed = true
+        owner.scene.poseEngineOrNull?.unregisterModel(this)
         untrack(this)
         instance = null
         owner.hasMountedModel = false
+    }
+
+    override fun prepareInstance(): ModelSceneInstance? = ensureMounted()
+
+    override fun prepareDefaultAnimator(driver: NodePoseDriver) {
+        driver.animator.configure(ServerColliderAssets.animatorOf(spec.model))
+    }
+
+    override fun onSettledTransformChanged() {
+        sceneInstance?.let {
+            it.invalidateConstraints()
+            it.applyAuthoredConstraints()
+        }
     }
 
     internal fun ensureMounted(): ModelSceneInstance? {
@@ -118,6 +149,90 @@ internal class ServerModelArmature(
                 if (armature.active && !armature.removed) armature.mount()
             }
         }
+    }
+}
+
+/**
+ * Server-side lifecycle for [AnimatorComponent]: registers itself in [ScenePoseEngine] and binds its base/extra
+ * animation layers directly onto the resolved target node's [NodePoseDriver].
+ */
+internal class ServerSceneAnimator(
+    override val owner: SceneObject,
+    private var spec: AnimatorComponent,
+) : ComponentLifecycle, ScenePoseAnimator {
+    private val baseAnimator = ModelAnimator()
+    private val extraLayersAnimator = ModelAnimator()
+    private var boundTarget: SceneObject? = null
+    private var active = false
+
+    override fun activate() {
+        active = true
+        owner.scene.poseEngine.registerAnimator(this)
+        bindAndConfigure(resolveTargetNode())
+    }
+
+    override fun change(value: Any) {
+        val next = value as? AnimatorComponent ?: return
+        spec = next
+        if (!active) return
+        bindAndConfigure(resolveTargetNode())
+    }
+
+    override fun suspend() {
+        active = false
+        owner.scene.poseEngineOrNull?.unregisterAnimator(this)
+        bindAndConfigure(null)
+    }
+
+    override fun remove() {
+        active = false
+        owner.scene.poseEngineOrNull?.unregisterAnimator(this)
+        bindAndConfigure(null)
+    }
+
+    override fun resolveTargetNode(): SceneObject? = spec.resolveTarget(owner)
+
+    override fun prepareForPose(): SceneObject? {
+        if (!active) return null
+        val target = resolveTargetNode()
+        bindAndConfigure(target)
+        return target
+    }
+
+    private fun bindAndConfigure(target: SceneObject?) {
+        val previous = boundTarget
+        if (previous != null && previous !== target && !previous.isRemoved && !previous.scene.isClosed) {
+            unbind(previous)
+        }
+        boundTarget = target
+        if (!active || target == null || target.isRemoved || target.scene.isClosed) {
+            baseAnimator.configure(null)
+            extraLayersAnimator.configureLayers(emptyList())
+            return
+        }
+        val driver = target.poseDriver()
+        if (previous !== target) {
+            driver.animator.configure(null)
+            driver.reset()
+            driver.pipeline.register(baseAnimator, baseAnimator.asContributor(PosePriorities.ANIMATOR))
+            driver.pipeline.register(
+                extraLayersAnimator,
+                extraLayersAnimator.asContributor(PosePriorities.EXTRA_LAYERS)
+            )
+        }
+        val explicit = spec.animator.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)
+            ?.let(ServerColliderAssets::animatorById)
+        val fallback = ServerModelArmature.ofRoot(target)?.let { ServerColliderAssets.animatorOf(it.modelLocation) }
+        baseAnimator.configure(explicit ?: fallback)
+        extraLayersAnimator.configureLayers(spec.layers)
+        driver.pipeline.markDirty()
+    }
+
+    private fun unbind(target: SceneObject) {
+        val driver = target.poseDriverOrNull() ?: return
+        driver.pipeline.unregister(baseAnimator)
+        driver.pipeline.unregister(extraLayersAnimator)
+        driver.reset()
     }
 }
 
