@@ -1,12 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
-import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
-import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
-import ru.hollowhorizon.hollowengine.client.models.bedrock.Query
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose.Companion.mix
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
-import ru.hollowhorizon.hollowengine.common.models.acceptsPose
-import ru.hollowhorizon.hollowengine.common.models.restTransform
+import ru.hollowhorizon.hollowengine.common.scene.pose.ensureTransientPoseBackup
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 class AnimationPose {

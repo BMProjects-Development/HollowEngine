@@ -6,8 +6,7 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.AABB
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
-import ru.hollowhorizon.hollowengine.client.scene.*
+import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.*
@@ -15,7 +14,7 @@ import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
 import ru.hollowhorizon.hollowengine.common.models.hasActiveAnimators
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import java.util.*
+import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
 
 /**
  * The colliders of entities on this client, sampled tick by tick directly from the live [SceneObject] hierarchy.
@@ -93,85 +92,22 @@ object ClientColliderTickPoses {
 
     private fun isPhysical(entity: Entity): Boolean = EntityColliders.hasTargets(entity, ColliderModes::isPhysical)
 
-    private fun poseClientModels(
-        entity: Entity,
-        root: SceneObject,
-        @Suppress("UNUSED_PARAMETER") unused: MutableMap<SceneObject, ServerModelPoseDriver>,
-    ) {
+    private fun poseClientModels(entity: Entity, root: SceneObject) {
         val gameTime = entity.level().gameTime
         root.ensureModelsReady()
-
-        val mounts = root.activeModelMounts()
-        val animators = root.scene.sceneAnimators?.active?.toList().orEmpty()
-        val seenDrivers = Collections.newSetFromMap(IdentityHashMap<ScenePoseDriver, Boolean>())
-        val targets = ArrayList<TickPoseTarget>(mounts.size + animators.size)
-
-        for (mount in mounts) {
-            mount.syncBindings()
-            val driver = mount.poseDriver
-            val animator = mount.activeAnimator()
-            if (animator != null) {
-                animator.preparePipeline(mount)
-            } else {
-                driver.animator.configure(HollowModelManager.animatorOf(mount.location))
-            }
-            if (!seenDrivers.add(driver)) continue
-            targets += TickPoseTarget(mount.sceneRoot, driver, mount)
-        }
-
-        for (animator in animators) {
-            val target = animator.preparePipeline() ?: continue
-            val driver = target.poseDriver()
-            if (!seenDrivers.add(driver)) continue
-            targets += TickPoseTarget(target, driver, mount = null)
-        }
-
         val worldTransform = resolveNodeWorldTransform(entity, 0f)
-        poseClientTickScene(root, targets, gameTime) {
+        root.scene.evaluatePoses(
+            frame = Long.MIN_VALUE,
+            force = true,
+            updateRenderFrame = false,
+            scopeRoot = root,
+            shouldPose = { _, driver, _ -> !driver.hasPose || driver.posedTick != gameTime },
+            beforePose = { _, driver, _ -> driver.posedTick = gameTime },
+        ) {
             AnimatorEvaluationContext().also {
                 fillAnimationVariables(it, entity, 0f, gameTime)
                 it.modelToWorld = worldTransform
             }
         }
     }
-
-    /**
-     * Poses all client collider targets strictly gated by [gameTime] (never skipped because `renderFrame` did not
-     * advance between ticks) while leaving render-frame bookkeeping (`posedFrame`) untouched.
-     */
-    internal fun poseClientTickScene(
-        root: SceneObject,
-        targets: List<TickPoseTarget>,
-        gameTime: Long,
-        makeContext: () -> AnimatorEvaluationContext,
-    ) {
-        if (targets.isEmpty()) {
-            if (SceneConstraintSolver.needsEvaluation(root)) {
-                ScenePosePhaser.poseScene(root, emptyList(), Long.MIN_VALUE)
-            }
-            return
-        }
-
-        val anyNeedsPose = targets.any { entry -> !entry.driver.hasPose || entry.driver.posedTick != gameTime }
-        if (!anyNeedsPose) return
-
-        val requests = targets.map { entry ->
-            entry.driver.posedTick = gameTime
-            ScenePoseRequest(
-                root = entry.root,
-                driver = entry.driver,
-                context = makeContext(),
-                mount = entry.mount,
-                force = true,
-                updateRenderFrame = false,
-            )
-        }
-        ScenePosePhaser.poseScene(root, requests, frame = Long.MIN_VALUE, evaluatePlainSceneWhenEmpty = false)
-    }
-
-    internal data class TickPoseTarget(
-        val root: SceneObject,
-        val driver: ScenePoseDriver,
-        val mount: ClientModelMount?,
-    )
 }

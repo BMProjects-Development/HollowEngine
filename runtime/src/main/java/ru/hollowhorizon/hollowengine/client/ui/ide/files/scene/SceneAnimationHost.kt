@@ -6,7 +6,6 @@ import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
-import ru.hollowhorizon.hollowengine.client.scene.ScenePoseDriver
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
@@ -34,6 +33,9 @@ import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.writeProjectFile
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriver
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import java.nio.file.Files
 import java.nio.file.Path
@@ -51,7 +53,7 @@ internal data class SceneAnimOption(
 /**
  * Owns the active `.anim` [HollowIdeAnimationDocument] and [MontageTimelineSession] for an open
  * `.prefab` or `.vfx` scene, discovering companion `.anim` files in `<asset>.hemeta/`, creating new
- * animations, driving the preview scene via [ScenePoseDriver], and bridging [VfxDrivenValue] lookups.
+ * animations, driving the preview scene via [ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseEngine], and bridging [VfxDrivenValue] lookups.
  */
 internal class SceneAnimationHost(
     val assetPath: String,
@@ -76,10 +78,21 @@ internal class SceneAnimationHost(
 
     val hasActiveTimeline: Boolean get() = session != null
 
-    private val poseDriver = ScenePoseDriver()
+    private val previewAnimator = ModelAnimator().apply { add(PreviewLayer()) }
+    private var boundPreviewRoot: SceneObject? = null
     private val evalContext = AnimatorEvaluationContext()
-    private var previewLayerAdded = false
     private var frameCounter = 0L
+
+    private fun detachPreviewAnimator() {
+        val previous = boundPreviewRoot ?: return
+        boundPreviewRoot = null
+        if (!previous.isRemoved && !previous.scene.isClosed) {
+            previous.poseDriverOrNull()?.let { driver ->
+                driver.pipeline.unregister(previewAnimator)
+                driver.reset()
+            }
+        }
+    }
 
     fun refreshOptions() {
         val discovered = ArrayList<SceneAnimOption>()
@@ -136,8 +149,7 @@ internal class SceneAnimationHost(
     fun select(option: SceneAnimOption?) {
         saveIfModified()
         playbackPick = null
-        poseDriver.reset()
-        previewLayerAdded = false
+        detachPreviewAnimator()
         if (option == null) {
             activeOption = null
             document = null
@@ -204,8 +216,7 @@ internal class SceneAnimationHost(
         val existingAnimator = existingEntry?.value as? AnimatorComponent
         val animatorPath = existingAnimator?.animator?.takeIf(String::isNotBlank)
             ?.let { resolveLocalProjectPath(it, AnimatorAssets.SUFFIX) } ?: CompanionMeta.subfilePath(
-            assetPath,
-            "animator.animator"
+            assetPath, "animator.animator"
         )
         val animatorId = SceneAssetDrop.assetPathReference(animatorPath)
         if (animatorId != null) {
@@ -296,12 +307,20 @@ internal class SceneAnimationHost(
         }
         val displayRoot = preview.displayRoot(prefabDocument.root)
         if (displayRoot.isRemoved || displayRoot.scene.isClosed) return
-        if (!previewLayerAdded) {
-            poseDriver.animator.add(PreviewLayer())
-            previewLayerAdded = true
+        if (boundPreviewRoot !== displayRoot) {
+            detachPreviewAnimator()
+            displayRoot.poseDriver().pipeline.register(
+                previewAnimator,
+                previewAnimator.asContributor(PosePriorities.EXTRA_LAYERS),
+            )
+            boundPreviewRoot = displayRoot
         }
         evalContext.data = preview.data
-        poseDriver.update(displayRoot, evalContext, ++frameCounter)
+        displayRoot.scene.evaluatePoses(
+            frame = ++frameCounter,
+            scopeRoot = displayRoot,
+            extraTargets = listOf(displayRoot),
+        ) { evalContext }
     }
 
     fun drivenValue(node: SceneObject, componentId: UUID, fieldPath: String): VfxDrivenValue? {
@@ -351,8 +370,7 @@ internal class SceneAnimationHost(
 
     fun close() {
         saveIfModified()
-        poseDriver.reset()
-        previewLayerAdded = false
+        detachPreviewAnimator()
     }
 
     private fun addClipOption(

@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngine
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.*
@@ -81,12 +82,6 @@ class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
     private var hasAnchoredWorld = false
     private val lightCursor = MutableVec3f()
 
-    val behaviors: List<VfxBehaviorComponent<*>>
-        get() {
-            ensureTopology()
-            return orderedBehaviors
-        }
-
     val emitters: List<VfxEmitter>
         get() {
             ensureTopology()
@@ -94,7 +89,6 @@ class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
         }
 
     val hasDraws: Boolean get() = !isClosed && activeBehaviors.isNotEmpty()
-    val needsAnimationVariables: Boolean get() = false
 
     val readsLight: Boolean
         get() {
@@ -131,6 +125,7 @@ class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
         if (registered.add(behavior)) {
             behavior.runtime = this
             behavior.seed = computeNodeSeed(behavior.owner, registered.size)
+            behavior.owner.scene.poseEngine.hasLiveEffects = { hasDraws }
             topologyDirty = true
         } else {
             behavior.runtime = this

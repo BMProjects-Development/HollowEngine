@@ -2,21 +2,19 @@ package ru.hollowhorizon.hollowengine.common.colliders
 
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.Level
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.ServerColliderPoses.HISTORY_TICKS
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
-import ru.hollowhorizon.hollowengine.common.models.ServerModelArmature
-import ru.hollowhorizon.hollowengine.common.models.activeAnimatorAssetFor
-import ru.hollowhorizon.hollowengine.common.models.activeAnimatorTargets
 import ru.hollowhorizon.hollowengine.common.models.hasActiveAnimators
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
 import ru.hollowhorizon.hollowengine.common.scene.sceneModels
-import java.util.Collections
-import java.util.IdentityHashMap
 
 /**
  * Where the colliders of every entity are on the server, tick by tick.
@@ -35,59 +33,25 @@ object ServerColliderPoses {
     )
 
     private fun shouldTrackEntity(entity: Entity, root: SceneObject): Boolean =
-        root.hasActiveColliders() ||
-            root.hasActiveAnimators() ||
-            SceneConstraintSolver.needsEvaluation(root) ||
-            entity.sceneModels().any { ServerColliderAssets.runsOnServer(it.model) }
+        root.hasActiveColliders() || root.hasActiveAnimators() || SceneConstraintSolver.needsEvaluation(root) ||
+                entity.sceneModels().any { ServerColliderAssets.runsOnServer(it.model) }
 
-    private fun poseModels(
-        entity: Entity,
-        root: SceneObject,
-        drivers: MutableMap<SceneObject, ServerModelPoseDriver>,
-    ) {
-        val models = entity.sceneModels()
-        val activeOwners = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
-        val requests = ArrayList<ServerPoseRequest>(models.size)
-        for (ref in models) {
-            activeOwners.add(ref.owner)
-            val instance = ServerModelArmature.ofRoot(ref.owner)?.ensureMounted() ?: continue
-            val driver = drivers.getOrPut(ref.owner) { ServerModelPoseDriver() }
-            val baseAnimator = root.activeAnimatorAssetFor(ref.owner)?.let(ServerColliderAssets::animatorById)
-                ?: ServerColliderAssets.animatorOf(ref.model)
-            requests += ServerPoseRequest(
-                driver = driver,
-                entity = entity,
-                root = root,
-                modelRoot = ref.owner,
-                instance = instance,
-                baseAnimatorSpec = baseAnimator,
-            )
-        }
-        for (target in root.activeAnimatorTargets()) {
-            if (!activeOwners.add(target)) continue
-            val driver = drivers.getOrPut(target) { ServerModelPoseDriver() }
-            val baseAnimator = root.activeAnimatorAssetFor(target)?.let(ServerColliderAssets::animatorById)
-            requests += ServerPoseRequest(
-                driver = driver,
-                entity = entity,
-                root = root,
-                modelRoot = target,
-                instance = null,
-                baseAnimatorSpec = baseAnimator,
-            )
-        }
-        val iterator = drivers.entries.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            if (entry.key !in activeOwners) {
-                entry.value.reset()
-                iterator.remove()
+    private fun poseModels(entity: Entity, root: SceneObject) {
+        val gameTime = entity.level().gameTime
+        val worldTransform = resolveNodeWorldTransform(entity, 1f)
+        root.scene.evaluatePoses(
+            frame = Long.MIN_VALUE,
+            force = true,
+            updateRenderFrame = false,
+            scopeRoot = root,
+        ) {
+            AnimatorEvaluationContext().also {
+                fillAnimationVariables(it, entity, 1f, gameTime)
+                it.modelToWorld = worldTransform
             }
         }
-        ServerScenePosePhaser.poseScene(root, requests, entity.level().gameTime)
     }
 
-    /** The entities of each level with colliders, and those whose colliders act on bodies, as of the last tick. */
     private val hosts = HashMap<Level, List<ColliderHost>>()
     private val physical = HashMap<Level, List<PosedHost>>()
 
@@ -106,7 +70,6 @@ object ServerColliderPoses {
 
     internal fun physicalIn(level: Level): List<PosedHost> = physical[level].orEmpty()
 
-    /** Lets go of [level], which is closing: what is kept here holds its entities, and they hold it. */
     internal fun forget(level: Level) {
         hosts.remove(level)
         physical.remove(level)

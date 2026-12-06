@@ -236,8 +236,10 @@ class ModelSceneComponentsTest {
             val node = serverScene.create("server_holder")
             val panelId = node.attach(UiPanel())
             assertNull(node.componentLifecycle(panelId))
+            val extrusionId = node.attach(MeshExtrusionSpec())
+            assertNull(node.componentLifecycle(extrusionId))
             val animId = node.attach(AnimatorComponent())
-            assertNull(node.componentLifecycle(animId))
+            assertIs<ServerSceneAnimator>(node.componentLifecycle(animId))
         }
     }
 

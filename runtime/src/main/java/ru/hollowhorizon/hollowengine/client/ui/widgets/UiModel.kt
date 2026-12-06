@@ -17,7 +17,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
 import ru.hollowhorizon.hollowengine.client.render.DebugLines
 import ru.hollowhorizon.hollowengine.client.render.DebugShapes
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
-import ru.hollowhorizon.hollowengine.client.scene.ScenePoseDriver
+import ru.hollowhorizon.hollowengine.client.scene.update
+import ru.hollowhorizon.hollowengine.common.scene.pose.NodePoseDriver
 import ru.hollowhorizon.hollowengine.client.scene.mountModelAsset
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.common.models.AnimationExpression
@@ -51,7 +52,7 @@ class ModelViewerState(
     var mount: ClientModelMount by mutableStateOf(loadModel(model))
         private set
 
-    internal val poseDriver = ScenePoseDriver()
+    internal val poseDriver = NodePoseDriver()
     val animator: ModelAnimator get() = poseDriver.animator
 
     var showGrid: Boolean

@@ -11,41 +11,25 @@ import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.resolveTarget
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.pose.NodePoseDriver
+import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseAnimator
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriver
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngine
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import java.util.*
-
-/** Per-scene registry of active [SceneAnimator] runtimes (both model-backed and plain-hierarchy). */
-internal class SceneAnimators : AutoCloseable {
-    private val animators = LinkedHashSet<SceneAnimator>()
-
-    val active: Set<SceneAnimator> get() = animators
-
-    fun register(animator: SceneAnimator) {
-        animators.add(animator)
-    }
-
-    fun unregister(animator: SceneAnimator) {
-        animators.remove(animator)
-    }
-
-    override fun close() {
-        animators.clear()
-    }
-}
-
-internal val Scene.sceneAnimators: SceneAnimators?
-    get() = extensionOrNull()
 
 /**
  * Unified client-side runtime lifecycle for [AnimatorComponent] on any [SceneObject].
  *
- * Drives [PosePipeline] directly on the resolved target [SceneObject] (`spec.target ?: owner`),
- * whether that target hosts a mounted 3D model or is a plain scene/prefab hierarchy.
+ * Registers itself directly in [ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseEngine] and drives [PosePipeline] on the resolved target
+ * [SceneObject] (`spec.target ?: owner`), whether that target hosts a mounted 3D model or is a plain hierarchy.
  */
 internal class SceneAnimator(
-    val owner: SceneObject,
+    override val owner: SceneObject,
     val id: UUID,
     private var spec: AnimatorComponent,
-) : ComponentLifecycle {
+) : ComponentLifecycle, ScenePoseAnimator {
     private val baseAnimator = ModelAnimator()
     private val extraLayersAnimator = ModelAnimator()
 
@@ -59,11 +43,11 @@ internal class SceneAnimator(
         }
     }
 
-    val driver: ScenePoseDriver get() = (boundTarget ?: owner).poseDriver()
+    val driver: NodePoseDriver get() = (boundTarget ?: owner).poseDriver()
 
     override fun activate() {
         active = true
-        owner.scene.extension(::SceneAnimators).register(this)
+        owner.scene.poseEngine.registerAnimator(this)
         ClientModelMount.registerBinder(owner.scene, mountBinder)
         bindTarget(resolveTargetNode())
     }
@@ -82,7 +66,7 @@ internal class SceneAnimator(
     override fun suspend() {
         active = false
         fallbackController = null
-        owner.scene.extensionOrNull<SceneAnimators>()?.unregister(this)
+        owner.scene.poseEngineOrNull?.unregisterAnimator(this)
         ClientModelMount.unregisterBinder(owner.scene, mountBinder)
         bindTarget(null)
     }
@@ -90,7 +74,7 @@ internal class SceneAnimator(
     override fun remove() {
         active = false
         fallbackController = null
-        owner.scene.extensionOrNull<SceneAnimators>()?.unregister(this)
+        owner.scene.poseEngineOrNull?.unregisterAnimator(this)
         ClientModelMount.unregisterBinder(owner.scene, mountBinder)
         bindTarget(null)
     }
@@ -103,7 +87,9 @@ internal class SceneAnimator(
         configurePipeline(mount.sceneRoot, fallback)
     }
 
-    internal fun resolveTargetNode(): SceneObject? = spec.resolveTarget(owner)
+    override fun resolveTargetNode(): SceneObject? = spec.resolveTarget(owner)
+
+    override fun prepareForPose(): SceneObject? = preparePipeline()
 
     internal fun isDriving(target: SceneObject): Boolean = active && boundTarget === target && !target.isRemoved
 
