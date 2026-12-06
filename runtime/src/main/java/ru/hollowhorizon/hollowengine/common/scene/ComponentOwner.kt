@@ -186,7 +186,8 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             checkAttached()
             require(id !in entries) { "Duplicate component ID: $id" }
             val wasIsolated = isolatesChildren
-            val entry = Entry(value, owner.scene.context.createLifecycle(owner, id, value), enabled, persistent, unknown)
+            val entry = Entry(value,
+                owner.scene.context.createLifecycle(owner, id, value), enabled, persistent, unknown)
             entries[id] = entry
             val failures = SceneFailures()
             changed(bumpSceneRevision = persistent)

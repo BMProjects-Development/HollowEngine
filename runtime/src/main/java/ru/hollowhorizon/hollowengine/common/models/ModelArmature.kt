@@ -23,6 +23,7 @@ import java.util.*
 @SerialName("hollowengine:model_armature")
 @EditorHidden
 @Runtime(ClientModelArmature::class, LogicalSide.CLIENT)
+@Runtime(ServerModelArmature::class, LogicalSide.SERVER)
 data class ModelArmature(val model: String = "") {
     companion object {
         val TYPE_ID = "hollowengine:model_armature".rl

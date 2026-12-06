@@ -31,6 +31,7 @@ import java.util.IdentityHashMap
 @SerialName("hollowengine:animator")
 @EditorIcon("hollowengine:textures/gui/icons/files/animator.svg")
 @Runtime(SceneAnimator::class, LogicalSide.CLIENT)
+@Runtime(ServerSceneAnimator::class, LogicalSide.SERVER)
 data class AnimatorComponent(
     @EditorAsset("animator")
     @EditorNotAnimated

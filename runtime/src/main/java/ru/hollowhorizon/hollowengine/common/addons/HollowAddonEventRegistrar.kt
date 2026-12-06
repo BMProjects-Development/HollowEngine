@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.network.HollowAddonPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRuntimeRegistry
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
+import ru.hollowhorizon.hollowengine.common.scene.Runtimes
 import ru.hollowhorizon.hollowengine.common.utils.ModList
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
 import ru.hollowhorizon.hollowengine.network.HollowAddonPacketRegistry
@@ -49,7 +50,8 @@ internal object HollowAddonEventRegistrar {
                     listeners = scan.getClassesWithMethodAnnotation(SubscribeEvent::class.java.name).names.toList(),
                     packets = scan.getClassesWithAnnotation(HollowPacketHandler::class.java.name).names.toList(),
                     components = scan.getClassesWithAnnotation(Registerable::class.java.name).names.toList(),
-                    runtimes = scan.getClassesWithAnnotation(Runtime::class.java.name).names.toList(),
+                    runtimes = (scan.getClassesWithAnnotation(Runtime::class.java.name).names +
+                        scan.getClassesWithAnnotation(Runtimes::class.java.name).names).distinct(),
                 )
             }
 
@@ -75,10 +77,16 @@ internal object HollowAddonEventRegistrar {
         val lookup = MethodHandles.lookup()
         scanResult.runtimes.filter { packagePrefix == null || it.startsWith(packagePrefix) }.forEach { className ->
             val type = Class.forName(className, false, classLoader)
-            val annotation = type.getAnnotation(Runtime::class.java) ?: return@forEach
-            if (annotation.side == LogicalSide.CLIENT && !isPhysicalClient) return@forEach
-            ComponentRuntimeRegistry.registerAnnotated(type, annotation, lookup)
-            scope.coroutineContext.job.invokeOnCompletion { ComponentRuntimeRegistry.unregister(type) }
+            val annotations = type.getAnnotationsByType(Runtime::class.java)
+            var registeredAny = false
+            for (annotation in annotations) {
+                if (annotation.side == LogicalSide.CLIENT && !isPhysicalClient) continue
+                ComponentRuntimeRegistry.registerAnnotated(type, annotation, lookup)
+                registeredAny = true
+            }
+            if (registeredAny) {
+                scope.coroutineContext.job.invokeOnCompletion { ComponentRuntimeRegistry.unregister(type) }
+            }
         }
     }
 
