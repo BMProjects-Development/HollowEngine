@@ -44,12 +44,16 @@ object HollowModProcessor {
 
         registerClassHandler<Runtime> { type, annotation ->
             if (annotation.side == LogicalSide.CLIENT && !isPhysicalClient) return@registerClassHandler
-            ComponentRuntimeRegistry.registerAnnotated(type, annotation, handles)
+            if (!ComponentRuntimeRegistry.hasFactory(type, annotation.side)) {
+                ComponentRuntimeRegistry.registerAnnotated(type, annotation, handles)
+            }
         }
         registerClassHandler<Runtimes> { type, container ->
             for (annotation in container.value) {
                 if (annotation.side == LogicalSide.CLIENT && !isPhysicalClient) continue
-                ComponentRuntimeRegistry.registerAnnotated(type, annotation, handles)
+                if (!ComponentRuntimeRegistry.hasFactory(type, annotation.side)) {
+                    ComponentRuntimeRegistry.registerAnnotated(type, annotation, handles)
+                }
             }
         }
 
@@ -128,9 +132,14 @@ object HollowModProcessor {
     }
 
     private inline fun <reified T : Annotation> registerClassHandler(noinline task: (Class<*>, T) -> Unit) {
-        getAnnotatedClasses(T::class.java).forEach {
-            val annotation = it.getAnnotation(T::class.java)
-            task(it, annotation)
+        getAnnotatedClasses(T::class.java).forEach { type ->
+            try {
+                for (annotation in type.getAnnotationsByType(T::class.java)) {
+                    task(type, annotation)
+                }
+            } catch (e: Exception) {
+                HollowEngine.LOGGER.error("Error while handling $type (${T::class.simpleName})", e)
+            }
         }
     }
 
@@ -143,9 +152,10 @@ object HollowModProcessor {
     }
 
     private inline fun <reified T : Annotation> registerMethodHandler(noinline task: (Method, T) -> Unit) {
-        getAnnotatedMethods(T::class.java).forEach {
-            val annotation = it.getAnnotation(T::class.java)
-            task(it, annotation)
+        getAnnotatedMethods(T::class.java).forEach { method ->
+            for (annotation in method.getAnnotationsByType(T::class.java)) {
+                task(method, annotation)
+            }
         }
     }
 }
