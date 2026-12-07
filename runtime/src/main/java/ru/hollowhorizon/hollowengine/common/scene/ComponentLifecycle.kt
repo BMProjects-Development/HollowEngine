@@ -70,6 +70,9 @@ interface ComponentLifecycle {
 object ComponentRuntimeRegistry {
     private val entries = HashMap<Class<*>, EnumMap<LogicalSide, ComponentRuntimeFactory>>()
 
+    fun hasFactory(componentClass: Class<*>, side: LogicalSide): Boolean =
+        entries[componentClass]?.containsKey(side) == true
+
     fun register(componentClass: Class<*>, side: LogicalSide, factory: ComponentRuntimeFactory) {
         entries.getOrPut(componentClass) { EnumMap(LogicalSide::class.java) }[side] = factory
     }

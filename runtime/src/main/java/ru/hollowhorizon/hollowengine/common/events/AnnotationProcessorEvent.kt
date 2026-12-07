@@ -12,9 +12,10 @@ class AnnotationProcessorEvent(
     companion object : EventHandler<AnnotationProcessorEvent>()
 
     inline fun <reified T : Annotation> registerClassHandler(noinline task: (Class<*>, T) -> Unit) {
-        getAnnotatedClasses(T::class.java).forEach {
-            val annotation = it.getAnnotation(T::class.java)
-            task(it, annotation)
+        getAnnotatedClasses(T::class.java).forEach { type ->
+            for (annotation in type.getAnnotationsByType(T::class.java)) {
+                task(type, annotation)
+            }
         }
     }
 
@@ -26,9 +27,10 @@ class AnnotationProcessorEvent(
     }
 
     inline fun <reified T : Annotation> registerMethodHandler(noinline task: (Method, T) -> Unit) {
-        getAnnotatedMethods(T::class.java).forEach {
-            val annotation = it.getAnnotation(T::class.java)
-            task(it, annotation)
+        getAnnotatedMethods(T::class.java).forEach { method ->
+            for (annotation in method.getAnnotationsByType(T::class.java)) {
+                task(method, annotation)
+            }
         }
     }
 }
