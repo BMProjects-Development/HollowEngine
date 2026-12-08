@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.sounds.ManagedSound
 import ru.hollowhorizon.hollowengine.client.sounds.SoundDecoders
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorStylesheet
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
@@ -231,8 +232,8 @@ private const val STOP_ICON = "hollowengine:textures/gui/icons/stop.svg"
 private const val LOOP_ICON = "hollowengine:textures/gui/icons/loops.svg"
 
 /** What the IDE opens as audio. Video containers, though they may carry sound, open as video. */
-internal val AudioFileExtensions =
-    listOf(".ogg", ".wav", ".mp3", ".flac", ".opus", ".aac", ".m4a", ".aif", ".aiff", ".wma", ".mka")
+internal val AudioFileExtensions: List<String>
+    get() = EditorAssetRegistry.dotExtensionsOf("sound") - EditorAssetRegistry.dotExtensionsOf("video").toSet()
 
 /** The sound an IDE path names: a resource of the loaded packs opened from the asset manager, or a file of the project. */
 internal fun audioSourceOf(path: String): MediaSource {

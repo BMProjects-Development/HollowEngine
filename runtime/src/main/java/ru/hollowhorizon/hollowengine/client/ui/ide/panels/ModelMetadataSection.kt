@@ -98,12 +98,12 @@ internal fun ModelMetadataSection(
                 value = metadata.animationController?.toString().orEmpty(),
                 label = "hollowengine.gui.model_editor.animation_controller".lang,
                 id = "model-meta-controller",
-                candidates = { host -> host.assets(listOf("animator")) },
+                candidates = { host -> host.assets(EditorAssetRegistry.extensionsOf("animator")) },
                 exists = { path ->
                     ResourceLocation.tryParse(path)?.let { AnimatorAssets.get(it) != null } == true || resourceExists(path)
                 },
                 canOpen = true,
-                createExtensions = listOf("animator"),
+                createExtensions = EditorAssetRegistry.extensionsOf("animator"),
             ) { typed ->
                 val trimmed = typed.trim()
                 val controller = if (trimmed.isEmpty()) null else ResourceLocation.tryParse(trimmed)

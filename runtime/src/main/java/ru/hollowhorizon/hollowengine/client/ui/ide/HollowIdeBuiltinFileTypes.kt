@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorPanel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.AudioFileExtensions
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
@@ -72,7 +73,7 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
     register(
         HollowIdeFileType.extensions(
             id = "anim",
-            extensions = listOf(".anim", ".montage"),
+            extensions = EditorAssetRegistry.dotExtensionsOf("anim"),
             priority = 275,
             loader = { path, bytes -> HollowIdeAnimationDocument(bytes, locked = path.startsWith("resource://")) },
             editor = animationEditor,
@@ -81,7 +82,7 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
     register(
         HollowIdeFileType.extensions(
             id = "animator",
-            extensions = listOf(".animator"),
+            extensions = EditorAssetRegistry.dotExtensionsOf("animator"),
             priority = 260,
             loader = { path, bytes -> HollowIdeAnimatorDocument(bytes, locked = path.startsWith("resource://")) },
             editor = animatorEditor,
@@ -90,7 +91,7 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
     register(
         HollowIdeFileType.extensions(
             id = "model",
-            extensions = listOf(".gltf", ".glb", ".fbx", ".geo.json", ".bbmodel"),
+            extensions = EditorAssetRegistry.dotExtensionsOf("model"),
             priority = 200,
             requiresContent = false,
             loader = { _, _ -> HollowIdeReadOnlyDocument },
@@ -100,7 +101,7 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
     register(
         HollowIdeFileType.extensions(
             id = "video",
-            extensions = listOf(".mp4"),
+            extensions = EditorAssetRegistry.dotExtensionsOf("video"),
             priority = 150,
             requiresContent = false,
             loader = { _, _ -> HollowIdeReadOnlyDocument },

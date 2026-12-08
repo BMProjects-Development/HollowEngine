@@ -125,6 +125,12 @@ object EditorAssetRegistry {
 
     fun find(registrationId: String): EditorAssetType? = entries[registrationId]
 
+    fun extensionsOf(registrationId: String): List<String> = find(registrationId)?.extensions.orEmpty()
+
+    fun dotExtensionsOf(registrationId: String): List<String> = extensionsOf(registrationId).map { ".$it" }
+
+    fun matchesType(registrationId: String, path: String): Boolean = find(registrationId)?.matchesPath(path) == true
+
     fun findByExtension(extension: String): EditorAssetType? =
         entries.values.firstOrNull { it.matchesExtension(extension) }
 
