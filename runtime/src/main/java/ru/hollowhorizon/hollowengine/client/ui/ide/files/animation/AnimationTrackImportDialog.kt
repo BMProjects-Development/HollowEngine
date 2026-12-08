@@ -19,7 +19,6 @@ import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.toReadablePath
 import java.nio.file.Files
-import kotlin.io.path.extension
 
 private enum class ImportSourceKind { MODEL_CLIP, ANIM_FILE }
 
@@ -183,9 +182,8 @@ internal fun listAvailableAnimAssets(): List<String> = buildList {
     if (manager != null) {
         listOf("animations", "models", "montages", "prefabs").forEach { root ->
             runCatching {
-                manager.listResources(root) {
-                    it.path.endsWith(".anim", ignoreCase = true) || it.path.endsWith(".montage", ignoreCase = true)
-                }.keys.forEach { add(CompanionMeta.toHashReference(it.toString())) }
+                manager.listResources(root) { EditorAssetRegistry.matchesType("anim", it.path) }
+                    .keys.forEach { add(CompanionMeta.toHashReference(it.toString())) }
             }
         }
     }
@@ -193,7 +191,7 @@ internal fun listAvailableAnimAssets(): List<String> = buildList {
     if (Files.isDirectory(projectRoot)) {
         runCatching {
             Files.walk(projectRoot, 8).use { stream ->
-                stream.filter { Files.isRegularFile(it) && (it.extension == "anim" || it.extension == "montage") }
+                stream.filter { Files.isRegularFile(it) && EditorAssetRegistry.matchesType("anim", it.fileName.toString()) }
                     .forEach { file ->
                         SceneAssetDrop.animationReference(file.toReadablePath())?.let(::add)
                     }

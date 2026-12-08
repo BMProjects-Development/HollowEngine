@@ -11,8 +11,8 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
-internal val VfxModelExtensions = listOf(".glb", ".gltf", ".fbx", ".obj")
-internal val VfxTextureExtensions = listOf(".png")
+internal val VfxModelExtensions: List<String> get() = EditorAssetRegistry.dotExtensionsOf("model")
+internal val VfxTextureExtensions: List<String> get() = EditorAssetRegistry.dotExtensionsOf("texture")
 
 /** A path to a file of one of [extensions], offered from the loaded packs. */
 @Composable

@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
+import ru.hollowhorizon.hollowengine.client.sounds.SoundDecoders
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.bytes
 import ru.hollowhorizon.hollowengine.client.vfx.VfxAssets
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
@@ -32,9 +33,7 @@ internal fun registerBuiltinEditorAssetTypes() {
     EditorAssetRegistry.register(AnimationAssetType)
     EditorAssetRegistry.register(AnimatorAssetType)
     EditorAssetRegistry.register(SimpleEditorAssetType("texture", listOf("png"), resourceRoots = listOf("textures")))
-    EditorAssetRegistry.register(
-        SimpleEditorAssetType("sound", SoundSource.fileExtensions, resourceRoots = listOf("sounds"), supportsVirtualResourceOpen = true),
-    )
+    EditorAssetRegistry.register(SoundAssetType)
     EditorAssetRegistry.register(
         SimpleEditorAssetType("video", Decal.VideoExtensions, resourceRoots = listOf("videos"), supportsVirtualResourceOpen = true),
     )
@@ -42,14 +41,25 @@ internal fun registerBuiltinEditorAssetTypes() {
 
 private object ModelAssetType : EditorAssetType {
     override val id: String = "model"
-    override val extensions: List<String> =
-        (HollowModelManager.allSupportedFormats + ModelPrefabImporter.MODEL_EXTENSIONS)
+    override val extensions: List<String>
+        get() = (HollowModelManager.allSupportedFormats + ModelPrefabImporter.MODEL_EXTENSIONS)
             .map(::normalizeAssetExtension)
             .distinct()
     override val supportsCompanionDir: Boolean = true
     override val supportsVirtualResourceOpen: Boolean = true
 
     override fun listCandidates(): Collection<String> = HollowModelManager.allModels.map(ResourceLocation::toString)
+}
+
+private object SoundAssetType : EditorAssetType {
+    override val id: String = "sound"
+    override val extensions: List<String>
+        get() = (SoundSource.fileExtensions + SoundDecoders.extensions)
+            .map(::normalizeAssetExtension)
+            .filter(String::isNotEmpty)
+            .distinct()
+    override val resourceRoots: List<String> = listOf("sounds")
+    override val supportsVirtualResourceOpen: Boolean = true
 }
 
 private object PrefabAssetType : EditorAssetType {
@@ -87,7 +97,10 @@ private object VfxAssetType : EditorAssetType {
 
 private object AnimationAssetType : EditorAssetType {
     override val id: String = "anim"
-    override val extensions: List<String> = listOf("anim", "montage")
+    override val extensions: List<String> = listOf(
+        normalizeAssetExtension(AnimationAssets.SUFFIX),
+        normalizeAssetExtension(AnimationAssets.LEGACY_SUFFIX),
+    )
     override val preferCompanionOfOwner: Boolean = true
     override val supportsVirtualResourceOpen: Boolean = true
     override val defaultFileName: String = "animation"

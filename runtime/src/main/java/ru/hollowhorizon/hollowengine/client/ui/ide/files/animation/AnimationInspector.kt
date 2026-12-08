@@ -24,8 +24,6 @@ private const val AnimationIcon = PartIcons.MODEL
 private const val ClipIcon = "hollowengine:textures/gui/icons/timeline/film.svg"
 private const val BoneIcon = PartIcons.NODE
 
-private val ModelExtensions = listOf("gltf", "glb", "geo.json", "fbx", "bbmodel")
-
 /**
  * What the inspector shows for the animation editor: a clip or an event picked on the timeline, or else the node
  * or component picked in the scene; for the root itself, the animation's own settings too.
@@ -133,7 +131,7 @@ private fun AnimationFields(document: HollowIdeAnimationDocument, preview: Playb
                 value = animation.previewTarget,
                 label = animationText("preview_model"),
                 id = "anim-preview-model",
-                candidates = { host -> host.assets(ModelExtensions) },
+                candidates = { host -> host.assets(EditorAssetRegistry.extensionsOf("model")) },
             ) { value -> document.edit(mergeKey = "preview-model") { it.copy(previewTarget = value.trim()) } }
             NumberRow(animationText("duration"), animation.duration, min = 0.05f) { value ->
                 document.edit(mergeKey = "duration") { it.copy(duration = value) }

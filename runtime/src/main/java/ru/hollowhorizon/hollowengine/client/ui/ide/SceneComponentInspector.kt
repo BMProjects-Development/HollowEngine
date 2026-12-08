@@ -238,7 +238,11 @@ internal fun SceneSourceSection(
                     label = title,
                     id = id,
                     candidates = { host ->
-                        host.assets(HollowModelManager.allSupportedFormats + ScenePrefab.EXTENSION + VfxFormat.EXTENSION)
+                        host.assets(
+                            EditorAssetRegistry.extensionsOf("model") +
+                                EditorAssetRegistry.extensionsOf("prefab") +
+                                EditorAssetRegistry.extensionsOf("vfx"),
+                        )
                     },
                     exists = ::hasPrefabOrModel,
                     placeholder = placeholder,
