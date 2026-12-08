@@ -1,4 +1,4 @@
-package ru.hollowhorizon.hollowengine.client.ui.ide.files.montage
+package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 
 import androidx.compose.runtime.*
 import net.minecraft.resources.ResourceLocation
@@ -21,17 +21,13 @@ import ru.hollowhorizon.hollowengine.common.animation.AnimationClipPlacement
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
 import ru.hollowhorizon.hollowengine.common.animation.CurveKey
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
-import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
-import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.scene.hasMountedModel
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.scene.resolveRelative
 import ru.hollowhorizon.hollowengine.common.utils.Color
-import java.nio.file.Files
-import java.nio.file.Path
 import kotlin.math.abs
 
 internal val OverrideClipColor = Color("3B82F6")
@@ -40,7 +36,7 @@ internal val AdditiveClipColor = Color("9B51E0")
 // TODO: Вынести в .hss или возможно стоит позволить настраивать такие штуки. Либо генерировать как цвета DslMarker-функций
 private val ClipPalette = listOf(
     Color("E04F54"), Color("3B82F6"), Color("26B85C"),
-    Color("9B51E0"), Color("D9821E")
+    Color("9B51E0"), Color("D9821E"),
 )
 
 internal data class ClipTargetOption(
@@ -48,7 +44,7 @@ internal data class ClipTargetOption(
     val label: String,
 )
 
-internal object MontageClipCatalog {
+internal object AnimationClipCatalog {
     /**
      * Safely collects animatable bone and node names under [root] without assuming [root] has a [modelSource].
      */
@@ -72,7 +68,7 @@ internal object MontageClipCatalog {
     /** Lists the root and persistent non-synthetic descendant scene objects (including models attached under bones) that an NLA clip can target. */
     fun collectTargetOptions(root: SceneObject?): List<ClipTargetOption> {
         val options = ArrayList<ClipTargetOption>()
-        options += ClipTargetOption(emptyList(), montageText("target_root"))
+        options += ClipTargetOption(emptyList(), animationText("target_root"))
         if (root == null || root.isRemoved || root.scene.isClosed) return options
         fun walk(node: SceneObject, path: List<ScenePathSegment>, trail: List<String>) {
             for (child in node.physicalChildren) {
@@ -105,7 +101,7 @@ internal object MontageClipCatalog {
                 if (child.modelSource == null) {
                     val hasModel =
                         child.hasMountedModel || engine?.modelOf(child) != null || child.sceneSource?.location?.let(
-                            ModelPrefabImporter::isModelPath
+                            ModelPrefabImporter::isModelPath,
                         ) == true || child.persistedComponents().values.any { it is AnimatorComponent }
                     if (hasModel) result += childPath
                 }
@@ -117,7 +113,7 @@ internal object MontageClipCatalog {
     }
 
     fun pathDisplayLabel(path: List<ScenePathSegment>): String =
-        if (path.isEmpty()) montageText("target_root") else path.joinToString(" / ") { it.name }
+        if (path.isEmpty()) animationText("target_root") else path.joinToString(" / ") { it.name }
 
     fun embeddedModelClips(root: SceneObject?, previewTarget: String): Map<String, Float> {
         val out = LinkedHashMap<String, Float>()
@@ -125,10 +121,7 @@ internal object MontageClipCatalog {
         if (liveRoot != null) {
             liveRoot.scene.poseEngineOrNull?.modelOf(liveRoot)
                 ?.prepareInstance()?.model?.animationsByName?.forEach { (name, clip) ->
-                    out.putIfAbsent(
-                        name,
-                        clip.duration
-                    )
+                    out.putIfAbsent(name, clip.duration)
                 }
             liveRoot.sceneSource?.location?.takeIf(ModelPrefabImporter::isModelPath)?.let(ResourceLocation::tryParse)
                 ?.let { loc ->
@@ -156,7 +149,7 @@ internal object MontageClipCatalog {
         val trimmed = clipRef.trim()
         if (trimmed.isEmpty()) return null
         embeddedModelClips(root, previewTarget)[trimmed]?.takeIf { it > 0f }?.let { return it }
-        if (CompanionMeta.expandHashReference(trimmed, ".anim", ".montage") == null) {
+        if (CompanionMeta.expandHashReference(trimmed, AnimationAssets.SUFFIX, AnimationAssets.LEGACY_SUFFIX) == null) {
             val hash = trimmed.indexOf('#')
             if (hash > 0) {
                 val modelLoc = ResourceLocation.tryParse(trimmed.substring(0, hash))
@@ -172,8 +165,9 @@ internal object MontageClipCatalog {
 
     fun clipLabel(clipRef: String): String {
         val trimmed = clipRef.trim()
-        if (trimmed.isEmpty()) return montageText("unnamed_clip")
-        return trimmed.substringAfter('#').substringAfterLast('/').removeSuffix(".anim").removeSuffix(".montage")
+        if (trimmed.isEmpty()) return animationText("unnamed_clip")
+        return trimmed.substringAfter('#').substringAfterLast('/').removeSuffix(AnimationAssets.SUFFIX)
+            .removeSuffix(AnimationAssets.LEGACY_SUFFIX)
     }
 
     fun clipBadge(placement: AnimationClipPlacement): String? {
@@ -198,35 +192,35 @@ internal object MontageClipCatalog {
         if (trimmed in embeddedModelClips(root, previewTarget)) return true
         if (resolveAnimAsset(trimmed) != null) return true
         if (resolveEmbeddedModelClip(trimmed, root, previewTarget) != null) return true
-        return resolveIdePath(trimmed, previewTarget) != null
+        return EditorAssetRegistry.resolveIdePath(trimmed, previewTarget, AnimationAssets.SUFFIX) != null
     }
 
     fun canOpenInIde(clipRef: String, previewTarget: String, root: SceneObject? = null): Boolean {
         val trimmed = clipRef.trim()
         if (trimmed.isEmpty()) return false
-        if (resolveIdePath(trimmed, previewTarget) != null) return true
+        if (EditorAssetRegistry.resolveIdePath(trimmed, previewTarget, AnimationAssets.SUFFIX) != null) return true
         if (AnimationAssets.locationOf(trimmed) != null) return true
         return resolveEmbeddedModelClip(trimmed, root, previewTarget) != null
     }
 
-    /** Opens [clipRef] in a neighbor IDE tab (project `.anim`, companion `#`/`.hemeta`, pack resource, or read-only embedded model clip). */
+    /** Opens [clipRef] in a neighbor IDE tab (project `.anim`, companion `#`, pack resource, or read-only embedded model clip). */
     fun openInIde(clipRef: String, previewTarget: String, root: SceneObject? = null): Boolean {
         val trimmed = clipRef.trim()
         if (trimmed.isEmpty()) return false
-        resolveIdePath(trimmed, previewTarget)?.let { projectPath ->
+        EditorAssetRegistry.resolveIdePath(trimmed, previewTarget, AnimationAssets.SUFFIX)?.let { projectPath ->
             if (HollowIdeOverlay.openPath(projectPath)) return true
         }
         AnimationAssets.locationOf(trimmed)?.let { location ->
             if (HollowIdeOverlay.openResourceAsset(location)) return true
             AnimationAssets.of(trimmed, client = true)?.let { asset ->
-                val bytes = AnimationFormat.write(asset).toByteArray(Charsets.UTF_8)
+                val bytes = AnimationFormat.write(asset)
                 val virtualPath = "resource://client/assets/${location.namespace}/${location.path}"
                 if (HollowIdeOverlay.openVirtualAsset(virtualPath, "anim", bytes)) return true
             }
         }
         resolveEmbeddedModelClip(trimmed, root, previewTarget)?.let { (modelId, model, clip) ->
             val asset = AnimationClipConverter.toAnimationAsset(clip, model = model, previewTarget = modelId)
-            val bytes = AnimationFormat.write(asset).toByteArray(Charsets.UTF_8)
+            val bytes = AnimationFormat.write(asset)
             val virtualPath = "resource://client/$modelId#${clip.name}.anim"
             return HollowIdeOverlay.openVirtualAsset(virtualPath, "anim", bytes)
         }
@@ -238,11 +232,13 @@ internal object MontageClipCatalog {
         root: SceneObject?,
         previewTarget: String,
     ): Triple<String, Model, AnimationClip>? {
-        if (CompanionMeta.expandHashReference(clipRef, ".anim", ".montage") != null) return null
+        if (CompanionMeta.expandHashReference(clipRef, AnimationAssets.SUFFIX, AnimationAssets.LEGACY_SUFFIX) != null) {
+            return null
+        }
         val hash = clipRef.indexOf('#')
         if (hash > 0) {
             val modelId = clipRef.substring(0, hash)
-            val clipName = clipRef.substring(hash + 1).removeSuffix(".anim")
+            val clipName = clipRef.substring(hash + 1).removeSuffix(AnimationAssets.SUFFIX)
             val modelLoc = ResourceLocation.tryParse(modelId) ?: return null
             val model = runCatching { HollowModelManager.getOrCreate(modelLoc).value }.getOrNull() ?: return null
             val clip = model.animationsByName[clipName] ?: return null
@@ -273,125 +269,99 @@ internal object MontageClipCatalog {
         }
         return null
     }
-
-    private fun resolveIdePath(clipRef: String, previewTarget: String): String? {
-        val projectRoot = DirectoryManager.HOLLOW_ENGINE
-        val expandedCompanion = CompanionMeta.expandHashReference(clipRef, ".anim", ".montage")
-        if (expandedCompanion == null && '#' in clipRef) {
-            val modelId = clipRef.substringBefore('#')
-            val clipName = clipRef.substringAfter('#').removeSuffix(".anim")
-            val modelPath = resolveAssetProjectFile(projectRoot, modelId) ?: return null
-            return "$modelPath#$clipName.anim"
-        }
-        val loc = ResourceLocation.tryParse(expandedCompanion ?: clipRef)
-        if (loc != null) {
-            val candidates = buildList {
-                val base = loc.path.removeSuffix(".anim").removeSuffix(".montage")
-                if (loc.path.startsWith(ScenePrefabs.PREFIX)) {
-                    add("$base.anim")
-                    add("$base.montage")
-                }
-                add("assets/${loc.namespace}/$base.anim")
-                add("assets/${loc.namespace}/$base.montage")
-            }
-            candidates.firstOrNull { Files.isRegularFile(projectRoot.resolve(it)) }?.let { return it }
-        }
-        if (':' !in clipRef && '/' !in clipRef && previewTarget.isNotBlank()) {
-            val modelPath = resolveAssetProjectFile(projectRoot, previewTarget)
-            if (modelPath != null) return "$modelPath#${clipRef.removeSuffix(".anim")}.anim"
-        }
-        return null
-    }
-
-    private fun resolveAssetProjectFile(projectRoot: Path, assetId: String): String? {
-        val loc = ResourceLocation.tryParse(assetId) ?: return null
-        val candidates = listOf(loc.path, "assets/${loc.namespace}/${loc.path}")
-        return candidates.firstOrNull { Files.isRegularFile(projectRoot.resolve(it)) }
-    }
 }
 
 internal fun buildClipContextMenu(
-    session: MontageTimelineSession,
+    clips: AnimationClipLanes,
     time: Float,
     clipId: String?,
     targetPath: List<ScenePathSegment> = emptyList(),
 ): List<UiDropdownItem> {
-    val placement = clipId?.let(session::clipById)
+    val placement = clipId?.let(clips::clipById)
     if (placement == null) {
-        val scopeRoot = targetPath.takeIf { it.isNotEmpty() }?.let { session.currentSceneRoot()?.resolveRelative(it) }
-            ?: session.currentSceneRoot()
-        val choices = MontageClipCatalog.candidates(scopeRoot, session.previewTargetId(), session.selfAnimationId())
+        val scopeRoot = targetPath.takeIf { it.isNotEmpty() }?.let { clips.currentSceneRoot()?.resolveRelative(it) }
+            ?: clips.currentSceneRoot()
+        val choices = AnimationClipCatalog.candidates(scopeRoot, clips.previewTargetId(), clips.selfAnimationId())
         val quickChoices = choices.take(20).map { candidate ->
-            UiDropdownItem(MontageClipCatalog.clipLabel(candidate)) {
-                session.addClip(candidate, time, targetPath)
+            UiDropdownItem(AnimationClipCatalog.clipLabel(candidate)) {
+                clips.addClip(candidate, time, targetPath)
             }
         }
         return if (quickChoices.isNotEmpty()) {
-            listOf(
-                UiDropdownItem(
-                    label = montageText("add_clip"),
-                    children = quickChoices,
-                ),
-            )
+            listOf(UiDropdownItem(label = animationText("add_clip"), children = quickChoices))
         } else {
-            listOf(
-                UiDropdownItem(montageText("add_clip")) {
-                    session.addClip("", time, targetPath)
-                },
-            )
+            listOf(UiDropdownItem(animationText("add_clip")) { clips.addClip("", time, targetPath) })
         }
     }
 
-    val scopeRoot = placement.path.takeIf { it.isNotEmpty() }?.let { session.currentSceneRoot()?.resolveRelative(it) }
-        ?: session.currentSceneRoot()
-    val sourceDuration = MontageClipCatalog.sourceDurationOf(placement.clip, scopeRoot, session.previewTargetId())
+    val scopeRoot = placement.path.takeIf { it.isNotEmpty() }?.let { clips.currentSceneRoot()?.resolveRelative(it) }
+        ?: clips.currentSceneRoot()
+    val sourceDuration = AnimationClipCatalog.sourceDurationOf(placement.clip, scopeRoot, clips.previewTargetId())
     val canSplit = time > placement.start + 0.05f && time < placement.end - 0.05f
-    val canOpen = placement.clip.isNotBlank() && MontageClipCatalog.canOpenInIde(
+    val canOpen = placement.clip.isNotBlank() && AnimationClipCatalog.canOpenInIde(
         placement.clip,
-        session.previewTargetId(),
-        scopeRoot
+        clips.previewTargetId(),
+        scopeRoot,
     )
-    return listOfNotNull(
-        UiDropdownItem(
-            montageText("open_clip"),
-            mark = UiMenuParts.icon(TimelineIcons.FILM),
-            tail = UiMenuParts.shortcut(HollowKeys.TIMELINE_OPEN_SOURCE.shortcut),
-        ) {
-            MontageClipCatalog.openInIde(placement.clip, session.previewTargetId(), scopeRoot)
-        }.takeIf { canOpen },
-        UiDropdownItem(montageText("split_window"), separatorBefore = canOpen) {
-            session.splitClip(placement.id, time)
-        }.takeIf { canSplit },
-        UiDropdownItem(
-            montageText("duplicate_clip"),
-            tail = UiMenuParts.shortcut(HollowKeys.DUPLICATE.shortcut),
-        ) {
-            session.duplicateClip(placement.id)
-        },
-        sourceDuration?.let { dur ->
-            UiDropdownItem(montageText("fit_cycle")) {
-                session.editClip(placement.id) { current ->
-                    val cycle = (dur / current.safeSpeed).coerceAtLeast(0.05f)
-                    current.copy(
-                        length = cycle,
-                        fadeIn = current.fadeIn.coerceAtMost(cycle),
-                        fadeOut = (current.fadeOut).coerceAtMost((cycle - current.fadeIn).coerceAtLeast(0f)),
-                    )
-                }
-            }
-        },
-        UiDropdownItem(montageText("reset_speed")) {
-            session.editClip(placement.id) { it.copy(speed = 1f) }
-        }.takeIf { abs(placement.speed - 1f) >= 0.01f },
-        UiDropdownItem(
-            montageText("remove_clip"),
-            mark = UiMenuParts.icon(TimelineIcons.DELETE),
-            tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut),
-            separatorBefore = true,
-        ) {
-            session.removeClip(placement.id)
-        },
-    )
+    return buildList {
+        if (canOpen) {
+            add(
+                UiDropdownItem(
+                    animationText("open_clip"),
+                    mark = UiMenuParts.icon(TimelineIcons.FILM),
+                    tail = UiMenuParts.shortcut(HollowKeys.TIMELINE_OPEN_SOURCE.shortcut),
+                ) {
+                    AnimationClipCatalog.openInIde(placement.clip, clips.previewTargetId(), scopeRoot)
+                },
+            )
+        }
+        if (canSplit) {
+            add(
+                UiDropdownItem(animationText("split_window"), separatorBefore = canOpen) {
+                    clips.splitClip(placement.id, time)
+                },
+            )
+        }
+        add(
+            UiDropdownItem(
+                animationText("duplicate_clip"),
+                tail = UiMenuParts.shortcut(HollowKeys.DUPLICATE.shortcut),
+            ) {
+                clips.duplicateClip(placement.id)
+            },
+        )
+        if (sourceDuration != null) {
+            add(
+                UiDropdownItem(animationText("fit_cycle")) {
+                    clips.editClip(placement.id) { current ->
+                        val cycle = (sourceDuration / current.safeSpeed).coerceAtLeast(0.05f)
+                        current.copy(
+                            length = cycle,
+                            fadeIn = current.fadeIn.coerceAtMost(cycle),
+                            fadeOut = current.fadeOut.coerceAtMost((cycle - current.fadeIn).coerceAtLeast(0f)),
+                        )
+                    }
+                },
+            )
+        }
+        if (abs(placement.speed - 1f) >= 0.01f) {
+            add(
+                UiDropdownItem(animationText("reset_speed")) {
+                    clips.editClip(placement.id) { it.copy(speed = 1f) }
+                },
+            )
+        }
+        add(
+            UiDropdownItem(
+                animationText("remove_clip"),
+                mark = UiMenuParts.icon(TimelineIcons.DELETE),
+                tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut),
+                separatorBefore = true,
+            ) {
+                clips.removeClip(placement.id)
+            },
+        )
+    }
 }
 
 /**
@@ -399,47 +369,48 @@ internal fun buildClipContextMenu(
  * editor and the `.prefab` / `.vfx` scene animation timeline.
  */
 internal fun clipInspectorTarget(
-    session: MontageTimelineSession,
+    session: AnimationTimelineSession,
     clipId: String,
     bones: List<String>,
     onRemoved: () -> Unit,
 ): InspectorTarget {
-    val current = session.clipById(clipId)
-    val title = current?.let { MontageClipCatalog.clipLabel(it.clip) } ?: montageText("section_clip")
+    val clips = session.clips
+    val current = clips.clipById(clipId)
+    val title = current?.let { AnimationClipCatalog.clipLabel(it.clip) } ?: animationText("section_clip")
     return InspectorTarget(
-        id = "montage-nla-clip-$clipId",
+        id = "anim-nla-clip-$clipId",
         title = title,
         icon = TimelineIcons.FILM,
-        subtitle = montageText("section_clip"),
+        subtitle = animationText("section_clip"),
         history = session.timeline.history,
     ) {
-        val placement = session.clipById(clipId)
+        val placement = clips.clipById(clipId)
         if (placement == null) {
             Column(tags = listOf("insp-body")) {
-                Section(montageText("section_clip")) {
-                    Hint(montageText("clip_removed"))
+                Section(animationText("section_clip")) {
+                    Hint(animationText("clip_removed"))
                 }
             }
             return@InspectorTarget
         }
 
-        val root = session.currentSceneRoot()
-        val previewTarget = session.previewTargetId()
-        val targetOptions = MontageClipCatalog.collectTargetOptions(root)
+        val root = clips.currentSceneRoot()
+        val previewTarget = clips.previewTargetId()
+        val targetOptions = AnimationClipCatalog.collectTargetOptions(root)
         val scopeRoot = placement.path.takeIf { it.isNotEmpty() }?.let { root?.resolveRelative(it) } ?: root
         val effectiveBones =
-            if (placement.path.isNotEmpty()) MontageClipCatalog.collectAnimatableNodeNames(scopeRoot) else bones
-        val sourceDuration = MontageClipCatalog.sourceDurationOf(placement.clip, scopeRoot, previewTarget)
+            if (placement.path.isNotEmpty()) AnimationClipCatalog.collectAnimatableNodeNames(scopeRoot) else bones
+        val sourceDuration = AnimationClipCatalog.sourceDurationOf(placement.clip, scopeRoot, previewTarget)
         val hasWeightCurve = placement.weightCurve.isNotEmpty()
 
         Column(tags = listOf("insp-body")) {
-            Section(montageText("section_clip"), help = montageText("clip_gestures_hint")) {
+            Section(animationText("section_clip"), help = animationText("clip_gestures_hint")) {
                 if (targetOptions.size > 1 || placement.path.isNotEmpty()) {
                     var targetOpen by remember(clipId) { mutableStateOf(false) }
-                    FieldLabel(montageText("target_object"), null)
+                    FieldLabel(animationText("target_object"), null)
                     UiDropdown(
                         id = "nla-clip-target-$clipId",
-                        label = MontageClipCatalog.pathDisplayLabel(placement.path),
+                        label = AnimationClipCatalog.pathDisplayLabel(placement.path),
                         expanded = targetOpen,
                         onExpandedChange = { targetOpen = it },
                         items = targetOptions.map { option ->
@@ -447,23 +418,23 @@ internal fun clipInspectorTarget(
                                 label = option.label,
                                 mark = UiMenuParts.radio(option.path == placement.path),
                             ) {
-                                session.editClip(clipId) { it.copy(path = option.path) }
+                                clips.editClip(clipId) { it.copy(path = option.path) }
                             }
                         },
                     )
                 }
 
-                FieldLabel(montageText("animation"), null)
+                FieldLabel(animationText("animation"), null)
                 AssetPathField(
                     value = placement.clip,
-                    label = montageText("animation"),
+                    label = animationText("animation"),
                     id = "nla-clip-source-$clipId",
-                    candidates = { MontageClipCatalog.candidates(scopeRoot, previewTarget, session.selfAnimationId()) },
-                    exists = { ref -> MontageClipCatalog.clipExists(ref, scopeRoot, previewTarget) },
+                    candidates = { AnimationClipCatalog.candidates(scopeRoot, previewTarget, clips.selfAnimationId()) },
+                    exists = { ref -> AnimationClipCatalog.clipExists(ref, scopeRoot, previewTarget) },
                 ) { next ->
                     val cleaned = next.trim()
-                    val nextDuration = MontageClipCatalog.sourceDurationOf(cleaned, scopeRoot, previewTarget)
-                    session.editClip(clipId, mergeKey = "clip-src-$clipId") { old ->
+                    val nextDuration = AnimationClipCatalog.sourceDurationOf(cleaned, scopeRoot, previewTarget)
+                    clips.editClip(clipId, mergeKey = "clip-src-$clipId") { old ->
                         val adoptLength = old.clip.isBlank() && nextDuration != null
                         old.copy(
                             clip = cleaned,
@@ -471,23 +442,23 @@ internal fun clipInspectorTarget(
                         )
                     }
                 }
-                if (placement.clip.isNotBlank() && MontageClipCatalog.canOpenInIde(
+                if (placement.clip.isNotBlank() && AnimationClipCatalog.canOpenInIde(
                         placement.clip,
                         previewTarget,
-                        scopeRoot
+                        scopeRoot,
                     )
                 ) {
-                    InspectorButton(montageText("open_clip")) {
-                        MontageClipCatalog.openInIde(placement.clip, previewTarget, scopeRoot)
+                    InspectorButton(animationText("open_clip")) {
+                        AnimationClipCatalog.openInIde(placement.clip, previewTarget, scopeRoot)
                     }
                 }
 
-                NumberRow(montageText("start"), placement.start, id = "nla-clip-start-$clipId", min = 0f) { v ->
-                    session.editClip(clipId, mergeKey = "clip-start-$clipId") { it.copy(start = v.coerceAtLeast(0f)) }
+                NumberRow(animationText("start"), placement.start, id = "nla-clip-start-$clipId", min = 0f) { v ->
+                    clips.editClip(clipId, mergeKey = "clip-start-$clipId") { it.copy(start = v.coerceAtLeast(0f)) }
                 }
-                NumberRow(montageText("length"), placement.length, id = "nla-clip-len-$clipId", min = 0.05f) { v ->
+                NumberRow(animationText("length"), placement.length, id = "nla-clip-len-$clipId", min = 0.05f) { v ->
                     val len = v.coerceAtLeast(0.05f)
-                    session.editClip(clipId, mergeKey = "clip-len-$clipId") {
+                    clips.editClip(clipId, mergeKey = "clip-len-$clipId") {
                         it.copy(
                             length = len,
                             fadeIn = it.fadeIn.coerceAtMost(len),
@@ -495,123 +466,123 @@ internal fun clipInspectorTarget(
                         )
                     }
                 }
-                NumberRow(montageText("from"), placement.trimIn, id = "nla-clip-trim-$clipId", min = 0f) { v ->
-                    session.editClip(clipId, mergeKey = "clip-trim-$clipId") { it.copy(trimIn = v.coerceAtLeast(0f)) }
+                NumberRow(animationText("from"), placement.trimIn, id = "nla-clip-trim-$clipId", min = 0f) { v ->
+                    clips.editClip(clipId, mergeKey = "clip-trim-$clipId") { it.copy(trimIn = v.coerceAtLeast(0f)) }
                 }
                 NumberRow(
-                    montageText("speed"),
+                    animationText("speed"),
                     placement.speed,
                     id = "nla-clip-speed-$clipId",
                     min = AnimationClipPlacement.MIN_SPEED,
                     max = AnimationClipPlacement.MAX_SPEED,
                 ) { v ->
-                    session.editClip(clipId, mergeKey = "clip-speed-$clipId") {
+                    clips.editClip(clipId, mergeKey = "clip-speed-$clipId") {
                         it.copy(speed = v.coerceIn(AnimationClipPlacement.MIN_SPEED, AnimationClipPlacement.MAX_SPEED))
                     }
                 }
                 if (sourceDuration != null || abs(placement.speed - 1f) >= 0.01f) {
                     Row(modifier = Modifier.size(100.percent, UiLength.Fit).gap(4.px)) {
                         if (sourceDuration != null) {
-                            InspectorButton(montageText("fit_cycle")) {
-                                session.editClip(clipId) { cur ->
+                            InspectorButton(animationText("fit_cycle")) {
+                                clips.editClip(clipId) { cur ->
                                     val cycle = (sourceDuration / cur.safeSpeed).coerceAtLeast(0.05f)
                                     cur.copy(length = cycle)
                                 }
                             }
                         }
                         if (abs(placement.speed - 1f) >= 0.01f) {
-                            InspectorButton(montageText("reset_speed")) {
-                                session.editClip(clipId) { it.copy(speed = 1f) }
+                            InspectorButton(animationText("reset_speed")) {
+                                clips.editClip(clipId) { it.copy(speed = 1f) }
                             }
                         }
                     }
                 }
 
-                FieldLabel(montageText("play_mode"), montageText("loop_hint"))
+                FieldLabel(animationText("play_mode"), animationText("loop_hint"))
                 Pills(
                     AnimationPlayMode.entries,
                     placement.playMode,
                     { mode -> playModeLabel(mode) },
                 ) { mode ->
-                    session.editClip(clipId) { it.copy(playMode = mode) }
+                    clips.editClip(clipId) { it.copy(playMode = mode) }
                 }
             }
 
-            Section(montageText("section_layering"), help = montageText("fade_hint")) {
-                FieldLabel(montageText("blend_mode"), null)
+            Section(animationText("section_layering"), help = animationText("fade_hint")) {
+                FieldLabel(animationText("blend_mode"), null)
                 Pills(
                     LayerBlendMode.entries,
                     placement.blendMode,
                     { mode -> blendModeLabel(mode) },
                 ) { mode ->
-                    session.editClip(clipId) { it.copy(blendMode = mode) }
+                    clips.editClip(clipId) { it.copy(blendMode = mode) }
                 }
 
                 NumberRow(
-                    montageText("clip_row"),
+                    animationText("clip_row"),
                     placement.row.toFloat(),
                     id = "nla-clip-row-$clipId",
                     min = 0f,
                     max = 32f,
                 ) { v ->
-                    session.editClip(clipId, mergeKey = "clip-row-$clipId") {
+                    clips.editClip(clipId, mergeKey = "clip-row-$clipId") {
                         it.copy(row = v.toInt().coerceAtLeast(0))
                     }
                 }
 
                 if (!hasWeightCurve) {
                     NumberRow(
-                        montageText("weight"),
+                        animationText("weight"),
                         placement.weight,
                         id = "nla-clip-weight-$clipId",
                         min = 0f,
                         max = 1f,
                     ) { v ->
-                        session.editClip(clipId, mergeKey = "clip-weight-$clipId") {
+                        clips.editClip(clipId, mergeKey = "clip-weight-$clipId") {
                             it.copy(weight = v.coerceIn(0f, 1f))
                         }
                     }
-                    InspectorButton(montageText("animate_weight")) {
-                        session.toggleClipWeightCurve(clipId, enable = true)
+                    InspectorButton(animationText("animate_weight")) {
+                        clips.toggleWeightCurve(clipId, enable = true)
                     }
                 } else {
-                    Readonly(montageText("weight"), montageText("weight_keyed"))
-                    Hint(montageText("weight_hint"))
-                    InspectorButton(montageText("clear_weight_curve")) {
-                        session.toggleClipWeightCurve(clipId, enable = false)
+                    Readonly(animationText("weight"), animationText("weight_keyed"))
+                    Hint(animationText("weight_hint"))
+                    InspectorButton(animationText("clear_weight_curve")) {
+                        clips.toggleWeightCurve(clipId, enable = false)
                     }
                 }
 
                 NumberRow(
-                    montageText("fade_in"),
+                    animationText("fade_in"),
                     placement.fadeIn,
                     id = "nla-clip-fadein-$clipId",
                     min = 0f,
                     max = (placement.length - placement.fadeOut).coerceAtLeast(0f),
                 ) { v ->
-                    session.editClip(clipId, mergeKey = "clip-fadein-$clipId") {
+                    clips.editClip(clipId, mergeKey = "clip-fadein-$clipId") {
                         it.copy(fadeIn = v.coerceIn(0f, (it.length - it.fadeOut).coerceAtLeast(0f)))
                     }
                 }
                 NumberRow(
-                    montageText("fade_out"),
+                    animationText("fade_out"),
                     placement.fadeOut,
                     id = "nla-clip-fadeout-$clipId",
                     min = 0f,
                     max = (placement.length - placement.fadeIn).coerceAtLeast(0f),
                 ) { v ->
-                    session.editClip(clipId, mergeKey = "clip-fadeout-$clipId") {
+                    clips.editClip(clipId, mergeKey = "clip-fadeout-$clipId") {
                         it.copy(fadeOut = v.coerceIn(0f, (it.length - it.fadeIn).coerceAtLeast(0f)))
                     }
                 }
 
                 BoneMaskEditor(clipId, placement.mask, effectiveBones) { nextMask ->
-                    session.editClip(clipId, mergeKey = "clip-mask-$clipId") { it.copy(mask = nextMask) }
+                    clips.editClip(clipId, mergeKey = "clip-mask-$clipId") { it.copy(mask = nextMask) }
                 }
             }
 
-            InspectorButton(montageText("remove_clip"), tags = listOf("danger")) {
-                session.removeClip(clipId)
+            InspectorButton(animationText("remove_clip"), tags = listOf("danger")) {
+                clips.removeClip(clipId)
                 onRemoved()
             }
         }
@@ -625,13 +596,13 @@ private fun BoneMaskEditor(
     bones: List<String>,
     onChange: (BoneMask) -> Unit,
 ) {
-    FieldLabel(montageText("mask"), montageText("mask_hint"))
+    FieldLabel(animationText("mask"), animationText("mask_hint"))
     val serialized = formatBoneMask(mask)
     TextField(
         value = serialized,
         id = "nla-clip-mask-$clipId",
         fontSize = 9f,
-        placeholder = montageText("import_nodes_filter_placeholder"),
+        placeholder = animationText("import_nodes_filter_placeholder"),
         tags = listOf("insp-input", "insp-inline-input"),
         modifier = Modifier.size(100.percent, 22.px),
         onChange = { typed -> onChange(parseBoneMask(typed)) },

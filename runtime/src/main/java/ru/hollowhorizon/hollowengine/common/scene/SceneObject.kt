@@ -101,12 +101,9 @@ class SceneObject internal constructor(
 
     private inner class WorldTransformCache {
         private var dirty = true
-        var version = 0
-            private set
         private val matrix = MutableMat4f()
 
         fun markChanged() {
-            version++
             if (dirty) return
             dirty = true
             ownChildren?.forEach { it.worldTransformCache.markChanged() }
@@ -149,9 +146,6 @@ class SceneObject internal constructor(
 
     /** Cached live view; copy it when the matrix must remain unchanged after later scene updates. */
     val worldTransform: Mat4f get() = worldTransformCache.get()
-
-    /** Monotonic counter bumped whenever this node or any ancestor invalidates its world transform. */
-    internal val worldTransformVersion: Int get() = worldTransformCache.version
 
     internal fun markWorldTransformChanged() {
         worldTransformCache.markChanged()

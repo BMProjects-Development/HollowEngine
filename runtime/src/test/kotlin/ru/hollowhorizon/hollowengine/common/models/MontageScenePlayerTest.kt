@@ -493,7 +493,7 @@ class MontageScenePlayerTest {
               "bones": [ { "bone": "hand", "property": "ROTATION", "curves": [] } ]
             }
             """.trimIndent()
-        val legacy = AnimationFormat.read(legacyJson)
+        val legacy = AnimationFormat.read(legacyJson.toByteArray(Charsets.UTF_8))
         assertEquals("test:models/hero.gltf", legacy.previewTarget)
         assertNull(legacy.properties.single().target)
         assertNull(legacy.properties.single().componentId)

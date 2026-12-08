@@ -20,14 +20,14 @@ class HollowIdeAnimationDocument(
     private val locked: Boolean = false,
     val history: UndoHistory = UndoHistory(),
 ) : HollowIdeFileDocument {
-    var montage by mutableStateOf(AnimationAsset.EMPTY)
+    var animation by mutableStateOf(AnimationAsset.EMPTY)
         private set
 
     /** What went wrong reading the file, or null when it read fine. */
     var error by mutableStateOf<String?>(null)
         private set
 
-    private var original: String = ""
+    private var original: ByteArray = ByteArray(0)
 
     override val readOnly: Boolean get() = locked || error != null
 
@@ -49,11 +49,11 @@ class HollowIdeAnimationDocument(
     fun edit(mergeKey: String? = null, recorded: Boolean = true, label: UndoLabel? = null, change: (AnimationAsset) -> AnimationAsset) {
         if (readOnly) return
 
-        val previous = montage
+        val previous = animation
         val next = change(previous)
         if (next == previous) return
 
-        if (recorded) history.record(SnapshotStep(this, label ?: UndoLabel.EDIT, previous, { montage }, ::restore), mergeKey)
+        if (recorded) history.record(SnapshotStep(this, label ?: UndoLabel.EDIT, previous, { animation }, ::restore), mergeKey)
         apply(next)
     }
 
@@ -64,15 +64,15 @@ class HollowIdeAnimationDocument(
     private fun restore(snapshot: AnimationAsset) = apply(snapshot)
 
     private fun apply(next: AnimationAsset) {
-        montage = next
+        animation = next
         isModified = true
         changes.markChanged()
     }
 
-    override fun encode(): ByteArray = if (readOnly) original.toByteArray() else AnimationFormat.write(montage).toByteArray()
+    override fun encode(): ByteArray = if (readOnly) original.copyOf() else AnimationFormat.write(animation)
 
     override fun reload(bytes: ByteArray) {
-        if (!readOnly && bytes.toString(Charsets.UTF_8) == AnimationFormat.write(montage)) return
+        if (!readOnly && bytes.contentEquals(AnimationFormat.write(animation))) return
         history.clear()
         load(bytes)
         isModified = false
@@ -84,12 +84,12 @@ class HollowIdeAnimationDocument(
     }
 
     private fun load(bytes: ByteArray) {
-        original = bytes.toString(Charsets.UTF_8)
+        original = bytes.copyOf()
         try {
-            montage = AnimationFormat.read(original)
+            animation = AnimationFormat.read(original)
             error = null
         } catch (e: Exception) {
-            montage = AnimationAsset.EMPTY
+            animation = AnimationAsset.EMPTY
             error = e.message ?: e::class.simpleName
             HollowEngine.LOGGER.warn("Could not read animation: {}", error)
         }

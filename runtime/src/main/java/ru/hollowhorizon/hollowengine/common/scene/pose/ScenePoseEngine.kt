@@ -49,6 +49,16 @@ internal class ScenePoseEngine : AutoCloseable {
 
     fun modelOf(node: SceneObject): ScenePoseModel? = models[node]?.takeIf { it.isMounted }
 
+    /** Marks every mounted model nested below [root] as posed so cached static mesh matrices follow moving ancestors. */
+    fun notifyDescendantModels(root: SceneObject) {
+        if (models.size <= 1) return
+        for (model in models.values) {
+            if (model.isMounted && model.root !== root && model.root.isInBranch(root)) {
+                model.onPosed()
+            }
+        }
+    }
+
     fun driverOf(node: SceneObject): NodePoseDriver = drivers.getOrPut(node) { NodePoseDriver() }
 
     fun driverOrNull(node: SceneObject): NodePoseDriver? = drivers[node]
@@ -164,6 +174,7 @@ internal class ScenePoseEngine : AutoCloseable {
 
         for (handle in pending) {
             handle.driver.finishPostConstraint(handle, hasLiveEffects = liveEffects)
+            notifyDescendantModels(handle.root)
         }
     }
 

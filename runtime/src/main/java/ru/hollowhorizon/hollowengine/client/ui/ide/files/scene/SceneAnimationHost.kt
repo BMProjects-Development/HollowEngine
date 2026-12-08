@@ -13,13 +13,14 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.MontageComponentKey
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.MontagePick
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.MontageTimelineSession
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationComponentKey
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationPick
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationTimelineSession
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxDrivenValue
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.KeyParts
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackPick
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.client.ui.inspector.FieldLabel
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorButton
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorDialog
@@ -72,7 +73,7 @@ internal class SceneAnimationHost(
     var document by mutableStateOf<HollowIdeAnimationDocument?>(null)
         private set
 
-    var session by mutableStateOf<MontageTimelineSession?>(null)
+    var session by mutableStateOf<AnimationTimelineSession?>(null)
         private set
 
     var playbackPick by mutableStateOf<PlaybackPick?>(null)
@@ -162,14 +163,13 @@ internal class SceneAnimationHost(
 
         val bytes = option.filePath?.let(rootDir::resolve)?.takeIf { Files.isRegularFile(it) }?.let(Files::readAllBytes)
             ?: AnimationAssets.of(option.animId, client = true)?.let(AnimationFormat::write)
-                ?.toByteArray(Charsets.UTF_8) ?: AnimationFormat.write(AnimationAsset(duration = 5f))
-                .toByteArray(Charsets.UTF_8)
+            ?: AnimationFormat.write(AnimationAsset(duration = 5f))
 
         val doc = HollowIdeAnimationDocument(bytes, locked = option.filePath == null, history = prefabDocument.history)
-        val nextSession = MontageTimelineSession(doc, selfIdProvider = { option.animId }) { preview.displayRoot(prefabDocument.root) }.apply {
+        val nextSession = AnimationTimelineSession(doc, selfIdProvider = { option.animId }) { preview.displayRoot(prefabDocument.root) }.apply {
             onPick = { pick ->
-                playbackPick = if (pick is MontagePick.Playback) pick.pick else null
-                clipPickId = if (pick is MontagePick.Clip) pick.id else null
+                playbackPick = if (pick is AnimationPick.Playback) pick.pick else null
+                clipPickId = if (pick is AnimationPick.Clip) pick.id else null
             }
             playback.condition = { source ->
                 evalContext.data = preview.data
@@ -213,7 +213,7 @@ internal class SceneAnimationHost(
         val previewTarget = SceneAssetDrop.assetReference(HollowIdeFileDrag(assetPath)).orEmpty()
         val initial = AnimationAsset(previewTarget = previewTarget, duration = 5f)
         targetFile.parent?.let { Files.createDirectories(it) }
-        writeProjectFile(targetFile, AnimationFormat.write(initial).toByteArray(Charsets.UTF_8))
+        writeProjectFile(targetFile, AnimationFormat.write(initial))
         AnimationAssets.put(animId, initial)
 
         val existingEntry =
@@ -221,7 +221,7 @@ internal class SceneAnimationHost(
         val compId = existingEntry?.key ?: UUID.randomUUID()
         val existingAnimator = existingEntry?.value as? AnimatorComponent
         val animatorPath = existingAnimator?.animator?.takeIf(String::isNotBlank)
-            ?.let { resolveLocalProjectPath(it, AnimatorAssets.SUFFIX) } ?: CompanionMeta.subfilePath(
+            ?.let { EditorAssetRegistry.resolveLocalProjectFile(it, rootDir) } ?: CompanionMeta.subfilePath(
             assetPath, "animator.animator"
         )
         val animatorId = SceneAssetDrop.assetPathReference(animatorPath)
@@ -269,7 +269,7 @@ internal class SceneAnimationHost(
         targetFile.parent?.let { Files.createDirectories(it) }
         writeProjectFile(targetFile, doc.encode())
         doc.markSaved()
-        AnimationAssets.put(option.animId, doc.montage)
+        AnimationAssets.put(option.animId, doc.animation)
         return true
     }
 
@@ -293,15 +293,15 @@ internal class SceneAnimationHost(
     private fun resolveSelection(
         selectedAddress: SceneAddress?,
         selectedComponent: UUID?,
-    ): Triple<List<ScenePathSegment>, List<MontageComponentKey>, MontageComponentKey?> {
+    ): Triple<List<ScenePathSegment>, List<AnimationComponentKey>, AnimationComponentKey?> {
         val node = selectedAddress?.let(prefabDocument.root.scene::resolve)
         val path = if (node == null || node === prefabDocument.root) emptyList()
         else PrefabOpEditor.relativePath(prefabDocument.root, node)
         val componentIds = node?.persistedComponents()?.keys.orEmpty()
-        val entries = componentIds.map { MontageComponentKey(path, it) }
+        val entries = componentIds.map { AnimationComponentKey(path, it) }
         val activeId = selectedComponent ?: node?.let(VfxBranch::settingsBinding)
         val pickedKey =
-            activeId?.takeIf { path.isNotEmpty() || selectedComponent != null }?.let { MontageComponentKey(path, it) }
+            activeId?.takeIf { path.isNotEmpty() || selectedComponent != null }?.let { AnimationComponentKey(path, it) }
         return Triple(path, entries, pickedKey)
     }
 
@@ -333,13 +333,13 @@ internal class SceneAnimationHost(
         val activeSession = session ?: return null
         val baseSpec = node.persistedComponent(componentId) ?: node.component(componentId) ?: return null
         val path = PrefabOpEditor.relativePath(prefabDocument.root, node)
-        return activeSession.drivenValue(MontageComponentKey(path, componentId), fieldPath, baseSpec)
+        return activeSession.drivenValue(AnimationComponentKey(path, componentId), fieldPath, baseSpec)
     }
 
     fun focusField(node: SceneObject, componentId: UUID, fieldPath: String) {
         val activeSession = session ?: return
         val path = PrefabOpEditor.relativePath(prefabDocument.root, node)
-        activeSession.focusField(MontageComponentKey(path, componentId), fieldPath)
+        activeSession.focusField(AnimationComponentKey(path, componentId), fieldPath)
     }
 
     /**
@@ -359,7 +359,7 @@ internal class SceneAnimationHost(
         if (animChanges.isEmpty()) return SpecRecordResult.ApplyToPrefab(afterSpec)
 
         val path = PrefabOpEditor.relativePath(prefabDocument.root, node)
-        val key = MontageComponentKey(path, componentId)
+        val key = AnimationComponentKey(path, componentId)
         val keyed = activeSession.keyedSpec(key, beforeSpec)
         animChanges.forEach { field ->
             val now = ComponentFields.read(afterSpec, field) ?: return@forEach
@@ -388,7 +388,7 @@ internal class SceneAnimationHost(
         if ('#' in animId && CompanionMeta.expandHashReference(animId, ".anim", ".montage") == null) return
         discovered += SceneAnimOption(
             label = animId.substringAfter('#').substringAfterLast('/').removeSuffix(".anim").removeSuffix(".montage"),
-            filePath = resolveLocalProjectPath(animId, ".anim", ".montage"),
+            filePath = EditorAssetRegistry.resolveLocalProjectFile(animId, rootDir),
             animId = animId,
             isCompanion = false,
         )
@@ -399,22 +399,6 @@ internal class SceneAnimationHost(
         if (trimmed.isEmpty()) return null
         if ('/' in trimmed || '\\' in trimmed || ".." in trimmed || ':' in trimmed) return null
         return trimmed
-    }
-
-    private fun resolveLocalProjectPath(assetId: String, vararg extensions: String): String? {
-        val expanded = CompanionMeta.expandHashReference(assetId, *extensions) ?: assetId
-        val loc = ResourceLocation.tryParse(expanded) ?: return null
-        val pathWithExt = if (extensions.any { loc.path.endsWith(it, ignoreCase = true) }) {
-            loc.path
-        } else {
-            loc.path + extensions.firstOrNull().orEmpty()
-        }
-        if (loc.path.startsWith(ScenePrefabs.PREFIX) && Files.isRegularFile(rootDir.resolve(pathWithExt))) {
-            return pathWithExt
-        }
-        val underAssets = "assets/${loc.namespace}/$pathWithExt"
-        if (Files.isRegularFile(rootDir.resolve(underAssets))) return underAssets
-        return null
     }
 
     private inner class PreviewLayer : AnimationLayer {
@@ -437,7 +421,7 @@ internal class SceneAnimationHost(
                     }
                 }
             }
-            val animation = activeSession.withHeldMontage(doc.montage)
+            val animation = activeSession.withHeldAnimation(doc.animation)
             val time = activeSession.timeline.currentTime.coerceIn(0f, animation.duration)
             AnimationNla.collectMoments(animation, time, 1f, target, context.isClientSide, context.animations)
             return LayerPose(

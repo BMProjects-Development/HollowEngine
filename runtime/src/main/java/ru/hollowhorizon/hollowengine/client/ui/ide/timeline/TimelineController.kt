@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.history.SnapshotStep
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
+import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 import kotlin.math.abs
 import kotlin.math.max
@@ -270,16 +271,16 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
 
     fun isSelected(keyframe: Keyframe): Boolean = selectedKeyframes.any { it === keyframe }
 
-    /**
-     * Bumped whenever keys change. Keys keep their numbers in plain fields, so what draws from them reads this to
-     * draw again, whoever changed them: an edit here, an undo, a transform.
-     */
-    var keysRevision by mutableStateOf(0)
-        private set
+    private val keyChanges = ChangeSignal()
+
+    /** Observed by timeline canvases and reactive readers whenever any keyframe mutates. */
+    val keysRevision: Int get() = keyChanges.version
+
+    fun observeKeys(): Int = keyChanges.observe()
 
     /** Tells whoever draws or keeps the keys that they changed. */
     fun notifyKeysChanged() {
-        keysRevision++
+        keyChanges.markChanged()
         onChanged?.invoke()
     }
 
@@ -944,7 +945,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         val liveKeys = allCurves().flatMap { it.keyframes }
         selectedKeyframes.retainAll { key -> liveKeys.any { it === key } }
         selectedHandles.retainAll { pick -> liveKeys.any { it === pick.keyframe } }
-        keysRevision++
+        keyChanges.markChanged()
         val liveCurves = allCurves()
         focusedCurves.retainAll { curve -> liveCurves.any { it === curve } }
         currentTime = snapshot.currentTime

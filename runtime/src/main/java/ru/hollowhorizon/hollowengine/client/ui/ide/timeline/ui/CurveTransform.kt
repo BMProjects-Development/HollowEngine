@@ -275,11 +275,11 @@ internal class CurveTransform private constructor(
             return CurveTransform(controller, mode, view, x, y, keys, handles)
         }
 
-        /** The transform a key starts (T/G, R or S unless rebound), or null for any other key. */
+        /** The transform a key starts (G/T, R or S unless rebound), or null for any other key. */
         fun modeFor(key: Int, modifiers: Int): GizmoEditMode? = when {
-            HollowKeys.GRAB.matches(key, modifiers) || HollowKeys.TIMELINE_MOVE.matches(key, modifiers) -> GizmoEditMode.TRANSLATE
-            HollowKeys.ROTATE.matches(key, modifiers) || HollowKeys.TIMELINE_SLIP.matches(key, modifiers) -> GizmoEditMode.ROTATE
-            HollowKeys.SCALE.matches(key, modifiers) || HollowKeys.TIMELINE_STRETCH.matches(key, modifiers) -> GizmoEditMode.SCALE
+            HollowKeys.GRAB.matches(key, modifiers) -> GizmoEditMode.TRANSLATE
+            HollowKeys.ROTATE.matches(key, modifiers) -> GizmoEditMode.ROTATE
+            HollowKeys.SCALE.matches(key, modifiers) -> GizmoEditMode.SCALE
             else -> null
         }
     }

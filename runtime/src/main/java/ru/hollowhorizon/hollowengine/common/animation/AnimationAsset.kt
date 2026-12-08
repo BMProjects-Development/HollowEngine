@@ -1,15 +1,14 @@
 package ru.hollowhorizon.hollowengine.common.animation
 
-import kotlinx.serialization.*
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.descriptors.SerialDescriptor
-import kotlinx.serialization.encoding.Decoder
-import kotlinx.serialization.encoding.Encoder
-import kotlinx.serialization.json.*
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.modules.SerializersModule
 import net.minecraft.nbt.CompoundTag
-import net.minecraft.nbt.TagParser
+import net.minecraft.nbt.NbtIo
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.common.animation.migration.LegacyAnimationMigration
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeTypes
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
@@ -20,16 +19,29 @@ import ru.hollowhorizon.hollowengine.common.playback.PlaybackSections
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackStep
 import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.scene.migration.upgradeLegacyMount
-import ru.hollowhorizon.hollowengine.common.scene.migration.upgradeLegacyMountJson
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
-import ru.hollowhorizon.hollowengine.common.utils.nbt.ICanDecodeTag
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.util.*
+
+/** Shared scene-node addressing contract implemented by animation tracks and NLA clip placements. */
+interface AnimationTarget {
+    val target: SceneAddress?
+    val path: List<ScenePathSegment>
+
+    /** Resolves the addressed node under [root], or `null` when this entry targets the root itself or cannot be resolved. */
+    fun resolveTargetNode(root: SceneObject): SceneObject? = when {
+        target != null -> root.resolveAddress(target!!)
+        path.isNotEmpty() -> root.resolveRelative(path)
+        else -> null
+    }
+}
 
 /** One authored `.anim` clip playing this frame: where in it, how much it counts, and which subtree it targets. */
 class AnimationMoment(
@@ -54,7 +66,7 @@ data class AnimationAsset(
     val sceneOps: List<AnimationSceneOp> = emptyList(),
     val events: List<TimelineEvent> = emptyList(),
     val sections: List<PlaybackSection> = emptyList(),
-    @EncodeDefault private val formatVersion: Int = 1,
+    @EncodeDefault private val formatVersion: Int = 2,
 ) {
     /** Every condition of its sections, to compile before playback asks them. */
     fun conditions(): List<String> = sections.flatMap(PlaybackSection::conditions).distinct()
@@ -85,7 +97,7 @@ data class AnimationWindow(val start: Float = 0f, val end: Float? = null) {
 /** A prefab/scene operation active during [windows] of an animation (non-persisted runtime effect). */
 @Serializable
 data class AnimationSceneOp(
-    @Serializable(with = PrefabOpJsonSerializer::class) val op: PrefabOp,
+    val op: PrefabOp,
     val windows: List<AnimationWindow> = listOf(AnimationWindow()),
 ) {
     fun isActive(time: Float): Boolean = windows.any { it.contains(time) }
@@ -110,8 +122,8 @@ enum class NodeTrackProperty(val rest: Float) {
 }
 
 /**
- * One transform, morph, or visibility track on a [ru.hollowhorizon.hollowengine.common.scene.SceneObject]
- * (including imported model bones), addressed by [target], relative [path], or [node] name.
+ * One transform, morph, or visibility track on a [SceneObject] (including imported model bones),
+ * addressed by [target], relative [path], or [node] name.
  */
 @Serializable
 data class NodeAnimationTrack(
@@ -119,9 +131,9 @@ data class NodeAnimationTrack(
     val property: NodeTrackProperty,
     val curves: List<TrackCurve> = emptyList(),
     val absoluteOrigin: Boolean = false,
-    val target: SceneAddress? = null,
-    val path: List<ScenePathSegment> = emptyList(),
-) {
+    override val target: SceneAddress? = null,
+    override val path: List<ScenePathSegment> = emptyList(),
+) : AnimationTarget {
     /** The value of a 3-axis track at [time], one number per axis. */
     fun valueAt(time: Float): Vec3f {
         fun axis(channel: Int) =
@@ -154,198 +166,19 @@ data class NodeAnimationTrack(
  */
 @Serializable
 data class PropertyAnimationTrack(
-    val target: SceneAddress? = null,
-    val path: List<ScenePathSegment> = emptyList(),
+    override val target: SceneAddress? = null,
+    override val path: List<ScenePathSegment> = emptyList(),
     val componentId: @Serializable(ForUuid::class) UUID? = null,
     val property: String,
     val curves: List<TrackCurve> = emptyList(),
-)
+) : AnimationTarget
 
 /**
- * Adapts [PrefabOp]'s Minecraft [CompoundTag] fields to/from SNBT strings when encoding `.anim` files as JSON,
- * while delegating NBT and binary formats directly to [PrefabOp.serializer].
+ * Compact binary NBT serialization for `.anim` assets (matching `.prefab` binary NBT and `.animator`).
+ * Legacy JSON `.anim`/`.montage` payloads are delegated to [LegacyAnimationMigration].
  */
-private object PrefabOpJsonSerializer : KSerializer<PrefabOp> {
-    private val delegate = PrefabOp.serializer()
-    private val pathSerializer = ListSerializer(ScenePathSegment.serializer())
-
-    override val descriptor: SerialDescriptor = delegate.descriptor
-
-    override fun serialize(encoder: Encoder, value: PrefabOp) {
-        if (encoder !is JsonEncoder) {
-            delegate.serialize(encoder, value)
-            return
-        }
-        val json = encoder.json
-        val encodeDefaults = json.configuration.encodeDefaults
-        val obj = buildJsonObject {
-            when (value) {
-                is PrefabOp.AddNode -> {
-                    put("type", "add_node")
-                    if (encodeDefaults || value.parent.isNotEmpty()) {
-                        put("parent", json.encodeToJsonElement(pathSerializer, value.parent))
-                    }
-                    put("name", value.name)
-                    if (encodeDefaults || value.pose != null) {
-                        if (value.pose != null) put("pose", value.pose.toString())
-                        else put("pose", JsonNull)
-                    }
-                    if (encodeDefaults || !value.enabled) put("enabled", value.enabled)
-                    put("id", value.id.toString())
-                    if (encodeDefaults || value.source != null) {
-                        if (value.source != null) put("source", value.source) else put("source", JsonNull)
-                    }
-                }
-
-                is PrefabOp.SetPose -> {
-                    put("type", "set_pose")
-                    put("path", json.encodeToJsonElement(pathSerializer, value.path))
-                    put("pose", value.pose.toString())
-                }
-
-                is PrefabOp.SetEnabled -> {
-                    put("type", "set_enabled")
-                    put("path", json.encodeToJsonElement(pathSerializer, value.path))
-                    put("enabled", value.enabled)
-                }
-
-                is PrefabOp.SetComponent -> {
-                    put("type", "set_component")
-                    if (encodeDefaults || value.path.isNotEmpty()) {
-                        put("path", json.encodeToJsonElement(pathSerializer, value.path))
-                    }
-                    put("id", value.id.toString())
-                    put("component", value.component.toString())
-                }
-
-                is PrefabOp.RemoveComponent -> {
-                    put("type", "remove_component")
-                    if (encodeDefaults || value.path.isNotEmpty()) {
-                        put("path", json.encodeToJsonElement(pathSerializer, value.path))
-                    }
-                    put("id", value.id.toString())
-                }
-
-                is PrefabOp.SetSource -> {
-                    put("type", "set_source")
-                    put("path", json.encodeToJsonElement(pathSerializer, value.path))
-                    if (encodeDefaults || value.source != null) {
-                        if (value.source != null) put("source", value.source) else put("source", JsonNull)
-                    }
-                }
-            }
-        }
-        encoder.encodeJsonElement(obj)
-    }
-
-    override fun deserialize(decoder: Decoder): PrefabOp {
-        if (decoder is ICanDecodeTag) {
-            val tag = decoder.decodeCompoundNBT()
-            return NBTFormat.deserialize(delegate, tag.upgradeLegacyMount() ?: tag)
-        }
-        if (decoder !is JsonDecoder) return delegate.deserialize(decoder)
-        val json = decoder.json
-        val rawObj = decoder.decodeJsonElement() as? JsonObject
-            ?: throw SerializationException("Expected JSON object for PrefabOp")
-        val obj = rawObj.upgradeLegacyMountJson() ?: rawObj
-        val type = decodeStringOrNull(obj, "type") ?: throw SerializationException("Missing PrefabOp type")
-        return when (type) {
-            "add_node" -> PrefabOp.AddNode(
-                parent = decodePath(json, obj, "parent", required = false),
-                name = decodeString(obj, "name"),
-                pose = decodeTag(obj, "pose", required = false),
-                enabled = decodeBooleanOrNull(obj, "enabled") ?: true,
-                id = decodeUuid(obj, "id", defaultRandom = true),
-                source = decodeStringOrNull(obj, "source"),
-            )
-
-            "set_pose" -> PrefabOp.SetPose(
-                path = decodePath(json, obj, "path", required = true),
-                pose = checkNotNull(decodeTag(obj, "pose", required = true)),
-            )
-
-            "set_enabled" -> PrefabOp.SetEnabled(
-                path = decodePath(json, obj, "path", required = true),
-                enabled = decodeBoolean(obj, "enabled"),
-            )
-
-            "set_component" -> PrefabOp.SetComponent(
-                path = decodePath(json, obj, "path", required = false),
-                id = decodeUuid(obj, "id", defaultRandom = false),
-                component = checkNotNull(decodeTag(obj, "component", required = true)),
-            )
-
-            "remove_component" -> PrefabOp.RemoveComponent(
-                path = decodePath(json, obj, "path", required = false),
-                id = decodeUuid(obj, "id", defaultRandom = false),
-            )
-
-            "set_source" -> PrefabOp.SetSource(
-                path = decodePath(json, obj, "path", required = true),
-                source = decodeStringOrNull(obj, "source"),
-            )
-
-            else -> throw SerializationException("Unknown PrefabOp type: $type")
-        }
-    }
-
-    private fun decodePath(json: Json, obj: JsonObject, key: String, required: Boolean): List<ScenePathSegment> {
-        val element = obj[key]
-        if (element == null || element is JsonNull) {
-            if (required) throw SerializationException("Missing PrefabOp '$key'")
-            return emptyList()
-        }
-        return json.decodeFromJsonElement(pathSerializer, element)
-    }
-
-    private fun decodeString(obj: JsonObject, key: String): String =
-        decodeStringOrNull(obj, key) ?: throw SerializationException("Missing PrefabOp '$key'")
-
-    private fun decodeStringOrNull(obj: JsonObject, key: String): String? {
-        val element = obj[key]
-        if (element == null || element is JsonNull) return null
-        return (element as? JsonPrimitive)?.takeIf { it.isString }?.content
-            ?: throw SerializationException("Invalid string value for PrefabOp '$key'")
-    }
-
-    private fun decodeBoolean(obj: JsonObject, key: String): Boolean =
-        decodeBooleanOrNull(obj, key) ?: throw SerializationException("Missing PrefabOp '$key'")
-
-    private fun decodeBooleanOrNull(obj: JsonObject, key: String): Boolean? {
-        val element = obj[key]
-        if (element == null || element is JsonNull) return null
-        return (element as? JsonPrimitive)?.booleanOrNull
-            ?: throw SerializationException("Invalid boolean value for PrefabOp '$key'")
-    }
-
-    private fun decodeUuid(obj: JsonObject, key: String, defaultRandom: Boolean): UUID {
-        val raw = decodeStringOrNull(obj, key)
-        if (raw == null) {
-            if (defaultRandom) return UUID.randomUUID()
-            throw SerializationException("Missing PrefabOp '$key'")
-        }
-        return runCatching { UUID.fromString(raw) }.getOrElse {
-                throw SerializationException("Invalid UUID for PrefabOp '$key': $raw", it)
-            }
-    }
-
-    private fun decodeTag(obj: JsonObject, key: String, required: Boolean): CompoundTag? {
-        val element = obj[key]
-        if (element == null || element is JsonNull) {
-            if (required) throw SerializationException("Missing PrefabOp '$key'")
-            return null
-        }
-        val snbt = (element as? JsonPrimitive)?.takeIf { it.isString }?.content
-            ?: throw SerializationException("Invalid SNBT value for PrefabOp '$key'")
-        return runCatching { TagParser.parseTag(snbt) }.getOrElse {
-            throw SerializationException("Invalid SNBT for PrefabOp '$key'", it)
-        }
-    }
-}
-
-/** Reads and writes `.anim` files, with transparent upgrade from legacy `.montage` JSON keys. */
 object AnimationFormat {
-    private class Built(val revision: Int, val file: Json, val fields: Json)
+    private class Built(val revision: Int, val legacyJson: Json, val fields: Json)
 
     @Volatile
     private var cached: Built? = null
@@ -361,10 +194,8 @@ object AnimationFormat {
                 VfxModuleTypes.registerInto(this)
                 SoundFilterTypes.registerInto(this)
             }
-            val file = Json {
+            val legacyJson = Json {
                 serializersModule = module
-                prettyPrint = true
-                prettyPrintIndent = "  "
                 ignoreUnknownKeys = true
                 encodeDefaults = false
                 allowComments = true
@@ -377,53 +208,33 @@ object AnimationFormat {
                 encodeDefaults = true
                 classDiscriminator = "type"
             }
-            return Built(revision, file, fields).also { cached = it }
+            return Built(revision, legacyJson, fields).also { cached = it }
         }
 
-    private val json: Json get() = built.file
+    /** Used only by [LegacyAnimationMigration] for reading pre-NBT JSON files. */
+    internal val legacyJson: Json get() = built.legacyJson
 
     /** Every field of a component, defaults too, for animating them by name; see [ru.hollowhorizon.hollowengine.common.models.ComponentFields]. */
     internal val fields: Json get() = built.fields
 
-    fun read(text: String): AnimationAsset {
-        if (text.isBlank()) return AnimationAsset.EMPTY
-        val element = json.parseToJsonElement(text)
-        val upgraded = if (element is JsonObject) upgradeLegacyMontageObject(element) else element
-        return json.decodeFromJsonElement(AnimationAsset.serializer(), upgraded)
+    fun read(bytes: ByteArray): AnimationAsset {
+        if (bytes.isEmpty()) return AnimationAsset.EMPTY
+        if (ScenePrefab.isBinaryNbt(bytes)) {
+            val tag = DataInputStream(bytes.inputStream()).use(NbtIo::read)
+            return NBTFormat.deserialize(AnimationAsset.serializer(), tag)
+        }
+        return LegacyAnimationMigration.readLegacyJson(bytes)
     }
 
-    fun write(animation: AnimationAsset): String = json.encodeToString(AnimationAsset.serializer(), animation)
-
-    private fun upgradeLegacyMontageObject(obj: JsonObject): JsonObject {
-        val hasLegacy = "previewModel" in obj || "bones" in obj || "tracks" in obj
-        if (!hasLegacy) return obj
-        val entries = obj.toMutableMap()
-        if ("previewTarget" !in entries) {
-            entries.remove("previewModel")?.let { entries["previewTarget"] = it }
-        }
-        if ("nodes" !in entries) {
-            val bones = entries.remove("bones") as? JsonArray
-            if (bones != null) {
-                entries["nodes"] = JsonArray(bones.map { item ->
-                    if (item is JsonObject && "bone" in item && "node" !in item) {
-                        val copy = item.toMutableMap()
-                        copy["node"] = copy.remove("bone")!!
-                        JsonObject(copy)
-                    } else item
-                })
-            }
-        }
-        if ("properties" !in entries) {
-            entries.remove("tracks")?.let { entries["properties"] = it }
-        }
-        return JsonObject(entries)
+    fun write(animation: AnimationAsset): ByteArray {
+        val tag = NBTFormat.omittingDefaults.serialize(AnimationAsset.serializer(), animation) as CompoundTag
+        return ByteArrayOutputStream().also { NbtIo.write(tag, DataOutputStream(it)) }.toByteArray()
     }
 }
 
-/** Authored `.anim` assets by id, with fallback lookup for legacy `.montage` files. */
+/** Authored `.anim` assets by id. */
 object AnimationAssets {
-    private val animAssets = SharedAssets("anim") { AnimationFormat.read(it.readBytes().decodeToString()) }
-    private val legacyMontageAssets = SharedAssets("montage") { AnimationFormat.read(it.readBytes().decodeToString()) }
+    private val animAssets = SharedAssets("anim") { AnimationFormat.read(it.readBytes()) }
 
     fun of(id: String, client: Boolean): AnimationAsset? {
         if (id.isBlank()) return null
@@ -435,12 +246,12 @@ object AnimationAssets {
                 return loaded
             }
         }
-        return legacyLocationOf(id)?.let { legacyMontageAssets.of(it, client) }
+        return LegacyAnimationMigration.loadLegacyMontage(id, client)
     }
 
     private fun readPrefabCompanion(location: ResourceLocation): AnimationAsset? {
         val bytes = ScenePrefabs.readCompanion(location) ?: return null
-        return runCatching { AnimationFormat.read(bytes.decodeToString()) }.getOrNull()
+        return runCatching { AnimationFormat.read(bytes) }.getOrNull()
     }
 
     /** Puts an edited animation in place on both sides, as the editor does after saving it. */
@@ -451,28 +262,18 @@ object AnimationAssets {
     fun locationOf(id: String): ResourceLocation? {
         if (id.isBlank()) return null
         val normalized = if ('#' in id) {
-            CompanionMeta.expandHashReference(id, SUFFIX, LEGACY_SUFFIX) ?: return null
+            CompanionMeta.expandHashReference(id, SUFFIX, LegacyAnimationMigration.LEGACY_SUFFIX) ?: return null
         } else id
         val location = ResourceLocation.tryParse(normalized) ?: return null
         return when {
             location.path.endsWith(SUFFIX) -> location
-            location.path.endsWith(LEGACY_SUFFIX) -> location.withPath(location.path.removeSuffix(LEGACY_SUFFIX) + SUFFIX)
+            location.path.endsWith(LegacyAnimationMigration.LEGACY_SUFFIX) ->
+                location.withPath(location.path.removeSuffix(LegacyAnimationMigration.LEGACY_SUFFIX) + SUFFIX)
+
             else -> location.withSuffix(SUFFIX)
         }
     }
 
-    private fun legacyLocationOf(id: String): ResourceLocation? {
-        val normalized = if ('#' in id) {
-            CompanionMeta.expandHashReference(id, SUFFIX, LEGACY_SUFFIX) ?: return null
-        } else id
-        val location = ResourceLocation.tryParse(normalized) ?: return null
-        return when {
-            location.path.endsWith(LEGACY_SUFFIX) -> location
-            location.path.endsWith(SUFFIX) -> location.withPath(location.path.removeSuffix(SUFFIX) + LEGACY_SUFFIX)
-            else -> location.withSuffix(LEGACY_SUFFIX)
-        }
-    }
-
     const val SUFFIX = ".anim"
-    const val LEGACY_SUFFIX = ".montage"
+    const val LEGACY_SUFFIX = LegacyAnimationMigration.LEGACY_SUFFIX
 }

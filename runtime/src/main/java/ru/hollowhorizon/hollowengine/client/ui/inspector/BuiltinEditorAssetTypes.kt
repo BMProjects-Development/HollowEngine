@@ -95,10 +95,9 @@ private object AnimationAssetType : EditorAssetType {
 
     override fun createBytes(context: AssetCreateContext): ByteArray =
         AnimationFormat.write(AnimationAsset(previewTarget = context.ownerReference.orEmpty(), duration = 5f))
-            .toByteArray(Charsets.UTF_8)
 
     override fun onCreated(context: AssetCreateContext, bytes: ByteArray) {
-        runCatching { AnimationFormat.read(bytes.decodeToString()) }.onSuccess { asset ->
+        runCatching { AnimationFormat.read(bytes) }.onSuccess { asset ->
             AnimationAssets.put(context.reference, asset)
         }
     }
@@ -122,9 +121,19 @@ private object AnimationAssetType : EditorAssetType {
         return CompanionMeta.toHashReference(raw)
     }
 
+    override fun toLocalPaths(location: ResourceLocation): List<String> = buildList {
+        val base = location.path.removeSuffix(".anim").removeSuffix(".montage")
+        if (location.path.startsWith(ScenePrefabs.PREFIX)) {
+            add("$base.anim")
+            add("$base.montage")
+        }
+        add("assets/${location.namespace}/$base.anim")
+        add("assets/${location.namespace}/$base.montage")
+    }
+
     override fun onLocalSaved(projectPath: String, reference: String?) {
         if (reference == null) return
-        runCatching { AnimationFormat.read(projectPath.fromReadablePath().readText()) }.onSuccess { asset ->
+        runCatching { AnimationFormat.read(projectPath.fromReadablePath().readBytes()) }.onSuccess { asset ->
             AnimationAssets.put(reference, asset)
         }
     }

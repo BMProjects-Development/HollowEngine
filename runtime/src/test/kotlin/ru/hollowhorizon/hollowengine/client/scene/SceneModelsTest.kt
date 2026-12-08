@@ -313,7 +313,7 @@ class SceneModelsTest {
 
                 val plainRoot = scene.create("door_prefab")
                 val panel = plainRoot.create("panel").apply {
-                    localTransform.translate(1f, 0f, 0f)
+                    persistedTransform.translate(1f, 0f, 0f)
                 }
                 val panelColliderId = panel.attach(Collider(id = "door_box", offset = Vec3f(0f, 0f, 0f)))
                 val plainAnimId = "test:animations/door_open"

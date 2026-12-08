@@ -1,4 +1,4 @@
-package ru.hollowhorizon.hollowengine.client.ui.ide.files.montage
+package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.ui.Column
@@ -14,61 +14,61 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PreviewData
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.playbackInspectorTarget
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
+import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
-import java.util.Locale
+import java.util.*
 
-private const val MontageIcon = PartIcons.MODEL
+private const val AnimationIcon = PartIcons.MODEL
 private const val ClipIcon = "hollowengine:textures/gui/icons/timeline/film.svg"
 private const val BoneIcon = PartIcons.NODE
 
 private val ModelExtensions = listOf("gltf", "glb", "geo.json", "fbx", "bbmodel")
 
 /**
- * What the inspector shows for the montage editor: a clip or an event picked on the timeline, or else the node
- * or component picked in the scene; for the root itself, the montage's own settings too.
+ * What the inspector shows for the animation editor: a clip or an event picked on the timeline, or else the node
+ * or component picked in the scene; for the root itself, the animation's own settings too.
  */
-internal fun montageInspectorTarget(
+internal fun animationInspectorTarget(
     document: HollowIdeAnimationDocument,
-    state: MontageEditorState,
+    state: AnimationEditorState,
     bones: List<String>,
 ): InspectorTarget {
     if (document.readOnly) {
-        val animation = document.montage
+        val animation = document.animation
         val clipTitle = state.title
         return InspectorTarget(
-            id = "montage-readonly-${state.path}",
+            id = "anim-readonly-${state.path}",
             title = clipTitle,
             icon = ClipIcon,
-            subtitle = montageText("read_only_badge"),
+            subtitle = animationText("read_only_badge"),
         ) {
             Column(tags = listOf("insp-body")) {
-                Section(montageText("section_montage")) {
-                    Readonly(montageText("duration"), "${animation.duration}s")
+                Section(animationText("section_montage")) {
+                    Readonly(animationText("duration"), "${animation.duration}s")
                     if (animation.previewTarget.isNotBlank()) {
-                        Readonly(montageText("preview_model"), animation.previewTarget)
+                        Readonly(animationText("preview_model"), animation.previewTarget)
                     }
-                    Readonly(montageText("section_bone_keys"), animation.nodes.size.toString())
-                    Hint(montageText("read_only_hint"))
+                    Readonly(animationText("section_bone_keys"), animation.nodes.size.toString())
+                    Hint(animationText("read_only_hint"))
                 }
             }
         }
     }
 
     when (val pick = state.pick) {
-        is MontagePick.Playback -> return playbackInspectorTarget(
+        is AnimationPick.Playback -> return playbackInspectorTarget(
             lanes = state.session.playback,
             pick = pick.pick,
             conditions = AnimationExpressionEditing,
-            eventHint = montageText("event_hint"),
+            eventHint = animationText("event_hint"),
             history = document.history,
             onRemoved = { state.pick = null },
         )
 
-        is MontagePick.Component -> return componentInspectorTarget(state, pick.key, bones)
-        is MontagePick.Clip -> return clipInspectorTarget(state.session, pick.id, bones) { state.pick = null }
+        is AnimationPick.Component -> return componentInspectorTarget(state, pick.key, bones)
+        is AnimationPick.Clip -> return clipInspectorTarget(state.session, pick.id, bones) { state.pick = null }
         null -> Unit
     }
 
@@ -81,35 +81,35 @@ internal fun montageInspectorTarget(
     val path = state.selectedPath
     val bone = path.lastOrNull()?.name
     return InspectorTarget(
-        id = "montage-node-${path.joinToString("/")}",
+        id = "anim-node-${path.joinToString("/")}",
         title = bone ?: state.title,
-        icon = if (bone == null) MontageIcon else BoneIcon,
-        subtitle = montageText(if (bone == null) "section_montage" else "section_bone"),
+        icon = if (bone == null) AnimationIcon else BoneIcon,
+        subtitle = animationText(if (bone == null) "section_montage" else "section_bone"),
         history = document.history,
     ) {
         CompositionLocalProvider(
             LocalEditorBones provides bones,
             LocalInspectorSceneOwner provides (state.nodeAt(path) ?: state.viewer.mount.sceneRoot),
         ) {
-            if (bone == null) MontageFields(document, state.preview) else BoneFields(state, path)
+            if (bone == null) AnimationFields(document, state.preview) else BoneFields(state, path)
             NodeComponentsSection(state, path)
         }
     }
 }
 
 private fun componentInspectorTarget(
-    state: MontageEditorState,
-    key: MontageComponentKey,
+    state: AnimationEditorState,
+    key: AnimationComponentKey,
     bones: List<String>,
 ): InspectorTarget {
     val entry = state.session.componentEntry(key)
     val label = entry?.let { componentLabel(it.spec) } ?: key.id.toString()
-    val icon = entry?.let { componentIcon(it.spec) } ?: MontageIcon
+    val icon = entry?.let { componentIcon(it.spec) } ?: AnimationIcon
     return InspectorTarget(
-        id = "montage-comp-${key.storageKey()}",
+        id = "anim-comp-${key.storageKey()}",
         title = label,
         icon = icon,
-        subtitle = key.boneName() ?: montageText("model"),
+        subtitle = key.boneName() ?: animationText("model"),
         history = state.document.history,
     ) {
         CompositionLocalProvider(
@@ -124,18 +124,18 @@ private fun componentInspectorTarget(
 }
 
 @Composable
-private fun MontageFields(document: HollowIdeAnimationDocument, preview: PlaybackPreview) {
-    val montage = document.montage
+private fun AnimationFields(document: HollowIdeAnimationDocument, preview: PlaybackPreview) {
+    val animation = document.animation
     Column(tags = listOf("insp-body")) {
-        Section(montageText("section_montage")) {
-            FieldLabel(montageText("preview_model"), montageText("preview_model_hint"))
+        Section(animationText("section_montage")) {
+            FieldLabel(animationText("preview_model"), animationText("preview_model_hint"))
             AssetPathField(
-                value = montage.previewTarget,
-                label = montageText("preview_model"),
-                id = "montage-preview-model",
+                value = animation.previewTarget,
+                label = animationText("preview_model"),
+                id = "anim-preview-model",
                 candidates = { host -> host.assets(ModelExtensions) },
             ) { value -> document.edit(mergeKey = "preview-model") { it.copy(previewTarget = value.trim()) } }
-            NumberRow(montageText("duration"), montage.duration, min = 0.05f) { value ->
+            NumberRow(animationText("duration"), animation.duration, min = 0.05f) { value ->
                 document.edit(mergeKey = "duration") { it.copy(duration = value) }
             }
         }
@@ -144,46 +144,47 @@ private fun MontageFields(document: HollowIdeAnimationDocument, preview: Playbac
 }
 
 /**
- * Where the montage moves [bone] at the playhead. Editing a value keys it there; the key button starts animating
- * a part of the bone with a key holding what it is now, or takes its keys away.
+ * Where the animation moves [path] at the playhead. Editing a value keys it there; the key button starts animating
+ * a part of the node with a key holding what it is now, or takes its keys away.
  */
 @Composable
-private fun BoneFields(state: MontageEditorState, path: List<ScenePathSegment>) {
+private fun BoneFields(state: AnimationEditorState, path: List<ScenePathSegment>) {
     val session = state.session
-    session.timeline.currentTime
-    session.timeline.keysRevision
-    val nodeKey = session.nodeKeyFor(path)
+    val nodeAddress = session.addressFor(path)
     Column(tags = listOf("insp-body")) {
-        MontageKeyStatusBanner(
+        AnimationKeyStatusBanner(
             isRecording = session.isRecording,
-            hasHeld = session.hasHeldBone(nodeKey),
+            hasHeld = session.hasHeldBone(nodeAddress),
             time = session.time,
             onKeyNow = { session.keyPicked(path, null) },
         )
-        Section(montageText("section_bone_keys"), help = montageText("bone_keys_hint")) {
+        Section(animationText("section_bone_keys"), help = animationText("bone_keys_hint")) {
             PoseParts.forEach { property ->
                 key(property) {
-                    val animated = session.isBoneAnimated(nodeKey, property)
+                    val animated = session.isBoneAnimated(nodeAddress, property)
                     KeyedField(
-                        "bone-${property.name}", animated, onToggle = { session.toggleBone(nodeKey, property) }) {
+                        "bone-${property.name}", animated, onToggle = { session.toggleBone(nodeAddress, property) },
+                    ) {
                         Vec3Row(
-                            montageText("bone_${property.name.lowercase()}"),
-                            session.boneValue(nodeKey, property),
-                            "bone-${nodeKey.storageKey()}-${property.name}",
+                            animationText("bone_${property.name.lowercase()}"),
+                            session.boneValue(nodeAddress, property),
+                            "bone-${nodeAddress.storageKey()}-${property.name}",
                             step = if (property == NodeTrackProperty.ROTATION) 1.0 else null,
                             uniformLockable = property == NodeTrackProperty.SCALE,
                         ) { value ->
-                            session.editBone(nodeKey, property, value)
+                            session.editBone(nodeAddress, property, value)
                         }
                     }
                 }
             }
             KeyedField(
-                "bone-enabled", session.isBoneAnimated(nodeKey, NodeTrackProperty.ENABLED), onToggle = {
-                    session.toggleBone(nodeKey, NodeTrackProperty.ENABLED)
-                }) {
-                ToggleRow(montageText("bone_enabled"), session.isBoneShown(nodeKey)) { enabled ->
-                    session.editBoneShown(nodeKey, enabled)
+                "bone-enabled", session.isBoneAnimated(nodeAddress, NodeTrackProperty.ENABLED),
+                onToggle = {
+                    session.toggleBone(nodeAddress, NodeTrackProperty.ENABLED)
+                },
+            ) {
+                ToggleRow(animationText("bone_enabled"), session.isBoneShown(nodeAddress)) { enabled ->
+                    session.editBoneShown(nodeAddress, enabled)
                 }
             }
         }
@@ -191,7 +192,7 @@ private fun BoneFields(state: MontageEditorState, path: List<ScenePathSegment>) 
 }
 
 @Composable
-private fun NodeComponentsSection(state: MontageEditorState, path: List<ScenePathSegment>) {
+private fun NodeComponentsSection(state: AnimationEditorState, path: List<ScenePathSegment>) {
     val session = state.session
     val entries = session.componentEntries().filter { it.key.path == path }
     val node = state.nodeAt(path)
@@ -224,7 +225,7 @@ private fun NodeComponentsSection(state: MontageEditorState, path: List<ScenePat
 }
 
 @Composable
-private fun ComponentEditorSection(state: MontageEditorState, key: MontageComponentKey) {
+private fun ComponentEditorSection(state: AnimationEditorState, key: AnimationComponentKey) {
     val entry = state.session.componentEntry(key) ?: return
     Section(componentLabel(entry.spec)) {
         ComponentEditorBody(state, entry)
@@ -232,17 +233,15 @@ private fun ComponentEditorSection(state: MontageEditorState, key: MontageCompon
 }
 
 @Composable
-private fun ComponentEditorBody(state: MontageEditorState, entry: MontageComponentEntry) {
+private fun ComponentEditorBody(state: AnimationEditorState, entry: AnimationComponentEntry) {
     val session = state.session
-    session.timeline.currentTime
-    session.timeline.keysRevision
     val key = entry.key
     val shown = session.shownSpec(key, entry.spec)
     val descriptor = ComponentDescriptorRegistry.descriptorOrNull(shown::class) ?: return
     val serializer = ComponentJson.serializerOf(shown) ?: return
     val json = ComponentJson.encode(shown) ?: return
 
-    MontageKeyStatusBanner(
+    AnimationKeyStatusBanner(
         isRecording = session.isRecording,
         hasHeld = session.hasHeldComponent(key),
         time = session.time,
@@ -263,29 +262,29 @@ private fun ComponentEditorBody(state: MontageEditorState, entry: MontageCompone
         }
     }
     if (entry.owned) {
-        InspectorButton(montageText("remove_attachment"), tags = listOf("danger")) {
+        InspectorButton(animationText("remove_attachment"), tags = listOf("danger")) {
             session.removeComponent(key)
             if (state.selectedComponent == key) state.select(key.path, null)
-            if ((state.pick as? MontagePick.Component)?.key == key) state.pick = null
+            if ((state.pick as? AnimationPick.Component)?.key == key) state.pick = null
         }
     }
 }
 
 @Composable
-private fun ComponentWindowsHeader(state: MontageEditorState, key: MontageComponentKey, owned: Boolean) {
+private fun ComponentWindowsHeader(state: AnimationEditorState, key: AnimationComponentKey, owned: Boolean) {
     if (!owned) {
-        FieldLabel(montageText("model_attachment"), montageText("model_attachment_hint"))
+        FieldLabel(animationText("model_attachment"), animationText("model_attachment_hint"))
         return
     }
     val sceneOp = state.session.ownedSceneOp(key) ?: return
-    val duration = state.document.montage.duration
+    val duration = state.document.animation.duration
     val session = state.session
-    FieldLabel(montageText("windows"), montageText("windows_hint"))
+    FieldLabel(animationText("windows"), animationText("windows_hint"))
     sceneOp.windows.forEachIndexed { index, window ->
         key(index) {
             Row(tags = listOf("insp-input-row")) {
                 NumberRow(
-                    montageText("window_start"),
+                    animationText("window_start"),
                     window.start,
                     id = "window-${key.id}-$index-start",
                     min = 0f,
@@ -293,7 +292,7 @@ private fun ComponentWindowsHeader(state: MontageEditorState, key: MontageCompon
                     session.editWindow(key, index) { it.copy(start = value) }
                 }
                 NumberRow(
-                    montageText("window_end"),
+                    animationText("window_end"),
                     window.end ?: duration,
                     id = "window-${key.id}-$index-end",
                     min = 0f,
@@ -303,13 +302,13 @@ private fun ComponentWindowsHeader(state: MontageEditorState, key: MontageCompon
             }
         }
     }
-    InspectorButton(montageText("add_window")) {
+    InspectorButton(animationText("add_window")) {
         session.addWindow(key, session.timeline.currentTime)
     }
 }
 
 @Composable
-internal fun MontageKeyStatusBanner(
+internal fun AnimationKeyStatusBanner(
     isRecording: Boolean,
     hasHeld: Boolean,
     time: Float,
@@ -318,11 +317,11 @@ internal fun MontageKeyStatusBanner(
     if (!isRecording && !hasHeld) return
     val seconds = "%.2f".format(Locale.ROOT, time)
     if (isRecording) {
-        Hint(montageKey("recording_status").lang(seconds))
+        Hint(animationKey("recording_status").lang(seconds))
         return
     }
     Column(tags = listOf("insp-section")) {
-        Hint(montageKey("held_status").lang(seconds))
-        InspectorButton(montageText("key_now"), tags = listOf("primary")) { onKeyNow() }
+        Hint(animationKey("held_status").lang(seconds))
+        InspectorButton(animationText("key_now"), tags = listOf("primary")) { onKeyNow() }
     }
 }

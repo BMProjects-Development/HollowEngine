@@ -17,7 +17,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorStylesheet
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.bytes
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.MontageTimelineSession
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationTimelineSession
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneNodeEyeButton
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.expandSceneNodeAncestors
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxIcons
@@ -245,9 +245,9 @@ private class ModelEditorState(val path: String, val modelId: String) {
     var frame by mutableStateOf(0L)
     var framed = false
 
-    private val sessionCache = HashMap<String, MontageTimelineSession>()
+    private val sessionCache = HashMap<String, AnimationTimelineSession>()
 
-    val activeSession: MontageTimelineSession?
+    val activeSession: AnimationTimelineSession?
         get() = activeClipName?.let { sessionCache[it] }
 
     fun selectAnimation(clip: AnimationClip?, loaded: AssetModel?) {
@@ -258,8 +258,8 @@ private class ModelEditorState(val path: String, val modelId: String) {
         }
         val session = sessionCache.getOrPut(clip.name) {
             val asset = AnimationClipConverter.toAnimationAsset(clip, loaded, previewTarget = modelId)
-            val doc = HollowIdeAnimationDocument(AnimationFormat.write(asset).toByteArray(), locked = true)
-            MontageTimelineSession(doc) { viewer.mount.sceneRoot }.also { created ->
+            val doc = HollowIdeAnimationDocument(AnimationFormat.write(asset), locked = true)
+            AnimationTimelineSession(doc) { viewer.mount.sceneRoot }.also { created ->
                 created.sync(loaded)
             }
         }

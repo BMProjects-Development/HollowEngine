@@ -7,7 +7,7 @@ import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.SceneGenerators
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.buildClipContextMenu
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.buildClipContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxIcons
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.vfxText
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
@@ -286,7 +286,7 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
     val activeSession = state.animations.session
     if (activeSession != null && !state.prefabDocument.readOnly) {
         val targetPath = if (isRoot) emptyList() else PrefabOpEditor.relativePath(document.root, node)
-        addAll(buildClipContextMenu(activeSession, activeSession.timeline.currentTime, null, targetPath))
+        addAll(buildClipContextMenu(activeSession.clips, activeSession.timeline.currentTime, null, targetPath))
     }
 
     if (!isRoot && address != null) {

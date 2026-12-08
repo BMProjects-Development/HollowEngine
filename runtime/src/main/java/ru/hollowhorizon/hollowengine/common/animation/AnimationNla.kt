@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.BonePose
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
@@ -26,8 +27,8 @@ import kotlin.math.min
 data class AnimationClipPlacement(
     val id: String = UUID.randomUUID().toString(),
     val clip: String,
-    val path: List<ScenePathSegment> = emptyList(),
-    val target: SceneAddress? = null,
+    override val path: List<ScenePathSegment> = emptyList(),
+    override val target: SceneAddress? = null,
     val row: Int = 0,
     val start: Float = 0f,
     val length: Float = 1f,
@@ -40,7 +41,7 @@ data class AnimationClipPlacement(
     val fadeIn: Float = 0f,
     val fadeOut: Float = 0f,
     val weightCurve: List<CurveKey> = emptyList(),
-) {
+) : AnimationTarget {
     val end: Float get() = start + length
     val safeSpeed: Float get() = speed.coerceIn(MIN_SPEED, MAX_SPEED)
 
@@ -207,23 +208,18 @@ object AnimationNla {
             }
 
             if (rootClips.isNotEmpty()) {
-                val byRow = rootClips.groupBy { it.row }.toSortedMap()
-                for ((_, rowClips) in byRow) {
-                    val active = evaluateRow(rowClips, time)
-                    if (active.isEmpty()) continue
-                    applyRowToPose(
-                        acc = out,
-                        active = active,
-                        target = target,
-                        time = time,
-                        allowedNodes = allowedNodes,
-                        context = context,
-                        client = client,
-                        visited = guard,
-                        depth = depth,
-                        resolveRelativePaths = true,
-                    )
-                }
+                sampleClipRowsInto(
+                    clips = rootClips,
+                    acc = out,
+                    target = target,
+                    time = time,
+                    allowedNodes = allowedNodes,
+                    context = context,
+                    client = client,
+                    visited = guard,
+                    depth = depth,
+                    resolveRelativePaths = true,
+                )
             }
             if (rootTracks.isNotEmpty()) {
                 sampleDirectTracksInto(rootTracks, out, target, time, allowedNodes)
@@ -239,23 +235,18 @@ object AnimationNla {
                 val subPose = AnimationPose()
 
                 nestedClips[nestedModel]?.let { modelClips ->
-                    val byRow = modelClips.groupBy { it.row }.toSortedMap()
-                    for ((_, rowClips) in byRow) {
-                        val active = evaluateRow(rowClips, time)
-                        if (active.isEmpty()) continue
-                        applyRowToPose(
-                            acc = subPose,
-                            active = active,
-                            target = subTarget,
-                            time = time,
-                            allowedNodes = null,
-                            context = context,
-                            client = client,
-                            visited = guard,
-                            depth = depth,
-                            resolveRelativePaths = false,
-                        )
-                    }
+                    sampleClipRowsInto(
+                        clips = modelClips,
+                        acc = subPose,
+                        target = subTarget,
+                        time = time,
+                        allowedNodes = null,
+                        context = context,
+                        client = client,
+                        visited = guard,
+                        depth = depth,
+                        resolveRelativePaths = false,
+                    )
                 }
 
                 nestedTracks[nestedModel]?.let { modelTracks ->
@@ -275,14 +266,45 @@ object AnimationNla {
         }
     }
 
-    private fun resolveClipNestedModel(root: SceneObject?, placement: AnimationClipPlacement): ScenePoseModel? {
+    private fun sampleClipRowsInto(
+        clips: List<AnimationClipPlacement>,
+        acc: AnimationPose,
+        target: PoseTarget,
+        time: Float,
+        allowedNodes: Set<Int>?,
+        context: BedrockContext,
+        client: Boolean,
+        visited: MutableSet<AnimationAsset>,
+        depth: Int,
+        resolveRelativePaths: Boolean,
+    ) {
+        val byRow = clips.groupBy { it.row }.toSortedMap()
+        for ((_, rowClips) in byRow) {
+            val active = evaluateRow(rowClips, time)
+            if (active.isEmpty()) continue
+            applyRowToPose(
+                acc = acc,
+                active = active,
+                target = target,
+                time = time,
+                allowedNodes = allowedNodes,
+                context = context,
+                client = client,
+                visited = visited,
+                depth = depth,
+                resolveRelativePaths = resolveRelativePaths,
+            )
+        }
+    }
+
+    private fun resolveNonRootNode(root: SceneObject?, addressed: AnimationTarget): SceneObject? {
         if (root == null || root.isRemoved || root.scene.isClosed) return null
-        val subRoot = when {
-            placement.target != null -> root.resolveAddress(placement.target)
-            placement.path.isNotEmpty() -> root.resolveRelative(placement.path)
-            else -> null
-        } ?: return null
-        if (subRoot === root || subRoot.isRemoved) return null
+        val node = addressed.resolveTargetNode(root) ?: return null
+        return node.takeUnless { it === root || it.isRemoved }
+    }
+
+    private fun resolveClipNestedModel(root: SceneObject?, placement: AnimationClipPlacement): ScenePoseModel? {
+        val subRoot = resolveNonRootNode(root, placement) ?: return null
         return subRoot.scene.poseEngineOrNull?.modelOf(subRoot)
     }
 
@@ -294,14 +316,8 @@ object AnimationNla {
         root: SceneObject?,
         track: NodeAnimationTrack,
     ): Pair<ScenePoseModel, SceneObject>? {
-        if (root == null || root.isRemoved || root.scene.isClosed) return null
-        val resolvedNode = when {
-            track.target != null -> root.resolveAddress(track.target)
-            track.path.isNotEmpty() -> root.resolveRelative(track.path)
-            else -> null
-        } ?: return null
-        if (resolvedNode === root || resolvedNode.isRemoved) return null
-        val engine = root.scene.poseEngineOrNull ?: return null
+        val resolvedNode = resolveNonRootNode(root, track) ?: return null
+        val engine = root?.scene?.poseEngineOrNull ?: return null
         var cursor = resolvedNode.physicalParent
         while (cursor != null && cursor !== root) {
             engine.modelOf(cursor)?.let { return it to resolvedNode }
@@ -414,60 +430,70 @@ object AnimationNla {
         val dominantMode = sampled.last().placement.blendMode
         val combinedPose = AnimationPose()
         for (nodeIndex in touchedBones) {
-            val contributors = sampled.mapNotNull { item ->
-                item.pose[nodeIndex]?.let { bone -> bone to item.weight }
+            var totalWeight = 0f
+            for (item in sampled) {
+                if (item.pose[nodeIndex] != null) totalWeight += item.weight
             }
-            if (contributors.isEmpty()) continue
-            val totalWeight = contributors.sumOf { it.second.toDouble() }.toFloat()
             if (totalWeight <= WEIGHT_EPSILON) continue
             val mergedBone = combinedPose.bone(nodeIndex)
             mergedBone.cover = totalWeight.coerceIn(0f, 1f)
-
-            val translations = contributors.mapNotNull { (b, w) -> b.translation?.let { it to w } }
-            if (translations.isNotEmpty()) {
-                val tSum = translations.sumOf { it.second.toDouble() }.toFloat()
-                if (tSum > WEIGHT_EPSILON) {
-                    val accVec = MutableVec3f()
-                    for ((vec, w) in translations) accVec += vec * (w / tSum)
-                    mergedBone.translation = accVec
-                }
-            }
-
-            val rotations = contributors.mapNotNull { (b, w) -> b.rotation?.let { it to w } }
-            if (rotations.isNotEmpty()) {
-                val rSum = rotations.sumOf { it.second.toDouble() }.toFloat()
-                if (rSum > WEIGHT_EPSILON) {
-                    val accQuat = MutableQuatF(0f, 0f, 0f, 0f)
-                    for ((rot, w) in rotations) {
-                        val factor = w / rSum
-                        accQuat += rot * if (accQuat.dot(rot) < 0f) -factor else factor
-                    }
-                    mergedBone.rotation = accQuat.norm()
-                }
-            }
-
-            val scales = contributors.mapNotNull { (b, w) -> b.scale?.let { it to w } }
-            if (scales.isNotEmpty()) {
-                val sSum = scales.sumOf { it.second.toDouble() }.toFloat()
-                if (sSum > WEIGHT_EPSILON) {
-                    val accScale = MutableVec3f()
-                    for ((sc, w) in scales) accScale += sc * (w / sSum)
-                    mergedBone.scale = accScale
-                }
-            }
-
-            val morphs = contributors.mapNotNull { (b, w) -> b.weights?.let { it to w } }
-            if (morphs.isNotEmpty()) {
-                val mSum = morphs.sumOf { it.second.toDouble() }.toFloat()
-                if (mSum > WEIGHT_EPSILON) {
-                    val size = morphs.maxOf { it.first.size }
-                    mergedBone.weights = FloatArray(size) { ch ->
-                        morphs.sumOf { (arr, w) -> ((arr.getOrElse(ch) { 0f }) * (w / mSum)).toDouble() }.toFloat()
-                    }
-                }
-            }
+            mergedBone.translation = blendWeightedVec3(sampled, nodeIndex) { it.translation }
+            mergedBone.rotation = blendWeightedQuat(sampled, nodeIndex)
+            mergedBone.scale = blendWeightedVec3(sampled, nodeIndex) { it.scale }
+            mergedBone.weights = blendWeightedMorphs(sampled, nodeIndex)
         }
         mergePoseInto(acc, combinedPose, dominantMode, 1f)
+    }
+
+    private inline fun blendWeightedVec3(
+        sampled: List<SampledRowClip>,
+        nodeIndex: Int,
+        selector: (BonePose) -> Vec3f?,
+    ): Vec3f? {
+        var sum = 0f
+        for (item in sampled) {
+            if (item.pose[nodeIndex]?.let(selector) != null) sum += item.weight
+        }
+        if (sum <= WEIGHT_EPSILON) return null
+        val acc = MutableVec3f()
+        for (item in sampled) {
+            val vec = item.pose[nodeIndex]?.let(selector) ?: continue
+            acc += vec * (item.weight / sum)
+        }
+        return acc
+    }
+
+    private fun blendWeightedQuat(sampled: List<SampledRowClip>, nodeIndex: Int): QuatF? {
+        var sum = 0f
+        for (item in sampled) {
+            if (item.pose[nodeIndex]?.rotation != null) sum += item.weight
+        }
+        if (sum <= WEIGHT_EPSILON) return null
+        val acc = MutableQuatF(0f, 0f, 0f, 0f)
+        for (item in sampled) {
+            val rot = item.pose[nodeIndex]?.rotation ?: continue
+            val factor = item.weight / sum
+            acc += rot * if (acc.dot(rot) < 0f) -factor else factor
+        }
+        return acc.norm()
+    }
+
+    private fun blendWeightedMorphs(sampled: List<SampledRowClip>, nodeIndex: Int): FloatArray? {
+        var sum = 0f
+        var maxSize = 0
+        for (item in sampled) {
+            val weights = item.pose[nodeIndex]?.weights ?: continue
+            sum += item.weight
+            if (weights.size > maxSize) maxSize = weights.size
+        }
+        if (sum <= WEIGHT_EPSILON || maxSize == 0) return null
+        val acc = FloatArray(maxSize)
+        for (item in sampled) {
+            val weights = item.pose[nodeIndex]?.weights ?: continue
+            val factor = item.weight / sum
+            for (ch in weights.indices) acc[ch] += weights[ch] * factor
+        }
+        return acc
     }
 
     private fun sampleClipWithGuard(

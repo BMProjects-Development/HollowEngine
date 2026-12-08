@@ -65,11 +65,11 @@ internal object HollowIdeVirtualSubfiles {
         else -> emptyList()
     }
 
-    /** Materializes a read-only `.anim` JSON payload for a virtual sub-file, or null if unavailable. */
+    /** Materializes a read-only `.anim` NBT payload for a virtual sub-file, or null if unavailable. */
     fun readVirtualAnimationBytes(virtualPath: String): ByteArray? {
         val (ownerPath, clipName) = parseVirtualPath(virtualPath) ?: return null
         val asset = resolveVirtualAnimationAsset(ownerPath, clipName) ?: return null
-        return AnimationFormat.write(asset).toByteArray(Charsets.UTF_8)
+        return AnimationFormat.write(asset)
     }
 
     /**
@@ -91,7 +91,7 @@ internal object HollowIdeVirtualSubfiles {
         }
         val targetFile = rootDir.resolve(subPath)
         targetFile.parent?.let { Files.createDirectories(it) }
-        writeProjectFile(targetFile, AnimationFormat.write(asset).toByteArray(Charsets.UTF_8))
+        writeProjectFile(targetFile, AnimationFormat.write(asset))
         SceneAssetDrop.animationReference(subPath)?.let { animId ->
             AnimationAssets.put(animId, asset)
         }
