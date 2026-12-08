@@ -5,8 +5,6 @@ import org.joml.Matrix4f
 import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
-import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
-import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
@@ -24,7 +22,6 @@ import kotlin.math.sqrt
  * Coordinate-space helpers for standalone VFX behaviors operating directly on [SceneObject] transforms.
  */
 internal object VfxSpace {
-    fun eulerOf(euler: Vec3f): QuatF = eulerRotationXyz(euler)
 
     fun extractScenePose(
         node: SceneObject,
@@ -73,25 +70,9 @@ internal object VfxSpace {
         if (inheritScale) into.scale(scale)
         return into
     }
-
-    fun toLocalPoint(parentNode: SceneObject?, world: Vec3f): Vec3f {
-        if (parentNode == null) return Vec3f(world)
-        val matrix = MutableMat4f()
-        val pos = MutableVec3f()
-        val rot = MutableQuatF()
-        val scl = MutableVec3f(Vec3f.ONES)
-        extractScenePose(parentNode, matrix, pos, rot, scl)
-        val relative = Vec3f(world.x - pos.x, world.y - pos.y, world.z - pos.z).rotateBy(rot.conjugate())
-        return Vec3f(relative.x / safe(scl.x), relative.y / safe(scl.y), relative.z / safe(scl.z))
-    }
-
-    private fun safe(value: Float): Float = if (value in -1.0e-6f..1.0e-6f) 1f else value
 }
 
-/**
- * Standalone runtime [ComponentLifecycle] for any [VfxNodeSpec] attached directly to any [SceneObject]
- * (plain prefab node, model bone, or world VFX playback scene) — no controller component required.
- */
+/** Standalone runtime [ComponentLifecycle] for any [VfxNodeSpec] attached directly to any [SceneObject].*/
 abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
     val owner: SceneObject,
     val componentId: UUID,

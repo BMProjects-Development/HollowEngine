@@ -1,7 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
-import ru.hollowhorizon.hollowengine.common.animation.AnimationMoment
+import ru.hollowhorizon.hollowengine.common.animation.AnimationNla
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator as evaluator
 
@@ -167,7 +167,7 @@ class ClipState(private var spec: ClipStateSpec) : AnimationState {
         }
         currentTime = if (authored != null && authored.hasRules) sampleTime else playback.time
         if (authored != null) {
-            context.animations += AnimationMoment(authored, sampleTime, 1f)
+            AnimationNla.collectMoments(authored, sampleTime, 1f, target, context.isClientSide, context.animations)
         }
         return animation.samplePose(target, sampleTime, allowed, context.molang)
     }

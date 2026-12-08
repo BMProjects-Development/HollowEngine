@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ExpressionEditing
@@ -26,6 +27,7 @@ internal fun playbackInspectorTarget(
     pick: PlaybackPick,
     conditions: ExpressionEditing<*>,
     eventHint: String,
+    history: UndoHistory? = null,
     onRemoved: () -> Unit,
 ): InspectorTarget = when (pick) {
     is PlaybackPick.Event -> InspectorTarget(
@@ -33,6 +35,7 @@ internal fun playbackInspectorTarget(
         title = lanes.parts.events.getOrNull(pick.index)?.name.orEmpty(),
         icon = EventIcon,
         subtitle = playbackText("event"),
+        history = history,
     ) { EventFields(lanes, pick.index, eventHint, onRemoved) }
 
     is PlaybackPick.Section -> InspectorTarget(
@@ -40,6 +43,7 @@ internal fun playbackInspectorTarget(
         title = lanes.parts.sections.firstOrNull { it.id == pick.id }?.label() ?: pick.id,
         icon = SectionIcon,
         subtitle = playbackText("section"),
+        history = history,
     ) { SectionFields(lanes, pick.id, conditions, onRemoved) }
 }
 

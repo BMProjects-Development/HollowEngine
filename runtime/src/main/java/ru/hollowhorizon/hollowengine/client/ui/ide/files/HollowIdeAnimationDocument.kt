@@ -18,6 +18,7 @@ import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
 class HollowIdeAnimationDocument(
     bytes: ByteArray,
     private val locked: Boolean = false,
+    val history: UndoHistory = UndoHistory(),
 ) : HollowIdeFileDocument {
     var montage by mutableStateOf(AnimationAsset.EMPTY)
         private set
@@ -44,8 +45,6 @@ class HollowIdeAnimationDocument(
 
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> editorState(create: () -> T): T = (editorState as? T) ?: create().also { editorState = it }
-
-    val history = UndoHistory()
 
     fun edit(mergeKey: String? = null, recorded: Boolean = true, label: UndoLabel? = null, change: (AnimationAsset) -> AnimationAsset) {
         if (readOnly) return

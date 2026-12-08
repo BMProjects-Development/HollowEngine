@@ -10,14 +10,11 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientMesh
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.resetMeshMorphWeights
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
-import ru.hollowhorizon.hollowengine.common.animation.AnimationMoment
+import ru.hollowhorizon.hollowengine.common.animation.AnimationNla
+import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.models.*
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
-import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
-import ru.hollowhorizon.hollowengine.common.scene.prefabTransform
-import ru.hollowhorizon.hollowengine.common.scene.resolveRelative
+import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -45,6 +42,42 @@ class PoseTarget(
     private val fallbackMorphs = HashMap<Int, MorphState>()
     private val plainRestTransforms = IdentityHashMap<SceneObject, TrsTransformF>()
     private val authoredClipCache = IdentityHashMap<AnimationAsset, AuthoredAnimationClip>()
+    private val scopedTargets = IdentityHashMap<SceneObject, PoseTarget>()
+
+    /**
+     * Returns a view of this [PoseTarget] rooted at [subRoot], preserving the outer integer node indices
+     * while scoping relative path and name lookups to [subRoot]'s subtree.
+     */
+    fun scopedTo(subRoot: SceneObject): PoseTarget {
+        if (subRoot === root) return this
+        if (!subRoot.isRemoved && !subRoot.scene.isClosed) {
+            subRoot.scene.poseEngineOrNull?.modelOf(subRoot)?.prepareInstance()?.let { subInstance ->
+                return subInstance.poseTarget()
+            }
+        }
+        return scopedTargets.getOrPut(subRoot) {
+            val subset = LinkedHashMap<Int, SceneObject>()
+            for ((index, node) in poseNodesByIndex) {
+                if (isInsideSubtree(node, subRoot)) subset[index] = node
+            }
+            PoseTarget(
+                poseNodesByIndex = subset,
+                animations = animations,
+                aliases = aliases,
+                molangDefaults = molangDefaults,
+                root = subRoot,
+            )
+        }
+    }
+
+    private fun isInsideSubtree(node: SceneObject, ancestor: SceneObject): Boolean {
+        var cursor: SceneObject? = node
+        while (cursor != null) {
+            if (cursor === ancestor) return true
+            cursor = cursor.physicalParent
+        }
+        return false
+    }
 
     fun isNodeAnimated(index: Int): Boolean = index >= 0 && animatedNodes.get(index)
 
@@ -76,11 +109,13 @@ class PoseTarget(
         if (id.isBlank()) return null
         animations[id]?.let { return it }
         val hash = id.indexOf('#')
-        if (hash > 0 && client) {
+        val isHashReference =
+            CompanionMeta.expandHashReference(id, AnimationAssets.SUFFIX, AnimationAssets.LEGACY_SUFFIX) != null
+        if (hash > 0 && client && !isHashReference) {
             val modelId = ResourceLocation.tryParse(id.substring(0, hash))
             val clipName = id.substring(hash + 1)
             if (modelId != null && clipName.isNotBlank()) {
-                return HollowModelManager.getOrCreate(modelId).value.animationsByName[clipName]
+                HollowModelManager.getOrCreate(modelId).value.animationsByName[clipName]?.let { return it }
             }
         }
         val asset = AnimationAssets.of(id, client) ?: return null
@@ -132,10 +167,8 @@ class PoseTarget(
         animatedNodes.clear()
         for ((index, node) in poseNodesByIndex) {
             if (!acceptsPose(node)) continue
-            val rest = node.persistedTransformOrNull
-                ?: node.prefabTransform
-                ?: node.modelSource?.restTransform
-                ?: plainRestTransforms[node]
+            val rest = node.persistedTransformOrNull ?: node.prefabTransform
+                ?: node.modelSource?.restTransform ?: plainRestTransforms[node]
             if (rest != null && !node.localTransform.hasSamePoseAs(rest)) {
                 node.localTransform.set(rest)
             }
@@ -202,14 +235,11 @@ class PoseTarget(
 
     fun mask(mask: BoneMask): Set<Int> = masks.getOrPut(mask) {
         poseNodesByIndex.entries.asSequence().filter { (_, node) ->
-                val name = if (node.modelSource != null) node.poseName else node.name
-                val path = if (node.modelSource != null) node.source.path else node.name
-                (mask.includes.isEmpty() || mask.includes.any { it == name || path.endsWith(it) }) && mask.excludes.none {
-                    it == name || path.endsWith(
-                        it
-                    )
-                }
-            }.map { it.key }.toSet()
+            val name = if (node.modelSource != null) node.poseName else node.name
+            val path = if (node.modelSource != null) node.source.path else node.name
+            (mask.includes.isEmpty() || mask.includes.any { it == name || path.endsWith(it) }) &&
+                    mask.excludes.none { it == name || path.endsWith(it) }
+        }.map { it.key }.toSet()
     }
 
     fun apply(pose: AnimationPose, blendMode: LayerBlendMode, weight: Float, reference: AnimationPose? = null) {
@@ -234,8 +264,10 @@ class PoseTarget(
             val plainNodes = ArrayList<SceneObject>()
             var maxModelIndex = -1
 
+            val engine = root.takeUnless { it.isRemoved || it.scene.isClosed }?.scene?.poseEngineOrNull
             fun visit(node: SceneObject) {
                 if (node.isRemoved) return
+                val isNestedModelRoot = node !== root && (node.hasMountedModel || engine?.modelOf(node) != null)
                 if (node.modelSource != null) {
                     val idx = node.poseIndex
                     byIndex[idx] = node
@@ -243,6 +275,7 @@ class PoseTarget(
                 } else if ((includeRoot || node !== root) && node.isPersistent && !node.isSynthetic) {
                     plainNodes += node
                 }
+                if (isNestedModelRoot) return
                 for (child in node.physicalChildren) visit(child)
             }
             visit(root)
@@ -384,7 +417,14 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
             fadeOut = fadeOutScaleOver(context, (stepped - authored.duration) / safeSpeed)
             if (fadeOut <= 0f) {
                 if (!finished && clip.stopAtGameTime == null) {
-                    context.animations += AnimationMoment(authored, sampleTime, currentWeight)
+                    AnimationNla.collectMoments(
+                        authored,
+                        sampleTime,
+                        currentWeight,
+                        target,
+                        context.isClientSide,
+                        context.animations
+                    )
                 }
                 finished = true
                 return null
@@ -406,7 +446,14 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
             fadeOut = fadeOutScale(context)
             if (fadeOut <= 0f && (clip.stopAtGameTime != null || (playback.ended && clip.removeOnEnd))) {
                 if (authored != null && !finished && clip.stopAtGameTime == null) {
-                    context.animations += AnimationMoment(authored, sampleTime, currentWeight)
+                    AnimationNla.collectMoments(
+                        authored,
+                        sampleTime,
+                        currentWeight,
+                        target,
+                        context.isClientSide,
+                        context.animations
+                    )
                 }
                 finished = true
                 return null
@@ -414,7 +461,7 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
         }
 
         if (authored != null) {
-            context.animations += AnimationMoment(authored, sampleTime, currentWeight * fadeOut)
+            AnimationNla.collectMoments(authored, sampleTime,currentWeight * fadeOut, target, context.isClientSide, context.animations)
         }
 
         val allowed = mask(target)
@@ -422,7 +469,7 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
             pose = animation.samplePose(target, sampleTime, allowed, context.molang),
             weightScale = fadeOut,
             reference = clip.referencePose?.let { target.resolveAnimation(it, context.isClientSide) }
-                ?.let { it.samplePose(target, 0f, allowed, context.molang) },
+                ?.samplePose(target, 0f, allowed, context.molang),
         )
     }
 
@@ -434,9 +481,8 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
         val duration = animation.duration
         if (duration > 0f && at >= duration) {
             at = if (clip.playMode == AnimationPlayMode.Loop) {
-                animation.advance(0f, (at - duration).coerceAtMost(duration), true, condition).time.coerceAtMost(
-                    duration
-                )
+                animation.advance(0f, (at - duration).coerceAtMost(duration), true, condition)
+                    .time.coerceAtMost(duration)
             } else duration
         }
         sectioned = at
@@ -490,8 +536,7 @@ class ProceduralLayer(procedural: ProceduralLayerSpec) : SpecLayer(procedural) {
             transform.rotation?.let { rotation ->
                 val euler = evaluator.vector(rotation, context)
                 bone.rotation = QuatF(euler.z.deg, Vec3f.Z_AXIS) * QuatF(euler.y.deg, Vec3f.Y_AXIS) * QuatF(
-                    euler.x.deg,
-                    Vec3f.X_AXIS
+                    euler.x.deg, Vec3f.X_AXIS
                 )
             }
             transform.scale?.let { bone.scale = evaluator.vector(it, context) }

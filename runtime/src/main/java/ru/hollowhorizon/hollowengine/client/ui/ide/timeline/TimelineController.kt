@@ -57,6 +57,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     var viewStart by mutableStateOf(0f)
     var viewMode by mutableStateOf(TimelineViewMode.DOPE_SHEET)
     var headerWidth by mutableStateOf(240f)
+    var trackSearchQuery by mutableStateOf("")
     val curveAxis = TimelineCurveAxis(DEFAULT_CURVE_SPAN)
 
     val curveValueCenter: Float get() = curveAxis.center
@@ -110,6 +111,22 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
 
     /** Lists again every channel taken off the list alone, as showing every track does. */
     fun relistChannels() = allProperties().forEach { property -> property.curves.forEach { it.isListed = true } }
+
+    /** True when any lane, group, or property is currently pinned to bypass filters. */
+    val hasPinnedTracks: Boolean
+        get() = lanes.any { it.isPinned } || groups.any { it.hasPinnedContent }
+
+    /** Clears [SegmentLane.isPinned], [TrackGroup.isPinned], and [AnimProperty.isPinned] across the timeline. */
+    fun unpinAll() {
+        lanes.forEach { it.isPinned = false }
+        fun clearGroup(group: TrackGroup) {
+            group.isPinned = false
+            group.lanes.forEach { it.isPinned = false }
+            group.properties.forEach { it.isPinned = false }
+            group.children.forEach(::clearGroup)
+        }
+        groups.forEach(::clearGroup)
+    }
 
     /** What the menu by the track list does; without it there is no menu. */
     var listing: TrackListing? = null
@@ -301,27 +318,103 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         selectSegment(null, null)
     }
 
-    /** The segment the author picked on a [SegmentLane]; picking one lets go of the keys, and keys let go of it. */
-    var selectedSegment by mutableStateOf<TimelineSegment?>(null)
-        private set
-    private var selectedLane: SegmentLane? = null
+    /** One segment picked together with the lane that owns it. */
+    data class SegmentPick(val lane: SegmentLane, val segment: TimelineSegment)
+
+    /** Segments currently picked across any [SegmentLane]; picking segments clears keyframes and vice versa. */
+    val selectedSegments = mutableStateListOf<SegmentPick>()
+
+    /** The primary segment picked on a [SegmentLane], or null when none is selected. */
+    val selectedSegment: TimelineSegment?
+        get() = selectedSegments.lastOrNull()?.segment
+
+    /** Optional owner hooks for segment copy/cut/paste/duplicate/delete and multi-segment batch commits. */
+    var segmentActions: SegmentActions? = null
+
+    fun isSegmentSelected(segment: TimelineSegment): Boolean = selectedSegments.any { it.segment === segment }
+
+    fun allShownLanes(): List<SegmentLane> {
+        val result = ArrayList<SegmentLane>()
+        lanes.forEach { if (it.isShown) result += it }
+        fun visit(group: TrackGroup) {
+            if (!group.isListed && !group.hasPinnedContent) return
+            group.lanes.forEach { if (it.isShown) result += it }
+            group.children.forEach(::visit)
+        }
+        groups.forEach(::visit)
+        return result
+    }
 
     /**
      * Picks [segment] on [lane], or nothing. Without [notify] the lanes are not told, as when the owner rebuilt
      * its segments and only puts back the one that was picked.
      */
     fun selectSegment(lane: SegmentLane?, segment: TimelineSegment?, notify: Boolean = true) {
-        if (segment === selectedSegment) return
-        val previous = selectedLane
-        selectedSegment = segment
-        selectedLane = lane.takeIf { segment != null }
-        if (segment != null) {
+        val picks = if (lane != null && segment != null) listOf(SegmentPick(lane, segment)) else emptyList()
+        selectSegments(picks, additive = false, notify = notify)
+    }
+
+    fun selectSegments(picks: List<SegmentPick>, additive: Boolean, notify: Boolean = true) {
+        val previousLanes = selectedSegments.mapTo(LinkedHashSet()) { it.lane }
+        val prevPrimary = selectedSegments.lastOrNull()
+        if (!additive) {
+            selectedSegments.clear()
+        }
+        if (picks.isNotEmpty()) {
             selectedKeyframes.clear()
+            selectedHandles.clear()
             isWorkAreaSelected = false
         }
+        picks.forEach { pick ->
+            if (!isSegmentSelected(pick.segment)) selectedSegments += pick
+        }
         if (!notify) return
-        if (previous !== lane) previous?.onSelect?.invoke(null)
-        lane?.onSelect?.invoke(segment)
+        val nextPrimary = selectedSegments.lastOrNull()
+        val activeLanes = selectedSegments.mapTo(LinkedHashSet()) { it.lane }
+        previousLanes.forEach { oldLane ->
+            if (oldLane !in activeLanes) oldLane.onSelect?.invoke(null)
+        }
+        if (nextPrimary != null && nextPrimary.segment !== prevPrimary?.segment) {
+            nextPrimary.lane.onSelect?.invoke(nextPrimary.segment)
+        } else if (nextPrimary == null && prevPrimary != null) {
+            prevPrimary.lane.onSelect?.invoke(null)
+        }
+    }
+
+    fun toggleSegmentSelection(lane: SegmentLane, segment: TimelineSegment) {
+        val existingIdx = selectedSegments.indexOfFirst { it.segment === segment }
+        if (existingIdx >= 0) {
+            val remaining = selectedSegments.toMutableList().apply { removeAt(existingIdx) }
+            selectSegments(remaining, additive = false, notify = true)
+        } else {
+            selectSegments(listOf(SegmentPick(lane, segment)), additive = true, notify = true)
+        }
+    }
+
+    fun selectAllSegments(): Boolean {
+        val all = allShownLanes().flatMap { lane -> lane.segments.map { SegmentPick(lane, it) } }
+        if (all.isEmpty()) return false
+        selectSegments(all, additive = false, notify = true)
+        return true
+    }
+
+    fun commitSegmentBatch(picks: List<SegmentPick>) {
+        if (picks.isEmpty()) return
+        if (segmentActions?.commitBatch(picks) == true) return
+        picks.forEach { pick -> pick.lane.onEdit?.invoke(pick.segment) }
+    }
+
+    fun nudgeSelectedSegments(deltaSeconds: Float): Boolean {
+        val picks = selectedSegments.toList()
+        if (picks.isEmpty()) return false
+        val minStart = picks.minOf { it.segment.start }
+        val clamped = if (minStart + deltaSeconds < 0f) -minStart else deltaSeconds
+        if (abs(clamped) <= 1e-6f) return true
+        picks.forEach { pick ->
+            pick.segment.start = (pick.segment.start + clamped).coerceAtLeast(0f)
+        }
+        commitSegmentBatch(picks)
+        return true
     }
 
     fun select(keys: List<Keyframe>, additive: Boolean) {
@@ -488,9 +581,14 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
 
     val canPaste: Boolean get() = clipboard.isNotEmpty()
 
+    fun clearKeyframeClipboard() {
+        clipboard = emptyList()
+    }
+
     fun copySelectedKeyframes() {
         val keys = selectedKeyframes.toList()
         if (keys.isEmpty()) return
+        segmentActions?.clearClipboard()
         val earliest = keys.minOf { it.time }
         clipboard = keys.mapNotNull { key ->
             val curve = curveOf(key) ?: return@mapNotNull null

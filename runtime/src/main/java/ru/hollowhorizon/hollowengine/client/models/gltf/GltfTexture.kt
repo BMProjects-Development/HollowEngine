@@ -8,6 +8,7 @@ import kotlinx.serialization.Transient
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.client.utils.mc
 import ru.hollowhorizon.hollowengine.client.utils.stream
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec2f
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -71,11 +72,11 @@ data class GltfTexture(
         val textureId = name.lowercase().rl
         if (!isRegistered) {
             isRegistered = true
-            if (RenderSystem.isOnRenderThreadOrInit()) {
-                Minecraft.getInstance().textureManager.register(textureId, createdTex)
+            if (RenderSystem.isOnRenderThreadOrInit() && mc.textureManager != null) {
+                mc.textureManager.register(textureId, createdTex)
             } else {
                 RenderSystem.recordRenderCall {
-                    Minecraft.getInstance().textureManager.register(textureId, createdTex)
+                    mc.textureManager.register(textureId, createdTex)
                 }
             }
         }

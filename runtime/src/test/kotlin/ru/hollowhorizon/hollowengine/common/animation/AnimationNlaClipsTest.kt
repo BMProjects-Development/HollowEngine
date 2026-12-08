@@ -1,0 +1,668 @@
+package ru.hollowhorizon.hollowengine.common.animation
+
+import org.junit.jupiter.api.Test
+import ru.hollowhorizon.hollowengine.client.editor.GizmoEditMode
+import ru.hollowhorizon.hollowengine.client.editor.GizmoTransformValues
+import ru.hollowhorizon.hollowengine.client.history.UndoHistory
+import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
+import ru.hollowhorizon.hollowengine.client.models.internal.Model
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
+import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
+import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationData
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.interpolations.Interpolator
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimationPose
+import ru.hollowhorizon.hollowengine.client.models.renderModelNode
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.MontageBoneGizmoTarget
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.MontageClipCatalog
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.MontageTimelineSession
+import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
+import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
+import ru.hollowhorizon.hollowengine.common.models.BoneMask
+import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
+import ru.hollowhorizon.hollowengine.common.models.setModelSource
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneContext
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
+import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseModel
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngine
+import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
+import kotlin.math.abs
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+class AnimationNlaClipsTest {
+    private val leg = renderModelNode(
+        NodeDefinition(index = 0, name = "leg", children = mutableListOf(), transform = TrsTransformF()),
+    )
+    private val arm = renderModelNode(
+        NodeDefinition(index = 1, name = "arm", children = mutableListOf(), transform = TrsTransformF()),
+    )
+    private val head = renderModelNode(
+        NodeDefinition(index = 2, name = "head", children = mutableListOf(), transform = TrsTransformF()),
+    )
+
+    private fun linearPosClip(
+        name: String,
+        duration: Float,
+        legRate: Float,
+        armRate: Float,
+        headRate: Float = 0f,
+    ): AnimationClip {
+        fun channel(rate: Float): AnimationData = AnimationData(
+            translation = object : Interpolator<Vec3f> {
+                override val duration: Float = duration
+                override fun compute(time: Float, context: BedrockContext) = Vec3f(time * rate, 0f, 0f)
+            },
+            rotation = null,
+            scale = null,
+            weights = null,
+        )
+
+        val map = LinkedHashMap<Int, AnimationData>()
+        if (legRate != 0f) map[0] = channel(legRate)
+        if (armRate != 0f) map[1] = channel(armRate)
+        if (headRate != 0f) map[2] = channel(headRate)
+        return AnimationClip(name, map, duration)
+    }
+
+    @Test
+    fun `localTimeAt supports loop, clamp hold, once, ping-pong, trimIn, and speed stretch`() {
+        val looped = AnimationClipPlacement(
+            clip = "walk",
+            start = 1f,
+            length = 5f,
+            trimIn = 0.25f,
+            speed = 2f,
+            playMode = AnimationPlayMode.Loop,
+        )
+        assertNull(looped.localTimeAt(0.5f, 1f))
+        assertEquals(0.25f, looped.localTimeAt(1f, 1f)!!, 1e-4f)
+        assertEquals(0.25f, looped.localTimeAt(1.5f, 1f)!!, 1e-4f)
+
+        val held = looped.copy(trimIn = 0f, speed = 1f, playMode = AnimationPlayMode.ClampForever)
+        assertEquals(1f, held.localTimeAt(4.5f, 1f)!!, 1e-4f)
+
+        val once = held.copy(playMode = AnimationPlayMode.Once)
+        assertEquals(0.6f, once.localTimeAt(1.6f, 1f)!!, 1e-4f)
+        assertNull(once.localTimeAt(2.5f, 1f))
+
+        val pingPong = held.copy(playMode = AnimationPlayMode.PingPong)
+        assertEquals(0.75f, pingPong.localTimeAt(1.75f, 1f)!!, 1e-4f)
+        assertEquals(0.75f, pingPong.localTimeAt(2.25f, 1f)!!, 1e-4f)
+    }
+
+    @Test
+    fun `overlapping clips on the same row auto-crossfade with normalized S-curve weights`() {
+        val first = AnimationClipPlacement(id = "a", clip = "walk", row = 0, start = 0f, length = 2f)
+        val second = AnimationClipPlacement(id = "b", clip = "run", row = 0, start = 1f, length = 2f)
+
+        val mid = AnimationNla.evaluateRow(listOf(first, second), time = 1.5f)
+        assertEquals(2, mid.size)
+        assertEquals(0.5f, mid[0].weight, 1e-4f)
+        assertEquals(0.5f, mid[1].weight, 1e-4f)
+
+        val quarter = AnimationNla.evaluateRow(listOf(first, second), time = 1.25f)
+        assertEquals(1f, quarter[0].weight + quarter[1].weight, 1e-4f)
+        assertTrue(quarter[0].weight > quarter[1].weight)
+
+        val left = AnimationClipPlacement(id = "l", clip = "walk", row = 0, start = 0f, length = 1f)
+        val right = AnimationClipPlacement(id = "r", clip = "run", row = 0, start = 1f, length = 1f)
+        val boundary = AnimationNla.evaluateRow(listOf(left, right), time = 1f)
+        assertEquals(1, boundary.size)
+        assertEquals("r", boundary.single().placement.id)
+    }
+
+    @Test
+    fun `multi-row override mask, additive layer, and manual node keys compose deterministically`() {
+        val target = PoseTarget(
+            poseNodesByIndex = mapOf(0 to leg, 1 to arm, 2 to head),
+            animations = mapOf(
+                "walk" to linearPosClip("walk", duration = 1f, legRate = 2f, armRate = 1f, headRate = 1f),
+                "wave" to linearPosClip("wave", duration = 1f, legRate = 99f, armRate = 10f),
+                "talk" to linearPosClip("talk", duration = 1f, legRate = 0f, armRate = 0f, headRate = 4f),
+            ),
+        )
+
+        val composed = AnimationAsset(
+            duration = 3f,
+            clips = listOf(
+                AnimationClipPlacement(
+                    clip = "walk",
+                    row = 0,
+                    start = 0f,
+                    length = 3f,
+                    playMode = AnimationPlayMode.Loop
+                ),
+                AnimationClipPlacement(
+                    clip = "wave",
+                    row = 1,
+                    start = 0f,
+                    length = 3f,
+                    blendMode = LayerBlendMode.Override,
+                    mask = BoneMask.of("arm"),
+                ),
+                AnimationClipPlacement(
+                    clip = "talk",
+                    row = 2,
+                    start = 0f,
+                    length = 3f,
+                    blendMode = LayerBlendMode.Additive,
+                    weight = 0.5f,
+                ),
+            ),
+            nodes = listOf(
+                NodeAnimationTrack(
+                    node = "arm",
+                    property = NodeTrackProperty.POSITION,
+                    curves = listOf(TrackCurve(0, keys = listOf(CurveKey(0f, 0.5f, CurveInterpolation.CONSTANT)))),
+                ),
+            ),
+        )
+
+        val pose = AuthoredAnimationClip("composed", composed).samplePose(target, 1.5f, setOf(0, 1, 2))
+        assertEquals(1.0f, pose[0]!!.translation!!.x, 1e-4f)
+        assertEquals(5.5f, pose[1]!!.translation!!.x, 1e-4f)
+        assertEquals(1.5f, pose[2]!!.translation!!.x, 1e-4f)
+    }
+
+    @Test
+    fun `cyclic nested anim references terminate safely without infinite recursion`() {
+        val idA = "hollowengine:test_cycle_a"
+        val idB = "hollowengine:test_cycle_b"
+        val assetA = AnimationAsset(
+            duration = 1f,
+            clips = listOf(AnimationClipPlacement(clip = idB, start = 0f, length = 1f)),
+            nodes = listOf(
+                NodeAnimationTrack(
+                    node = "leg",
+                    property = NodeTrackProperty.POSITION,
+                    curves = listOf(TrackCurve(0, keys = listOf(CurveKey(0f, 1.5f, CurveInterpolation.CONSTANT)))),
+                ),
+            ),
+        )
+        val assetB = AnimationAsset(
+            duration = 1f,
+            clips = listOf(AnimationClipPlacement(clip = idA, start = 0f, length = 1f)),
+            nodes = listOf(
+                NodeAnimationTrack(
+                    node = "arm",
+                    property = NodeTrackProperty.POSITION,
+                    curves = listOf(TrackCurve(0, keys = listOf(CurveKey(0f, 2.5f, CurveInterpolation.CONSTANT)))),
+                ),
+            ),
+        )
+        AnimationAssets.put(idA, assetA)
+        AnimationAssets.put(idB, assetB)
+
+        val target = PoseTarget(mapOf(0 to leg, 1 to arm))
+        val pose = AuthoredAnimationClip("cycle", assetA).samplePose(target, 0.5f, setOf(0, 1))
+        assertEquals(1.5f, pose[0]!!.translation!!.x, 1e-4f)
+        assertEquals(2.5f, pose[1]!!.translation!!.x, 1e-4f)
+
+        val moments = ArrayList<AnimationMoment>()
+        AnimationNla.collectMoments(assetA, 0.5f, 1f, target, client = true, out = moments)
+        assertEquals(2, moments.size)
+    }
+
+    @Test
+    fun `AnimationFormat serializes and deserializes NLA clip placements`() {
+        val original = AnimationAsset(
+            previewTarget = "hollowengine:models/npc.gltf",
+            duration = 4f,
+            clips = listOf(
+                AnimationClipPlacement(
+                    id = "clip-1",
+                    clip = "walk",
+                    row = 0,
+                    start = 0.25f,
+                    length = 2.5f,
+                    trimIn = 0.1f,
+                    speed = 1.25f,
+                    playMode = AnimationPlayMode.Loop,
+                    blendMode = LayerBlendMode.Additive,
+                    mask = BoneMask.of("arm", "!head"),
+                    weight = 0.8f,
+                    fadeIn = 0.2f,
+                    fadeOut = 0.3f,
+                    weightCurve = listOf(CurveKey(0f, 0.5f), CurveKey(2.5f, 1f)),
+                ),
+            ),
+        )
+
+        val json = AnimationFormat.write(original)
+        val restored = AnimationFormat.read(json)
+        assertEquals(1, restored.clips.size)
+        val clip = restored.clips.single()
+        assertNotNull(clip)
+        assertEquals("clip-1", clip.id)
+        assertEquals("walk", clip.clip)
+        assertEquals(1.25f, clip.speed, 1e-4f)
+        assertEquals(0.1f, clip.trimIn, 1e-4f)
+        assertEquals(AnimationPlayMode.Loop, clip.playMode)
+        assertEquals(LayerBlendMode.Additive, clip.blendMode)
+        assertEquals(setOf("arm"), clip.mask.includes)
+        assertEquals(setOf("head"), clip.mask.excludes)
+        assertEquals(2, clip.weightCurve.size)
+    }
+
+    @Test
+    fun `collectAnimatableNodeNames handles plain prefab roots without model source safely`() {
+        val scene = Scene(SceneContext.CLIENT_DATA)
+        scene.use { scene ->
+            val root = scene.create("prefab")
+            val npc = root.create("NPC_Guard")
+            val bone = npc.create("right_arm")
+            bone.setModelSource(
+                NodeDefinition(
+                    index = 0,
+                    name = "RightArm",
+                    children = mutableListOf(),
+                    transform = TrsTransformF()
+                )
+            )
+
+            val names = MontageClipCatalog.collectAnimatableNodeNames(root)
+            assertEquals(listOf("NPC_Guard", "RightArm"), names)
+
+            val targets = MontageClipCatalog.collectTargetOptions(root)
+            assertEquals(listOf(emptyList(), listOf(ScenePathSegment("NPC_Guard", 1))), targets.map { it.path })
+        }
+    }
+
+    @Test
+    fun `object-scoped NLA clips live inside their object TrackGroup alongside keyframes`() {
+        val npcPath = listOf(ScenePathSegment("NPC_Guard", 1))
+        val asset = AnimationAsset(
+            duration = 3f,
+            clips = listOf(
+                AnimationClipPlacement(id = "root-clip", clip = "idle", start = 0f, length = 2f),
+                AnimationClipPlacement(id = "npc-clip", clip = "walk", path = npcPath, start = 0.5f, length = 2f),
+            ),
+            nodes = listOf(
+                NodeAnimationTrack(
+                    node = "NPC_Guard",
+                    property = NodeTrackProperty.POSITION,
+                    curves = listOf(TrackCurve(0, keys = listOf(CurveKey(0f, 1f)))),
+                ),
+            ),
+        )
+        val doc = HollowIdeAnimationDocument(AnimationFormat.write(asset).toByteArray(Charsets.UTF_8))
+        val session = MontageTimelineSession(doc) { null }
+        session.sync(Unit)
+
+        assertEquals(listOf("root-clip"), session.clipLane.segments.map { it.id })
+        val npcGroup = session.timeline.groups.firstOrNull { group ->
+            group.lanes.any { lane -> lane.segments.any { it.id == "npc-clip" } }
+        }
+        assertNotNull(npcGroup, "Expected NPC_Guard clip lane inside its TrackGroup")
+        assertEquals("NPC_Guard", npcGroup.nameState)
+        assertTrue(npcGroup.properties.any { it.id.startsWith("bone|NPC_Guard#1|") || it.id.startsWith("bone|NPC_Guard|") })
+
+        session.activeScope = "clips"
+        assertTrue(npcGroup.lanes.first().isListed)
+        assertTrue(npcGroup.properties.none { it.isListed })
+
+        session.activeScope = "bones"
+        assertFalse(npcGroup.lanes.first().isListed)
+        assertTrue(npcGroup.properties.any { it.isListed })
+    }
+
+    @Test
+    fun `gizmo auto-keying over active NLA clip records exact additive delta for translation and rotation`() {
+        val scene = Scene(SceneContext.CLIENT_DATA)
+        scene.use { scene ->
+            val root = scene.create("root")
+            val bone = root.create("arm")
+            bone.setModelSource(
+                NodeDefinition(
+                    index = 0,
+                    name = "arm",
+                    children = mutableListOf(),
+                    transform = TrsTransformF()
+                )
+            )
+
+            val clipPoseRot = eulerRotationXyz(Vec3f(0f, 30f, 0f))
+            val clipData = AnimationData(
+                translation = object : Interpolator<Vec3f> {
+                    override val duration = 1f
+                    override fun compute(time: Float, context: BedrockContext) = Vec3f(2f, 0f, 0f)
+                },
+                rotation = object : Interpolator<QuatF> {
+                    override val duration = 1f
+                    override fun compute(time: Float, context: BedrockContext) = clipPoseRot
+                },
+                scale = null,
+                weights = null,
+            )
+            val target = PoseTarget(
+                poseNodesByIndex = mapOf(0 to bone),
+                animations = mapOf("walk" to AnimationClip("walk", mapOf(0 to clipData), duration = 1f)),
+                root = root,
+            )
+
+            val initial = AnimationAsset(
+                duration = 2f,
+                clips = listOf(AnimationClipPlacement(id = "c1", clip = "walk", start = 0f, length = 2f)),
+            )
+            val doc = HollowIdeAnimationDocument(AnimationFormat.write(initial).toByteArray(Charsets.UTF_8))
+            val session = MontageTimelineSession(doc) { root }
+            session.sync(Unit)
+            session.timeline.applyCurrentTime(0.5f)
+            session.timeline.isRecording = true
+
+            target.resetPose()
+            applyAnimationPose(
+                AuthoredAnimationClip("edit", doc.montage).samplePose(target, 0.5f, setOf(0)),
+                target,
+                LayerBlendMode.Override,
+                1f
+            )
+            assertEquals(2f, bone.localTransform.translation.x, 1e-4f)
+
+            val desiredPos = Vec3f(3.5f, 1.0f, 0f)
+            val desiredRot = eulerRotationXyz(Vec3f(0f, 75f, 0f))
+
+            val translateGizmo = MontageBoneGizmoTarget(session, bone)
+            translateGizmo.place(
+                GizmoTransformValues(
+                    desiredPos,
+                    translateGizmo.values.rotation,
+                    translateGizmo.values.scale
+                ), GizmoEditMode.TRANSLATE
+            )
+
+            target.resetPose()
+            applyAnimationPose(
+                AuthoredAnimationClip("edit", doc.montage).samplePose(target, 0.5f, setOf(0)),
+                target,
+                LayerBlendMode.Override,
+                1f
+            )
+            val rotateGizmo = MontageBoneGizmoTarget(session, bone)
+            rotateGizmo.place(
+                GizmoTransformValues(
+                    rotateGizmo.values.translation,
+                    desiredRot,
+                    rotateGizmo.values.scale
+                ), GizmoEditMode.ROTATE
+            )
+
+            target.resetPose()
+            applyAnimationPose(
+                AuthoredAnimationClip("edit", doc.montage).samplePose(target, 0.5f, setOf(0)),
+                target,
+                LayerBlendMode.Override,
+                1f
+            )
+            assertEquals(desiredPos.x, bone.localTransform.translation.x, 1e-3f)
+            assertEquals(desiredPos.y, bone.localTransform.translation.y, 1e-3f)
+            assertEquals(desiredPos.z, bone.localTransform.translation.z, 1e-3f)
+            assertTrue(abs(QuatF(bone.localTransform.rotation).dot(desiredRot)) > 0.9995f)
+        }
+    }
+
+    @Test
+    fun `companion hash references roundtrip cleanly and preserve legacy hemeta compatibility`() {
+        val legacy = "sandbox:prefabs/npc.prefab.hemeta/cutscene.anim"
+        val canonical = CompanionMeta.toHashReference(legacy)
+        assertEquals("sandbox:prefabs/npc.prefab#cutscene.anim", canonical)
+
+        val expanded = CompanionMeta.expandHashReference(canonical, ".anim", ".montage")
+        assertEquals(legacy, expanded)
+
+        assertNull(CompanionMeta.expandHashReference("hollowengine:models/hero.gltf#walk", ".anim", ".montage"))
+        assertNull(AnimationAssets.locationOf("hollowengine:models/hero.gltf#walk"))
+
+        assertEquals(
+            AnimationAssets.locationOf(legacy),
+            AnimationAssets.locationOf(canonical),
+        )
+        assertEquals("cutscene", MontageClipCatalog.clipLabel(canonical))
+    }
+
+    @Test
+    fun `segment clipboard, duplicate, delete, and shared undo history work across multi-selected clips`() {
+        val sharedHistory = UndoHistory()
+        val initial = AnimationAsset(
+            duration = 6f,
+            clips = listOf(
+                AnimationClipPlacement(id = "c1", clip = "walk", start = 0f, length = 1f),
+                AnimationClipPlacement(id = "c2", clip = "run", start = 1.5f, length = 1f),
+            ),
+        )
+        val doc = HollowIdeAnimationDocument(
+            AnimationFormat.write(initial).toByteArray(Charsets.UTF_8),
+            history = sharedHistory,
+        )
+        val session = MontageTimelineSession(doc) { null }
+        session.sync(Unit)
+        assertSame(session.timeline.history, sharedHistory)
+
+        assertTrue(session.timeline.selectAllSegments())
+        assertEquals(2, session.timeline.selectedSegments.size)
+        assertTrue(session.timeline.segmentActions!!.copy(session.timeline.selectedSegments.toList()))
+        assertTrue(session.timeline.segmentActions!!.paste(3f))
+        assertEquals(4, doc.montage.clips.size)
+        val pastedStarts = doc.montage.clips.drop(2).map { it.start }.sorted()
+        assertEquals(3f, pastedStarts[0], 1e-4f)
+        assertEquals(4.5f, pastedStarts[1], 1e-4f)
+
+        assertTrue(sharedHistory.undo())
+        assertEquals(2, doc.montage.clips.size)
+
+        session.sync(Unit)
+        assertTrue(session.timeline.selectAllSegments())
+        assertTrue(session.timeline.segmentActions!!.duplicate(session.timeline.selectedSegments.toList()))
+        assertEquals(4, doc.montage.clips.size)
+        assertTrue(session.timeline.segmentActions!!.delete(session.timeline.selectedSegments.toList()))
+        assertEquals(2, doc.montage.clips.size)
+
+        session.playback.eventLane.isListed = true
+        session.playback.sectionLane.isListed = true
+        session.hideUnselected()
+        assertFalse(session.clipLane.isListed)
+        assertFalse(session.playback.eventLane.isListed)
+        assertFalse(session.playback.sectionLane.isListed)
+    }
+
+    @Test
+    fun `moving an ancestor bone invalidates attached child worldTransformVersion`() {
+        val scene = Scene(SceneContext.CLIENT_DATA)
+        scene.use { scene ->
+            val root = scene.create("character")
+            val hand = root.create("right_hand")
+            val weapon = hand.create("sword")
+            val blade = weapon.create("blade")
+
+            blade.worldTransform
+            val v0 = weapon.worldTransformVersion
+
+            hand.localTransform.setCompositionOf(Vec3f(1f, 2f, 0f), QuatF.IDENTITY, Vec3f.ONES)
+            assertTrue(weapon.worldTransformVersion > v0)
+            assertEquals(1f, blade.worldTransform.getTranslation().x, 1e-4f)
+
+            val v1 = weapon.worldTransformVersion
+            hand.localTransform.setCompositionOf(Vec3f(3f, 2f, 0f), QuatF.IDENTITY, Vec3f.ONES)
+            assertTrue(weapon.worldTransformVersion > v1)
+            assertEquals(3f, blade.worldTransform.getTranslation().x, 1e-4f)
+        }
+    }
+
+    @Test
+    fun `multi-model prefab isolates bone indices, discovers per-model clip lanes, and scopes embedded clips`() {
+        val scene = Scene(SceneContext.CLIENT_DATA)
+        scene.use { scene ->
+            val root = scene.create("prefab")
+            val rootDef =
+                NodeDefinition(index = 0, name = "hero_spine", children = mutableListOf(), transform = TrsTransformF())
+            val rootModel = Model(
+                scene = 0,
+                scenes = listOf(ModelScene(listOf(rootDef))),
+                materials = emptySet(),
+                animations = listOf(linearPosClip("hero_walk", duration = 2f, legRate = 1f, armRate = 0f)),
+            )
+            val rootInstance = ModelSceneInstance.mount(root, rootModel)
+
+            val npcNode = root.create("NPC_Guard")
+            val npcDef =
+                NodeDefinition(index = 0, name = "guard_spine", children = mutableListOf(), transform = TrsTransformF())
+            val npcModel = Model(
+                scene = 0,
+                scenes = listOf(ModelScene(listOf(npcDef))),
+                materials = emptySet(),
+                animations = listOf(linearPosClip("guard_salute", duration = 1.5f, legRate = 4f, armRate = 0f)),
+            )
+            val npcInstance = ModelSceneInstance.mount(npcNode, npcModel)
+
+            var npcPoseMarks = 0
+            scene.poseEngine.registerModel(object : ScenePoseModel {
+                override val root: SceneObject = root
+                override val isMounted: Boolean = true
+                override fun prepareInstance(): ModelSceneInstance = rootInstance
+            })
+            scene.poseEngine.registerModel(object : ScenePoseModel {
+                override val root: SceneObject = npcNode
+                override val isMounted: Boolean = true
+                override fun prepareInstance(): ModelSceneInstance = npcInstance
+                override fun onPosed() {
+                    npcPoseMarks++
+                }
+            })
+
+            val rootTarget = rootInstance.poseTarget()
+            assertEquals("hero_spine", rootTarget.poseNodesByIndex[0]?.name)
+
+            assertEquals(setOf("hero_walk"), MontageClipCatalog.embeddedModelClips(root, "").keys)
+            assertEquals(setOf("guard_salute"), MontageClipCatalog.embeddedModelClips(npcNode, "unused:root.gltf").keys)
+
+            val emptyDoc = HollowIdeAnimationDocument(
+                AnimationFormat.write(AnimationAsset(duration = 3f)).toByteArray(Charsets.UTF_8)
+            )
+            val session = MontageTimelineSession(emptyDoc) { root }
+            session.sync(Unit)
+            val npcGroup = session.timeline.groups.firstOrNull { it.nameState == "NPC_Guard" }
+            assertNotNull(npcGroup, "Expected automatic TrackGroup for nested mounted model NPC_Guard")
+            assertTrue(npcGroup.lanes.isNotEmpty(), "Expected automatic Clips lane inside NPC_Guard TrackGroup")
+
+            val cutscene = AnimationAsset(
+                duration = 3f,
+                clips = listOf(
+                    AnimationClipPlacement(
+                        id = "guard-clip",
+                        clip = "guard_salute",
+                        path = listOf(ScenePathSegment("NPC_Guard", 1)),
+                        start = 0.5f,
+                        length = 1.5f,
+                    ),
+                ),
+            )
+            val clip = AuthoredAnimationClip("cutscene", cutscene)
+            val rootPose = clip.samplePose(rootTarget, time = 1.0f, allowedNodes = rootTarget.poseNodesByIndex.keys)
+            assertNull(rootPose[0], "Nested model clip must not overwrite root bone 0")
+            val guardBone = npcInstance.poseNodesByIndex[0]!!
+            assertEquals(2f, guardBone.localTransform.translation.x, 1e-4f)
+            assertTrue(npcPoseMarks >= 1)
+
+            clip.samplePose(rootTarget, time = 0.1f, allowedNodes = rootTarget.poseNodesByIndex.keys)
+            assertEquals(0f, guardBone.localTransform.translation.x, 1e-4f)
+        }
+    }
+
+    @Test
+    fun `empty root prefab with two nested models animates identically named Head bones independently and keeps actor transform tracks`() {
+        val scene = Scene(SceneContext.CLIENT_DATA)
+        scene.use { scene ->
+            val root = scene.create("player_model")
+            val char1 = root.create("Character_1")
+            val char2 = root.create("Character_2")
+
+            val head1Def =
+                NodeDefinition(index = 0, name = "Head", children = mutableListOf(), transform = TrsTransformF())
+            val head2Def =
+                NodeDefinition(index = 0, name = "Head", children = mutableListOf(), transform = TrsTransformF())
+            val inst1 = ModelSceneInstance.mount(char1, Model(0, listOf(ModelScene(listOf(head1Def))), emptySet()))
+            val inst2 = ModelSceneInstance.mount(char2, Model(0, listOf(ModelScene(listOf(head2Def))), emptySet()))
+
+            scene.poseEngine.registerModel(object : ScenePoseModel {
+                override val root: SceneObject = char1
+                override val isMounted: Boolean = true
+                override fun prepareInstance(): ModelSceneInstance = inst1
+            })
+            scene.poseEngine.registerModel(object : ScenePoseModel {
+                override val root: SceneObject = char2
+                override val isMounted: Boolean = true
+                override fun prepareInstance(): ModelSceneInstance = inst2
+            })
+
+            val doc = HollowIdeAnimationDocument(
+                AnimationFormat.write(AnimationAsset(duration = 3f)).toByteArray(Charsets.UTF_8)
+            )
+            val session = MontageTimelineSession(doc) { root }
+            session.sync(Unit)
+
+            val char2Group = session.timeline.groups.firstOrNull { it.nameState == "Character_2" }
+            assertNotNull(char2Group)
+            assertTrue(
+                char2Group.properties.any { it.id.endsWith("|POSITION") },
+                "Expected Character_2 transform tracks immediately"
+            )
+
+            val head2Node = inst2.poseNodesByIndex[0]!!
+            val head1Node = inst1.poseNodesByIndex[0]!!
+            val head2Key = session.nodeKeyFor(head2Node, root)
+            assertEquals(listOf(ScenePathSegment("Character_2", 1), ScenePathSegment("Head", 1)), head2Key.path)
+
+            session.timeline.applyCurrentTime(0.5f)
+            session.timeline.isRecording = true
+            session.editBone(head2Key, NodeTrackProperty.ROTATION, Vec3f(0f, 0f, 45f))
+
+            val savedTrack =
+                doc.montage.nodes.firstOrNull { it.node == "Head" && it.property == NodeTrackProperty.ROTATION }
+            assertNotNull(savedTrack)
+            assertEquals(head2Key.path, savedTrack.path)
+
+            val rootTarget = PoseTarget.forHierarchy(root)
+            val sampled = AuthoredAnimationClip("test", doc.montage).samplePose(
+                rootTarget,
+                0.5f,
+                rootTarget.poseNodesByIndex.keys
+            )
+            rootTarget.apply(sampled, LayerBlendMode.Override, 1f)
+
+            val expectedRot = eulerRotationXyz(Vec3f(0f, 0f, 45f))
+            assertTrue(
+                abs(QuatF(head2Node.localTransform.rotation).dot(expectedRot)) > 0.999f,
+                "Expected Character_2 Head rotated 45 deg"
+            )
+            assertTrue(
+                abs(QuatF(head1Node.localTransform.rotation).dot(QuatF.IDENTITY)) > 0.999f,
+                "Expected Character_1 Head untouched"
+            )
+
+            val char2Key = session.nodeKeyFor(char2, root)
+            session.editBone(char2Key, NodeTrackProperty.POSITION, Vec3f(2f, 0f, 0f))
+            rootTarget.resetPose()
+            val movedPose = AuthoredAnimationClip("test", doc.montage).samplePose(
+                rootTarget,
+                0.5f,
+                rootTarget.poseNodesByIndex.keys
+            )
+            rootTarget.apply(movedPose, LayerBlendMode.Override, 1f)
+            assertEquals(2f, char2.localTransform.translation.x, 1e-3f)
+        }
+    }
+}

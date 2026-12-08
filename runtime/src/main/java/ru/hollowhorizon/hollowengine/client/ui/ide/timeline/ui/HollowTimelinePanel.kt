@@ -46,6 +46,7 @@ fun HollowTimelineEditor(
     }
     val zoomGlide = remember(controller) { TimelineZoomGlide() }
     val curveTransforms = remember(controller) { CurveTransformHost() }
+    val segmentTransforms = remember(controller) { SegmentTransformHost() }
     val playheadHold = remember(controller) { TimelinePlayheadHold() }
     val headerScroll = rememberScrollState()
     val isCurveView = controller.viewMode == TimelineViewMode.CURVES
@@ -53,8 +54,7 @@ fun HollowTimelineEditor(
     val rowsHeight = rows.sumOf { it.height.toDouble() }.toFloat()
     val pxPerSec = controller.pixelsPerSecond
     var laneViewport by remember { mutableStateOf(UiRect.Zero) }
-    // A screen more than the view has reached, so the time goes on to the right however far it is scrolled or zoomed.
-    val contentWidth = controller.timelineContentWidth(reach = scroll.offsetX + laneViewport.width * 2f)
+    val contentWidth = controller.timelineContentWidth(viewportWidth = laneViewport.width)
 
     var isScrubbing by remember { mutableStateOf(false) }
     val scrollContentHeight = rowsHeight + if (laneViewport.height > 0f && rowsHeight > laneViewport.height) {
@@ -79,9 +79,14 @@ fun HollowTimelineEditor(
             withFrameNanos { now ->
                 zoomGlide.advance(now, controller, scroll)
                 playheadHold.advance(controller, now)
-                followLeft(controller, scroll, laneViewport.width, curveTransforms)
+                syncViewStart(controller, scroll, curveTransforms, segmentTransforms)
             }
         }
+    }
+
+    LaunchedEffect(isCurveView) {
+        if (isCurveView) segmentTransforms.finish(confirm = false)
+        else curveTransforms.cancel()
     }
 
     LaunchedEffect(controller.frameTimeRequests) {
@@ -110,7 +115,10 @@ fun HollowTimelineEditor(
             .style(TimelineStylesheet)
             .focusScope()
             .onKeyInput { input ->
-                if (!features.readOnly && keyboardActive && !input.repeat && curveTransforms.key(controller, input.key, input.modifiers)) {
+                if (!features.readOnly && keyboardActive && !input.repeat &&
+                    (curveTransforms.key(controller, input.key, input.modifiers) ||
+                        (!isCurveView && segmentTransforms.key(controller, input.key, input.modifiers, pxPerSec)))
+                ) {
                     input.consume()
                     bump()
                     return@onKeyInput
@@ -143,6 +151,7 @@ fun HollowTimelineEditor(
                 rows = rows,
                 scroll = headerScroll,
                 verticalOffset = if (isCurveView) headerScroll.offsetY else scroll.offsetY,
+                viewportHeight = laneViewport.height,
                 ownsVerticalScroll = isCurveView,
                 contentHeight = scrollContentHeight,
                 trackScroll = if (isCurveView) headerScroll else scroll,
@@ -198,9 +207,11 @@ fun HollowTimelineEditor(
                             pxPerSec = pxPerSec,
                             contentWidth = contentWidth,
                             contentHeight = scrollContentHeight,
+                            viewportHeight = laneViewport.height,
                             rowsHeight = rowsHeight,
                             visibleTimes = visibleTimes,
                             scroll = scroll,
+                            segmentTransforms = segmentTransforms,
                             refresh = bump,
                         )
                     }
@@ -210,21 +221,19 @@ fun HollowTimelineEditor(
     }
 }
 
-private fun followLeft(controller: TimelineController, scroll: UiScrollHandle, width: Float, transforms: CurveTransformHost) {
-    if (width <= 0f || transforms.active != null) return
-    val start = when {
-        scroll.offsetX < width * 0.5f -> controller.viewStart - width / controller.pixelsPerSecond
-        scroll.offsetX > width * LeftRoomViews -> minOf(0f, timelineMinKeyTime(controller), controller.timeAtX(scroll.offsetX - width))
-        else -> return
-    }
-    if (start == controller.viewStart) return
-    val shift = (controller.viewStart - start) * controller.pixelsPerSecond
-    controller.viewStart = start
+private fun syncViewStart(
+    controller: TimelineController,
+    scroll: UiScrollHandle,
+    transforms: CurveTransformHost,
+    segmentTransforms: SegmentTransformHost,
+) {
+    if (transforms.active != null || segmentTransforms.isActive) return
+    val targetStart = minOf(0f, timelineMinKeyTime(controller))
+    if (targetStart == controller.viewStart) return
+    val shift = (controller.viewStart - targetStart) * controller.pixelsPerSecond
+    controller.viewStart = targetStart
     scroll.shiftContent(deltaX = shift)
 }
-
-/** How many views of room may pile up before the view, scrolled past, until they are given back. */
-private const val LeftRoomViews = 3f
 
 /** Drag to give the track list more or less room. */
 @Composable

@@ -4,14 +4,12 @@ import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
 import ru.hollowhorizon.hollowengine.client.models.bedrock.Query
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.interpolations.Interpolator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.BonePose
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
-import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
-import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
-import ru.hollowhorizon.hollowengine.common.animation.NodeAnimationTrack
-import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
-import ru.hollowhorizon.hollowengine.common.utils.math.*
+import ru.hollowhorizon.hollowengine.common.animation.AnimationNla
+import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec4f
 
 /**
  * Unified runtime animation clip contract, implemented both by baked model clips (`.gltf`, `.glb`, `.bbmodel`,
@@ -66,7 +64,7 @@ class BakedAnimationClip(
     override fun toString() = name
 }
 
-/** Runtime clip backed by an authored `.anim` [AnimationAsset]. */
+/** Runtime clip backed by an authored `.anim` [AnimationAsset], including nested NLA [AnimationAsset.clips]. */
 class AuthoredAnimationClip(
     override val name: String,
     override val asset: AnimationAsset,
@@ -80,98 +78,9 @@ class AuthoredAnimationClip(
         context: BedrockContext,
     ): AnimationPose {
         val pose = AnimationPose()
-        if (target == null || asset.nodes.isEmpty()) return pose
-        for (track in asset.nodes) {
-            when (track.property) {
-                NodeTrackProperty.POSITION -> {
-                    val bone = resolvePoseBone(pose, target, allowedNodes, track) ?: continue
-                    val rest = resolveRest(target, track, bone.node)
-                    val value = if (rest != null) {
-                        sampleAbsoluteVec3(track, time, rest.translation) - rest.translation
-                    } else {
-                        track.valueAt(time)
-                    }
-                    bone.translation = (bone.translation ?: Vec3f.ZERO) + value
-                }
-
-                NodeTrackProperty.ROTATION -> {
-                    val bone = resolvePoseBone(pose, target, allowedNodes, track) ?: continue
-                    val rest = resolveRest(target, track, bone.node)
-                    val rotation = if (rest != null) {
-                        val absEuler = sampleAbsoluteVec3(track, time, rest.rotation.eulerDegreesXyz())
-                        rest.rotation.conjugate() * eulerRotationXyz(absEuler)
-                    } else {
-                        eulerRotationXyz(track.valueAt(time))
-                    }
-                    bone.rotation = MutableQuatF(bone.rotation ?: QuatF.IDENTITY).mul(rotation).norm()
-                }
-
-                NodeTrackProperty.SCALE -> {
-                    val bone = resolvePoseBone(pose, target, allowedNodes, track) ?: continue
-                    val rest = resolveRest(target, track, bone.node)
-                    val scale = if (rest != null) {
-                        val absScale = sampleAbsoluteVec3(track, time, rest.scale)
-                        Vec3f(
-                            if (rest.scale.x in -1e-6f..1e-6f) 1f else absScale.x / rest.scale.x,
-                            if (rest.scale.y in -1e-6f..1e-6f) 1f else absScale.y / rest.scale.y,
-                            if (rest.scale.z in -1e-6f..1e-6f) 1f else absScale.z / rest.scale.z,
-                        )
-                    } else {
-                        track.valueAt(time)
-                    }
-                    bone.scale = (bone.scale ?: Vec3f.ONES) * scale
-                }
-
-                NodeTrackProperty.WEIGHTS -> {
-                    val bone = resolvePoseBone(pose, target, allowedNodes, track) ?: continue
-                    val weights = track.weightsAt(time)
-                    if (weights.isNotEmpty()) bone.weights = weights
-                }
-
-                NodeTrackProperty.ENABLED -> Unit
-            }
-        }
+        if (target == null || (asset.clips.isEmpty() && asset.nodes.isEmpty())) return pose
+        AnimationNla.sampleAssetInto(asset, pose, target, time, allowedNodes, context)
         return pose
-    }
-
-    private fun resolvePoseBone(
-        pose: AnimationPose,
-        target: PoseTarget,
-        allowedNodes: Set<Int>?,
-        track: NodeAnimationTrack,
-    ): BonePose? {
-        val nodeIndex =
-            resolveNodeIndex(target, track)?.takeIf { allowedNodes == null || it in allowedNodes } ?: return null
-        return pose[nodeIndex] ?: pose.bone(nodeIndex).also { it.cover = 1f }
-    }
-
-    private fun resolveRest(target: PoseTarget, track: NodeAnimationTrack, nodeIndex: Int): TrsTransformF? =
-        if (track.absoluteOrigin) target.poseNodesByIndex[nodeIndex]?.let(target::restTransformOf) else null
-
-    private fun sampleAbsoluteVec3(track: NodeAnimationTrack, time: Float, fallback: Vec3f): Vec3f {
-        var x = fallback.x
-        var y = fallback.y
-        var z = fallback.z
-        for (curve in track.curves) {
-            if (!curve.visible || curve.keys.isEmpty()) continue
-            val animCurve = AnimCurve(curve.keys)
-            when (curve.channel) {
-                0 -> x = animCurve.valueAt(time, x)
-                1 -> y = animCurve.valueAt(time, y)
-                2 -> z = animCurve.valueAt(time, z)
-            }
-        }
-        return Vec3f(x, y, z)
-    }
-
-    private fun resolveNodeIndex(
-        target: PoseTarget,
-        track: NodeAnimationTrack,
-    ): Int? {
-        track.target?.let { return target.nodeIndex(it) }
-        if (track.path.isNotEmpty()) return target.nodeIndex(track.path)
-        if (track.node.isNotBlank()) return target.nodeIndex(track.node)
-        return target.root?.let(target::nodeIndex)
     }
 
     override fun toString() = name

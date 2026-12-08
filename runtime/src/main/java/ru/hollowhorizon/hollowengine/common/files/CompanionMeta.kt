@@ -49,6 +49,38 @@ object CompanionMeta {
         return path.substring(0, idx)
     }
 
+    /**
+     * Converts a companion reference using `.hemeta/` (e.g. `mod:path/file.ext.hemeta/sub.anim`)
+     * to the canonical `#` companion syntax (`mod:path/file.ext#sub.anim`).
+     */
+    fun toHashReference(reference: String): String {
+        val marker = "$FOLDER_SUFFIX/"
+        val idx = reference.indexOf(marker, ignoreCase = true)
+        if (idx <= 0) return reference
+        val owner = reference.substring(0, idx)
+        val sub = reference.substring(idx + marker.length)
+        if (sub.isEmpty()) return reference
+        return "$owner#$sub"
+    }
+
+    /**
+     * Expands a `#` companion file reference (e.g. `mod:path/file.ext#sub.anim`) into its `.hemeta/`
+     * path (`mod:path/file.ext.hemeta/sub.anim`). When [subExtensions] are provided, only fragments
+     * ending with one of those extensions match (leaving embedded model clips like `model.gltf#walk`
+     * untouched by returning null).
+     */
+    fun expandHashReference(reference: String, vararg subExtensions: String): String? {
+        val hash = reference.indexOf('#')
+        if (hash <= 0 || hash >= reference.lastIndex) return null
+        val owner = reference.substring(0, hash)
+        val sub = reference.substring(hash + 1)
+        if (sub.isBlank()) return null
+        if (subExtensions.isNotEmpty() && subExtensions.none { sub.endsWith(it, ignoreCase = true) }) {
+            return null
+        }
+        return "$owner$FOLDER_SUFFIX/$sub"
+    }
+
     fun companionFolder(file: File): File = File(file.parentFile, companionFolderName(file.name))
 
     fun companionFolder(path: Path): Path = path.resolveSibling(companionFolderName(path.fileName.toString()))

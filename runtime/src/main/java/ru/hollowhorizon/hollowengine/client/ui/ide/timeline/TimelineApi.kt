@@ -228,6 +228,9 @@ class AnimProperty<T>(
 
     var isListed by mutableStateOf(true)
 
+    /** Whether the author pinned this property so it stays visible regardless of selection, scope, or search filters. */
+    var isPinned by mutableStateOf(false)
+
     var type: PropertyType<T> by mutableStateOf(type)
         private set
 
@@ -327,6 +330,12 @@ interface PropertyType<T> {
     fun compose(values: FloatArray): T
 }
 
+/** Named track-list scope filter offered by an editor (e.g. All, Clips, Bones, World, Screen). */
+data class TrackScopeOption(
+    val id: String,
+    val labelKey: String,
+)
+
 /**
  * Which objects of an editor have rows in the track list, as the menu by the list asks: an editor whose objects
  * the author picks in a scene provides it.
@@ -335,11 +344,23 @@ interface TrackListing {
     /** Whether only the objects selected in the editor have rows. */
     var onlySelected: Boolean
 
+    /** Optional category scopes offered in the track filter menu and header bar. */
+    val scopes: List<TrackScopeOption> get() = emptyList()
+
+    /** Currently active scope id from [scopes], or [ALL_SCOPE] when unfiltered by category. */
+    var activeScope: String
+        get() = ALL_SCOPE
+        set(_) {}
+
     /** Gives every object its rows back, with the tracks the author closed, and lists more than the selection. */
     fun showAll()
 
     /** Closes the rows of every object but the selected ones. */
     fun hideUnselected()
+
+    companion object {
+        const val ALL_SCOPE = "all"
+    }
 }
 
 class TrackGroup(name: String) {
@@ -353,9 +374,16 @@ class TrackGroup(name: String) {
     /** Whether the group row stays in the list when none of its properties is listed. */
     var isListed by mutableStateOf(true)
 
+    /** Whether the author pinned this group so it stays visible regardless of selection, scope, or search filters. */
+    var isPinned by mutableStateOf(false)
+
+    /** Whether this group or anything inside it is pinned. */
+    val hasPinnedContent: Boolean
+        get() = isPinned || lanes.any { it.isPinned } || properties.any { it.isPinned } || children.any { it.hasPinnedContent }
+
     /** Whether anything of this group has a row, which is what decides whether the group has one. */
     val hasListedContent: Boolean
-        get() = isListed || lanes.any { it.isShown } || properties.any { it.isListed } || children.any { it.hasListedContent }
+        get() = isListed || isPinned || lanes.any { it.isShown } || properties.any { it.isListed || it.isPinned } || children.any { it.hasListedContent }
 
     /** Rows of segments shown under the group's own row, above its properties. */
     val lanes = mutableStateListOf<SegmentLane>()
@@ -364,4 +392,6 @@ class TrackGroup(name: String) {
     val properties = mutableStateListOf<AnimProperty<*>>()
 
     fun allProperties(): List<AnimProperty<*>> = properties + children.flatMap { it.allProperties() }
+
+    fun allLanes(): List<SegmentLane> = lanes + children.flatMap { it.allLanes() }
 }

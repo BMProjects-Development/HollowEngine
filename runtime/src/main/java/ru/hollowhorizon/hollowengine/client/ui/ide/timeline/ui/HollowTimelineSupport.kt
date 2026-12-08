@@ -16,7 +16,7 @@ internal const val TimelinePropertyRowHeight = 16f
 internal const val TimelineChannelRowHeight = 14f
 
 /** The height of one row of segments within a lane; overlapping segments add rows. */
-internal const val TimelineSegmentRowHeight = 18f
+internal const val TimelineSegmentRowHeight = 32f
 internal const val TimelineLeftPadding = 40f
 internal const val CurveValueGutter = 40f
 internal const val TimelineMinContentWidth = 600f
@@ -27,6 +27,8 @@ internal const val TimelineMaxHeaderWidth = 480f
 private const val TimelineAutoPanEdge = 48f
 internal const val TimelineScrollbarClearance = 12f
 internal const val TimelineCullMargin = 120f
+private const val RowVirtualOverscan = 96f
+private const val DefaultVirtualViewportHeight = 600f
 
 internal val TimelineDiamondShape: Shape = GenericShape { size ->
     moveTo(size.width * 0.5f, 0f)
@@ -46,10 +48,7 @@ internal val PlayheadHeadShape: Shape = GenericShape { size ->
 }
 
 internal enum class TimelineRowKind {
-    GROUP,
-    PROPERTY,
-    CHANNEL,
-    SEGMENTS,
+    GROUP, PROPERTY, CHANNEL, SEGMENTS,
 }
 
 internal data class TimelineRow(
@@ -67,6 +66,7 @@ internal data class TimelineRow(
     val visible: Boolean = true,
     val color: Color? = null,
     val selected: Boolean = false,
+    val pinned: Boolean = false,
 ) {
     val curves: List<ChannelCurve>
         get() = when {
@@ -85,9 +85,36 @@ internal fun timelineRows(
 ): List<TimelineRow> {
     val rows = mutableListOf<TimelineRow>()
     var y = TimelineRulerHeight
+    val query = controller.trackSearchQuery.trim()
 
-    fun appendLane(lane: SegmentLane, depth: Int, locked: Boolean, visible: Boolean) {
-        if (curveEditorOnly || !lane.isShown) return
+    fun matchesText(text: String): Boolean = query.isEmpty() || text.contains(query, ignoreCase = true)
+
+    fun laneMatches(lane: SegmentLane, parentMatched: Boolean): Boolean =
+        lane.isPinned || parentMatched || matchesText(lane.nameState) || lane.segments.any { matchesText(it.label) }
+
+    fun propertyMatches(property: AnimProperty<*>, parentMatched: Boolean): Boolean =
+        property.isPinned || parentMatched || matchesText(property.nameState) || property.curves.any { matchesText("${property.nameState} ${it.name}") }
+
+    fun groupMatches(group: TrackGroup, parentMatched: Boolean): Boolean {
+        val selfMatched = parentMatched || group.isPinned || matchesText(group.nameState)
+        if (group.hasPinnedContent) return true
+        if (!group.hasListedContent) return false
+        if (query.isEmpty()) return true
+        return (group.isListed && selfMatched) || group.lanes.any {
+            it.isShown && laneMatches(
+                it,
+                selfMatched
+            )
+        } || group.properties.any {
+            (it.isListed || it.isPinned) && propertyMatches(
+                it,
+                selfMatched
+            )
+        } || group.children.any { groupMatches(it, selfMatched) }
+    }
+
+    fun appendLane(lane: SegmentLane, depth: Int, locked: Boolean, visible: Boolean, parentMatched: Boolean = false) {
+        if (curveEditorOnly || !lane.isShown || !laneMatches(lane, parentMatched)) return
         val height = lane.rowCount * TimelineSegmentRowHeight
         rows += TimelineRow(
             id = "timeline-lane-${System.identityHashCode(lane)}",
@@ -99,19 +126,31 @@ internal fun timelineRows(
             lane = lane,
             locked = locked,
             visible = visible,
+            pinned = lane.isPinned,
         )
         y += height
     }
 
-    controller.lanes.forEach { appendLane(it, 0, locked = readOnly, visible = true) }
+    controller.lanes.sortedByDescending { it.isPinned }.forEach {
+        appendLane(it, 0, locked = readOnly, visible = true)
+    }
 
-    fun appendGroup(group: TrackGroup, depth: Int, parentLocked: Boolean, parentVisible: Boolean) {
-        if (!group.hasListedContent) return
+    fun appendGroup(
+        group: TrackGroup,
+        depth: Int,
+        parentLocked: Boolean,
+        parentVisible: Boolean,
+        parentMatched: Boolean = false,
+        parentPinned: Boolean = false,
+    ) {
+        if (!group.hasListedContent || !groupMatches(group, parentMatched)) return
         if (curveEditorOnly && group.allProperties().none { property ->
                 property.channels.any { it.supportsCurveEditor }
             }) return
         val locked = parentLocked || group.isLocked
         val visible = parentVisible && group.isVisible
+        val selfMatched = parentMatched || group.isPinned || matchesText(group.nameState)
+        val effectiveGroupPinned = parentPinned || group.isPinned
         rows += TimelineRow(
             id = "timeline-group-${System.identityHashCode(group)}",
             label = group.nameState,
@@ -123,14 +162,19 @@ internal fun timelineRows(
             selected = group.isSelected,
             locked = locked,
             visible = visible,
+            pinned = group.isPinned,
         )
         y += TimelineGroupRowHeight
         if (group.isCollapsed) return
 
-        group.lanes.forEach { appendLane(it, depth + 1, locked, visible) }
-        group.children.forEach { appendGroup(it, depth + 1, locked, visible) }
-        group.properties.forEach { property ->
-            if (!property.isListed) return@forEach
+        group.lanes.sortedByDescending { it.isPinned }
+            .forEach { appendLane(it, depth + 1, locked, visible, selfMatched) }
+        group.children.sortedByDescending { it.hasPinnedContent }.forEach {
+            appendGroup(it, depth + 1, locked, visible, selfMatched, effectiveGroupPinned)
+        }
+        group.properties.sortedByDescending { it.isPinned }.forEach { property ->
+            if (!property.isListed && !property.isPinned && !effectiveGroupPinned) return@forEach
+            if (!propertyMatches(property, selfMatched)) return@forEach
             if (curveEditorOnly && property.channels.none { it.supportsCurveEditor }) return@forEach
             val propertyVisible = visible && property.isVisible
             val propertyLocked = locked || property.isLocked
@@ -150,13 +194,18 @@ internal fun timelineRows(
                     visible = propertyVisible && singleCurve.isVisible,
                     color = singleCurve.color,
                     selected = group.isSelected,
+                    pinned = property.isPinned,
                 )
                 y += TimelinePropertyRowHeight
                 return@forEach
             }
 
             // A property of several channels has no row of its own: each channel is a track named after both.
-            property.curves.filter { it.isListed && (!curveEditorOnly || it.spec.supportsCurveEditor) }.forEach { curve ->
+            property.curves.filter {
+                (it.isListed || property.isPinned || effectiveGroupPinned) && (!curveEditorOnly || it.spec.supportsCurveEditor) && (property.isPinned || selfMatched || matchesText(
+                    property.nameState
+                ) || matchesText("${property.nameState} ${it.name}"))
+            }.forEach { curve ->
                 rows += TimelineRow(
                     id = "timeline-channel-${System.identityHashCode(curve)}",
                     label = "${property.nameState} ${curve.name}",
@@ -170,19 +219,53 @@ internal fun timelineRows(
                     visible = propertyVisible && curve.isVisible,
                     color = curve.color,
                     selected = group.isSelected,
+                    pinned = property.isPinned,
                 )
                 y += TimelineChannelRowHeight
             }
         }
     }
 
-    controller.groups.forEach { appendGroup(it, 0, parentLocked = readOnly, parentVisible = true) }
+    controller.groups.sortedByDescending { it.hasPinnedContent }.forEach {
+        appendGroup(it, 0, parentLocked = readOnly, parentVisible = true)
+    }
     return rows
 }
 
 internal fun visibleKeys(row: TimelineRow, from: Float, to: Float): List<Keyframe> {
     val curve = row.curve ?: return emptyList()
     return curve.keyframes.filter { it.time in from..to }
+}
+
+internal fun visibleRows(
+    rows: List<TimelineRow>,
+    scrollY: Float,
+    viewportHeight: Float,
+    overscan: Float = RowVirtualOverscan,
+): List<TimelineRow> {
+    if (rows.isEmpty()) return emptyList()
+    val effectiveHeight = if (viewportHeight > 0f) viewportHeight else DefaultVirtualViewportHeight
+    val minY = (scrollY - overscan).coerceAtLeast(0f)
+    val maxY = scrollY + effectiveHeight + overscan
+
+    var lo = 0
+    var hi = rows.size
+    while (lo < hi) {
+        val mid = (lo + hi) ushr 1
+        val r = rows[mid]
+        val bottom = (r.y - TimelineRulerHeight) + r.height
+        if (bottom < minY) lo = mid + 1 else hi = mid
+    }
+    if (lo >= rows.size) return emptyList()
+
+    val result = ArrayList<TimelineRow>(24)
+    for (i in lo until rows.size) {
+        val r = rows[i]
+        val top = r.y - TimelineRulerHeight
+        if (top > maxY) break
+        result += r
+    }
+    return result
 }
 
 /** Where [time] is across the lanes' content, at [pxPerSec] pixels a second, measured from [TimelineController.viewStart]. */
@@ -193,16 +276,23 @@ internal fun TimelineController.timeX(time: Float, pxPerSec: Float = pixelsPerSe
 internal fun TimelineController.timeAtX(x: Float, pxPerSec: Float = pixelsPerSecond): Float =
     viewStart + (x - TimelineLeftPadding) / pxPerSec
 
-/** How wide the lanes are: past the work area and the last key, and as far as [reach], the pixels the view needs. */
-internal fun TimelineController.timelineContentWidth(reach: Float): Float = maxOf(
-    TimelineMinContentWidth,
-    timeX(workAreaEnd + ContentTail),
-    timeX(timelineMaxKeyTime(this) + ContentTail),
-    reach,
-)
+/**
+ * Linear, content-anchored width of the horizontal scroll track: covers the work area, the furthest key/segment,
+ * and the playhead plus a fixed comfortable tail, independent of `scroll.offsetX` so scrollbar dragging moves
+ * at a constant linear speed.
+ */
+internal fun TimelineController.timelineContentWidth(viewportWidth: Float): Float {
+    val furthestContent = maxOf(workAreaEnd, timelineMaxKeyTime(this), currentTime)
+    val tailSeconds = maxOf(ContentTail, furthestContent * 0.25f)
+    return maxOf(
+        TimelineMinContentWidth,
+        viewportWidth,
+        timeX(furthestContent + tailSeconds),
+    )
+}
 
-/** Seconds the lanes go on past the work area and the last key, before the view itself asks for more. */
-private const val ContentTail = 5f
+/** Minimum seconds of breathing room after the end of the animation content. */
+private const val ContentTail = 4f
 
 /** The time at [localX] across the lanes where the playhead can go: snapped, and inside the work area. */
 internal fun TimelineController.timelineTimeAt(localX: Float, pxPerSec: Float): Float =
@@ -269,8 +359,13 @@ internal fun autoPanToContentX(scroll: UiScrollHandle, viewport: UiRect, content
     if (abs(target - scroll.offsetX) > 0.5f) scroll.scrollTo(x = target.coerceAtLeast(0f))
 }
 
-internal fun timelineMaxKeyTime(controller: TimelineController): Float =
-    controller.allCurves().flatMap { it.keyframes }.maxOfOrNull { it.time } ?: 0f
+internal fun timelineMaxKeyTime(controller: TimelineController): Float {
+    val maxKey = controller.allCurves().flatMap { it.keyframes }.maxOfOrNull { it.time } ?: 0f
+    val maxSegment =
+        (controller.lanes + controller.groups.flatMap { it.allLanes() }).flatMap { it.segments }.maxOfOrNull { it.end }
+            ?: 0f
+    return max(maxKey, maxSegment)
+}
 
 internal fun timelineMinKeyTime(controller: TimelineController): Float =
     controller.allCurves().flatMap { it.keyframes }.minOfOrNull { it.time } ?: 0f
@@ -279,8 +374,7 @@ internal fun Color.toUiColor(alphaMultiplier: Float = 1f): UiColor {
     return UiColor(r, g, b, (a * alphaMultiplier).coerceIn(0f, 1f))
 }
 
-internal fun UiColor.withAlpha(multiplier: Float) =
-    UiColor(red, green, blue, (alpha * multiplier).coerceIn(0f, 1f))
+internal fun UiColor.withAlpha(multiplier: Float) = UiColor(red, green, blue, (alpha * multiplier).coerceIn(0f, 1f))
 
 /**
  * What the lanes, keys and curves are drawn with: the IDE palette of docking.hss, so the timeline
@@ -315,7 +409,8 @@ private const val PlayheadMagnetPixels = 6f
 internal fun TimelineController.snapPlayhead(time: Float, pxPerSec: Float): Float {
     if (TimelineSnap.isFree) return time
     val reach = PlayheadMagnetPixels / pxPerSec
-    val keys = allProperties().filter { it.isListed }.flatMap { property -> property.curves.flatMap { curve -> curve.keyframes.map { it.time } } }
+    val keys = allProperties().filter { it.isListed }
+        .flatMap { property -> property.curves.flatMap { curve -> curve.keyframes.map { it.time } } }
     val lanes = lanes.filter { it.isShown } + groups.flatMap(::listedLanes)
     val edges = lanes.flatMap { lane -> lane.segments.flatMap { listOf(it.start, it.end) } }
     return (keys + edges).minByOrNull { abs(it - time) }?.takeIf { abs(it - time) <= reach } ?: time

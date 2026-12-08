@@ -66,6 +66,25 @@
 
 .timeline-time:focus { border: 1px $accent; }
 
+.timeline-track-search {
+    size: 96px fit;
+    min-height: 16px;
+    padding: 1px 5px;
+    background: $bg-field;
+    border-radius: $radius-small;
+    border: 1px $bg-field;
+    foreground: $text-strong;
+    font-size: $font-size-small;
+    caret-color: $caret;
+    selection-color: $selection;
+    text-shadow: none;
+    transition: border 110ms ease-out;
+}
+
+.timeline-track-search:hover { border: 1px $border; }
+
+.timeline-track-search:focus { border: 1px $accent; }
+
 .number-field.timeline-snap-fps { size: 44px fit; }
 
 .number-field.timeline-snap-fps.off .number-field-value { foreground: $text-faint; }
@@ -144,6 +163,8 @@
 .timeline-row.scene-selected:hover { background: alpha($accent, 0.28); }
 .timeline-row.scene-selected .timeline-row-label { foreground: $accent; }
 
+.timeline-row.pinned { border-left: 2px $accent; }
+
 /* The strips at the ends of a block that trim it: shown only while the pointer is on one. */
 .timeline-segment-grip {
     background: transparent;
@@ -155,19 +176,29 @@
 /* Where a fade of a block ends, dragged along its top edge. */
 .timeline-fade-handle {
     border-radius: 3.5px;
-    background: alpha($white, 0.35);
-    border: 1px alpha(#000000, 0.4);
+    background: alpha($white, 0.22);
+    border: 1px alpha(#000000, 0.35);
     transition: background 90ms ease-out;
 }
 
+.timeline-fade-handle.active { background: alpha($white, 0.55); }
 .timeline-fade-handle:hover { background: $white; }
 
 /* What a segment or a marker is called, drawn on it in the lane. */
 .timeline-segment-label {
-    foreground: $text-strong;
-    font-size: $font-size-small;
+    foreground: $white;
+    font-size: $font-size;
     wrap: false;
-    padding: 0px 3px;
+    text-overflow: dots;
+    padding: 0px 1px;
+}
+
+.timeline-segment-sublabel {
+    foreground: alpha($white, 0.62);
+    font-size: 7.5px;
+    wrap: false;
+    text-overflow: dots;
+    padding: 0px 1px;
 }
 
 .timeline-row-toggle {
@@ -183,13 +214,15 @@
 
 .timeline-row-toggle:hover .button-icon { tint: $white; }
 
-/* Taking a track off the list is rare; the cross only shows on the row the pointer is on. */
-.timeline-row-toggle.hide-track {
+/* Taking a track off the list or pinning it is rare; only show on hover unless already active. */
+.timeline-row-toggle.hide-track,
+.timeline-row-toggle.pin-track {
     opacity: 0;
     transition: opacity 110ms ease-out, background 110ms ease-out;
 }
 
-.timeline-row:hover .timeline-row-toggle.hide-track { opacity: 1; }
+.timeline-row:hover .timeline-row-toggle.hide-track,
+.timeline-row:hover .timeline-row-toggle.pin-track { opacity: 1; }
 
 .timeline-splitter {
     background: $bg-window;

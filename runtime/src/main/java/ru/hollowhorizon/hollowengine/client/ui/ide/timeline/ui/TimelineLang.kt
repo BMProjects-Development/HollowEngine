@@ -10,6 +10,13 @@ object TimelineLang {
     const val TRACKS_ONLY_SELECTED = ROOT + "tracks.only_selected"
     const val TRACKS_SHOW_ALL = ROOT + "tracks.show_all"
     const val TRACKS_HIDE_UNSELECTED = ROOT + "tracks.hide_unselected"
+    const val TRACKS_UNPIN_ALL = ROOT + "tracks.unpin_all"
+    const val TRACKS_SEARCH = ROOT + "tracks.search"
+    const val TRACKS_SEARCH_HINT = ROOT + "tracks.search_hint"
+    const val TRACKS_SCOPE_ALL = ROOT + "tracks.scope_all"
+    const val TRACKS_SCOPE_CLIPS = ROOT + "tracks.scope_clips"
+    const val TRACKS_SCOPE_BONES = ROOT + "tracks.scope_bones"
+    const val TRACKS_SCOPE_COMPONENTS = ROOT + "tracks.scope_components"
 
     const val SNAP = ROOT + "snap"
     const val SNAP_UNIT = ROOT + "snap.unit"
@@ -78,9 +85,16 @@ object TimelineLang {
     const val TRACK_HIDE = ROOT + "track.hide"
     const val TRACK_LOCK = ROOT + "track.lock"
     const val TRACK_UNLOCK = ROOT + "track.unlock"
+    const val TRACK_PIN = ROOT + "track.pin"
+    const val TRACK_UNPIN = ROOT + "track.unpin"
     const val TRACK_REMOVE = ROOT + "track.remove"
 
     const val ROTATION_MODE = ROOT + "rotation.mode"
     const val ROTATION_EULER = ROOT + "rotation.euler"
     const val ROTATION_QUATERNION = ROOT + "rotation.quaternion"
+
+    const val TRANSFORM_MOVE = ROOT + "transform.move"
+    const val TRANSFORM_SLIP = ROOT + "transform.slip"
+    const val TRANSFORM_STRETCH_LOOP = ROOT + "transform.stretch_loop"
+    const val TRANSFORM_STRETCH_SPEED = ROOT + "transform.stretch_speed"
 }

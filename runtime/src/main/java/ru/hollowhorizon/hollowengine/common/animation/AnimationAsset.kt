@@ -12,6 +12,7 @@ import net.minecraft.nbt.TagParser
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeTypes
+import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerTypes
 import ru.hollowhorizon.hollowengine.common.models.SharedAssets
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSection
@@ -30,11 +31,16 @@ import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
 import java.util.*
 
-/** One authored `.anim` clip playing this frame: where in it, and how much it counts. */
-class AnimationMoment(val animation: AnimationAsset, val time: Float, val weight: Float)
+/** One authored `.anim` clip playing this frame: where in it, how much it counts, and which subtree it targets. */
+class AnimationMoment(
+    val animation: AnimationAsset,
+    val time: Float,
+    val weight: Float,
+    val scopePath: List<ScenePathSegment> = emptyList(),
+)
 
 /**
- * One authored `.anim` file laid out on a timeline: node/bone transform and morph tracks,
+ * One authored `.anim` file laid out on a timeline: nested NLA [clips], node/bone transform and morph tracks,
  * scene operations active for time windows, component field tracks, and named events/sections.
  */
 @OptIn(ExperimentalSerializationApi::class)
@@ -42,6 +48,7 @@ class AnimationMoment(val animation: AnimationAsset, val time: Float, val weight
 data class AnimationAsset(
     val previewTarget: String = "",
     val duration: Float = 1f,
+    val clips: List<AnimationClipPlacement> = emptyList(),
     val nodes: List<NodeAnimationTrack> = emptyList(),
     val properties: List<PropertyAnimationTrack> = emptyList(),
     val sceneOps: List<AnimationSceneOp> = emptyList(),
@@ -419,7 +426,7 @@ object AnimationAssets {
     private val legacyMontageAssets = SharedAssets("montage") { AnimationFormat.read(it.readBytes().decodeToString()) }
 
     fun of(id: String, client: Boolean): AnimationAsset? {
-        if (id.isBlank() || '#' in id) return null
+        if (id.isBlank()) return null
         val loc = locationOf(id)
         if (loc != null) {
             animAssets.of(loc, client)?.let { return it }
@@ -442,8 +449,11 @@ object AnimationAssets {
     }
 
     fun locationOf(id: String): ResourceLocation? {
-        if (id.isBlank() || '#' in id) return null
-        val location = ResourceLocation.tryParse(id) ?: return null
+        if (id.isBlank()) return null
+        val normalized = if ('#' in id) {
+            CompanionMeta.expandHashReference(id, SUFFIX, LEGACY_SUFFIX) ?: return null
+        } else id
+        val location = ResourceLocation.tryParse(normalized) ?: return null
         return when {
             location.path.endsWith(SUFFIX) -> location
             location.path.endsWith(LEGACY_SUFFIX) -> location.withPath(location.path.removeSuffix(LEGACY_SUFFIX) + SUFFIX)
@@ -452,7 +462,10 @@ object AnimationAssets {
     }
 
     private fun legacyLocationOf(id: String): ResourceLocation? {
-        val location = ResourceLocation.tryParse(id) ?: return null
+        val normalized = if ('#' in id) {
+            CompanionMeta.expandHashReference(id, SUFFIX, LEGACY_SUFFIX) ?: return null
+        } else id
+        val location = ResourceLocation.tryParse(normalized) ?: return null
         return when {
             location.path.endsWith(LEGACY_SUFFIX) -> location
             location.path.endsWith(SUFFIX) -> location.withPath(location.path.removeSuffix(SUFFIX) + LEGACY_SUFFIX)

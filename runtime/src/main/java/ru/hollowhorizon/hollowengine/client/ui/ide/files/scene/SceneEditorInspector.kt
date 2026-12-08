@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimationExpressionEditing
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PreviewDataSection
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.playbackInspectorTarget
@@ -16,6 +17,9 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.hasInspectableSel
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
+import ru.hollowhorizon.hollowengine.common.models.modelSource
+import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
@@ -61,7 +65,21 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
             pick = playbackPick,
             conditions = AnimationExpressionEditing,
             eventHint = "hollowengine.gui.montage_editor.event_hint".lang,
+            history = activeSession.timeline.history,
             onRemoved = { state.animations.playbackPick = null },
+        )
+    }
+    val clipPickId = state.animations.clipPickId
+    if (clipPickId != null && activeSession != null) {
+        val sceneRoot = activeSession.currentSceneRoot() ?: state.prefabDocument.root
+        val placement = activeSession.clipById(clipPickId)
+        val scopeRoot = placement?.path?.takeIf { it.isNotEmpty() }?.let(sceneRoot::resolveRelative) ?: sceneRoot
+        val bones = MontageClipCatalog.collectAnimatableNodeNames(scopeRoot)
+        return clipInspectorTarget(
+            session = activeSession,
+            clipId = clipPickId,
+            bones = bones,
+            onRemoved = { state.animations.clipPickId = null },
         )
     }
 
@@ -86,10 +104,11 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                 fieldFocus = { path -> state.animations.focusField(owner, selectedComponent, path) },
                 fieldDriven = { path -> state.animations.drivenValue(owner, selectedComponent, path) },
             ) { updated ->
-                val resolved = when (val result = state.animations.recordSpecEditIfRecording(owner, selectedComponent, updated)) {
-                    SceneAnimationHost.SpecRecordResult.HandledByAnimation -> return@sceneComponentInspector
-                    is SceneAnimationHost.SpecRecordResult.ApplyToPrefab -> result.spec
-                }
+                val resolved =
+                    when (val result = state.animations.recordSpecEditIfRecording(owner, selectedComponent, updated)) {
+                        SceneAnimationHost.SpecRecordResult.HandledByAnimation -> return@sceneComponentInspector
+                        is SceneAnimationHost.SpecRecordResult.ApplyToPrefab -> result.spec
+                    }
                 val data = SceneComponentData.encode(resolved, owner.componentEnabled(selectedComponent))
                 if (data != null) {
                     document.edit(
@@ -158,7 +177,13 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
         CompositionLocalProvider(
             LocalInspectorSceneOwner provides live,
             LocalInspectorAssetPath provides state.assetPath.takeIf(String::isNotBlank),
-            LocalVfxFieldFocus provides { path -> if (settingsId != null) state.animations.focusField(live, settingsId, path) },
+            LocalVfxFieldFocus provides { path ->
+                if (settingsId != null) state.animations.focusField(
+                    live,
+                    settingsId,
+                    path
+                )
+            },
             LocalVfxDriven provides { path -> settingsId?.let { state.animations.drivenValue(live, it, path) } },
         ) {
             if (!live.isSynthetic) {
@@ -178,16 +203,108 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                 Box(tags = listOf("insp-divider"))
             }
 
+            val editableSession = state.animations.session?.takeIf {
+                state.animations.document?.readOnly != true && live !== document.root
+            }
             val liveTransform = VfxBranch.nodeTransform(live)
-            Folding(state, "transform", vfxText("section_transform"), VfxIcons.TRANSFORM) {
-                VfxFloat3Row(vfxText("position"), liveTransform.position, "position") {
-                    vfxDocument.editNodePose(address, liveTransform.copy(position = it), mergeKey = "pose-pos:$key")
+            if (editableSession != null) {
+                editableSession.timeline.currentTime
+                editableSession.timeline.keysRevision
+                val relPath = PrefabOpEditor.relativePath(document.root, live)
+                val fallbackName = if (live.modelSource != null) live.poseName else live.name
+                val nodeKey = editableSession.nodeKeyFor(relPath, fallbackName)
+                val hasHeld = editableSession.hasHeldBone(nodeKey)
+                Folding(state, "transform", vfxText("section_transform"), VfxIcons.TRANSFORM) {
+                    MontageKeyStatusBanner(
+                        isRecording = editableSession.isRecording,
+                        hasHeld = hasHeld,
+                        time = editableSession.time,
+                        onKeyNow = { editableSession.keyPicked(relPath, null) },
+                    )
+                    PoseParts.forEach { property ->
+                        key(property) {
+                            val animated = editableSession.isBoneAnimated(nodeKey, property)
+                            val drivenByTimeline = editableSession.isRecording || animated || hasHeld
+                            KeyedField(
+                                id = "scene-bone-$key-${property.name}",
+                                animated = animated,
+                                onToggle = { editableSession.toggleBone(nodeKey, property) },
+                            ) {
+                                if (drivenByTimeline) {
+                                    Vec3Row(
+                                        montageText("bone_${property.name.lowercase()}"),
+                                        editableSession.boneValue(nodeKey, property),
+                                        "scene-bone-$key-${property.name}",
+                                        step = if (property == NodeTrackProperty.ROTATION) 1.0 else null,
+                                        uniformLockable = property == NodeTrackProperty.SCALE,
+                                    ) { value ->
+                                        editableSession.editBone(nodeKey, property, value)
+                                    }
+                                } else when (property) {
+                                    NodeTrackProperty.POSITION -> VfxFloat3Row(
+                                        vfxText("position"),
+                                        liveTransform.position,
+                                        "position"
+                                    ) {
+                                        vfxDocument.editNodePose(
+                                            address,
+                                            liveTransform.copy(position = it),
+                                            mergeKey = "pose-pos:$key"
+                                        )
+                                    }
+
+                                    NodeTrackProperty.ROTATION -> VfxFloat3Row(
+                                        vfxText("rotation"),
+                                        liveTransform.rotation,
+                                        "rotation",
+                                        step = 1.0
+                                    ) {
+                                        vfxDocument.editNodePose(
+                                            address,
+                                            liveTransform.copy(rotation = it),
+                                            mergeKey = "pose-rot:$key"
+                                        )
+                                    }
+
+                                    NodeTrackProperty.SCALE -> VfxScaleRow(
+                                        vfxText("scale"),
+                                        liveTransform.scale,
+                                        key = key,
+                                        property = "scale"
+                                    ) {
+                                        vfxDocument.editNodePose(
+                                            address,
+                                            liveTransform.copy(scale = it),
+                                            mergeKey = "pose-scale:$key"
+                                        )
+                                    }
+
+                                    else -> Unit
+                                }
+                            }
+                        }
+                    }
+                    KeyedField(
+                        id = "scene-bone-$key-enabled",
+                        animated = editableSession.isBoneAnimated(nodeKey, NodeTrackProperty.ENABLED),
+                        onToggle = { editableSession.toggleBone(nodeKey, NodeTrackProperty.ENABLED) },
+                    ) {
+                        ToggleRow(montageText("bone_enabled"), editableSession.isBoneShown(nodeKey)) { enabled ->
+                            editableSession.editBoneShown(nodeKey, enabled)
+                        }
+                    }
                 }
-                VfxFloat3Row(vfxText("rotation"), liveTransform.rotation, "rotation", step = 1.0) {
-                    vfxDocument.editNodePose(address, liveTransform.copy(rotation = it), mergeKey = "pose-rot:$key")
-                }
-                VfxScaleRow(vfxText("scale"), liveTransform.scale, key = key, property = "scale") {
-                    vfxDocument.editNodePose(address, liveTransform.copy(scale = it), mergeKey = "pose-scale:$key")
+            } else {
+                Folding(state, "transform", vfxText("section_transform"), VfxIcons.TRANSFORM) {
+                    VfxFloat3Row(vfxText("position"), liveTransform.position, "position") {
+                        vfxDocument.editNodePose(address, liveTransform.copy(position = it), mergeKey = "pose-pos:$key")
+                    }
+                    VfxFloat3Row(vfxText("rotation"), liveTransform.rotation, "rotation", step = 1.0) {
+                        vfxDocument.editNodePose(address, liveTransform.copy(rotation = it), mergeKey = "pose-rot:$key")
+                    }
+                    VfxScaleRow(vfxText("scale"), liveTransform.scale, key = key, property = "scale") {
+                        vfxDocument.editNodePose(address, liveTransform.copy(scale = it), mergeKey = "pose-scale:$key")
+                    }
                 }
             }
 
@@ -323,8 +440,7 @@ private fun RebindTargetPopup(
     val matches = remember(targets, query) {
         if (query.isBlank()) targets
         else targets.filter {
-            it.displayName.contains(query, ignoreCase = true) ||
-                it.pathLabel.contains(query, ignoreCase = true)
+            it.displayName.contains(query, ignoreCase = true) || it.pathLabel.contains(query, ignoreCase = true)
         }
     }
 
@@ -355,8 +471,7 @@ private fun RebindTargetPopup(
                         Row(
                             id = "$id-opt-$index",
                             tags = listOf("dropdown-item"),
-                            modifier = Modifier.input(hoverable = true, clickable = true)
-                                .cursor(UiCursorShape.HAND)
+                            modifier = Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
                                 .alignItems(vertical = UiAlign.CENTER)
                                 .padding((6 + (if (query.isBlank()) option.depth else 0) * 10).px, 0.px, 6.px, 0.px)
                                 .onClick { event ->
@@ -406,8 +521,7 @@ private class SceneVfxNodeAdapter(
     }
 }
 
-private fun countVfxNodes(root: SceneObject): Int =
-    VfxBranch.children(root).sumOf { 1 + countVfxNodes(it) }
+private fun countVfxNodes(root: SceneObject): Int = VfxBranch.children(root).sumOf { 1 + countVfxNodes(it) }
 
 private fun countVfxExpressions(root: SceneObject): Int {
     val own = root.components.values.filterIsInstance<VfxNodeSpec>().sumOf { it.expressions().size }
