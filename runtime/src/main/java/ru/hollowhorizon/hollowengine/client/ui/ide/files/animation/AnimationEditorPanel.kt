@@ -1,4 +1,4 @@
-package ru.hollowhorizon.hollowengine.client.ui.ide.files.montage
+package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 
 import androidx.compose.runtime.*
 import com.mojang.blaze3d.systems.RenderSystem
@@ -53,12 +53,12 @@ private const val KeyIcon = "hollowengine:textures/gui/icons/timeline/key_add.sv
 private const val ImportIcon = "hollowengine:textures/gui/icons/vfx/add.svg"
 
 /**
- * The editor for a `.montage` file.
+ * Editor panel for a `.anim` file.
  */
 @Composable
-internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
+internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
     val document = file.document as HollowIdeAnimationDocument
-    val state = remember(document) { document.editorState { MontageEditorState(document, file.path) } }
+    val state = remember(document) { document.editorState { AnimationEditorState(document, file.path) } }
     val session = state.session
     val viewer = state.viewer
     val model by viewer.modelFlow.collectAsState()
@@ -108,7 +108,7 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
     }
 
     LaunchedEffect(state.selectedPath, state.selectedComponent) {
-        if (state.pick is MontagePick.Playback || state.pick is MontagePick.Clip) {
+        if (state.pick is AnimationPick.Playback || state.pick is AnimationPick.Clip) {
             session.timeline.selectSegment(null, null)
         }
         state.sceneLane = null
@@ -123,25 +123,25 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
     }
 
     val bones = remember(model, document.revision) {
-        MontageClipCatalog.collectAnimatableNodeNames(viewer.mount.sceneRoot)
+        AnimationClipCatalog.collectAnimatableNodeNames(viewer.mount.sceneRoot)
     }
     val timelineHasSelection = session.timeline.hasInspectableSelection()
     PublishInspector(
-        source = "montage-${file.path}",
+        source = "anim-${file.path}",
         key = listOf(
             state.pick,
             state.selectedPath,
             state.selectedComponent,
             bones,
             timelineHasSelection,
-            document.revision
+            document.revision,
         ),
     ) {
-        if (timelineHasSelection) null else montageInspectorTarget(document, state, bones)
+        if (timelineHasSelection) null else animationInspectorTarget(document, state, bones)
     }
 
     PublishScene(
-        source = "montage-${file.path}",
+        source = "anim-${file.path}",
         key = listOf(
             document.revision,
             model,
@@ -153,14 +153,14 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
             viewer.nodeVisibilityRevision,
         ),
     ) {
-        montageSceneTarget(state, file.path)
+        animationSceneTarget(state, file.path)
     }
 
     val readOnly = document.readOnly
 
-    PublishTimeline(source = "montage-${file.path}", key = "${file.path}:$readOnly") {
+    PublishTimeline(source = "anim-${file.path}", key = "${file.path}:$readOnly") {
         TimelineTarget(
-            id = "montage-${file.path}",
+            id = "anim-${file.path}",
             controller = session.timeline,
             refresh = if (readOnly) ({}) else session::commit,
             recordable = !readOnly,
@@ -169,21 +169,17 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
     }
 
     val gizmo = state.gizmo
-    val gizmoHost = remember(state) { MontageSceneGizmoHost(state) }
+    val gizmoHost = remember(state) { AnimationSceneGizmoHost(state) }
     val gizmoTarget: () -> GizmoTarget? = {
         val node = state.nodeAt(state.selectedPath)
-        if (
-            readOnly ||
-            node == null ||
-            node === viewer.mount.sceneRoot ||
-            state.selectedPath.isEmpty() ||
-            SceneConstraintSolver.hasEffectiveConstraint(node) ||
-            viewer.viewport.viewportWidth <= 1f
+        if (readOnly || node == null || node === viewer.mount.sceneRoot || state.selectedPath.isEmpty() || SceneConstraintSolver.hasEffectiveConstraint(
+                node
+            ) || viewer.viewport.viewportWidth <= 1f
         ) {
             null
         } else {
             viewer.viewport.captureProjector(gizmo.projector)
-            MontageBoneGizmoTarget(session, node)
+            AnimationBoneGizmoTarget(session, node)
         }
     }
     val currentPointer by rememberUpdatedState(LocalPointer.current)
@@ -207,24 +203,19 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
     ) {
         document.error?.let { message ->
             Text(
-                montageText("broken_file") + " " + message,
+                animationText("broken_file") + " " + message,
                 modifier = Modifier.size(100.percent).padding(6.px).fontSize(10f).foreground(AnimatorColors.Muted),
             )
         }
         Box(
-            id = "montage-viewport-${file.path}",
+            id = "anim-viewport-${file.path}",
             tags = listOf("ide-file-viewport"),
             mode = UiBoxMode.STACK,
-            modifier = Modifier.size(100.percent, 0.px).grow(1f).clip()
-                .onPlaced { rect ->
+            modifier = Modifier.size(100.percent, 0.px).grow(1f).clip().onPlaced { rect ->
                     state.viewportRect = rect
                     viewer.viewport.viewportWidth = rect.width
                     viewer.viewport.viewportHeight = rect.height
-                }
-                .input(hoverable = true, draggable = true)
-                .cursor(UiCursorShape.HAND)
-                .focus()
-                .onKeyInput { input ->
+                }.input(hoverable = true, draggable = true).cursor(UiCursorShape.HAND).focus().onKeyInput { input ->
                     if (input.repeat) return@onKeyInput
                     if (!readOnly && !gizmo.isBusy && HollowKeys.INSERT_KEY.matches(input)) {
                         state.keyMenu = state.pointerMenuRect(currentPointer)
@@ -246,8 +237,7 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
                     ))
                     if (!gizmo.isBusy) state.readout = null
                     if (taken) input.consume()
-                }
-                .onPress { event ->
+                }.onPress { event ->
                     state.pointerX = event.localX
                     state.pointerY = event.localY
                     state.readout = null
@@ -262,8 +252,7 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
                         }
                     }
                     viewer.viewport.beginCameraDrag()
-                }
-                .onDrag { event ->
+                }.onDrag { event ->
                     when {
                         gizmo.drag != null || gizmo.customDrag != null -> {
                             viewer.viewport.captureProjector(gizmo.projector)
@@ -280,8 +269,7 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
                         }
                     }
                     event.consume()
-                }
-                .onRelease { event ->
+                }.onRelease { event ->
                     val releasedGizmo = gizmo.release()
                     state.readout = null
                     if (!releasedGizmo && pressButton == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
@@ -302,8 +290,7 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
                         }
                     }
                     pressButton = -1
-                }
-                .onHover { event ->
+                }.onHover { event ->
                     state.pointerX = event.localX
                     state.pointerY = event.localY
                     if (!readOnly) {
@@ -314,15 +301,12 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
                             gizmo.hover(gizmoTarget(), event.localX, event.localY, gizmoHost)
                         }
                     }
-                }
-                .onExit {
+                }.onExit {
                     gizmo.clearHover()
-                }
-                .onScroll { event ->
+                }.onScroll { event ->
                     viewer.zoomBy(event.scrollY)
                     event.consume()
-                }
-                .drawBehind(
+                }.drawBehind(
                     key = listOf(
                         viewer.viewport.viewRevision,
                         document.revision,
@@ -360,7 +344,8 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
             if (!readOnly) {
                 KeyInsertMenu(
                     state.keyMenu,
-                    onPick = { parts -> session.keyPicked(state.selectedPath, state.selectedComponent, parts) }) {
+                    onPick = { parts -> session.keyPicked(state.selectedPath, state.selectedComponent, parts) },
+                ) {
                     state.keyMenu = null
                 }
             }
@@ -371,45 +356,45 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
                     modifier = Modifier.position((readout.x + 10f).px, (readout.y - 20f).px).inputTransparent(),
                 )
             }
-            if (document.montage.previewTarget.isBlank()) Text(
-                montageText("no_preview_model"),
+            if (document.animation.previewTarget.isBlank()) Text(
+                animationText("no_preview_model"),
                 modifier = Modifier.position(8.px, 32.px).fontSize(10f).foreground(AnimatorColors.Muted)
                     .inputTransparent(),
             )
         }
         if (state.importDialogOpen) {
-            MontageTrackImportDialog(state) { state.importDialogOpen = false }
+            AnimationTrackImportDialog(state) { state.importDialogOpen = false }
         }
     }
 }
 
 @Composable
-private fun Toolbar(state: MontageEditorState) {
+private fun Toolbar(state: AnimationEditorState) {
     val timeline = state.session.timeline
     val readOnly = state.document.readOnly
     Row(tags = listOf("viewport-toolbar"), modifier = Modifier.position(8.px, 8.px)) {
         IconButton(
             icon = if (timeline.isPlaying) PauseIcon else PlayIcon,
-            tooltip = HollowKeys.PLAY.hint(montageText(if (timeline.isPlaying) "pause" else "play")),
+            tooltip = HollowKeys.PLAY.hint(animationText(if (timeline.isPlaying) "pause" else "play")),
             iconSize = 12f,
             active = timeline.isPlaying,
         ) { timeline.isPlaying = !timeline.isPlaying }
         if (!readOnly) {
             IconButton(
                 icon = RecordIcon,
-                tooltip = montageText("record_auto_key"),
+                tooltip = animationText("record_auto_key"),
                 iconSize = 12f,
                 active = timeline.isRecording,
             ) { timeline.isRecording = !timeline.isRecording }
         }
         IconButton(PREVIEW_RESET_ICON, playbackText("preview_reset"), iconSize = 12f) { state.preview.reset() }
         if (!readOnly) {
-            IconButton(KeyIcon, HollowKeys.INSERT_KEY.hint(montageText("key_picked")), iconSize = 12f) {
+            IconButton(KeyIcon, HollowKeys.INSERT_KEY.hint(animationText("key_picked")), iconSize = 12f) {
                 state.session.keyPicked(state.selectedPath, state.selectedComponent)
             }
             IconButton(
                 icon = ImportIcon,
-                tooltip = montageText("import_tracks"),
+                tooltip = animationText("import_tracks"),
                 iconSize = 12f,
                 active = state.importDialogOpen,
             ) { state.importDialogOpen = true }
@@ -418,7 +403,7 @@ private fun Toolbar(state: MontageEditorState) {
             SkeletonIcon,
             "hollowengine.gui.rig_editor.toggle_skeleton".lang,
             iconSize = 12f,
-            active = state.showSkeleton
+            active = state.showSkeleton,
         ) {
             state.showSkeleton = !state.showSkeleton
         }
@@ -426,20 +411,20 @@ private fun Toolbar(state: MontageEditorState) {
             ColliderIcon,
             "hollowengine.gui.rig_editor.toggle_colliders".lang,
             iconSize = 12f,
-            active = state.showColliders
+            active = state.showColliders,
         ) {
             state.showColliders = !state.showColliders
         }
         if (!readOnly) {
-            GizmoToolbarButtons("montage-gizmo-${System.identityHashCode(state)}")
+            GizmoToolbarButtons("anim-gizmo-${System.identityHashCode(state)}")
         }
     }
 }
 
 /**
- * What the montage editor is looking at: the preview model viewer, scene selection, timeline, and picked segment.
+ * State of an open `.anim` editor tab: preview model viewer, scene selection, timeline session, and picked segment.
  */
-internal class MontageEditorState(val document: HollowIdeAnimationDocument, val path: String) {
+internal class AnimationEditorState(val document: HollowIdeAnimationDocument, val path: String) {
     val title: String = HollowIdeVirtualSubfiles.displayName(path).substringBeforeLast('.')
 
     /** The clips, the events or the sections, when the scene picked them in place of a node; null otherwise. */
@@ -460,7 +445,7 @@ internal class MontageEditorState(val document: HollowIdeAnimationDocument, val 
     var selectedPath by mutableStateOf<List<ScenePathSegment>>(emptyList())
         private set
 
-    var selectedComponent by mutableStateOf<MontageComponentKey?>(null)
+    var selectedComponent by mutableStateOf<AnimationComponentKey?>(null)
         private set
 
     val expanded = mutableStateSetOf<String>()
@@ -470,16 +455,17 @@ internal class MontageEditorState(val document: HollowIdeAnimationDocument, val 
 
     val selectedBoneName: String? get() = selectedPath.lastOrNull()?.name
 
-    val session = MontageTimelineSession(
+    val session = AnimationTimelineSession(
         document,
-        selfIdProvider = { montageId(path) }) { viewer.mount.sceneRoot }.also { session ->
+        selfIdProvider = { animationId(path) },
+    ) { viewer.mount.sceneRoot }.also { session ->
         session.onPick = { pick ->
             this.pick = pick
-            if (pick is MontagePick.Component) select(pick.key.path, pick.key)
+            if (pick is AnimationPick.Component) select(pick.key.path, pick.key)
         }
     }
 
-    /** The data the preview plays the montage with, in place of an entity, which its sections' rules read. */
+    /** The data the preview plays the animation with, in place of an entity, which its sections' rules read. */
     val preview = PlaybackPreview().also { preview ->
         val context = AnimatorEvaluationContext()
         session.playback.condition = { source ->
@@ -493,9 +479,9 @@ internal class MontageEditorState(val document: HollowIdeAnimationDocument, val 
     }
 
     /** The block or marker picked on the timeline, which the inspector shows instead of the scene's pick. */
-    var pick by mutableStateOf<MontagePick?>(null)
+    var pick by mutableStateOf<AnimationPick?>(null)
 
-    private var previewTarget: String = document.montage.previewTarget
+    private var previewTarget: String = document.animation.previewTarget
 
     var viewer by mutableStateOf(viewerFor(previewTarget))
         private set
@@ -503,7 +489,7 @@ internal class MontageEditorState(val document: HollowIdeAnimationDocument, val 
     /** Ticks every frame, so what is drawn over the preview follows the playhead. */
     var frame by mutableStateOf(0L)
 
-    fun select(path: List<ScenePathSegment>, component: MontageComponentKey? = null) {
+    fun select(path: List<ScenePathSegment>, component: AnimationComponentKey? = null) {
         gizmo.settle()
         selectedPath = path
         selectedComponent = component
@@ -533,7 +519,7 @@ internal class MontageEditorState(val document: HollowIdeAnimationDocument, val 
         return if (path.isEmpty()) root else root.resolveRelative(path)?.takeUnless { it.isRemoved }
     }
 
-    fun componentLabelFor(key: MontageComponentKey): String =
+    fun componentLabelFor(key: AnimationComponentKey): String =
         session.componentEntry(key)?.let { componentLabel(it.spec) } ?: key.id.toString()
 
     fun pointerMenuRect(pointer: UiPointer = UiPointer.Unknown): UiRect {
@@ -545,7 +531,7 @@ internal class MontageEditorState(val document: HollowIdeAnimationDocument, val 
 
     /** Builds the preview again when the animation names another model to show it on. */
     fun syncModel() {
-        val wanted = document.montage.previewTarget
+        val wanted = document.animation.previewTarget
         if (wanted == previewTarget) return
         val previous = viewer
         previewTarget = wanted
@@ -557,7 +543,7 @@ internal class MontageEditorState(val document: HollowIdeAnimationDocument, val 
 
     /** Hands the saved animation to both sides, so what plays it in the world plays it as it is now. */
     fun publish() {
-        AnimationAssets.put(montageId(path), document.montage)
+        AnimationAssets.put(animationId(path), document.animation)
     }
 
     private fun viewerFor(model: String): ModelViewerState = ModelViewerState(model).also { viewer ->
@@ -566,7 +552,7 @@ internal class MontageEditorState(val document: HollowIdeAnimationDocument, val 
         viewer.playsSounds = true
         viewer.effectEmitting = { owner, bindingId, seconds ->
             val targetPath = viewer.mount.sceneRoot.selfAddressOf(owner)?.importedPath
-            val sceneOp = document.montage.sceneOps.firstOrNull { entry ->
+            val sceneOp = document.animation.sceneOps.firstOrNull { entry ->
                 val op = entry.op as? PrefabOp.SetComponent ?: return@firstOrNull false
                 op.id == bindingId && (targetPath == null || op.path == targetPath)
             }
@@ -581,39 +567,38 @@ internal class MontageEditorState(val document: HollowIdeAnimationDocument, val 
         override val blendMode: LayerBlendMode = LayerBlendMode.Override
 
         override fun sample(target: PoseTarget, context: AnimatorEvaluationContext): LayerPose {
-            val animation = session.withHeldMontage(document.montage)
+            val animation = session.withHeldAnimation(document.animation)
             val time = session.timeline.currentTime.coerceIn(0f, animation.duration)
             AnimationNla.collectMoments(animation, time, 1f, target, context.isClientSide, context.animations)
             return LayerPose(
                 AuthoredAnimationClip("preview", animation).samplePose(
                     target,
                     time,
-                    target.poseNodesByIndex.keys
-                )
+                    target.poseNodesByIndex.keys,
+                ),
             )
         }
     }
 }
 
-private const val ClipsItem = "montage-clips"
-private const val EventsItem = "montage-events"
-private const val SectionsItem = "montage-sections"
+private const val ClipsItem = "anim-clips"
+private const val EventsItem = "anim-events"
+private const val SectionsItem = "anim-sections"
 private const val NodePrefix = "node:"
 private const val CompPrefix = "comp:"
-private val VirtualItems = setOf(ClipsItem, EventsItem, SectionsItem)
 private const val ClipsIcon = "hollowengine:textures/gui/icons/timeline/film.svg"
 private const val EventsIcon = "hollowengine:textures/gui/icons/timeline/key_add.svg"
 private const val SectionsIcon = "hollowengine:textures/gui/icons/loops.svg"
 
 /**
- * The scene of the montage: the clips, events, sections, and the preview model's scene nodes and components.
+ * The scene tree of the animation editor: clips, events, sections, and the preview model's scene nodes and components.
  */
-private fun montageSceneTarget(state: MontageEditorState, filePath: String): SceneTarget {
+private fun animationSceneTarget(state: AnimationEditorState, filePath: String): SceneTarget {
     val session = state.session
     val root = state.viewer.mount.sceneRoot
     val entriesByPath = session.componentEntries().groupBy { it.key.path }
     val nodeById = HashMap<String, Pair<SceneObject, List<ScenePathSegment>>>()
-    val compById = HashMap<String, MontageComponentEntry>()
+    val compById = HashMap<String, AnimationComponentEntry>()
     val items = ArrayList<UiTreeItem<Any?>>()
 
     fun laneItem(id: String, label: String, icon: String) = UiTreeItem<Any?>(
@@ -622,8 +607,8 @@ private fun montageSceneTarget(state: MontageEditorState, filePath: String): Sce
         selected = state.sceneLane == id,
     )
 
-    items += laneItem(ClipsItem, montageText("group_clips"), ClipsIcon)
-    items += laneItem(EventsItem, montageText("group_events"), EventsIcon)
+    items += laneItem(ClipsItem, animationText("group_clips"), ClipsIcon)
+    items += laneItem(EventsItem, animationText("group_events"), EventsIcon)
     items += laneItem(SectionsItem, playbackText("sections"), SectionsIcon)
 
     fun appendNode(node: SceneObject, path: List<ScenePathSegment>, label: String, depth: Int) {
@@ -669,11 +654,11 @@ private fun montageSceneTarget(state: MontageEditorState, filePath: String): Sce
     }
 
     return SceneTarget(
-        id = "montage-scene-$filePath",
+        id = "anim-scene-$filePath",
         items = items,
         onSelect = { id ->
             when (id) {
-                ClipsItem -> pickLane(id, session.clipLane)
+                ClipsItem -> pickLane(id, session.clips.rootLane)
                 EventsItem -> pickLane(id, session.playback.eventLane)
                 SectionsItem -> pickLane(id, session.playback.sectionLane)
                 else -> compById[id]?.let { entry ->
@@ -695,28 +680,29 @@ private fun montageSceneTarget(state: MontageEditorState, filePath: String): Sce
             if (state.document.readOnly) return@menu emptyList()
 
             when (id) {
-                ClipsItem -> buildClipContextMenu(session, session.timeline.currentTime, null)
+                ClipsItem -> buildClipContextMenu(session.clips, session.timeline.currentTime, null)
                 EventsItem -> listOf(UiDropdownItem(playbackText("add_event")) { session.playback.addEvent(session.timeline.currentTime) })
                 SectionsItem -> listOf(UiDropdownItem(playbackText("add_section")) { session.playback.addSection(session.timeline.currentTime) })
                 else -> null
             }?.let { return@menu it }
 
-            buildList list@ {
+            buildList {
                 compById[id]?.let { entry ->
                     if (entry.owned) {
                         add(
                             UiDropdownItem(
-                                montageText("remove_attachment"),
-                                mark = UiMenuParts.icon(PartIcons.REMOVE)
+                                animationText("remove_attachment"),
+                                mark = UiMenuParts.icon(PartIcons.REMOVE),
                             ) {
                                 session.removeComponent(entry.key)
                                 if (state.selectedComponent == entry.key) state.select(entry.key.path, null)
-                            })
+                            },
+                        )
                     }
                 }
                 nodeById[id]?.let { (node, path) ->
                     if (node.modelSource == null) {
-                        addAll(buildClipContextMenu(session, session.timeline.currentTime, null, path))
+                        addAll(buildClipContextMenu(session.clips, session.timeline.currentTime, null, path))
                     }
                     val choices = sceneComponentChoices(node, syncOnly = false)
                     if (choices.isNotEmpty()) {
@@ -727,14 +713,14 @@ private fun montageSceneTarget(state: MontageEditorState, filePath: String): Sce
                                 children = choices.map { spec ->
                                     UiDropdownItem(
                                         componentLabel(spec),
-                                        mark = UiMenuParts.icon(componentIcon(spec))
+                                        mark = UiMenuParts.icon(componentIcon(spec)),
                                     ) {
                                         session.addComponent(path, spec)?.let { key ->
                                             state.select(path, key)
                                         }
                                     }
                                 },
-                            )
+                            ),
                         )
                     }
                 }
@@ -742,7 +728,7 @@ private fun montageSceneTarget(state: MontageEditorState, filePath: String): Sce
         },
         rowTail = { item ->
             val node = nodeById[item.id]?.first?.takeUnless { it.isRemoved } ?: return@SceneTarget
-            SceneNodeEyeButton("montage-eye-${item.id}", node.localVisible) {
+            SceneNodeEyeButton("anim-eye-${item.id}", node.localVisible) {
                 if (!node.isRemoved) state.viewer.toggleNodeVisibility(node)
             }
         },
@@ -750,10 +736,11 @@ private fun montageSceneTarget(state: MontageEditorState, filePath: String): Sce
     )
 }
 
-/** The id a montage file goes by in scripts and animators: `<namespace>:montages/<name>`. */
-internal fun montageId(path: String): String =
-    path.substringAfter("assets/").replaceFirst("/", ":").removeSuffix(".anim").removeSuffix(".montage")
+/** The asset id an animation file goes by in scripts and animators. */
+internal fun animationId(path: String): String =
+    path.substringAfter("assets/").replaceFirst("/", ":").removeSuffix(AnimationAssets.SUFFIX)
+        .removeSuffix(AnimationAssets.LEGACY_SUFFIX)
 
-internal fun montageKey(name: String): String = "hollowengine.gui.montage_editor.$name"
+internal fun animationKey(name: String): String = "hollowengine.gui.montage_editor.$name"
 
-internal fun montageText(name: String): String = montageKey(name).lang
+internal fun animationText(name: String): String = animationKey(name).lang

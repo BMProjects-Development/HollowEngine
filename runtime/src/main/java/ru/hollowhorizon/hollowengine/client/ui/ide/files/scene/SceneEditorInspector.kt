@@ -8,8 +8,8 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimationExpressionEditing
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PreviewDataSection
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.playbackInspectorTarget
@@ -72,9 +72,9 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
     val clipPickId = state.animations.clipPickId
     if (clipPickId != null && activeSession != null) {
         val sceneRoot = activeSession.currentSceneRoot() ?: state.prefabDocument.root
-        val placement = activeSession.clipById(clipPickId)
+        val placement = activeSession.clips.clipById(clipPickId)
         val scopeRoot = placement?.path?.takeIf { it.isNotEmpty() }?.let(sceneRoot::resolveRelative) ?: sceneRoot
-        val bones = MontageClipCatalog.collectAnimatableNodeNames(scopeRoot)
+        val bones = AnimationClipCatalog.collectAnimatableNodeNames(scopeRoot)
         return clipInspectorTarget(
             session = activeSession,
             clipId = clipPickId,
@@ -97,7 +97,6 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                 history = document.history,
                 read = {
                     document.revision
-                    state.animations.document?.revision
                     owner.takeUnless { it.isRemoved }?.component(selectedComponent)
                 },
                 owner = owner,
@@ -168,7 +167,6 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
         },
     ) {
         document.revision
-        state.animations.document?.revision
         val live = vfxDocument.node(address) ?: return@InspectorTarget
         val liveSpec = VfxBranch.surfaceSpec(live)
         val settingsId = VfxBranch.settingsBinding(live)
@@ -208,14 +206,12 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
             }
             val liveTransform = VfxBranch.nodeTransform(live)
             if (editableSession != null) {
-                editableSession.timeline.currentTime
-                editableSession.timeline.keysRevision
                 val relPath = PrefabOpEditor.relativePath(document.root, live)
                 val fallbackName = if (live.modelSource != null) live.poseName else live.name
-                val nodeKey = editableSession.nodeKeyFor(relPath, fallbackName)
-                val hasHeld = editableSession.hasHeldBone(nodeKey)
+                val nodeAddress = editableSession.addressFor(relPath, fallbackName)
+                val hasHeld = editableSession.hasHeldBone(nodeAddress)
                 Folding(state, "transform", vfxText("section_transform"), VfxIcons.TRANSFORM) {
-                    MontageKeyStatusBanner(
+                    AnimationKeyStatusBanner(
                         isRecording = editableSession.isRecording,
                         hasHeld = hasHeld,
                         time = editableSession.time,
@@ -223,22 +219,22 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                     )
                     PoseParts.forEach { property ->
                         key(property) {
-                            val animated = editableSession.isBoneAnimated(nodeKey, property)
+                            val animated = editableSession.isBoneAnimated(nodeAddress, property)
                             val drivenByTimeline = editableSession.isRecording || animated || hasHeld
                             KeyedField(
                                 id = "scene-bone-$key-${property.name}",
                                 animated = animated,
-                                onToggle = { editableSession.toggleBone(nodeKey, property) },
+                                onToggle = { editableSession.toggleBone(nodeAddress, property) },
                             ) {
                                 if (drivenByTimeline) {
                                     Vec3Row(
-                                        montageText("bone_${property.name.lowercase()}"),
-                                        editableSession.boneValue(nodeKey, property),
+                                        animationText("bone_${property.name.lowercase()}"),
+                                        editableSession.boneValue(nodeAddress, property),
                                         "scene-bone-$key-${property.name}",
                                         step = if (property == NodeTrackProperty.ROTATION) 1.0 else null,
                                         uniformLockable = property == NodeTrackProperty.SCALE,
                                     ) { value ->
-                                        editableSession.editBone(nodeKey, property, value)
+                                        editableSession.editBone(nodeAddress, property, value)
                                     }
                                 } else when (property) {
                                     NodeTrackProperty.POSITION -> VfxFloat3Row(
@@ -286,11 +282,11 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                     }
                     KeyedField(
                         id = "scene-bone-$key-enabled",
-                        animated = editableSession.isBoneAnimated(nodeKey, NodeTrackProperty.ENABLED),
-                        onToggle = { editableSession.toggleBone(nodeKey, NodeTrackProperty.ENABLED) },
+                        animated = editableSession.isBoneAnimated(nodeAddress, NodeTrackProperty.ENABLED),
+                        onToggle = { editableSession.toggleBone(nodeAddress, NodeTrackProperty.ENABLED) },
                     ) {
-                        ToggleRow(montageText("bone_enabled"), editableSession.isBoneShown(nodeKey)) { enabled ->
-                            editableSession.editBoneShown(nodeKey, enabled)
+                        ToggleRow(animationText("bone_enabled"), editableSession.isBoneShown(nodeAddress)) { enabled ->
+                            editableSession.editBoneShown(nodeAddress, enabled)
                         }
                     }
                 }

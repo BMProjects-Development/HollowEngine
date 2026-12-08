@@ -1,4 +1,4 @@
-package ru.hollowhorizon.hollowengine.client.ui.ide.files.montage
+package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 
 import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
@@ -28,7 +28,7 @@ private enum class ImportSourceKind { MODEL_CLIP, ANIM_FILE }
  * embedded clip on the preview model or from another `.anim` file.
  */
 @Composable
-internal fun MontageTrackImportDialog(state: MontageEditorState, onClose: () -> Unit) {
+internal fun AnimationTrackImportDialog(state: AnimationEditorState, onClose: () -> Unit) {
     val clips = state.viewer.animations
     var sourceKind by remember(clips.isNotEmpty()) {
         mutableStateOf(if (clips.isNotEmpty()) ImportSourceKind.MODEL_CLIP else ImportSourceKind.ANIM_FILE)
@@ -56,15 +56,15 @@ internal fun MontageTrackImportDialog(state: MontageEditorState, onClose: () -> 
         ImportSourceKind.ANIM_FILE -> animPath.isNotBlank() && resolveAnimAsset(animPath) != null
     }
 
-    InspectorDialog("anim-import-tracks-dialog", montageText("import_tracks_title"), 380f, onClose) {
+    InspectorDialog("anim-import-tracks-dialog", animationText("import_tracks_title"), 380f, onClose) {
         Column(modifier = Modifier.size(100.percent, UiLength.Fit).gap(6.px)) {
             if (clips.isNotEmpty()) {
                 Pills(
                     ImportSourceKind.entries,
                     sourceKind,
                     { kind ->
-                        montageText(
-                            if (kind == ImportSourceKind.MODEL_CLIP) "import_source_model" else "import_source_file"
+                        animationText(
+                            if (kind == ImportSourceKind.MODEL_CLIP) "import_source_model" else "import_source_file",
                         )
                     },
                 ) { sourceKind = it }
@@ -73,7 +73,7 @@ internal fun MontageTrackImportDialog(state: MontageEditorState, onClose: () -> 
             when (sourceKind) {
                 ImportSourceKind.MODEL_CLIP -> {
                     if (clips.isEmpty()) {
-                        Hint(montageText("no_clips"))
+                        Hint(animationText("no_clips"))
                     } else {
                         UiDropdown(
                             id = "import-tracks-clip",
@@ -93,7 +93,7 @@ internal fun MontageTrackImportDialog(state: MontageEditorState, onClose: () -> 
                 ImportSourceKind.ANIM_FILE -> {
                     AssetPathField(
                         value = animPath,
-                        label = montageText("import_source_file"),
+                        label = animationText("import_source_file"),
                         id = "import-tracks-file",
                         candidates = { listAvailableAnimAssets() },
                         exists = { path -> resolveAnimAsset(path) != null },
@@ -101,42 +101,42 @@ internal fun MontageTrackImportDialog(state: MontageEditorState, onClose: () -> 
                 }
             }
 
-            FieldLabel(montageText("import_channels"), null)
+            FieldLabel(animationText("import_channels"), null)
             PillFlow(id = "import-tracks-channels") {
-                Pill(montageText("import_channel_position"), importPos, id = "import-ch-pos") { importPos = !importPos }
-                Pill(montageText("import_channel_rotation"), importRot, id = "import-ch-rot") { importRot = !importRot }
-                Pill(montageText("import_channel_scale"), importScale, id = "import-ch-scale") {
+                Pill(animationText("import_channel_position"), importPos, id = "import-ch-pos") { importPos = !importPos }
+                Pill(animationText("import_channel_rotation"), importRot, id = "import-ch-rot") { importRot = !importRot }
+                Pill(animationText("import_channel_scale"), importScale, id = "import-ch-scale") {
                     importScale = !importScale
                 }
-                Pill(montageText("import_channel_weights"), importWeights, id = "import-ch-weights") {
+                Pill(animationText("import_channel_weights"), importWeights, id = "import-ch-weights") {
                     importWeights = !importWeights
                 }
             }
 
-            FieldLabel(montageText("import_nodes_filter"), null)
+            FieldLabel(animationText("import_nodes_filter"), null)
             TextField(
                 value = nodesFilter,
                 id = "import-tracks-nodes",
                 fontSize = 9f,
-                placeholder = montageText("import_nodes_filter_placeholder"),
+                placeholder = animationText("import_nodes_filter_placeholder"),
                 tags = listOf("insp-input", "insp-inline-input"),
                 modifier = Modifier.size(100.percent, 22.px),
                 onChange = { nodesFilter = it },
             )
 
-            FieldLabel(montageText("import_mode"), null)
+            FieldLabel(animationText("import_mode"), null)
             Pills(
                 ConflictMode.entries,
                 mode,
                 { entry ->
-                    montageText(if (entry == ConflictMode.ADD_MISSING) "import_mode_add" else "import_mode_replace")
+                    animationText(if (entry == ConflictMode.ADD_MISSING) "import_mode_add" else "import_mode_replace")
                 },
             ) { mode = it }
 
             Row(modifier = Modifier.size(100.percent, UiLength.Fit).gap(4.px)) {
                 Box(modifier = Modifier.grow(1f))
-                InspectorButton(montageText("import_cancel")) { onClose() }
-                InspectorButton(montageText("import_confirm"), tags = listOf("primary")) {
+                InspectorButton(animationText("import_cancel")) { onClose() }
+                InspectorButton(animationText("import_confirm"), tags = listOf("primary")) {
                     if (!canImport) return@InspectorButton
                     val nodeSet = nodesFilter.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
                         .takeIf { it.isNotEmpty() }
@@ -144,7 +144,7 @@ internal fun MontageTrackImportDialog(state: MontageEditorState, onClose: () -> 
                         ImportSourceKind.MODEL_CLIP -> {
                             val clip = clips.firstOrNull { it.name == selectedClip } ?: return@InspectorButton
                             AnimationTrackImporter.importFromClip(
-                                target = state.document.montage,
+                                target = state.document.animation,
                                 clip = clip,
                                 model = state.viewer.modelFlow.value,
                                 properties = selectedProperties,
@@ -156,7 +156,7 @@ internal fun MontageTrackImportDialog(state: MontageEditorState, onClose: () -> 
                         ImportSourceKind.ANIM_FILE -> {
                             val sourceAsset = resolveAnimAsset(animPath) ?: return@InspectorButton
                             AnimationTrackImporter.importTracks(
-                                target = state.document.montage,
+                                target = state.document.animation,
                                 source = sourceAsset,
                                 properties = selectedProperties,
                                 nodes = nodeSet,
@@ -164,7 +164,7 @@ internal fun MontageTrackImportDialog(state: MontageEditorState, onClose: () -> 
                             )
                         }
                     }
-                    state.document.edit(label = UndoLabel(montageKey("import_tracks"))) { updated }
+                    state.document.edit(label = UndoLabel(animationKey("import_tracks"))) { updated }
                     state.session.sync(state.viewer.modelFlow.value)
                     onClose()
                 }
@@ -175,7 +175,7 @@ internal fun MontageTrackImportDialog(state: MontageEditorState, onClose: () -> 
 
 internal fun resolveAnimAsset(idOrPath: String) = AnimationAssets.of(idOrPath.trim(), client = true) ?: runCatching {
     val file = idOrPath.trim().fromReadablePath()
-    if (file.isFile) AnimationFormat.read(file.readText()) else null
+    if (file.isFile) AnimationFormat.read(file.readBytes()) else null
 }.getOrNull()
 
 internal fun listAvailableAnimAssets(): List<String> = buildList {

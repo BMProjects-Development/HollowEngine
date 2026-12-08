@@ -40,7 +40,6 @@ class PoseTarget(
     private val masks = HashMap<BoneMask, Set<Int>>()
     private val animatedNodes = BitSet()
     private val fallbackMorphs = HashMap<Int, MorphState>()
-    private val plainRestTransforms = IdentityHashMap<SceneObject, TrsTransformF>()
     private val authoredClipCache = IdentityHashMap<AnimationAsset, AuthoredAnimationClip>()
     private val scopedTargets = IdentityHashMap<SceneObject, PoseTarget>()
 
@@ -98,11 +97,8 @@ class PoseTarget(
         return true
     }
 
-    fun restTransformOf(node: SceneObject): TrsTransformF {
-        node.persistedTransformOrNull?.let { return it }
-        if (node.modelSource != null || node.prefabTransform != null) return node.restTransform
-        return plainRestTransforms.getOrPut(node) { TrsTransformF().set(node.localTransform) }
-    }
+    fun restTransformOf(node: SceneObject): TrsTransformF =
+        node.persistedTransformOrNull ?: node.baseTransform()
 
     /** Resolves a clip by local model name, virtual `model#clip` reference, or authored `.anim` asset id. */
     fun resolveAnimation(id: String, client: Boolean = true): AnimationClip? {
@@ -164,11 +160,10 @@ class PoseTarget(
     }
 
     fun resetPose() {
-        animatedNodes.clear()
         for ((index, node) in poseNodesByIndex) {
             if (!acceptsPose(node)) continue
-            val rest = node.persistedTransformOrNull ?: node.prefabTransform
-                ?: node.modelSource?.restTransform ?: plainRestTransforms[node]
+            val rest = node.persistedTransformOrNull ?: node.baseTransformOrNull()
+                ?: if (animatedNodes.get(index)) node.baseTransform() else null
             if (rest != null && !node.localTransform.hasSamePoseAs(rest)) {
                 node.localTransform.set(rest)
             }
@@ -178,6 +173,7 @@ class PoseTarget(
                 if (state.current.isNotEmpty()) state.base.copyInto(state.current)
             }
         }
+        animatedNodes.clear()
     }
 
     private fun fallbackMorphState(nodeIndex: Int, node: SceneObject): MorphState? {

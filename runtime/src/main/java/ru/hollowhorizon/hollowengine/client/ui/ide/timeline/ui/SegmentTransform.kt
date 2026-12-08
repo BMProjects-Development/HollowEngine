@@ -153,17 +153,17 @@ internal class SegmentTransformHost {
                     return true
                 }
 
-                HollowKeys.TIMELINE_MOVE.matches(key, modifiers) || HollowKeys.GRAB.matches(key, modifiers) -> {
+                HollowKeys.GRAB.matches(key, modifiers) -> {
                     switchMode(act, SegmentTransformMode.MOVE)
                     return true
                 }
 
-                HollowKeys.TIMELINE_SLIP.matches(key, modifiers) || HollowKeys.ROTATE.matches(key, modifiers) -> {
+                HollowKeys.ROTATE.matches(key, modifiers) -> {
                     if (act.target is Target.Segments) switchMode(act, SegmentTransformMode.SLIP)
                     return true
                 }
 
-                HollowKeys.TIMELINE_STRETCH.matches(key, modifiers) || HollowKeys.SCALE.matches(key, modifiers) -> {
+                HollowKeys.SCALE.matches(key, modifiers) -> {
                     val next = if (act.target is Target.Segments && act.mode == SegmentTransformMode.STRETCH_LOOP) {
                         SegmentTransformMode.STRETCH_SPEED
                     } else {
@@ -181,20 +181,12 @@ internal class SegmentTransformHost {
         if (!hasSegments && !hasKeys) return false
 
         val requested = when {
-            HollowKeys.TIMELINE_MOVE.matches(key, modifiers) || HollowKeys.GRAB.matches(
-                key,
-                modifiers
-            ) -> SegmentTransformMode.MOVE
-
-            HollowKeys.TIMELINE_SLIP.matches(key, modifiers) || HollowKeys.ROTATE.matches(key, modifiers) -> {
+            HollowKeys.GRAB.matches(key, modifiers) -> SegmentTransformMode.MOVE
+            HollowKeys.ROTATE.matches(key, modifiers) -> {
                 if (hasSegments) SegmentTransformMode.SLIP else return false
             }
 
-            HollowKeys.TIMELINE_STRETCH.matches(key, modifiers) || HollowKeys.SCALE.matches(
-                key,
-                modifiers
-            ) -> SegmentTransformMode.STRETCH_LOOP
-
+            HollowKeys.SCALE.matches(key, modifiers) -> SegmentTransformMode.STRETCH_LOOP
             else -> return false
         }
         if (viewport.width > 0f && viewport.height > 0f && !viewport.contains(pointerX, pointerY)) return false

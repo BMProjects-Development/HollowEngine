@@ -199,8 +199,16 @@ object EditorAssetRegistry {
     fun resourceLocationCandidates(location: ResourceLocation): List<ResourceLocation> =
         if ('.' in location.path) listOf(location) else listOf(location) + implicitSuffixes().map { location.withSuffix(it) }
 
+    fun expandCompanionReference(raw: String): String? {
+        val hash = raw.indexOf('#')
+        if (hash <= 0 || hash >= raw.lastIndex) return null
+        val sub = raw.substring(hash + 1)
+        if (findByPath(sub) == null) return null
+        return CompanionMeta.expandHashReference(raw)
+    }
+
     fun resolveLocalProjectFile(raw: String, rootDir: Path = DirectoryManager.HOLLOW_ENGINE): String? {
-        val expanded = CompanionMeta.expandHashReference(raw, ".anim", ".montage") ?: raw
+        val expanded = expandCompanionReference(raw) ?: raw
         val direct = expanded.replace('\\', '/').trimStart('/')
         if (direct.isNotEmpty() && ':' !in direct) {
             val resolved = runCatching { rootDir.resolve(direct) }.getOrNull()
@@ -220,6 +228,38 @@ object EditorAssetRegistry {
         return candidates.firstOrNull { candidate ->
             runCatching { Files.isRegularFile(rootDir.resolve(candidate)) }.getOrDefault(false)
         }
+    }
+
+    /**
+     * Resolves any asset reference (local project file, `#` companion sub-asset, or `<owner>#<virtualSubfile>`)
+     * into a project-relative path that [ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay.openPath] can open.
+     */
+    fun resolveIdePath(
+        reference: String,
+        ownerReference: String = "",
+        virtualSuffix: String = "",
+        rootDir: Path = DirectoryManager.HOLLOW_ENGINE,
+    ): String? {
+        val trimmed = reference.trim()
+        if (trimmed.isEmpty()) return null
+        resolveLocalProjectFile(trimmed, rootDir)?.let { return it }
+        if ('#' in trimmed && expandCompanionReference(trimmed) == null) {
+            val ownerId = trimmed.substringBefore('#')
+            val sub = trimmed.substringAfter('#')
+            val ownerPath = resolveLocalProjectFile(ownerId, rootDir) ?: return null
+            val normalizedSub = if (virtualSuffix.isNotEmpty() && !sub.endsWith(virtualSuffix, ignoreCase = true)) {
+                "$sub$virtualSuffix"
+            } else sub
+            return "$ownerPath#$normalizedSub"
+        }
+        if (':' !in trimmed && '/' !in trimmed && ownerReference.isNotBlank()) {
+            val ownerPath = resolveLocalProjectFile(ownerReference, rootDir) ?: return null
+            val normalizedSub = if (virtualSuffix.isNotEmpty() && !trimmed.endsWith(virtualSuffix, ignoreCase = true)) {
+                "$trimmed$virtualSuffix"
+            } else trimmed
+            return "$ownerPath#$normalizedSub"
+        }
+        return null
     }
 
     fun resolveVirtual(location: ResourceLocation): VirtualAssetContent? {

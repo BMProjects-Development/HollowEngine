@@ -17,8 +17,8 @@ import ru.hollowhorizon.hollowengine.client.ui.docking.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.asset.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeImageEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeMediaFile
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationEditorPanel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.HollowIdeAnimatorEditor
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.MontageEditorPanel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.ShaderGraphEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.AudioFilePanel
 import ru.hollowhorizon.hollowengine.client.ui.ide.history.HistoryDock
@@ -114,7 +114,7 @@ object HollowIdeOverlay {
             },
             audioEditor = { file -> HollowIdeMediaFile(file) { AudioFilePanel(it) } },
             animatorEditor = { file -> HollowIdeAnimatorEditor(file) },
-            montageEditor = { file -> MontageEditorPanel(file) },
+            animationEditor = { file -> AnimationEditorPanel(file) },
             shaderGraphEditor = { file -> ShaderGraphEditor(file) },
             textEditor = { file -> FileEditor(file) },
         )

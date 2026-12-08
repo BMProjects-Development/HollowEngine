@@ -74,7 +74,7 @@ class ClientModelMount : AutoCloseable {
 
     private var manualPoseVersion: Int = 0
     internal val poseVersion: Int
-        get() = manualPoseVersion + sceneChangeVersion + (mountedRoot?.worldTransformVersion ?: 0)
+        get() = manualPoseVersion + sceneChangeVersion
 
     private var manualAppearanceVersion: Int = 0
     val appearanceVersion: Int

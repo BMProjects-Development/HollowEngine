@@ -15,9 +15,9 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationBoneGizmoTarget
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.animationText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorStylesheet
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.MontageBoneGizmoTarget
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.montageText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.vfxText
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.KeyInsertMenu
@@ -288,7 +288,7 @@ private fun SceneToolbar(state: SceneEditorState, hasLivePreview: Boolean) {
             if (timeline != null) {
                 IconButton(
                     icon = RecordIcon,
-                    tooltip = montageText("record_auto_key"),
+                    tooltip = animationText("record_auto_key"),
                     iconSize = 12f,
                     active = timeline.isRecording,
                 ) { timeline.isRecording = !timeline.isRecording }
@@ -297,7 +297,7 @@ private fun SceneToolbar(state: SceneEditorState, hasLivePreview: Boolean) {
                 state.playbackPreview.reset()
             }
             if (timeline != null) {
-                IconButton(KeyIcon, HollowKeys.INSERT_KEY.hint(montageText("key_picked")), iconSize = 12f) {
+                IconButton(KeyIcon, HollowKeys.INSERT_KEY.hint(animationText("key_picked")), iconSize = 12f) {
                     state.animations.keyPicked(state.selectedAddress, state.selectedComponent)
                 }
             }
@@ -406,14 +406,14 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
             preview.captureProjector(session.projector)
             if (activeSession != null && state.animations.document?.readOnly != true) {
                 val relPath = PrefabOpEditor.relativePath(state.root, selectedNode)
-                val nodeKey = activeSession.nodeKeyFor(relPath, selectedNode.name)
+                val nodeAddress = activeSession.addressFor(relPath, selectedNode.name)
                 val drivenByTimeline = activeSession.isRecording ||
-                    activeSession.isBoneAnimated(nodeKey) ||
-                    activeSession.hasHeldBone(nodeKey)
+                    activeSession.isBoneAnimated(nodeAddress) ||
+                    activeSession.hasHeldBone(nodeAddress)
                 if (drivenByTimeline) {
                     val displayRoot = preview.displayRoot(state.root)
                     val displayNode = displayRoot.resolveRelative(relPath) ?: selectedNode
-                    MontageBoneGizmoTarget(activeSession, displayNode, nodeKey)
+                    AnimationBoneGizmoTarget(activeSession, displayNode, nodeAddress)
                 } else {
                     SceneObjectGizmoTarget(prefabDoc, selectedNode)
                 }

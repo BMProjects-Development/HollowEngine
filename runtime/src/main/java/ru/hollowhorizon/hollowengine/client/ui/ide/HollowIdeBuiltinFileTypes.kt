@@ -38,7 +38,7 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
     videoEditor: HollowIdeFileEditor,
     audioEditor: HollowIdeFileEditor,
     animatorEditor: HollowIdeFileEditor,
-    montageEditor: HollowIdeFileEditor,
+    animationEditor: HollowIdeFileEditor,
     shaderGraphEditor: HollowIdeFileEditor,
     textEditor: HollowIdeFileEditor,
 ) {
@@ -75,7 +75,7 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
             extensions = listOf(".anim", ".montage"),
             priority = 275,
             loader = { path, bytes -> HollowIdeAnimationDocument(bytes, locked = path.startsWith("resource://")) },
-            editor = montageEditor,
+            editor = animationEditor,
         ),
     )
     register(
