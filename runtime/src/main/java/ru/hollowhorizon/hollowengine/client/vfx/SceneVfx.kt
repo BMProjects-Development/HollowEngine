@@ -28,10 +28,6 @@ internal val Scene.vfxEffects: SceneVfxEffects?
 
 /**
  * Per-scene standalone VFX simulation host.
- *
- * Manages every active [VfxBehaviorComponent] in a [Scene] (emitters, particle renderers, ribbons,
- * decals, sounds, camera shakes, sky/post passes) directly on its owning [SceneObject] — without
- * needing a separate controller component.
  */
 class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
     private val registered = LinkedHashSet<VfxBehaviorComponent<*>>()
@@ -434,7 +430,6 @@ class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
     }
 }
 
-/** Registry facade for all active world [SceneVfxEffects]. */
 internal object ActiveSceneVfx {
     val activeCount: Int get() = WorldSceneSystems.activeCountOf(SceneVfxEffects::class.java)
 
@@ -443,10 +438,7 @@ internal object ActiveSceneVfx {
     fun unregister(vfx: SceneVfxEffects) = WorldSceneSystems.unregister(vfx)
 }
 
-/** One placed VFX behavior, already simulated, with the scene-to-view placement matrix. */
 class VfxRenderEntry(val behavior: VfxBehaviorComponent<*>, val placement: Matrix4f)
 
-/** The ground of an effect played in a preview: the floor the scene stands on, at its origin. */
 private val PreviewFloor = VfxPlaneEnvironment()
-
 private val PreviewEpoch = TimeSource.Monotonic.markNow()

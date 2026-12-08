@@ -69,11 +69,14 @@ internal class AnimationScenePlayer {
         frameAttached: MutableSet<ComponentKey>,
     ) {
         for (moment in moments) {
+            val scope = moment.scopePath
+            val scopedRoot = resolveOpNode(root, scope, createdByPath) ?: continue
             for (sceneOp in moment.animation.sceneOps) {
                 if (!sceneOp.isActive(moment.time)) continue
                 when (val op = sceneOp.op) {
                     is PrefabOp.AddNode -> {
-                        val parent = resolveOpNode(root, op.parent, createdByPath) ?: continue
+                        val fullParent = scope + op.parent
+                        val parent = resolveOpNode(root, fullParent, createdByPath) ?: continue
                         val source = op.source?.let(::SceneSource)
                         if (source != null && parent.hasSourceCycle(source)) continue
                         val pose = op.pose?.let(SceneTreeData::readPose)
@@ -86,23 +89,23 @@ internal class AnimationScenePlayer {
                             enabled = op.enabled,
                             frameSpawned = frameSpawned,
                         ) ?: continue
-                        createdByPath[op.parent + ScenePathSegment(node.name, 1)] = node
+                        createdByPath[fullParent + ScenePathSegment(node.name, 1)] = node
                     }
 
                     is PrefabOp.SetPose -> {
-                        val node = resolveOpNode(root, op.path, createdByPath) ?: continue
+                        val node = resolveOpNode(root, scope + op.path, createdByPath) ?: continue
                         val pose = SceneTreeData.readPose(op.pose) ?: continue
                         if (!node.localTransform.hasSamePoseAs(pose)) node.localTransform.set(pose)
                     }
 
                     is PrefabOp.SetEnabled -> {
-                        val node = resolveOpNode(root, op.path, createdByPath) ?: continue
+                        val node = resolveOpNode(root, scope + op.path, createdByPath) ?: continue
                         node.setEnabled(op.enabled)
                     }
 
                     is PrefabOp.SetComponent -> {
-                        val node = resolveOpNode(root, op.path, createdByPath) ?: continue
-                        val value = PrefabEvaluator.readComponentResolvingSelf(op.component, root) ?: continue
+                        val node = resolveOpNode(root, scope + op.path, createdByPath) ?: continue
+                        val value = PrefabEvaluator.readComponentResolvingSelf(op.component, scopedRoot) ?: continue
                         if (!node.accepts(value.data, persistent = false)) continue
                         val key = ComponentKey(node, op.id)
                         val existing = node.component(op.id)
@@ -122,7 +125,7 @@ internal class AnimationScenePlayer {
                     }
 
                     is PrefabOp.RemoveComponent -> {
-                        val node = resolveOpNode(root, op.path, createdByPath) ?: continue
+                        val node = resolveOpNode(root, scope + op.path, createdByPath) ?: continue
                         attachedComponents.remove(ComponentKey(node, op.id))
                         node.detach(op.id)
                     }
@@ -144,10 +147,13 @@ internal class AnimationScenePlayer {
         if (moments.none { it.animation.properties.isNotEmpty() }) return
         val nextValues = LinkedHashMap<ComponentKey, Any>()
         for (moment in moments) {
+            val scope = moment.scopePath
+            val scopedRoot = resolveOpNode(root, scope, createdByPath) ?: continue
+            val scopedTarget = if (scope.isEmpty()) target else target?.scopedTo(scopedRoot)
             val grouped = LinkedHashMap<ComponentKey, MutableList<PropertyAnimationTrack>>()
             for (track in moment.animation.properties) {
                 val componentId = track.componentId ?: continue
-                val targetNode = resolveTrackNode(root, target, track, createdByPath) ?: continue
+                val targetNode = resolveTrackNode(root, scopedRoot, scopedTarget, scope, track, createdByPath) ?: continue
                 if (targetNode.isRemoved) continue
                 val key = ComponentKey(targetNode, componentId)
                 if (key !in frameAttached && !targetNode.isComponentPersistent(componentId)) continue
@@ -178,9 +184,12 @@ internal class AnimationScenePlayer {
     ) {
         var values: MutableMap<SceneObject, Boolean>? = null
         for (moment in moments) {
+            val scope = moment.scopePath
+            val scopedRoot = resolveOpNode(root, scope, createdByPath) ?: continue
+            val scopedTarget = if (scope.isEmpty()) target else target?.scopedTo(scopedRoot)
             for (track in moment.animation.nodes) {
                 if (track.property != NodeTrackProperty.ENABLED) continue
-                val node = resolveNodeTrack(root, target, track, createdByPath) ?: continue
+                val node = resolveNodeTrack(root, scopedRoot, scopedTarget, scope, track, createdByPath) ?: continue
                 if (node.isRemoved) continue
                 val keyedNodes = values ?: LinkedHashMap<SceneObject, Boolean>().also { values = it }
                 keyedNodes[node] = track.enabledAt(moment.time)
@@ -269,25 +278,29 @@ internal class AnimationScenePlayer {
 
     private fun resolveTrackNode(
         root: SceneObject,
+        scopedRoot: SceneObject,
         target: PoseTarget?,
+        scope: List<ScenePathSegment>,
         track: PropertyAnimationTrack,
         createdByPath: Map<List<ScenePathSegment>, SceneObject>,
     ): SceneObject? {
-        track.target?.let { return resolveAddressNode(root, it) }
-        return resolveOpNode(root, track.path, createdByPath)
+        track.target?.let { return resolveAddressNode(scopedRoot, it) }
+        return resolveOpNode(root, scope + track.path, createdByPath)
     }
 
     private fun resolveNodeTrack(
         root: SceneObject,
+        scopedRoot: SceneObject,
         target: PoseTarget?,
+        scope: List<ScenePathSegment>,
         track: NodeAnimationTrack,
         createdByPath: Map<List<ScenePathSegment>, SceneObject>,
     ): SceneObject? {
-        track.target?.let { return resolveAddressNode(root, it) }
-        if (track.path.isNotEmpty()) return resolveOpNode(root, track.path, createdByPath)
-        if (track.node.isBlank()) return root
+        track.target?.let { return resolveAddressNode(scopedRoot, it) }
+        if (track.path.isNotEmpty()) return resolveOpNode(root, scope + track.path, createdByPath)
+        if (track.node.isBlank()) return scopedRoot
         target?.node(track.node)?.takeUnless { it.isRemoved || !it.isPersistent }?.let { return it }
-        return findDescendantByName(root, track.node)
+        return findDescendantByName(scopedRoot, track.node)
     }
 
     private fun resolveAddressNode(root: SceneObject, address: SceneAddress): SceneObject? {

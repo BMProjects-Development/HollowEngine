@@ -10,7 +10,6 @@ import ru.hollowhorizon.hollowengine.client.history.UndoKeys
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
@@ -27,7 +26,6 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PREVIEW_RES
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackPreview
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.playbackText
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.PublishTimeline
-import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineTarget
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.hasInspectableSelection
 import ru.hollowhorizon.hollowengine.client.ui.inspector.PublishInspector
@@ -35,9 +33,10 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
-import ru.hollowhorizon.hollowengine.common.animation.AnimationMoment
+import ru.hollowhorizon.hollowengine.common.animation.AnimationNla
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
+import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import kotlin.time.Duration.Companion.milliseconds
@@ -109,7 +108,7 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
     }
 
     LaunchedEffect(state.selectedPath, state.selectedComponent) {
-        if (state.pick is MontagePick.Playback) {
+        if (state.pick is MontagePick.Playback || state.pick is MontagePick.Clip) {
             session.timeline.selectSegment(null, null)
         }
         state.sceneLane = null
@@ -123,7 +122,9 @@ internal fun MontageEditorPanel(file: HollowIdeOpenFile) {
         session.select(path, components, selectedComponent = activeComponent)
     }
 
-    val bones = remember(model) { viewer.nodes.flatMap { node -> node.walkPoseNodes().map(SceneObject::poseName) } }
+    val bones = remember(model, document.revision) {
+        MontageClipCatalog.collectAnimatableNodeNames(viewer.mount.sceneRoot)
+    }
     val timelineHasSelection = session.timeline.hasInspectableSelection()
     PublishInspector(
         source = "montage-${file.path}",
@@ -469,7 +470,9 @@ internal class MontageEditorState(val document: HollowIdeAnimationDocument, val 
 
     val selectedBoneName: String? get() = selectedPath.lastOrNull()?.name
 
-    val session = MontageTimelineSession(document) { viewer.mount.sceneRoot }.also { session ->
+    val session = MontageTimelineSession(
+        document,
+        selfIdProvider = { montageId(path) }) { viewer.mount.sceneRoot }.also { session ->
         session.onPick = { pick ->
             this.pick = pick
             if (pick is MontagePick.Component) select(pick.key.path, pick.key)
@@ -580,17 +583,25 @@ internal class MontageEditorState(val document: HollowIdeAnimationDocument, val 
         override fun sample(target: PoseTarget, context: AnimatorEvaluationContext): LayerPose {
             val animation = session.withHeldMontage(document.montage)
             val time = session.timeline.currentTime.coerceIn(0f, animation.duration)
-            context.animations += AnimationMoment(animation, time, 1f)
-            return LayerPose(AuthoredAnimationClip("preview", animation).samplePose(target, time, target.poseNodesByIndex.keys))
+            AnimationNla.collectMoments(animation, time, 1f, target, context.isClientSide, context.animations)
+            return LayerPose(
+                AuthoredAnimationClip("preview", animation).samplePose(
+                    target,
+                    time,
+                    target.poseNodesByIndex.keys
+                )
+            )
         }
     }
 }
 
+private const val ClipsItem = "montage-clips"
 private const val EventsItem = "montage-events"
 private const val SectionsItem = "montage-sections"
 private const val NodePrefix = "node:"
 private const val CompPrefix = "comp:"
-private val VirtualItems = setOf(EventsItem, SectionsItem)
+private val VirtualItems = setOf(ClipsItem, EventsItem, SectionsItem)
+private const val ClipsIcon = "hollowengine:textures/gui/icons/timeline/film.svg"
 private const val EventsIcon = "hollowengine:textures/gui/icons/timeline/key_add.svg"
 private const val SectionsIcon = "hollowengine:textures/gui/icons/loops.svg"
 
@@ -606,22 +617,14 @@ private fun montageSceneTarget(state: MontageEditorState, filePath: String): Sce
     val items = ArrayList<UiTreeItem<Any?>>()
 
     fun laneItem(id: String, label: String, icon: String) = UiTreeItem<Any?>(
-        id = id,
-        label = label,
-        depth = 0,
-        payload = null,
-        icon = icon,
-        hasChildren = false,
-        expanded = false,
+        id = id, label = label, depth = 0, payload = null, icon = icon,
+        hasChildren = false, expanded = false,
         selected = state.sceneLane == id,
     )
 
-    items += laneItem(EventsItem, "${montageText("group_events")}  ●${state.document.montage.events.size}", EventsIcon)
-    items += laneItem(
-        SectionsItem,
-        "${playbackText("sections")}  ●${state.document.montage.sections.size}",
-        SectionsIcon
-    )
+    items += laneItem(ClipsItem, montageText("group_clips"), ClipsIcon)
+    items += laneItem(EventsItem, montageText("group_events"), EventsIcon)
+    items += laneItem(SectionsItem, playbackText("sections"), SectionsIcon)
 
     fun appendNode(node: SceneObject, path: List<ScenePathSegment>, label: String, depth: Int) {
         if (node.isRemoved) return
@@ -632,29 +635,21 @@ private fun montageSceneTarget(state: MontageEditorState, filePath: String): Sce
         val hasChildren = children.isNotEmpty() || components.isNotEmpty()
         val open = if (path.isEmpty()) state.rootExpanded else id in state.expanded
         val isSelected = state.sceneLane == null && state.selectedComponent == null && state.selectedPath == path
-        items += UiTreeItem<Any?>(
-            id = id,
-            label = label,
-            depth = depth,
-            payload = node,
+        items += UiTreeItem(
+            id = id, label = label, depth = depth, payload = node,
             icon = if (path.isEmpty()) PartIcons.MODEL else WorldObjectParts.nodeIcon(node),
             hasChildren = hasChildren,
-            expanded = open,
-            selected = isSelected,
+            expanded = open, selected = isSelected,
             tags = if (node.localVisible) emptyList() else listOf("scene-node-hidden"),
         )
         if (!open) return
         components.forEach { entry ->
             val compId = "$CompPrefix${entry.key.storageKey()}"
             compById[compId] = entry
-            items += UiTreeItem<Any?>(
-                id = compId,
-                label = componentLabel(entry.spec),
-                depth = depth + 1,
-                payload = entry,
-                icon = componentIcon(entry.spec),
-                hasChildren = false,
-                expanded = false,
+            items += UiTreeItem(
+                id = compId, label = componentLabel(entry.spec),
+                depth = depth + 1, payload = entry, icon = componentIcon(entry.spec),
+                hasChildren = false, expanded = false,
                 selected = state.sceneLane == null && state.selectedComponent == entry.key,
             )
         }
@@ -678,6 +673,7 @@ private fun montageSceneTarget(state: MontageEditorState, filePath: String): Sce
         items = items,
         onSelect = { id ->
             when (id) {
+                ClipsItem -> pickLane(id, session.clipLane)
                 EventsItem -> pickLane(id, session.playback.eventLane)
                 SectionsItem -> pickLane(id, session.playback.sectionLane)
                 else -> compById[id]?.let { entry ->
@@ -690,48 +686,56 @@ private fun montageSceneTarget(state: MontageEditorState, filePath: String): Sce
             }
         },
         onToggle = { id ->
-            when {
-                id == "${NodePrefix}root" -> state.rootExpanded = !state.rootExpanded
-                id in nodeById -> if (!state.expanded.add(id)) state.expanded.remove(id)
+            when (id) {
+                "${NodePrefix}root" -> state.rootExpanded = !state.rootExpanded
+                in nodeById -> if (!state.expanded.add(id)) state.expanded.remove(id)
             }
         },
-        menu = { id ->
-            if (state.document.readOnly) emptyList() else when (id) {
+        menu = menu@{ id ->
+            if (state.document.readOnly) return@menu emptyList()
+
+            when (id) {
+                ClipsItem -> buildClipContextMenu(session, session.timeline.currentTime, null)
                 EventsItem -> listOf(UiDropdownItem(playbackText("add_event")) { session.playback.addEvent(session.timeline.currentTime) })
                 SectionsItem -> listOf(UiDropdownItem(playbackText("add_section")) { session.playback.addSection(session.timeline.currentTime) })
-                else -> buildList {
-                    compById[id]?.let { entry ->
-                        if (entry.owned) {
-                            add(
-                                UiDropdownItem(
-                                    montageText("remove_attachment"),
-                                    mark = UiMenuParts.icon(PartIcons.REMOVE)
-                                ) {
-                                    session.removeComponent(entry.key)
-                                    if (state.selectedComponent == entry.key) state.select(entry.key.path, null)
-                                })
-                        }
+                else -> null
+            }?.let { return@menu it }
+
+            buildList list@ {
+                compById[id]?.let { entry ->
+                    if (entry.owned) {
+                        add(
+                            UiDropdownItem(
+                                montageText("remove_attachment"),
+                                mark = UiMenuParts.icon(PartIcons.REMOVE)
+                            ) {
+                                session.removeComponent(entry.key)
+                                if (state.selectedComponent == entry.key) state.select(entry.key.path, null)
+                            })
                     }
-                    nodeById[id]?.let { (node, path) ->
-                        val choices = sceneComponentChoices(node, syncOnly = false)
-                        if (choices.isNotEmpty()) {
-                            add(
-                                UiDropdownItem(
-                                    "hollowengine.gui.rig_editor.attach".lang,
-                                    mark = UiMenuParts.icon(PartIcons.ADD),
-                                    children = choices.map { spec ->
-                                        UiDropdownItem(
-                                            componentLabel(spec),
-                                            mark = UiMenuParts.icon(componentIcon(spec))
-                                        ) {
-                                            session.addComponent(path, spec)?.let { key ->
-                                                state.select(path, key)
-                                            }
+                }
+                nodeById[id]?.let { (node, path) ->
+                    if (node.modelSource == null) {
+                        addAll(buildClipContextMenu(session, session.timeline.currentTime, null, path))
+                    }
+                    val choices = sceneComponentChoices(node, syncOnly = false)
+                    if (choices.isNotEmpty()) {
+                        add(
+                            UiDropdownItem(
+                                "hollowengine.gui.rig_editor.attach".lang,
+                                mark = UiMenuParts.icon(PartIcons.ADD),
+                                children = choices.map { spec ->
+                                    UiDropdownItem(
+                                        componentLabel(spec),
+                                        mark = UiMenuParts.icon(componentIcon(spec))
+                                    ) {
+                                        session.addComponent(path, spec)?.let { key ->
+                                            state.select(path, key)
                                         }
-                                    },
-                                )
+                                    }
+                                },
                             )
-                        }
+                        )
                     }
                 }
             }

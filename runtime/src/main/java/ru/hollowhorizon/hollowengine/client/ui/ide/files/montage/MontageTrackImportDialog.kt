@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
 import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
+import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.toReadablePath
@@ -172,19 +173,19 @@ internal fun MontageTrackImportDialog(state: MontageEditorState, onClose: () -> 
     }
 }
 
-private fun resolveAnimAsset(idOrPath: String) = AnimationAssets.of(idOrPath.trim(), client = true) ?: runCatching {
+internal fun resolveAnimAsset(idOrPath: String) = AnimationAssets.of(idOrPath.trim(), client = true) ?: runCatching {
     val file = idOrPath.trim().fromReadablePath()
     if (file.isFile) AnimationFormat.read(file.readText()) else null
 }.getOrNull()
 
-private fun listAvailableAnimAssets(): List<String> = buildList {
+internal fun listAvailableAnimAssets(): List<String> = buildList {
     val manager = Minecraft.getInstance().resourceManager
     if (manager != null) {
         listOf("animations", "models", "montages", "prefabs").forEach { root ->
             runCatching {
                 manager.listResources(root) {
                     it.path.endsWith(".anim", ignoreCase = true) || it.path.endsWith(".montage", ignoreCase = true)
-                }.keys.forEach { add(it.toString()) }
+                }.keys.forEach { add(CompanionMeta.toHashReference(it.toString())) }
             }
         }
     }

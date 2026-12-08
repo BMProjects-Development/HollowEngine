@@ -16,14 +16,15 @@ fun TimelineSelectionFields(
     refresh: () -> Unit,
     keyframeExtras: @Composable () -> Unit = {},
 ) {
+    val keysRevision = controller.keysRevision
     val selectedKey = controller.selectedKeyframes.firstOrNull()
     val selectedCurve = selectedKey?.let { controller.curveOf(it) }
 
     when {
         selectedKey != null && selectedCurve != null -> {
-            KeyframeSection(controller, selectedKey, selectedCurve, refresh, keyframeExtras)
+            KeyframeSection(controller, selectedKey, selectedCurve, keysRevision, refresh, keyframeExtras)
             if (selectedCurve.spec.supportsCurveEditor) {
-                CurveSection(controller, selectedKey, selectedCurve, refresh)
+                CurveSection(controller, selectedKey, selectedCurve, keysRevision, refresh)
             }
             InspectorButton(
                 if (controller.selectedKeyframes.size == 1) TimelineLang.DELETE_KEY.lang
@@ -55,12 +56,14 @@ private fun KeyframeSection(
     controller: TimelineController,
     keyframe: Keyframe,
     curve: ChannelCurve,
+    keysRevision: Int,
     refresh: () -> Unit,
     extras: @Composable () -> Unit,
 ) {
     val count = controller.selectedKeyframes.size
     val title = if (count == 1) TimelineLang.KEYFRAME.lang else TimelineLang.KEYFRAMES.lang(count)
     Section(title) {
+        if (keysRevision < 0) return@Section
         Readonly(TimelineLang.CHANNEL.lang, channelPath(controller, curve))
         NumberRow(TimelineLang.TIME.lang, keyframe.time) { time ->
             controller.nudgeSelectedKeyframes(snapTimelineTime(time) - keyframe.time)
@@ -115,8 +118,10 @@ private fun CurveSection(
     controller: TimelineController,
     keyframe: Keyframe,
     curve: ChannelCurve,
+    keysRevision: Int,
     refresh: () -> Unit,
 ) {
+    if (keysRevision < 0) return
     val index = curve.keyframes.indexOfFirst { it === keyframe }
     val next = curve.keyframes.getOrNull(index + 1)
     val active = CurvePresets.match(keyframe, next)

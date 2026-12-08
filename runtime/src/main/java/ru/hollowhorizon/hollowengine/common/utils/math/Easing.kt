@@ -244,13 +244,12 @@ object Easing {
         return v0 * t * tt + v1 * tt + v2 * t + b
     }
 
+    fun smoothStep(low: Float, high: Float, x: Float): Float {
+        val nx = ((x - low) / (high - low)).clamp()
+        return nx * nx * (3 - 2 * nx)
+    }
 
     fun interface Easing {
         fun eased(input: Float): Float
     }
-}
-
-private fun smoothStep(low: Float, high: Float, x: Float): Float {
-    val nx = ((x - low) / (high - low)).clamp()
-    return nx * nx * (3 - 2 * nx)
 }

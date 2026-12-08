@@ -21,9 +21,9 @@ import java.util.UUID
 internal class MontageBoneGizmoTarget(
     private val session: MontageTimelineSession,
     private val boneNode: SceneObject,
-    private val boneName: String = if (boneNode.modelSource != null) boneNode.poseName else boneNode.name,
+    private val nodeKey: MontageNodeKey = session.nodeKeyFor(boneNode),
 ) : GizmoTarget {
-    private val startPose = session.bonePose(boneName)
+    private val startPose = session.bonePose(nodeKey)
     private val startLocal = TrsTransformF().set(boneNode.localTransform)
     private val parentWorldRotation = boneNode.parent?.let(::worldRotationOf) ?: QuatF.IDENTITY
     private val worldToParent = boneNode.parent?.worldTransform?.let { parentMatrix ->
@@ -43,27 +43,27 @@ internal class MontageBoneGizmoTarget(
                 val localPos =
                     worldToParent?.transform(values.translation, 1f, MutableVec3f()) ?: Vec3f(values.translation)
                 val nextOffset = startPose.position + (localPos - Vec3f(startLocal.translation))
-                session.editBone(boneName, NodeTrackProperty.POSITION, nextOffset)
+                session.editBone(nodeKey, NodeTrackProperty.POSITION, nextOffset)
             }
 
             GizmoEditMode.ROTATE -> {
                 val localRot = parentWorldRotation.conjugate() * values.rotation
                 val deltaRot = startLocal.rotation.conjugate() * localRot
                 val nextRot = MutableQuatF(startPose.rotation).mul(deltaRot).norm().eulerDegreesXyz()
-                session.editBone(boneName, NodeTrackProperty.ROTATION, nextRot)
+                session.editBone(nodeKey, NodeTrackProperty.ROTATION, nextRot)
             }
 
             GizmoEditMode.SCALE -> {
-                session.editBone(boneName, NodeTrackProperty.SCALE, Vec3f(values.scale))
+                session.editBone(nodeKey, NodeTrackProperty.SCALE, Vec3f(values.scale))
             }
         }
     }
 
     override fun restore() {
         if (SceneConstraintSolver.hasEffectiveConstraint(boneNode)) return
-        session.editBone(boneName, NodeTrackProperty.POSITION, startPose.position)
-        session.editBone(boneName, NodeTrackProperty.ROTATION, startPose.rotation.eulerDegreesXyz())
-        session.editBone(boneName, NodeTrackProperty.SCALE, startPose.scale)
+        session.editBone(nodeKey, NodeTrackProperty.POSITION, startPose.position)
+        session.editBone(nodeKey, NodeTrackProperty.ROTATION, startPose.rotation.eulerDegreesXyz())
+        session.editBone(nodeKey, NodeTrackProperty.SCALE, startPose.scale)
     }
 
     override val canReset: Boolean get() = !SceneConstraintSolver.hasEffectiveConstraint(boneNode)
@@ -71,9 +71,9 @@ internal class MontageBoneGizmoTarget(
     override fun reset(mode: GizmoEditMode): Boolean {
         if (SceneConstraintSolver.hasEffectiveConstraint(boneNode)) return false
         when (mode) {
-            GizmoEditMode.TRANSLATE -> session.editBone(boneName, NodeTrackProperty.POSITION, Vec3f.ZERO)
-            GizmoEditMode.ROTATE -> session.editBone(boneName, NodeTrackProperty.ROTATION, Vec3f.ZERO)
-            GizmoEditMode.SCALE -> session.editBone(boneName, NodeTrackProperty.SCALE, Vec3f.ONES)
+            GizmoEditMode.TRANSLATE -> session.editBone(nodeKey, NodeTrackProperty.POSITION, Vec3f.ZERO)
+            GizmoEditMode.ROTATE -> session.editBone(nodeKey, NodeTrackProperty.ROTATION, Vec3f.ZERO)
+            GizmoEditMode.SCALE -> session.editBone(nodeKey, NodeTrackProperty.SCALE, Vec3f.ONES)
         }
         return true
     }

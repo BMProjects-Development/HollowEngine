@@ -200,13 +200,14 @@ object EditorAssetRegistry {
         if ('.' in location.path) listOf(location) else listOf(location) + implicitSuffixes().map { location.withSuffix(it) }
 
     fun resolveLocalProjectFile(raw: String, rootDir: Path = DirectoryManager.HOLLOW_ENGINE): String? {
-        val direct = raw.replace('\\', '/').trimStart('/')
+        val expanded = CompanionMeta.expandHashReference(raw, ".anim", ".montage") ?: raw
+        val direct = expanded.replace('\\', '/').trimStart('/')
         if (direct.isNotEmpty() && ':' !in direct) {
             val resolved = runCatching { rootDir.resolve(direct) }.getOrNull()
             if (resolved != null && Files.isRegularFile(resolved)) return direct
         }
 
-        val location = ResourceLocation.tryParse(raw) ?: return null
+        val location = ResourceLocation.tryParse(expanded) ?: return null
         val candidates = ArrayList<String>(8)
         for (type in entries.values) {
             candidates.addAll(type.toLocalPaths(location))
@@ -280,7 +281,9 @@ object EditorAssetRegistry {
                     .forEach { file ->
                         val rel = rootDir.relativize(file).toString().replace('\\', '/')
                         val ref = pathToReference(rel)
-                        if (ref != null && ResourceLocation.tryParse(ref) != null) out.add(ref)
+                        if (ref != null && (ResourceLocation.tryParse(ref) != null ||
+                                CompanionMeta.expandHashReference(ref)?.let(ResourceLocation::tryParse) != null)
+                        ) out.add(ref)
                     }
             }
         }

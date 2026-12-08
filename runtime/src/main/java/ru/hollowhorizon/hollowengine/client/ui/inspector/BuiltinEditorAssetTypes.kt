@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
 import ru.hollowhorizon.hollowengine.common.colliders.ServerColliderAssets
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.AnimatorNbt
@@ -100,6 +101,25 @@ private object AnimationAssetType : EditorAssetType {
         runCatching { AnimationFormat.read(bytes.decodeToString()) }.onSuccess { asset ->
             AnimationAssets.put(context.reference, asset)
         }
+    }
+
+    override fun toReference(projectPath: String): String? {
+        val raw = when {
+            projectPath.startsWith("assets/") -> {
+                val withoutAssets = projectPath.removePrefix("assets/")
+                val namespace = withoutAssets.substringBefore('/', "")
+                val path = withoutAssets.substringAfter('/', "")
+                if (namespace.isNotEmpty() && path.isNotEmpty()) "$namespace:$path" else null
+            }
+
+            projectPath.startsWith(ScenePrefabs.PREFIX) -> ResourceLocation.tryBuild(
+                ScenePrefabs.sandboxNamespace,
+                projectPath,
+            )?.toString()
+
+            else -> null
+        } ?: return null
+        return CompanionMeta.toHashReference(raw)
     }
 
     override fun onLocalSaved(projectPath: String, reference: String?) {

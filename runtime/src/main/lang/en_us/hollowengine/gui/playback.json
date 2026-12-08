@@ -20,7 +20,7 @@
   "action_repeat": "Repeat",
   "action_jump": "Jump to event",
   "condition": "If",
-  "condition_hint": "An expression in the file's language; an empty one always holds. A montage asks it on the server, of the entity it plays on; an effect asks it on the client, of the data of its handle.",
+  "condition_hint": "An expression in the file's language; an empty one always holds. An animation asks it on the server, of the entity it plays on; an effect asks it on the client, of the data of its handle.",
   "jump_event": "Event",
   "add_rule": "Add rule",
   "remove_rule": "Remove rule",

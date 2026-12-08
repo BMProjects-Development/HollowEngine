@@ -27,7 +27,7 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
-import ru.hollowhorizon.hollowengine.common.animation.AnimationMoment
+import ru.hollowhorizon.hollowengine.common.animation.AnimationNla
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.writeProjectFile
@@ -36,6 +36,7 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriver
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import java.nio.file.Files
 import java.nio.file.Path
@@ -75,6 +76,7 @@ internal class SceneAnimationHost(
         private set
 
     var playbackPick by mutableStateOf<PlaybackPick?>(null)
+    var clipPickId by mutableStateOf<String?>(null)
 
     val hasActiveTimeline: Boolean get() = session != null
 
@@ -149,6 +151,7 @@ internal class SceneAnimationHost(
     fun select(option: SceneAnimOption?) {
         saveIfModified()
         playbackPick = null
+        clipPickId = null
         detachPreviewAnimator()
         if (option == null) {
             activeOption = null
@@ -162,9 +165,12 @@ internal class SceneAnimationHost(
                 ?.toByteArray(Charsets.UTF_8) ?: AnimationFormat.write(AnimationAsset(duration = 5f))
                 .toByteArray(Charsets.UTF_8)
 
-        val doc = HollowIdeAnimationDocument(bytes, locked = option.filePath == null)
-        val nextSession = MontageTimelineSession(doc) { preview.displayRoot(prefabDocument.root) }.apply {
-            onPick = { pick -> playbackPick = if (pick is MontagePick.Playback) pick.pick else null }
+        val doc = HollowIdeAnimationDocument(bytes, locked = option.filePath == null, history = prefabDocument.history)
+        val nextSession = MontageTimelineSession(doc, selfIdProvider = { option.animId }) { preview.displayRoot(prefabDocument.root) }.apply {
+            onPick = { pick ->
+                playbackPick = if (pick is MontagePick.Playback) pick.pick else null
+                clipPickId = if (pick is MontagePick.Clip) pick.id else null
+            }
             playback.condition = { source ->
                 evalContext.data = preview.data
                 AnimatorExpressionEvaluator.condition(source, evalContext)
@@ -378,9 +384,10 @@ internal class SceneAnimationHost(
         seenIds: MutableSet<String>,
         discovered: MutableList<SceneAnimOption>,
     ) {
-        if (animId.isBlank() || '#' in animId || !seenIds.add(animId)) return
+        if (animId.isBlank() || !seenIds.add(animId)) return
+        if ('#' in animId && CompanionMeta.expandHashReference(animId, ".anim", ".montage") == null) return
         discovered += SceneAnimOption(
-            label = animId.substringAfterLast('/').removeSuffix(".anim"),
+            label = animId.substringAfter('#').substringAfterLast('/').removeSuffix(".anim").removeSuffix(".montage"),
             filePath = resolveLocalProjectPath(animId, ".anim", ".montage"),
             animId = animId,
             isCompanion = false,
@@ -395,7 +402,8 @@ internal class SceneAnimationHost(
     }
 
     private fun resolveLocalProjectPath(assetId: String, vararg extensions: String): String? {
-        val loc = ResourceLocation.tryParse(assetId) ?: return null
+        val expanded = CompanionMeta.expandHashReference(assetId, *extensions) ?: assetId
+        val loc = ResourceLocation.tryParse(expanded) ?: return null
         val pathWithExt = if (extensions.any { loc.path.endsWith(it, ignoreCase = true) }) {
             loc.path
         } else {
@@ -417,9 +425,21 @@ internal class SceneAnimationHost(
         override fun sample(target: PoseTarget, context: AnimatorEvaluationContext): LayerPose {
             val activeSession = session ?: return LayerPose(AnimationPose())
             val doc = document ?: return LayerPose(AnimationPose())
+            val root = target.root
+            if (root != null && !root.isRemoved && !root.scene.isClosed) {
+                root.scene.poseEngineOrNull?.activeModels?.forEach { subModel ->
+                    if (subModel.isMounted && subModel.root !== root && subModel.root.isInBranch(root)) {
+                        val subDriver = subModel.root.poseDriverOrNull()
+                        if (subDriver == null || subDriver.pipeline.isEmpty) {
+                            subModel.prepareInstance()?.resetPose()
+                            subModel.onPosed()
+                        }
+                    }
+                }
+            }
             val animation = activeSession.withHeldMontage(doc.montage)
             val time = activeSession.timeline.currentTime.coerceIn(0f, animation.duration)
-            context.animations += AnimationMoment(animation, time, 1f)
+            AnimationNla.collectMoments(animation, time, 1f, target, context.isClientSide, context.animations)
             return LayerPose(
                 AuthoredAnimationClip("preview", animation).samplePose(target, time, target.poseNodesByIndex.keys),
             )

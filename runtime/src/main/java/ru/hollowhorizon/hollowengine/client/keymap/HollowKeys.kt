@@ -82,6 +82,13 @@ object HollowKeys {
     val DRAG_PAN = drag("timeline.drag_pan", TIMELINE, HollowKeyChord.mouse(GLFW.GLFW_MOUSE_BUTTON_MIDDLE))
     val DRAG_ZOOM = drag("timeline.drag_zoom", TIMELINE, HollowKeyChord.mouse(GLFW.GLFW_MOUSE_BUTTON_MIDDLE, CONTROL))
     val FREE_MOVE = hold("timeline.free_move", TIMELINE, key(GLFW.GLFW_KEY_LEFT_ALT), key(GLFW.GLFW_KEY_RIGHT_ALT))
+    val TIMELINE_MOVE = action("timeline.move", TIMELINE, key(GLFW.GLFW_KEY_T), key(GLFW.GLFW_KEY_G))
+    val TIMELINE_SLIP = action("timeline.slip", TIMELINE, key(GLFW.GLFW_KEY_R))
+    val TIMELINE_STRETCH = action("timeline.stretch", TIMELINE, key(GLFW.GLFW_KEY_S))
+    val TIMELINE_TIME_STRETCH =
+        hold("timeline.time_stretch", TIMELINE, key(GLFW.GLFW_KEY_LEFT_SHIFT), key(GLFW.GLFW_KEY_RIGHT_SHIFT))
+    val TIMELINE_OPEN_SOURCE =
+        drag("timeline.open_source", TIMELINE, HollowKeyChord.mouse(GLFW.GLFW_MOUSE_BUTTON_LEFT, CONTROL))
 
     // 3D views
     val GRAB = action("viewport.grab", VIEWPORT, key(GLFW.GLFW_KEY_G))

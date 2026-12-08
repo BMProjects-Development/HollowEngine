@@ -167,8 +167,10 @@ fun TimelineDock(keyboardActive: Boolean = true) {
             id = "timeline-${target.id}-${controller.selectionKey()}",
             title = TimelineLang.PROPERTIES.lang,
             icon = CutsceneIcon,
+            history = controller.history,
         ) {
             revision.value
+            controller.keysRevision
             val inspector = target.inspector
             if (inspector != null) inspector(refresh) else TimelineSelectionFields(controller, refresh)
         }

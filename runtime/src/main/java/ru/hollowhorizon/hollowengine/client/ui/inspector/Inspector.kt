@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.inspector
 
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
+import ru.hollowhorizon.hollowengine.client.history.UndoKeys
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.scroll.rememberScrollState
@@ -87,7 +88,12 @@ fun InspectorPanel(
     Column(
         id = "inspector-panel",
         tags = listOf("insp-panel"),
-        modifier = styled.scrollable(horizontal = false, state = scroll),
+        modifier = styled.scrollable(horizontal = false, state = scroll).focusScope().onKeyInput { input ->
+            val history = target?.history
+            if (!input.repeat && history != null && UndoKeys.handle(history, input.key, input.modifiers)) {
+                input.consume()
+            }
+        },
     ) {
         if (leading != null || trailing != null || target != null) {
             Row(tags = listOf("insp-head")) {

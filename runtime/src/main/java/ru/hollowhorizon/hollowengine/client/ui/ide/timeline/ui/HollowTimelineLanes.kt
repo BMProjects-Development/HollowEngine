@@ -7,6 +7,8 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
+import ru.hollowhorizon.hollowengine.client.ui.shape.GenericShape
+import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
@@ -24,9 +26,11 @@ internal fun TimelineLanes(
     pxPerSec: Float,
     contentWidth: Float,
     contentHeight: Float,
+    viewportHeight: Float,
     rowsHeight: Float,
     visibleTimes: ClosedFloatingPointRange<Float>,
     scroll: UiScrollHandle,
+    segmentTransforms: SegmentTransformHost,
     refresh: () -> Unit,
 ) {
     var menu by remember { mutableStateOf<TimelineMenuState?>(null) }
@@ -35,6 +39,11 @@ internal fun TimelineLanes(
 
     val canvas = object : LaneCanvas {
         override fun onPress(event: UiEvent, row: TimelineRow) {
+            if (segmentTransforms.click(event.button)) {
+                event.consume()
+                refresh()
+                return
+            }
             if (event.isRightButton() || event.isMiddleButton()) {
                 marquee = null
                 pan.begin(event, controller, scroll, 0f)
@@ -50,6 +59,12 @@ internal fun TimelineLanes(
         }
 
         override fun onDrag(event: UiEvent, row: TimelineRow) {
+            if (segmentTransforms.isActive) {
+                segmentTransforms.trackPointer(event.contentX())
+                event.consume()
+                refresh()
+                return
+            }
             if (event.isRightButton() || event.isMiddleButton()) {
                 if (!pan.advance(event)) return
                 scroll.scrollTo(
@@ -67,6 +82,7 @@ internal fun TimelineLanes(
         }
 
         override fun onRelease(event: UiEvent, row: TimelineRow) {
+            if (segmentTransforms.isActive) return
             if (event.isRightButton()) {
                 if (pan.release()) {
                     val time = controller.timelineTimeAt(pan.pressLocalX, pxPerSec)
@@ -77,20 +93,36 @@ internal fun TimelineLanes(
             }
             val band = marquee ?: return
             marquee = null
-            if (band.isDrag) controller.select(keysInMarquee(controller, rows, pxPerSec, band), additive = band.additive)
+            if (band.isDrag) {
+                val pickedKeys = keysInMarquee(controller, rows, pxPerSec, band)
+                val pickedSegments = segmentsInMarquee(controller, rows, pxPerSec, band)
+                if (pickedKeys.isNotEmpty()) {
+                    controller.select(pickedKeys, additive = band.additive)
+                } else if (pickedSegments.isNotEmpty()) {
+                    controller.selectSegments(pickedSegments, additive = band.additive)
+                }
+            }
             refresh()
         }
     }
 
+    val keysRevision = controller.keysRevision
+    val drawnRows = visibleRows(rows, scroll.offsetY, viewportHeight)
+    val surfaceHeight = maxOf(contentHeight, viewportHeight).coerceAtLeast(1f)
+    segmentTransforms.viewport = scroll.viewport
+    TrackDopePointer(segmentTransforms)
+    DopePointerWrap(segmentTransforms, scroll)
     Box(
         id = LaneContentId,
-        modifier = Modifier.size(contentWidth.px, contentHeight.coerceAtLeast(1f).px).panOnDrag(controller, scroll, refresh),
+        modifier = Modifier.size(contentWidth.px, surfaceHeight.px).onPlaced { segmentTransforms.content = it }
+            .panOnDrag(controller, scroll, refresh),
     ) {
-        rows.forEach { row ->
+        drawnRows.forEach { row ->
             key(row.id) {
                 TimelineLane(
                     row,
                     controller,
+                    keysRevision,
                     pxPerSec,
                     contentWidth,
                     visibleTimes,
@@ -109,6 +141,16 @@ internal fun TimelineLanes(
         WorkAreaShade(controller, pxPerSec, contentWidth, rowsHeight)
         MarqueeOverlay(marquee)
         Playhead(controller, pxPerSec, rowsHeight)
+        if (segmentTransforms.isActive) {
+            DopeTransformLayer(
+                host = segmentTransforms,
+                width = contentWidth,
+                height = surfaceHeight,
+                scrollX = scroll.offsetX,
+                scrollY = scroll.offsetY,
+                refresh = refresh,
+            )
+        }
     }
 
     menu?.let { state ->
@@ -133,10 +175,39 @@ private fun keysInMarquee(
     pxPerSec: Float,
     marquee: TimelineMarquee,
 ): List<Keyframe> = rows.filter { it.kind != TimelineRowKind.SEGMENTS && !it.locked }.flatMap { row ->
-        val curve = row.curve ?: return@flatMap emptyList()
-        val y = row.y - TimelineRulerHeight + row.height * 0.5f
-        curve.keyframes.filter { key -> marquee.contains(controller.timeX(key.time, pxPerSec), y) }
+    val curve = row.curve ?: return@flatMap emptyList()
+    val y = row.y - TimelineRulerHeight + row.height * 0.5f
+    curve.keyframes.filter { key -> marquee.contains(controller.timeX(key.time, pxPerSec), y) }
+}
+
+internal fun segmentsInMarquee(
+    controller: TimelineController,
+    rows: List<TimelineRow>,
+    pxPerSec: Float,
+    marquee: TimelineMarquee,
+): List<TimelineController.SegmentPick> {
+    val left = minOf(marquee.fromX, marquee.toX)
+    val right = maxOf(marquee.fromX, marquee.toX)
+    val top = minOf(marquee.fromY, marquee.toY)
+    val bottom = maxOf(marquee.fromY, marquee.toY)
+    val result = ArrayList<TimelineController.SegmentPick>()
+    rows.filter { it.kind == TimelineRowKind.SEGMENTS && !it.locked }.forEach { row ->
+        val lane = row.lane ?: return@forEach
+        val levels = lane.levels()
+        val rowTop = row.y - TimelineRulerHeight
+        lane.segments.forEach { segment ->
+            val level = levels[segment] ?: 0
+            val segLeft = controller.timeX(segment.start, pxPerSec)
+            val segRight = if (lane.markers) segLeft + 10f else segLeft + (segment.length * pxPerSec).coerceAtLeast(4f)
+            val segTop = rowTop + level * TimelineSegmentRowHeight + 2f
+            val segBottom = segTop + (TimelineSegmentRowHeight - 4f)
+            if (segRight >= left && segLeft <= right && segBottom >= top && segTop <= bottom) {
+                result += TimelineController.SegmentPick(lane, segment)
+            }
+        }
     }
+    return result
+}
 
 internal class TimelineMenuState(
     val x: Float,
@@ -188,6 +259,7 @@ internal fun Modifier.panOnDrag(controller: TimelineController, scroll: UiScroll
 private fun TimelineLane(
     row: TimelineRow,
     controller: TimelineController,
+    keysRevision: Int,
     pxPerSec: Float,
     contentWidth: Float,
     visibleTimes: ClosedFloatingPointRange<Float>,
@@ -234,7 +306,7 @@ private fun TimelineLane(
             } ?: halfSize
             key(keyframe) {
                 TimelineKeyframe(
-                    keyframe, keys, curve, row, controller, pxPerSec,
+                    keyframe, keysRevision, keys, curve, row, controller, pxPerSec,
                     leftHalfWidth, rightHalfWidth, refresh, onContextMenu,
                 )
             }
@@ -245,6 +317,7 @@ private fun TimelineLane(
 @Composable
 private fun TimelineKeyframe(
     keyframe: Keyframe,
+    keysRevision: Int,
     keys: List<Keyframe>,
     curve: ChannelCurve,
     row: TimelineRow,
@@ -255,6 +328,7 @@ private fun TimelineKeyframe(
     refresh: () -> Unit,
     onContextMenu: (UiEvent, ChannelCurve?, Float) -> Unit,
 ) {
+    if (keysRevision < 0) return
     val selected = controller.isSelected(keyframe)
     val color = keyframeColor(row.color?.toUiColor() ?: TimelineColors.Blue, selected, row.visible)
     val halfSize = TimelineKeyframeSize * 0.5f
@@ -388,8 +462,8 @@ internal fun WorkAreaShade(controller: TimelineController, pxPerSec: Float, cont
     val x = controller.timeX(controller.workAreaEnd, pxPerSec)
     if (x >= contentWidth) return
     Box(
-        modifier = Modifier.position(x.px, 0.px).size((contentWidth - x).px, shadeHeight)
-            .background(OutsideWorkArea).inputTransparent(),
+        modifier = Modifier.position(x.px, 0.px).size((contentWidth - x).px, shadeHeight).background(OutsideWorkArea)
+            .inputTransparent(),
     )
 }
 
@@ -407,62 +481,90 @@ internal fun TimelineContextMenu(
     val hasSelection = controller.selectedKeyframes.isNotEmpty()
     val hasCurveSelection = controller.canEditSelectedCurves
 
-    val items = when {
-        state.locked -> emptyList()
-        state.lane != null -> state.lane.menu?.invoke(state.time, state.segment).orEmpty()
-
-        showPresets && presetCategory != null -> CurvePresets.of(presetCategory!!).map { preset ->
-            UiDropdownItem(preset.name) {
-                controller.applyPreset(preset)
-                refresh()
-            }
+    val items = buildList list@{
+        if (state.locked) return@list
+        if (state.lane != null) {
+            addAll(state.lane.menu?.invoke(state.time, state.segment).orEmpty())
+            return@list
         }
-
-        showPresets -> CurvePresets.categories.map { category ->
-            UiDropdownItem(category, closeOnClick = false) { presetCategory = category }
-        }
-
-        else -> buildList {
-            val curve = state.curve
-            if (curve != null && !state.locked) {
-                add(UiDropdownItem(TimelineLang.ADD_KEYFRAME.lang, mark = UiMenuParts.icon(PulseIcon)) {
-                    controller.edit(TimelineEdits.ADD_KEY) {
-                        controller.setKey(curve, state.time, curve.valueAt(state.time, 0f))
-                    }
+        if (showPresets && presetCategory != null) {
+            addAll(CurvePresets.of(presetCategory!!).map { preset ->
+                UiDropdownItem(preset.name) {
+                    controller.applyPreset(preset)
                     refresh()
-                })
-            }
-            add(
-                UiDropdownItem(
-                    TimelineLang.CURVE_PRESET.lang,
-                    mark = UiMenuParts.icon(PresetIcon),
-                    enabled = hasCurveSelection,
-                    closeOnClick = false,
-                ) { showPresets = true })
-            add(UiDropdownItem(TimelineLang.SMOOTH_SELECTED.lang, mark = UiMenuParts.icon(GraphIcon), enabled = hasCurveSelection) {
+                }
+            })
+            return@list
+        }
+
+        if (showPresets) {
+            addAll(CurvePresets.categories.map { category ->
+                UiDropdownItem(category, closeOnClick = false) { presetCategory = category }
+            })
+            return@list
+        }
+
+        val curve = state.curve
+        if (curve != null) {
+            add(UiDropdownItem(TimelineLang.ADD_KEYFRAME.lang, mark = UiMenuParts.icon(PulseIcon)) {
+                controller.edit(TimelineEdits.ADD_KEY) {
+                    controller.setKey(curve, state.time, curve.valueAt(state.time, 0f))
+                }
+                refresh()
+            })
+        }
+
+        add(
+            UiDropdownItem(
+                TimelineLang.CURVE_PRESET.lang, mark = UiMenuParts.icon(PresetIcon),
+                enabled = hasCurveSelection, closeOnClick = false
+            ) { showPresets = true })
+        add(
+            UiDropdownItem(
+                TimelineLang.SMOOTH_SELECTED.lang,
+                mark = UiMenuParts.icon(GraphIcon),
+                enabled = hasCurveSelection
+            ) {
                 controller.smoothSelectedKeyframes()
                 refresh()
             })
-            add(UiDropdownItem(TimelineLang.COPY_SELECTED.lang, mark = UiMenuParts.icon(CopyIcon), enabled = hasSelection) {
+        add(
+            UiDropdownItem(
+                TimelineLang.COPY_SELECTED.lang,
+                mark = UiMenuParts.icon(CopyIcon),
+                enabled = hasSelection
+            ) {
                 controller.copySelectedKeyframes()
                 refresh()
             })
-            add(UiDropdownItem(TimelineLang.CUT_SELECTED.lang, mark = UiMenuParts.icon(CutIcon), enabled = hasSelection) {
+        add(
+            UiDropdownItem(
+                TimelineLang.CUT_SELECTED.lang,
+                mark = UiMenuParts.icon(CutIcon),
+                enabled = hasSelection
+            ) {
                 controller.cutSelectedKeyframes()
                 refresh()
             })
-            add(UiDropdownItem(TimelineLang.PASTE.lang, mark = UiMenuParts.icon(PasteIcon), enabled = controller.canPaste) {
+        add(
+            UiDropdownItem(
+                TimelineLang.PASTE.lang,
+                mark = UiMenuParts.icon(PasteIcon),
+                enabled = controller.canPaste
+            ) {
                 controller.pasteKeyframes(state.time)
                 refresh()
             })
-            add(UiDropdownItem(TimelineLang.DELETE_SELECTED.lang, mark = UiMenuParts.icon(RemoveIcon), enabled = hasSelection) {
+        add(
+            UiDropdownItem(
+                TimelineLang.DELETE_SELECTED.lang,
+                mark = UiMenuParts.icon(RemoveIcon),
+                enabled = hasSelection
+            ) {
                 controller.deleteSelectedKeyframes()
                 refresh()
             })
-        }
-    }
-
-    if (items.isEmpty()) {
+    }.ifEmpty {
         onClose()
         return
     }
@@ -482,3 +584,65 @@ private const val RemoveIcon = "hollowengine:textures/gui/icons/timeline/delete.
 private const val CopyIcon = "hollowengine:textures/gui/icons/timeline/copy.svg"
 private const val CutIcon = "hollowengine:textures/gui/icons/timeline/cut.svg"
 private const val PasteIcon = "hollowengine:textures/gui/icons/timeline/paste.svg"
+
+@Composable
+private fun TrackDopePointer(host: SegmentTransformHost) {
+    val pointer = LocalPointer.current
+    SideEffect {
+        host.pointerX = pointer.x
+        host.pointerY = pointer.y
+    }
+}
+
+@Composable
+private fun DopePointerWrap(host: SegmentTransformHost, scroll: UiScrollHandle) {
+    val wrap = LocalUiPointerWrap.current ?: return
+    val active = host.isActive
+    DisposableEffect(active) {
+        if (active) wrap.hold(scroll.viewport, host.pointerX, host.pointerY, host.onWrap)
+        onDispose { wrap.release(host.onWrap) }
+    }
+}
+
+@Composable
+private fun DopeTransformLayer(
+    host: SegmentTransformHost,
+    width: Float,
+    height: Float,
+    scrollX: Float,
+    scrollY: Float,
+    refresh: () -> Unit,
+) {
+    val pivotX = host.scalePivotX
+    val pointerX = host.currentPointerContentX
+    Box(
+        id = "timeline-dope-transform",
+        mode = UiBoxMode.STACK,
+        modifier = Modifier.position(0.px, 0.px).size(width.px, height.coerceAtLeast(1f).px)
+            .input(hoverable = true, clickable = true).onHover { event ->
+                host.move(event.localX)
+                refresh()
+            }.onPress { event ->
+                host.click(event.button)
+                event.consume()
+                refresh()
+            }.drawBehind(key = listOf(pivotX, pointerX, host.activeMode, height)) {
+                if (pivotX != null) {
+                    val line = GenericShape {
+                        moveTo(pivotX, 0f)
+                        lineTo(pivotX, height.coerceAtLeast(1f))
+                    }
+                    drawShape(line, UiPaint.Color(TimelineColors.Muted.withAlpha(0.6f)), UiDrawStyle.Stroke(1f))
+                }
+            },
+    ) {
+        host.readoutText()?.let { badge ->
+            Text(
+                badge,
+                modifier = Modifier.position((scrollX + 8f).px, (scrollY + 6f).px).padding(6.px, 2.px)
+                    .background(UiColor(0.08f, 0.09f, 0.12f, 0.9f)).border(1.px, TimelineColors.Accent, radius = 3f)
+                    .fontSize(9f).foreground(TimelineColors.Text).inputTransparent(),
+            )
+        }
+    }
+}

@@ -7,18 +7,25 @@ import androidx.compose.runtime.setValue
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxDrivenValue
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackLanes
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackParts
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackPick
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineLang
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
+import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.decals.Decal
-import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.models.ComponentFields
+import ru.hollowhorizon.hollowengine.common.models.IkChain
+import ru.hollowhorizon.hollowengine.common.models.modelSource
+import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -26,14 +33,6 @@ import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
-import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
-import ru.hollowhorizon.hollowengine.common.animation.AnimationSceneOp
-import ru.hollowhorizon.hollowengine.common.animation.AnimationWindow
-import ru.hollowhorizon.hollowengine.common.animation.CurveKey
-import ru.hollowhorizon.hollowengine.common.animation.NodeAnimationTrack
-import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
-import ru.hollowhorizon.hollowengine.common.animation.PropertyAnimationTrack
-import ru.hollowhorizon.hollowengine.common.animation.TrackCurve
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import java.util.*
 import kotlin.math.abs
@@ -59,6 +58,33 @@ internal data class MontageComponentKey(
     fun storageKey(): String = "${pathKey()}|$id"
 }
 
+internal data class MontageNodeKey(
+    val path: List<ScenePathSegment>,
+    val name: String,
+) {
+    fun storageKey(): String = if (path.isEmpty()) name else path.joinToString("/") { "${it.name}#${it.occurrence}" }
+
+    companion object {
+        fun ofName(name: String): MontageNodeKey = MontageNodeKey(emptyList(), name)
+
+        fun ofTrack(track: NodeAnimationTrack): MontageNodeKey =
+            MontageNodeKey(track.path, track.node.ifBlank { track.path.lastOrNull()?.name.orEmpty() })
+
+        fun parse(storage: String): MontageNodeKey {
+            if ('#' !in storage && '/' !in storage) return MontageNodeKey(emptyList(), storage)
+            val segments = storage.split('/').mapNotNull { part ->
+                val hash = part.lastIndexOf('#')
+                if (hash <= 0) return@mapNotNull null
+                val segName = part.substring(0, hash)
+                val occ = part.substring(hash + 1).toIntOrNull() ?: 1
+                ScenePathSegment(segName, occ)
+            }
+            return if (segments.isEmpty()) MontageNodeKey(emptyList(), storage)
+            else MontageNodeKey(segments, segments.last().name)
+        }
+    }
+}
+
 internal data class MontageComponentEntry(
     val key: MontageComponentKey,
     val spec: Any,
@@ -70,16 +96,25 @@ internal data class MontageComponentEntry(
 internal sealed interface MontagePick {
     data class Playback(val pick: PlaybackPick) : MontagePick
     data class Component(val key: MontageComponentKey) : MontagePick
+    data class Clip(val id: String) : MontagePick
 }
 
 internal class MontageTimelineSession(
     private val document: HollowIdeAnimationDocument,
+    private val selfIdProvider: () -> String? = { null },
     private val sceneRoot: () -> SceneObject?,
 ) : TrackListing {
     val timeline = TimelineController(document.history)
 
     /** Told when the author picks a block or a marker, or lets go of it. */
     var onPick: ((MontagePick?) -> Unit)? = null
+
+    val clipLane = SegmentLane(
+        id = "nla-clips",
+        name = montageText("lane_clips"),
+        arranged = true,
+        exclusive = false,
+    )
 
     /** The events and sections of the animation, on lanes of their own. */
     val playback = PlaybackLanes(
@@ -96,6 +131,7 @@ internal class MontageTimelineSession(
         },
     )
     private val windows = HashMap<MontageComponentKey, SegmentLane>()
+    private val objectClipLanes = LinkedHashMap<List<ScenePathSegment>, SegmentLane>()
     private val fieldTargets = HashMap<String, Pair<MontageComponentKey, String>>()
 
     /** Fields the author asked to animate, as property ids; with keys or without. */
@@ -109,7 +145,22 @@ internal class MontageTimelineSession(
     private var selection: Set<String> = emptySet()
     private var pickedGroup: String? = null
     private var onlySelectedState by mutableStateOf(false)
+    private var activeScopeState by mutableStateOf(TrackListing.ALL_SCOPE)
     private var showAllActive = false
+
+    override val scopes: List<TrackScopeOption> = listOf(
+        TrackScopeOption(TrackListing.ALL_SCOPE, TimelineLang.TRACKS_SCOPE_ALL),
+        TrackScopeOption(SCOPE_CLIPS, TimelineLang.TRACKS_SCOPE_CLIPS),
+        TrackScopeOption(SCOPE_BONES, TimelineLang.TRACKS_SCOPE_BONES),
+        TrackScopeOption(SCOPE_COMPONENTS, TimelineLang.TRACKS_SCOPE_COMPONENTS),
+    )
+
+    override var activeScope: String
+        get() = activeScopeState
+        set(value) {
+            activeScopeState = value
+            applyListing()
+        }
 
     override var onlySelected: Boolean
         get() = onlySelectedState
@@ -123,8 +174,8 @@ internal class MontageTimelineSession(
      * What the author changed in the preview without recording keys: shown over the tracks until the playhead moves
      * or the timeline plays, when the tracks have the say again, as in any animation editor. Keys put it in for good.
      */
-    private val heldBones = mutableStateMapOf<String, BonePoseOffset>()
-    private val heldVisibility = mutableStateMapOf<String, Boolean>()
+    private val heldBones = mutableStateMapOf<MontageNodeKey, BonePoseOffset>()
+    private val heldVisibility = mutableStateMapOf<MontageNodeKey, Boolean>()
     private val heldFields = mutableStateMapOf<MontageComponentKey, Pair<Any, Set<String>>>()
     private var heldAt by mutableStateOf(Float.NaN)
 
@@ -145,8 +196,8 @@ internal class MontageTimelineSession(
     )
 
     private data class Held(
-        val bones: Map<String, BonePoseOffset>,
-        val visibility: Map<String, Boolean>,
+        val bones: Map<MontageNodeKey, BonePoseOffset>,
+        val visibility: Map<MontageNodeKey, Boolean>,
         val fields: Map<MontageComponentKey, Pair<Any, Set<String>>>,
     )
 
@@ -179,10 +230,17 @@ internal class MontageTimelineSession(
         timeline.onHideLane = { lane -> lane.isListed = false }
 
         playback.onPick = { pick -> onPick?.invoke(pick?.let(MontagePick::Playback)) }
+        clipLane.onSelect = { segment -> onPick?.invoke(segment?.let { MontagePick.Clip(it.id) }) }
+        clipLane.onEdit = ::onClipSegmentEdited
+        clipLane.menu = { time, segment -> buildClipContextMenu(this, time, segment?.id) }
+        timeline.segmentActions = MontageSegmentActions()
         timeline.listing = this
+        timeline.lanes += clipLane
         timeline.lanes += playback.lanes
         timeline.advance = playback::advance
     }
+
+    private var clipClipboard: List<AnimationClipPlacement> = emptyList()
 
     /** The group of each component and bone, by the key [touched] keeps it under. */
     private val groupKeys = HashMap<TrackGroup, String>()
@@ -205,13 +263,14 @@ internal class MontageTimelineSession(
         suppressCommit = true
         timeline.groups.clear()
         windows.clear()
+        objectClipLanes.clear()
         groupKeys.clear()
         fieldTargets.clear()
 
         entries.forEach { entry ->
             val animatable = ComponentFields.animatable(entry.spec)
             if (!entry.owned && animatable.isEmpty()) return@forEach
-            val path = listOf(componentGroupLabel(entry.key, entry.spec))
+            val path = componentGroupPath(entry.key, entry.spec)
             val group = timeline.group(path)
             groupKeys[group] = componentKey(entry.key)
             if (entry.owned) group.lanes += windowLane(entry.key)
@@ -231,6 +290,8 @@ internal class MontageTimelineSession(
         }
 
         bonesShown().forEach { bone -> addBone(bone) }
+        addObjectClipLanes()
+        addClipWeightsGroup()
 
         signature = signatureOf(entries)
         builtFor = document.revision
@@ -374,17 +435,36 @@ internal class MontageTimelineSession(
         }
     }
 
-    private fun addBone(bone: String) {
-        val path = listOf("${montageText("bone")} ($bone)")
-        val group = timeline.group(path)
-        groupKeys[group] = boneKey(bone)
+    fun nodeKeyFor(path: List<ScenePathSegment>, fallbackName: String = ""): MontageNodeKey {
+        val name = path.lastOrNull()?.name ?: fallbackName
+        if (path.isEmpty()) return MontageNodeKey.ofName(name)
+        val insideNestedModel = enclosingNestedActorName(path) != null
+        if (!insideNestedModel && montage.nodes.any { it.path.isEmpty() && it.node == name }) {
+            return MontageNodeKey.ofName(name)
+        }
+        return MontageNodeKey(path, name)
+    }
+
+    fun nodeKeyFor(node: SceneObject, rootOverride: SceneObject? = currentSceneRoot()): MontageNodeKey {
+        val fallbackName = if (node.modelSource != null) node.poseName else node.name
+        val root = rootOverride?.takeUnless { it.isRemoved || it.scene.isClosed }
+        if (root == null || node === root) return MontageNodeKey.ofName(fallbackName)
+        val path = PrefabOpEditor.relativePath(root, node)
+        return nodeKeyFor(path, fallbackName)
+    }
+
+    private fun addBone(nodeKey: MontageNodeKey) {
+        if (propertyOf(boneId(nodeKey, NodeTrackProperty.POSITION)) != null) return
+        val groupPath = nodeGroupPath(nodeKey)
+        val group = timeline.group(groupPath)
+        groupKeys[group] = boneKey(nodeKey)
         NodeTrackProperty.entries.forEach { property ->
             if (property == NodeTrackProperty.WEIGHTS) return@forEach
             val rest = property.rest
-            val id = boneId(bone, property)
+            val id = boneId(nodeKey, property)
             val name = montageText("bone_${property.name.lowercase()}")
             val track = timeline.addProperty(
-                path,
+                groupPath,
                 when (property) {
                     NodeTrackProperty.ENABLED -> AnimProperty(id, name, TogglePropertyType, rest)
                     NodeTrackProperty.ROTATION -> AnimProperty(
@@ -394,24 +474,27 @@ internal class MontageTimelineSession(
                     else -> AnimProperty(id, name, TranslationPropertyType(), Vec3f(rest, rest, rest))
                 },
             )
-            fill(track, montage.nodes.firstOrNull { it.node == bone && it.property == property }?.curves)
+            fill(
+                track,
+                montage.nodes.firstOrNull { MontageNodeKey.ofTrack(it) == nodeKey && it.property == property }?.curves,
+            )
         }
     }
 
-    /** Whether [bone] is enabled in the montage at the playhead. */
-    fun isBoneShown(bone: String): Boolean {
-        if (holding) heldVisibility[bone]?.let { return it }
-        val track = propertyOf(boneId(bone, NodeTrackProperty.ENABLED)) ?: return true
+    /** Whether [nodeKey] is enabled in the animation at the playhead. */
+    fun isBoneShown(nodeKey: MontageNodeKey): Boolean {
+        if (holding) heldVisibility[nodeKey]?.let { return it }
+        val track = propertyOf(boneId(nodeKey, NodeTrackProperty.ENABLED)) ?: return true
         @Suppress("UNCHECKED_CAST") return (track as AnimProperty<Float>).valueAt(timeline.currentTime) >= 0.5f
     }
 
-    /** Keys whether [bone] is enabled at the playhead. */
-    fun keyBoneShown(bone: String, shown: Boolean) {
+    /** Keys whether [nodeKey] is enabled at the playhead. */
+    fun keyBoneShown(nodeKey: MontageNodeKey, shown: Boolean) {
         if (!timeline.isRecording) return
-        touchBone(bone)
-        val track = propertyOf(boneId(bone, NodeTrackProperty.ENABLED)) ?: return
-        heldVisibility.remove(bone)
-        val was = if (isBoneShown(bone)) 1f else 0f
+        touchBone(nodeKey)
+        val track = propertyOf(boneId(nodeKey, NodeTrackProperty.ENABLED)) ?: return
+        heldVisibility.remove(nodeKey)
+        val was = if (isBoneShown(nodeKey)) 1f else 0f
         val now = if (shown) 1f else 0f
         if (was == now) return
         pinned += track.id
@@ -435,10 +518,10 @@ internal class MontageTimelineSession(
         components: Collection<MontageComponentKey>,
         selectedComponent: MontageComponentKey? = null,
     ) {
-        val bone = path.lastOrNull()?.name
-        pickedGroup = selectedComponent?.let(::componentKey) ?: bone?.let(::boneKey)
-        selection = components.mapTo(listOfNotNull(bone?.let(::boneKey)).toMutableSet()) { componentKey(it) }
-        bone?.let(::touchBone)
+        val nodeKey = path.takeIf { it.isNotEmpty() }?.let { nodeKeyFor(it) }
+        pickedGroup = selectedComponent?.let(::componentKey) ?: nodeKey?.let(::boneKey)
+        selection = components.mapTo(listOfNotNull(nodeKey?.let(::boneKey)).toMutableSet()) { componentKey(it) }
+        nodeKey?.let(::touchBone)
         components.forEach(::touchComponent)
         applyListing()
     }
@@ -446,19 +529,20 @@ internal class MontageTimelineSession(
     override fun showAll() {
         val root = sceneRoot()?.takeUnless { it.isRemoved || it.scene.isClosed }
         if (root != null) {
-            fun collectBones(node: SceneObject) {
+            fun collectBones(node: SceneObject, path: List<ScenePathSegment>) {
                 if (node.isRemoved || node.isSynthetic || !node.isPersistent) return
+                val childPath =
+                    if (node === root) emptyList() else path + ScenePathSegment(node.name, node.importedOccurrence ?: 1)
                 if (node !== root) {
-                    val name = if (node.modelSource != null) node.poseName else node.name
-                    if (name.isNotBlank() && groupKeys.values.none { it == boneKey(name) }) {
-                        addBone(name)
-                    }
+                    val key = nodeKeyFor(childPath, if (node.modelSource != null) node.poseName else node.name)
+                    if (key.name.isNotBlank()) addBone(key)
                 }
-                node.physicalChildren.forEach(::collectBones)
+                node.physicalChildren.forEach { collectBones(it, childPath) }
             }
-            root.physicalChildren.forEach(::collectBones)
+            root.physicalChildren.forEach { collectBones(it, emptyList()) }
         }
         showAllActive = true
+        activeScopeState = TrackListing.ALL_SCOPE
         hidden.clear()
         timeline.lanes.forEach { it.isListed = true }
         timeline.relistChannels()
@@ -467,7 +551,13 @@ internal class MontageTimelineSession(
 
     override fun hideUnselected() {
         showAllActive = false
-        timeline.groups.filter { group -> groupKeys[group]?.let { it !in selection } == true }.forEach(::close)
+        fun closeUnselected(group: TrackGroup) {
+            group.children.forEach(::closeUnselected)
+            if (groupKeys[group]?.let { it !in selection } == true) {
+                close(group)
+            }
+        }
+        timeline.groups.forEach(::closeUnselected)
         timeline.lanes.filter { laneKey(it) !in selection }.forEach { it.isListed = false }
         applyListing()
     }
@@ -475,7 +565,7 @@ internal class MontageTimelineSession(
     /** Takes the rows of [group] off the list, keys and all, until the author picks it again. */
     private fun close(group: TrackGroup) {
         groupKeys[group]?.let(touched::remove)
-        group.allProperties().forEach { property ->
+        group.properties.forEach { property ->
             pinned -= property.id
             hidden += property.id
         }
@@ -486,16 +576,16 @@ internal class MontageTimelineSession(
         touch(componentKey(key))
     }
 
-    /** Keeps the rows of [bone] on the timeline, now that the author picked it, building them the first time. */
-    fun touchBone(bone: String) {
-        if (groupKeys.values.none { it == boneKey(bone) }) addBone(bone)
-        touch(boneKey(bone))
+    /** Keeps the rows of [nodeKey] on the timeline, now that the author picked it, building them the first time. */
+    fun touchBone(nodeKey: MontageNodeKey) {
+        addBone(nodeKey)
+        touch(boneKey(nodeKey))
     }
 
     /** Keeps the group under [key] on the timeline, and brings back the tracks of it the author had closed. */
     private fun touch(key: String) {
         val group = groupKeys.entries.firstOrNull { it.value == key }?.key
-        val reopened = group?.allProperties()?.any { hidden.remove(it.id) } == true
+        val reopened = group?.properties?.any { hidden.remove(it.id) } == true
         if (touched.add(key) || reopened) applyListing()
     }
 
@@ -556,11 +646,11 @@ internal class MontageTimelineSession(
         if (isAnimated(key, field)) releaseField(key, field)
     }
 
-    /** Whether [bone] has held pose or visibility edits waiting at the playhead. */
-    fun hasHeldBone(bone: String): Boolean {
+    /** Whether [nodeKey] has held pose or visibility edits waiting at the playhead. */
+    fun hasHeldBone(nodeKey: MontageNodeKey): Boolean {
         if (!holding) return false
-        if (bone in heldVisibility) return true
-        val held = heldBones[bone] ?: return false
+        if (nodeKey in heldVisibility) return true
+        val held = heldBones[nodeKey] ?: return false
         return PoseParts.any { property ->
             val heldValue = when (property) {
                 NodeTrackProperty.POSITION -> held.position
@@ -568,7 +658,7 @@ internal class MontageTimelineSession(
                 NodeTrackProperty.SCALE -> held.scale
                 NodeTrackProperty.ENABLED, NodeTrackProperty.WEIGHTS -> Vec3f.ZERO
             }
-            val keyed = keyedValue(bone, property)
+            val keyed = keyedValue(nodeKey, property)
             abs(heldValue.x - keyed.x) > EPSILON || abs(heldValue.y - keyed.y) > EPSILON || abs(heldValue.z - keyed.z) > EPSILON
         }
     }
@@ -596,89 +686,93 @@ internal class MontageTimelineSession(
         applyListing()
     }
 
-    fun isBoneAnimated(bone: String, property: NodeTrackProperty): Boolean =
-        propertyOf(boneId(bone, property)).isKeyed()
+    fun isBoneAnimated(nodeKey: MontageNodeKey, property: NodeTrackProperty): Boolean =
+        propertyOf(boneId(nodeKey, property)).isKeyed()
 
-    fun toggleBone(bone: String, property: NodeTrackProperty) {
-        touchBone(bone)
+    /** True when any transform or visibility track on [nodeKey] currently has keyframes in this animation. */
+    fun isBoneAnimated(nodeKey: MontageNodeKey): Boolean =
+        PoseParts.any { isBoneAnimated(nodeKey, it) } || isBoneAnimated(nodeKey, NodeTrackProperty.ENABLED)
+
+    fun toggleBone(nodeKey: MontageNodeKey, property: NodeTrackProperty) {
+        touchBone(nodeKey)
         val values = if (property == NodeTrackProperty.ENABLED) {
-            floatArrayOf(if (isBoneShown(bone)) 1f else 0f)
+            floatArrayOf(if (isBoneShown(nodeKey)) 1f else 0f)
         } else {
-            val current = boneValue(bone, property)
+            val current = boneValue(nodeKey, property)
             floatArrayOf(current.x, current.y, current.z)
         }
-        toggle(boneId(bone, property), values)
-        if (property == NodeTrackProperty.ENABLED && isBoneAnimated(bone, property)) {
-            heldVisibility.remove(bone)
-        } else if (!hasHeldBone(bone)) {
-            heldBones.remove(bone)
+        toggle(boneId(nodeKey, property), values)
+        if (property == NodeTrackProperty.ENABLED && isBoneAnimated(nodeKey, property)) {
+            heldVisibility.remove(nodeKey)
+        } else if (!hasHeldBone(nodeKey)) {
+            heldBones.remove(nodeKey)
         }
     }
 
-    /** Where the montage has [property] of [bone] at the playhead: what is held there, what its keys say, or the rest. */
-    fun boneValue(bone: String, property: NodeTrackProperty): Vec3f {
-        val held = heldBones[bone]?.takeIf { holding }
+    /** Where the animation has [property] of [nodeKey] at the playhead: what is held there, what its keys say, or rest. */
+    fun boneValue(nodeKey: MontageNodeKey, property: NodeTrackProperty): Vec3f {
+        val held = heldBones[nodeKey]?.takeIf { holding }
         if (held != null) when (property) {
             NodeTrackProperty.POSITION -> return held.position
             NodeTrackProperty.ROTATION -> return held.rotation.eulerDegreesXyz()
             NodeTrackProperty.SCALE -> return held.scale
             else -> Unit
         }
-        return keyedValue(bone, property)
+        return keyedValue(nodeKey, property)
     }
 
-    /** What the keys of [property] of [bone] say at the playhead, or the rest, whatever is held over them. */
-    private fun keyedValue(bone: String, property: NodeTrackProperty): Vec3f {
+    /** What the keys of [property] of [nodeKey] say at the playhead, or rest, whatever is held over them. */
+    private fun keyedValue(nodeKey: MontageNodeKey, property: NodeTrackProperty): Vec3f {
         val rest = Vec3f(property.rest, property.rest, property.rest)
-        val track = propertyOf(boneId(bone, property)) ?: return rest
+        val track = propertyOf(boneId(nodeKey, property)) ?: return rest
         @Suppress("UNCHECKED_CAST") return (track as AnimProperty<Vec3f>).valueAt(timeline.currentTime)
     }
 
-    fun bonePose(bone: String): BonePoseOffset = BonePoseOffset(
-        boneValue(bone, NodeTrackProperty.POSITION),
-        eulerRotationXyz(boneValue(bone, NodeTrackProperty.ROTATION)),
-        boneValue(bone, NodeTrackProperty.SCALE),
+    fun bonePose(nodeKey: MontageNodeKey): BonePoseOffset = BonePoseOffset(
+        boneValue(nodeKey, NodeTrackProperty.POSITION),
+        eulerRotationXyz(boneValue(nodeKey, NodeTrackProperty.ROTATION)),
+        boneValue(nodeKey, NodeTrackProperty.SCALE),
     )
 
-    /** An edit of [property] of [bone]: keyed while the timeline records, held until the playhead moves otherwise. */
-    fun editBone(bone: String, property: NodeTrackProperty, value: Vec3f) {
-        val pose = bonePose(bone)
+    /** An edit of [property] of [nodeKey]: keyed while the timeline records, held until the playhead moves otherwise. */
+    fun editBone(nodeKey: MontageNodeKey, property: NodeTrackProperty, value: Vec3f) {
+        val pose = bonePose(nodeKey)
         val edited = when (property) {
             NodeTrackProperty.POSITION -> pose.copy(position = value)
             NodeTrackProperty.ROTATION -> pose.copy(rotation = eulerRotationXyz(value))
             NodeTrackProperty.SCALE -> pose.copy(scale = value)
             else -> pose
         }
-        if (timeline.isRecording) keyPose(bone, edited) else holdBone(bone, edited)
+        if (timeline.isRecording) keyPose(nodeKey, edited) else holdBone(nodeKey, edited)
     }
 
     /**
-     * Keys [pose] of [bone] at the playhead in the parts it differs from the keys there, what was held of the bone
+     * Keys [pose] of [nodeKey] at the playhead in the parts it differs from the keys there, what was held of it
      * included, and lets go of the hold, so the keys show.
      */
-    fun keyPose(bone: String, pose: BonePoseOffset) {
-        keyBone(bone, NodeTrackProperty.POSITION, pose.position)
-        val turned = eulerRotationXyz(keyedValue(bone, NodeTrackProperty.ROTATION))
+    fun keyPose(nodeKey: MontageNodeKey, pose: BonePoseOffset) {
+        keyBone(nodeKey, NodeTrackProperty.POSITION, pose.position)
+        val turned = eulerRotationXyz(keyedValue(nodeKey, NodeTrackProperty.ROTATION))
         if (abs(turned.dot(pose.rotation)) < SAME_TURN) {
-            keyBone(bone, NodeTrackProperty.ROTATION, pose.rotation.eulerDegreesXyz())
+            keyBone(nodeKey, NodeTrackProperty.ROTATION, pose.rotation.eulerDegreesXyz())
         }
-        keyBone(bone, NodeTrackProperty.SCALE, pose.scale)
-        heldBones.remove(bone)
+        keyBone(nodeKey, NodeTrackProperty.SCALE, pose.scale)
+        heldBones.remove(nodeKey)
     }
 
-    /** Shows or hides [bone]: keyed while the timeline records, held until the playhead moves otherwise. */
-    fun editBoneShown(bone: String, shown: Boolean) {
-        if (timeline.isRecording) return keyBoneShown(bone, shown)
-        touchBone(bone)
+    /** Shows or hides [nodeKey]: keyed while the timeline records, held until the playhead moves otherwise. */
+    fun editBoneShown(nodeKey: MontageNodeKey, shown: Boolean) {
+        if (timeline.isRecording) return keyBoneShown(nodeKey, shown)
+        touchBone(nodeKey)
         beginHold()
-        heldEdits.record { heldVisibility[bone] = shown }
+        heldEdits.record { heldVisibility[nodeKey] = shown }
     }
 
-    /** Holds [pose] of [bone] at the playhead while keys are not recorded. */
-    fun holdBone(bone: String, pose: BonePoseOffset) {
-        touchBone(bone)
+    /** Holds [pose] of [nodeKey] at the playhead while keys are not recorded. */
+    fun holdBone(nodeKey: MontageNodeKey, pose: BonePoseOffset) {
+        touchBone(nodeKey)
         beginHold()
-        heldEdits.record { heldBones[bone] = pose }
+        heldEdits.record { heldBones[nodeKey] = pose }
     }
 
     /** Holds [names] of [spec] at [key] at the playhead over what the tracks write. */
@@ -693,18 +787,19 @@ internal class MontageTimelineSession(
         if (!holding) return montage
         var result = montage
         if (heldBones.isNotEmpty() || heldVisibility.isNotEmpty()) {
-            val held = heldBones.flatMap { (bone, pose) ->
+            val held = heldBones.flatMap { (nodeKey, pose) ->
                 listOf(
-                    fixedTrack(bone, NodeTrackProperty.POSITION, pose.position),
-                    fixedTrack(bone, NodeTrackProperty.ROTATION, pose.rotation.eulerDegreesXyz()),
-                    fixedTrack(bone, NodeTrackProperty.SCALE, pose.scale),
+                    fixedTrack(nodeKey, NodeTrackProperty.POSITION, pose.position),
+                    fixedTrack(nodeKey, NodeTrackProperty.ROTATION, pose.rotation.eulerDegreesXyz()),
+                    fixedTrack(nodeKey, NodeTrackProperty.SCALE, pose.scale),
                 )
-            } + heldVisibility.map { (bone, shown) ->
+            } + heldVisibility.map { (nodeKey, shown) ->
                 val flag = if (shown) 1f else 0f
-                fixedTrack(bone, NodeTrackProperty.ENABLED, Vec3f(flag, flag, flag))
+                fixedTrack(nodeKey, NodeTrackProperty.ENABLED, Vec3f(flag, flag, flag))
             }
-            val replaced = held.mapTo(HashSet()) { it.node to it.property }
-            result = result.copy(nodes = result.nodes.filterNot { (it.node to it.property) in replaced } + held)
+            val replaced = held.mapTo(HashSet()) { MontageNodeKey.ofTrack(it) to it.property }
+            result =
+                result.copy(nodes = result.nodes.filterNot { (MontageNodeKey.ofTrack(it) to it.property) in replaced } + held)
         }
         if (heldFields.isNotEmpty()) {
             val entries = componentEntries().associateBy { it.key }
@@ -737,14 +832,15 @@ internal class MontageTimelineSession(
         return result
     }
 
-    private fun fixedTrack(bone: String, property: NodeTrackProperty, value: Vec3f) = NodeAnimationTrack(
-        node = bone,
+    private fun fixedTrack(nodeKey: MontageNodeKey, property: NodeTrackProperty, value: Vec3f) = NodeAnimationTrack(
+        node = nodeKey.name,
         property = property,
         curves = listOf(value.x, value.y, value.z).mapIndexed { channel, axis ->
             TrackCurve(
                 channel, true, listOf(CurveKey(0f, axis))
             )
         },
+        path = nodeKey.path,
     )
 
     /** Lets go of what is held for [field] of [key], now that it is keyed. */
@@ -773,12 +869,12 @@ internal class MontageTimelineSession(
         heldAt = timeline.currentTime
     }
 
-    /** Keys [value] for [property] of [bone] at the playhead, in the channels it changes. */
-    fun keyBone(bone: String, property: NodeTrackProperty, value: Vec3f) {
+    /** Keys [value] for [property] of [nodeKey] at the playhead, in the channels it changes. */
+    fun keyBone(nodeKey: MontageNodeKey, property: NodeTrackProperty, value: Vec3f) {
         if (!timeline.isRecording) return
-        touchBone(bone)
-        val track = propertyOf(boneId(bone, property)) ?: return
-        val now = keyedValue(bone, property)
+        touchBone(nodeKey)
+        val track = propertyOf(boneId(nodeKey, property)) ?: return
+        val now = keyedValue(nodeKey, property)
         val before = floatArrayOf(now.x, now.y, now.z)
         val after = floatArrayOf(value.x, value.y, value.z)
         val changes = (0..2).filter { abs(after[it] - before[it]) > KEY_EPSILON }.associateWith { after[it] }
@@ -795,25 +891,23 @@ internal class MontageTimelineSession(
      */
     fun keyPicked(path: List<ScenePathSegment>, picked: MontageComponentKey?, parts: KeyParts = KeyParts.ALL) {
         val entry = picked?.let { componentEntry(it) }
+        val nodeKey = if (entry == null && path.isNotEmpty()) nodeKeyFor(path) else null
         val keys: List<Pair<AnimProperty<*>, FloatArray?>> = when {
             entry != null -> {
                 touchComponent(entry.key)
                 val shown = shownSpec(entry.key, entry.spec)
-                ComponentFields.animatable(shown)
-                    .filter { field -> parts.covers(field.name) }
-                    .mapNotNull { field ->
+                ComponentFields.animatable(shown).filter { field -> parts.covers(field.name) }.mapNotNull { field ->
                         propertyOf(fieldId(entry.key, field.name))?.let {
                             it to ComponentFields.read(shown, field.name)
                         }
                     }
             }
 
-            path.isNotEmpty() -> {
-                val bone = path.last().name
-                touchBone(bone)
+            nodeKey != null -> {
+                touchBone(nodeKey)
                 PoseParts.filter(parts::covers).mapNotNull { property ->
-                    val value = boneValue(bone, property)
-                    propertyOf(boneId(bone, property))?.let { it to floatArrayOf(value.x, value.y, value.z) }
+                    val value = boneValue(nodeKey, property)
+                    propertyOf(boneId(nodeKey, property))?.let { it to floatArrayOf(value.x, value.y, value.z) }
                 }
             }
 
@@ -827,9 +921,8 @@ internal class MontageTimelineSession(
             timeline.addKeyframes(property, timeline.currentTime, values)
             fieldTargets[property.id]?.let { (fieldKey, fieldName) -> releaseField(fieldKey, fieldName) }
         }
-        if (entry == null && path.isNotEmpty()) {
-            val bone = path.last().name
-            if (!hasHeldBone(bone)) heldBones.remove(bone)
+        if (nodeKey != null && !hasHeldBone(nodeKey)) {
+            heldBones.remove(nodeKey)
         }
         document.endGesture()
         commit()
@@ -852,23 +945,44 @@ internal class MontageTimelineSession(
     }
 
     private fun applyListing() {
+        val clipsVisibleByScope = activeScopeState == TrackListing.ALL_SCOPE || activeScopeState == SCOPE_CLIPS
         timeline.groups.forEach(::applyListing)
-        timeline.lanes.forEach { lane -> lane.isFiltered = onlySelectedState && laneKey(lane) !in selection }
+        clipLane.isFiltered = !clipsVisibleByScope || (onlySelectedState && laneKey(clipLane) !in selection)
+        playback.lanes.forEach { lane ->
+            lane.isFiltered = !clipsVisibleByScope || (onlySelectedState && laneKey(lane) !in selection)
+        }
     }
 
     private fun applyListing(group: TrackGroup) {
         group.isSelected = pickedGroup != null && groupKeys[group] == pickedGroup
         group.children.forEach(::applyListing)
         val key = groupKeys[group]
-        val shown = key == null || !onlySelectedState || key in selection
+        val hasObjectClipLane = group.lanes.any { it in objectClipLanes.values }
+        val propertiesMatchScope = when (activeScopeState) {
+            SCOPE_CLIPS -> key == CLIP_WEIGHTS_GROUP_KEY
+            SCOPE_BONES -> key != null && key.startsWith(BONE)
+            SCOPE_COMPONENTS -> key != null && key.startsWith(FIELD)
+            else -> true
+        }
+        val selectionAllows = key == null || key == CLIP_WEIGHTS_GROUP_KEY || !onlySelectedState || key in selection
         val isPicked = pickedGroup != null && key == pickedGroup
-        val isTouched = key != null && key in touched
+        val isTouched = key != null && (key in touched || key == CLIP_WEIGHTS_GROUP_KEY)
         group.properties.forEach { property ->
             property.isListed =
-                shown && property.id !in hidden && (showAllActive || property.isKeyed() || property.id in pinned || isPicked || (!onlySelectedState && isTouched))
+                propertiesMatchScope && selectionAllows && property.id !in hidden && (showAllActive || property.isKeyed() || property.id in pinned || isPicked || (!onlySelectedState && isTouched))
         }
         group.isListed = false
-        group.lanes.forEach { it.isListed = shown && (showAllActive || (key != null && key in touched)) }
+        group.lanes.forEach { lane ->
+            val isObjClips = lane in objectClipLanes.values
+            lane.isListed = if (isObjClips) {
+                val scopeAllowsClips = activeScopeState == TrackListing.ALL_SCOPE || activeScopeState == SCOPE_CLIPS
+                scopeAllowsClips && selectionAllows && (showAllActive || hasObjectClipLane)
+            } else {
+                val scopeAllowsWindows =
+                    activeScopeState == TrackListing.ALL_SCOPE || activeScopeState == SCOPE_COMPONENTS
+                scopeAllowsWindows && selectionAllows && (showAllActive || (key != null && key in touched))
+            }
+        }
     }
 
     /** Writes the keys the timeline holds back into the animation, with its length. */
@@ -890,26 +1004,47 @@ internal class MontageTimelineSession(
             }
         }
         val bones = properties.mapNotNull { property ->
-            val (bone, kind) = parseBone(property.id) ?: return@mapNotNull null
-            val current = montage.nodes.firstOrNull { it.node == bone && it.property == kind }
-            property.stored()
-                ?.let { current?.copy(curves = it) ?: NodeAnimationTrack(node = bone, property = kind, curves = it) }
+            val (nodeKey, kind) = parseBone(property.id) ?: return@mapNotNull null
+            val current = montage.nodes.firstOrNull { MontageNodeKey.ofTrack(it) == nodeKey && it.property == kind }
+            property.stored()?.let {
+                current?.copy(curves = it) ?: NodeAnimationTrack(
+                    node = nodeKey.name,
+                    property = kind,
+                    curves = it,
+                    path = nodeKey.path,
+                )
+            }
         }
         val preservedWeights = montage.nodes.filter { it.property == NodeTrackProperty.WEIGHTS }
         val nextNodes = bones + preservedWeights
+        val nextClips = montage.clips.map { placement ->
+            if (placement.weightCurve.isEmpty()) placement
+            else {
+                val prop = propertyOf(clipWeightId(placement.id))
+                val updatedCurve = prop?.curves?.firstOrNull()?.keyframes?.map { key ->
+                    key.toStored(prop.curves.first()).let { stored ->
+                        stored.copy(time = (stored.time - placement.start).coerceIn(0f, placement.length))
+                    }
+                }?.sortedBy { it.time }
+                if (!updatedCurve.isNullOrEmpty()) placement.copy(weightCurve = updatedCurve) else placement
+            }
+        }
         val duration = timeline.workAreaEnd
-        if (tracks == montage.properties && nextNodes == montage.nodes && duration == montage.duration) return
+        if (tracks == montage.properties && nextNodes == montage.nodes && nextClips == montage.clips && duration == montage.duration) return
 
         suppressCommit = true
-        document.edit(recorded = false) { it.copy(properties = tracks, nodes = nextNodes, duration = duration) }
+        document.edit(recorded = false) {
+            it.copy(clips = nextClips, properties = tracks, nodes = nextNodes, duration = duration)
+        }
         builtFor = document.revision
         suppressCommit = false
     }
 
-    /** Puts the blocks and markers where the animation has them, keeping the one the author picked picked. */
+    /** Puts the blocks and markers where the animation has them, keeping the ones the author picked picked. */
     private fun refreshSegments() {
-        val picked = timeline.selectedSegment?.id
+        val pickedIds = timeline.selectedSegments.map { it.segment.id }
         playback.refresh()
+        refreshClipSegments()
         val entries = componentEntries().associateBy { it.key }
         windows.forEach { (key, lane) ->
             val sceneOp = ownedSceneOp(key) ?: return@forEach
@@ -924,13 +1059,382 @@ internal class MontageTimelineSession(
                 )
             }
         }
-        val lanes = playback.lanes + windows.values
-        val again = picked?.let { id ->
+        val lanes = listOf(clipLane) + objectClipLanes.values + playback.lanes + windows.values
+        val again = pickedIds.mapNotNull { id ->
             lanes.firstNotNullOfOrNull { lane ->
-                lane.segments.firstOrNull { it.id == id }?.let { lane to it }
+                lane.segments.firstOrNull { it.id == id }?.let { TimelineController.SegmentPick(lane, it) }
             }
         }
-        timeline.selectSegment(again?.first, again?.second, notify = again == null && picked != null)
+        timeline.selectSegments(again, additive = false, notify = again.isEmpty() && pickedIds.isNotEmpty())
+    }
+
+    internal fun currentSceneRoot(): SceneObject? = sceneRoot()?.takeUnless { it.isRemoved || it.scene.isClosed }
+
+    internal fun previewTargetId(): String = montage.previewTarget
+
+    internal fun selfAnimationId(): String? = selfIdProvider()
+
+    internal fun clipById(id: String): AnimationClipPlacement? = montage.clips.firstOrNull { it.id == id }
+
+    internal fun clipLaneFor(path: List<ScenePathSegment>): SegmentLane =
+        if (path.isEmpty()) clipLane else objectClipLanes[path] ?: clipLane
+
+    internal fun addClip(
+        clipRef: String,
+        time: Float,
+        targetPath: List<ScenePathSegment> = emptyList(),
+    ): AnimationClipPlacement {
+        val start = time.coerceAtLeast(0f)
+        val scopeRoot = targetPath.takeIf { it.isNotEmpty() }
+            ?.let { currentSceneRoot()?.resolveRelative(it) } ?: currentSceneRoot()
+        val sourceLen = MontageClipCatalog.sourceDurationOf(clipRef, scopeRoot, montage.previewTarget) ?: 1f
+        val length = sourceLen.coerceAtLeast(MIN_DURATION)
+        val sameTargetClips = montage.clips.filter { it.path == targetPath }
+        val freeRow = run {
+            var r = 0
+            while (sameTargetClips.any { it.row == r && it.start < start + length - EPSILON && it.end > start + EPSILON }) {
+                r++
+            }
+            r
+        }
+        val created = AnimationClipPlacement(
+            clip = clipRef,
+            path = targetPath,
+            row = freeRow,
+            start = start,
+            length = length,
+        )
+        document.edit(label = UndoLabel(montageKey("add_clip"))) { current ->
+            val expandedDuration = maxOf(current.duration, created.end)
+            current.copy(clips = current.clips + created, duration = expandedDuration)
+        }
+        if (targetPath.isEmpty()) clipLane.isListed = true else touchBone(nodeKeyFor(targetPath))
+        sync(builtScene)
+        val targetLane = clipLaneFor(targetPath)
+        targetLane.segments.firstOrNull { it.id == created.id }?.let { seg ->
+            timeline.selectSegment(targetLane, seg)
+        }
+        onPick?.invoke(MontagePick.Clip(created.id))
+        return created
+    }
+
+    internal fun editClip(
+        id: String,
+        mergeKey: String? = null,
+        change: (AnimationClipPlacement) -> AnimationClipPlacement,
+    ) {
+        document.edit(mergeKey = mergeKey, label = UndoLabel(montageKey("edit_clip"))) { current ->
+            current.copy(clips = current.clips.map { if (it.id == id) change(it) else it })
+        }
+    }
+
+    internal fun splitClip(id: String, time: Float) {
+        val target = clipById(id) ?: return
+        if (time <= target.start + 0.05f || time >= target.end - 0.05f) return
+        val leftLen = time - target.start
+        val rightLen = target.end - time
+        val left = target.copy(
+            length = leftLen,
+            fadeIn = target.fadeIn.coerceAtMost(leftLen),
+            fadeOut = 0f,
+            weightCurve = emptyList(),
+        )
+        val right = target.copy(
+            id = UUID.randomUUID().toString(),
+            start = time,
+            length = rightLen,
+            trimIn = (target.trimIn + leftLen * target.safeSpeed).coerceAtLeast(0f),
+            fadeIn = 0f,
+            fadeOut = target.fadeOut.coerceAtMost(rightLen),
+            weightCurve = emptyList(),
+        )
+        document.edit(label = UndoLabel(montageKey("split_window"))) { current ->
+            val idx = current.clips.indexOfFirst { it.id == id }
+            if (idx < 0) current else {
+                val next = current.clips.toMutableList()
+                next[idx] = left
+                next.add(idx + 1, right)
+                current.copy(clips = next)
+            }
+        }
+    }
+
+    internal fun duplicateClip(id: String) {
+        val target = clipById(id) ?: return
+        val copyStart = target.end
+        val siblings = montage.clips.filter { it.path == target.path }
+        val freeRow =
+            if (siblings.none { it.row == target.row && it.start < copyStart + target.length - EPSILON && it.end > copyStart + EPSILON }) {
+                target.row
+            } else {
+                (siblings.maxOfOrNull { it.row } ?: 0) + 1
+            }
+        val copy = target.copy(
+            id = UUID.randomUUID().toString(),
+            start = copyStart,
+            row = freeRow,
+        )
+        document.edit(label = UndoLabel(montageKey("duplicate_clip"))) { current ->
+            current.copy(
+                clips = current.clips + copy,
+                duration = maxOf(current.duration, copy.end),
+            )
+        }
+        sync(builtScene)
+        val targetLane = clipLaneFor(copy.path)
+        targetLane.segments.firstOrNull { it.id == copy.id }?.let { seg ->
+            timeline.selectSegment(targetLane, seg)
+        }
+        onPick?.invoke(MontagePick.Clip(copy.id))
+    }
+
+    internal fun removeClip(id: String) {
+        removeClips(setOf(id))
+    }
+
+    internal fun removeClips(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        document.edit(label = UndoLabel(montageKey("remove_clip"))) { current ->
+            current.copy(clips = current.clips.filterNot { it.id in ids })
+        }
+        if (timeline.selectedSegments.any { it.segment.id in ids }) {
+            val remaining = timeline.selectedSegments.filterNot { it.segment.id in ids }
+            timeline.selectSegments(remaining, additive = false)
+            if (remaining.isEmpty()) onPick?.invoke(null)
+        }
+    }
+
+    internal fun duplicateClips(ids: List<String>): List<AnimationClipPlacement> {
+        val targets = ids.mapNotNull(::clipById)
+        if (targets.isEmpty()) return emptyList()
+        val minStart = targets.minOf { it.start }
+        val maxEnd = targets.maxOf { it.end }
+        val shift = (maxEnd - minStart).coerceAtLeast(0.05f)
+        val copies = targets.map { target ->
+            target.copy(
+                id = UUID.randomUUID().toString(),
+                start = target.start + shift,
+            )
+        }
+        document.edit(label = UndoLabel(montageKey("duplicate_clip"))) { current ->
+            val maxCopyEnd = copies.maxOf { it.end }
+            current.copy(
+                clips = current.clips + copies,
+                duration = maxOf(current.duration, maxCopyEnd),
+            )
+        }
+        sync(builtScene)
+        selectClipsById(copies.map { it.id })
+        return copies
+    }
+
+    internal fun pasteClips(atTime: Float): List<AnimationClipPlacement> {
+        if (clipClipboard.isEmpty()) return emptyList()
+        val anchor = atTime.coerceAtLeast(0f)
+        val minStart = clipClipboard.minOf { it.start }
+        val pasted = clipClipboard.map { clip ->
+            clip.copy(
+                id = UUID.randomUUID().toString(),
+                start = (anchor + (clip.start - minStart)).coerceAtLeast(0f),
+            )
+        }
+        document.edit(label = UndoLabel(montageKey("add_clip"))) { current ->
+            val maxCopyEnd = pasted.maxOf { it.end }
+            current.copy(
+                clips = current.clips + pasted,
+                duration = maxOf(current.duration, maxCopyEnd),
+            )
+        }
+        pasted.forEach { clip ->
+            if (clip.path.isEmpty()) clipLane.isListed = true else touchBone(nodeKeyFor(clip.path))
+        }
+        sync(builtScene)
+        selectClipsById(pasted.map { it.id })
+        return pasted
+    }
+
+    private fun selectClipsById(ids: List<String>) {
+        val picks = ids.mapNotNull { id ->
+            val clip = clipById(id) ?: return@mapNotNull null
+            val lane = clipLaneFor(clip.path)
+            lane.segments.firstOrNull { it.id == id }?.let { TimelineController.SegmentPick(lane, it) }
+        }
+        if (picks.isNotEmpty()) {
+            timeline.selectSegments(picks, additive = false)
+            onPick?.invoke(MontagePick.Clip(picks.last().segment.id))
+        }
+    }
+
+    private fun isClipLane(lane: SegmentLane): Boolean = lane === clipLane || lane in objectClipLanes.values
+
+    private fun applySegmentToPlacement(
+        current: AnimationClipPlacement,
+        segment: TimelineSegment,
+    ): AnimationClipPlacement = current.copy(
+        start = segment.start.coerceAtLeast(0f),
+        length = segment.length.coerceAtLeast(0.05f),
+        fadeIn = segment.fadeIn.coerceAtLeast(0f),
+        fadeOut = segment.fadeOut.coerceAtLeast(0f),
+        trimIn = segment.trimIn.coerceAtLeast(0f),
+        speed = segment.speed.coerceIn(AnimationClipPlacement.MIN_SPEED, AnimationClipPlacement.MAX_SPEED),
+        row = segment.row.coerceAtLeast(0),
+    )
+
+    private inner class MontageSegmentActions : SegmentActions {
+        override val hasClipboard: Boolean get() = clipClipboard.isNotEmpty()
+
+        override fun clearClipboard() {
+            clipClipboard = emptyList()
+        }
+
+        override fun copy(picks: List<TimelineController.SegmentPick>): Boolean {
+            val clips = picks.filter { isClipLane(it.lane) }.mapNotNull { clipById(it.segment.id) }
+            if (clips.isEmpty()) return false
+            clipClipboard = clips
+            return true
+        }
+
+        override fun cut(picks: List<TimelineController.SegmentPick>): Boolean {
+            if (!copy(picks)) return false
+            val ids = picks.filter { isClipLane(it.lane) }.mapTo(LinkedHashSet()) { it.segment.id }
+            removeClips(ids)
+            return true
+        }
+
+        override fun paste(atTime: Float): Boolean = pasteClips(atTime).isNotEmpty()
+
+        override fun duplicate(picks: List<TimelineController.SegmentPick>): Boolean {
+            val ids = picks.filter { isClipLane(it.lane) }.map { it.segment.id }
+            return duplicateClips(ids).isNotEmpty()
+        }
+
+        override fun delete(picks: List<TimelineController.SegmentPick>): Boolean {
+            val clipIds = picks.filter { isClipLane(it.lane) }.mapTo(LinkedHashSet()) { it.segment.id }
+            if (clipIds.isEmpty()) return false
+            removeClips(clipIds)
+            return true
+        }
+
+        override fun commitBatch(picks: List<TimelineController.SegmentPick>): Boolean {
+            val clipEdits = picks.filter { isClipLane(it.lane) }.associate { it.segment.id to it.segment }
+            val otherEdits = picks.filterNot { isClipLane(it.lane) }
+            if (clipEdits.isNotEmpty()) {
+                document.edit(label = UndoLabel(montageKey("edit_clip"))) { current ->
+                    val updated = current.clips.map { clip ->
+                        val seg = clipEdits[clip.id]
+                        if (seg != null) applySegmentToPlacement(clip, seg) else clip
+                    }
+                    val maxEnd = updated.maxOfOrNull { it.end } ?: 0f
+                    current.copy(clips = updated, duration = maxOf(current.duration, maxEnd))
+                }
+            }
+            if (otherEdits.isNotEmpty()) {
+                document.beginGesture()
+                otherEdits.forEach { it.lane.onEdit?.invoke(it.segment) }
+                document.endGesture()
+            }
+            return true
+        }
+    }
+
+    internal fun toggleClipWeightCurve(id: String, enable: Boolean) {
+        document.edit(label = UndoLabel(montageKey("weight"))) { current ->
+            current.copy(
+                clips = current.clips.map { clip ->
+                    if (clip.id != id) clip
+                    else clip.copy(weightCurve = if (enable) initialWeightCurveKeys(clip) else emptyList())
+                },
+            )
+        }
+    }
+
+    private fun onClipSegmentEdited(segment: TimelineSegment) {
+        editClip(segment.id) { current -> applySegmentToPlacement(current, segment) }
+    }
+
+    private fun addObjectClipLanes() {
+        val discovered = MontageClipCatalog.collectAnimatableActorPaths(currentSceneRoot())
+        val paths = (discovered + montage.clips.map { it.path }.filter { it.isNotEmpty() }).distinct()
+        for (path in paths) {
+            val actorKey = nodeKeyFor(path)
+            addBone(actorKey)
+            val nodeKey = boneKey(actorKey)
+            val existingGroup = groupKeys.entries.firstOrNull { it.value == nodeKey }?.key
+            val label = if (path.size == 1) path.last().name else MontageClipCatalog.pathDisplayLabel(path)
+            val group = existingGroup ?: timeline.group(listOf(label)).also {
+                groupKeys[it] = nodeKey
+            }
+            val pathId = path.joinToString("/") { "${it.name}#${it.occurrence}" }
+            val lane = SegmentLane(
+                id = "nla-clips-$pathId",
+                name = montageText("lane_clips"),
+                arranged = true,
+                exclusive = false,
+            ).apply {
+                onSelect = { segment -> onPick?.invoke(segment?.let { MontagePick.Clip(it.id) }) }
+                onEdit = ::onClipSegmentEdited
+                menu = { time, segment -> buildClipContextMenu(this@MontageTimelineSession, time, segment?.id, path) }
+            }
+            objectClipLanes[path] = lane
+            group.lanes.add(0, lane)
+        }
+    }
+
+    private fun refreshClipSegments() {
+        val root = currentSceneRoot()
+        val previewTarget = montage.previewTarget
+        clipLane.segments.clear()
+        objectClipLanes.values.forEach { it.segments.clear() }
+        for (placement in montage.clips) {
+            val scopeRoot = placement.path.takeIf { it.isNotEmpty() }?.let { root?.resolveRelative(it) } ?: root
+            val sourceDuration = MontageClipCatalog.sourceDurationOf(placement.clip, scopeRoot, previewTarget)
+            val targetLane = if (placement.path.isEmpty()) clipLane else objectClipLanes[placement.path] ?: clipLane
+            targetLane.segments += TimelineSegment(
+                id = placement.id,
+                start = placement.start,
+                length = placement.length.coerceAtLeast(0.05f),
+                label = MontageClipCatalog.clipLabel(placement.clip),
+                color = MontageClipCatalog.clipColor(placement),
+                fadeIn = placement.fadeIn,
+                fadeOut = placement.fadeOut,
+                fades = true,
+                row = placement.row.coerceAtLeast(0),
+                trimIn = placement.trimIn,
+                speed = placement.speed,
+                sourceDuration = sourceDuration,
+                playMode = placement.playMode,
+                supportsTimeStretch = true,
+                badge = MontageClipCatalog.clipBadge(placement),
+                onOpenSource = {
+                    if (placement.clip.isNotBlank()) {
+                        MontageClipCatalog.openInIde(placement.clip, montage.previewTarget, scopeRoot)
+                    }
+                },
+            )
+        }
+    }
+
+    private fun addClipWeightsGroup() {
+        val weighted = montage.clips.filter { it.weightCurve.isNotEmpty() }
+        if (weighted.isEmpty()) return
+        val path = listOf(montageText("group_weights"))
+        val group = timeline.group(path)
+        groupKeys[group] = CLIP_WEIGHTS_GROUP_KEY
+        for (placement in weighted) {
+            val propId = clipWeightId(placement.id)
+            val label = MontageClipCatalog.clipLabel(placement.clip)
+            val prop = timeline.addProperty(
+                path,
+                AnimProperty(
+                    id = propId,
+                    name = label,
+                    type = FloatPropertyType(montageText("weight"), ChannelBounds(0f, 1f)),
+                    defaultValue = placement.weight,
+                ),
+            )
+            val shifted = placement.weightCurve.map { key -> key.copy(time = placement.start + key.time) }
+            fill(prop, listOf(TrackCurve(0, true, shifted)))
+        }
     }
 
     private fun windowLane(key: MontageComponentKey) =
@@ -995,11 +1499,12 @@ internal class MontageTimelineSession(
 
     private fun TimelineSegment.index(): Int? = id.removePrefix(INDEXED).toIntOrNull()
 
-    /** The bones that have rows: the ones the animation keys, and the ones the author picked. */
-    private fun bonesShown(): List<String> = (montage.nodes.map { it.node } + touched.filter { it.startsWith(BONE) }
-        .map { it.removePrefix(BONE) }).distinct()
+    /** The nodes/bones that have rows: the ones the animation keys, and the ones the author picked. */
+    private fun bonesShown(): List<MontageNodeKey> =
+        (montage.nodes.map(MontageNodeKey::ofTrack) + touched.filter { it.startsWith(BONE) }
+            .map { MontageNodeKey.parse(it.removePrefix(BONE)) }).distinct()
 
-    /** What the tracks depend on: which components and bones there are and what they offer. */
+    /** What the tracks depend on: which components, bones, and clip target paths there are and what they offer. */
     private fun signatureOf(entries: List<MontageComponentEntry>): List<Any> = listOf(
         entries.map { entry ->
             listOf(
@@ -1008,7 +1513,10 @@ internal class MontageTimelineSession(
                 ComponentFields.animatable(entry.spec).map { it.name to it.kind },
             )
         },
-        montage.nodes.map { it.node }.distinct(),
+        montage.nodes.map(MontageNodeKey::ofTrack).distinct(),
+        MontageClipCatalog.collectAnimatableActorPaths(currentSceneRoot()),
+        montage.clips.map { it.path }.distinct(),
+        montage.clips.filter { it.weightCurve.isNotEmpty() }.map { listOf(it.id, it.clip, it.start) },
     )
 
     private fun buildProperty(propertyId: String, field: ComponentFields.Field): AnimProperty<*> {
@@ -1055,16 +1563,80 @@ internal class MontageTimelineSession(
     private fun propertyOf(id: String): AnimProperty<*>? = timeline.allProperties().firstOrNull { it.id == id }
 
     private fun fieldId(key: MontageComponentKey, field: String) = "$FIELD${key.storageKey()}|$field"
-    private fun boneId(bone: String, property: NodeTrackProperty) = "$BONE$bone|${property.name}"
+    private fun boneId(nodeKey: MontageNodeKey, property: NodeTrackProperty) =
+        "$BONE${nodeKey.storageKey()}|${property.name}"
+
+    private fun clipWeightId(clipId: String) = "$CLIP_WEIGHT$clipId"
     private fun componentKey(key: MontageComponentKey) = "$FIELD${key.storageKey()}"
-    private fun boneKey(bone: String) = "$BONE$bone"
+    private fun boneKey(nodeKey: MontageNodeKey) = "$BONE${nodeKey.storageKey()}"
     private fun laneKey(lane: SegmentLane) = "$LANE${lane.id}"
 
-    private fun parseBone(id: String): Pair<String, NodeTrackProperty>? {
+    private fun parseBone(id: String): Pair<MontageNodeKey, NodeTrackProperty>? {
         if (!id.startsWith(BONE)) return null
-        val bone = id.removePrefix(BONE).substringBeforeLast('|')
+        val storage = id.removePrefix(BONE).substringBeforeLast('|')
         val property = NodeTrackProperty.entries.firstOrNull { it.name == id.substringAfterLast('|') } ?: return null
-        return bone to property
+        return MontageNodeKey.parse(storage) to property
+    }
+
+    /** Returns the enclosing nested actor/model name when [path] addresses a bone strictly inside a child model. */
+    private fun enclosingNestedActorName(path: List<ScenePathSegment>): String? {
+        if (path.size <= 1) return null
+        val root = currentSceneRoot() ?: return null
+        val engine = root.scene.poseEngineOrNull
+        for (len in path.size - 1 downTo 1) {
+            val prefix = path.subList(0, len)
+            val node = root.resolveRelative(prefix) ?: continue
+            if (node.modelSource == null && (node.hasMountedModel || engine?.modelOf(node) != null || node.sceneSource != null)) {
+                return if (prefix.size == 1) node.name else MontageClipCatalog.pathDisplayLabel(prefix)
+            }
+        }
+        return null
+    }
+
+    private fun nodeGroupPath(nodeKey: MontageNodeKey): List<String> {
+        val parentActor = enclosingNestedActorName(nodeKey.path)
+        if (parentActor != null) {
+            val leaf = if (isSceneActorNode(nodeKey)) nodeKey.name else "${montageText("bone")} (${nodeKey.name})"
+            return listOf(parentActor, leaf)
+        }
+        if (isSceneActorNode(nodeKey)) {
+            val label = if (nodeKey.path.size > 1) MontageClipCatalog.pathDisplayLabel(nodeKey.path) else nodeKey.name
+            return listOf(label)
+        }
+        return listOf("${montageText("bone")} (${nodeKey.name})")
+    }
+
+    private fun isSceneActorNode(nodeKey: MontageNodeKey): Boolean {
+        if (nodeKey.path.isNotEmpty() && montage.clips.any { it.path == nodeKey.path }) return true
+        if (nodeKey.path.isEmpty() && montage.clips.any { it.path.lastOrNull()?.name == nodeKey.name }) return true
+        val root = currentSceneRoot() ?: return false
+        if (nodeKey.path.isNotEmpty()) {
+            val node = root.resolveRelative(nodeKey.path)
+            if (node != null && !node.isRemoved) return node.modelSource == null
+        }
+        return false
+    }
+
+    private fun isSceneActorName(name: String): Boolean {
+        if (montage.clips.any { it.path.lastOrNull()?.name == name }) return true
+        val root = currentSceneRoot() ?: return false
+        fun search(node: SceneObject): Boolean {
+            for (child in node.physicalChildren) {
+                if (child.isRemoved || child.isSynthetic || !child.isPersistent) continue
+                if (child.name == name) return child.modelSource == null
+                if (search(child)) return true
+            }
+            return false
+        }
+        return search(root)
+    }
+
+    private fun componentGroupPath(key: MontageComponentKey, spec: Any): List<String> {
+        val ownerName = key.boneName()
+        if (ownerName != null && isSceneActorName(ownerName)) {
+            return listOf(ownerName, componentLabel(spec))
+        }
+        return listOf(componentGroupLabel(key, spec))
     }
 
     private fun componentGroupLabel(key: MontageComponentKey, spec: Any) =
@@ -1088,6 +1660,11 @@ internal class MontageTimelineSession(
         private const val INDEXED = "at-"
         private const val FIELD = "field|"
         private const val BONE = "bone|"
+        private const val CLIP_WEIGHT = "clip_weight|"
+        private const val CLIP_WEIGHTS_GROUP_KEY = "clip_weights"
+        private const val SCOPE_CLIPS = "clips"
+        private const val SCOPE_BONES = "bones"
+        private const val SCOPE_COMPONENTS = "components"
 
         /** How alike two turns are, as the cosine of half the angle between them, for them to count as the same. */
         private const val SAME_TURN = 0.99999f

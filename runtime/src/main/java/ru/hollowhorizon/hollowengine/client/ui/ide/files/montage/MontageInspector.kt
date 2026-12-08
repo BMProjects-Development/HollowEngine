@@ -63,10 +63,12 @@ internal fun montageInspectorTarget(
             pick = pick.pick,
             conditions = AnimationExpressionEditing,
             eventHint = montageText("event_hint"),
+            history = document.history,
             onRemoved = { state.pick = null },
         )
 
         is MontagePick.Component -> return componentInspectorTarget(state, pick.key, bones)
+        is MontagePick.Clip -> return clipInspectorTarget(state.session, pick.id, bones) { state.pick = null }
         null -> Unit
     }
 
@@ -83,12 +85,13 @@ internal fun montageInspectorTarget(
         title = bone ?: state.title,
         icon = if (bone == null) MontageIcon else BoneIcon,
         subtitle = montageText(if (bone == null) "section_montage" else "section_bone"),
+        history = document.history,
     ) {
         CompositionLocalProvider(
             LocalEditorBones provides bones,
             LocalInspectorSceneOwner provides (state.nodeAt(path) ?: state.viewer.mount.sceneRoot),
         ) {
-            if (bone == null) MontageFields(document, state.preview) else BoneFields(state, bone)
+            if (bone == null) MontageFields(document, state.preview) else BoneFields(state, path)
             NodeComponentsSection(state, path)
         }
     }
@@ -107,6 +110,7 @@ private fun componentInspectorTarget(
         title = label,
         icon = icon,
         subtitle = key.boneName() ?: montageText("model"),
+        history = state.document.history,
     ) {
         CompositionLocalProvider(
             LocalEditorBones provides bones,
@@ -144,40 +148,42 @@ private fun MontageFields(document: HollowIdeAnimationDocument, preview: Playbac
  * a part of the bone with a key holding what it is now, or takes its keys away.
  */
 @Composable
-private fun BoneFields(state: MontageEditorState, bone: String) {
+private fun BoneFields(state: MontageEditorState, path: List<ScenePathSegment>) {
     val session = state.session
     session.timeline.currentTime
+    session.timeline.keysRevision
+    val nodeKey = session.nodeKeyFor(path)
     Column(tags = listOf("insp-body")) {
         MontageKeyStatusBanner(
             isRecording = session.isRecording,
-            hasHeld = session.hasHeldBone(bone),
+            hasHeld = session.hasHeldBone(nodeKey),
             time = session.time,
-            onKeyNow = { session.keyPicked(state.selectedPath, null) },
+            onKeyNow = { session.keyPicked(path, null) },
         )
         Section(montageText("section_bone_keys"), help = montageText("bone_keys_hint")) {
             PoseParts.forEach { property ->
                 key(property) {
-                    val animated = session.isBoneAnimated(bone, property)
+                    val animated = session.isBoneAnimated(nodeKey, property)
                     KeyedField(
-                        "bone-${property.name}", animated, onToggle = { session.toggleBone(bone, property) }) {
+                        "bone-${property.name}", animated, onToggle = { session.toggleBone(nodeKey, property) }) {
                         Vec3Row(
                             montageText("bone_${property.name.lowercase()}"),
-                            session.boneValue(bone, property),
-                            "bone-$bone-${property.name}",
+                            session.boneValue(nodeKey, property),
+                            "bone-${nodeKey.storageKey()}-${property.name}",
                             step = if (property == NodeTrackProperty.ROTATION) 1.0 else null,
                             uniformLockable = property == NodeTrackProperty.SCALE,
                         ) { value ->
-                            session.editBone(bone, property, value)
+                            session.editBone(nodeKey, property, value)
                         }
                     }
                 }
             }
             KeyedField(
-                "bone-enabled", session.isBoneAnimated(bone, NodeTrackProperty.ENABLED), onToggle = {
-                    session.toggleBone(bone, NodeTrackProperty.ENABLED)
+                "bone-enabled", session.isBoneAnimated(nodeKey, NodeTrackProperty.ENABLED), onToggle = {
+                    session.toggleBone(nodeKey, NodeTrackProperty.ENABLED)
                 }) {
-                ToggleRow(montageText("bone_enabled"), session.isBoneShown(bone)) { enabled ->
-                    session.editBoneShown(bone, enabled)
+                ToggleRow(montageText("bone_enabled"), session.isBoneShown(nodeKey)) { enabled ->
+                    session.editBoneShown(nodeKey, enabled)
                 }
             }
         }
@@ -229,6 +235,7 @@ private fun ComponentEditorSection(state: MontageEditorState, key: MontageCompon
 private fun ComponentEditorBody(state: MontageEditorState, entry: MontageComponentEntry) {
     val session = state.session
     session.timeline.currentTime
+    session.timeline.keysRevision
     val key = entry.key
     val shown = session.shownSpec(key, entry.spec)
     val descriptor = ComponentDescriptorRegistry.descriptorOrNull(shown::class) ?: return
@@ -302,7 +309,7 @@ private fun ComponentWindowsHeader(state: MontageEditorState, key: MontageCompon
 }
 
 @Composable
-private fun MontageKeyStatusBanner(
+internal fun MontageKeyStatusBanner(
     isRecording: Boolean,
     hasHeld: Boolean,
     time: Float,

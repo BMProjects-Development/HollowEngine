@@ -21,7 +21,15 @@ object TimelineKeys {
 
     /** What each action does to the timeline; false when it had nothing to act on, so the key goes on. */
     private val commands: List<Pair<HollowKeyAction, (TimelineController) -> Boolean>> = listOf(
-        HollowKeys.SELECT_ALL to { it.selectAllKeys().let { true } },
+        HollowKeys.SELECT_ALL to { timeline ->
+            if (timeline.selectedSegments.isNotEmpty()) {
+                timeline.selectAllSegments()
+            } else {
+                timeline.selectAllKeys()
+                if (timeline.selectedKeyframes.isEmpty()) timeline.selectAllSegments()
+                true
+            }
+        },
         HollowKeys.SELECT_KEY_COLUMNS to { it.selectKeyColumns().let { true } },
         HollowKeys.TOGGLE_CURVES to { timeline ->
             if (timeline.viewMode == TimelineViewMode.CURVES) timeline.viewMode = TimelineViewMode.DOPE_SHEET
@@ -36,11 +44,48 @@ object TimelineKeys {
         HollowKeys.NEXT_KEY to { it.jumpToKey(1) },
         HollowKeys.PREVIOUS_KEY to { it.jumpToKey(-1) },
         HollowKeys.SMOOTH_KEYS to { it.smoothSelectedKeyframes().let { true } },
-        HollowKeys.DELETE to { it.deleteSelectedKeyframes().let { true } },
-        HollowKeys.DUPLICATE to { it.duplicateSelectedKeyframes().let { true } },
-        HollowKeys.COPY to { it.copySelectedKeyframes().let { true } },
-        HollowKeys.CUT to { it.cutSelectedKeyframes().let { true } },
-        HollowKeys.PASTE to { it.pasteKeyframes().let { true } },
+        HollowKeys.DELETE to { timeline ->
+            if (timeline.selectedSegments.isNotEmpty()) {
+                timeline.segmentActions?.delete(timeline.selectedSegments.toList()) == true
+            } else {
+                timeline.deleteSelectedKeyframes().let { true }
+            }
+        },
+        HollowKeys.DUPLICATE to { timeline ->
+            if (timeline.selectedSegments.isNotEmpty()) {
+                timeline.segmentActions?.duplicate(timeline.selectedSegments.toList()) == true
+            } else {
+                timeline.duplicateSelectedKeyframes().let { true }
+            }
+        },
+        HollowKeys.COPY to { timeline ->
+            if (timeline.selectedSegments.isNotEmpty()) {
+                val copied = timeline.segmentActions?.copy(timeline.selectedSegments.toList()) == true
+                if (copied) timeline.clearKeyframeClipboard()
+                copied
+            } else {
+                timeline.copySelectedKeyframes().let { true }
+            }
+        },
+        HollowKeys.CUT to { timeline ->
+            if (timeline.selectedSegments.isNotEmpty()) {
+                val cut = timeline.segmentActions?.cut(timeline.selectedSegments.toList()) == true
+                if (cut) timeline.clearKeyframeClipboard()
+                cut
+            } else {
+                timeline.cutSelectedKeyframes().let { true }
+            }
+        },
+        HollowKeys.PASTE to { timeline ->
+            val actions = timeline.segmentActions
+            if (actions != null && actions.hasClipboard && (!timeline.canPaste || timeline.selectedSegments.isNotEmpty())) {
+                actions.paste(timeline.currentTime)
+            } else if (timeline.canPaste) {
+                timeline.pasteKeyframes().let { true }
+            } else {
+                actions?.paste(timeline.currentTime) == true
+            }
+        },
         HollowKeys.NUDGE_LEFT to { moveSelectionOrPlayhead(it, -nudge) },
         HollowKeys.NUDGE_RIGHT to { moveSelectionOrPlayhead(it, nudge) },
         HollowKeys.NUDGE_LEFT_FAR to { moveSelectionOrPlayhead(it, -nudgeFar) },
@@ -69,11 +114,10 @@ object TimelineKeys {
     }
 
     private fun moveSelectionOrPlayhead(timeline: TimelineController, deltaSeconds: Float): Boolean {
-        if (timeline.selectedKeyframes.isEmpty()) {
-            timeline.applyCurrentTime(timeline.currentTime + deltaSeconds)
-        } else {
-            timeline.nudgeSelectedKeyframes(deltaSeconds)
+        return when {
+            timeline.selectedSegments.isNotEmpty() -> timeline.nudgeSelectedSegments(deltaSeconds)
+            timeline.selectedKeyframes.isNotEmpty() -> timeline.nudgeSelectedKeyframes(deltaSeconds).let { true }
+            else -> timeline.applyCurrentTime(timeline.currentTime + deltaSeconds).let { true }
         }
-        return true
     }
 }

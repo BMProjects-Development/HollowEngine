@@ -13,8 +13,10 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorStylesheet
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.MontageBoneGizmoTarget
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.montageText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.vfxText
@@ -32,6 +34,7 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.PrefabDiagnostic
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
+import ru.hollowhorizon.hollowengine.common.scene.resolveRelative
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val AutoSaveDelayMillis = 900L
@@ -164,6 +167,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
             state.animations.activeOption,
             state.animations.document?.revision,
             state.animations.playbackPick,
+            state.animations.clipPickId,
             activeSession?.timeline?.hasInspectableSelection(),
         ),
     ) {
@@ -386,6 +390,7 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
     var pressButton by remember { mutableStateOf(-1) }
     GizmoPointerWrap(session, state.viewportBounds, state.pointerX, state.pointerY)
 
+    val activeSession = state.animations.session
     val sceneHost = state.gizmoHost(selected)
     val target: () -> GizmoTarget? = {
         val selectedNode = selected?.let(vfxDoc::node)
@@ -399,11 +404,25 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
             null
         } else {
             preview.captureProjector(session.projector)
-            SceneObjectGizmoTarget(prefabDoc, selectedNode)
+            if (activeSession != null && state.animations.document?.readOnly != true) {
+                val relPath = PrefabOpEditor.relativePath(state.root, selectedNode)
+                val nodeKey = activeSession.nodeKeyFor(relPath, selectedNode.name)
+                val drivenByTimeline = activeSession.isRecording ||
+                    activeSession.isBoneAnimated(nodeKey) ||
+                    activeSession.hasHeldBone(nodeKey)
+                if (drivenByTimeline) {
+                    val displayRoot = preview.displayRoot(state.root)
+                    val displayNode = displayRoot.resolveRelative(relPath) ?: selectedNode
+                    MontageBoneGizmoTarget(activeSession, displayNode, nodeKey)
+                } else {
+                    SceneObjectGizmoTarget(prefabDoc, selectedNode)
+                }
+            } else {
+                SceneObjectGizmoTarget(prefabDoc, selectedNode)
+            }
         }
     }
 
-    val activeSession = state.animations.session
     val gizmoKey = listOf(
         preview.viewport.viewRevision,
         session.drawRevision,
@@ -529,7 +548,7 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
             preview.zoom(event.scrollY)
             event.consume()
         }
-            .drawBehind(key = "${preview.revision}-$sceneChanges-$hasLivePreview-${preview.showSkeleton}-${preview.showColliders}-${state.animations.document?.revision}-${activeSession?.timeline?.currentTime}") {
+            .drawBehind(key = "${preview.revision}-$sceneChanges-$hasLivePreview-${preview.showSkeleton}-${preview.showColliders}-${state.animations.document?.revision}-${activeSession?.timeline?.currentTime}-${session.drawRevision}") {
                 val displayRoot = if (hasLivePreview) preview.displayRoot(state.root) else state.root
                 preview.drawScene(this, displayRoot, externalVfxUpdate = hasLivePreview)
             },
