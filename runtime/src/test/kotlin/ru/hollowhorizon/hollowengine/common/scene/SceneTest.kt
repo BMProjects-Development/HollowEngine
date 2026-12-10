@@ -251,7 +251,7 @@ class SceneTest {
         val root = scene.create("model")
         val active = root.importSynthetic("active")
         val disabled = root.importSynthetic("disabled")
-        disabled.setEnabled(false)
+        disabled.persistedEnabled = false
         val node = active.importModelChild(ScenePathSegment("bone"))
         val events = mutableListOf<String>()
         node.attach(TestComponent("value") {
@@ -383,12 +383,12 @@ class SceneTest {
         val childId = child.attach(component("child"))
         events.clear()
 
-        root.setEnabled(false)
+        root.persistedEnabled = false
         assertEquals(listOf("suspend child", "suspend root"), events)
         assertTrue(child.enabled)
         assertFalse(child.isActive)
         child.setComponentEnabled(childId, false)
-        root.setEnabled(true)
+        root.persistedEnabled = true
         assertEquals(listOf("suspend child", "suspend root", "activate root"), events)
         assertFalse(child.componentEnabled(childId))
         child.setComponentEnabled(childId, true)
@@ -420,10 +420,10 @@ class SceneTest {
         second.attach(component)
         observations.clear()
 
-        root.setEnabled(false)
+        root.persistedEnabled = false
         assertEquals(List(3) { listOf(false, false, false) }, observations)
         observations.clear()
-        root.setEnabled(true)
+        root.persistedEnabled = true
         assertEquals(List(3) { listOf(true, true, true) }, observations)
     }
 
@@ -485,9 +485,9 @@ class SceneTest {
         }
         val root = scene().create("root")
         val id = root.attach(component)
-        root.setEnabled(false)
+        root.persistedEnabled = false
         fail = true
-        assertFailsWith<IllegalStateException> { root.setEnabled(true) }
+        assertFailsWith<IllegalStateException> { root.persistedEnabled = true }
         assertFalse(root.componentEnabled(id))
         fail = false
         root.setComponentEnabled(id, true)

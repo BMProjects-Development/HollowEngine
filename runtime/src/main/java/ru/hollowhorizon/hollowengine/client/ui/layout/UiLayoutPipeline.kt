@@ -3,12 +3,14 @@ package ru.hollowhorizon.hollowengine.client.ui.layout
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.scroll.*
 import java.util.*
+import java.util.concurrent.atomic.AtomicLong
 
 class UiLayoutPipeline {
     internal var activeProfile: UiProfileFrame? = null
     internal var measureDepth = 0
-    private val scrollbarCache = ScrollbarCache()
     private var lastScrollbarReserves: Map<UiNode, UiScrollbarReserve> = emptyMap()
+    internal var scrollbarReservesRevision: Long = nextReserveRevision.getAndIncrement()
+        private set
 
     internal val inlineFlowChildLayouts = HashMap<UiNode, List<InlinePlacement>>()
     internal val inlineFlowFlattened = HashSet<UiNode>()
@@ -43,10 +45,11 @@ class UiLayoutPipeline {
                 warmLayout
             } else {
                 lastScrollbarReserves = reserves
+                scrollbarReservesRevision = nextReserveRevision.getAndIncrement()
                 computeLayouts(resolved, width, height, reserves)
             }
             applyScrollRanges(finalLayout, scrollState) { it.children }
-            val scrollbars = placeScrollbarNodes(finalLayout, scrollbarCache)
+            val scrollbars = placeScrollbarNodes(finalLayout)
             val traversalOrder = finalLayout.keys.toList()
             val childrenByNode = snapshotVisibleChildren(finalLayout, known = reusedChildren)
             return UiLayoutResult(
@@ -59,6 +62,8 @@ class UiLayoutPipeline {
         } finally {
             reusableLayout = null
             reusedChildren.clear()
+            inlineFlowChildLayouts.clear()
+            inlineFlowFlattened.clear()
             activeProfile = previousProfile
             measureDepth = 0
         }
@@ -86,7 +91,7 @@ class UiLayoutPipeline {
             }
             for (container in moved) replaceScrolledSubtree(container, resolved, layouts)
             applyScrollRanges(layouts, scrollState) { node -> previous.childrenOf(node) }
-            val scrollbars = placeScrollbarNodes(layouts, scrollbarCache)
+            val scrollbars = placeScrollbarNodes(layouts)
             return UiLayoutResult(
                 root = resolved,
                 nodes = layouts,
@@ -194,4 +199,8 @@ class UiLayoutPipeline {
     }
 
     internal fun layoutChildren(node: UiNode): List<UiNode> = node.children
+
+    private companion object {
+        val nextReserveRevision = AtomicLong(1L)
+    }
 }

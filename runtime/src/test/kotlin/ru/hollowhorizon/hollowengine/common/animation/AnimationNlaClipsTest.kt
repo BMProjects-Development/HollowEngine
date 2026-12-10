@@ -590,10 +590,18 @@ class AnimationNlaClipsTest {
             val rootPose = clip.samplePose(rootTarget, time = 1.0f, allowedNodes = rootTarget.poseNodesByIndex.keys)
             assertNull(rootPose[0], "Nested model clip must not overwrite root bone 0")
             val guardBone = npcInstance.poseNodesByIndex[0]!!
-            assertEquals(2f, guardBone.localTransform.translation.x, 1e-4f)
-            assertTrue(npcPoseMarks >= 1)
+            assertEquals(0f, guardBone.localTransform.translation.x, 1e-4f, "Sampling alone must stay pure without mutating nested models")
+            assertEquals(0, npcPoseMarks, "Sampling alone must not invoke onPosed()")
 
-            clip.samplePose(rootTarget, time = 0.1f, allowedNodes = rootTarget.poseNodesByIndex.keys)
+            rootTarget.resetPose()
+            rootTarget.apply(rootPose, LayerBlendMode.Override, 1f)
+            assertEquals(2f, guardBone.localTransform.translation.x, 1e-4f)
+            assertEquals(1, npcPoseMarks)
+
+            val offWindowPose = clip.samplePose(rootTarget, time = 0.1f, allowedNodes = rootTarget.poseNodesByIndex.keys)
+            assertEquals(2f, guardBone.localTransform.translation.x, 1e-4f, "Sampling off-window frame must not mutate live nested pose")
+            rootTarget.resetPose()
+            rootTarget.apply(offWindowPose, LayerBlendMode.Override, 1f)
             assertEquals(0f, guardBone.localTransform.translation.x, 1e-4f)
         }
     }
@@ -680,6 +688,115 @@ class AnimationNlaClipsTest {
             )
             rootTarget.apply(movedPose, LayerBlendMode.Override, 1f)
             assertEquals(2f, char2.localTransform.translation.x, 1e-3f)
+        }
+    }
+
+    @Test
+    fun `nested NLA sampling respects partial Override and Additive weights and referencePose stays side-effect free`() {
+        Scene(SceneContext.CLIENT_DATA).use { scene ->
+            val root = scene.create("stage")
+            val npcA = root.create("NPC_A")
+            val npcB = root.create("NPC_B")
+
+            fun makeNestedModel(baseX: Float, additiveDeltaX: Float): Model {
+                val headDef = NodeDefinition(index = 0, name = "Head", children = mutableListOf(), transform = TrsTransformF())
+                val baseClip = AnimationClip(
+                    name = "base",
+                    nodes = mapOf(
+                        0 to AnimationData(
+                            translation = object : Interpolator<Vec3f> {
+                                override val duration: Float = 2f
+                                override fun compute(time: Float, context: BedrockContext) = Vec3f(baseX, 0f, 0f)
+                            },
+                            rotation = null,
+                            scale = null,
+                            weights = null,
+                        ),
+                    ),
+                    duration = 2f,
+                )
+                val addClip = AnimationClip(
+                    name = "nod",
+                    nodes = mapOf(
+                        0 to AnimationData(
+                            translation = object : Interpolator<Vec3f> {
+                                override val duration: Float = 2f
+                                override fun compute(time: Float, context: BedrockContext) =
+                                    Vec3f(baseX + additiveDeltaX * (time / 2f), 0f, 0f)
+                            },
+                            rotation = null,
+                            scale = null,
+                            weights = null,
+                        ),
+                    ),
+                    duration = 2f,
+                )
+                return Model(0, listOf(ModelScene(listOf(headDef))), emptySet(), listOf(baseClip, addClip))
+            }
+
+            val instA = ModelSceneInstance.mount(npcA, makeNestedModel(baseX = 2f, additiveDeltaX = 4f))
+            val instB = ModelSceneInstance.mount(npcB, makeNestedModel(baseX = 10f, additiveDeltaX = 6f))
+            var poseMarksA = 0
+            var poseMarksB = 0
+
+            scene.poseEngine.registerModel(object : ScenePoseModel {
+                override val root: SceneObject = npcA
+                override val isMounted: Boolean = true
+                override fun prepareInstance(): ModelSceneInstance = instA
+                override fun onPosed() { poseMarksA++ }
+            })
+            scene.poseEngine.registerModel(object : ScenePoseModel {
+                override val root: SceneObject = npcB
+                override val isMounted: Boolean = true
+                override fun prepareInstance(): ModelSceneInstance = instB
+                override fun onPosed() { poseMarksB++ }
+            })
+
+            val rootTarget = PoseTarget.forHierarchy(root)
+            val baseAsset = AnimationAsset(
+                duration = 2f,
+                clips = listOf(
+                    AnimationClipPlacement(id = "a-base", clip = "base", target = SceneAddress.self("NPC_A"), start = 0f, length = 2f),
+                    AnimationClipPlacement(id = "b-base", clip = "base", target = SceneAddress.self("NPC_B"), start = 0f, length = 2f),
+                ),
+            )
+            val addAsset = AnimationAsset(
+                duration = 2f,
+                clips = listOf(
+                    AnimationClipPlacement(id = "a-nod", clip = "nod", target = SceneAddress.self("NPC_A"), start = 0f, length = 2f),
+                    AnimationClipPlacement(id = "b-nod", clip = "nod", target = SceneAddress.self("NPC_B"), start = 0f, length = 2f),
+                ),
+            )
+            val baseClip = AuthoredAnimationClip("base_cutscene", baseAsset)
+            val addClip = AuthoredAnimationClip("add_cutscene", addAsset)
+            val headA = instA.poseNodesByIndex[0]!!
+            val headB = instB.poseNodesByIndex[0]!!
+
+            val basePose = baseClip.samplePose(rootTarget, time = 1f, allowedNodes = rootTarget.poseNodesByIndex.keys)
+            assertEquals(0f, headA.localTransform.translation.x, 1e-4f)
+            assertEquals(0f, headB.localTransform.translation.x, 1e-4f)
+            assertEquals(0, poseMarksA)
+            assertEquals(0, poseMarksB)
+
+            rootTarget.resetPose()
+            rootTarget.apply(basePose, LayerBlendMode.Override, 0.5f)
+            assertEquals(1f, headA.localTransform.translation.x, 1e-4f)
+            assertEquals(5f, headB.localTransform.translation.x, 1e-4f)
+            assertEquals(1, poseMarksA)
+            assertEquals(1, poseMarksB)
+
+            val addCurrentPose = addClip.samplePose(rootTarget, time = 2f, allowedNodes = rootTarget.poseNodesByIndex.keys)
+            val addReferencePose = addClip.samplePose(rootTarget, time = 0f, allowedNodes = rootTarget.poseNodesByIndex.keys)
+            assertEquals(1f, headA.localTransform.translation.x, 1e-4f)
+            assertEquals(5f, headB.localTransform.translation.x, 1e-4f)
+            assertEquals(1, poseMarksA)
+            assertEquals(1, poseMarksB)
+
+            rootTarget.apply(addCurrentPose, LayerBlendMode.Additive, 0.5f, reference = addReferencePose)
+            assertEquals(3f, headA.localTransform.translation.x, 1e-4f)
+            assertEquals(8f, headB.localTransform.translation.x, 1e-4f)
+            assertEquals(2, poseMarksA)
+            assertEquals(2, poseMarksB)
         }
     }
 }

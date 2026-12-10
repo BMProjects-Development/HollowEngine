@@ -83,12 +83,12 @@ class SceneModelsTest {
             assertNotNull(first.findNode("arm"))
             val child = node.create("marker")
 
-            node.setEnabled(false)
+            node.persistedEnabled = false
             assertFalse(node.isActive)
             assertFalse(node.isRemoved)
             assertTrue(child in node.children)
 
-            node.setEnabled(true)
+            node.persistedEnabled = true
             assertSame(first, ClientModelMount.ofRoot(node))
 
             node.setSceneSource(SceneSource("test:models/prop_b.gltf"))
@@ -131,10 +131,10 @@ class SceneModelsTest {
             assertEquals(Vec3f(1f, 0f, -1f), bounds.min)
             assertEquals(Vec3f(3f, 2f, 1f), bounds.max)
 
-            box.setEnabled(false)
+            box.persistedEnabled = false
             assertNull(box.calculateBounds())
 
-            box.setEnabled(true)
+            box.persistedEnabled = true
             box.detach(id)
             assertNull(box.calculateBounds())
         }

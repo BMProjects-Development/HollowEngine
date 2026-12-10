@@ -56,9 +56,42 @@ class SceneObject internal constructor(
     internal val occurrence: Int get() = occurrenceValue
     private var occurrenceValue: Int = occurrence
     val importedOccurrence: Int? get() = if (createdId == null) occurrenceValue else null
-    /** The node's current local switch, including animation. */
-    var enabled: Boolean = true
-        private set
+    private var enabledState: Boolean = true
+
+    /**
+     * Runtime local switch of this scene object; mutations affect [isActive] without triggering
+     * persistence or network sync.
+     */
+    var enabled: Boolean
+        get() = enabledState
+        set(value) = scene.mutate {
+            checkAttached()
+            if (enabledState == value) return@mutate
+            enabledState = value
+            scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = false, node = this)
+            val failures = SceneFailures()
+            refreshActivity(failures)
+            failures.throwIfAny()
+        }
+
+    /**
+     * Saved/synced local switch of this scene object. Setting it updates [enabled] and notifies
+     * persistence/sync observers; matching [defaultEnabled] automatically clears the override.
+     */
+    var persistedEnabled: Boolean
+        get() = getPersistedEnabled()
+        set(value) = setPersistedEnabledValue(value)
+
+    /** Saved/synced enabled override, or `null` when this node matches its [defaultEnabled]. */
+    val persistedEnabledOrNull: Boolean?
+        get() = getPersistedEnabledOrNull()
+
+    /** Clears any saved enabled override and restores [enabled] to [defaultEnabled]. */
+    fun resetPersistedEnabled() = clearPersistedEnabled()
+
+    internal fun applyEnabledState(value: Boolean) {
+        enabledState = value
+    }
 
     internal var localVisible: Boolean = true
         private set
@@ -195,15 +228,6 @@ class SceneObject internal constructor(
         scene.createObject(this, name, null, occ, persistent = isPersistent).also(::addChild)
     }
 
-    fun setEnabled(value: Boolean) = scene.mutate {
-        checkAttached()
-        if (enabled == value) return@mutate
-        enabled = value
-        scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = isPersistent, node = this)
-        val failures = SceneFailures()
-        refreshActivity(failures)
-        failures.throwIfAny()
-    }
 
     private fun notifyBranchVisibility() {
         notifyObserverActivity()

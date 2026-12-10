@@ -83,7 +83,7 @@ class ModelInstanceIsolationTests {
     }
 
     @Test
-    fun `animation keeps its last visibility until another animation writes it`() {
+    fun `animation drives node visibility transiently and restores persistedEnabled when the clip ends`() {
         val mount = mountModelFlow(MutableStateFlow(modelWith(PbrMaterial(), floatArrayOf())))
         val driver = NodePoseDriver()
         val node = mount.sceneRoot.children.single()
@@ -113,41 +113,37 @@ class ModelInstanceIsolationTests {
         driver.update(mount, at(0), frame = 0L)
         assertFalse(node.enabled)
         assertFalse(node.isActive)
+        assertTrue(node.persistedEnabled)
 
-        node.setEnabled(true)
+        node.enabled = true
         assertTrue(node.enabled)
         driver.update(mount, at(5), frame = 1L)
         assertFalse(node.enabled)
+        assertTrue(node.persistedEnabled)
 
         driver.update(mount, at(19), frame = 2L)
         assertTrue(node.enabled)
         driver.update(mount, at(22), frame = 3L)
         driver.update(mount, at(24), frame = 4L)
-        assertFalse(node.enabled)
+        assertTrue(node.enabled)
+        assertTrue(node.persistedEnabled)
 
-        val show = "$key/show"
-        AnimationAssets.put(
-            show, AnimationAsset(
-                duration = 1f, nodes = listOf(
-                    NodeAnimationTrack(
-                        "Root", NodeTrackProperty.ENABLED, listOf(
-                            TrackCurve(0, keys = listOf(CurveKey(0f, 1f)))
-                        )
-                    ),
-                )
+        val holdLayer = ClipLayer(
+            ClipAnimationLayerSpec(
+                animation = key,
+                playMode = AnimationPlayMode.ClampForever,
+                fadeIn = 0f,
+                fadeOut = 0f,
+                startGameTime = 0
             )
         )
-        driver.animator.add(
-            ClipLayer(
-                ClipAnimationLayerSpec(
-                    animation = show,
-                    playMode = AnimationPlayMode.Once,
-                    fadeIn = 0f,
-                    fadeOut = 0f
-                )
-            )
-        )
+        driver.animator.add(holdLayer)
         driver.update(mount, at(26), frame = 5L)
+        assertFalse(node.enabled)
+        assertTrue(node.persistedEnabled)
+
+        driver.animator.remove(holdLayer.id)
+        driver.update(mount, at(27), frame = 6L)
         assertTrue(node.enabled)
         mount.close()
     }
@@ -235,11 +231,11 @@ class ModelInstanceIsolationTests {
         assertTrue(childNode.isVisible)
 
         val before = attachment.appearanceVersion
-        childNode.setEnabled(false)
+        childNode.persistedEnabled = false
         assertFalse(childNode.isActive)
         assertTrue(attachment.appearanceVersion > before)
 
-        childNode.setEnabled(true)
+        childNode.persistedEnabled = true
         assertTrue(childNode.isActive)
 
         childNode.remove()
@@ -327,10 +323,10 @@ class ModelInstanceIsolationTests {
         hand.localTransform.translate(0f, 3f, 0f)
         driver.update(mount, contextAt(1f), frame = 1L)
         assertEquals(Vec3f(2f, 3f, 0f), node.worldTransform.getTranslation())
-        hand.setEnabled(false)
+        hand.persistedEnabled = false
         driver.update(mount, contextAt(2f), frame = 2L)
         assertFalse(node.isActive)
-        hand.setEnabled(true)
+        hand.persistedEnabled = true
 
         flow.value = model(5f)
         driver.update(mount, contextAt(3f), frame = 3L)

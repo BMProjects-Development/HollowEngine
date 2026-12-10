@@ -147,7 +147,7 @@ class SceneReloadAndCleanupTest {
             val legacyWing = assertNotNull(torso.importedChild(ScenePathSegment("LegacyWing")))
 
             armL.persistedTransform.set(TrsTransformF().translate(2f, 1f, 0f))
-            armL.setEnabled(false)
+            armL.persistedEnabled = false
             armL.attach(ReloadNote("custom-arm"), noteId)
             val handAnchor = armL.create("HandAnchor")
             torso.setSceneSource(SceneSource(turretId.toString()))
@@ -253,7 +253,7 @@ class SceneReloadAndCleanupTest {
             val root = scene.create("actor")
             root.setSceneSource(SceneSource(baseId.toString()))
             val bone = assertNotNull(root.importedChild(ScenePathSegment("Bone")))
-            bone.setEnabled(false)
+            bone.persistedEnabled = false
 
             // Asset vanishes before reload: reloadSceneSource must not retain duplicate unresolvedOps.
             stored.remove(baseId)

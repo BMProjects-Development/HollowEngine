@@ -2,20 +2,30 @@ package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose.Companion.mix
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
+import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseModel
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 class AnimationPose {
     private val bones = linkedMapOf<Int, BonePose>()
+    private var nested: MutableMap<ScenePoseModel, AnimationPose>? = null
 
     val entries: Collection<Map.Entry<Int, BonePose>> get() = bones.entries
-    val isEmpty: Boolean get() = bones.isEmpty()
+    internal val nestedPoses: Map<ScenePoseModel, AnimationPose> get() = nested ?: emptyMap()
+    val isEmpty: Boolean get() = bones.isEmpty() && (nested?.values?.all(AnimationPose::isEmpty) ?: true)
 
     fun bone(index: Int): BonePose = bones.getOrPut(index) { BonePose(index) }
 
     operator fun get(index: Int): BonePose? = bones[index]
 
+    internal fun nestedPose(model: ScenePoseModel): AnimationPose =
+        (nested ?: LinkedHashMap<ScenePoseModel, AnimationPose>().also { nested = it })
+            .getOrPut(model, ::AnimationPose)
+
+    internal fun nestedPoseOrNull(model: ScenePoseModel): AnimationPose? = nested?.get(model)
+
     fun clear() {
         bones.clear()
+        nested?.clear()
     }
 
     internal fun retainNodes(allowedNodes: Set<Int>) {
@@ -23,6 +33,8 @@ class AnimationPose {
     }
 
     companion object {
+        private val EMPTY = AnimationPose()
+
         fun mix(first: AnimationPose, second: AnimationPose, factor: Float): AnimationPose {
             val result = AnimationPose()
             val clamped = factor.coerceIn(0f, 1f)
@@ -58,6 +70,19 @@ class AnimationPose {
                     else -> null
                 }
                 mixed.weights = mixWeights(a?.weights, b?.weights, clamped)
+            }
+
+            if (first.nestedPoses.isNotEmpty() || second.nestedPoses.isNotEmpty()) {
+                val models = LinkedHashSet<ScenePoseModel>(first.nestedPoses.size + second.nestedPoses.size)
+                models.addAll(first.nestedPoses.keys)
+                models.addAll(second.nestedPoses.keys)
+                for (model in models) {
+                    val mixedNested = mix(first.nestedPoseOrNull(model) ?: EMPTY, second.nestedPoseOrNull(model) ?: EMPTY, clamped)
+                    if (!mixedNested.isEmpty) {
+                        val map = result.nested ?: LinkedHashMap<ScenePoseModel, AnimationPose>().also { result.nested = it }
+                        map[model] = mixedNested
+                    }
+                }
             }
 
             return result
@@ -107,6 +132,20 @@ class AnimationPose {
                     }
                 }
             }
+
+            if (poses.any { it.nestedPoses.isNotEmpty() }) {
+                val models = LinkedHashSet<ScenePoseModel>()
+                poses.forEach { models.addAll(it.nestedPoses.keys) }
+                for (model in models) {
+                    val subPoses = poses.map { it.nestedPoseOrNull(model) ?: EMPTY }
+                    val blendedNested = blend(subPoses, weights)
+                    if (!blendedNested.isEmpty) {
+                        val map = result.nested ?: LinkedHashMap<ScenePoseModel, AnimationPose>().also { result.nested = it }
+                        map[model] = blendedNested
+                    }
+                }
+            }
+
             return result
         }
     }
@@ -148,6 +187,21 @@ fun applyAnimationPose(
 
         bonePose.weights?.let { weights ->
             target.applyMorphWeights(nodeIndex, weights, reference?.weights, blendMode, boneWeight)
+        }
+    }
+
+    if (pose.nestedPoses.isNotEmpty()) {
+        for ((nestedModel, nestedPose) in pose.nestedPoses) {
+            if (nestedPose.isEmpty || !nestedModel.isMounted) continue
+            val subTarget = nestedModel.prepareInstance()?.poseTarget() ?: continue
+            applyAnimationPose(
+                pose = nestedPose,
+                target = subTarget,
+                blendMode = blendMode,
+                weight = clampedWeight,
+                referencePose = referencePose?.nestedPoseOrNull(nestedModel),
+            )
+            nestedModel.onPosed()
         }
     }
 }

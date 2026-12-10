@@ -23,6 +23,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.deg
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import kotlin.test.assertNull
 import kotlin.math.abs
 import kotlin.reflect.KClass
 import kotlin.test.AfterTest
@@ -132,6 +133,75 @@ class ScenePoseAndConstraintTest {
     }
 
     @Test
+    fun `mutating a detached persistedTransform handle cannot overwrite a newer baseline or live pose`() {
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("root")
+            val node = root.create("prop")
+            val handleA = node.persistedTransform
+            handleA.translate(2f, 0f, 0f)
+            assertEquals(2f, node.localTransform.translation.x, 1e-5f)
+
+            node.resetPersistedTransform()
+            assertEquals(null, node.persistedTransformOrNull)
+            assertEquals(0f, node.localTransform.translation.x, 1e-5f)
+
+            val handleB = node.persistedTransform
+            handleB.translate(5f, 1f, -3f)
+            assertEquals(5f, node.localTransform.translation.x, 1e-5f)
+
+            val snapshotBeforeStaleWrite = SceneTreeData.writeNode(root, syncOnly = false)
+            var saveEvents = 0
+            scene.onChanged.register { if (it.persistent) saveEvents++ }
+
+            // Mutating stale handle A after reset + handle B must have zero effect.
+            handleA.translate(99f, 42f, -17f)
+
+            assertEquals(0, saveEvents)
+            assertEquals(5f, node.localTransform.translation.x, 1e-5f)
+            assertEquals(1f, node.localTransform.translation.y, 1e-5f)
+            assertEquals(-3f, node.localTransform.translation.z, 1e-5f)
+            assertEquals(5f, node.persistedTransformOrNull?.translation?.x)
+            assertEquals(snapshotBeforeStaleWrite, SceneTreeData.writeNode(root, syncOnly = false))
+        }
+    }
+
+    @Test
+    fun `persistedEnabled fires save events and prunes baseline while runtime enabled stays transient`() {
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("root")
+            val node = root.create("prop")
+            var saveEvents = 0
+            scene.onChanged.register { if (it.persistent) saveEvents++ }
+
+            assertNull(node.persistedEnabledOrNull)
+            assertTrue(node.persistedEnabled)
+            assertTrue(node.enabled)
+
+            // Runtime toggle updates activity without firing persistent save events or touching persistedEnabled.
+            node.enabled = false
+            assertFalse(node.enabled)
+            assertFalse(node.isActive)
+            assertTrue(node.persistedEnabled)
+            assertNull(node.persistedEnabledOrNull)
+            assertEquals(0, saveEvents)
+
+            // Persisted toggle updates both persistedEnabled and runtime enabled, firing a save event.
+            node.persistedEnabled = false
+            assertFalse(node.persistedEnabled)
+            assertEquals(false, node.persistedEnabledOrNull)
+            assertFalse(node.enabled)
+            assertEquals(1, saveEvents)
+
+            // Resetting restores defaultEnabled (true) and prunes persistedEnabledOrNull.
+            node.resetPersistedEnabled()
+            assertTrue(node.persistedEnabled)
+            assertNull(node.persistedEnabledOrNull)
+            assertTrue(node.enabled)
+            assertEquals(2, saveEvents)
+        }
+    }
+
+    @Test
     fun `Mat4f decompose handles rotations negative scale and zero scale without NaN`() {
         val composed = TrsTransformF()
             .translate(1f, -2f, 3f)
@@ -222,7 +292,7 @@ class ScenePoseAndConstraintTest {
                 assertEquals(2f, prop.worldTransform.m03, 1e-4f)
                 assertEquals(1.5f, prop.worldTransform.m13, 1e-4f)
 
-                modelB.setEnabled(false)
+                modelB.persistedEnabled = false
                 assertEquals(1, scene.poseEngine.activeModels.size)
             }
         }

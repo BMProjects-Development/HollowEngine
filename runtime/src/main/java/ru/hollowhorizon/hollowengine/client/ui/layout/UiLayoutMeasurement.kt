@@ -97,10 +97,11 @@ private inline fun UiLayoutPipeline.measureNodeCached(
 ): LayoutSize {
     val cache = node.layoutState.measureCache ?: NodeMeasureCache().also { node.layoutState.measureCache = it }
     val revision = node.layoutState.subtreeLayoutRevision
+    val reserveRevision = scrollbarReservesRevision
     val flags = measureFlags(deferFlexibleWidth, deferFlexibleHeight, allowWidthOverflow, allowHeightOverflow)
     val overrideWidth = widthOverride ?: Float.NaN
     val overrideHeight = heightOverride ?: Float.NaN
-    cache.get(revision, availableWidth, availableHeight, overrideWidth, overrideHeight, flags, scrollbarReserves)?.let {
+    cache.get(revision, availableWidth, availableHeight, overrideWidth, overrideHeight, flags, reserveRevision)?.let {
         onCacheHit()
         return it
     }
@@ -117,7 +118,7 @@ private inline fun UiLayoutPipeline.measureNodeCached(
         allowWidthOverflow,
         allowHeightOverflow,
     ).also {
-        cache.put(revision, availableWidth, availableHeight, overrideWidth, overrideHeight, flags, scrollbarReserves, it)
+        cache.put(revision, availableWidth, availableHeight, overrideWidth, overrideHeight, flags, reserveRevision, it)
     }
 }
 
@@ -140,7 +141,7 @@ internal class NodeMeasureCache {
     private var revision = Long.MIN_VALUE
     private val constraints = FloatArray(MaxEntries * ConstraintStride)
     private val flags = IntArray(MaxEntries)
-    private val reserves = arrayOfNulls<Map<UiNode, UiScrollbarReserve>>(MaxEntries)
+    private val reserveRevisions = LongArray(MaxEntries)
     private val sizes = arrayOfNulls<LayoutSize>(MaxEntries)
     private var count = 0
     private var cursor = 0
@@ -152,17 +153,17 @@ internal class NodeMeasureCache {
         widthOverride: Float,
         heightOverride: Float,
         flags: Int,
-        reserves: Map<UiNode, UiScrollbarReserve>,
+        reserveRevision: Long,
     ): LayoutSize? {
         if (this.revision != revision) return null
         for (index in 0 until count) {
             val offset = index * ConstraintStride
             if (this.flags[index] == flags &&
+                this.reserveRevisions[index] == reserveRevision &&
                 sameConstraint(constraints[offset], availableWidth) &&
                 sameConstraint(constraints[offset + 1], availableHeight) &&
                 sameConstraint(constraints[offset + 2], widthOverride) &&
-                sameConstraint(constraints[offset + 3], heightOverride) &&
-                this.reserves[index] == reserves
+                sameConstraint(constraints[offset + 3], heightOverride)
             ) {
                 return sizes[index]
             }
@@ -177,11 +178,12 @@ internal class NodeMeasureCache {
         widthOverride: Float,
         heightOverride: Float,
         flags: Int,
-        reserves: Map<UiNode, UiScrollbarReserve>,
+        reserveRevision: Long,
         size: LayoutSize,
     ) {
         if (this.revision != revision) {
             this.revision = revision
+            sizes.fill(null, 0, count)
             count = 0
             cursor = 0
         }
@@ -191,7 +193,7 @@ internal class NodeMeasureCache {
         constraints[offset + 2] = widthOverride
         constraints[offset + 3] = heightOverride
         this.flags[cursor] = flags
-        this.reserves[cursor] = reserves
+        this.reserveRevisions[cursor] = reserveRevision
         sizes[cursor] = size
         cursor = (cursor + 1) % MaxEntries
         if (count < MaxEntries) count++

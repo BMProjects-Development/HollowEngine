@@ -92,7 +92,7 @@ class SceneTreeUnifiedAndObjectTest {
             root.setSceneSource(SceneSource(rootId.toString()))
             val mount = assertNotNull(root.importedChild(ScenePathSegment("Mount")))
             mount.persistedTransform.set(TrsTransformF().apply { translation.set(Vec3f(1f, 2f, 3f)) })
-            mount.setEnabled(false)
+            mount.persistedEnabled = false
             mount.detach(removedCompId)
 
             val attached = mount.create("Extra")
@@ -100,7 +100,7 @@ class SceneTreeUnifiedAndObjectTest {
             attached.attach(ServerTag("private"), serverOnlyId)
             attached.setSceneSource(SceneSource(subId.toString()))
             val tip = assertNotNull(attached.importedChild(ScenePathSegment("Tip")))
-            tip.setEnabled(false)
+            tip.persistedEnabled = false
 
             val disk = SceneTreeData.write(root, syncOnly = false)
             assertEquals(rootId.toString(), disk.getString("base"))

@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.common.ide.session.definition.SourceDeclara
 import ru.hollowhorizon.hollowengine.common.ide.session.definition.SourceDeclarationMatcher
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptClassProvider
 import ru.hollowhorizon.hollowengine.common.scripting.deobf.mappings.Mappings
+import ru.hollowhorizon.hollowengine.common.scripting.ide.CompletionItem
 import ru.hollowhorizon.hollowengine.common.scripting.ide.DiagnosticFix
 import ru.hollowhorizon.hollowengine.common.scripting.ide.TokenType
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
@@ -87,6 +88,30 @@ class IdeCodeInsightTest {
         val items = analyzer.collectCompletions("middle.kts", text, text.lastIndexOf("some") + 4)
         assertTrue(items.any { it.name == "someOtherFunction" }, items.toString())
         assertEquals("someOtherFunction", items.first { it.name == "someOtherFunction" }.insert)
+    }
+
+    @Test
+    fun `safe-call completion suggests receiver members instead of unrelated top-level symbols`() {
+        fun completeAtCaret(name: String, code: String): List<CompletionItem> {
+            val offset = code.indexOf('|')
+            require(offset >= 0)
+            return analyzer.collectCompletions(name, code.replace("|", ""), offset)
+        }
+
+        val scenarios = listOf(
+            "safe-empty.kts" to "val nullableList: List<String>? = null\nnullableList?.|",
+            "safe-prefix.kts" to "val nullableList: List<String>? = null\nnullableList?.si|",
+            "dot-prefix.kts" to "val regularList: List<String> = emptyList()\nregularList.si|",
+            "safe-chain.kts" to "class Holder(val list: List<String>?)\nval holder: Holder? = null\nholder?.list?.|",
+        )
+        for ((name, code) in scenarios) {
+            val items = completeAtCaret(name, code)
+            assertTrue(items.any { it.name == "size" }, "$name expected 'size' in ${items.map { it.name }}")
+            assertTrue(
+                items.none { it.name == "StringBuilder" || it.name == "IllegalStateException" },
+                "$name unexpectedly suggested top-level classes: ${items.map { it.name }}",
+            )
+        }
     }
 
     @Test

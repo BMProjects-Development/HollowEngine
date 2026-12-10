@@ -255,7 +255,7 @@ class MontageScenePlayerTest {
     }
 
     @Test
-    fun `component tracks blend from the saved value and commit their last sample on stop`() {
+    fun `component tracks blend from the saved value and restore persisted state on stop without saving`() {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("root")
             val hand = root.create("hand")
@@ -328,8 +328,65 @@ class MontageScenePlayerTest {
 
             player.apply(root, target = null, moments = emptyList())
             assertEquals(liveChain, hand.component(chainId))
-            assertEquals(0.7f, (hand.component(soundId) as Sound).playback.volume, 1e-5f)
-            assertEquals(hand.component(soundId), hand.persistedComponent(soundId))
+            assertEquals(explicitSound, hand.component(soundId))
+            assertEquals(explicitSound, hand.persistedComponent(soundId))
+            assertEquals(2, saveEvents)
+        }
+    }
+
+    @Test
+    fun `node enabled tracks drive runtime enabled state and restore persistedEnabled with zero save events`() {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("root")
+            val lamp = root.create("lamp")
+            var saveEvents = 0
+            scene.onChanged.register { if (it.persistent) saveEvents++ }
+            val savedBefore = SceneTreeData.write(root, syncOnly = false)
+            val prefabBefore = ScenePrefab.capture(root)
+
+            val asset = AnimationAsset(
+                duration = 2f,
+                nodes = listOf(
+                    NodeAnimationTrack(
+                        node = "lamp",
+                        property = NodeTrackProperty.ENABLED,
+                        curves = listOf(
+                            TrackCurve(
+                                channel = 0,
+                                visible = true,
+                                keys = listOf(
+                                    CurveKey(0f, 0f, CurveInterpolation.CONSTANT),
+                                    CurveKey(1f, 1f, CurveInterpolation.CONSTANT),
+                                ),
+                            ),
+                        ),
+                        target = SceneAddress.self("lamp"),
+                    ),
+                ),
+            )
+
+            val player = AnimationScenePlayer()
+            player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 0.25f, weight = 1f)))
+            assertFalse(lamp.enabled)
+            assertTrue(lamp.persistedEnabled)
+            assertEquals(0, saveEvents)
+            assertEquals(savedBefore, SceneTreeData.write(root, syncOnly = false))
+            assertSamePrefab(prefabBefore, ScenePrefab.capture(root))
+
+            player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 1.25f, weight = 1f)))
+            assertTrue(lamp.enabled)
+            assertTrue(lamp.persistedEnabled)
+            assertEquals(0, saveEvents)
+
+            player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 0.25f, weight = 1f)))
+            assertFalse(lamp.enabled)
+            player.clear()
+            assertTrue(lamp.enabled)
+            assertTrue(lamp.persistedEnabled)
+            assertFalse(player.isActive)
+            assertEquals(0, saveEvents)
+            assertEquals(savedBefore, SceneTreeData.write(root, syncOnly = false))
+            assertSamePrefab(prefabBefore, ScenePrefab.capture(root))
         }
     }
 
@@ -432,10 +489,12 @@ class MontageScenePlayerTest {
                 val enabledOnly = asset.copy(sceneOps = emptyList(), properties = emptyList())
                 nextPlayer.apply(mount.sceneRoot, target, listOf(AnimationMoment(enabledOnly, 0f, 1f)))
                 player.clear()
+                assertTrue(rightNode.enabled)
+                assertEquals(0.1f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
+                nextPlayer.apply(mount.sceneRoot, target, listOf(AnimationMoment(enabledOnly, 0f, 1f)))
                 assertFalse(rightNode.enabled)
-                assertEquals(0.9f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
                 nextPlayer.clear()
-                assertFalse(rightNode.enabled)
+                assertTrue(rightNode.enabled)
             }
         }
     }
@@ -589,7 +648,7 @@ class MontageScenePlayerTest {
     }
 
     @Test
-    fun `animation keeps edits to existing nodes while spawned branches expire`() {
+    fun `animation sceneOps apply transiently during active windows and restore persisted state on exit`() {
         val bladeId = "test_montage:blade".rl
         val bladeColliderId = UUID.randomUUID()
         val bladeTag = SceneComponentData.encode(Collider(id = "edge"), enabled = true)!!
@@ -674,6 +733,11 @@ class MontageScenePlayerTest {
             val reloaded = AnimationFormat.read(AnimationFormat.write(asset))
             assertEquals(asset, reloaded)
 
+            val savedBefore = SceneTreeData.write(root, syncOnly = false)
+            val prefabBefore = ScenePrefab.capture(root)
+            var saveEvents = 0
+            scene.onChanged.register { if (it.persistent) saveEvents++ }
+
             val player = AnimationScenePlayer()
 
             player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 0.5f, weight = 1f)))
@@ -687,41 +751,35 @@ class MontageScenePlayerTest {
             assertEquals(Collider(id = "edge"), bladeTip.component(bladeColliderId))
             assertEquals(Vec3f(5f, 1f, 0f), prop.localTransform.translation)
             assertEquals(Vec3f(2f, 0f, 0f), (prop.component(propColliderId) as Collider).offset)
-            assertNull(hand.component(soundId))
+            assertFalse(hand.componentEnabled(soundId))
+            assertTrue(hand.persistedComponentEnabled(soundId))
             assertTrue(prop.enabled)
 
             player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 1.5f, weight = 1f)))
             assertFalse(prop.enabled)
+            assertTrue(prop.persistedEnabled)
             val savedProp = SceneTreeData.readPayload(
                 SceneTreeData.write(
                     root, syncOnly = false
                 )
             ).ops.filterIsInstance<PrefabOp.AddNode>().single { it.id == prop.createdId }
-            assertFalse(savedProp.enabled)
+            assertTrue(savedProp.enabled)
+            assertEquals(savedBefore, SceneTreeData.write(root, syncOnly = false))
+            assertSamePrefab(prefabBefore, ScenePrefab.capture(root))
+
             player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 1.9f, weight = 1f)))
-            assertFalse(prop.enabled)
+            assertTrue(prop.enabled)
 
             player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 2.5f, weight = 1f)))
             player.clear()
             assertTrue(bladeTip.isRemoved)
             assertNull(root.resolveAddress(SceneAddress.self("hand", "socket")))
-            assertEquals(Vec3f(5f, 1f, 0f), prop.localTransform.translation)
-            assertEquals(Vec3f(2f, 0f, 0f), (prop.component(propColliderId) as Collider).offset)
-            assertNull(hand.component(soundId))
-            assertFalse(prop.enabled)
-
-            val restore = AnimationAsset(
-                sceneOps = listOf(
-                    AnimationSceneOp(
-                        PrefabOp.SetEnabled(
-                            listOf(ScenePathSegment("hand"), ScenePathSegment("prop")), true
-                        )
-                    ),
-                )
-            )
-            player.apply(root, target = null, moments = listOf(AnimationMoment(restore, 0f, 1f)))
-            player.clear()
+            assertEquals(originalCollider, prop.component(propColliderId))
+            assertTrue(hand.componentEnabled(soundId))
             assertTrue(prop.enabled)
+            assertEquals(0, saveEvents)
+            assertEquals(savedBefore, SceneTreeData.write(root, syncOnly = false))
+            assertSamePrefab(prefabBefore, ScenePrefab.capture(root))
         }
     }
 

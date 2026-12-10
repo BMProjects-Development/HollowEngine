@@ -1119,7 +1119,15 @@ internal fun handleEditableFieldKey(
                 return true
             }
 
-            GLFW.GLFW_KEY_TAB, GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> if (completion.accept()) return true
+            GLFW.GLFW_KEY_TAB -> if (completion.accept()) return true
+
+            GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
+                if (completion.shouldAcceptOnEnter()) {
+                    if (completion.accept()) return true
+                } else {
+                    completion.close()
+                }
+            }
 
             GLFW.GLFW_KEY_ESCAPE -> {
                 completion.close()

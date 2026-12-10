@@ -100,8 +100,8 @@ class ScenePrefabTest {
                 assertEquals(Label("second"), target.component(second))
                 assertEquals(Label("keep"), target.component(other))
                 assertEquals(Behavior("changed"), target.component(behavior))
-                target.setEnabled(false)
-                target.setEnabled(true)
+                target.persistedEnabled = false
+                target.persistedEnabled = true
                 target.detach(behavior)
                 assertEquals(listOf("attach", "activate", "changed", "suspend", "activate", "suspend", "remove"), context.events)
 

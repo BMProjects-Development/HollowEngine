@@ -35,11 +35,14 @@ internal class MountedNodeBaseline {
     var enclosingImportedChildren: MutableSet<SceneObject>? = null
     var enclosingDefaultComponents: MutableSet<UUID>? = null
     var defaultEnabled: Boolean = true
+    var persistedEnabled: Boolean? = null
     var prefabTransform: TrsTransformF? = null
     var persistedTransform: PersistedTransform? = null
 
     fun isEmpty(): Boolean =
-        defaultComponents == null && removedDefaults == null && enclosingImportedChildren == null && enclosingDefaultComponents == null && defaultEnabled && prefabTransform == null && persistedTransform == null
+        defaultComponents == null && removedDefaults == null && enclosingImportedChildren == null &&
+            enclosingDefaultComponents == null && defaultEnabled && persistedEnabled == null &&
+            prefabTransform == null && persistedTransform == null
 }
 
 internal class SceneNodeBaselines : AutoCloseable {
@@ -177,13 +180,12 @@ internal fun SceneObject.clearPersistedTransform() {
 internal fun SceneObject.onPersistedTransformChanged(transform: PersistedTransform) {
     if (isRemoved || scene.isClosed) return
     val baseline = baselineOrNull()
+    if (baseline?.persistedTransform !== transform) return
     if (matchesBaseTransform(transform)) {
         val wasActive = transform.active
         transform.active = false
-        if (baseline?.persistedTransform === transform) {
-            baseline.persistedTransform = null
-            pruneBaseline()
-        }
+        baseline.persistedTransform = null
+        pruneBaseline()
         val effective = baseTransform()
         if (!localTransform.hasSamePoseAs(effective)) localTransform.set(effective)
         if (wasActive && isPersistent) {
@@ -191,7 +193,6 @@ internal fun SceneObject.onPersistedTransformChanged(transform: PersistedTransfo
         }
     } else {
         transform.active = true
-        ensureBaseline().persistedTransform = transform
         if (!localTransform.hasSamePoseAs(transform)) localTransform.set(transform)
         if (isPersistent) {
             scene.notifyChanged(SceneChangedEvent.Kind.TRANSFORM, persistent = true, node = this)
@@ -208,16 +209,63 @@ internal fun SceneObject.dropUnmodifiedPersistedCache() {
     }
 }
 
+internal fun SceneObject.getPersistedEnabled(): Boolean =
+    baselineOrNull()?.persistedEnabled ?: defaultEnabled
+
+internal fun SceneObject.getPersistedEnabledOrNull(): Boolean? =
+    baselineOrNull()?.persistedEnabled?.takeIf { it != defaultEnabled }
+
+internal fun SceneObject.setPersistedEnabledValue(value: Boolean) = scene.mutate {
+    checkAttached()
+    val previousPersisted = getPersistedEnabled()
+    val baseline = baselineOrNull()
+    if (value == defaultEnabled) {
+        if (baseline?.persistedEnabled != null) {
+            baseline.persistedEnabled = null
+            pruneBaseline()
+        }
+    } else {
+        ensureBaseline().persistedEnabled = value
+    }
+    val runtimeChanged = enabled != value
+    val persistedChanged = isPersistent && previousPersisted != value
+    if (!runtimeChanged && !persistedChanged) return@mutate
+    if (runtimeChanged) applyEnabledState(value)
+    scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = persistedChanged, node = this)
+    if (runtimeChanged) {
+        val failures = SceneFailures()
+        refreshActivity(failures)
+        failures.throwIfAny()
+    }
+}
+
+internal fun SceneObject.clearPersistedEnabled() = setPersistedEnabledValue(defaultEnabled)
+
 internal fun SceneObject.setDefaultEnabled(value: Boolean) {
     val previous = defaultEnabled
     if (previous == value) return
+    val baseline = baselineOrNull()
+    val hadOverride = baseline?.persistedEnabled != null
     if (value) {
-        baselineOrNull()?.defaultEnabled = true
+        baseline?.defaultEnabled = true
         pruneBaseline()
     } else {
         ensureBaseline().defaultEnabled = false
     }
-    if (enabled == previous) setEnabled(value)
+    if (!hadOverride) {
+        if (enabled == previous) {
+            scene.mutate {
+                applyEnabledState(value)
+                scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = isPersistent, node = this)
+                val failures = SceneFailures()
+                refreshActivity(failures)
+                failures.throwIfAny()
+            }
+        }
+    } else if (baseline.persistedEnabled == value) {
+        baseline.persistedEnabled = null
+        pruneBaseline()
+    }
 }
 
 internal fun SceneObject.setPrefabTransform(transform: TrsTransformF?) {

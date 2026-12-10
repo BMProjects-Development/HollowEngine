@@ -52,17 +52,17 @@ class ModelSceneInstanceTest {
         assertEquals(5f, secondHand.worldTransform.getTranslation().x)
 
         val animation = AnimationPose().apply { bone(2).translation = Vec3f(3f, 0f, 0f) }
-        firstHand.setEnabled(false)
+        firstHand.persistedEnabled = false
         first.applyPose(animation, LayerBlendMode.Override, 1f)
         assertEquals(5f, firstHand.worldTransform.getTranslation().x)
-        firstHand.setEnabled(true)
+        firstHand.persistedEnabled = true
         first.applyPose(animation, LayerBlendMode.Override, 1f)
         assertEquals(8f, firstHand.worldTransform.getTranslation().x)
         assertEquals(5f, secondHand.worldTransform.getTranslation().x)
-        first.root.setEnabled(false)
+        first.root.persistedEnabled = false
         first.resetPose()
         assertEquals(8f, firstHand.worldTransform.getTranslation().x)
-        first.root.setEnabled(true)
+        first.root.persistedEnabled = true
         first.resetPose()
         assertEquals(5f, firstHand.worldTransform.getTranslation().x)
         first.close()
@@ -156,7 +156,7 @@ class ModelSceneInstanceTest {
         val scene = scene()
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
         val boneObject = instance.node(listOf(ScenePathSegment("bone")))!!
-        boneObject.setEnabled(false)
+        boneObject.persistedEnabled = false
 
         instance.applyPose(
             AnimationPose().apply { bone(0).translation = Vec3f(3f, 0f, 0f) }, LayerBlendMode.Override, 1f
@@ -229,7 +229,7 @@ class ModelSceneInstanceTest {
             AuthoredAnimationClip("authored", authored).samplePose(target, 0f, target.mask(BoneMask.full()))
         assertEquals(4f, authoredPose[0]!!.translation!!.x)
 
-        first.node(listOf(ScenePathSegment("hand")))!!.setEnabled(false)
+        first.node(listOf(ScenePathSegment("hand")))!!.persistedEnabled = false
         animator.applyTo(target, AnimatorEvaluationContext())
         assertEquals(5f, first.node(listOf(ScenePathSegment("hand")))!!.localTransform.translation.x)
         scene.close()
@@ -265,7 +265,7 @@ class ModelSceneInstanceTest {
         val pose = AnimationPose().apply { bone(0).translation = Vec3f(2f, 3f, 4f) }
         instance.applyPose(pose, LayerBlendMode.Override, 1f)
         assertEquals(Vec3f(2f, 3f, 4f), hand.localTransform.translation)
-        hand.setEnabled(false)
+        hand.persistedEnabled = false
         instance.applyPose(AnimationPose(), LayerBlendMode.Override, 1f)
         assertEquals(Vec3f(2f, 3f, 4f), hand.localTransform.translation)
         scene.close()
@@ -291,7 +291,7 @@ class ModelSceneInstanceTest {
         assertTrue(goal.distance(footObject.worldTransform.getTranslation()) < 1e-3f)
 
         instance.resetPose()
-        footObject.setEnabled(false)
+        footObject.persistedEnabled = false
         applyRigConstraintsToPose(instance.poseNodes, AnimatorEvaluationContext())
         assertEquals(
             Vec3f(0f, -1f, 0.01f),

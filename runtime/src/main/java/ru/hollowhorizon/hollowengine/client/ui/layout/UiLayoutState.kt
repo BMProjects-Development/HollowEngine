@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.ui.layout
 
 import ru.hollowhorizon.hollowengine.client.ui.UiNode
+import ru.hollowhorizon.hollowengine.client.ui.scroll.ScrollbarNode
+import ru.hollowhorizon.hollowengine.client.ui.scroll.ScrollbarOrientation
 import java.util.*
 
 internal class InvalidatingMutableList<E>(
@@ -180,6 +182,26 @@ class UiNodeLayoutState internal constructor() {
     internal var styleResolverState: Any? = null
 
     internal var measureCache: NodeMeasureCache? = null
+    private var verticalScrollbar: ScrollbarNode? = null
+    private var horizontalScrollbar: ScrollbarNode? = null
+
+    internal fun scrollbarOrNull(orientation: ScrollbarOrientation): ScrollbarNode? = when (orientation) {
+        ScrollbarOrientation.VERTICAL -> verticalScrollbar
+        ScrollbarOrientation.HORIZONTAL -> horizontalScrollbar
+    }
+
+    internal fun getOrCreateScrollbar(container: UiNode, orientation: ScrollbarOrientation): ScrollbarNode =
+        when (orientation) {
+            ScrollbarOrientation.VERTICAL -> verticalScrollbar ?: ScrollbarNode(orientation).also {
+                it.layoutState.attachTo(container)
+                verticalScrollbar = it
+            }
+
+            ScrollbarOrientation.HORIZONTAL -> horizontalScrollbar ?: ScrollbarNode(orientation).also {
+                it.layoutState.attachTo(container)
+                horizontalScrollbar = it
+            }
+        }
 
     private var parent: UiNode? = null
     private var resolvedLayoutFingerprint = 0

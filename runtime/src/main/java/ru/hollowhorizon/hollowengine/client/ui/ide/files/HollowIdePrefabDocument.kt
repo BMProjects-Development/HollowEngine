@@ -121,7 +121,7 @@ internal class HollowIdePrefabDocument(
         val parentPath = PrefabOpEditor.relativePath(root, parent)
         val created = parent.create(name, id)
         pose?.let(created.persistedTransform::set)
-        if (!enabled) created.setEnabled(false)
+        if (!enabled) created.persistedEnabled = false
         commitDirectOp(PrefabOpEditor.addNode(prefab, parentPath, id, name, pose, enabled))
         return created
     }
@@ -245,7 +245,7 @@ internal class HollowIdePrefabDocument(
         }
         root.removedDefaults = null
         root.resetPersistedTransform()
-        root.setEnabled(true)
+        root.resetPersistedEnabled()
         diagnostics = PrefabEvaluator.mountForEditing(root, target)
         changes.markChanged()
     }
@@ -305,10 +305,10 @@ internal class HollowIdePrefabDocument(
         }
         if (isRoot) {
             node.resetPersistedTransform()
-            node.setEnabled(true)
+            node.resetPersistedEnabled()
         } else {
             node.resetPersistedTransform()
-            node.setEnabled(node.defaultEnabled)
+            node.resetPersistedEnabled()
             node.resetSceneSourceOverride()
         }
     }

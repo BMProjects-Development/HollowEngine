@@ -83,7 +83,7 @@ internal object PrefabOpApplier {
                     val child = parent.children.firstOrNull { it.createdId == op.id }
                         ?: parent.create(uniqueChildName(parent, op.name), op.id)
                     op.pose?.let { SceneTreeData.readPose(it)?.let(child.persistedTransform::set) }
-                    child.setEnabled(op.enabled)
+                    child.persistedEnabled = op.enabled
                     op.source?.let { child.setSceneSource(SceneSource(it)) }
                     createdByPath[op.parent + ScenePathSegment(child.name, 1)] = child
                 }
@@ -96,7 +96,7 @@ internal object PrefabOpApplier {
 
                 is PrefabOp.SetEnabled -> {
                     val target = resolveOrReport(owner, op.path, op, index, createdByPath, deferMissing, diagnostics) ?: continue
-                    target.setEnabled(op.enabled)
+                    target.persistedEnabled = op.enabled
                 }
 
                 is PrefabOp.SetComponent -> {

@@ -32,6 +32,55 @@ class TextFieldCompletionStateTest {
         assertTrue(completion.accept())
         assertEquals("someNewFunction", state.text)
     }
+
+    @Test
+    fun `enter at line start before existing text inserts newline instead of accepting auto-selected completion`() {
+        for (source in listOf("exampleLine", "    exampleLine")) {
+            val caret = source.indexOf("exampleLine")
+            val (state, completion) = editor(source, caret = caret)
+            completion.contributor = contributorOf("anotherSymbol", "exampleLine")
+            assertTrue(completion.open())
+            assertTrue(completion.active)
+
+            assertTrue(state.press(GLFW.GLFW_KEY_ENTER, completion))
+            assertFalse(completion.active)
+            val expected = source.substring(0, caret) + "\n" + source.substring(0, caret) + "exampleLine"
+            assertEquals(expected, state.text)
+        }
+    }
+
+    @Test
+    fun `tab and explicit arrow selection with enter still accept completion before existing text`() {
+        val (tabState, tabCompletion) = editor("exampleLine", caret = 0)
+        tabCompletion.contributor = contributorOf("firstChoice", "secondChoice")
+        assertTrue(tabCompletion.open())
+        assertTrue(tabState.press(GLFW.GLFW_KEY_TAB, tabCompletion))
+        assertFalse(tabCompletion.active)
+        assertEquals("firstChoice", tabState.text)
+
+        val (enterState, enterCompletion) = editor("exampleLine", caret = 0)
+        enterCompletion.contributor = contributorOf("firstChoice", "secondChoice")
+        assertTrue(enterCompletion.open())
+        assertTrue(enterState.press(GLFW.GLFW_KEY_DOWN, enterCompletion))
+        assertTrue(enterState.press(GLFW.GLFW_KEY_ENTER, enterCompletion))
+        assertFalse(enterCompletion.active)
+        assertEquals("secondChoice", enterState.text)
+    }
+
+    @Test
+    fun `tab accepting an already typed completion consumes tab without inserting indent`() {
+        val (state, completion) = editor("println")
+        completion.contributor = contributorOf("println")
+        assertTrue(completion.open())
+        assertTrue(completion.active)
+
+        assertTrue(state.press(GLFW.GLFW_KEY_TAB, completion))
+        assertFalse(completion.active)
+        assertEquals("println", state.text)
+
+        assertTrue(state.press(GLFW.GLFW_KEY_TAB, completion))
+        assertEquals("println    ", state.text)
+    }
     private fun editor(text: String, caret: Int = text.length): Pair<TextFieldState, TextFieldCompletionState> {
         val state = TextFieldState(initialText = text, initialCaret = caret, multiline = true, autoPairs = false)
         val completion = TextFieldCompletionState(state)

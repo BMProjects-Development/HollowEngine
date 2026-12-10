@@ -13,8 +13,10 @@ import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.HollowEngine
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicReference
@@ -40,6 +42,13 @@ class WorldObjectIndex(private val file: Path) {
 
     @Volatile
     private var lastWriteFailed = false
+
+    /** True while an adopted legacy object has not yet been confirmed written to disk. */
+    @Volatile
+    private var needsDurableSync = false
+
+    /** True when the last disk write failed or an adopted legacy entity still awaits a confirmed write. */
+    val requiresSyncFlush: Boolean get() = lastWriteFailed || needsDurableSync
 
     private val backup: Path get() = file.resolveSibling(file.name + BACKUP_SUFFIX)
 
@@ -155,6 +164,7 @@ class WorldObjectIndex(private val file: Path) {
         if (existing != null && hasEntityNbt(record.uuid)) return existing
         val merged = if (existing?.id != null && record.id == null) record.copy(id = existing.id) else record
         put(merged, entity)
+        needsDurableSync = true
         return merged
     }
 
@@ -167,20 +177,28 @@ class WorldObjectIndex(private val file: Path) {
 
     /** Hands changed state to a background writer; a failed write is retried by the next flush. */
     fun flush() {
-        if (!changed && !lastWriteFailed) return
+        if (!changed && !lastWriteFailed && !needsDurableSync) return
         changed = false
         pending.set(snapshot())
         writer = writer.handleAsync({ _, _ -> writePending() }, Util.ioPool())
     }
 
+    /**
+     * Waits for any in-flight background write, then synchronously persists pending changes to disk.
+     * Returns `true` only when the current state is confirmed durably written to [file].
+     */
+    fun flushSync(): Boolean {
+        writer.handle { _, _ -> }.join()
+        if (!changed && !lastWriteFailed && !needsDurableSync && pending.get() == null) return true
+        changed = false
+        pending.set(snapshot())
+        writePending()
+        return !lastWriteFailed
+    }
+
     /** Waits for any in-flight write, then synchronously writes remaining changes on the calling thread. */
     fun close() {
-        writer.handle { _, _ -> }.join()
-        if (changed || lastWriteFailed || pending.get() != null) {
-            changed = false
-            pending.set(snapshot())
-            writePending()
-        }
+        flushSync()
     }
 
     private fun validateId(record: WorldObjectRecord) {
@@ -207,7 +225,9 @@ class WorldObjectIndex(private val file: Path) {
 
     private fun writePending() {
         val tag = pending.getAndSet(null) ?: return
-        lastWriteFailed = !writeTag(tag)
+        val ok = writeTag(tag)
+        lastWriteFailed = !ok
+        if (ok) needsDurableSync = false
     }
 
     private fun index(record: WorldObjectRecord) {
@@ -246,6 +266,7 @@ class WorldObjectIndex(private val file: Path) {
             Files.createDirectories(file.parent)
             temporary = Files.createTempFile(file.parent, file.name + "-", TEMPORARY_SUFFIX)
             NbtIo.writeCompressed(tag, temporary)
+            FileChannel.open(temporary, StandardOpenOption.WRITE).use { it.force(true) }
             val replaced = Util.safeReplaceOrMoveFile(file, temporary, backup, false)
             if (!replaced) HollowEngine.LOGGER.error("Failed to replace world object registry {}", file)
             replaced

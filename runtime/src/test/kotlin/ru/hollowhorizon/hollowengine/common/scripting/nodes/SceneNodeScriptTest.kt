@@ -203,11 +203,11 @@ class SceneNodeScriptTest {
 
             executor.handles.last().increment(7)
 
-            branch.setEnabled(false)
+            branch.persistedEnabled = false
             dispatcher.runTasks()
             assertTrue("stop:pack:ai/guard.node.kts" in executor.events)
 
-            branch.setEnabled(true)
+            branch.persistedEnabled = true
             dispatcher.runTasks()
             assertEquals(2, executor.handles.size)
             assertTrue(executor.events.any { it == "start:pack:ai/guard.node.kts:7:default" })

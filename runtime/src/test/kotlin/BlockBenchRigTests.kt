@@ -197,7 +197,7 @@ class BlockBenchRigTests {
         instance.resetPose()
         val sceneRoot = assertNotNull(instance.node(assertNotNull(model.nodePaths.path(root.source as NodeDefinition))))
         val restEnd = Vec3f(sceneEnd.worldTransform.getTranslation())
-        sceneRoot.setEnabled(false)
+        sceneRoot.persistedEnabled = false
         instance.poseTarget().markNodeAnimated(sceneControl.poseIndex)
         instance.applyAuthoredConstraints()
         assertEquals(restEnd, sceneEnd.worldTransform.getTranslation())
