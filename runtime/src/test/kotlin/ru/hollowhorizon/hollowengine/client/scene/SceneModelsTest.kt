@@ -339,7 +339,7 @@ class SceneModelsTest {
                         ),
                         properties = listOf(
                             PropertyAnimationTrack(
-                                path = listOf(ScenePathSegment("panel")),
+                                target = SceneAddress.self("panel"),
                                 componentId = panelColliderId,
                                 property = "offset",
                                 curves = listOf(

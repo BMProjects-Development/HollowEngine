@@ -16,6 +16,7 @@ import ru.hollowhorizon.hollowengine.common.animation.NodeAnimationTrack
 import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
 import ru.hollowhorizon.hollowengine.common.animation.PropertyAnimationTrack
 import ru.hollowhorizon.hollowengine.common.animation.TrackCurve
+import ru.hollowhorizon.hollowengine.common.animation.sceneTargetOf
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
@@ -164,13 +165,13 @@ internal object LegacyVfxMigration {
                         property = nodeProp,
                         curves = curve.curves,
                         absoluteOrigin = nodeProp != NodeTrackProperty.ENABLED,
-                        path = path,
+                        target = sceneTargetOf(path),
                     )
                 } else {
                     val componentId = curve.binding ?: specEntry?.first ?: continue
                     val fieldPath = mapLegacyPropertyPath(curve.property, specEntry?.second) ?: continue
                     propertyTracks += PropertyAnimationTrack(
-                        path = path,
+                        target = sceneTargetOf(path),
                         componentId = componentId,
                         property = fieldPath,
                         curves = curve.curves,
@@ -333,7 +334,7 @@ internal object LegacyVfxMigration {
                     property = nodeProperty,
                     curves = track.curves,
                     absoluteOrigin = nodeProperty != NodeTrackProperty.ENABLED,
-                    path = path,
+                    target = sceneTargetOf(path),
                 )
                 continue
             }
@@ -341,7 +342,7 @@ internal object LegacyVfxMigration {
             val spec = VfxBranch.settings(targetNode)
             val fieldPath = mapLegacyPropertyPath(track.property, spec) ?: continue
             propertyTracks += PropertyAnimationTrack(
-                path = path,
+                target = sceneTargetOf(path),
                 componentId = settingsId,
                 property = fieldPath,
                 curves = track.curves,

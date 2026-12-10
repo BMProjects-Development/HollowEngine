@@ -38,9 +38,13 @@ import ru.hollowhorizon.hollowengine.common.events.client.render.RenderEntityEve
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.models.StandardPlayerAnimatorPreset
-import ru.hollowhorizon.hollowengine.common.scene.pose.NodePoseDriver
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
+import ru.hollowhorizon.hollowengine.common.scene.pose.NodePoseDriver
+import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseEngine
+import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseModel
 import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -110,19 +114,33 @@ object RenderManager {
         }
     }
 
+    private class PreparedEntityScene(
+        val entity: Entity,
+        val root: SceneObject,
+        val worldTransform: TrsTransformF,
+        val carriesVfx: Boolean,
+        val culled: Boolean,
+    )
+
     /**
-     * Advances unowned model default animators once a frame, before anything is drawn with them, and updates
-     * culling bounds for every active scene hierarchy.
+     * Advances all active entity scene animators, cross-scene constraints (`ChildOf`), and post-constraint IK
+     * in one coordinated 4-phase pass per frame before anything is drawn, then updates culling bounds.
      */
     @SubscribeEvent(10)
     fun onPrepareModelFrames(event: RenderLevelStageEvent) {
         if (event.stage != RenderStage.AFTER_SKY) return
+        prepareModelFrames(event.partialTick, event.frustum)
+    }
 
+    /**
+     * Runs the coordinated multi-scene pose evaluation across every active entity scene in the current client level.
+     */
+    fun prepareModelFrames(partialTick: Float, frustum: Frustum?) {
         modelCullingBounds.clear()
         frustumCullingDisabledHosts.clear()
         val level = Minecraft.getInstance().level ?: return
-        val partialTick = event.partialTick
-        val frustum = event.frustum
+        val prepared = ArrayList<PreparedEntityScene>()
+        val byScene = IdentityHashMap<Scene, PreparedEntityScene>()
 
         AttachmentRegistry.forEachSceneRoot(level) { entity, root ->
             root.ensureModelsReady()
@@ -130,16 +148,43 @@ object RenderManager {
             if (context != null && context.hostEntity == null) context.hostEntity = entity
             val worldTransform = resolveNodeWorldTransform(entity, partialTick)
             val carriesVfx = root.scene.vfxEffects?.hasDraws == true
-            poseSceneMounts(entity, root, partialTick, worldTransform, frustum, culled = !carriesVfx)
+            val hasConstraints = SceneConstraintSolver.hasActiveConstraints(root.scene)
+            val entry = PreparedEntityScene(
+                entity = entity,
+                root = root,
+                worldTransform = worldTransform,
+                carriesVfx = carriesVfx,
+                culled = !carriesVfx && !hasConstraints,
+            )
+            prepared += entry
+            byScene[root.scene] = entry
+        }
 
-            val localBounds = root.calculateBounds()
-            if (carriesVfx || (root.scene.hasDraws && localBounds == null)) {
-                frustumCullingDisabledHosts.add(entity)
-                return@forEachSceneRoot
+        if (prepared.isEmpty()) return
+
+        ScenePoseEngine.evaluateAll(
+            scenes = prepared.map { it.root.scene },
+            frame = TickHandler.renderFrame,
+            shouldPose = { scene, _, driver, model ->
+                val entry = byScene[scene] ?: return@evaluateAll true
+                shouldPoseMount(entry.entity, driver, model, entry.worldTransform, frustum, entry.culled)
+            },
+            makeContext = { scene, _ ->
+                val entry = byScene[scene]
+                if (entry != null) animationContext(entry.entity, partialTick, entry.worldTransform)
+                else AnimatorEvaluationContext()
+            },
+        )
+
+        for (entry in prepared) {
+            val localBounds = entry.root.calculateBounds()
+            if (entry.carriesVfx || (entry.root.scene.hasDraws && localBounds == null)) {
+                frustumCullingDisabledHosts.add(entry.entity)
+                continue
             }
-            if (localBounds == null) return@forEachSceneRoot
-            val worldBounds = buildNodeRenderBounds(localBounds, worldTransform)
-            modelCullingBounds.merge(entity, worldBounds) { current, added -> current.minmax(added) }
+            if (localBounds == null) continue
+            val worldBounds = buildNodeRenderBounds(localBounds, entry.worldTransform)
+            modelCullingBounds.merge(entry.entity, worldBounds) { current, added -> current.minmax(added) }
         }
     }
 
@@ -156,18 +201,29 @@ object RenderManager {
             frame = frame,
             scopeRoot = root,
             shouldPose = { _, driver, model ->
-                val mount = (model as? ClientModelPoseModel)?.mount
-                val hidden = if (mount != null && frustum != null && culled && driver.hasPose) {
-                    val lastWorldBounds = mount.calculateBounds()?.let { buildNodeRenderBounds(it, worldTransform) }
-                    lastWorldBounds != null && !frustum.isVisible(lastWorldBounds.inflate(POSE_MARGIN))
-                } else {
-                    false
-                }
-                !hidden && posesThisFrame(driver, entity, culled)
+                shouldPoseMount(entity, driver, model, worldTransform, frustum, culled)
             },
         ) {
             animationContext(entity, partialTick, worldTransform)
         }
+    }
+
+    private fun shouldPoseMount(
+        entity: Entity,
+        driver: NodePoseDriver,
+        model: ScenePoseModel?,
+        worldTransform: TrsTransformF,
+        frustum: Frustum?,
+        culled: Boolean,
+    ): Boolean {
+        val mount = (model as? ClientModelPoseModel)?.mount
+        val hidden = if (mount != null && frustum != null && culled && driver.hasPose) {
+            val lastWorldBounds = mount.calculateBounds()?.let { buildNodeRenderBounds(it, worldTransform) }
+            lastWorldBounds != null && !frustum.isVisible(lastWorldBounds.inflate(POSE_MARGIN))
+        } else {
+            false
+        }
+        return !hidden && posesThisFrame(driver, entity, culled)
     }
 
     /**
@@ -207,6 +263,12 @@ object RenderManager {
         modelCullingBounds[entity]?.let(vanillaBounds::minmax) ?: vanillaBounds
 
     fun isFrustumCullingDisabled(entity: Entity): Boolean = entity in frustumCullingDisabledHosts
+
+    fun hasExtendedCullingBounds(entity: Entity): Boolean {
+        val extended = modelCullingBounds[entity] ?: return false
+        val vanilla = entity.boundingBoxForCulling
+        return extended.minX < vanilla.minX || extended.minY < vanilla.minY || extended.minZ < vanilla.minZ || extended.maxX > vanilla.maxX || extended.maxY > vanilla.maxY || extended.maxZ > vanilla.maxZ
+    }
 
     @SubscribeEvent
     fun onRenderEntityNodes(event: RenderEntityEvent.Pre) {

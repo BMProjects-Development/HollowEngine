@@ -222,5 +222,7 @@
   "constraint.child_of.rotationOffset": "Смещение поворота",
   "constraint.child_of.rotationOffset.hint": "Локальный поворот в градусах (по очереди X, Y, Z) в пространстве цели.",
   "constraint.child_of.scaleOffset": "Смещение масштаба",
-  "constraint.child_of.scaleOffset.hint": "Локальный множитель масштаба в пространстве цели."
+  "constraint.child_of.scaleOffset.hint": "Локальный множитель масштаба в пространстве цели.",
+  "constraint.child_of.attach_keep_pose": "Привязать (сохранить позу)",
+  "constraint.child_of.detach_keep_pose": "Отвязать (сохранить позу)"
 }

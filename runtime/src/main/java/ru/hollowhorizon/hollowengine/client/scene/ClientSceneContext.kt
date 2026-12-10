@@ -1,19 +1,19 @@
 package ru.hollowhorizon.hollowengine.client.scene
 
+import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.renderer.LightTexture
 import net.minecraft.world.entity.Entity
 import org.joml.Matrix4fc
+import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.BodyComponent
 import ru.hollowhorizon.hollowengine.common.colliders.CollidersComponent
 import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
 import ru.hollowhorizon.hollowengine.common.entities.EntityBodies
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.scene.ComponentActivity
-import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
-import ru.hollowhorizon.hollowengine.common.scene.SceneContext
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import java.util.UUID
+import ru.hollowhorizon.hollowengine.common.scene.*
+import java.util.*
 import kotlin.reflect.KClass
 
 /** One client-side system instance handles all bindings of its registered type in a scene. */
@@ -40,6 +40,7 @@ class ClientSceneContext(
 ) : SceneContext {
     override val side = LogicalSide.CLIENT
     override val enforcesCapabilities: Boolean get() = hostEntity != null
+
     private var systems: MutableMap<KClass<*>, SceneComponentSystem>? = null
     private var drawSystems: MutableList<SceneDrawSystem>? = null
 
@@ -49,6 +50,20 @@ class ClientSceneContext(
 
     val hasDrawSystems: Boolean
         get() = drawSystems?.any { it.hasDraws } == true
+
+    override fun worldSpace(): SceneWorldSpace {
+        val entity = hostEntity?.takeUnless { it.isRemoved } ?: return SceneWorldSpace.IDENTITY
+        return SceneWorldSpace.ofEntity(entity, TickHandler.partialTick)
+    }
+
+    override fun resolveExternalScene(ownerId: UUID): SceneObject? {
+        val level = hostEntity?.level() as? ClientLevel ?: return null
+        for (entity in level.entitiesForRendering()) {
+            if (entity.isRemoved || entity.uuid != ownerId) continue
+            return AttachmentRegistry.attachments(entity).sceneObject.takeUnless { it.isRemoved || it.scene.isClosed }
+        }
+        return null
+    }
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Any> capability(type: KClass<T>): T? {

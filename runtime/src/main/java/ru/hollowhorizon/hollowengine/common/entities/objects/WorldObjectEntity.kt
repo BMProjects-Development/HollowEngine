@@ -5,6 +5,7 @@ import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.Tag
 import net.minecraft.network.syncher.EntityDataAccessor
 import net.minecraft.network.syncher.SynchedEntityData
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.util.Mth
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityType
@@ -18,11 +19,14 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.bodyComponent
 import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
 import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjectsOrNull
+import ru.hollowhorizon.hollowengine.common.network.sendTrackingEntity
 import ru.hollowhorizon.hollowengine.common.registry.ModEntities
+import ru.hollowhorizon.hollowengine.common.scene.ChildOf
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
 import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
 import ru.hollowhorizon.hollowengine.common.utils.math.*
+import java.util.UUID
 import kotlin.math.abs
 
 /**
@@ -72,10 +76,64 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         else server?.worldObjectsOrNull?.onUpdated(this)
     }
 
+    /** Applies a server-authoritative snap on the client without locking out subsequent server updates. */
+    internal fun applyServerSnap(x: Double, y: Double, z: Double) {
+        setPos(x, y, z)
+        positionSteps = 0
+        positionTarget = null
+        setOldPosAndRot()
+    }
+
+    fun relocateAndSync(position: Vec3) {
+        if (level().isClientSide || !position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return
+        val serverLevel = level() as? ServerLevel
+        val registry = server?.worldObjectsOrNull
+        if (serverLevel != null && registry != null && registry[uuid] != null) {
+            registry.teleport(uuid, serverLevel, position)
+            val live = registry.loadedEntity(uuid) ?: return
+            WorldObjectSnapPositionPacket(live.id, live.x, live.y, live.z).sendTrackingEntity(live)
+        } else {
+            snapPosition(position.x, position.y, position.z)
+            if (serverLevel != null) {
+                WorldObjectSnapPositionPacket(id, x, y, z).sendTrackingEntity(this)
+            }
+        }
+    }
+
     override fun tick() {
-        if (level().isClientSide) easePosition()
+        if (level().isClientSide) {
+            easePosition()
+        } else {
+            followExternalChildOfTarget()
+        }
         drift()
         firstTick = false
+    }
+
+    private fun followExternalChildOfTarget() {
+        val serverLevel = level() as? ServerLevel ?: return
+        val root = sceneObjectOrNull ?: return
+        if (!root.isActive) return
+        val targetOwnerId = lastActiveExternalChildOfOwner(root) ?: return
+        if (targetOwnerId == uuid) return
+        val targetEntity = serverLevel.getEntity(targetOwnerId)?.takeUnless { it.isRemoved } ?: return
+        val targetPos = targetEntity.position()
+        if (chunkPosition() == targetEntity.chunkPosition() &&
+            position().distanceToSqr(targetPos) <= FOLLOW_SYNC_DISTANCE_SQR
+        ) {
+            return
+        }
+        snapPosition(targetPos.x, targetPos.y, targetPos.z)
+    }
+
+    private fun lastActiveExternalChildOfOwner(root: SceneObject): UUID? {
+        var last: ChildOf? = null
+        for ((id, component) in root.components) {
+            if (component is ChildOf && root.componentEnabled(id) && component.target != null) {
+                last = component
+            }
+        }
+        return last?.target?.owner
     }
 
     /**
@@ -244,6 +302,9 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
         /** How long the client trusts its own editor over the server: a second covers the answer even on a slow connection. */
         private const val PREDICTION_TICKS = 20
+
+        /** How far an externally `ChildOf`-attached root may lag behind its target before syncing physical position. */
+        private const val FOLLOW_SYNC_DISTANCE_SQR = 0.25
 
         /** In blocks; far enough for a decoration to stay in view across its tracking range. */
         private const val RENDER_DISTANCE = 160.0

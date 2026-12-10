@@ -292,7 +292,7 @@ class AnimationNlaClipsTest {
             duration = 3f,
             clips = listOf(
                 AnimationClipPlacement(id = "root-clip", clip = "idle", start = 0f, length = 2f),
-                AnimationClipPlacement(id = "npc-clip", clip = "walk", path = npcPath, start = 0.5f, length = 2f),
+                AnimationClipPlacement(id = "npc-clip", clip = "walk", target = SceneAddress.self(npcPath), start = 0.5f, length = 2f),
             ),
             nodes = listOf(
                 NodeAnimationTrack(
@@ -580,7 +580,7 @@ class AnimationNlaClipsTest {
                     AnimationClipPlacement(
                         id = "guard-clip",
                         clip = "guard_salute",
-                        path = listOf(ScenePathSegment("NPC_Guard", 1)),
+                        target = SceneAddress.self("NPC_Guard"),
                         start = 0.5f,
                         length = 1.5f,
                     ),
@@ -650,7 +650,7 @@ class AnimationNlaClipsTest {
             val savedTrack =
                 doc.animation.nodes.firstOrNull { it.node == "Head" && it.property == NodeTrackProperty.ROTATION }
             assertNotNull(savedTrack)
-            assertEquals(head2Address.importedPath, savedTrack.path)
+            assertEquals(head2Address, savedTrack.target)
 
             val rootTarget = PoseTarget.forHierarchy(root)
             val sampled = AuthoredAnimationClip("test", doc.animation).samplePose(

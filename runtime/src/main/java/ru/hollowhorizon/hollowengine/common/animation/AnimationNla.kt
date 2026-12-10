@@ -27,7 +27,6 @@ import kotlin.math.min
 data class AnimationClipPlacement(
     val id: String = UUID.randomUUID().toString(),
     val clip: String,
-    override val path: List<ScenePathSegment> = emptyList(),
     override val target: SceneAddress? = null,
     val row: Int = 0,
     val start: Float = 0f,
@@ -363,13 +362,14 @@ object AnimationNla {
                     for ((placement, clipWeight) in evaluateRow(rowClips, time)) {
                         val combinedWeight = weight * clipWeight
                         if (combinedWeight <= WEIGHT_EPSILON) continue
-                        val clipTarget = if (placement.path.isEmpty()) target
-                        else target?.root?.resolveRelative(placement.path)?.let { target.scopedTo(it) } ?: target
+                        val placementPath = placement.target?.selfPathOrEmpty().orEmpty()
+                        val clipTarget = if (placement.target == null) target
+                        else target?.root?.let(placement::resolveTargetNode)?.let { target.scopedTo(it) } ?: target
                         val resolvedClip = clipTarget?.resolveAnimation(placement.clip, client)
                         val nestedAsset = resolvedClip?.asset ?: AnimationAssets.of(placement.clip, client) ?: continue
                         val duration = resolvedClip?.duration ?: nestedAsset.duration
                         val localTime = placement.localTimeAt(time, duration) ?: continue
-                        val childScope = scopePath + placement.path
+                        val childScope = scopePath + placementPath
                         collectMomentsRecursive(nestedAsset, localTime, combinedWeight, clipTarget, client, out, childScope, visited, depth + 1)
                     }
                 }
@@ -658,17 +658,14 @@ object AnimationNla {
     }
 
     private fun resolvePlacementTarget(target: PoseTarget, placement: AnimationClipPlacement): PoseTarget? {
-        if (placement.target == null && placement.path.isEmpty()) return target
-        val subRoot = when {
-            placement.target != null -> target.node(placement.target)
-            else -> target.nodeIndex(placement.path)?.let(target.poseNodesByIndex::get)
-        } ?: return null
+        val address = placement.target ?: return target
+        if (address.isSelfRoot) return target
+        val subRoot = target.node(address) ?: return null
         return target.scopedTo(subRoot)
     }
 
     private fun resolveNodeIndex(target: PoseTarget, track: NodeAnimationTrack): Int? {
         track.target?.let { return target.nodeIndex(it) }
-        if (track.path.isNotEmpty()) return target.nodeIndex(track.path)
         if (track.node.isNotBlank()) return target.nodeIndex(track.node)
         return target.root?.let(target::nodeIndex)
     }

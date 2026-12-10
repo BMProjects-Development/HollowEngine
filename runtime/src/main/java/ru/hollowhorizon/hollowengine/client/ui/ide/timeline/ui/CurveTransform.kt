@@ -74,7 +74,6 @@ internal class CurveTransform private constructor(
             GizmoEditMode.TRANSLATE -> {
                 val dx = if (axis == 1) 0f else x - startX
                 val dy = if (axis == 0) 0f else y - startY
-                // Keys carry their handles along as they are; a handle picked alone moves with the pointer.
                 place(
                     { px, py -> (px + dx) to (py + dy) },
                     keyHandles = { ox, oy -> ox to oy },

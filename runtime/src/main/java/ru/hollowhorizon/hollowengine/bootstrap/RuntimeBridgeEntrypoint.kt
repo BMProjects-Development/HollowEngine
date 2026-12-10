@@ -78,6 +78,7 @@ import ru.hollowhorizon.hollowengine.client.discord.DiscordRichPresence
 import ru.hollowhorizon.hollowengine.client.editor.TransformGizmoEditor
 import ru.hollowhorizon.hollowengine.client.editor.WorldInspector
 import ru.hollowhorizon.hollowengine.client.editor.WorldObjectContextMenu
+import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.input.ClientKeyWaitManager
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSources
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.InstanceBatchManager
@@ -884,6 +885,9 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun isEntityFrustumCullingDisabled(entity: Entity): Boolean =
         RenderManager.isFrustumCullingDisabled(entity)
 
+    override fun hasExtendedEntityCullingBounds(entity: Entity): Boolean =
+        RenderManager.hasExtendedCullingBounds(entity)
+
     override fun onRenderEntityNameplate(entity: Entity, vanillaVisible: Boolean): Boolean {
         return RenderEntityNameplateEvent.post { RenderEntityNameplateEvent(entity, vanillaVisible) }?.isVisible
             ?: vanillaVisible
@@ -1022,6 +1026,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onIrisShadowRenderStart() {
         InstanceBatchManager.clear()
+        RenderManager.prepareModelFrames(TickHandler.partialTick, frustum = null)
     }
 
     override fun onIrisShadowRenderBeforeEndBatch() {

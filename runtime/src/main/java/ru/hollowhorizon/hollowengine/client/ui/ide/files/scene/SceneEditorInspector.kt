@@ -73,7 +73,7 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
     if (clipPickId != null && activeSession != null) {
         val sceneRoot = activeSession.currentSceneRoot() ?: state.prefabDocument.root
         val placement = activeSession.clips.clipById(clipPickId)
-        val scopeRoot = placement?.path?.takeIf { it.isNotEmpty() }?.let(sceneRoot::resolveRelative) ?: sceneRoot
+        val scopeRoot = placement?.resolveTargetNode(sceneRoot) ?: sceneRoot
         val bones = AnimationClipCatalog.collectAnimatableNodeNames(scopeRoot)
         return clipInspectorTarget(
             session = activeSession,
@@ -92,6 +92,7 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
         val owner = selectedAddress?.let(vfxDocument::node) ?: document.root
         if (owner.component(selectedComponent) != null) {
             val compKey = "${owner.address}/$selectedComponent"
+            val editableSession = activeSession?.takeIf { state.animations.document?.readOnly != true }
             return sceneComponentInspector(
                 key = compKey,
                 history = document.history,
@@ -102,6 +103,104 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                 owner = owner,
                 fieldFocus = { path -> state.animations.focusField(owner, selectedComponent, path) },
                 fieldDriven = { path -> state.animations.drivenValue(owner, selectedComponent, path) },
+                headerExtra = editableSession?.let { session ->
+                    {
+                        val relPath = PrefabOpEditor.relativePath(document.root, owner)
+                        val animKey = AnimationComponentKey(relPath, selectedComponent)
+                        val entry = session.componentEntry(animKey)
+                        if (entry != null) {
+                            val animated = session.isComponentEnabledAnimated(animKey)
+                            KeyedField(
+                                id = "scene-comp-enabled-$compKey",
+                                animated = animated,
+                                onToggle = { session.toggleComponentEnabled(animKey) },
+                            ) {
+                                ToggleRow(
+                                    label = animationText("component_enabled"),
+                                    checked = session.shownComponentEnabled(animKey, entry.enabled),
+                                ) { enabled ->
+                                    if (session.isRecording || animated) {
+                                        session.editComponentEnabled(animKey, entry, enabled)
+                                    } else {
+                                        val currentSpec = owner.persistedComponent(selectedComponent) ?: entry.spec
+                                        val data = SceneComponentData.encode(currentSpec, enabled) ?: return@ToggleRow
+                                        document.edit(
+                                            SceneEdit.Component(
+                                                owner.address,
+                                                selectedComponent,
+                                                owner.editComponentData(selectedComponent, false),
+                                                data,
+                                            ),
+                                            null,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                footerExtra = { current ->
+                    val childOf = current as? ChildOf ?: return@sceneComponentInspector
+                    val targetAddress = childOf.target
+                    val canAttach = targetAddress != null && owner.resolveAddress(targetAddress) != null
+                    val relPath = PrefabOpEditor.relativePath(document.root, owner)
+                    val animKey = AnimationComponentKey(relPath, selectedComponent)
+                    val animEntry = editableSession?.componentEntry(animKey)
+                    val isEnabled = if (editableSession != null && animEntry != null) {
+                        editableSession.shownComponentEnabled(animKey, animEntry.enabled)
+                    } else {
+                        owner.componentEnabled(selectedComponent)
+                    }
+                    ChildOfKeepPoseActions(
+                        idPrefix = compKey,
+                        canAttach = canAttach,
+                        canDetach = isEnabled,
+                        onAttachKeepPose = {
+                            val addr = targetAddress ?: return@ChildOfKeepPoseActions
+                            if (editableSession != null && animEntry != null && editableSession.isRecording) {
+                                editableSession.attachChildOfKeepingPose(owner, animKey, animEntry, addr)
+                            } else {
+                                val computed = ChildOfKeepPose.computeAttachOffsets(owner, addr)
+                                    ?: return@ChildOfKeepPoseActions
+                                val data = SceneComponentData.encode(computed, enabled = true)
+                                    ?: return@ChildOfKeepPoseActions
+                                document.edit(
+                                    SceneEdit.Component(
+                                        owner.address,
+                                        selectedComponent,
+                                        owner.editComponentData(selectedComponent, false),
+                                        data,
+                                    ),
+                                    null,
+                                )
+                            }
+                        },
+                        onDetachKeepPose = {
+                            if (editableSession != null && animEntry != null && editableSession.isRecording) {
+                                editableSession.detachChildOfKeepingPose(owner, animKey, animEntry)
+                            } else {
+                                val baked = ChildOfKeepPose.computeDetachLocalTransform(owner)
+                                    ?: return@ChildOfKeepPoseActions
+                                val currentSpec = owner.persistedComponent(selectedComponent) ?: childOf
+                                val disabledData = SceneComponentData.encode(currentSpec, enabled = false)
+                                    ?: return@ChildOfKeepPoseActions
+                                val beforeComp = owner.editComponentData(selectedComponent, false)
+                                val beforePose = owner.editPoseData()
+                                val afterPose = SceneTreeData.writePose(baked)
+                                document.history.begin()
+                                try {
+                                    document.edit(
+                                        SceneEdit.Component(owner.address, selectedComponent, beforeComp, disabledData),
+                                        null,
+                                    )
+                                    document.edit(SceneEdit.Pose(owner.address, beforePose, afterPose), null)
+                                } finally {
+                                    document.history.commit()
+                                }
+                            }
+                        },
+                    )
+                },
             ) { updated ->
                 val resolved =
                     when (val result = state.animations.recordSpecEditIfRecording(owner, selectedComponent, updated)) {

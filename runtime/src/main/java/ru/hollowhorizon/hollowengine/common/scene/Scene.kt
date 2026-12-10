@@ -29,6 +29,8 @@ interface SceneContext {
     val enforcesCapabilities: Boolean get() = false
     val preserveUnresolvedBindings: Boolean get() = !runsLifecycles
     fun <T : Any> capability(type: KClass<T>): T? = null
+    fun worldSpace(): SceneWorldSpace = SceneWorldSpace.IDENTITY
+    fun resolveExternalScene(ownerId: UUID): SceneObject? = null
     fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) = Unit
     fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) = Unit
 
@@ -38,6 +40,17 @@ interface SceneContext {
     ) : SceneContext {
         override val side = LogicalSide.SERVER
         override val enforcesCapabilities: Boolean get() = hostEntity != null
+
+        override fun worldSpace(): SceneWorldSpace {
+            val entity = hostEntity?.takeUnless { it.isRemoved } ?: return SceneWorldSpace.IDENTITY
+            return SceneWorldSpace.ofEntity(entity)
+        }
+
+        override fun resolveExternalScene(ownerId: UUID): SceneObject? {
+            val level = hostEntity?.level() as? ServerLevel ?: return null
+            val entity = level.getEntity(ownerId)?.takeUnless { it.isRemoved } ?: return null
+            return AttachmentRegistry.attachments(entity).sceneObject.takeUnless { it.isRemoved || it.scene.isClosed }
+        }
 
         @Suppress("UNCHECKED_CAST")
         override fun <T : Any> capability(type: KClass<T>): T? {
@@ -119,17 +132,40 @@ data class ScenePathSegment(val name: String, val occurrence: Int = 1) {
     }
 }
 
-/** Addresses are relative to a scene owner; an imported path starts at a created instance. */
+/**
+ * Addresses a [SceneObject] either inside the caller's own [Scene] (`owner == null`) or inside another entity's
+ * scene identified by its entity UUID (`owner != null`). An imported path starts at a created instance.
+ */
 @Serializable
 data class SceneAddress(
     val instanceId: @Serializable(ForUuid::class) UUID,
     val importedPath: List<ScenePathSegment> = emptyList(),
+    val owner: @Serializable(ForUuid::class) UUID? = null,
 ) {
+    val isExternal: Boolean get() = owner != null
+
+    val isSelfRoot: Boolean get() = instanceId == SELF && importedPath.isEmpty() && owner == null
+
+    /** Relative path segments when this is a local `SELF` address, or empty otherwise. */
+    fun selfPathOrEmpty(): List<ScenePathSegment> =
+        if (instanceId == SELF && owner == null) importedPath else emptyList()
+
+    fun local(): SceneAddress = if (owner == null) this else copy(owner = null)
+
+    fun withOwner(owner: UUID?): SceneAddress = if (this.owner == owner) this else copy(owner = owner)
+
     companion object {
-        /** Sentinel [instanceId] for an address relative to the owning model root (used in reusable rig assets). */
+        /** Sentinel [instanceId] for an address relative to the owning model/scene root (used in reusable assets). */
         val SELF: UUID = UUID(0L, 0L)
 
         fun self(vararg path: String): SceneAddress = SceneAddress(SELF, path.map(::ScenePathSegment))
+
+        fun self(path: List<ScenePathSegment>): SceneAddress = SceneAddress(SELF, path)
+
+        fun external(owner: UUID, vararg path: String): SceneAddress =
+            SceneAddress(SELF, path.map(::ScenePathSegment), owner)
+
+        fun external(owner: UUID, address: SceneAddress): SceneAddress = address.withOwner(owner)
     }
 }
 

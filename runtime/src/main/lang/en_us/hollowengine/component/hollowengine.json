@@ -222,5 +222,7 @@
   "constraint.child_of.rotationOffset": "Rotation offset",
   "constraint.child_of.rotationOffset.hint": "Local Euler rotation offset in degrees (X, then Y, then Z) applied in the target's space.",
   "constraint.child_of.scaleOffset": "Scale offset",
-  "constraint.child_of.scaleOffset.hint": "Local scale multiplier applied in the target's space."
+  "constraint.child_of.scaleOffset.hint": "Local scale multiplier applied in the target's space.",
+  "constraint.child_of.attach_keep_pose": "Attach (Keep Pose)",
+  "constraint.child_of.detach_keep_pose": "Detach (Keep Pose)"
 }

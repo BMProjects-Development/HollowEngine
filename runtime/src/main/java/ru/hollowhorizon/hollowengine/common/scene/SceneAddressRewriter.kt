@@ -1,9 +1,11 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import net.minecraft.nbt.ByteTag
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.Tag
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
+import ru.hollowhorizon.hollowengine.common.utils.nbt.NbtFormatNull
 import java.util.UUID
 
 /** Rewrites internal [SceneAddress] and [SceneAddress.SELF] references across authored subtrees and copies. */
@@ -122,7 +124,9 @@ internal object SceneAddressRewriter {
 
     private fun readAddressTag(tag: CompoundTag): Pair<UUID, List<ScenePathSegment>>? {
         if (!tag.contains("instanceId", Tag.TAG_COMPOUND.toInt())) return null
-        if (!tag.allKeys.all { it == "instanceId" || it == "importedPath" }) return null
+        if (!tag.allKeys.all { it == "instanceId" || it == "importedPath" || it == "owner" }) return null
+        val ownerTag = tag.get("owner")
+        if (ownerTag != null && (ownerTag !is ByteTag || ownerTag.asByte != NbtFormatNull)) return null
         val uuidTag = tag.getCompound("instanceId")
         if (uuidTag.allKeys.size != 2 || !uuidTag.contains("most", Tag.TAG_LONG.toInt()) || !uuidTag.contains(
                 "least",

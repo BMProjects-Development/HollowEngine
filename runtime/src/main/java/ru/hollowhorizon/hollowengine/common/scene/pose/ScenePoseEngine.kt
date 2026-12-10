@@ -2,13 +2,8 @@ package ru.hollowhorizon.hollowengine.common.scene.pose
 
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePipeline
-import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.extension
-import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
-import java.util.Collections
-import java.util.IdentityHashMap
+import ru.hollowhorizon.hollowengine.common.scene.*
+import java.util.*
 
 /**
  * Scene-level pose engine shared by client and server.
@@ -95,6 +90,42 @@ internal class ScenePoseEngine : AutoCloseable {
         if (scene.isClosed) return
         if (scopeRoot != null && scopeRoot.isRemoved) return
 
+        val batch = prepareAndRunPreConstraint(
+            scene, frame, force, updateRenderFrame, scopeRoot,
+            extraTargets, shouldPose, beforePose, makeContext,
+        )
+
+        if (batch == null) {
+            if (SceneConstraintSolver.hasActiveConstraints(scene) && SceneConstraintSolver.evaluateScene(scene).evaluatedCount > 0) {
+                notifyMountedModels()
+            }
+            return
+        }
+
+        val hasConstraints = SceneConstraintSolver.hasActiveConstraints(scene)
+        if (hasConstraints) {
+            SceneConstraintSolver.evaluateScene(scene)
+        }
+
+        finishPending(batch)
+
+        if (hasConstraints && batch.hasActiveIk()) {
+            SceneConstraintSolver.evaluateScene(scene)
+            notifyMountedModels()
+        }
+    }
+
+    internal fun prepareAndRunPreConstraint(
+        scene: Scene,
+        frame: Long,
+        force: Boolean,
+        updateRenderFrame: Boolean,
+        scopeRoot: SceneObject? = null,
+        extraTargets: List<SceneObject> = emptyList(),
+        shouldPose: ((target: SceneObject, driver: NodePoseDriver, model: ScenePoseModel?) -> Boolean)? = null,
+        beforePose: ((target: SceneObject, driver: NodePoseDriver, model: ScenePoseModel?) -> Unit)? = null,
+        makeContext: (target: SceneObject) -> AnimatorEvaluationContext,
+    ): ScenePoseBatch? {
         val animatorDriven = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
         val targets = ArrayList<SceneObject>(models.size + animators.size + extraTargets.size)
         val seenTargets = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
@@ -127,12 +158,9 @@ internal class ScenePoseEngine : AutoCloseable {
             }
         }
 
-        val hasConstraints = SceneConstraintSolver.hasActiveConstraints(scene)
-        if (targets.isEmpty()) {
-            if (hasConstraints) SceneConstraintSolver.evaluateScene(scene)
-            return
-        }
+        if (targets.isEmpty()) return null
 
+        val hasConstraints = SceneConstraintSolver.hasActiveConstraints(scene)
         val candidates = ArrayList<Participant>(targets.size)
         var anyWantsPose = false
         for (target in targets) {
@@ -144,7 +172,7 @@ internal class ScenePoseEngine : AutoCloseable {
             candidates += Participant(target, driver, model, wants)
         }
 
-        if (candidates.isEmpty() || !anyWantsPose) return
+        if (candidates.isEmpty() || !anyWantsPose) return null
 
         val selected = if (hasConstraints) candidates else candidates.filter { it.wantsPose }
         val liveEffects = hasLiveEffects?.invoke() == true
@@ -168,13 +196,19 @@ internal class ScenePoseEngine : AutoCloseable {
             handle.driver.evaluatePreConstraint(handle)
         }
 
-        if (SceneConstraintSolver.hasActiveConstraints(scene)) {
-            SceneConstraintSolver.evaluateScene(scene)
-        }
+        return ScenePoseBatch(this, pending, liveEffects)
+    }
 
-        for (handle in pending) {
-            handle.driver.finishPostConstraint(handle, hasLiveEffects = liveEffects)
+    internal fun finishPending(batch: ScenePoseBatch) {
+        for (handle in batch.pending) {
+            handle.driver.finishPostConstraint(handle, hasLiveEffects = batch.hasLiveEffects)
             notifyDescendantModels(handle.root)
+        }
+    }
+
+    internal fun notifyMountedModels() {
+        for (model in models.values) {
+            if (model.isMounted) model.onPosed()
         }
     }
 
@@ -186,12 +220,115 @@ internal class ScenePoseEngine : AutoCloseable {
         hasLiveEffects = null
     }
 
+    internal class ScenePoseBatch(
+        val engine: ScenePoseEngine,
+        val pending: List<NodePoseDriver.PendingPose>,
+        val hasLiveEffects: Boolean,
+    ) {
+        fun hasActiveIk(): Boolean = pending.any { handle ->
+            val instance = handle.instance ?: return@any false
+            handle.model?.hasActiveIk(instance) == true
+        }
+    }
+
     private class Participant(
         val target: SceneObject,
         val driver: NodePoseDriver,
         val model: ScenePoseModel?,
         val wantsPose: Boolean,
     )
+
+    companion object {
+        /**
+         * Coordinates a single 3-phase pose evaluation across multiple linked [scenes] (e.g. a cutscene cast or
+         * cross-entity rig):
+         * 1. Pre-constraint animation + scene effects across every scene.
+         * 2. One unified topological `ChildOf` solve across all [scenes] via [SceneConstraintSolver.evaluateScenes].
+         * 3. Post-constraint authored rig constraints + IK + descendant model notifications across every scene.
+         */
+        fun evaluateAll(
+            scenes: Collection<Scene>,
+            frame: Long = Long.MIN_VALUE,
+            force: Boolean = frame == Long.MIN_VALUE,
+            updateRenderFrame: Boolean = frame != Long.MIN_VALUE,
+            shouldPose: ((scene: Scene, target: SceneObject, driver: NodePoseDriver, model: ScenePoseModel?) -> Boolean)? = null,
+            beforePose: ((scene: Scene, target: SceneObject, driver: NodePoseDriver, model: ScenePoseModel?) -> Unit)? = null,
+            makeContext: (scene: Scene, target: SceneObject) -> AnimatorEvaluationContext = { _, _ -> AnimatorEvaluationContext() },
+        ) {
+            if (scenes.isEmpty()) return
+            val seenScenes = Collections.newSetFromMap(IdentityHashMap<Scene, Boolean>())
+            val liveScenes = ArrayList<Scene>(scenes.size)
+            for (scene in scenes) {
+                if (!scene.isClosed && seenScenes.add(scene)) {
+                    liveScenes += scene
+                }
+            }
+            if (liveScenes.isEmpty()) return
+
+            val batches = ArrayList<ScenePoseBatch>(liveScenes.size)
+            for (scene in liveScenes) {
+                val engine = scene.poseEngineOrNull ?: continue
+                val batch = engine.prepareAndRunPreConstraint(
+                    scene = scene,
+                    frame = frame,
+                    force = force,
+                    updateRenderFrame = updateRenderFrame,
+                    shouldPose = shouldPose?.let { cb ->
+                        { target, driver, model ->
+                            cb(
+                                scene,
+                                target,
+                                driver,
+                                model
+                            )
+                        }
+                    },
+                    beforePose = beforePose?.let { cb ->
+                        { target, driver, model ->
+                            cb(
+                                scene,
+                                target,
+                                driver,
+                                model
+                            )
+                        }
+                    },
+                    makeContext = { target -> makeContext(scene, target) },
+                ) ?: continue
+                batches += batch
+            }
+
+            val batchedEngines = Collections.newSetFromMap(IdentityHashMap<ScenePoseEngine, Boolean>())
+            for (batch in batches) batchedEngines += batch.engine
+
+            val hasConstraints = liveScenes.any(SceneConstraintSolver::hasActiveConstraints)
+            if (hasConstraints) {
+                val report = SceneConstraintSolver.evaluateScenes(liveScenes)
+                if (report.evaluatedCount > 0) {
+                    for (scene in liveScenes) {
+                        val engine = scene.poseEngineOrNull ?: continue
+                        if (engine !in batchedEngines && SceneConstraintSolver.hasActiveConstraints(scene)) {
+                            engine.notifyMountedModels()
+                        }
+                    }
+                }
+            }
+
+            for (batch in batches) {
+                batch.engine.finishPending(batch)
+            }
+
+            if (hasConstraints && batches.any(ScenePoseBatch::hasActiveIk)) {
+                if (SceneConstraintSolver.evaluateScenes(liveScenes).evaluatedCount > 0) {
+                    for (scene in liveScenes) {
+                        if (SceneConstraintSolver.hasActiveConstraints(scene)) {
+                            scene.poseEngineOrNull?.notifyMountedModels()
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 internal val Scene.poseEngine: ScenePoseEngine
