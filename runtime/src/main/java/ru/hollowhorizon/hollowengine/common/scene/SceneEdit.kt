@@ -82,8 +82,8 @@ fun SceneEdit.applyTo(root: SceneObject, syncOnly: Boolean = false): Boolean {
             node.rename(after)
             true
         }
-        is SceneEdit.Enable -> if (node.enabled != before) false else {
-            node.setEnabled(after)
+        is SceneEdit.Enable -> if (node.persistedEnabled != before) false else {
+            node.persistedEnabled = after
             true
         }
         is SceneEdit.Move -> {

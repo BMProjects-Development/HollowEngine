@@ -174,6 +174,10 @@ class PoseTarget(
             }
         }
         animatedNodes.clear()
+        val baseRoot = root
+        if (baseRoot != null && !baseRoot.isRemoved && !baseRoot.scene.isClosed) {
+            baseRoot.scene.poseEngineOrNull?.resetDescendantModels(baseRoot)
+        }
     }
 
     private fun fallbackMorphState(nodeIndex: Int, node: SceneObject): MorphState? {

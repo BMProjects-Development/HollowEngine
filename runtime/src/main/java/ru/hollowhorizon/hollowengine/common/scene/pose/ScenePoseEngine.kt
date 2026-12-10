@@ -44,9 +44,19 @@ internal class ScenePoseEngine : AutoCloseable {
 
     fun modelOf(node: SceneObject): ScenePoseModel? = models[node]?.takeIf { it.isMounted }
 
+    /** Resets mounted descendant models below [root] back to their rest/persisted pose before applying parent layers. */
+    fun resetDescendantModels(root: SceneObject) {
+        if (models.isEmpty()) return
+        for (model in models.values) {
+            if (model.isMounted && model.root !== root && model.root.isInBranch(root)) {
+                model.prepareInstance()?.resetPose()
+            }
+        }
+    }
+
     /** Marks every mounted model nested below [root] as posed so cached static mesh matrices follow moving ancestors. */
     fun notifyDescendantModels(root: SceneObject) {
-        if (models.size <= 1) return
+        if (models.isEmpty()) return
         for (model in models.values) {
             if (model.isMounted && model.root !== root && model.root.isInBranch(root)) {
                 model.onPosed()

@@ -406,13 +406,13 @@ class VfxNativeAuthoringTest {
             assertFalse(system.isClosed)
             assertFalse(scene.isClosed)
 
-            plain.setEnabled(false)
+            plain.persistedEnabled = false
             assertFalse(system.isClosed)
             val suspendedFrame = RenderFrame(isPreview = true)
             scene.collectDraws(suspendedFrame, Matrix4f())
             assertTrue(suspendedFrame.vfxOrNull()?.entries.orEmpty().isEmpty())
 
-            plain.setEnabled(true)
+            plain.persistedEnabled = true
             val resumedFrame = RenderFrame(isPreview = true)
             scene.collectDraws(resumedFrame, Matrix4f())
             assertSame(entry.behavior, resumedFrame.vfxOrNull()!!.entries.single().behavior)

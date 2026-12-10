@@ -204,14 +204,14 @@ class VfxSceneHierarchyTest {
             assertSame(emitterNode, planeNode.parent)
             assertSame(planeNode, emitterNode.children.single())
 
-            group.setEnabled(false)
+            group.persistedEnabled = false
             runtime.repose()
             assertFalse(plane.isNodeActive)
             val age = emitter.age
             runtime.update(0.5f)
             assertEquals(age, emitter.age)
             assertEquals(particleCount, runtime.particleCount)
-            group.setEnabled(true)
+            group.persistedEnabled = true
             runtime.repose()
             runtime.update(0.5f)
             assertTrue(runtime.particleCount > particleCount)
@@ -409,14 +409,14 @@ class VfxSceneHierarchyTest {
                 assertTrue(editedDraws.meshes.any { it.geometry.id == BuiltInMeshIds.CUBE })
 
                 // Disabling child plane hides only its draws while keeping emitter active.
-                planeNode.setEnabled(false)
+                planeNode.persistedEnabled = false
                 val disabledChildDraws = VfxDrawList()
                 runtime.collect(disabledChildDraws, Matrix4f())
                 assertTrue(disabledChildDraws.meshes.isEmpty())
                 assertTrue(disabledChildDraws.quads.isNotEmpty()) // sub-emitter still draws
 
                 // Re-enabling plane and removing Mesh hides meshes; disabling emitter hides all draws.
-                planeNode.setEnabled(true)
+                planeNode.persistedEnabled = true
                 planeNode.detach(meshId)
                 val noMeshDraws = VfxDrawList()
                 runtime.collect(noMeshDraws, Matrix4f())

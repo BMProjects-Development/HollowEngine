@@ -130,14 +130,14 @@ class UpdatableAndBoundsTest {
                 val combined = root.calculateBounds()
                 assertEquals(Bounds3f(Vec3f(-3.5f, -0.5f, -1f), Vec3f(3f, 2f, 1f)), combined)
 
-                boxB.setEnabled(false)
+                boxB.persistedEnabled = false
                 assertEquals(Bounds3f(Vec3f(1f, 0f, -1f), Vec3f(3f, 2f, 1f)), root.calculateBounds())
 
                 boxA.setComponentEnabled(meshA, false)
                 assertNull(root.calculateBounds())
 
                 boxA.setComponentEnabled(meshA, true)
-                root.setEnabled(false)
+                root.persistedEnabled = false
                 assertNull(root.calculateBounds())
             }
         } finally {

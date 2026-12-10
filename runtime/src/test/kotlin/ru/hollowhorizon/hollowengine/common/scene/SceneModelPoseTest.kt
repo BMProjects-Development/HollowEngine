@@ -138,13 +138,13 @@ class SceneModelPoseTest {
         first.worldTransform.transform(position)
         assertEquals(Vec3f(3f, 3f, 0f), position)
 
-        first.setEnabled(false)
+        first.persistedEnabled = false
         firstTarget.resetPose()
         assertEquals(Vec3f(3f, 3f, 0f), first.localTransform.translation)
         animation.bone(7).translation = Vec3f(9f, 0f, 0f)
         applyAnimationPose(animation, firstTarget, LayerBlendMode.Override, 1f)
         assertEquals(Vec3f(3f, 3f, 0f), first.localTransform.translation)
-        first.setEnabled(true)
+        first.persistedEnabled = true
         firstTarget.resetPose()
         assertEquals(Vec3f(1f, 0f, 0f), first.localTransform.translation)
         assertContentEquals(sourceWeights, firstTarget.morphWeights(7))

@@ -57,9 +57,9 @@ class SceneEffectSystemsTest {
                 assertEquals(77, second.light)
                 assertEquals("hand/$id", second.key)
 
-                bone.setEnabled(false)
+                bone.persistedEnabled = false
                 assertTrue(collect(modelScene, 0f).isEmpty())
-                bone.setEnabled(true)
+                bone.persistedEnabled = true
                 bone.detach(id)
                 assertEquals("hollowengine:textures/default_decal.png", collect(modelScene, 0f).single().spec.texture)
                 bone.detach(defaultDecalId)
@@ -86,10 +86,10 @@ class SceneEffectSystemsTest {
                 assertSame(system, context.sounds)
                 assertTrue(system.hasActive)
                 assertEquals(before + 1, ActiveSceneSounds.activeCount)
-                node.setEnabled(false)
+                node.persistedEnabled = false
                 assertFalse(system.hasActive)
                 assertEquals(before, ActiveSceneSounds.activeCount)
-                node.setEnabled(true)
+                node.persistedEnabled = true
                 assertTrue(system.hasActive)
                 assertEquals(before + 1, ActiveSceneSounds.activeCount)
                 node.detach(id)
@@ -111,10 +111,10 @@ class SceneEffectSystemsTest {
             val system = checkNotNull(scene.vfxEffects)
             assertTrue(system.hasDraws)
             assertEquals(before + 1, ActiveSceneVfx.activeCount)
-            node.setEnabled(false)
+            node.persistedEnabled = false
             assertFalse(system.hasDraws)
             assertEquals(before, ActiveSceneVfx.activeCount)
-            node.setEnabled(true)
+            node.persistedEnabled = true
             assertTrue(system.hasDraws)
             assertEquals(before + 1, ActiveSceneVfx.activeCount)
             node.detach(id)

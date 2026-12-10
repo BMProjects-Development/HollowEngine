@@ -22,10 +22,11 @@ internal class AnimationScenePlayer {
     private val attachedComponents = LinkedHashMap<ComponentKey, AttachedComponent>()
     private val modifiedComponents = LinkedHashSet<ComponentKey>()
     private val modifiedEnabled = LinkedHashSet<ComponentKey>()
+    private val modifiedNodeEnabled = LinkedHashSet<SceneObject>()
 
     val isActive: Boolean
         get() = spawnedNodes.isNotEmpty() || attachedComponents.isNotEmpty() ||
-            modifiedComponents.isNotEmpty() || modifiedEnabled.isNotEmpty()
+            modifiedComponents.isNotEmpty() || modifiedEnabled.isNotEmpty() || modifiedNodeEnabled.isNotEmpty()
 
     fun apply(root: SceneObject, target: PoseTarget?, moments: List<AnimationMoment>) {
         if (root.isRemoved || root.scene.isClosed) {
@@ -41,6 +42,7 @@ internal class AnimationScenePlayer {
         val frameAttached = LinkedHashSet<ComponentKey>()
         val frameModified = LinkedHashSet<ComponentKey>()
         val frameModifiedEnabled = LinkedHashSet<ComponentKey>()
+        val frameNodeEnabled = LinkedHashSet<SceneObject>()
         val createdByPath = HashMap<List<ScenePathSegment>, SceneObject>()
 
         applySceneOps(
@@ -49,12 +51,16 @@ internal class AnimationScenePlayer {
             createdByPath = createdByPath,
             frameSpawned = frameSpawned,
             frameAttached = frameAttached,
+            frameModified = frameModified,
+            frameModifiedEnabled = frameModifiedEnabled,
+            frameNodeEnabled = frameNodeEnabled,
         )
         applyDrivenTracks(root, target, moments, createdByPath, frameAttached, frameModified, frameModifiedEnabled)
-        applyNodeEnabled(root, target, moments, createdByPath)
+        applyNodeEnabled(root, target, moments, createdByPath, frameNodeEnabled)
 
         finishDrivenComponents(frameModified)
         finishDrivenEnabled(frameModifiedEnabled)
+        finishDrivenNodeEnabled(frameNodeEnabled)
         detachStaleComponents(frameAttached)
         removeStaleNodes(frameSpawned)
     }
@@ -62,6 +68,7 @@ internal class AnimationScenePlayer {
     fun clear() {
         finishDrivenComponents(emptySet())
         finishDrivenEnabled(emptySet())
+        finishDrivenNodeEnabled(emptySet())
         detachStaleComponents(emptySet())
         removeStaleNodes(emptySet())
     }
@@ -72,6 +79,9 @@ internal class AnimationScenePlayer {
         createdByPath: MutableMap<List<ScenePathSegment>, SceneObject>,
         frameSpawned: MutableSet<UUID>,
         frameAttached: MutableSet<ComponentKey>,
+        frameModified: MutableSet<ComponentKey>,
+        frameModifiedEnabled: MutableSet<ComponentKey>,
+        frameNodeEnabled: MutableSet<SceneObject>,
     ) {
         for (moment in moments) {
             val scope = moment.scopePath
@@ -105,7 +115,8 @@ internal class AnimationScenePlayer {
 
                     is PrefabOp.SetEnabled -> {
                         val node = resolveOpNode(root, scope + op.path, createdByPath) ?: continue
-                        node.setEnabled(op.enabled)
+                        node.enabled = op.enabled
+                        if (node.isPersistent) frameNodeEnabled += node
                     }
 
                     is PrefabOp.SetComponent -> {
@@ -120,19 +131,30 @@ internal class AnimationScenePlayer {
                             frameAttached += key
                         } else if (!node.isComponentPersistent(op.id)) {
                             if (existing::class == value.data::class) {
-                                node.setComponent(op.id, value.data)
-                                node.setComponentEnabled(op.id, value.enabled)
+                                node.setComponent(op.id, value.data, persist = false)
+                                node.setComponentEnabled(op.id, value.enabled, persist = false)
                                 if (key in attachedComponents) frameAttached += key
                             }
                         } else if (existing::class == value.data::class) {
-                            SceneComponentData.put(node, op.id, value)
+                            node.setComponent(op.id, value.data, persist = false)
+                            node.setComponentEnabled(op.id, value.enabled, persist = false)
+                            frameModified += key
+                            frameModifiedEnabled += key
                         }
                     }
 
                     is PrefabOp.RemoveComponent -> {
                         val node = resolveOpNode(root, scope + op.path, createdByPath) ?: continue
-                        attachedComponents.remove(ComponentKey(node, op.id))
-                        node.detach(op.id)
+                        val key = ComponentKey(node, op.id)
+                        attachedComponents.remove(key)
+                        if (node.component(op.id) != null) {
+                            if (node.isComponentPersistent(op.id)) {
+                                node.setComponentEnabled(op.id, false, persist = false)
+                                frameModifiedEnabled += key
+                            } else {
+                                node.detach(op.id)
+                            }
+                        }
                     }
 
                     is PrefabOp.SetSource -> Unit
@@ -203,6 +225,7 @@ internal class AnimationScenePlayer {
         target: PoseTarget?,
         moments: List<AnimationMoment>,
         createdByPath: Map<List<ScenePathSegment>, SceneObject>,
+        frameNodeEnabled: MutableSet<SceneObject>,
     ) {
         var values: MutableMap<SceneObject, Boolean>? = null
         for (moment in moments) {
@@ -218,7 +241,8 @@ internal class AnimationScenePlayer {
             }
         }
         for ((node, enabled) in values.orEmpty()) {
-            node.setEnabled(enabled)
+            node.enabled = enabled
+            if (node.isPersistent) frameNodeEnabled += node
         }
     }
 
@@ -249,7 +273,7 @@ internal class AnimationScenePlayer {
         if (pose != null && !node.localTransform.hasSamePoseAs(pose)) {
             node.localTransform.set(pose)
         }
-        if (enabled != null) node.setEnabled(enabled)
+        if (enabled != null) node.enabled = enabled
         if (node.sceneSource != source) {
             node.setSceneSource(source)
         }
@@ -271,7 +295,7 @@ internal class AnimationScenePlayer {
             for (key in modifiedComponents.filter { it !in keep }) {
                 modifiedComponents.remove(key)
                 if (!key.node.isRemoved && !key.node.scene.isClosed && key.node.isComponentPersistent(key.id)) {
-                    key.node.component(key.id)?.let { key.node.setComponent(key.id, it, persist = true) }
+                    key.node.persistedComponent(key.id)?.let { key.node.setComponent(key.id, it, persist = false) }
                 }
             }
         }
@@ -288,6 +312,18 @@ internal class AnimationScenePlayer {
             }
         }
         modifiedEnabled.addAll(keep)
+    }
+
+    private fun finishDrivenNodeEnabled(keep: Set<SceneObject>) {
+        if (modifiedNodeEnabled.isNotEmpty()) {
+            for (node in modifiedNodeEnabled.filter { it !in keep }) {
+                modifiedNodeEnabled.remove(node)
+                if (!node.isRemoved && !node.scene.isClosed) {
+                    node.enabled = node.persistedEnabled
+                }
+            }
+        }
+        modifiedNodeEnabled.addAll(keep)
     }
 
     private fun detachStaleComponents(keep: Set<ComponentKey>) {
@@ -369,5 +405,6 @@ internal class AnimationScenePlayer {
         attachedComponents.clear()
         modifiedComponents.clear()
         modifiedEnabled.clear()
+        modifiedNodeEnabled.clear()
     }
 }

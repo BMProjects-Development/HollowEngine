@@ -35,24 +35,9 @@ internal fun applyScrollRanges(
     }
 }
 
-internal class ScrollbarCache {
-    private val byContainer = WeakHashMap<UiNode, MutableMap<ScrollbarOrientation, ScrollbarNode>>()
-
-    fun hoverProgress(container: UiNode, orientation: ScrollbarOrientation, nowNanos: Long): Float =
-        byContainer[container]?.get(orientation)?.hoverProgress(nowNanos) ?: 0f
-
-    fun scrollbar(container: UiNode, orientation: ScrollbarOrientation): ScrollbarNode {
-        val map = byContainer.getOrPut(container) { mutableMapOf() }
-        return map.getOrPut(orientation) {
-            ScrollbarNode(orientation).also { it.layoutState.attachTo(container) }
-        }
-    }
-}
-
 /** Synthesizes scrollbar node layouts, appending them to [layouts] in place. */
 internal fun placeScrollbarNodes(
     layouts: MutableMap<UiNode, UiLayoutNode>,
-    cache: ScrollbarCache,
 ): Map<UiNode, List<ScrollbarNode>> {
     var scrollbars: HashMap<UiNode, List<ScrollbarNode>>? = null
     var additions: ArrayList<UiLayoutNode>? = null
@@ -61,12 +46,14 @@ internal fun placeScrollbarNodes(
     for ((container, containerLayout) in layouts) {
         val spec = container.scrollSpec() ?: continue
         val style = container.resolvedSnapshot
-        val geometry = scrollbarGeometry(spec, style, containerLayout) { cache.hoverProgress(container, it, now) }
+        val geometry = scrollbarGeometry(spec, style, containerLayout) { orientation ->
+            container.layoutState.scrollbarOrNull(orientation)?.hoverProgress(now) ?: 0f
+        }
         if (geometry.isEmpty()) continue
         val bars = ArrayList<ScrollbarNode>(geometry.size)
         val pending = additions ?: ArrayList<UiLayoutNode>().also { additions = it }
         for (geom in geometry) {
-            val bar = cache.scrollbar(container, geom.orientation)
+            val bar = container.layoutState.getOrCreateScrollbar(container, geom.orientation)
             bar.applyPartStyles(style.scrollbar, bar.hoverProgress(now))
             pending += scrollbarPartLayout(bar, geom.track, containerLayout)
             pending += scrollbarPartLayout(bar.thumb, geom.thumb, containerLayout)

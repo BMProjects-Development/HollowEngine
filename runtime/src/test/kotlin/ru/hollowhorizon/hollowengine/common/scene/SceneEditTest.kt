@@ -291,7 +291,7 @@ class SceneEditTest {
                 root.importChild("joint")
                 val joint = root.importChild("joint")
                 val component = joint.attach(Visible(1))
-                joint.setEnabled(false)
+                joint.persistedEnabled = false
                 joint.persistedTransform.set(TrsTransformF().translate(2f, 1f, 0f))
                 val replica = client.create("root", checkNotNull(root.createdId))
                 val first = replica.importChild("joint")
@@ -304,7 +304,7 @@ class SceneEditTest {
                 assertEquals(Visible(1), second.component(component))
 
                 joint.detach(component)
-                joint.setEnabled(true)
+                joint.persistedEnabled = true
                 joint.resetPersistedTransform()
                 SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
                 assertTrue(second.enabled)

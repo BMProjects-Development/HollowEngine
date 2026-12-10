@@ -103,7 +103,7 @@ class HollowAttachments internal constructor(entity: Entity) {
         val root = sceneObject
         if (data == null || data.isEmpty) {
             root.resetPersistedTransform()
-            root.setEnabled(true)
+            root.resetPersistedEnabled()
             root.rename(if (entity is WorldObjectEntity) "object" else "model")
         }
         SceneTreeData.apply(root, data ?: CompoundTag(), syncOnly)

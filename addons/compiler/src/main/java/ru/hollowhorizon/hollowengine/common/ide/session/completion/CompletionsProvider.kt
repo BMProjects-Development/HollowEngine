@@ -346,9 +346,14 @@ private fun CompletionItemsCollector.completeAfterDot(
 
     val receiverType = position.receiver.expressionType
     if (receiverType == null || receiverType is KaErrorType) return@with
+    val memberType = if (position.receiver.parent is KtSafeQualifiedExpression) {
+        receiverType.withNullability(false)
+    } else {
+        receiverType
+    }
 
     phase(CompletionCloseness.MEMBER)
-    receiverType.scope?.let { completeTypeScope(it) }
+    memberType.scope?.let { completeTypeScope(it) }
 
     if (position.prefix != null) {
         phase(CompletionCloseness.SCOPE)
@@ -578,7 +583,7 @@ internal fun getPosition(element: KtElement): CompletionPosition? {
     return when (element) {
         is KtNameReferenceExpression -> {
             when (val parent = element.parent) {
-                is KtDotQualifiedExpression if parent.selectorExpression == element -> getPosition(parent)
+                is KtQualifiedExpression if parent.selectorExpression == element -> getPosition(parent)
                 is KtUserType if parent.referenceExpression == element -> getPositionByUserType(parent)
                 is KtCallExpression -> {
                     val qualified = parent.parent as? KtQualifiedExpression

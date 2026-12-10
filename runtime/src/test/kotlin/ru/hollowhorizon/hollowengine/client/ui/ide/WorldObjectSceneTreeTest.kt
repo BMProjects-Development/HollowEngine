@@ -104,7 +104,7 @@ class WorldObjectSceneTreeTest {
                 owner.setComponent(id, Marker("edited"))
                 val frame = RenderFrame(isPreview = true)
                 scene.collectDraws(frame, Matrix4f(), 1)
-                owner.setEnabled(false)
+                owner.persistedEnabled = false
                 scene.collectDraws(frame, Matrix4f(), 2)
                 owner.detach(id)
                 other.detach(id)
@@ -145,9 +145,9 @@ class WorldObjectSceneTreeTest {
             assertEquals(5f, second.placement.m30())
             assertEquals(0f, first.placement.m30())
 
-            node.setEnabled(false)
+            node.persistedEnabled = false
             assertFalse(scene.hasDraws)
-            node.setEnabled(true)
+            node.persistedEnabled = true
             system.updatePreview(0.25f)
             val resumedFrame = RenderFrame(isPreview = true)
             scene.collectDraws(resumedFrame, Matrix4f())

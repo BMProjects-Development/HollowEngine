@@ -338,11 +338,12 @@ class ScenePrefab private constructor(
                                 }
                                 node.persistedTransform.set(pose)
                             }
-                            if (node.enabled != op.enabled) {
+                            if (node.persistedEnabled != op.enabled) {
                                 if (op.enabled) pendingActivations += node
                                 else {
-                                    rollback.addFirst { node.setEnabled(true) }
-                                    node.setEnabled(false)
+                                    val previous = node.persistedEnabled
+                                    rollback.addFirst { node.persistedEnabled = previous }
+                                    node.persistedEnabled = false
                                 }
                             }
                             op.source?.let { updateSource(node, SceneSource(it)) }
@@ -362,11 +363,12 @@ class ScenePrefab private constructor(
 
                         is PrefabOp.SetEnabled -> {
                             val node = lookupOverrideTarget(op.path, "SetEnabled") ?: continue
-                            if (node.enabled != op.enabled) {
+                            if (node.persistedEnabled != op.enabled) {
                                 if (op.enabled) pendingActivations += node
                                 else {
-                                    rollback.addFirst { node.setEnabled(true) }
-                                    node.setEnabled(false)
+                                    val previous = node.persistedEnabled
+                                    rollback.addFirst { node.persistedEnabled = previous }
+                                    node.persistedEnabled = false
                                 }
                             }
                         }
@@ -427,8 +429,9 @@ class ScenePrefab private constructor(
                     SceneComponentData.put(node, id, value)
                 }
                 for (node in pendingActivations) {
-                    rollback.addFirst { node.setEnabled(false) }
-                    node.setEnabled(true)
+                    val previous = node.persistedEnabled
+                    rollback.addFirst { node.persistedEnabled = previous }
+                    node.persistedEnabled = true
                 }
             } catch (failure: Exception) {
                 for (undo in rollback) {

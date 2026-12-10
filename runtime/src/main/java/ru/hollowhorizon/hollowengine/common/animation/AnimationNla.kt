@@ -230,8 +230,7 @@ object AnimationNla {
 
             for (nestedModel in allNestedModels) {
                 val subTarget = nestedModel.prepareInstance()?.poseTarget() ?: continue
-                subTarget.resetPose()
-                val subPose = AnimationPose()
+                val subPose = out.nestedPose(nestedModel)
 
                 nestedClips[nestedModel]?.let { modelClips ->
                     sampleClipRowsInto(
@@ -254,11 +253,6 @@ object AnimationNla {
                         sampleSingleNodeTrackInto(track, nodeIndex, subPose, subTarget, time)
                     }
                 }
-
-                if (!subPose.isEmpty) {
-                    subTarget.apply(subPose, LayerBlendMode.Override, 1f)
-                }
-                nestedModel.onPosed()
             }
         } finally {
             guard.remove(asset)
@@ -653,6 +647,12 @@ object AnimationNla {
                         }
                     }
                 }
+            }
+        }
+
+        if (incoming.nestedPoses.isNotEmpty()) {
+            for ((model, nestedIncoming) in incoming.nestedPoses) {
+                mergePoseInto(acc.nestedPose(model), nestedIncoming, blendMode, clamped)
             }
         }
     }

@@ -191,6 +191,13 @@ class ServerWorldObjects internal constructor(
             return
         }
         index.adopt(recordOf(body, existing?.id), saveEntity(body))
+        if (!index.flushSync()) {
+            HollowEngine.LOGGER.error(
+                "Failed to durably persist adopted WorldObjectEntity {} ({}); will retry synchronously on next save",
+                body.uuid,
+                body.name.string,
+            )
+        }
         if (current != null && body.uuid !in bodies) forget(current)
         instances[body.uuid] = body
         bodies += body.uuid
@@ -220,7 +227,7 @@ class ServerWorldObjects internal constructor(
     internal fun onLevelSaved(level: ServerLevel, skipSave: Boolean = false) {
         if (skipSave) return
         instances.values.filter { it.level() === level && !it.isRemoved }.forEach(::capture)
-        index.flush()
+        if (index.requiresSyncFlush) index.flushSync() else index.flush()
     }
 
     internal fun onLevelUnload(level: ServerLevel) {

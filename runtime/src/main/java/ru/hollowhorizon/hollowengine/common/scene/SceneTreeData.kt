@@ -53,7 +53,7 @@ internal object SceneTreeData {
 
     fun writeNode(node: SceneObject, syncOnly: Boolean): CompoundTag = write(node, syncOnly).apply {
         putString("name", node.name)
-        if (!node.enabled) putBoolean("enabled", false)
+        if (!node.persistedEnabled) putBoolean("enabled", false)
         node.persistedTransformOrNull?.let { put("pose", writePose(it)) }
     }
 
@@ -119,13 +119,13 @@ internal object SceneTreeData {
         if (id != null) {
             if (!isRoot) {
                 val poseTag = node.persistedTransformOrNull?.let(::writePose)
-                ops += PrefabOp.AddNode(path.dropLast(1), node.name, poseTag, node.enabled, id, node.sceneSource?.location)
+                ops += PrefabOp.AddNode(path.dropLast(1), node.name, poseTag, node.persistedEnabled, id, node.sceneSource?.location)
             }
         } else {
             node.persistedTransformOrNull?.let {
                 ops += PrefabOp.SetPose(path, writePose(it))
             }
-            if (node.enabled != node.defaultEnabled) ops += PrefabOp.SetEnabled(path, node.enabled)
+            if (node.persistedEnabled != node.defaultEnabled) ops += PrefabOp.SetEnabled(path, node.persistedEnabled)
             if (!isRoot && node.isSceneSourceOverridden) ops += PrefabOp.SetSource(path, node.sceneSource?.location)
         }
 
@@ -407,7 +407,9 @@ internal object SceneTreeData {
                 authoredByPath[op.parent + ScenePathSegment(child.name)] = child
             }
             is PrefabOp.SetPose -> readPose(op.pose)?.let { applyNodePlacement(target, it, enabled = null, clearPoseIfMissing = false) }
-            is PrefabOp.SetEnabled -> if (target.enabled != op.enabled) target.setEnabled(op.enabled)
+            is PrefabOp.SetEnabled -> if (target.persistedEnabled != op.enabled || target.enabled != op.enabled) {
+                target.persistedEnabled = op.enabled
+            }
             is PrefabOp.SetSource -> {
                 val src = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
                 if (!target.isSynthetic) target.setSceneSourceOverride(src)
@@ -477,7 +479,9 @@ internal object SceneTreeData {
         } else if (clearPoseIfMissing) {
             node.resetPersistedTransform()
         }
-        if (enabled != null && node.enabled != enabled) node.setEnabled(enabled)
+        if (enabled != null && (node.persistedEnabled != enabled || node.enabled != enabled)) {
+            node.persistedEnabled = enabled
+        }
     }
 
     private fun resolveTarget(
