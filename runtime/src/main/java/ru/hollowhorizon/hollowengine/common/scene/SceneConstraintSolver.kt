@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseContributor
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.poseContributor
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableQuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
@@ -52,6 +53,7 @@ object SceneConstraintSolver {
     private data class BoundConstraint(
         val id: UUID,
         val constraint: ChildOf,
+        val address: SceneAddress,
         val target: SceneObject,
     )
 
@@ -62,8 +64,26 @@ object SceneConstraintSolver {
     /** True when [root]'s scene has any active, enabled [ChildOf]. */
     fun hasActiveConstraints(root: SceneObject): Boolean = !root.isRemoved && hasActiveConstraints(root.scene)
 
-    /** True when [node] has at least one active, enabled [ChildOf] resolving to an active target in the same scene. */
+    /** True when [node] has at least one active, enabled [ChildOf] resolving to an active target. */
     fun hasEffectiveConstraint(node: SceneObject): Boolean = collectResolvedConstraints(node).isNotEmpty()
+
+    /**
+     * Re-evaluates remaining [ChildOf] constraints on [node], or restores [node]'s local transform back to its
+     * persisted/base pose when no effective [ChildOf] remains, and notifies mounted models so cached static
+     * submissions refresh immediately.
+     */
+    internal fun onConstraintMutated(node: SceneObject) {
+        if (node.isRemoved || node.scene.isClosed) return
+        if (hasEffectiveConstraint(node)) {
+            evaluateScene(node.scene)
+        } else {
+            val rest = node.persistedTransformOrNull ?: node.baseTransform()
+            if (!node.localTransform.hasSamePoseAs(rest)) {
+                node.localTransform.set(rest)
+            }
+        }
+        node.scene.poseEngineOrNull?.notifyMountedModels()
+    }
 
     /** Creates a [PoseContributor] that evaluates scene [ChildOf] constraints at [PosePriorities.CONSTRAINT]. */
     fun asContributor(sceneProvider: () -> Scene?): PoseContributor = poseContributor(
@@ -79,11 +99,20 @@ object SceneConstraintSolver {
         if (root.isRemoved || root.scene.isClosed) SceneConstraintReport.EMPTY else evaluateScene(root.scene)
 
     /** Evaluates all active [ChildOf] constraints across [scene] in topological dependency order. */
-    fun evaluateScene(scene: Scene): SceneConstraintReport {
-        if (scene.isClosed || !hasActiveConstraints(scene)) return SceneConstraintReport.EMPTY
-        val state = scene.extension(::SceneConstraintState)
+    fun evaluateScene(scene: Scene): SceneConstraintReport = evaluateScenes(listOf(scene))
 
-        val orderedNodes = collectOrderedConstrainedNodes(scene)
+    /**
+     * Evaluates all active [ChildOf] constraints across one or more linked [scenes] in a single unified
+     * topological dependency graph (supporting cross-scene edges and detecting cross-scene cycles via Tarjan SCC).
+     */
+    fun evaluateScenes(scenes: Collection<Scene>): SceneConstraintReport {
+        val liveScenes = scenes.filter { !it.isClosed && hasActiveConstraints(it) }.distinct()
+        if (liveScenes.isEmpty()) return SceneConstraintReport.EMPTY
+
+        val orderedNodes = ArrayList<SceneObject>()
+        for (scene in liveScenes) {
+            orderedNodes += collectOrderedConstrainedNodes(scene)
+        }
         val activeMap = IdentityHashMap<SceneObject, List<BoundConstraint>>(orderedNodes.size)
         val activeNodes = ArrayList<SceneObject>(orderedNodes.size)
         for (node in orderedNodes) {
@@ -95,7 +124,7 @@ object SceneConstraintSolver {
         }
 
         if (activeNodes.isEmpty()) {
-            state.lastReport = SceneConstraintReport.EMPTY
+            for (scene in liveScenes) scene.extension(::SceneConstraintState).lastReport = SceneConstraintReport.EMPTY
             return SceneConstraintReport.EMPTY
         }
 
@@ -161,9 +190,12 @@ object SceneConstraintSolver {
             }
         }
 
-        logNewCycles(state, detectedCycles)
         val report = SceneConstraintReport(evaluatedCount = evaluatedCount, cycles = detectedCycles)
-        state.lastReport = report
+        for (scene in liveScenes) {
+            val state = scene.extension(::SceneConstraintState)
+            logNewCycles(state, detectedCycles)
+            state.lastReport = report
+        }
         return report
     }
 
@@ -193,9 +225,9 @@ object SceneConstraintSolver {
             if (component !is ChildOf || !node.componentEnabled(id)) continue
             val address = component.target ?: continue
             val target = node.resolveAddress(address) ?: continue
-            if (target.isRemoved || !target.isActive || target.scene !== node.scene) continue
+            if (target.isRemoved || target.scene.isClosed || !target.isActive) continue
             val list = result ?: ArrayList<BoundConstraint>(1).also { result = it }
-            list += BoundConstraint(id, component, target)
+            list += BoundConstraint(id, component, address, target)
         }
         return result ?: emptyList()
     }
@@ -279,7 +311,8 @@ object SceneConstraintSolver {
 
     private fun applyConstraint(node: SceneObject, bound: BoundConstraint): Boolean {
         val parentWorld = node.physicalParent?.worldTransform ?: node.scene.transformParent?.matrix
-        val desiredWorld = MutableMat4f().set(bound.target.worldTransform).mul(bound.constraint.localOffsetMatrix())
+        val targetWorld = node.resolveAddressInOwnSpace(bound.address)?.second ?: return false
+        val desiredWorld = MutableMat4f().set(targetWorld).mul(bound.constraint.localOffsetMatrix())
         val desiredLocal = if (parentWorld != null) {
             val invParent = MutableMat4f()
             if (!parentWorld.invert(invParent)) return false

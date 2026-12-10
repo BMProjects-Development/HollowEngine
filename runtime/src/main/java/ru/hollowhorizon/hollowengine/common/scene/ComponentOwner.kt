@@ -203,6 +203,9 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
                 updateTemplateIsolation(isolatedOnRollback, failures)
                 failures.throwIfAny()
             }
+            if (persistent && enabled && owner is SceneObject && value is ChildOf) {
+                owner.scene.defer { SceneConstraintSolver.onConstraintMutated(owner) }
+            }
             id
         }
 
@@ -218,8 +221,12 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             val hadOverride = entry.persistedData != null
             val persistedChanged = !hadOverride || entry.persistedData != value
             entry.persistedData = null
-            if (!applyValue(id, entry, value, bumpSceneRevision = persistedChanged) && hadOverride && persistedChanged) {
+            val applied = applyValue(id, entry, value, bumpSceneRevision = persistedChanged)
+            if (!applied && hadOverride && persistedChanged) {
                 changed(bumpSceneRevision = true)
+            }
+            if ((applied || persistedChanged) && owner is SceneObject && value is ChildOf) {
+                owner.scene.defer { SceneConstraintSolver.onConstraintMutated(owner) }
             }
             return@mutate
         }
@@ -308,6 +315,9 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         updateTemplateIsolation(wasIsolated, failures)
         changed(bumpSceneRevision = bumpSceneRevision)
         failures.throwIfAny()
+        if (persist && owner is SceneObject && entry.data is ChildOf) {
+            owner.scene.defer { SceneConstraintSolver.onConstraintMutated(owner) }
+        }
     }
 
     fun remove(id: UUID): Boolean = owner.scene.mutate {
@@ -324,6 +334,9 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         changed(bumpSceneRevision = existing.persistent)
         existing.finish(owner, id, failures)
         updateTemplateIsolation(wasIsolated, failures)
+        if (owner is SceneObject && existing.data is ChildOf) {
+            owner.scene.defer { SceneConstraintSolver.onConstraintMutated(owner) }
+        }
         return true
     }
 

@@ -21,9 +21,11 @@ internal class AnimationScenePlayer {
     private val spawnedNodes = LinkedHashMap<UUID, SpawnedNode>()
     private val attachedComponents = LinkedHashMap<ComponentKey, AttachedComponent>()
     private val modifiedComponents = LinkedHashSet<ComponentKey>()
+    private val modifiedEnabled = LinkedHashSet<ComponentKey>()
 
     val isActive: Boolean
-        get() = spawnedNodes.isNotEmpty() || attachedComponents.isNotEmpty() || modifiedComponents.isNotEmpty()
+        get() = spawnedNodes.isNotEmpty() || attachedComponents.isNotEmpty() ||
+            modifiedComponents.isNotEmpty() || modifiedEnabled.isNotEmpty()
 
     fun apply(root: SceneObject, target: PoseTarget?, moments: List<AnimationMoment>) {
         if (root.isRemoved || root.scene.isClosed) {
@@ -38,6 +40,7 @@ internal class AnimationScenePlayer {
         val frameSpawned = LinkedHashSet<UUID>()
         val frameAttached = LinkedHashSet<ComponentKey>()
         val frameModified = LinkedHashSet<ComponentKey>()
+        val frameModifiedEnabled = LinkedHashSet<ComponentKey>()
         val createdByPath = HashMap<List<ScenePathSegment>, SceneObject>()
 
         applySceneOps(
@@ -47,16 +50,18 @@ internal class AnimationScenePlayer {
             frameSpawned = frameSpawned,
             frameAttached = frameAttached,
         )
-        applyDrivenTracks(root, target, moments, createdByPath, frameAttached, frameModified)
+        applyDrivenTracks(root, target, moments, createdByPath, frameAttached, frameModified, frameModifiedEnabled)
         applyNodeEnabled(root, target, moments, createdByPath)
 
         finishDrivenComponents(frameModified)
+        finishDrivenEnabled(frameModifiedEnabled)
         detachStaleComponents(frameAttached)
         removeStaleNodes(frameSpawned)
     }
 
     fun clear() {
         finishDrivenComponents(emptySet())
+        finishDrivenEnabled(emptySet())
         detachStaleComponents(emptySet())
         removeStaleNodes(emptySet())
     }
@@ -143,9 +148,11 @@ internal class AnimationScenePlayer {
         createdByPath: Map<List<ScenePathSegment>, SceneObject>,
         frameAttached: Set<ComponentKey>,
         frameModified: MutableSet<ComponentKey>,
+        frameModifiedEnabled: MutableSet<ComponentKey>,
     ) {
         if (moments.none { it.animation.properties.isNotEmpty() }) return
         val nextValues = LinkedHashMap<ComponentKey, Any>()
+        val nextEnabled = LinkedHashMap<ComponentKey, Boolean>()
         for (moment in moments) {
             val scope = moment.scopePath
             val scopedRoot = resolveOpNode(root, scope, createdByPath) ?: continue
@@ -157,7 +164,16 @@ internal class AnimationScenePlayer {
                 if (targetNode.isRemoved) continue
                 val key = ComponentKey(targetNode, componentId)
                 if (key !in frameAttached && !targetNode.isComponentPersistent(componentId)) continue
-                grouped.getOrPut(key) { ArrayList() }.add(track)
+                if (track.property == ComponentFields.ENABLED_PROPERTY) {
+                    val baseEnabled = nextEnabled[key] ?: if (key in frameAttached) {
+                        key.node.componentEnabled(key.id)
+                    } else {
+                        key.node.persistedComponentEnabled(key.id)
+                    }
+                    nextEnabled[key] = ComponentFields.evaluateEnabled(track, moment.time, baseEnabled)
+                } else {
+                    grouped.getOrPut(key) { ArrayList() }.add(track)
+                }
             }
             for ((key, tracks) in grouped) {
                 val base = nextValues[key] ?: if (key in frameAttached) {
@@ -172,6 +188,12 @@ internal class AnimationScenePlayer {
             if (!key.node.isRemoved && !key.node.scene.isClosed) {
                 key.node.setComponent(key.id, value, persist = false)
                 if (key !in frameAttached) frameModified += key
+            }
+        }
+        for ((key, enabled) in nextEnabled) {
+            if (!key.node.isRemoved && !key.node.scene.isClosed && key.node.component(key.id) != null) {
+                key.node.setComponentEnabled(key.id, enabled, persist = false)
+                if (key !in frameAttached) frameModifiedEnabled += key
             }
         }
     }
@@ -256,6 +278,18 @@ internal class AnimationScenePlayer {
         modifiedComponents.addAll(keep)
     }
 
+    private fun finishDrivenEnabled(keep: Set<ComponentKey>) {
+        if (modifiedEnabled.isNotEmpty()) {
+            for (key in modifiedEnabled.filter { it !in keep }) {
+                modifiedEnabled.remove(key)
+                if (!key.node.isRemoved && !key.node.scene.isClosed && key.node.isComponentPersistent(key.id)) {
+                    key.node.setComponentEnabled(key.id, key.node.persistedComponentEnabled(key.id), persist = false)
+                }
+            }
+        }
+        modifiedEnabled.addAll(keep)
+    }
+
     private fun detachStaleComponents(keep: Set<ComponentKey>) {
         if (attachedComponents.isEmpty()) return
         for (key in attachedComponents.keys.filter { it !in keep }) {
@@ -284,8 +318,11 @@ internal class AnimationScenePlayer {
         track: PropertyAnimationTrack,
         createdByPath: Map<List<ScenePathSegment>, SceneObject>,
     ): SceneObject? {
-        track.target?.let { return resolveAddressNode(scopedRoot, it) }
-        return resolveOpNode(root, scope + track.path, createdByPath)
+        val address = track.target ?: return resolveOpNode(root, scope, createdByPath)
+        if (address.instanceId == SceneAddress.SELF && !address.isExternal) {
+            return resolveOpNode(root, scope + address.importedPath, createdByPath)
+        }
+        return resolveAddressNode(scopedRoot, address)
     }
 
     private fun resolveNodeTrack(
@@ -296,8 +333,14 @@ internal class AnimationScenePlayer {
         track: NodeAnimationTrack,
         createdByPath: Map<List<ScenePathSegment>, SceneObject>,
     ): SceneObject? {
-        track.target?.let { return resolveAddressNode(scopedRoot, it) }
-        if (track.path.isNotEmpty()) return resolveOpNode(root, scope + track.path, createdByPath)
+        val address = track.target
+        if (address != null) {
+            return if (address.instanceId == SceneAddress.SELF && !address.isExternal) {
+                resolveOpNode(root, scope + address.importedPath, createdByPath)
+            } else {
+                resolveAddressNode(scopedRoot, address)
+            }
+        }
         if (track.node.isBlank()) return scopedRoot
         target?.node(track.node)?.takeUnless { it.isRemoved || !it.isPersistent }?.let { return it }
         return findDescendantByName(scopedRoot, track.node)
@@ -325,5 +368,6 @@ internal class AnimationScenePlayer {
         spawnedNodes.clear()
         attachedComponents.clear()
         modifiedComponents.clear()
+        modifiedEnabled.clear()
     }
 }

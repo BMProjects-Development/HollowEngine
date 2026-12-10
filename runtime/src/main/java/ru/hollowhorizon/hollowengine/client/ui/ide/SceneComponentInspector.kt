@@ -50,6 +50,8 @@ internal fun sceneComponentInspector(
     owner: SceneObject? = null,
     fieldFocus: (String) -> Unit = {},
     fieldDriven: (String) -> VfxDrivenValue? = { null },
+    headerExtra: (@Composable () -> Unit)? = null,
+    footerExtra: (@Composable (Any) -> Unit)? = null,
     change: (Any) -> Unit,
 ): InspectorTarget? {
     val value = read() ?: return null
@@ -92,10 +94,41 @@ internal fun sceneComponentInspector(
                 onToggle = { expanded = !expanded },
             ) {
                 ComponentLabels.componentDescription(serializer.descriptor)?.let { Hint(it) }
+                headerExtra?.invoke()
                 AutoFields(descriptor.id, serializer.descriptor, json, "/$key") { changed ->
                     ComponentJson.decode(serializer, changed)?.let(change)
                 }
+                footerExtra?.invoke(current)
             }
+        }
+    }
+}
+
+/** Shared Attach/Detach (Keep Pose) action row for [ChildOf] constraint inspectors. */
+@Composable
+internal fun ChildOfKeepPoseActions(
+    idPrefix: String,
+    canAttach: Boolean,
+    canDetach: Boolean,
+    onAttachKeepPose: () -> Unit,
+    onDetachKeepPose: () -> Unit,
+) {
+    if (!canAttach && !canDetach) return
+    Column(tags = listOf("insp-section")) {
+        if (canAttach) {
+            InspectorButton(
+                label = "hollowengine.component.hollowengine.constraint.child_of.attach_keep_pose".lang,
+                id = "$idPrefix-attach-keep-pose",
+                modifier = Modifier.size(100.percent, UiLength.Fit),
+                tags = listOf("primary"),
+            ) { onAttachKeepPose() }
+        }
+        if (canDetach) {
+            InspectorButton(
+                label = "hollowengine.component.hollowengine.constraint.child_of.detach_keep_pose".lang,
+                id = "$idPrefix-detach-keep-pose",
+                modifier = Modifier.size(100.percent, UiLength.Fit),
+            ) { onDetachKeepPose() }
         }
     }
 }

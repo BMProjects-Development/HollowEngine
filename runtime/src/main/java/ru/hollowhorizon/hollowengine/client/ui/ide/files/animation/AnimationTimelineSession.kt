@@ -80,7 +80,6 @@ internal fun SceneAddress.storageKey(): String {
 }
 
 internal fun NodeAnimationTrack.targetAddress(): SceneAddress = target ?: when {
-    path.isNotEmpty() -> SceneAddress(SceneAddress.SELF, path)
     node.isNotBlank() -> SceneAddress.self(node)
     else -> SceneAddress.self()
 }
@@ -180,13 +179,14 @@ internal class AnimationTimelineSession(
     private val heldBones = mutableStateMapOf<SceneAddress, BonePoseOffset>()
     private val heldVisibility = mutableStateMapOf<SceneAddress, Boolean>()
     private val heldFields = mutableStateMapOf<AnimationComponentKey, Pair<Any, Set<String>>>()
+    private val heldComponentEnabled = mutableStateMapOf<AnimationComponentKey, Boolean>()
     private var heldAt by mutableStateOf(Float.NaN)
 
     private val holding: Boolean get() = !timeline.isPlaying && abs(timeline.currentTime - heldAt) <= EPSILON
 
     private val heldEdits = HeldEdits(
         document.history,
-        read = { Held(heldBones.toMap(), heldVisibility.toMap(), heldFields.toMap()) },
+        read = { Held(heldBones.toMap(), heldVisibility.toMap(), heldFields.toMap(), heldComponentEnabled.toMap()) },
         write = { held ->
             heldBones.clear()
             heldBones.putAll(held.bones)
@@ -194,6 +194,8 @@ internal class AnimationTimelineSession(
             heldVisibility.putAll(held.visibility)
             heldFields.clear()
             heldFields.putAll(held.fields)
+            heldComponentEnabled.clear()
+            heldComponentEnabled.putAll(held.componentEnabled)
         },
         isCurrent = { holding },
     )
@@ -202,6 +204,7 @@ internal class AnimationTimelineSession(
         val bones: Map<SceneAddress, BonePoseOffset>,
         val visibility: Map<SceneAddress, Boolean>,
         val fields: Map<AnimationComponentKey, Pair<Any, Set<String>>>,
+        val componentEnabled: Map<AnimationComponentKey, Boolean>,
     )
 
     private var suppressCommit = false
@@ -267,11 +270,28 @@ internal class AnimationTimelineSession(
 
         entries.forEach { entry ->
             val animatable = ComponentFields.animatable(entry.spec)
-            if (!entry.owned && animatable.isEmpty()) return@forEach
             val path = componentGroupPath(entry.key, entry.spec)
             val group = timeline.group(path)
             groupKeys[group] = componentKey(entry.key)
             if (entry.owned) group.lanes += windowLane(entry.key)
+            val enabledPropertyId = fieldId(entry.key, ComponentFields.ENABLED_PROPERTY)
+            fieldTargets[enabledPropertyId] = entry.key to ComponentFields.ENABLED_PROPERTY
+            val enabledProperty = timeline.addProperty(
+                path,
+                AnimProperty(
+                    enabledPropertyId,
+                    animationText("component_enabled"),
+                    TogglePropertyType,
+                    if (entry.enabled) 1f else 0f,
+                ),
+            )
+            fill(
+                enabledProperty,
+                animation.properties.firstOrNull {
+                    it.target == sceneTargetOf(entry.key.path) && it.componentId == entry.key.id &&
+                        it.property == ComponentFields.ENABLED_PROPERTY
+                }?.curves,
+            )
             animatable.forEach { field ->
                 val propertyId = fieldId(entry.key, field.name)
                 fieldTargets[propertyId] = entry.key to field.name
@@ -279,7 +299,7 @@ internal class AnimationTimelineSession(
                 fill(
                     property,
                     animation.properties.firstOrNull {
-                        it.path == entry.key.path && it.componentId == entry.key.id && ComponentFields.fieldName(
+                        it.target == sceneTargetOf(entry.key.path) && it.componentId == entry.key.id && ComponentFields.fieldName(
                             entry.spec, it.property,
                         ) == field.name
                     }?.curves,
@@ -360,7 +380,8 @@ internal class AnimationTimelineSession(
 
     fun keyedSpec(key: AnimationComponentKey, base: Any): Any {
         timeline.observeKeys()
-        val matching = animation.properties.filter { it.path == key.path && it.componentId == key.id }
+        val keyTarget = sceneTargetOf(key.path)
+        val matching = animation.properties.filter { it.target == keyTarget && it.componentId == key.id }
         return ComponentFields.driveAll(base, matching, timeline.currentTime, 1f)
     }
 
@@ -393,10 +414,249 @@ internal class AnimationTimelineSession(
                     val op = it.op as? PrefabOp.SetComponent ?: return@filterNot false
                     op.path == key.path && op.id == key.id
                 },
-                properties = anim.properties.filterNot { it.path == key.path && it.componentId == key.id },
+                properties = anim.properties.filterNot { it.target == sceneTargetOf(key.path) && it.componentId == key.id },
             )
         }
         heldFields.remove(key)
+        heldComponentEnabled.remove(key)
+    }
+
+    /** Whether [ComponentFields.ENABLED_PROPERTY] of component [key] currently has keyframes. */
+    fun isComponentEnabledAnimated(key: AnimationComponentKey): Boolean =
+        isAnimated(key, ComponentFields.ENABLED_PROPERTY)
+
+    /** Keyed runtime enabled state of component [key] at the playhead, falling back to [baseEnabled]. */
+    fun keyedComponentEnabled(key: AnimationComponentKey, baseEnabled: Boolean): Boolean {
+        timeline.observeKeys()
+        val keyTarget = sceneTargetOf(key.path)
+        val track = animation.properties.firstOrNull {
+            it.target == keyTarget && it.componentId == key.id && it.property == ComponentFields.ENABLED_PROPERTY
+        } ?: return baseEnabled
+        return ComponentFields.evaluateEnabled(track, timeline.currentTime, baseEnabled)
+    }
+
+    /** Shown enabled state of component [key] at the playhead (held override > keyed track > authored [baseEnabled]). */
+    fun shownComponentEnabled(key: AnimationComponentKey, baseEnabled: Boolean): Boolean {
+        val keyed = keyedComponentEnabled(key, baseEnabled)
+        if (!holding) return keyed
+        return heldComponentEnabled[key] ?: keyed
+    }
+
+    /** Toggles keyframing of component [key]'s enabled state at the playhead. */
+    fun toggleComponentEnabled(key: AnimationComponentKey) {
+        val entry = componentEntry(key) ?: return
+        touchComponent(key)
+        val shown = shownComponentEnabled(key, entry.enabled)
+        toggle(fieldId(key, ComponentFields.ENABLED_PROPERTY), floatArrayOf(if (shown) 1f else 0f))
+        if (isComponentEnabledAnimated(key)) heldComponentEnabled.remove(key)
+    }
+
+    /** Edits component [key]'s enabled flag: keys while recording, holds if animated, otherwise edits authored state. */
+    fun editComponentEnabled(key: AnimationComponentKey, entry: AnimationComponentEntry, enabled: Boolean) {
+        val shown = shownComponentEnabled(key, entry.enabled)
+        if (shown == enabled) return
+        if (isRecording) {
+            touchComponent(key)
+            val track = propertyOf(fieldId(key, ComponentFields.ENABLED_PROPERTY)) ?: return
+            heldComponentEnabled.remove(key)
+            val was = if (keyedComponentEnabled(key, entry.enabled)) 1f else 0f
+            val now = if (enabled) 1f else 0f
+            pinned += track.id
+            hidden -= track.id
+            timeline.recordKeys(track, mapOf(0 to now), floatArrayOf(was))
+            commit()
+            applyListing()
+            return
+        }
+        if (isComponentEnabledAnimated(key)) {
+            touchComponent(key)
+            beginHold()
+            heldEdits.record { heldComponentEnabled[key] = enabled }
+            return
+        }
+        val encoded = SceneComponentData.encode(entry.spec, enabled) ?: return
+        document.edit(mergeKey = "comp-en-${key.storageKey()}") { anim ->
+            val replaced = anim.sceneOps.any {
+                val op = it.op as? PrefabOp.SetComponent ?: return@any false
+                op.path == key.path && op.id == key.id
+            }
+            val ops = if (replaced) {
+                anim.sceneOps.map { sceneOp ->
+                    val op = sceneOp.op as? PrefabOp.SetComponent
+                    if (op != null && op.path == key.path && op.id == key.id) {
+                        sceneOp.copy(op = op.copy(component = encoded))
+                    } else sceneOp
+                }
+            } else {
+                anim.sceneOps + AnimationSceneOp(PrefabOp.SetComponent(key.path, key.id, encoded))
+            }
+            anim.copy(sceneOps = ops)
+        }
+    }
+
+    /**
+     * Atomically records `CONSTANT` keyframes at the playhead to attach [ChildOf] component [key] to [targetAddress]
+     * while keeping [node]'s world transform visually unchanged across the transition.
+     */
+    fun attachChildOfKeepingPose(
+        node: SceneObject,
+        key: AnimationComponentKey,
+        entry: AnimationComponentEntry,
+        targetAddress: SceneAddress,
+    ): Boolean {
+        val computed = ChildOfKeepPose.computeAttachOffsets(node, targetAddress) ?: return false
+        val baseSpec = entry.spec as? ChildOf ?: ChildOf()
+        val keyedSpecNow = keyedSpec(key, baseSpec) as? ChildOf ?: baseSpec
+        val wasEnabled = keyedComponentEnabled(key, entry.enabled)
+        touchComponent(key)
+
+        val enabledProp = propertyOf(fieldId(key, ComponentFields.ENABLED_PROPERTY)) ?: return false
+        val posProp = propertyOf(fieldId(key, "positionOffset"))
+        val rotProp = propertyOf(fieldId(key, "rotationOffset"))
+        val scaleProp = propertyOf(fieldId(key, "scaleOffset"))
+
+        val t = timeline.currentTime
+        document.beginGesture()
+        try {
+            if (baseSpec.target != targetAddress) {
+                val updatedBase = baseSpec.copy(target = targetAddress)
+                val encoded = SceneComponentData.encode(updatedBase, entry.enabled)
+                if (encoded != null) {
+                    document.edit(label = UndoLabel(animationKey("child_of_attach_keep_pose"))) { anim ->
+                        val replaced = anim.sceneOps.any {
+                            val op = it.op as? PrefabOp.SetComponent ?: return@any false
+                            op.path == key.path && op.id == key.id
+                        }
+                        val ops = if (replaced) {
+                            anim.sceneOps.map { sceneOp ->
+                                val op = sceneOp.op as? PrefabOp.SetComponent
+                                if (op != null && op.path == key.path && op.id == key.id) {
+                                    sceneOp.copy(op = op.copy(component = encoded))
+                                } else sceneOp
+                            }
+                        } else {
+                            anim.sceneOps + AnimationSceneOp(PrefabOp.SetComponent(key.path, key.id, encoded))
+                        }
+                        anim.copy(sceneOps = ops)
+                    }
+                }
+            }
+            timeline.edit(UndoLabel(animationKey("child_of_attach_keep_pose"))) {
+                recordConstantTransition(enabledProp, t, floatArrayOf(1f), floatArrayOf(if (wasEnabled) 1f else 0f))
+                posProp?.let {
+                    recordConstantTransition(
+                        it,
+                        t,
+                        floatArrayOf(computed.positionOffset.x, computed.positionOffset.y, computed.positionOffset.z),
+                        floatArrayOf(keyedSpecNow.positionOffset.x, keyedSpecNow.positionOffset.y, keyedSpecNow.positionOffset.z),
+                    )
+                }
+                rotProp?.let {
+                    recordConstantTransition(
+                        it,
+                        t,
+                        floatArrayOf(computed.rotationOffset.x, computed.rotationOffset.y, computed.rotationOffset.z),
+                        floatArrayOf(keyedSpecNow.rotationOffset.x, keyedSpecNow.rotationOffset.y, keyedSpecNow.rotationOffset.z),
+                    )
+                }
+                scaleProp?.let {
+                    recordConstantTransition(
+                        it,
+                        t,
+                        floatArrayOf(computed.scaleOffset.x, computed.scaleOffset.y, computed.scaleOffset.z),
+                        floatArrayOf(keyedSpecNow.scaleOffset.x, keyedSpecNow.scaleOffset.y, keyedSpecNow.scaleOffset.z),
+                    )
+                }
+            }
+            heldFields.remove(key)
+            heldComponentEnabled.remove(key)
+        } finally {
+            document.endGesture()
+        }
+        commit()
+        applyListing()
+        return true
+    }
+
+    /**
+     * Atomically records `CONSTANT` keyframes at the playhead to disable [ChildOf] component [key] and bake
+     * [node]'s current world transform into its `POSITION`/`ROTATION`/`SCALE` tracks with zero visual jump.
+     */
+    fun detachChildOfKeepingPose(
+        node: SceneObject,
+        key: AnimationComponentKey,
+        entry: AnimationComponentEntry,
+    ): Boolean {
+        val desiredLocal = ChildOfKeepPose.computeDetachLocalTransform(node) ?: return false
+        val restOffset = ChildOfKeepPose.computeRestRelativeOffset(node, desiredLocal)
+        val address = addressFor(node)
+        touchComponent(key)
+        touchBone(address)
+
+        val enabledProp = propertyOf(fieldId(key, ComponentFields.ENABLED_PROPERTY)) ?: return false
+        val posProp = propertyOf(boneId(address, NodeTrackProperty.POSITION)) ?: return false
+        val rotProp = propertyOf(boneId(address, NodeTrackProperty.ROTATION)) ?: return false
+        val scaleProp = propertyOf(boneId(address, NodeTrackProperty.SCALE)) ?: return false
+
+        val wasEnabled = keyedComponentEnabled(key, entry.enabled)
+        val wasPos = keyedValue(address, NodeTrackProperty.POSITION)
+        val wasRot = keyedValue(address, NodeTrackProperty.ROTATION)
+        val wasScale = keyedValue(address, NodeTrackProperty.SCALE)
+
+        val t = timeline.currentTime
+        document.beginGesture()
+        try {
+            timeline.edit(UndoLabel(animationKey("child_of_detach_keep_pose"))) {
+                recordConstantTransition(enabledProp, t, floatArrayOf(0f), floatArrayOf(if (wasEnabled) 1f else 0f))
+                recordConstantTransition(
+                    posProp,
+                    t,
+                    floatArrayOf(restOffset.position.x, restOffset.position.y, restOffset.position.z),
+                    floatArrayOf(wasPos.x, wasPos.y, wasPos.z),
+                )
+                recordConstantTransition(
+                    rotProp,
+                    t,
+                    floatArrayOf(restOffset.rotationEulerDeg.x, restOffset.rotationEulerDeg.y, restOffset.rotationEulerDeg.z),
+                    floatArrayOf(wasRot.x, wasRot.y, wasRot.z),
+                )
+                recordConstantTransition(
+                    scaleProp,
+                    t,
+                    floatArrayOf(restOffset.scale.x, restOffset.scale.y, restOffset.scale.z),
+                    floatArrayOf(wasScale.x, wasScale.y, wasScale.z),
+                )
+            }
+            heldComponentEnabled.remove(key)
+            heldBones.remove(address)
+        } finally {
+            document.endGesture()
+        }
+        commit()
+        applyListing()
+        return true
+    }
+
+    private fun recordConstantTransition(
+        property: AnimProperty<*>,
+        time: Float,
+        values: FloatArray,
+        previous: FloatArray,
+    ) {
+        pinned += property.id
+        hidden -= property.id
+        property.curves.forEachIndexed { channel, curve ->
+            val value = values.getOrNull(channel) ?: return@forEachIndexed
+            val before = previous.getOrNull(channel) ?: value
+            if (curve.keyframes.isEmpty() && time > KEY_EPSILON) {
+                timeline.setKey(curve, 0f, before, selectKey = false).interpolation = CurveInterpolation.CONSTANT
+            } else {
+                curve.keyframes.filter { it.time < time - KEY_EPSILON }.maxByOrNull { it.time }?.let { prev ->
+                    prev.interpolation = CurveInterpolation.CONSTANT
+                }
+            }
+            timeline.setKey(curve, time, value, selectKey = false).interpolation = CurveInterpolation.CONSTANT
+        }
     }
 
     fun editComponentSpec(
@@ -450,7 +710,7 @@ internal class AnimationTimelineSession(
         val name = path.lastOrNull()?.name ?: fallbackName
         if (path.isEmpty()) return if (name.isNotBlank()) SceneAddress.self(name) else SceneAddress.self()
         val insideNestedModel = enclosingNestedActorName(path) != null
-        if (!insideNestedModel && animation.nodes.any { it.target == null && it.path.isEmpty() && it.node == name }) {
+        if (!insideNestedModel && animation.nodes.any { it.target == null && it.node == name }) {
             return SceneAddress.self(name)
         }
         return SceneAddress(SceneAddress.SELF, path)
@@ -640,7 +900,7 @@ internal class AnimationTimelineSession(
                 keyField(key, field, next, values)
             } else {
                 val singleTrack = PropertyAnimationTrack(
-                    path = key.path,
+                    target = sceneTargetOf(key.path),
                     componentId = key.id,
                     property = field,
                     curves = changes.map { (channel, value) ->
@@ -681,8 +941,9 @@ internal class AnimationTimelineSession(
         }
     }
 
-    /** Whether component [key] has held animatable field edits waiting at the playhead. */
-    fun hasHeldComponent(key: AnimationComponentKey): Boolean = holding && key in heldFields
+    /** Whether component [key] has held animatable field or enabled edits waiting at the playhead. */
+    fun hasHeldComponent(key: AnimationComponentKey): Boolean =
+        holding && (key in heldFields || key in heldComponentEnabled)
 
     fun beginEditGesture() = document.beginGesture()
 
@@ -823,7 +1084,7 @@ internal class AnimationTimelineSession(
             result =
                 result.copy(nodes = result.nodes.filterNot { (it.targetAddress() to it.property) in replaced } + held)
         }
-        if (heldFields.isNotEmpty()) {
+        if (heldFields.isNotEmpty() || heldComponentEnabled.isNotEmpty()) {
             val entries = componentEntries().associateBy { it.key }
             val updatedOps = result.sceneOps.toMutableList()
             val heldTrackKeys = HashSet<Pair<AnimationComponentKey, String>>()
@@ -845,10 +1106,19 @@ internal class AnimationTimelineSession(
                     updatedOps += AnimationSceneOp(PrefabOp.SetComponent(key.path, key.id, encoded))
                 }
             }
+            val heldEnabledTracks = heldComponentEnabled.map { (key, enabled) ->
+                heldTrackKeys += key to ComponentFields.ENABLED_PROPERTY
+                PropertyAnimationTrack(
+                    target = sceneTargetOf(key.path),
+                    componentId = key.id,
+                    property = ComponentFields.ENABLED_PROPERTY,
+                    curves = listOf(TrackCurve(0, true, listOf(CurveKey(0f, if (enabled) 1f else 0f, CurveInterpolation.CONSTANT)))),
+                )
+            }
             val filteredTracks = result.properties.filterNot { track ->
                 val id = track.componentId ?: return@filterNot false
-                (AnimationComponentKey(track.path, id) to track.property) in heldTrackKeys
-            }
+                (AnimationComponentKey(track.target?.selfPathOrEmpty().orEmpty(), id) to track.property) in heldTrackKeys
+            } + heldEnabledTracks
             result = result.copy(sceneOps = updatedOps, properties = filteredTracks)
         }
         return result
@@ -860,8 +1130,7 @@ internal class AnimationTimelineSession(
         curves = listOf(value.x, value.y, value.z).mapIndexed { channel, axis ->
             TrackCurve(channel, true, listOf(CurveKey(0f, axis)))
         },
-        target = address.takeIf { it.instanceId != SceneAddress.SELF },
-        path = if (address.instanceId == SceneAddress.SELF) address.importedPath else emptyList(),
+        target = address.takeUnless { it.isSelfRoot },
     )
 
     /** Lets go of what is held for [field] of [key], now that it is keyed. */
@@ -877,6 +1146,7 @@ internal class AnimationTimelineSession(
         heldBones.clear()
         heldVisibility.clear()
         heldFields.clear()
+        heldComponentEnabled.clear()
         heldAt = Float.NaN
     }
 
@@ -886,6 +1156,7 @@ internal class AnimationTimelineSession(
             heldBones.clear()
             heldVisibility.clear()
             heldFields.clear()
+            heldComponentEnabled.clear()
         }
         heldAt = timeline.currentTime
     }
@@ -1011,12 +1282,13 @@ internal class AnimationTimelineSession(
         val properties = timeline.allProperties()
         val tracks = properties.mapNotNull { property ->
             val (key, field) = fieldTargets[property.id] ?: return@mapNotNull null
+            val keyTarget = sceneTargetOf(key.path)
             val current = animation.properties.firstOrNull {
-                it.path == key.path && it.componentId == key.id && it.property == field
+                it.target == keyTarget && it.componentId == key.id && it.property == field
             }
             property.stored()?.let {
                 current?.copy(curves = it) ?: PropertyAnimationTrack(
-                    path = key.path,
+                    target = keyTarget,
                     componentId = key.id,
                     property = field,
                     curves = it,
@@ -1031,8 +1303,7 @@ internal class AnimationTimelineSession(
                     node = address.displayName(),
                     property = kind,
                     curves = it,
-                    target = address.takeIf { addr -> addr.instanceId != SceneAddress.SELF },
-                    path = if (address.instanceId == SceneAddress.SELF) address.importedPath else emptyList(),
+                    target = address.takeUnless { addr -> addr.isSelfRoot },
                 )
             }
         }
@@ -1167,7 +1438,7 @@ internal class AnimationTimelineSession(
         },
         animation.nodes.map(NodeAnimationTrack::targetAddress).distinct(),
         AnimationClipCatalog.collectAnimatableActorPaths(currentSceneRoot()),
-        animation.clips.map { it.path }.distinct(),
+        animation.clips.map { it.target }.distinct(),
         animation.clips.filter { it.weightCurve.isNotEmpty() }.map { listOf(it.id, it.clip, it.start) },
     )
 
@@ -1264,7 +1535,7 @@ internal class AnimationTimelineSession(
 
     private fun isSceneActorNode(address: SceneAddress): Boolean {
         val path = address.importedPath
-        if (path.isNotEmpty() && animation.clips.any { it.path == path }) return true
+        if (path.isNotEmpty() && animation.clips.any { it.target == address }) return true
         val root = currentSceneRoot() ?: return false
         val node = if (address.instanceId == SceneAddress.SELF) {
             if (path.isEmpty()) null else root.resolveRelative(path)
@@ -1275,7 +1546,7 @@ internal class AnimationTimelineSession(
     }
 
     private fun isSceneActorName(name: String): Boolean {
-        if (animation.clips.any { it.path.lastOrNull()?.name == name }) return true
+        if (animation.clips.any { it.target?.importedPath?.lastOrNull()?.name == name }) return true
         val root = currentSceneRoot() ?: return false
         fun search(node: SceneObject): Boolean {
             for (child in node.physicalChildren) {

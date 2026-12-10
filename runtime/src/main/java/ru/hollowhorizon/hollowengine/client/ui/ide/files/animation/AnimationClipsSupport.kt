@@ -20,6 +20,7 @@ import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
 import ru.hollowhorizon.hollowengine.common.animation.AnimationClipPlacement
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
 import ru.hollowhorizon.hollowengine.common.animation.CurveKey
+import ru.hollowhorizon.hollowengine.common.animation.sceneTargetOf
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -294,7 +295,7 @@ internal fun buildClipContextMenu(
         }
     }
 
-    val scopeRoot = placement.path.takeIf { it.isNotEmpty() }?.let { clips.currentSceneRoot()?.resolveRelative(it) }
+    val scopeRoot = placement.target?.let { clips.currentSceneRoot()?.resolveAddress(it) }
         ?: clips.currentSceneRoot()
     val sourceDuration = AnimationClipCatalog.sourceDurationOf(placement.clip, scopeRoot, clips.previewTargetId())
     val canSplit = time > placement.start + 0.05f && time < placement.end - 0.05f
@@ -397,28 +398,29 @@ internal fun clipInspectorTarget(
         val root = clips.currentSceneRoot()
         val previewTarget = clips.previewTargetId()
         val targetOptions = AnimationClipCatalog.collectTargetOptions(root)
-        val scopeRoot = placement.path.takeIf { it.isNotEmpty() }?.let { root?.resolveRelative(it) } ?: root
+        val placementPath = placement.target?.selfPathOrEmpty().orEmpty()
+        val scopeRoot = placement.target?.let { root?.resolveAddress(it) } ?: root
         val effectiveBones =
-            if (placement.path.isNotEmpty()) AnimationClipCatalog.collectAnimatableNodeNames(scopeRoot) else bones
+            if (placement.target != null) AnimationClipCatalog.collectAnimatableNodeNames(scopeRoot) else bones
         val sourceDuration = AnimationClipCatalog.sourceDurationOf(placement.clip, scopeRoot, previewTarget)
         val hasWeightCurve = placement.weightCurve.isNotEmpty()
 
         Column(tags = listOf("insp-body")) {
             Section(animationText("section_clip"), help = animationText("clip_gestures_hint")) {
-                if (targetOptions.size > 1 || placement.path.isNotEmpty()) {
+                if (targetOptions.size > 1 || placementPath.isNotEmpty()) {
                     var targetOpen by remember(clipId) { mutableStateOf(false) }
                     FieldLabel(animationText("target_object"), null)
                     UiDropdown(
                         id = "nla-clip-target-$clipId",
-                        label = AnimationClipCatalog.pathDisplayLabel(placement.path),
+                        label = AnimationClipCatalog.pathDisplayLabel(placementPath),
                         expanded = targetOpen,
                         onExpandedChange = { targetOpen = it },
                         items = targetOptions.map { option ->
                             UiDropdownItem(
                                 label = option.label,
-                                mark = UiMenuParts.radio(option.path == placement.path),
+                                mark = UiMenuParts.radio(option.path == placementPath),
                             ) {
-                                clips.editClip(clipId) { it.copy(path = option.path) }
+                                clips.editClip(clipId) { it.copy(target = sceneTargetOf(option.path)) }
                             }
                         },
                     )

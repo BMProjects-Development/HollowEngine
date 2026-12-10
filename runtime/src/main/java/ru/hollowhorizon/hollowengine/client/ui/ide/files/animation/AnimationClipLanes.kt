@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocum
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.common.animation.AnimationClipPlacement
 import ru.hollowhorizon.hollowengine.common.animation.TrackCurve
+import ru.hollowhorizon.hollowengine.common.animation.sceneTargetOf
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
@@ -77,7 +78,8 @@ internal class AnimationClipLanes(
             targetPath.takeIf { it.isNotEmpty() }?.let { currentSceneRoot()?.resolveRelative(it) } ?: currentSceneRoot()
         val sourceLen = AnimationClipCatalog.sourceDurationOf(clipRef, scopeRoot, animation.previewTarget) ?: 1f
         val length = sourceLen.coerceAtLeast(MIN_DURATION)
-        val sameTargetClips = animation.clips.filter { it.path == targetPath }
+        val targetAddress = sceneTargetOf(targetPath)
+        val sameTargetClips = animation.clips.filter { it.target == targetAddress }
         val freeRow = run {
             var r = 0
             while (sameTargetClips.any { it.row == r && it.start < start + length - EPSILON && it.end > start + EPSILON }) {
@@ -87,7 +89,7 @@ internal class AnimationClipLanes(
         }
         val created = AnimationClipPlacement(
             clip = clipRef,
-            path = targetPath,
+            target = targetAddress,
             row = freeRow,
             start = start,
             length = length,
@@ -149,7 +151,7 @@ internal class AnimationClipLanes(
     fun duplicateClip(id: String) {
         val target = clipById(id) ?: return
         val copyStart = target.end
-        val siblings = animation.clips.filter { it.path == target.path }
+        val siblings = animation.clips.filter { it.target == target.target }
         val freeRow =
             if (siblings.none { it.row == target.row && it.start < copyStart + target.length - EPSILON && it.end > copyStart + EPSILON }) {
                 target.row
@@ -168,7 +170,7 @@ internal class AnimationClipLanes(
             )
         }
         onSyncRequested()
-        val targetLane = laneFor(copy.path)
+        val targetLane = laneFor(copy.target?.selfPathOrEmpty().orEmpty())
         targetLane.segments.firstOrNull { it.id == copy.id }?.let { seg ->
             timeline.selectSegment(targetLane, seg)
         }
@@ -231,7 +233,8 @@ internal class AnimationClipLanes(
             )
         }
         pasted.forEach { clip ->
-            if (clip.path.isEmpty()) rootLane.isListed = true else onTouchTarget(clip.path)
+            val path = clip.target?.selfPathOrEmpty().orEmpty()
+            if (path.isEmpty()) rootLane.isListed = true else onTouchTarget(path)
         }
         onSyncRequested()
         selectClipsById(pasted.map { it.id })
@@ -253,7 +256,7 @@ internal class AnimationClipLanes(
         ensureActorGroup: (List<ScenePathSegment>) -> TrackGroup,
     ) {
         val discovered = AnimationClipCatalog.collectAnimatableActorPaths(currentSceneRoot())
-        val paths = (discovered + animation.clips.map { it.path }.filter { it.isNotEmpty() }).distinct()
+        val paths = (discovered + animation.clips.mapNotNull { it.target?.selfPathOrEmpty()?.takeIf(List<*>::isNotEmpty) }).distinct()
         for (path in paths) {
             val group = ensureActorGroup(path)
             val pathId = SceneAddress(SceneAddress.SELF, path).storageKey()
@@ -278,9 +281,10 @@ internal class AnimationClipLanes(
         rootLane.segments.clear()
         objectLanes.values.forEach { it.segments.clear() }
         for (placement in animation.clips) {
-            val scopeRoot = placement.path.takeIf { it.isNotEmpty() }?.let { root?.resolveRelative(it) } ?: root
+            val placementPath = placement.target?.selfPathOrEmpty().orEmpty()
+            val scopeRoot = placement.target?.let { root?.resolveAddress(it) } ?: root
             val sourceDuration = AnimationClipCatalog.sourceDurationOf(placement.clip, scopeRoot, previewTarget)
-            val targetLane = if (placement.path.isEmpty()) rootLane else objectLanes[placement.path] ?: rootLane
+            val targetLane = if (placementPath.isEmpty()) rootLane else objectLanes[placementPath] ?: rootLane
             targetLane.segments += TimelineSegment(
                 id = placement.id,
                 start = placement.start,
@@ -408,7 +412,7 @@ internal class AnimationClipLanes(
     private fun selectClipsById(ids: List<String>) {
         val picks = ids.mapNotNull { id ->
             val clip = clipById(id) ?: return@mapNotNull null
-            val lane = laneFor(clip.path)
+            val lane = laneFor(clip.target?.selfPathOrEmpty().orEmpty())
             lane.segments.firstOrNull { it.id == id }?.let { TimelineController.SegmentPick(lane, it) }
         }
         if (picks.isNotEmpty()) {

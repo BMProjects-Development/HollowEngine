@@ -212,13 +212,13 @@ class MontageScenePlayerTest {
                 ),
                 properties = listOf(
                     PropertyAnimationTrack(
-                        path = handPath,
+                        target = SceneAddress.self(handPath),
                         componentId = soundId,
                         property = "playback.volume",
                         curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 0.25f, CurveInterpolation.LINEAR)))),
                     ),
                     PropertyAnimationTrack(
-                        path = handPath,
+                        target = SceneAddress.self(handPath),
                         componentId = soundId,
                         property = "playback.filters.0.cutoff",
                         curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 400f, CurveInterpolation.LINEAR)))),
@@ -282,7 +282,7 @@ class MontageScenePlayerTest {
                         curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 1f, CurveInterpolation.LINEAR)))),
                     ),
                     PropertyAnimationTrack(
-                        path = handPath,
+                        target = SceneAddress.self(handPath),
                         componentId = soundId,
                         property = "playback.volume",
                         curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 1f, CurveInterpolation.LINEAR)))),
@@ -381,7 +381,6 @@ class MontageScenePlayerTest {
                     properties = listOf(
                         PropertyAnimationTrack(
                             target = rightAddress,
-                            path = rightPath,
                             componentId = rightSoundId,
                             property = "playback.volume",
                             curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 0.9f, CurveInterpolation.LINEAR)))),
@@ -510,7 +509,6 @@ class MontageScenePlayerTest {
             properties = listOf(
                 PropertyAnimationTrack(
                     target = target,
-                    path = path,
                     componentId = componentId,
                     property = "size.x",
                 )

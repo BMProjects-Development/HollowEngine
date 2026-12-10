@@ -250,10 +250,11 @@ fun <T> Pills(values: List<T>, current: T, label: (T) -> String, onChange: (T) -
 fun InspectorButton(
     label: String,
     icon: String? = null,
+    id: String? = null,
     modifier: Modifier = Modifier,
     tags: List<String> = emptyList(),
     onClick: () -> Unit,
-) = Button(label, icon = icon, tags = listOf("insp-button") + tags, modifier = modifier, onClick = onClick)
+) = Button(label, id = id, icon = icon, tags = listOf("insp-button") + tags, modifier = modifier, onClick = onClick)
 
 @Composable
 fun InspectorIconButton(

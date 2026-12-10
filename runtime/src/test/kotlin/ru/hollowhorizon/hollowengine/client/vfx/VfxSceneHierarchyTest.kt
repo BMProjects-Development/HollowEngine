@@ -280,7 +280,7 @@ class VfxSceneHierarchyTest {
                             ),
                         ),
                     ),
-                    path = listOf(ScenePathSegment("group"), ScenePathSegment("emitter")),
+                    target = SceneAddress.self("group", "emitter"),
                 ),
             ),
         )
@@ -329,7 +329,7 @@ class VfxSceneHierarchyTest {
                             ),
                         )
                     },
-                    path = listOf(ScenePathSegment("emitter"), ScenePathSegment("plane")),
+                    target = SceneAddress.self("emitter", "plane"),
                 ),
             ),
         )

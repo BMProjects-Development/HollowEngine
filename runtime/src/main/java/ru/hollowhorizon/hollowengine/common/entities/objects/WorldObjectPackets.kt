@@ -80,6 +80,21 @@ class WorldObjectSpawnedPacket(val entityId: Int) : HollowPacket {
     override fun handle(player: Player) = WorldObjectEditing.select(entityId)
 }
 
+/** Snaps a world object directly to ([x], [y], [z]) on tracking clients without vanilla 3-tick easing. */
+@HollowPacketHandler(HollowPacketHandler.Direction.TO_CLIENT)
+@Serializable
+class WorldObjectSnapPositionPacket(
+    val entityId: Int,
+    val x: Double,
+    val y: Double,
+    val z: Double,
+) : HollowPacket {
+    override fun handle(player: Player) {
+        if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return
+        player.level().worldObject(entityId)?.applyServerSnap(x, y, z)
+    }
+}
+
 /** Applies the same operation used by the scene editor, against the current server target. */
 @HollowPacketHandler(HollowPacketHandler.Direction.TO_SERVER)
 @Serializable

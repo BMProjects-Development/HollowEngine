@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.models.SharedAssets
 import ru.hollowhorizon.hollowengine.common.scene.PrefabOp
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.scene.migration.upgradeLegacyMountJson
 import java.util.*
@@ -33,7 +34,7 @@ internal object LegacyAnimationMigration {
         val json = AnimationFormat.legacyJson
         val root = json.parseToJsonElement(text) as? JsonObject
             ?: throw SerializationException("Expected JSON object for legacy animation")
-        val upgraded = upgradeLegacyMontageObject(root)
+        val upgraded = upgradeLegacyMontageObject(json, root)
         val sceneOps = (upgraded["sceneOps"] as? JsonArray)?.map { element ->
             decodeLegacySceneOp(json, element)
         } ?: emptyList()
@@ -60,9 +61,7 @@ internal object LegacyAnimationMigration {
         }
     }
 
-    private fun upgradeLegacyMontageObject(obj: JsonObject): JsonObject {
-        val hasLegacy = "previewModel" in obj || "bones" in obj || "tracks" in obj
-        if (!hasLegacy) return obj
+    private fun upgradeLegacyMontageObject(json: Json, obj: JsonObject): JsonObject {
         val entries = obj.toMutableMap()
         if ("previewTarget" !in entries) {
             entries.remove("previewModel")?.let { entries["previewTarget"] = it }
@@ -81,6 +80,23 @@ internal object LegacyAnimationMigration {
         }
         if ("properties" !in entries) {
             entries.remove("tracks")?.let { entries["properties"] = it }
+        }
+        for (arrayKey in listOf("nodes", "properties", "clips")) {
+            val array = entries[arrayKey] as? JsonArray ?: continue
+            var changed = false
+            val migrated = array.map { item ->
+                val itemObj = item as? JsonObject ?: return@map item
+                val rawPath = itemObj["path"] as? JsonArray ?: return@map item
+                if ("target" in itemObj || rawPath.isEmpty()) return@map item
+                val segments = runCatching { json.decodeFromJsonElement(pathSerializer, rawPath) }.getOrNull()
+                    ?.takeIf { it.isNotEmpty() } ?: return@map item
+                changed = true
+                val copy = itemObj.toMutableMap()
+                copy.remove("path")
+                copy["target"] = json.encodeToJsonElement(SceneAddress.serializer(), SceneAddress.self(segments))
+                JsonObject(copy)
+            }
+            if (changed) entries[arrayKey] = JsonArray(migrated)
         }
         return JsonObject(entries)
     }

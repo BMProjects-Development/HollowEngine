@@ -19,6 +19,7 @@ import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.PrefabOp
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.sounds.LowPassFilter
@@ -194,7 +195,7 @@ class MontageTests {
                 ),
                 properties = listOf(
                     PropertyAnimationTrack(
-                        path = handPath,
+                        target = SceneAddress.self(handPath),
                         componentId = chainId,
                         property = "weight",
                         curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 1f, CurveInterpolation.LINEAR)))),
@@ -236,13 +237,13 @@ class MontageTests {
             ),
             properties = listOf(
                 PropertyAnimationTrack(
-                    path = handPath,
+                    target = SceneAddress.self(handPath),
                     componentId = soundId,
                     property = "playback.volume",
                     curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 0.25f, CurveInterpolation.LINEAR)))),
                 ),
                 PropertyAnimationTrack(
-                    path = handPath,
+                    target = SceneAddress.self(handPath),
                     componentId = soundId,
                     property = "playback.filters.0.cutoff",
                     curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 400f, CurveInterpolation.LINEAR)))),

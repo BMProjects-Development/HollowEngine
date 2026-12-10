@@ -311,6 +311,8 @@ public interface RuntimeBridge extends AutoCloseable {
 
     boolean isEntityFrustumCullingDisabled(Entity entity);
 
+    boolean hasExtendedEntityCullingBounds(Entity entity);
+
     boolean onRenderEntityNameplate(Entity entity, boolean vanillaVisible);
 
     @Nullable Vec3 entityNameplateAttachment(Entity entity, @Nullable Vec3 vanilla);

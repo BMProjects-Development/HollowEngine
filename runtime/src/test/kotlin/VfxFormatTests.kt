@@ -380,7 +380,7 @@ class VfxFormatTests {
             assertEquals(4f, clip.duration)
             val track = clip.nodes.single()
             assertEquals(NodeTrackProperty.POSITION, track.property)
-            assertEquals(listOf(ScenePathSegment("Anchor"), ScenePathSegment("Target")), track.path)
+            assertEquals(SceneAddress.self("Anchor", "Target"), track.target)
             assertEquals(2.5f, track.curves.single().keys.single().value)
         }
     }
@@ -475,7 +475,7 @@ class VfxFormatTests {
                 duration = 3f,
                 properties = listOf(
                     PropertyAnimationTrack(
-                        path = listOf(ScenePathSegment("Core"), ScenePathSegment("Field")),
+                        target = SceneAddress.self("Core", "Field"),
                         componentId = fieldSettingsId,
                         property = "material.uniforms.0.value",
                         curves = listOf(TrackCurve(channel = 3, keys = listOf(CurveKey(0f, 1f), CurveKey(1f, 0f)))),

@@ -23,6 +23,16 @@ import java.util.WeakHashMap
  * a color, a VFX value/color, or an expression holding a constant number.
  */
 object ComponentFields {
+    /** Synthetic property name used by [PropertyAnimationTrack] to animate any component's enabled flag. */
+    const val ENABLED_PROPERTY = "\$enabled"
+
+    /** Evaluates a component's [ENABLED_PROPERTY] track at [time] using stepped sampling (`>= 0.5f` is enabled). */
+    fun evaluateEnabled(track: PropertyAnimationTrack, time: Float, fallback: Boolean): Boolean {
+        val curve = track.curves.firstOrNull { it.channel == 0 && it.visible }?.keys?.takeIf { it.isNotEmpty() }
+            ?: return fallback
+        return AnimCurve(curve).valueAt(time, if (fallback) 1f else 0f, stepped = true) >= 0.5f
+    }
+
     /** What kind of value a field holds, as a timeline keys it. */
     enum class Kind { NUMBER, TOGGLE, VECTOR, COLOR }
 

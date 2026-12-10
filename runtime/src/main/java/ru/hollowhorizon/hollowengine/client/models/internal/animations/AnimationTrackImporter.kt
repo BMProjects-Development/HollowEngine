@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.animation.NodeAnimationTrack
 import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import kotlin.math.max
 
 /**
@@ -35,7 +36,11 @@ object AnimationTrackImporter {
         if (properties.isEmpty()) return target
         val normalizedFilter = nodes?.asSequence()?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
         val imported = source.nodes.filter { track ->
-            track.property in properties && (normalizedFilter == null || track.node in normalizedFilter || track.path.lastOrNull()?.name in normalizedFilter)
+            track.property in properties && (
+                normalizedFilter == null ||
+                    track.node in normalizedFilter ||
+                    track.target?.importedPath?.lastOrNull()?.name in normalizedFilter
+                )
         }
         if (imported.isEmpty()) return target
 
@@ -86,11 +91,10 @@ object AnimationTrackImporter {
     }
 
     private fun trackKey(track: NodeAnimationTrack): Pair<String, NodeTrackProperty> {
-        val identity = if (track.path.isNotEmpty()) {
-            track.path.joinToString("/") { "${it.name}#${it.occurrence}" }
-        } else {
-            track.node
-        }
+        val identity = track.target?.let { addr ->
+            val pathPart = addr.importedPath.joinToString("/") { "${it.name}#${it.occurrence}" }
+            if (addr.instanceId == SceneAddress.SELF) pathPart else "${addr.instanceId}/$pathPart"
+        }?.takeIf { it.isNotEmpty() } ?: track.node
         return identity to track.property
     }
 }

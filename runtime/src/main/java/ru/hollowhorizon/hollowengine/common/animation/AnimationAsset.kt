@@ -33,15 +33,14 @@ import java.util.*
 /** Shared scene-node addressing contract implemented by animation tracks and NLA clip placements. */
 interface AnimationTarget {
     val target: SceneAddress?
-    val path: List<ScenePathSegment>
 
-    /** Resolves the addressed node under [root], or `null` when this entry targets the root itself or cannot be resolved. */
-    fun resolveTargetNode(root: SceneObject): SceneObject? = when {
-        target != null -> root.resolveAddress(target!!)
-        path.isNotEmpty() -> root.resolveRelative(path)
-        else -> null
-    }
+    /** Resolves the addressed node under [root], or `null` when targeting the root itself (`null`) or unresolvable. */
+    fun resolveTargetNode(root: SceneObject): SceneObject? = target?.let(root::resolveAddress)
 }
+
+/** Builds a local `SELF` [SceneAddress] for non-empty [path], or `null` for the root itself. */
+fun sceneTargetOf(path: List<ScenePathSegment>): SceneAddress? =
+    if (path.isEmpty()) null else SceneAddress.self(path)
 
 /** One authored `.anim` clip playing this frame: where in it, how much it counts, and which subtree it targets. */
 class AnimationMoment(
@@ -123,7 +122,7 @@ enum class NodeTrackProperty(val rest: Float) {
 
 /**
  * One transform, morph, or visibility track on a [SceneObject] (including imported model bones),
- * addressed by [target], relative [path], or [node] name.
+ * addressed by [target] (or [node] name fallback for reusable animations).
  */
 @Serializable
 data class NodeAnimationTrack(
@@ -132,7 +131,6 @@ data class NodeAnimationTrack(
     val curves: List<TrackCurve> = emptyList(),
     val absoluteOrigin: Boolean = false,
     override val target: SceneAddress? = null,
-    override val path: List<ScenePathSegment> = emptyList(),
 ) : AnimationTarget {
     /** The value of a 3-axis track at [time], one number per axis. */
     fun valueAt(time: Float): Vec3f {
@@ -161,13 +159,12 @@ data class NodeAnimationTrack(
 }
 
 /**
- * One field of one component an animation drives: found by [target] or relative [path] and [componentId].
+ * One field of one component an animation drives: found by [target] (`null` = root) and [componentId].
  * [property] names the field as the component is stored; one curve per number in it.
  */
 @Serializable
 data class PropertyAnimationTrack(
     override val target: SceneAddress? = null,
-    override val path: List<ScenePathSegment> = emptyList(),
     val componentId: @Serializable(ForUuid::class) UUID? = null,
     val property: String,
     val curves: List<TrackCurve> = emptyList(),

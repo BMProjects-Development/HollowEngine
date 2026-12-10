@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.ui.Column
 import ru.hollowhorizon.hollowengine.client.ui.Row
+import ru.hollowhorizon.hollowengine.client.ui.ide.ChildOfKeepPoseActions
 import ru.hollowhorizon.hollowengine.client.ui.ide.PartIcons
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentIcon
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
@@ -17,6 +18,8 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
+import ru.hollowhorizon.hollowengine.common.scene.ChildOf
+import ru.hollowhorizon.hollowengine.common.scene.ChildOfKeepPose
 import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import java.util.*
 
@@ -246,6 +249,18 @@ private fun ComponentEditorBody(state: AnimationEditorState, entry: AnimationCom
         onKeyNow = { session.keyPicked(key.path, key) },
     )
     ComponentWindowsHeader(state, key, entry.owned)
+    KeyedField(
+        id = "comp-enabled-${key.storageKey()}",
+        animated = session.isComponentEnabledAnimated(key),
+        onToggle = { session.toggleComponentEnabled(key) },
+    ) {
+        ToggleRow(
+            label = animationText("component_enabled"),
+            checked = session.shownComponentEnabled(key, entry.enabled),
+        ) { enabled ->
+            session.editComponentEnabled(key, entry, enabled)
+        }
+    }
 
     val names = ComponentFields.animatable(shown).mapTo(HashSet()) { it.name }
     val animated = object : AnimatedFields {
@@ -258,6 +273,35 @@ private fun ComponentEditorBody(state: AnimationEditorState, entry: AnimationCom
             val decoded = ComponentJson.decode(serializer, changed) ?: return@AutoFields
             session.editComponentSpec(key, entry, decoded, mergeKey = "comp-${key.storageKey()}")
         }
+    }
+    if (shown is ChildOf) {
+        val node = state.nodeAt(key.path)
+        val targetAddress = shown.target
+        val canAttach = node != null && targetAddress != null && node.resolveAddress(targetAddress) != null
+        val canDetach = node != null && session.shownComponentEnabled(key, entry.enabled)
+        ChildOfKeepPoseActions(
+            idPrefix = key.storageKey(),
+            canAttach = canAttach,
+            canDetach = canDetach,
+            onAttachKeepPose = {
+                val liveNode = node ?: return@ChildOfKeepPoseActions
+                val addr = targetAddress ?: return@ChildOfKeepPoseActions
+                if (session.isRecording || session.isComponentEnabledAnimated(key) ||
+                    session.isAnimated(key, "positionOffset")
+                ) {
+                    session.attachChildOfKeepingPose(liveNode, key, entry, addr)
+                } else {
+                    val computed = ChildOfKeepPose.computeAttachOffsets(liveNode, addr)
+                        ?: return@ChildOfKeepPoseActions
+                    session.editComponentSpec(key, entry, computed)
+                    session.editComponentEnabled(key, entry, true)
+                }
+            },
+            onDetachKeepPose = {
+                val liveNode = node ?: return@ChildOfKeepPoseActions
+                session.detachChildOfKeepingPose(liveNode, key, entry)
+            },
+        )
     }
     if (entry.owned) {
         InspectorButton(animationText("remove_attachment"), tags = listOf("danger")) {

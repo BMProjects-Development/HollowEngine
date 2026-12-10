@@ -1,10 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.ui.inspector
 
 import androidx.compose.runtime.*
+import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.hasModelArmature
 import ru.hollowhorizon.hollowengine.common.models.modelSource
@@ -12,6 +15,7 @@ import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import java.util.UUID
 
 /** The [SceneObject] whose component or attachment fields are currently being edited in the inspector. */
 val LocalInspectorSceneOwner: ProvidableCompositionLocal<SceneObject?> = compositionLocalOf { null }
@@ -33,21 +37,55 @@ internal object SceneAddressPicker {
         val isSelf: Boolean,
     )
 
+    internal data class ExternalGroup(
+        val ownerId: UUID,
+        val label: String,
+        val options: List<Option>,
+    )
+
     fun sceneRootOf(owner: SceneObject): SceneObject = generateSequence(owner) { it.parent }.last()
 
-    fun collectOptions(owner: SceneObject): List<Option> {
-        val root = sceneRootOf(owner)
+    fun collectOptions(owner: SceneObject): List<Option> =
+        collectOptionsForRoot(sceneRootOf(owner), ownerId = null, selfNode = owner)
+
+    fun collectExternalOptions(owner: SceneObject): List<ExternalGroup> {
+        val hostEntity = owner.scene.context.capability(Entity::class) ?: return emptyList()
+        val level = hostEntity.level() as? ClientLevel ?: return emptyList()
+        return buildList {
+            for (entity in level.entitiesForRendering()) {
+                if (entity.isRemoved || entity === hostEntity) continue
+                val root = AttachmentRegistry.attachmentsOrNull(entity)?.sceneObjectOrNull ?: continue
+                if (root.isRemoved || root.scene.isClosed || root.scene === owner.scene) continue
+                val label = entity.displayName?.string?.takeIf { it.isNotBlank() } ?: root.name
+                add(
+                    ExternalGroup(
+                        ownerId = entity.uuid,
+                        label = label,
+                        options = collectOptionsForRoot(root, ownerId = entity.uuid, selfNode = null),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun collectOptionsForRoot(
+        root: SceneObject,
+        ownerId: UUID?,
+        selfNode: SceneObject?,
+    ): List<Option> {
         val result = ArrayList<Option>()
         fun walk(node: SceneObject, depth: Int, trail: List<String>) {
             val label = nodeLabel(node)
             val nextTrail = trail + label
+            val localAddress = (selfNode ?: root).targetAddressOf(node)
+            val address = if (ownerId != null) localAddress.withOwner(ownerId) else localAddress
             result += Option(
-                address = owner.targetAddressOf(node),
+                address = address,
                 displayName = label,
                 pathLabel = nextTrail.joinToString(" / "),
                 depth = depth,
                 icon = nodeIcon(node),
-                isSelf = node === owner,
+                isSelf = selfNode != null && node === selfNode,
             )
             for (child in node.children) {
                 walk(child, depth + 1, nextTrail)
@@ -55,6 +93,14 @@ internal object SceneAddressPicker {
         }
         walk(root, 0, emptyList())
         return result
+    }
+
+    fun formatOwnerId(owner: SceneObject?, ownerId: UUID): String {
+        val externalRoot = owner?.scene?.context?.resolveExternalScene(ownerId)
+        val externalEntity = externalRoot?.scene?.context?.capability(Entity::class)
+        externalEntity?.displayName?.string?.takeIf { it.isNotBlank() }?.let { return it }
+        externalRoot?.name?.takeIf { it.isNotBlank() }?.let { return it }
+        return ownerId.toString().take(8)
     }
 
     fun formatDisplay(
@@ -65,12 +111,13 @@ internal object SceneAddressPicker {
         missingSuffix: String = sceneNodeText("missing"),
     ): String {
         if (address == null) return noneText
+        val ownerPrefix = address.owner?.let { "[${formatOwnerId(owner, it)}] " }.orEmpty()
         if (owner != null) {
             val resolved = owner.resolveAddress(address)
             if (resolved != null) {
                 val pathText = generateSequence(resolved) { it.parent }.toList().asReversed()
                     .joinToString(" / ", transform = ::nodeLabel)
-                return if (resolved === owner) "$pathText ($selfSuffix)" else pathText
+                return if (resolved === owner) "$ownerPrefix$pathText ($selfSuffix)" else "$ownerPrefix$pathText"
             }
         }
         val raw = when {
@@ -81,7 +128,7 @@ internal object SceneAddressPicker {
             address.instanceId == SceneAddress.SELF -> selfSuffix
             else -> address.instanceId.toString().take(8)
         }
-        return if (owner != null) "$raw ($missingSuffix)" else raw
+        return if (owner != null) "$ownerPrefix$raw ($missingSuffix)" else "$ownerPrefix$raw"
     }
 
     private fun nodeLabel(node: SceneObject): String = if (node.modelSource != null) node.poseName else node.name
@@ -147,6 +194,8 @@ internal fun SceneAddressField(
     }
 }
 
+private enum class AddressPickScope { LOCAL, EXTERNAL }
+
 @Composable
 private fun SceneAddressPopup(
     anchor: UiRect,
@@ -157,10 +206,23 @@ private fun SceneAddressPopup(
     onDismiss: () -> Unit,
     onPick: (SceneAddress?) -> Unit,
 ) {
+    val canPickExternal = owner?.scene?.context?.capability(Entity::class) != null || selected?.isExternal == true
+    var scope by remember(id) {
+        mutableStateOf(
+            if (selected?.isExternal == true && canPickExternal) AddressPickScope.EXTERNAL else AddressPickScope.LOCAL,
+        )
+    }
     var query by remember(id) { mutableStateOf("") }
     val sceneChanges = owner?.scene?.onChanged.observe { it.kind != SceneChangedEvent.Kind.TRANSFORM }
     val options = remember(owner, sceneChanges) {
         owner?.let(SceneAddressPicker::collectOptions).orEmpty()
+    }
+    val externalGroups = remember(owner, sceneChanges, scope) {
+        if (scope == AddressPickScope.EXTERNAL && owner != null) {
+            SceneAddressPicker.collectExternalOptions(owner)
+        } else {
+            emptyList()
+        }
     }
     val matches = remember(options, query) {
         if (query.isBlank()) options
@@ -168,9 +230,23 @@ private fun SceneAddressPopup(
             it.displayName.contains(query, ignoreCase = true) || it.pathLabel.contains(query, ignoreCase = true)
         }
     }
+    val externalMatches = remember(externalGroups, query) {
+        if (query.isBlank()) externalGroups
+        else externalGroups.mapNotNull { group ->
+            val groupMatch = group.label.contains(query, ignoreCase = true)
+            val matchingOpts = if (groupMatch) group.options else group.options.filter {
+                it.displayName.contains(query, ignoreCase = true) || it.pathLabel.contains(query, ignoreCase = true)
+            }
+            if (matchingOpts.isEmpty()) null else group.copy(options = matchingOpts)
+        }
+    }
     val selectedNode = remember(owner, selected) { selected?.let { owner?.resolveAddress(it) } }
-    val selectedAddress = remember(owner, selectedNode) {
-        if (owner != null && selectedNode != null) owner.targetAddressOf(selectedNode) else selected
+    val selectedAddress = remember(owner, selectedNode, selected) {
+        if (owner != null && selectedNode != null && selected?.isExternal != true) {
+            owner.targetAddressOf(selectedNode)
+        } else {
+            selected
+        }
     }
     val selfText = sceneNodeText("self")
 
@@ -180,6 +256,19 @@ private fun SceneAddressPopup(
         tags = listOf("dropdown-popup", "insp-bone-popup"),
         onDismiss = onDismiss,
     ) {
+        if (owner != null && canPickExternal) {
+            Pills(
+                values = AddressPickScope.entries,
+                current = scope,
+                label = {
+                    when (it) {
+                        AddressPickScope.LOCAL -> sceneNodeText("scope_local")
+                        AddressPickScope.EXTERNAL -> sceneNodeText("scope_external")
+                    }
+                },
+            ) { scope = it }
+        }
+
         TextField(
             value = query,
             id = "$id-search",
@@ -205,20 +294,50 @@ private fun SceneAddressPopup(
             }
             when {
                 owner == null -> Text(sceneNodeText("no_scene"), tags = listOf("insp-hint"))
-                matches.isEmpty() -> Text(sceneNodeText("no_matches"), tags = listOf("insp-hint"))
-                else -> matches.forEachIndexed { index, option ->
-                    key("$index-${option.address}") {
-                        val rowText = buildString {
-                            append(if (query.isBlank()) option.displayName else option.pathLabel)
-                            if (option.isSelf) append(" ($selfText)")
+                scope == AddressPickScope.LOCAL -> {
+                    if (matches.isEmpty()) {
+                        Text(sceneNodeText("no_matches"), tags = listOf("insp-hint"))
+                    } else {
+                        matches.forEachIndexed { index, option ->
+                            key("local-$index-${option.address}") {
+                                val rowText = buildString {
+                                    append(if (query.isBlank()) option.displayName else option.pathLabel)
+                                    if (option.isSelf) append(" ($selfText)")
+                                }
+                                SceneAddressRow(
+                                    id = "$id-opt-$index",
+                                    label = rowText,
+                                    icon = option.icon,
+                                    depth = if (query.isBlank()) option.depth else 0,
+                                    selected = selectedAddress == option.address,
+                                ) { onPick(option.address) }
+                            }
                         }
-                        SceneAddressRow(
-                            id = "$id-opt-$index",
-                            label = rowText,
-                            icon = option.icon,
-                            depth = if (query.isBlank()) option.depth else 0,
-                            selected = selectedAddress == option.address,
-                        ) { onPick(option.address) }
+                    }
+                }
+
+                externalMatches.isEmpty() -> {
+                    val emptyKey = if (externalGroups.isEmpty()) "no_external" else "no_matches"
+                    Text(sceneNodeText(emptyKey), tags = listOf("insp-hint"))
+                }
+
+                else -> {
+                    externalMatches.forEachIndexed { groupIndex, group ->
+                        key("ext-group-$groupIndex-${group.ownerId}") {
+                            Text(group.label, tags = listOf("insp-hint"))
+                            group.options.forEachIndexed { index, option ->
+                                key("ext-$groupIndex-$index-${option.address}") {
+                                    val rowText = if (query.isBlank()) option.displayName else option.pathLabel
+                                    SceneAddressRow(
+                                        id = "$id-ext-$groupIndex-$index",
+                                        label = rowText,
+                                        icon = option.icon,
+                                        depth = if (query.isBlank()) option.depth else 0,
+                                        selected = selected == option.address,
+                                    ) { onPick(option.address) }
+                                }
+                            }
+                        }
                     }
                 }
             }

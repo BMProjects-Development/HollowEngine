@@ -30,12 +30,21 @@ fun applyRigConstraintsToPose(
     val planted = grounding?.takeIf { grounded.isNotEmpty() }
         ?.let { plantFeet(grounded, nodes, context, it) } ?: emptyMap()
 
+    val activeKeys = if (grounding != null) HashSet<String>(chains.size) else null
     chains.forEach { (bone, bindingId, chain) ->
         val end = nodes[bone] ?: return@forEach
-        if (!chain.ground) solveChain(chain, end, context, goal = null, steps = false, stretch)
-        else planted[groundKey(bone, bindingId)]?.let {
-            solveChain(chain, end, context, it.goal, steps = it.raised, stretch)
+        val key = groundKey(bone, bindingId)
+        activeKeys?.add(key)
+        if (!chain.ground) {
+            solveChain(chain, end, context, goal = null, steps = false, stretch, grounding, key)
+        } else {
+            planted[key]?.let {
+                solveChain(chain, end, context, it.goal, steps = it.raised, stretch, grounding, key)
+            }
         }
+    }
+    if (grounding != null && activeKeys != null) {
+        grounding.pruneWeights(activeKeys)
     }
 }
 
@@ -72,24 +81,25 @@ fun resolveIkNodeMatrix(
     var top = reference
     while (true) top = top.poseParent ?: break
     val modelRoot = top.parent
-    val target = reference.resolveAddress(address) ?: return null
+    val (target, targetWorld) = reference.resolveAddressInOwnSpace(address) ?: return null
     if (target === modelRoot) return Mat4f.IDENTITY
 
-    val chain = ArrayList<SceneObject>()
-    var current: SceneObject? = target
-    while (current != null && current !== modelRoot) {
-        chain += current
-        current = current.parent
-    }
-    if (current === modelRoot) {
-        val result = MutableMat4f()
-        for (index in chain.lastIndex downTo 0) {
-            result.mul(chain[index].localTransform.matrixF)
+    if (target.scene === reference.scene) {
+        val chain = ArrayList<SceneObject>()
+        var current: SceneObject? = target
+        while (current != null && current !== modelRoot) {
+            chain += current
+            current = current.parent
         }
-        return result
+        if (current === modelRoot) {
+            val result = MutableMat4f()
+            for (index in chain.lastIndex downTo 0) {
+                result.mul(chain[index].localTransform.matrixF)
+            }
+            return result
+        }
     }
 
-    val targetWorld = target.worldTransform
     if (modelRoot == null) return targetWorld
     val inverseRoot = MutableMat4f()
     if (modelRoot.worldTransform.invert(inverseRoot)) return inverseRoot.mul(targetWorld)
@@ -103,11 +113,18 @@ private fun solveChain(
     goal: Vec3f?,
     steps: Boolean,
     stretchGeometry: (List<SceneObject>, Float) -> Unit,
+    grounding: RigGroundingState? = null,
+    stateKey: String? = null,
 ) {
     val links = chain.links(end)
     if (links.size < 2 || links.any { !it.acceptsPose }) return
 
-    val weight = AnimatorExpressionEvaluator.float(chain.weight, context, 0f).coerceIn(0f, 1f)
+    val targetWeight = AnimatorExpressionEvaluator.float(chain.weight, context, 0f).coerceIn(0f, 1f)
+    val weight = if (grounding != null && stateKey != null && !chain.ground && chain.blend > 0f) {
+        grounding.easeWeight(stateKey, targetWeight, context.deltaTime, chain.blend, initial = 0f)
+    } else {
+        targetWeight
+    }
     if (weight <= 0f) {
         if (chain.stretch > 1f) stretchGeometry(links, 1f)
         return

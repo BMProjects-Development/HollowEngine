@@ -239,9 +239,36 @@ class SceneObject internal constructor(
         }
     }
 
-    fun resolveAddress(address: SceneAddress): SceneObject? =
-        if (address.instanceId == SceneAddress.SELF) enclosingSourceRoot().resolveRelative(address.importedPath)
+    fun resolveAddress(address: SceneAddress): SceneObject? {
+        val ownerId = address.owner
+        if (ownerId != null) {
+            val externalRoot = scene.context.resolveExternalScene(ownerId)
+                ?.takeUnless { it.isRemoved || it.scene.isClosed }
+                ?: return null
+            return if (address.instanceId == SceneAddress.SELF) {
+                externalRoot.resolveRelative(address.importedPath)
+            } else {
+                externalRoot.scene.resolve(address.local())
+            }?.takeUnless { it.isRemoved || it.scene.isClosed }
+        }
+        return if (address.instanceId == SceneAddress.SELF) enclosingSourceRoot().resolveRelative(address.importedPath)
         else scene.resolve(address)
+    }
+
+    /**
+     * Resolves [address] (local or cross-scene) and returns the target [SceneObject] alongside its transform
+     * expressed in `this.scene`'s coordinate frame (using double-precision origin subtraction across scenes).
+     */
+    fun resolveAddressInOwnSpace(address: SceneAddress, out: MutableMat4f = MutableMat4f()): Pair<SceneObject, Mat4f>? {
+        val target = resolveAddress(address) ?: return null
+        if (target.scene === scene) {
+            return target to out.set(target.worldTransform)
+        }
+        val ownSpace = scene.context.worldSpace()
+        val otherSpace = target.scene.context.worldSpace()
+        ownSpace.matrixFrom(otherSpace, out).mul(target.worldTransform)
+        return target to out
+    }
 
     /** Builds a relative [SceneAddress.SELF] address from `this` root down to [target], or null if outside this subtree. */
     fun selfAddressOf(target: SceneObject): SceneAddress? {
