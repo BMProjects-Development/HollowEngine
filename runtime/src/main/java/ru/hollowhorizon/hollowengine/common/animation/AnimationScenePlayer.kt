@@ -136,8 +136,8 @@ internal class AnimationScenePlayer {
                                 if (key in attachedComponents) frameAttached += key
                             }
                         } else if (existing::class == value.data::class) {
-                            node.setComponent(op.id, value.data, persist = false)
-                            node.setComponentEnabled(op.id, value.enabled, persist = false)
+                            node.componentSet.evaluate(op.id, this, value.data)
+                            node.componentSet.evaluateEnabled(op.id, this, value.enabled)
                             frameModified += key
                             frameModifiedEnabled += key
                         }
@@ -149,7 +149,7 @@ internal class AnimationScenePlayer {
                         attachedComponents.remove(key)
                         if (node.component(op.id) != null) {
                             if (node.isComponentPersistent(op.id)) {
-                                node.setComponentEnabled(op.id, false, persist = false)
+                                node.componentSet.evaluateEnabled(op.id, this, false)
                                 frameModifiedEnabled += key
                             } else {
                                 node.detach(op.id)
@@ -187,10 +187,10 @@ internal class AnimationScenePlayer {
                 val key = ComponentKey(targetNode, componentId)
                 if (key !in frameAttached && !targetNode.isComponentPersistent(componentId)) continue
                 if (track.property == ComponentFields.ENABLED_PROPERTY) {
-                    val baseEnabled = nextEnabled[key] ?: if (key in frameAttached) {
+                    val baseEnabled = nextEnabled[key] ?: if (key in frameAttached || key in frameModifiedEnabled) {
                         key.node.componentEnabled(key.id)
                     } else {
-                        key.node.persistedComponentEnabled(key.id)
+                        key.node.componentSet.inputEnabled(key.id)
                     }
                     nextEnabled[key] = ComponentFields.evaluateEnabled(track, moment.time, baseEnabled)
                 } else {
@@ -198,24 +198,30 @@ internal class AnimationScenePlayer {
                 }
             }
             for ((key, tracks) in grouped) {
-                val base = nextValues[key] ?: if (key in frameAttached) {
+                val base = nextValues[key] ?: if (key in frameAttached || key in frameModified) {
                     key.node.component(key.id)
                 } else {
-                    key.node.persistedComponent(key.id)
+                    key.node.componentSet.animationInput(key.id)
                 } ?: continue
                 nextValues[key] = ComponentFields.driveAll(base, tracks, moment.time, moment.weight)
             }
         }
         for ((key, value) in nextValues) {
             if (!key.node.isRemoved && !key.node.scene.isClosed) {
-                key.node.setComponent(key.id, value, persist = false)
-                if (key !in frameAttached) frameModified += key
+                if (key in frameAttached) key.node.setComponent(key.id, value, persist = false)
+                else {
+                    key.node.componentSet.evaluate(key.id, this, value)
+                    frameModified += key
+                }
             }
         }
         for ((key, enabled) in nextEnabled) {
             if (!key.node.isRemoved && !key.node.scene.isClosed && key.node.component(key.id) != null) {
-                key.node.setComponentEnabled(key.id, enabled, persist = false)
-                if (key !in frameAttached) frameModifiedEnabled += key
+                if (key in frameAttached) key.node.setComponentEnabled(key.id, enabled, persist = false)
+                else {
+                    key.node.componentSet.evaluateEnabled(key.id, this, enabled)
+                    frameModifiedEnabled += key
+                }
             }
         }
     }
@@ -295,7 +301,7 @@ internal class AnimationScenePlayer {
             for (key in modifiedComponents.filter { it !in keep }) {
                 modifiedComponents.remove(key)
                 if (!key.node.isRemoved && !key.node.scene.isClosed && key.node.isComponentPersistent(key.id)) {
-                    key.node.persistedComponent(key.id)?.let { key.node.setComponent(key.id, it, persist = false) }
+                    key.node.componentSet.evaluate(key.id, this, null)
                 }
             }
         }
@@ -307,7 +313,7 @@ internal class AnimationScenePlayer {
             for (key in modifiedEnabled.filter { it !in keep }) {
                 modifiedEnabled.remove(key)
                 if (!key.node.isRemoved && !key.node.scene.isClosed && key.node.isComponentPersistent(key.id)) {
-                    key.node.setComponentEnabled(key.id, key.node.persistedComponentEnabled(key.id), persist = false)
+                    key.node.componentSet.evaluateEnabled(key.id, this, null)
                 }
             }
         }

@@ -39,6 +39,8 @@ class ClientSceneContext(
     override val preserveUnresolvedBindings: Boolean = false,
 ) : SceneContext {
     override val side = LogicalSide.CLIENT
+    override val interpolationTick get() = TickHandler.clientFrame
+    override val partialTick get() = TickHandler.partialTick
     override val enforcesCapabilities: Boolean get() = hostEntity != null
 
     private var systems: MutableMap<KClass<*>, SceneComponentSystem>? = null
@@ -98,6 +100,15 @@ class ClientSceneContext(
         systems?.get(value::class)?.onValueChanged(SceneComponentKey(owner, id), value)
     }
 
+    override fun onComponentChanged(owner: ComponentOwner, id: UUID, type: KClass<*>, snapshot: () -> Any) {
+        if (owner !is SceneObject) return
+        val system = systems?.get(type)
+        val affectsEntity = hostEntity != null && (type == BodyComponent::class || type == CollidersComponent::class)
+        if (system == null && !affectsEntity) return
+        val value = snapshot()
+        if (affectsEntity) notifyHostEntity(value)
+        system?.onValueChanged(SceneComponentKey(owner, id), value)
+    }
     private fun notifyHostEntity(value: Any) {
         val host = hostEntity ?: return
         if (value is BodyComponent) EntityBodies.onComponentsChanged(host)

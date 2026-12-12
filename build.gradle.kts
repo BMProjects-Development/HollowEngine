@@ -164,7 +164,8 @@ fun Project.configureHollowAddon() {
     }
 }
 
-val specializedAddonProjectPaths = setOf(":addons:compiler")
+val schemaPluginPath = ":addons:compiler:schema"
+val specializedAddonProjectPaths = setOf(":addons:compiler", schemaPluginPath)
 
 fun Project.isHollowAddonProject(): Boolean =
     projectDir.resolve("build.gradle.kts").isFile &&
@@ -190,6 +191,21 @@ subprojects {
 
     if (usesHollowAddonConvention()) {
         configureHollowAddon()
+    }
+
+    if (path == ":runtime" || usesHollowAddonConvention()) {
+        pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
+            tasks.withType<KotlinCompile>().configureEach {
+                compilerOptions.freeCompilerArgs.add(
+                    "-Xcompiler-plugin-order=org.jetbrains.kotlinx.serialization>ru.hollowhorizon.hollowengine.schema"
+                )
+            }
+            dependencies {
+                add("kotlinCompilerPluginClasspath", project(path = schemaPluginPath)) {
+                    isTransitive = false
+                }
+            }
+        }
     }
 }
 

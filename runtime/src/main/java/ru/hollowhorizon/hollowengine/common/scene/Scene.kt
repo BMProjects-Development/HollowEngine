@@ -25,6 +25,8 @@ import kotlin.reflect.KClass
 /** Context supplied by the owning server, entity, preview, or another scene host. */
 interface SceneContext {
     val side: LogicalSide
+    val interpolationTick: Int? get() = null
+    val partialTick: Float get() = 1f
     val runsLifecycles: Boolean get() = true
     val enforcesCapabilities: Boolean get() = false
     val preserveUnresolvedBindings: Boolean get() = !runsLifecycles
@@ -33,6 +35,8 @@ interface SceneContext {
     fun resolveExternalScene(ownerId: UUID): SceneObject? = null
     fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) = Unit
     fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) = Unit
+    fun onComponentChanged(owner: ComponentOwner, id: UUID, type: KClass<*>, snapshot: () -> Any) =
+        onComponentChanged(owner, id, snapshot())
 
     private open class ServerSceneContext(
         private val hostEntity: Entity? = null,
@@ -74,6 +78,12 @@ interface SceneContext {
             notifyHostEntity(value)
         }
 
+        override fun onComponentChanged(owner: ComponentOwner, id: UUID, type: KClass<*>, snapshot: () -> Any) {
+            if (hostEntity != null && (type == BodyComponent::class || type == CollidersComponent::class)) {
+                notifyHostEntity(snapshot())
+            }
+        }
+
         private fun notifyHostEntity(value: Any) {
             val host = hostEntity ?: return
             if (value is BodyComponent) EntityBodies.onComponentsChanged(host)
@@ -86,13 +96,12 @@ interface SceneContext {
         val SERVER: SceneContext = ServerSceneContext()
 
         /** Offline/data-only contexts that never bind component behaviors or runtime systems. */
-        val CLIENT_DATA: SceneContext = object : SceneContext {
-            override val side = LogicalSide.CLIENT
+        val CLIENT_DATA: SceneContext = DataSceneContext(LogicalSide.CLIENT)
+        val SERVER_DATA: SceneContext = DataSceneContext(LogicalSide.SERVER)
+
+        private class DataSceneContext(override val side: LogicalSide) : SceneContext {
             override val runsLifecycles: Boolean get() = false
-        }
-        val SERVER_DATA: SceneContext = object : SceneContext {
-            override val side = LogicalSide.SERVER
-            override val runsLifecycles: Boolean get() = false
+            override fun onComponentChanged(owner: ComponentOwner, id: UUID, type: KClass<*>, snapshot: () -> Any) = Unit
         }
 
         fun data(side: LogicalSide): SceneContext = when (side) {
@@ -178,7 +187,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     private val roots = mutableListOf<SceneObject>()
     private var rootSnapshot: List<SceneObject>? = null
     private val created = mutableMapOf<UUID, SceneObject>()
-    private val componentSet = SceneComponentStore(this)
+    internal val componentSet = SceneComponentStore(this)
     private val activeComponents = HashMap<KClass<*>, LinkedHashSet<SceneComponentRef>>()
     private var extensions: HashMap<KClass<*>, Any>? = null
     private var mutating = false
@@ -195,8 +204,10 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         kind: SceneChangedEvent.Kind,
         persistent: Boolean = true,
         node: SceneObject? = null,
+        componentId: UUID? = null,
+        componentPaths: Set<List<String>> = emptySet(),
     ) {
-        onChanged.post { SceneChangedEvent(this, kind, persistent = persistent, node = node) }
+        onChanged.post { SceneChangedEvent(this, kind, persistent, node, componentId, componentPaths) }
     }
 
     internal fun syncExternalTransformParent() {

@@ -7,6 +7,8 @@ import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.elementDescriptors
 import kotlinx.serialization.descriptors.getPolymorphicDescriptors
 import kotlinx.serialization.json.*
+import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
 import ru.hollowhorizon.hollowengine.common.animation.PropertyAnimationTrack
@@ -44,7 +46,43 @@ object ComponentFields {
     private val treeCache = WeakHashMap<Any, CachedTree>()
 
     /** The numbers [property] of [spec] holds, or null when it is no such field or holds no plain numbers. */
-    fun read(spec: Any, property: String): FloatArray? = tree(spec)?.at(fieldName(spec, property))?.numbers()
+    fun read(spec: Any, property: String): FloatArray? {
+        val name = fieldName(spec, property)
+        if (spec is GeneratedAccess) {
+            scalar(SchemaPath.resolve(spec, name.split('.'))?.read(spec))?.let { return floatArrayOf(it) }
+        }
+        return tree(spec)?.at(name)?.numbers()
+    }
+
+    private fun scalar(value: Any?): Float? = when (value) {
+        is Float -> value
+        is Boolean -> if (value) 1f else 0f
+        else -> null
+    }
+
+    private fun driveScalar(
+        spec: Any, property: String, track: PropertyAnimationTrack, time: Float, weight: Float,
+    ): Any? {
+        if (spec !is GeneratedAccess) return null
+        val name = fieldName(spec, property)
+        val cached = track.resolvedProperty
+        val path = if (cached != null && cached.first == name && cached.second.matches(spec)) cached.second
+        else SchemaPath.resolve(spec, name.split('.'))?.also { track.resolvedProperty = name to it } ?: return null
+        val source = path.read(spec)
+        val start = scalar(source) ?: return null
+        val keys = track.curves.firstOrNull { it.channel == 0 && it.visible }?.keys
+        if (keys.isNullOrEmpty() || weight <= 0f) return spec
+        val target = AnimCurve(keys).valueAt(time)
+        val mixed = if (weight >= 1f) target else start + (target - start) * weight
+        val next = if (source is Boolean) mixed >= 0.5f else mixed
+        if (source == next) return spec
+        return try {
+            path.replace(spec, next)
+        } catch (_: IllegalArgumentException) {
+            // A constructor may validate several properties together. Retry as a single batch.
+            null
+        }
+    }
 
     internal fun fieldName(spec: Any, stored: String): String =
         if (spec is Decal) stored.removePrefix("decal.") else stored
@@ -124,6 +162,7 @@ object ComponentFields {
         track: PropertyAnimationTrack,
         weight: Float,
     ): Any? {
+        driveScalar(spec, property, track, time, weight)?.let { return it }
         val serializer = serializerOf(spec) ?: return null
         val tree = tree(spec, serializer) ?: return null
         val replaced = applyTrack(tree, spec, property, track, time, weight) ?: return null
@@ -131,7 +170,8 @@ object ComponentFields {
     }
 
     /**
-     * Applies all [tracks] targeting [spec] in a single JSON tree pass and decodes the updated component once.
+     * Generated scalar paths bypass serialization. For mixed or custom formats the whole batch
+     * uses one tree, starting from the original input so a weighted track never runs twice.
      * Returns [spec] unchanged if no tracks match or [tracks] is empty.
      */
     fun driveAll(
@@ -141,6 +181,13 @@ object ComponentFields {
         weight: Float,
     ): Any {
         if (tracks.isEmpty()) return spec
+        if (spec is GeneratedAccess) {
+            var result: Any? = spec
+            for (track in tracks) {
+                result = driveScalar(result ?: break, track.property, track, time, weight)
+            }
+            if (result != null) return result
+        }
         val serializer = serializerOf(spec) ?: return spec
         val baseTree = tree(spec, serializer) ?: return spec
         var current: JsonObject = baseTree
@@ -188,6 +235,7 @@ object ComponentFields {
      * edit of one number in a nested object names that number.
      */
     fun changed(before: Any, after: Any): List<String> {
+        SchemaEdits.changed(before, after)?.let { return it }
         val from = tree(before) ?: return emptyList()
         val to = tree(after) ?: return emptyList()
         if (before::class != after::class) return listOf("")
@@ -212,6 +260,7 @@ object ComponentFields {
     /** [into] with the fields at [names] taken from [from]; null when that does not read back. */
     fun copy(from: Any, into: Any, names: Collection<String>): Any? {
         if (names.isEmpty()) return into
+        SchemaEdits.copy(from, into, names)?.let { return it }
         val source = tree(from) ?: return null
         val serializer = serializerOf(into) ?: return null
         val target = tree(into, serializer) ?: return null
