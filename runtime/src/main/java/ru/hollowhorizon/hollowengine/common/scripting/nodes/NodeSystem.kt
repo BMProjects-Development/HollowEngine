@@ -5,6 +5,7 @@ import net.minecraft.nbt.CompoundTag
 import net.minecraft.server.MinecraftServer
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.api.schema.schema
 import ru.hollowhorizon.hollowengine.common.coroutines.runtimeContext
 import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
 import ru.hollowhorizon.hollowengine.common.scene.Scene
@@ -25,6 +26,8 @@ internal fun NodeScript.persist(): CompoundTag {
     onSaveHandlers.forEach { it(serialization) }
     val savedSections = sections.save()
     return CompoundTag().apply {
+        val codec = schema().stateCodec
+        if (codec.fields.isNotEmpty()) put(FIELDS, codec.save(this@persist))
         put(EXTRAS, serialization.tag)
         if (!savedSections.isEmpty) put(SECTIONS, savedSections)
     }.copy()
@@ -79,6 +82,7 @@ internal fun buildNode(
 
     binding.finishDeclarations()
     return runCatching {
+        if (saved.contains(FIELDS)) script.schema().stateCodec.restore(script, saved.getCompound(FIELDS))
         script.announceActivation(entry, saved.getCompound(SECTIONS))
 
         extras?.let {
@@ -180,5 +184,6 @@ fun MinecraftServer.removeNode(path: String) {
     NodeScriptRuntime.detach(runtimeContext.scene, path)
 }
 
+private const val FIELDS = "fields"
 private const val EXTRAS = "extras"
 private const val SECTIONS = "sections"

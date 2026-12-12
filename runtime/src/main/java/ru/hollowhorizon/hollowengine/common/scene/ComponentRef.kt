@@ -41,6 +41,7 @@ class ComponentRef<T : Any> internal constructor(private val state: ComponentBin
 
     operator fun <V> get(property: KProperty1<T, V>): SceneValue<V> = data.child(property)
 
+    /** Live Component writes publish individually and survive exceptions in the block. */
     @Suppress("UNCHECKED_CAST")
     fun edit(block: T.() -> Unit) = state.edit(SchemaPath(), false) { block(it as T) }
 }

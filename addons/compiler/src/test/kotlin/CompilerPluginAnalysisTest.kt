@@ -218,6 +218,27 @@ class CompilerPluginAnalysisTest {
     }
 
     @Test
+    fun `live components report missing defaults and conflicting field policies`() {
+        withEnvironment { environment ->
+            val code = """
+                import ru.hollowhorizon.hollowengine.api.*
+                import ru.hollowhorizon.hollowengine.common.scene.Component
+
+                @Registerable class Bad(val count: Int) : Component() {
+                    @Local @Persistent var cache = 0
+                    var unsupported = StringBuilder()
+                }
+            """.trimIndent()
+            val path = "invalid-component.analysis.kts"
+            val diagnostics = environment.analyzer.diagnostic(path, code).toString()
+            for (message in listOf("without mandatory arguments", "@Local conflicts", "property 'unsupported'")) {
+                assertTrue(message in diagnostics, diagnostics)
+            }
+            assertTrue(environment.compiler.compile(path, code).isFailure)
+        }
+    }
+
+    @Test
     fun `analysis exposes serialization generated declarations`() {
         withEnvironment { environment ->
             val code = """

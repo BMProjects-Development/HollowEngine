@@ -1,10 +1,5 @@
-import kotlinx.serialization.Polymorphic
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.modules.SerializersModule
-import kotlinx.serialization.modules.plus
 import net.minecraft.nbt.CompoundTag
-import net.minecraft.nbt.ListTag
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.phys.Vec3
 import org.junit.jupiter.api.AfterEach
@@ -14,12 +9,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.*
 import ru.hollowhorizon.hollowengine.common.attachments.components.ai.*
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.scene.migration.*
-import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
-import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.utils.nbt.ForQuatF
-import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.*
 import kotlin.reflect.KClass
@@ -40,8 +29,6 @@ class EntitySerializationTests {
     private val noAiId = "hollowengine:no_ai".rl
     private val meshId = "hollowengine:mesh".rl
     private val extrusionId = MeshExtrusionSpec.TYPE_ID.rl
-    private val playerSkinId = "hollowengine:player_skin".rl
-    private val animatorId = "hollowengine:animator".rl
     private val registeredForTest = mutableSetOf<ResourceLocation>()
 
     @AfterEach
@@ -116,84 +103,6 @@ class EntitySerializationTests {
             val child = root.children.single()
             assertNull(child.componentOfType<LooseComponent>())
             assertEquals(BasicComponent("keep_child"), child.componentOfType<BasicComponent>())
-        }
-    }
-
-    @Test
-    fun `legacy NBT snapshot migrates model, pose, animations, skin, and skips unknown entries`() {
-        registerTestDescriptors()
-        ensureRegistered(playerSkinId, PlayerSkinComponent::class, PlayerSkinComponent.serializer())
-        ensureRegistered(animatorId, AnimatorComponent::class, AnimatorComponent.serializer())
-
-        val legacyTag = CompoundTag().apply {
-            val pose = CompoundTag().apply {
-                put("position", NBTFormat.serialize(Vec3f.serializer(), Vec3f(1f, 2f, 3f)))
-                put("rotation", NBTFormat.serialize(ForQuatF, QuatF.IDENTITY))
-            }
-            put("modelPose", pose)
-            val format = NBTFormat(
-                ComponentDescriptorRegistry.serializersModule() + LegacyEntityComponentsMigration.serializersModule
-            )
-            val componentsTag = format.serialize(
-                ListSerializer(kotlinx.serialization.PolymorphicSerializer(Any::class)),
-                listOf(
-                    BasicComponent("migrated"),
-                    Model(model = "test:models/legacy_npc.gltf"),
-                    LegacyAnimationsComponent(
-                        clips = listOf(ClipAnimationLayerSpec(id = "idle", animation = "idle")),
-                        montages = listOf(LegacyMontageLayerSpec(id = "wave", montage = "test:animations/wave")),
-                    ),
-                    LegacyMaterialsComponent(
-                        materials = mapOf("skin" to MaterialSource.Texture("test:textures/skin.png".rl))
-                    ),
-                    LegacyPlayerArmsComponent(arms = PlayerArms.SLIM),
-                ),
-            ) as ListTag
-            componentsTag.add(CompoundTag().apply {
-                putString("type", "test:missing_component")
-                putString("value", "ignored")
-            })
-            put("components", componentsTag)
-        }
-
-        Scene(SceneContext.CLIENT_DATA).use { scene ->
-            val root = scene.create("root")
-            LegacyEntityComponentsMigration.migrateNbtInto(root, legacyTag, isPlayer = true, applyPose = true)
-
-            assertEquals(Vec3f(1f, 2f, 3f), root.localTransform.translation)
-            assertEquals("test:models/legacy_npc.gltf", root.sceneSource?.location)
-            assertEquals(BasicComponent("migrated"), root.componentOfType<BasicComponent>())
-            assertEquals(listOf("idle", "wave"), root.componentOfType<AnimatorComponent>()?.layers?.map { it.id })
-            val skin = root.componentOfType<PlayerSkinComponent>()
-            assertNotNull(skin)
-            assertEquals("test:textures/skin.png", skin.skin)
-            assertEquals(PlayerArms.SLIM, skin.arms)
-        }
-    }
-
-    @Test
-    fun `legacy migration preserves newer components already on root SceneObject`() {
-        registerTestDescriptors()
-        val legacyTag = CompoundTag().apply {
-            val format = NBTFormat(
-                ComponentDescriptorRegistry.serializersModule() + LegacyEntityComponentsMigration.serializersModule
-            )
-            put(
-                "components",
-                format.serialize(
-                    ListSerializer(kotlinx.serialization.PolymorphicSerializer(Any::class)),
-                    listOf(BasicComponent("stale")),
-                ),
-            )
-        }
-
-        Scene(SceneContext.CLIENT_DATA).use { scene ->
-            val root = scene.create("root")
-            root.attach(BasicComponent("current"))
-
-            LegacyEntityComponentsMigration.migrateNbtInto(root, legacyTag)
-
-            assertEquals(BasicComponent("current"), root.componentOfType<BasicComponent>())
         }
     }
 

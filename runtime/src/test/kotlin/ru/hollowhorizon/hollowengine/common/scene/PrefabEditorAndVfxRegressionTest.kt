@@ -21,9 +21,7 @@ import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
-import ru.hollowhorizon.hollowengine.common.models.hasModelArmature
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmission
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
@@ -230,7 +228,7 @@ class PrefabEditorAndVfxRegressionTest {
     }
 
     @Test
-    fun `ScenePrefab write omits null base while still reading legacy 1b markers`() {
+    fun `ScenePrefab write omits null base`() {
         val emptyBytes = writeSnbt(ScenePrefab.empty())
         val tag = TagParser.parseTag(emptyBytes.decodeToString())
         assertFalse(tag.contains("base"))
@@ -238,62 +236,5 @@ class PrefabEditorAndVfxRegressionTest {
         val decoded = ScenePrefab.read(emptyBytes.inputStream())
         assertNull(decoded.base)
         assertTrue(decoded.ops.isEmpty())
-
-        val legacyNullSnbt = """
-            {
-              base: 1b,
-              mounts: 1b,
-              ops: []
-            }
-        """.trimIndent()
-        val legacyParsed = ScenePrefab.read(legacyNullSnbt.byteInputStream())
-        assertNull(legacyParsed.base)
-        assertTrue(legacyParsed.ops.isEmpty())
-    }
-
-    @Test
-    fun `SceneTreeData migrates legacy hollowengine model component onto SceneSource`() {
-        val modelLoc = "$namespace:models/hands.gltf"
-        val model = handsModel()
-        ModelPrefabImporter.setProvider(ModelAssetProvider { loc -> if (loc.toString() == modelLoc) model else null }).use {
-            val modelEntryId = UUID.randomUUID()
-            val legacyEntry = CompoundTag().apply {
-                putString("type", "hollowengine:model")
-                putBoolean("enabled", true)
-                put("data", NBTFormat.serialize(Model.serializer(), Model(model = modelLoc)))
-            }
-            val legacyTag = CompoundTag().apply {
-                put("components", CompoundTag().apply { put(modelEntryId.toString(), legacyEntry) })
-            }
-
-            Scene(SceneContext.SERVER).use { scene ->
-                val root = scene.create("legacy_actor")
-                SceneTreeData.apply(root, legacyTag, syncOnly = false)
-
-                assertEquals(SceneSource(modelLoc), root.sceneSource)
-                assertTrue(root.hasModelArmature())
-                assertTrue(root.components.values.none { it is Model })
-
-                // When a node already has its own SceneSource, a legacy Model migrates onto an authored child node.
-                val secondaryTag = CompoundTag().apply {
-                    putString("source", modelLoc)
-                    put("components", CompoundTag().apply {
-                        put(
-                            UUID.randomUUID().toString(),
-                            CompoundTag().apply {
-                                putString("type", "hollowengine:model")
-                                putBoolean("enabled", true)
-                                put("data", NBTFormat.serialize(Model.serializer(), Model(id = "backup", model = modelLoc)))
-                            },
-                        )
-                    })
-                }
-                SceneTreeData.apply(root, secondaryTag, syncOnly = false)
-                assertEquals(SceneSource(modelLoc), root.sceneSource)
-                val backup = assertNotNull(root.children.singleOrNull { it.name == "backup" })
-                assertEquals(SceneSource(modelLoc), backup.sceneSource)
-                assertTrue(backup.components.values.none { it is Model })
-            }
-        }
     }
 }

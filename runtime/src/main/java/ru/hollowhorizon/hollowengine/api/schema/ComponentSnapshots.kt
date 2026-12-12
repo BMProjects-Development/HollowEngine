@@ -14,7 +14,7 @@ enum class SnapshotMode {
     internal val elements get() = if (this == OWNED) PUBLISHED else this
 
     fun node(value: GeneratedAccess): GeneratedAccess =
-        if (this == PUBLISHED && value.heBinding() === PublishedBinding) value else value.heSnapshot(this)
+        if (value !is GeneratedData || this == PUBLISHED && value.heBinding() === PublishedBinding) value else value.heSnapshot(this)
 
     fun nested(value: Any?): Any? = if (value == null) null else node(value as GeneratedAccess)
 

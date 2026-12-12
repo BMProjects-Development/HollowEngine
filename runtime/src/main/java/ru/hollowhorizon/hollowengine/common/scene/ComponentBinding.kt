@@ -9,6 +9,7 @@ internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAcc
     private val store get() = entry.store
     private val root = SchemaPath()
     private val instance get() = entry.live
+    private var immediateWrites = false
     private var editing = false
     private var transitionTick: Int? = null
     private val context get() = owner.scene.context
@@ -71,6 +72,13 @@ internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAcc
     }
 
     private fun writePath(path: SchemaPath, value: Any?, immediate: Boolean, persist: Boolean) {
+        if (instance is Component) {
+            check(!persist) { "World state is selected by @Persistent" }
+            path.field(instance)?.let { (parent, field) ->
+                bindingOf(parent).write(field.index, value, immediate, false)
+                return
+            }
+        }
         val saved = if (persist) savedReplacement(path, value) else null
         val leaf = path.field(instance)
         if (leaf != null && leaf.second.mutable) {
@@ -87,10 +95,13 @@ internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAcc
     private fun savedReplacement(path: SchemaPath, value: Any?): Any =
         path.replace(checkNotNull(savedInput()) { "Temporary component $id" }, detached(value))
 
+    private fun isolate(value: Any?): Any? =
+        if (instance is Component && (value is Collection<*> || value is Map<*, *>)) value else owned(value)
+
     private fun assign(binding: LiveBinding, index: Int, value: Any?, saved: Any?, immediate: Boolean) {
         val before = binding.source.heRead(index)
         val changed = before != value
-        val replacement = if (changed) owned(value) else before
+        val replacement = if (changed) isolate(value) else before
         val path = binding.children[index]
         if (!changed && saved == null) {
             if (immediate) snap(before, binding, index)
@@ -107,6 +118,17 @@ internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAcc
     fun edit(path: SchemaPath, immediate: Boolean, block: (Any) -> Unit) {
         checkWritable()
         val before = instance
+        if (before is Component) {
+            val target = path.read(before) as GeneratedAccess
+            if (!immediate || immediateWrites) return block(target)
+            immediateWrites = true
+            try {
+                block(target)
+            } finally {
+                immediateWrites = false
+            }
+            return
+        }
         val draft = ComponentDraft(SnapshotMode.DETACHED.node(path.read(before) as GeneratedAccess), path)
         editing = true
         val result = try {
@@ -178,11 +200,11 @@ internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAcc
                     )
                 } && collect(bindingOf(old), value, replacements, into)) continue
             if (old == value) continue
-            if (!field.mutable) {
+            if (!field.mutable && instance !is Component) {
                 into.subList(start, into.size).clear()
                 return false
             }
-            into += FieldWrite(binding, field.index, owned(value))
+            into += FieldWrite(binding, field.index, isolate(value))
         }
         return true
     }
@@ -192,7 +214,7 @@ internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAcc
         val before = binding.source.heRead(index)
         val path = write.path
         if (value is GeneratedAccess) attach(value, path, before as? GeneratedAccess, anchors)
-        binding.source.heWrite(index, value)
+        binding.source.heValue(index).assignExact(binding.manage(index, value))
         if (before is GeneratedAccess) invalidate(before)
         binding.update(index, anchors.getOrDefault(path, before), value, path in anchors)
     }
@@ -242,7 +264,11 @@ internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAcc
         value.heBind(binding)
         for (field in schema.fields) {
             val index = field.index
-            val next = value.heRead(index)
+            val cell = value.heValue(index)
+            val initial = cell.exact
+            val next = if (value is Component && initial is GeneratedData) owned(initial)
+                else binding.manage(index, initial)
+            cell.assignExact(next)
             val key = binding.children[index]
             val forceField = forceSubtree || key in anchors
             val start = anchors.getOrDefault(key, baseline?.heRead(index))
@@ -273,6 +299,7 @@ internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAcc
     }
 
     private fun sample(value: GeneratedAccess, alpha: Float): Any {
+        if (value !is GeneratedData) return value
         val binding = bindingOf(value)
         var sampled: MutableMap<Int, Any?>? = null
         for (field in binding.schema.fields) {
@@ -302,6 +329,21 @@ internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAcc
             check(valid) { "Replaced component property in $id" }
         }
 
+        fun manage(index: Int, value: Any?): Any? {
+            if (instance !is Component || (value !is Collection<*> && value !is Map<*, *>)) return value
+            val cell = source.heValue(index)
+            lateinit var container: Any
+            val owner = CollectionOwner(
+                validate = {
+                    checkAccess()
+                    check(cell.exact === container) { "Replaced collection" }
+                },
+                changed = { store.publishFields(entry, children[index].change()) },
+            )
+            container = checkNotNull(owner.own(value))
+            return container
+        }
+
         fun start(index: Int): Number? = source.heValue(index).startAt(context.interpolationTick)
 
         fun update(index: Int, before: Any?, after: Any?, snap: Boolean) {
@@ -328,6 +370,11 @@ internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAcc
             checkWritable()
             checkValid()
             val leaf = children[index]
+            if (instance is Component) {
+                check(!persist) { "World state is selected by @Persistent" }
+                assign(this, index, value, null, immediate || immediateWrites)
+                return
+            }
             if (!schema.fields[index].mutable) {
                 writePath(leaf, value, immediate, persist)
                 return

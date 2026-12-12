@@ -43,11 +43,11 @@ class WorldObjectIndex(private val file: Path) {
     @Volatile
     private var lastWriteFailed = false
 
-    /** True while an adopted legacy object has not yet been confirmed written to disk. */
+    /** True while an newly registered object has not yet been confirmed written to disk. */
     @Volatile
     private var needsDurableSync = false
 
-    /** True when the last disk write failed or an adopted legacy entity still awaits a confirmed write. */
+    /** True when the last disk write failed or an newly registered entity still awaits a confirmed write. */
     val requiresSyncFlush: Boolean get() = lastWriteFailed || needsDurableSync
 
     private val backup: Path get() = file.resolveSibling(file.name + BACKUP_SUFFIX)
@@ -65,19 +65,15 @@ class WorldObjectIndex(private val file: Path) {
         changed = false
 
         val tag = readTag(file) ?: readTag(backup) ?: return
+        require(tag.getInt(VERSION_KEY) == FORMAT_VERSION) { "Unsupported world object index version in $file" }
         tag.getList(OBJECTS_KEY, Tag.TAG_COMPOUND.toInt()).forEach { element ->
-            val entry = element as? CompoundTag ?: return@forEach
-            if (entry.contains(RECORD_KEY, Tag.TAG_COMPOUND.toInt())) {
-                val record = WorldObjectRecord.load(entry.getCompound(RECORD_KEY)) ?: return@forEach
-                index(record)
-                if (entry.contains(ENTITY_KEY, Tag.TAG_COMPOUND.toInt())) {
-                    entities[record.uuid] = entry.getCompound(ENTITY_KEY)
-                }
-            } else {
-                // Legacy v1 format: metadata-only entry; entity NBT will be adopted when its chunk next loads.
-                val record = WorldObjectRecord.load(entry) ?: return@forEach
-                index(record)
+            val entry = element as CompoundTag
+            val record = requireNotNull(WorldObjectRecord.load(entry.getCompound(RECORD_KEY))) {
+                "Invalid world object record in $file"
             }
+            require(entry.contains(ENTITY_KEY, Tag.TAG_COMPOUND.toInt())) { "Missing entity data for ${record.uuid}" }
+            index(record)
+            entities[record.uuid] = entry.getCompound(ENTITY_KEY)
         }
     }
 
@@ -87,11 +83,8 @@ class WorldObjectIndex(private val file: Path) {
 
     operator fun contains(uuid: UUID): Boolean = uuid in records
 
-    /** A copy of the object's saved entity NBT, or `null` if none is stored yet (e.g. unmigrated v1 record). */
+    /** A copy of the object's saved entity NBT. */
     fun entityNbt(uuid: UUID): CompoundTag? = entities[uuid]?.copy()
-
-    /** Whether full entity NBT is stored for [uuid]. */
-    fun hasEntityNbt(uuid: UUID): Boolean = uuid in entities
 
     fun inDimension(dimension: ResourceKey<Level>): List<WorldObjectRecord> {
         val chunks = byChunk[dimension] ?: return emptyList()
@@ -150,6 +143,7 @@ class WorldObjectIndex(private val file: Path) {
 
     /** Updates metadata only while keeping any existing entity NBT intact. */
     fun putMetadata(record: WorldObjectRecord): Boolean {
+        require(record.uuid in entities) { "Unknown world object ${record.uuid}" }
         validateId(record)
         if (records[record.uuid] == record) return false
         unindex(record.uuid)
@@ -158,14 +152,11 @@ class WorldObjectIndex(private val file: Path) {
         return true
     }
 
-    /** Adopts a newly discovered entity (or fills in entity NBT for an unmigrated v1 record). */
-    fun adopt(record: WorldObjectRecord, entity: CompoundTag): WorldObjectRecord {
-        val existing = records[record.uuid]
-        if (existing != null && hasEntityNbt(record.uuid)) return existing
-        val merged = if (existing?.id != null && record.id == null) record.copy(id = existing.id) else record
-        put(merged, entity)
+    fun register(record: WorldObjectRecord, entity: CompoundTag): WorldObjectRecord {
+        records[record.uuid]?.let { return it }
+        put(record, entity)
         needsDurableSync = true
-        return merged
+        return record
     }
 
     fun remove(uuid: UUID): Boolean {
@@ -217,7 +208,7 @@ class WorldObjectIndex(private val file: Path) {
             records.values.forEach { record ->
                 add(CompoundTag().apply {
                     put(RECORD_KEY, record.save())
-                    entities[record.uuid]?.let { put(ENTITY_KEY, it) }
+                    put(ENTITY_KEY, entities.getValue(record.uuid))
                 })
             }
         })

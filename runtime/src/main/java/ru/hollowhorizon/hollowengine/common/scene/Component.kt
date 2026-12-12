@@ -1,9 +1,11 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import java.util.*
+import net.minecraft.nbt.CompoundTag
+import ru.hollowhorizon.hollowengine.api.schema.ComponentSpec
+import java.util.UUID
 
 /** An instance belongs to a single attachment throughout its lifetime. */
-abstract class Component {
+abstract class Component : ComponentSpec {
     lateinit var owner: ComponentOwner
         private set
     lateinit var componentId: UUID
@@ -52,49 +54,13 @@ abstract class Component {
         }
     }
 
+    internal fun saveSection(): CompoundTag = CompoundTag().also(::onSave)
+    internal fun loadSection(tag: CompoundTag) = onLoad(tag)
+
+    protected open fun onSave(tag: CompoundTag) = Unit
+    protected open fun onLoad(tag: CompoundTag) = Unit
     protected open fun onAwake() = Unit
     protected open fun onEnable() = Unit
     protected open fun onDisable() = Unit
     protected open fun onDestroy() = Unit
-}
-
-/** Keep store operations out of the public script receiver, especially SceneObject.remove(). */
-internal class ComponentCallbacks(
-    private val component: Component,
-    private val runtime: ComponentLifecycle?,
-) : ComponentLifecycle {
-    override fun attach(owner: ComponentOwner, id: UUID) {
-        runtime?.attach(owner, id)
-        component.awake()
-    }
-
-    override fun activate() {
-        component.enableComponent()
-        runtime?.activate()
-    }
-
-    override fun suspend() {
-        try {
-            runtime?.suspend()
-        } finally {
-            component.disableComponent()
-        }
-    }
-
-    override fun remove() {
-        try {
-            runtime?.remove()
-        } finally {
-            component.destroyComponent()
-        }
-    }
-
-    override fun change(value: Any) {
-        runtime?.change(value)
-    }
-
-    override fun onSerialize(current: Any) = runtime?.onSerialize(current) ?: current
-    override fun onDeserialize(value: Any) {
-        runtime?.onDeserialize(value)
-    }
 }

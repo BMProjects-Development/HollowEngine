@@ -10,14 +10,11 @@ import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
 import org.jetbrains.kotlin.fir.analysis.checkers.declaration.DeclarationCheckers
 import org.jetbrains.kotlin.fir.analysis.checkers.declaration.FirRegularClassChecker
 import org.jetbrains.kotlin.fir.analysis.extensions.FirAdditionalCheckersExtension
-import org.jetbrains.kotlin.fir.declarations.FirRegularClass
-import org.jetbrains.kotlin.fir.declarations.hasAnnotation
-import org.jetbrains.kotlin.fir.declarations.primaryConstructorIfAny
-import org.jetbrains.kotlin.fir.declarations.processAllDeclarations
+import org.jetbrains.kotlin.fir.declarations.*
 import org.jetbrains.kotlin.fir.declarations.utils.isData
 import org.jetbrains.kotlin.fir.resolve.toRegularClassSymbol
-import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.types.*
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
@@ -45,6 +42,9 @@ internal object SchemaDiagnostics : KtDiagnosticsContainer() {
 }
 
 private val markerIds = markers.map(ClassId::topLevel)
+private val componentBase = ClassId.topLevel(FqName("ru.hollowhorizon.hollowengine.common.scene.Component"))
+private val localField = ClassId.topLevel(FqName("$API.Local"))
+private val exposed = listOf("Persistent", "Syncable").map { ClassId.topLevel(FqName("$API.$it")) }
 private val jvmField = ClassId.topLevel(FqName("kotlin.jvm.JvmField"))
 internal val scalars = setOf(
     "Boolean", "Byte", "Short", "Int", "Long", "Float", "Double", "Char", "String",
@@ -52,20 +52,53 @@ internal val scalars = setOf(
 internal val lists = setOf("kotlin.collections.List", "kotlin.collections.MutableList")
 internal val sets = setOf("kotlin.collections.Set", "kotlin.collections.MutableSet")
 internal val maps = setOf("kotlin.collections.Map", "kotlin.collections.MutableMap")
-private val mutableContainers = setOf("kotlin.collections.MutableList", "kotlin.collections.MutableSet", "kotlin.collections.MutableMap")
+private val mutableContainers =
+    setOf("kotlin.collections.MutableList", "kotlin.collections.MutableSet", "kotlin.collections.MutableMap")
 
+@OptIn(DirectDeclarationsAccess::class)
 private object SchemaClassChecker : FirRegularClassChecker(MppCheckerKind.Common) {
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(declaration: FirRegularClass) {
-        if (declaration.classKind != ClassKind.CLASS || !declaration.isData || !declaration.symbol.hasSchema(context.session)) return
+        if (declaration.classKind != ClassKind.CLASS || !declaration.symbol.hasSchema(context.session)) return
+        if (!declaration.isData) {
+            if (declaration.superTypeRefs.none { (it as? FirResolvedTypeRef)?.coneType?.classId == componentBase }) return
+            val constructor = declaration.symbol.primaryConstructorIfAny(context.session)
+            if (constructor == null || constructor.valueParameterSymbols.any { !it.hasDefaultValue }) {
+                reporter.reportOn(
+                    declaration.source,
+                    SchemaDiagnostics.UNSUPPORTED_FIELD,
+                    "A registered component requires a primary constructor without mandatory arguments"
+                )
+            }
+            for (field in declaration.declarations.filterIsInstance<FirProperty>()) {
+                val symbol = field.symbol
+                val annotated = exposed.any { field.hasAnnotation(it, context.session) }
+                val problem = when {
+                    field.hasAnnotation(localField, context.session) -> if (annotated) "@Local conflicts with @Persistent and @Syncable" else null
+
+                    symbol.hasDelegate || !symbol.hasInitializer -> if (annotated) "a schema field needs an initializer and a backing field" else null
+                    symbol.backingFieldSymbol?.hasAnnotation(jvmField, context.session) == true -> "a schema property cannot expose its backing field"
+
+                    field.getter?.body != null || field.setter?.body != null -> "custom accessors require @Local"
+                    else -> symbol.resolvedReturnType.ownershipProblem(context.session, setOf(declaration.symbol.classId))
+                }
+                if (problem != null) reporter.reportOn(
+                    field.source,
+                    SchemaDiagnostics.UNSUPPORTED_FIELD,
+                    "Cannot manage component property '${symbol.name}': $problem"
+                )
+            }
+            return
+        }
         val fields = declaration.symbol.schemaParameters(context.session)
         val names = fields.mapTo(hashSetOf()) { it.name }
         declaration.processAllDeclarations(context.session) { member ->
-            if (member is FirPropertySymbol && member.name in names &&
-                member.backingFieldSymbol?.hasAnnotation(jvmField, context.session) == true
-            ) {
-                reporter.reportOn(member.source, SchemaDiagnostics.UNSUPPORTED_FIELD,
-                    "Component property '${member.name}' cannot expose its backing field with @JvmField")
+            if (member is FirPropertySymbol && member.name in names && member.backingFieldSymbol?.hasAnnotation(jvmField, context.session) == true) {
+                reporter.reportOn(
+                    member.source,
+                    SchemaDiagnostics.UNSUPPORTED_FIELD,
+                    "Component property '${member.name}' cannot expose its backing field with @JvmField"
+                )
             }
         }
         if (fields.none { it.isVar || it.resolvedReturnType.classId?.asSingleFqName()?.asString() in mutableContainers }) return
@@ -80,8 +113,7 @@ private object SchemaClassChecker : FirRegularClassChecker(MppCheckerKind.Common
     }
 }
 
-private fun FirRegularClassSymbol.hasSchema(session: FirSession): Boolean =
-    markerIds.any { hasAnnotation(it, session) }
+private fun FirRegularClassSymbol.hasSchema(session: FirSession): Boolean = markerIds.any { hasAnnotation(it, session) }
 
 private fun FirRegularClassSymbol.schemaParameters(session: FirSession) =
     primaryConstructorIfAny(session)?.valueParameterSymbols.orEmpty()

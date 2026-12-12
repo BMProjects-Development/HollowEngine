@@ -23,6 +23,20 @@ interface ComponentOwner {
     fun detach(id: UUID): Boolean
 }
 
+inline fun <reified T : Component> ComponentOwner.addComponent(
+    id: UUID = UUID.randomUUID(),
+    enabled: Boolean = true,
+    configure: T.() -> Unit = {},
+): T {
+    val descriptor = requireNotNull(ComponentDescriptorRegistry.descriptorOrNull(T::class)) {
+        "Unregistered component ${T::class}"
+    }
+    val instance = descriptor.create() as T
+    instance.configure()
+    attach(instance, id, enabled)
+    return instance
+}
+
 inline fun <reified T : Any> ComponentOwner.componentsOfType(): List<T> =
     components.values.filterIsInstance<T>()
 

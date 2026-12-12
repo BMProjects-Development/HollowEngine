@@ -20,10 +20,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ai.AIComponen
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.data.Sync
-import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.hasEnabledComponent
-import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyEntityComponentsMigration
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
 import java.util.*
 
@@ -49,7 +47,6 @@ object AttachmentRegistry {
     /** The single root every kind of attached state is written under. */
     private const val ROOT_NBT = "HollowEngine"
     private const val VERSION_NBT = "version"
-    private const val COMPONENTS_NBT = "components"
     private const val DATA_NBT = "data"
 
     /**
@@ -57,7 +54,6 @@ object AttachmentRegistry {
      * document itself stays exactly what the script wrote.
      */
     private const val DATA_SYNC_NBT = "dataSync"
-    private const val NODES_NBT = "nodes"
     private const val MODEL_SCENE_NBT = "scene"
 
     /** Bump when the layout under [ROOT_NBT] changes. */
@@ -207,61 +203,22 @@ object AttachmentRegistry {
                 }
 
             if (root.allKeys.any { it != VERSION_NBT }) tag.put(ROOT_NBT, root) else tag.remove(ROOT_NBT)
-            LegacyEntityNbt.erase(tag)
         } catch (e: Exception) {
             HollowEngine.LOGGER.warn("Failed to save entity {} ({})", entity.id, entity.uuid, e)
         }
     }
 
     fun loadEntity(entity: Entity, tag: CompoundTag) {
-        val root = tag.takeIf { it.contains(ROOT_NBT, Tag.TAG_COMPOUND.toInt()) }?.getCompound(ROOT_NBT)
-        if (root != null) {
-            read(
-                entity = entity,
-                components = root.compoundOrNull(COMPONENTS_NBT),
-                data = root.compoundOrNull(DATA_NBT),
-                dataSync = root.compoundOrNull(DATA_SYNC_NBT),
-                nodes = root.compoundOrNull(NODES_NBT),
-                modelScene = root.compoundOrNull(MODEL_SCENE_NBT),
-            )
-            return
-        }
-
-        if (!LegacyEntityNbt.isPresent(tag)) return
-        read(
-            entity = entity,
-            components = LegacyEntityNbt.componentsOrNull(tag),
-            data = LegacyEntityNbt.dataOrNull(tag),
-            dataSync = null,
-            nodes = LegacyEntityNbt.nodesOrNull(tag),
-        )
-    }
-
-    private fun read(
-        entity: Entity,
-        components: CompoundTag?,
-        data: CompoundTag?,
-        dataSync: CompoundTag?,
-        nodes: CompoundTag?,
-        modelScene: CompoundTag? = null,
-    ) {
-        if (components == null && data == null && nodes == null && modelScene == null) return
-
+        val root = tag.compoundOrNull(ROOT_NBT) ?: return
+        val data = root.compoundOrNull(DATA_NBT)
+        val modelScene = root.compoundOrNull(MODEL_SCENE_NBT)
+        if (data == null && modelScene == null) return
         val state = state(entity)
-        if (modelScene != null) {
-            state.applyModelScene(modelScene, syncOnly = false)
-            (entity as? WorldObjectEntity)?.applyPendingLegacyTransform(state.sceneObject)
-        } else {
-            (entity as? WorldObjectEntity)?.clearPendingLegacyTransform()
+        if (data != null) {
+            state.data.load(data)
+            state.data.loadSyncPolicies(readSyncPolicies(root.compoundOrNull(DATA_SYNC_NBT)))
         }
-        components?.let {
-            LegacyEntityComponentsMigration.migrateNbt(entity, state, it, applyPose = modelScene == null)
-        }
-        data?.let {
-            state.data.load(it)
-            state.data.loadSyncPolicies(readSyncPolicies(dataSync))
-        }
-        nodes?.let { LegacyEntityComponentsMigration.migrateNodes(state, it) }
+        if (modelScene != null) state.applyModelScene(modelScene, syncOnly = false)
     }
 
     private fun writeSyncPolicies(root: CompoundTag, policies: Map<String, Sync>) {

@@ -184,16 +184,15 @@ class ServerWorldObjects internal constructor(
             bodies += body.uuid
             return
         }
-        val existing = index[body.uuid]
-        if (existing != null && index.hasEntityNbt(body.uuid)) {
+        if (body.uuid in index) {
             HollowEngine.LOGGER.warn("Discarding duplicate WorldObjectEntity {}", body.uuid)
             server.execute { body.discard() }
             return
         }
-        index.adopt(recordOf(body, existing?.id), saveEntity(body))
+        index.register(recordOf(body, null), saveEntity(body))
         if (!index.flushSync()) {
             HollowEngine.LOGGER.error(
-                "Failed to durably persist adopted WorldObjectEntity {} ({}); will retry synchronously on next save",
+                "Failed to durably persist newly registered WorldObjectEntity {} ({}); will retry synchronously on next save",
                 body.uuid,
                 body.name.string,
             )
@@ -220,7 +219,7 @@ class ServerWorldObjects internal constructor(
     }
 
     internal fun onChunkEntitiesLoaded(level: ServerLevel, chunk: Long) {
-        index.inChunk(level.dimension(), chunk).filter { it.uuid !in bodies && index.hasEntityNbt(it.uuid) }
+        index.inChunk(level.dimension(), chunk).filter { it.uuid !in bodies }
             .forEach(::embody)
     }
 

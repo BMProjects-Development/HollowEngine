@@ -7,9 +7,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyNodePlacement
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.UUID
 import kotlin.test.Test
@@ -60,27 +58,16 @@ class SceneComponentDataTest {
     }
 
     @Test
-    fun `saved legacy rig vfx entries gain an authored child with SceneSource and survive tracker updates`() {
+    fun `authored effect retains its source and identity across tracker updates`() {
         val context = object : SceneContext { override val side = LogicalSide.SERVER }
         val id = UUID.randomUUID()
-        val placement = LegacyNodePlacement(offset = Vec3f(0f, 2f, 0f), scale = 2f)
-        val stored = CompoundTag().apply {
-            put(id.toString(), CompoundTag().apply {
-                putString("type", "hollowengine:rig/vfx")
-                putBoolean("enabled", true)
-                put("data", (NBTFormat.serialize(LegacyNodePlacement.serializer(), placement) as CompoundTag).apply {
-                    putString("effect", "hollowengine:vfx/soul.vfx")
-                })
-            })
-        }
         Scene(context).use { first ->
             Scene(context).use { second ->
                 val from = first.create("from")
                 val to = second.create("to")
-                SceneTreeData.apply(from, stored, syncOnly = false)
-                assertTrue(from.components.isEmpty())
-                val owner = from.children.single()
-                assertEquals(placement.offset, owner.localTransform.translation)
+                val owner = from.create("effect", id)
+                owner.setSceneSource(SceneSource("hollowengine:vfx/soul.vfx"))
+                owner.persistedTransform.translate(0f, 2f, 0f)
                 assertEquals(SceneSource("hollowengine:vfx/soul.vfx"), owner.sceneSource)
 
                 SceneTreeData.apply(to, SceneTreeData.write(from, syncOnly = false), syncOnly = false)
@@ -95,23 +82,6 @@ class SceneComponentDataTest {
                 SceneTreeData.apply(to, SceneTreeData.write(from, syncOnly = true), syncOnly = true)
                 assertTrue(to.children.isEmpty())
             }
-        }
-
-        val legacyEffectTag = CompoundTag().apply {
-            put(UUID.randomUUID().toString(), CompoundTag().apply {
-                putString("type", "hollowengine:rig/vfx")
-                putBoolean("enabled", true)
-                put("data", CompoundTag().apply {
-                    putString("effect", "hollowengine:vfx/soul.vfx")
-                })
-            })
-        }
-        Scene(context).use { scene ->
-            val root = scene.create("legacy_host")
-            SceneTreeData.apply(root, legacyEffectTag, syncOnly = false)
-            assertTrue(root.components.isEmpty())
-            val child = root.children.single()
-            assertEquals(SceneSource("hollowengine:vfx/soul.vfx"), child.sceneSource)
         }
     }
 }

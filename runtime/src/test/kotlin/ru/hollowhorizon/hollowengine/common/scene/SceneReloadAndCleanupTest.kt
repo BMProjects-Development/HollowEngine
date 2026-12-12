@@ -1,10 +1,10 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
+
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.Serializable
 import net.minecraft.nbt.CompoundTag
-import net.minecraft.nbt.ListTag
-import net.minecraft.nbt.StringTag
 import net.minecraft.resources.ResourceLocation
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
@@ -23,7 +23,6 @@ import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.io.ByteArrayOutputStream
 import java.util.UUID
@@ -296,28 +295,15 @@ class SceneReloadAndCleanupTest {
         ComponentDescriptorRegistry.unregisterDescriptor(rehydratableTypeId)
 
         val staleRemovedId = UUID.randomUUID()
-        val snapshotWithInvalid = CompoundTag().apply {
-            putString("source", baseId.toString())
-            put("components", CompoundTag().apply {
-                put(unknownCompId.toString(), unknownTag.copy())
-                put(rehydratableCompId.toString(), lateTag.copy())
-            })
-            put("overrides", ListTag().apply {
-                add(CompoundTag().apply {
-                    put(
-                        "path",
-                        NBTFormat.serialize(
-                            SceneTreeData.importedPathSerializer,
-                            listOf(ScenePathSegment("DeletedBone"))
-                        )
-                    )
-                    putBoolean("enabled", false)
-                })
-            })
-            put("removedComponents", ListTag().apply {
-                add(StringTag.valueOf(staleRemovedId.toString()))
-            })
-        }
+        val snapshotWithInvalid = NBTFormat.serialize(ScenePrefab.serializer(), ScenePrefab.of(
+            base = baseId.toString(),
+            ops = listOf(
+                PrefabOp.SetComponent(emptyList(), unknownCompId, unknownTag),
+                PrefabOp.SetComponent(emptyList(), rehydratableCompId, lateTag),
+                PrefabOp.SetEnabled(listOf(ScenePathSegment("DeletedBone")), false),
+                PrefabOp.RemoveComponent(emptyList(), staleRemovedId),
+            ),
+        )) as CompoundTag
 
         // Before resources load, cleanup is not auto-run by SceneTreeData.apply, and editor scenes keep unresolved data.
         Scene(ClientSceneContext(preserveUnresolvedBindings = true)).use { editorScene ->

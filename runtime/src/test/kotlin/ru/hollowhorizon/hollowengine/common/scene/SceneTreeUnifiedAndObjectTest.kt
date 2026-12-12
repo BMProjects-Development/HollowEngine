@@ -1,9 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import kotlinx.serialization.Serializable
-import net.minecraft.nbt.CompoundTag
-import net.minecraft.nbt.ListTag
-import net.minecraft.nbt.StringTag
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
@@ -153,76 +150,6 @@ class SceneTreeUnifiedAndObjectTest {
                 assertSame(syncedExtra, syncedMount.children.singleOrNull { it.name == "Extra" })
                 assertEquals(SyncedTag("removable"), syncedMount.component(removedCompId))
             }
-        }
-    }
-
-    @Test
-    fun `legacy tree NBT loads one-way via LegacySceneTreeMigration and re-saves as base plus ops`() {
-        val prefabId = "$namespace:legacy_base".rl
-        val boneCompId = UUID.randomUUID()
-        val removedId = UUID.randomUUID()
-        val childId = UUID.randomUUID()
-        val childCompId = UUID.randomUUID()
-        stored[prefabId] = ScenePrefab.of(
-            ops = listOf(
-                PrefabOp.AddNode(name = "Arm"),
-                PrefabOp.SetComponent(listOf(ScenePathSegment("Arm")), removedId, checkNotNull(SceneComponentData.encode(SyncedTag("base"), true))),
-            ),
-        )
-
-        val legacyTree = CompoundTag().apply {
-            putString("name", "legacy_root")
-            putString("source", prefabId.toString())
-            put("components", CompoundTag().apply {
-                put(childCompId.toString(), checkNotNull(SceneComponentData.encode(SyncedTag("root_comp"), true)))
-            })
-            put("children", ListTag().apply {
-                add(CompoundTag().apply {
-                    putUUID("id", childId)
-                    putString("name", "LegacyChild")
-                    putBoolean("enabled", false)
-                    put("components", CompoundTag())
-                })
-            })
-            put("overrides", ListTag().apply {
-                add(CompoundTag().apply {
-                    put("path", ListTag().apply {
-                        add(CompoundTag().apply {
-                            putString("name", "Arm")
-                            putInt("occurrence", 1)
-                        })
-                    })
-                    put("components", CompoundTag().apply {
-                        put(boneCompId.toString(), checkNotNull(SceneComponentData.encode(SyncedTag("arm_comp"), true)))
-                    })
-                    put("removedComponents", ListTag().apply {
-                        add(StringTag.valueOf(removedId.toString()))
-                    })
-                })
-            })
-        }
-
-        Scene(context).use { scene ->
-            val root = scene.create("root")
-            SceneTreeData.apply(root, legacyTree, syncOnly = false)
-
-            assertEquals("legacy_root", root.name)
-            assertEquals(SyncedTag("root_comp"), root.component(childCompId))
-            val child = assertNotNull(scene.resolve(SceneAddress(childId)))
-            assertEquals("LegacyChild", child.name)
-            assertFalse(child.enabled)
-            val arm = assertNotNull(root.importedChild(ScenePathSegment("Arm")))
-            assertEquals(SyncedTag("arm_comp"), arm.component(boneCompId))
-            assertNull(arm.component(removedId))
-
-            val resaved = SceneTreeData.writeNode(root, syncOnly = false)
-            assertFalse(resaved.contains("source"))
-            assertFalse(resaved.contains("components"))
-            assertFalse(resaved.contains("children"))
-            assertFalse(resaved.contains("overrides"))
-            assertFalse(resaved.contains("removedComponents"))
-            assertEquals(prefabId.toString(), resaved.getString("base"))
-            assertTrue(resaved.contains("ops"))
         }
     }
 

@@ -145,6 +145,9 @@ object DefaultScriptDefinitions {
                 extension = NODE_SCRIPT_EXTENSION,
                 baseClass = NodeScript::class.qualifiedName!!,
                 defaultImports = listOf(
+                    "ru.hollowhorizon.hollowengine.api.Persistent",
+                    "ru.hollowhorizon.hollowengine.api.Local",
+                    "ru.hollowhorizon.hollowengine.api.Syncable",
                     "kotlinx.serialization.*",
                     "ru.hollowhorizon.hollowengine.common.coroutines.*",
                     "ru.hollowhorizon.hollowengine.common.scripting.annotations.*",

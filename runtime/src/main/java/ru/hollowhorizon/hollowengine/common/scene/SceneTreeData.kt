@@ -4,9 +4,6 @@ import kotlinx.serialization.builtins.ListSerializer
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.common.scene.migration.LegacySceneTreeMigration
-import ru.hollowhorizon.hollowengine.common.scene.migration.applyLegacySceneComponents
-import ru.hollowhorizon.hollowengine.common.scene.migration.upgradeLegacyMounts
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import java.util.*
@@ -37,14 +34,14 @@ private class NodePatch {
 }
 
 /**
- * Serializes and reconciles persistent [SceneObject] subtrees in the unified `base + ops` format,
- * with read-only migration for legacy tree NBT via [LegacySceneTreeMigration].
+ * Serializes and reconciles persistent [SceneObject] subtrees in the unified `base + ops` format.
  */
 internal object SceneTreeData {
+    private val payloadKeys = setOf("base", "ops", "name", "enabled", "pose")
     val importedPathSerializer = ListSerializer(ScenePathSegment.serializer())
 
     fun write(root: SceneObject, syncOnly: Boolean): CompoundTag {
-        val ops = captureOps(root, syncOnly = syncOnly, includePendingSourceOps = false)
+        val ops = captureOps(root, projection = ComponentProjection.snapshot(syncOnly))
         return CompoundTag().apply {
             root.sceneSource?.let { putString("base", it.location) }
             if (ops.isNotEmpty()) put("ops", NBTFormat.serialize(prefabOpListSerializer, ops))
@@ -73,7 +70,7 @@ internal object SceneTreeData {
 
     internal fun readPayload(data: CompoundTag): SceneTreePayload {
         if (data.isEmpty) return SceneTreePayload()
-        if (LegacySceneTreeMigration.isLegacyTreeTag(data)) return LegacySceneTreeMigration.readLegacyTree(data)
+        require(data.allKeys.all { it in payloadKeys }) { "Unsupported scene tree format" }
         val hasPlacementHeader = data.contains("name")
         val name = data.getString("name").takeIf { hasPlacementHeader }
         val enabled = if (data.contains("enabled")) data.getBoolean("enabled") else null
@@ -81,13 +78,13 @@ internal object SceneTreeData {
         val base = data.getString("base").takeIf(String::isNotBlank)?.let(::SceneSource)
         val rawOps = data.get("ops") as? ListTag
         val ops = if (rawOps.isNullOrEmpty()) emptyList()
-        else NBTFormat.deserialize(prefabOpListSerializer, rawOps.upgradeLegacyMounts() ?: rawOps)
+        else NBTFormat.deserialize(prefabOpListSerializer, rawOps)
         return SceneTreePayload(name, enabled, pose, base, ops, hasPlacementHeader)
     }
 
     internal fun captureOps(
         owner: SceneObject,
-        syncOnly: Boolean,
+        projection: ComponentProjection = ComponentProjection.CONFIGURATION,
         includeSelfComponents: Boolean = true,
         includeDirectAuthoredChildren: Boolean = true,
         includePendingSourceOps: Boolean = false,
@@ -96,7 +93,7 @@ internal object SceneTreeData {
             node = owner,
             path = emptyList(),
             isRoot = true,
-            syncOnly = syncOnly,
+            projection = projection,
             includeSelfComponents = includeSelfComponents,
             includeDirectAuthoredChildren = includeDirectAuthoredChildren,
             includePendingSourceOps = includePendingSourceOps,
@@ -108,12 +105,13 @@ internal object SceneTreeData {
         node: SceneObject,
         path: List<ScenePathSegment>,
         isRoot: Boolean,
-        syncOnly: Boolean,
+        projection: ComponentProjection,
         includeSelfComponents: Boolean,
         includeDirectAuthoredChildren: Boolean,
         includePendingSourceOps: Boolean,
         ops: MutableList<PrefabOp>,
     ) {
+        val syncOnly = projection == ComponentProjection.NETWORK
         if (!isRoot && !node.isPersistent) return
         val id = node.createdId
         if (id != null) {
@@ -136,9 +134,11 @@ internal object SceneTreeData {
                 }
             }
             for ((compId, value) in node.persistedComponents()) {
-                val persisted = if (!syncOnly) node.componentLifecycle(compId)?.onSerialize(value) ?: value else value
-                if (node.isUnchangedDefault(compId, persisted)) continue
-                SceneComponentData.encode(persisted, node.persistedComponentEnabled(compId), syncOnly)?.let { encoded ->
+                val persisted = if (projection == ComponentProjection.WORLD) {
+                    node.componentLifecycle(compId)?.onSerialize(value) ?: value
+                } else value
+                if (persisted !is Component && node.isUnchangedDefault(compId, persisted)) continue
+                SceneComponentData.encode(persisted, node.persistedComponentEnabled(compId), projection)?.let { encoded ->
                     ops += PrefabOp.SetComponent(path, compId, encoded)
                 }
             }
@@ -167,19 +167,19 @@ internal object SceneTreeData {
             } else {
                 ScenePathSegment(child.name, checkNotNull(child.importedOccurrence))
             }
-            captureNode(child, path + segment, false, syncOnly, true, true, includePendingSourceOps, ops)
+            captureNode(child, path + segment, false, projection, true, true, includePendingSourceOps, ops)
         }
     }
 
     fun apply(root: SceneObject, data: CompoundTag, syncOnly: Boolean) {
-        if (LegacySceneTreeMigration.isLegacyBareComponents(data)) {
-            applyLegacySceneComponents(root, data, syncOnly)
-            return
-        }
         applyPayload(root, readPayload(data), syncOnly)
     }
 
-    internal fun applyPayload(root: SceneObject, payload: SceneTreePayload, syncOnly: Boolean) {
+    internal fun applyPayload(root: SceneObject, payload: SceneTreePayload, syncOnly: Boolean) = root.scene.loadComponents {
+        restorePayload(root, payload, syncOnly)
+    }
+
+    private fun restorePayload(root: SceneObject, payload: SceneTreePayload, syncOnly: Boolean) {
         var rootPose: PrefabOp.SetPose? = null
         var rootEnabled: PrefabOp.SetEnabled? = null
         var rootSource: PrefabOp.SetSource? = null
@@ -349,7 +349,7 @@ internal object SceneTreeData {
     internal fun retainSourceOverrides(owner: SceneObject) {
         if (!owner.sourceReady) return
         val existing = owner.unresolvedOps.orEmpty()
-        val captured = captureOps(owner, syncOnly = false, includeSelfComponents = false, includeDirectAuthoredChildren = false)
+        val captured = captureOps(owner, includeSelfComponents = false, includeDirectAuthoredChildren = false)
         owner.unresolvedOps = (existing + captured).takeIf { it.isNotEmpty() }
         owner.deferredSyncOnly = false
         owner.sourceReady = false
@@ -547,7 +547,9 @@ internal object SceneTreeData {
     }
 
     private fun filterOpForSync(op: PrefabOp, syncOnly: Boolean): PrefabOp? =
-        if (syncOnly && op is PrefabOp.SetComponent && !SceneComponentData.syncedEntry(op.component)) null else op
+        if (syncOnly && op is PrefabOp.SetComponent) {
+            SceneComponentData.forNetwork(op.component)?.let { op.copy(component = it) }
+        } else op
 
     private fun unlinkSurvivorsUnderPrunedAncestors(
         node: SceneObject,
