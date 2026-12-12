@@ -140,7 +140,7 @@ class VfxPreviewState(
         val next = if (current != null) {
             val contents = SceneTreePayload(
                 name = root.name, enabled = root.persistedEnabled, pose = root.persistedTransformOrNull, base = root.sceneSource,
-                ops = SceneTreeData.captureOps(root, syncOnly = false, includePendingSourceOps = true),
+                ops = SceneTreeData.captureOps(root, includePendingSourceOps = true),
                 hasPlacementHeader = true,
             )
             SceneTreeData.applyPayload(current, contents, syncOnly = false)

@@ -1,8 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.entities.objects
 
 import net.minecraft.nbt.CompoundTag
-import net.minecraft.nbt.ListTag
-import net.minecraft.nbt.Tag
 import net.minecraft.network.syncher.EntityDataAccessor
 import net.minecraft.network.syncher.SynchedEntityData
 import net.minecraft.server.level.ServerLevel
@@ -23,11 +21,8 @@ import ru.hollowhorizon.hollowengine.common.network.sendTrackingEntity
 import ru.hollowhorizon.hollowengine.common.registry.ModEntities
 import ru.hollowhorizon.hollowengine.common.scene.ChildOf
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
-import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import java.util.UUID
-import kotlin.math.abs
 
 /**
  * A thing placed in the world: a decoration, a lamp, a lever. It has no health, AI, gravity or physics and
@@ -47,7 +42,6 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     private var predictedUntil = -1
 
     private var shownName: String? = null
-    private var pendingLegacyTransform: TrsTransformF? = null
 
     val sceneObjectOrNull: SceneObject?
         get() = AttachmentRegistry.attachmentsOrNull(this)?.sceneObjectOrNull
@@ -214,30 +208,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
     override fun canChangeDimensions(from: Level, to: Level): Boolean = false
 
-    override fun readAdditionalSaveData(tag: CompoundTag) {
-        val data = tag.getCompound(SAVE_KEY)
-        val hasLegacyParent = data.hasUUID("Parent")
-        val rotation =
-            (if (hasLegacyParent) data.readRotation("WorldRotation") else null) ?: data.readRotation("Rotation")
-        val scale = (if (hasLegacyParent) data.readVector("WorldScale") else null) ?: data.readVector("Scale")
-        val legacy = buildLegacyTransform(rotation, scale)
-        pendingLegacyTransform = legacy
-        if (legacy != null) composeLegacyTransform(sceneObject, legacy)
-        if (data.contains(LEGACY_SCENE_COMPONENTS_KEY, Tag.TAG_COMPOUND.toInt())) {
-            val legacyComponents = data.getCompound(LEGACY_SCENE_COMPONENTS_KEY)
-            if (!legacyComponents.isEmpty) SceneTreeData.apply(sceneObject, legacyComponents, syncOnly = false)
-        }
-    }
-
-    internal fun applyPendingLegacyTransform(root: SceneObject) {
-        val legacy = pendingLegacyTransform ?: return
-        pendingLegacyTransform = null
-        composeLegacyTransform(root, legacy)
-    }
-
-    internal fun clearPendingLegacyTransform() {
-        pendingLegacyTransform = null
-    }
+    override fun readAdditionalSaveData(tag: CompoundTag) = Unit
 
     override fun addAdditionalSaveData(tag: CompoundTag) {
         if (!level().isClientSide) {
@@ -255,51 +226,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         AttachmentRegistry.attachmentsOrNull(this)?.closeScene()
     }
 
-    private fun buildLegacyTransform(rotation: QuatF?, scale: Vec3f?): TrsTransformF? {
-        val rot = rotation ?: QuatF.IDENTITY
-        val scl = scale ?: Vec3f.ONES
-        if (rot == QuatF.IDENTITY && scl == Vec3f.ONES) return null
-        return TrsTransformF().setCompositionOf(Vec3f.ZERO, rot, scl).copyValidatedPoseTo(TrsTransformF())
-    }
-
-    private fun composeLegacyTransform(root: SceneObject, legacy: TrsTransformF) {
-        val combined = MutableMat4f().set(legacy.matrixF).mul(root.localTransform.matrixF)
-        val translation = MutableVec3f()
-        val rotation = MutableQuatF()
-        val scale = MutableVec3f()
-        combined.decompose(translation, rotation, scale)
-        val normalizedQuat = rotation.let { q ->
-            val lenSq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w
-            if (!lenSq.isFinite() || lenSq <= 1.0e-12f) QuatF.IDENTITY else q.normed()
-        }
-        val safeScale = Vec3f(sanitizeScale(scale.x), sanitizeScale(scale.y), sanitizeScale(scale.z))
-        TrsTransformF().setCompositionOf(Vec3f(translation), normalizedQuat, safeScale)
-            .copyValidatedPoseTo(root.persistedTransform)
-    }
-
-    private fun sanitizeScale(value: Float): Float =
-        if (!value.isFinite() || abs(value) < SceneBranchTransfer.MIN_SCALE) SceneBranchTransfer.MIN_SCALE else value
-
-    private fun CompoundTag.readVector(key: String): Vec3f? {
-        val list = floats(key, 3) ?: return null
-        return Vec3f(list.getFloat(0), list.getFloat(1), list.getFloat(2))
-    }
-
-    private fun CompoundTag.readRotation(key: String): QuatF? {
-        val list = floats(key, 4) ?: return null
-        val q = MutableQuatF(list.getFloat(0), list.getFloat(1), list.getFloat(2), list.getFloat(3))
-        val lenSq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w
-        if (!lenSq.isFinite() || lenSq <= 1.0e-12f) return QuatF.IDENTITY
-        return q.normed()
-    }
-
-    private fun CompoundTag.floats(key: String, size: Int): ListTag? =
-        getList(key, Tag.TAG_FLOAT.toInt()).takeIf { it.size == size }
-
     companion object {
-        private const val SAVE_KEY = "HollowObject"
-        private const val LEGACY_SCENE_COMPONENTS_KEY = "SceneComponents"
-
         /** How long the client trusts its own editor over the server: a second covers the answer even on a slow connection. */
         private const val PREDICTION_TICKS = 20
 

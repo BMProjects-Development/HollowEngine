@@ -6,7 +6,7 @@ import ru.hollowhorizon.hollowengine.api.schema.detached
 /** Backing storage generated for a schema property. Its presentation and owner share the same exact value. */
 class ComponentValue<T> @PublishedApi internal constructor(
     initial: T,
-    private val index: Int,
+    internal val index: Int,
     private val mutable: Boolean,
 ) : SceneValue<T> {
     @PublishedApi internal var binding: SchemaBinding? = null
@@ -62,6 +62,10 @@ class ComponentValue<T> @PublishedApi internal constructor(
     override fun setPersisted(value: T) = mutate(value, immediate = false, persist = true)
 
     internal fun startAt(tick: Int?): Number? = if (tick != null && startTick == tick) start else null
+
+    internal fun assignExact(value: T) {
+        exact = value
+    }
 
     internal fun replaceExact(value: T) {
         check(mutable) { "Replace an immutable property through its owner" }

@@ -32,15 +32,18 @@ internal class SchemaIrGeneration : IrGenerationExtension {
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
         val finder = pluginContext.finderForBuiltins()
         val access = finder.findClass(ClassId.topLevel(FqName("$API.schema.GeneratedAccess"))) ?: return
-        val generator = AccessGenerator(pluginContext, access.owner)
+        val dataAccess = finder.findClass(ClassId.topLevel(FqName("$API.schema.GeneratedData")))!!
+        val generator = AccessGenerator(pluginContext, access.owner, dataAccess.owner)
         val classes = mutableListOf<ComponentClass>()
         moduleFragment.acceptChildrenVoid(object : IrVisitorVoid() {
             override fun visitElement(element: IrElement) = element.acceptChildrenVoid(this)
 
             override fun visitClass(declaration: IrClass) {
-                if (declaration.kind == ClassKind.CLASS && declaration.isData && declaration.annotations.any { annotation ->
-                        markers.any { annotation.isAnnotation(it) }
-                    }) ComponentClass.inspect(declaration)?.let(classes::add)
+                val marked = markers.any { declaration.hasAnnotation(it) }
+                if (declaration.kind == ClassKind.CLASS && (declaration.isNodeScript() ||
+                        marked && (declaration.isData || declaration.isComponent()))) {
+                    ComponentClass.inspect(declaration)?.let(classes::add)
+                }
                 declaration.acceptChildrenVoid(this)
             }
         })
@@ -49,6 +52,19 @@ internal class SchemaIrGeneration : IrGenerationExtension {
         classes.forEach(generator::generate)
     }
 }
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun IrClass.isComponent(): Boolean = superTypes.any {
+    it.classFqName?.asString() == "ru.hollowhorizon.hollowengine.common.scene.Component"
+}
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun IrClass.isNodeScript() = superTypes.any {
+    it.classFqName?.asString() == "ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript"
+}
+
+private val local = FqName("$API.Local")
+private val persistent = FqName("$API.Persistent")
 
 private data class CellField(val property: IrProperty, val field: IrField, val index: Int, val valueType: IrType)
 
@@ -61,8 +77,18 @@ private data class ComponentClass(
 ) {
     companion object {
         fun inspect(type: IrClass): ComponentClass? {
-            val constructor = type.primaryConstructor ?: return null
+            val constructor = type.primaryConstructor ?: type.constructors.singleOrNull() ?: return null
             val parameters = constructor.parameters.filter { it.kind == IrParameterKind.Regular }
+            if (!type.isData) {
+                val fields = type.properties.filter {
+                    it.backingField != null && !it.isFakeOverride && !it.isDelegated && !it.hasAnnotation(local) &&
+                        !it.name.isSpecial && it.backingField?.origin == IrDeclarationOrigin.PROPERTY_BACKING_FIELD
+                }.mapIndexed { index, property ->
+                    val field = checkNotNull(property.backingField)
+                    CellField(property, field, index, field.type)
+                }.toList()
+                return ComponentClass(type, constructor, parameters, fields)
+            }
             val byName = type.properties.associateBy { it.name }
             val fields = parameters.mapIndexed { index, parameter ->
                 val property = byName.getValue(parameter.name)
@@ -82,7 +108,7 @@ private const val SERIALIZATION_ORIGIN = "KOTLINX_SERIALIZATION"
 
 /** One indexed switch per operation. The serial key, not the switch index, is the stable identity. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
-private class AccessGenerator(private val context: IrPluginContext, private val access: IrClass) {
+private class AccessGenerator(private val context: IrPluginContext, private val access: IrClass, private val dataAccess: IrClass) {
     private val bindingType = access.functions.single { it.name.asString() == "heBinding" }.returnType
     private val cellType = access.functions.single { it.name.asString() == "heValue" }.returnType
     private val cell = cellType.getClass()!!
@@ -148,7 +174,10 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
                     expression.startOffset,
                     expression.endOffset
                 ).run {
-                    rawValue(storage, irGetField(expression.receiver, storage.field))
+                    val cell = irGetField(expression.receiver, storage.field)
+                    if (!serializing && (storage.field.parent as? IrClass)?.isNodeScript() == true) {
+                        irAs(irCall(read).apply { arguments[0] = cell }, storage.valueType)
+                    } else rawValue(storage, cell)
                 }
             }
 
@@ -203,7 +232,7 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
     fun generate(component: ComponentClass) {
         val (type, constructor, parameters, fields) = component
         val slot = type.addField("heSchemaBinding", bindingType)
-        type.superTypes += access.defaultType
+        type.superTypes += if (type.isData) dataAccess.defaultType else access.defaultType
 
         type.implement("heBinding") { fn ->
             +irReturn(irGetField(fn.receiver(), slot))
@@ -217,17 +246,23 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
                 }
             }
         }
+        val describe = access.functions.single { it.name.asString() == "heDescribe" }
+        val fieldsMethod = type.addFunction("heFields", context.irBuiltIns.unitType)
+        fieldsMethod.parameters = emptyList()
+        val sink = fieldsMethod.addValueParameter("sink", describe.parameters.last().type)
         type.implement("heDescribe") { fn ->
-            val sink = fn.parameters[1]
+            +irCall(fieldsMethod.symbol).apply { arguments[0] = irGet(fn.parameters[1]) }
+        }
+        fieldsMethod.body = DeclarationIrBuilder(context, fieldsMethod.symbol).irBlockBody {
             val record = sink.type.getClass()!!.symbol.getSimpleFunction("field")!!
             fields.forEach { (prop, field, index) ->
                 val key = prop.name.asString()
-                val annotations = prop.annotations + field.annotations + parameters[index].annotations
+                val annotations = prop.annotations + field.annotations + parameters.firstOrNull { it.name == prop.name }?.annotations.orEmpty()
                 val alias =
                     annotations.firstOrNull { it.isAnnotation(serialName) }?.arguments?.firstOrNull() as? IrConst
                 val serial = alias?.value as? String ?: key
                 val saved = annotations.none { it.isAnnotation(transient) }
-                val sync = saved && (type.hasAnnotation(syncable) || annotations.any { it.isAnnotation(syncable) })
+                val sync = type.hasAnnotation(syncable) && saved || annotations.any { it.isAnnotation(syncable) }
                 +irCall(record).apply {
                     arguments[0] = irGet(sink)
                     arguments[1] = irString(key)
@@ -235,6 +270,10 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
                     arguments[3] = irBoolean(prop.isVar)
                     arguments[4] = irBoolean(saved)
                     arguments[5] = irBoolean(sync)
+                    arguments[6] = irBoolean(annotations.any { it.isAnnotation(persistent) })
+                    arguments[7] = if (type.isData) irNull() else irCall(runtimeFunction("fieldCodec")).apply {
+                        typeArguments[0] = fields[index].valueType
+                    }
                 }
             }
         }
@@ -243,18 +282,26 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
                 irGetField(fn.receiver(), fields[index].field)
             })
         }
-        generateSnapshot(component)
-        type.implement("heCopy") { fn ->
-            val source = fn.parameters[1]
-            val get = source.type.getClass()!!.symbol.getSimpleFunction("value")!!
-            val call = irCall(constructor.symbol)
-            fields.forEach { (_, _, index, valueType) ->
-                call.arguments[index] = irAs(irCall(get).apply {
-                    arguments[0] = irGet(source)
-                    arguments[1] = irInt(index)
-                }, valueType)
+        if (type.isData) {
+            generateSnapshot(component)
+            type.implement("heCopy") { fn ->
+                val source = fn.parameters[1]
+                val get = source.type.getClass()!!.symbol.getSimpleFunction("value")!!
+                val call = irCall(constructor.symbol)
+                fields.forEach { (_, _, index, valueType) ->
+                    call.arguments[index] = irAs(irCall(get).apply {
+                        arguments[0] = irGet(source)
+                        arguments[1] = irInt(index)
+                    }, valueType)
+                }
+                +irReturn(call)
             }
-            +irReturn(call)
+        } else if (!type.isNodeScript()) {
+            val factory = type.addFunction("heCreate", type.defaultType)
+            factory.parameters = emptyList()
+            factory.body = DeclarationIrBuilder(context, factory.symbol).irBlockBody {
+                +irReturn(irCall(constructor.symbol))
+            }
         }
         for ((property, field, _, valueType) in fields) {
             val getter = property.getter ?: continue
@@ -345,7 +392,8 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
     }
 
     private fun IrClass.implement(name: String, build: IrBlockBodyBuilder.(IrSimpleFunction) -> Unit) {
-        val method = access.functions.single { it.name.asString() == name }
+        val method = access.functions.singleOrNull { it.name.asString() == name }
+            ?: dataAccess.functions.single { it.name.asString() == name }
         val fn = addFunction(name, method.returnType)
         fn.overriddenSymbols = listOf(method.symbol)
         method.parameters.filter { it.kind == IrParameterKind.Regular }.forEach {

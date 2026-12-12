@@ -1,8 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.entities.objects
 
 import net.minecraft.nbt.CompoundTag
-import net.minecraft.nbt.ListTag
-import net.minecraft.nbt.NbtIo
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
 import org.junit.jupiter.api.Test
@@ -19,45 +17,35 @@ import kotlin.test.assertTrue
 
 class WorldObjectIndexTest {
     @Test
-    fun `adopt and flushSync durably persist migrated entity NBT without duplicating UUIDs`(@TempDir dir: Path) {
+    fun `register and flushSync durably persist new entity NBT without duplicating UUIDs`(@TempDir dir: Path) {
         val file = dir.resolve("world_objects.nbt")
         val uuid = UUID.randomUUID()
-        val legacyRecord = WorldObjectRecord(
+        val record = WorldObjectRecord(
             uuid = uuid,
             name = "Tavern Mug",
             dimension = Level.OVERWORLD,
             position = Vec3(12.5, 64.0, -8.25),
             id = "tavern:mug",
         )
-        val legacyFileTag = CompoundTag().apply {
-            putInt("version", 1)
-            put("objects", ListTag().apply { add(legacyRecord.save()) })
-        }
-        NbtIo.writeCompressed(legacyFileTag, file)
-
         val index = WorldObjectIndex(file)
-        index.load()
-        assertEquals(1, index.size)
-        assertFalse(index.hasEntityNbt(uuid))
-
         val entityNbt = CompoundTag().apply {
             putString("CustomName", "Mug")
             put("SceneTree", CompoundTag().apply { putString("base", "hollowengine:prefabs/mug.prefab") })
         }
-        val adopted = index.adopt(legacyRecord.copy(id = null), entityNbt)
-        assertEquals("tavern:mug", adopted.id)
+        val registered = index.register(record, entityNbt)
+        assertEquals("tavern:mug", registered.id)
         assertTrue(index.requiresSyncFlush)
         assertTrue(index.flushSync())
         assertFalse(index.requiresSyncFlush)
 
-        index.adopt(legacyRecord, entityNbt)
+        assertEquals(record, index.register(record.copy(id = null), CompoundTag()))
         assertFalse(index.requiresSyncFlush)
 
         val reloaded = WorldObjectIndex(file)
         reloaded.load()
         assertEquals(1, reloaded.size)
-        assertEquals(adopted, reloaded[uuid])
-        assertEquals(adopted, reloaded["tavern:mug"])
+        assertEquals(registered, reloaded[uuid])
+        assertEquals(registered, reloaded["tavern:mug"])
         assertEquals(entityNbt, reloaded.entityNbt(uuid))
     }
 
@@ -70,7 +58,7 @@ class WorldObjectIndexTest {
         val uuid = UUID.randomUUID()
         val record = WorldObjectRecord(
             uuid = uuid,
-            name = "Legacy Prop",
+            name = "Prop",
             dimension = Level.OVERWORLD,
             position = Vec3(3.0, 70.0, 4.0),
             id = "scene:prop",
@@ -81,7 +69,7 @@ class WorldObjectIndexTest {
         }
 
         val index = WorldObjectIndex(file)
-        index.adopt(record, entityNbt)
+        index.register(record, entityNbt)
         assertTrue(index.requiresSyncFlush)
 
         assertFalse(index.flushSync(), "Write must fail cleanly when parent directory is blocked by a regular file")

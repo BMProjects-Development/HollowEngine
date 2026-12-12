@@ -50,7 +50,7 @@ data class SchemaPath private constructor(private val steps: List<Step>) {
         val old = access.heRead(step.index)
         val next = replaceAt(old, value, depth + 1)
         if (old === next) return node
-        return access.heCopy { if (it == step.index) next else access.heRead(it) }
+        return (access as GeneratedData).heCopy { if (it == step.index) next else access.heRead(it) }
     }
 
     companion object {

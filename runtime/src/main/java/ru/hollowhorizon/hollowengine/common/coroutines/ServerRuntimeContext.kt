@@ -21,7 +21,6 @@ import ru.hollowhorizon.hollowengine.common.scripting.compiling.SharedScriptClas
 import ru.hollowhorizon.hollowengine.common.scripting.execution.ScriptRunService
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeStopRegistry
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.canonicalNodePath
 import java.nio.file.Path
 import kotlin.reflect.KClass
 
@@ -83,28 +82,6 @@ class ServerRuntimeContext(
         if (tag.contains(SCENE_COMPONENTS_KEY, Tag.TAG_COMPOUND.toInt())) {
             SceneComponentData.apply(sceneState, tag.getCompound(SCENE_COMPONENTS_KEY), syncOnly = false)
         }
-        val legacyKey = when {
-            tag.contains(LEGACY_NODES_KEY, Tag.TAG_COMPOUND.toInt()) -> LEGACY_NODES_KEY
-            tag.contains(LEGACY_COMPONENTS_KEY, Tag.TAG_COMPOUND.toInt()) -> LEGACY_COMPONENTS_KEY
-            else -> null
-        } ?: return
-        val legacyNodes = tag.getCompound(legacyKey)
-        val existing = NodeScriptRuntime.paths(sceneState)
-        legacyNodes.allKeys.forEach { key ->
-            if (canonicalNodePath(key) in existing) return@forEach
-            runCatching {
-                NodeScriptRuntime.start(
-                    owner = sceneState,
-                    path = key,
-                    saved = legacyNodes.getCompound(key),
-                    entry = null,
-                    compiled = null,
-                    discardOnFailure = true,
-                )
-            }.onFailure {
-                HollowEngine.LOGGER.error("Error while migrating server node '$key'", it)
-            }
-        }
     }
 
     fun dispose() {
@@ -144,8 +121,6 @@ class ServerRuntimeContext(
 
     private companion object {
         const val SCENE_COMPONENTS_KEY = "sceneComponents"
-        const val LEGACY_NODES_KEY = "nodes"
-        const val LEGACY_COMPONENTS_KEY = "components"
     }
 }
 

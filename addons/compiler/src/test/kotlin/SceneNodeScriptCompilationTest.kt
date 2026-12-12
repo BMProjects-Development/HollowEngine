@@ -1,3 +1,4 @@
+import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
 import ru.hollowhorizon.hollowengine.common.ScriptingEnvironmentImpl
 import ru.hollowhorizon.hollowengine.common.scripting.DefaultScriptDefinitions
 import ru.hollowhorizon.hollowengine.common.scripting.deobf.mappings.Mappings
@@ -24,11 +25,11 @@ class SceneNodeScriptCompilationTest {
                     import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
                     import ru.hollowhorizon.hollowengine.common.sounds.Sound
 
-                    val root = serverScene.create("example")
-                    val sound = Sound()
-                    val id = root.attach(sound)
+                    @Local val root = serverScene.create("example")
+                    @Local val sound = Sound()
+                    @Local val id = root.attach(sound)
                     root.setComponent(id, sound.copy(autoPlay = false))
-                    val copy = serverScene.create("copy")
+                    @Local val copy = serverScene.create("copy")
                     ScenePrefab.capture(root).applyTo(copy)
                     onStop {
                         copy.remove()
@@ -60,11 +61,16 @@ class SceneNodeScriptCompilationTest {
 
                     import ru.hollowhorizon.hollowengine.common.sounds.Sound
 
-                    val child = create("emitter")
-                    val attachedId = child.attach(Sound())
-                    val currentOwner = sceneObject
-                    val hostEntity = entity
-                    val hostLevel = level
+                    @Persistent @SerialName("balance") var money = 0
+                    @Syncable var visible = true
+                    @Local val cache = Any()
+                    onSave { it.tag.putInt("manual", money) }
+                    onLoad { money += it.tag.getInt("manual") }
+                    @Local val child = create("emitter")
+                    @Local val attachedId = child.attach(Sound())
+                    @Local val currentOwner = sceneObject
+                    @Local val hostEntity = entity
+                    @Local val hostLevel = level
                     onUpdate {
                         if (currentOwner == null) remove()
                     }
@@ -76,6 +82,9 @@ class SceneNodeScriptCompilationTest {
                 """.trimIndent(),
             ).getOrThrow()
             assertEquals(2, script.implicitReceiverCount)
+            val schema = ComponentSchema.forClass(script.type.java)
+            assertEquals(listOf("balance"), schema.persistent.map { it.key })
+            assertEquals(listOf("visible"), schema.synced.map { it.key })
         } finally {
             environment.close()
         }

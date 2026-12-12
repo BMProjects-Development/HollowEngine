@@ -275,8 +275,8 @@ class SceneNodeScriptTest {
             syncOnlyData = SceneTreeData.writeNode(root, syncOnly = true)
 
             // Sync-only payload must never expose NodeScriptComponent to clients or accept overwrites from sync packets.
-            val syncChild = syncOnlyData.getList("children", net.minecraft.nbt.Tag.TAG_COMPOUND.toInt()).getCompound(0)
-            assertFalse(syncChild.getCompound("components").contains(scriptId.toString()))
+            val ops = SceneTreeData.readPayload(syncOnlyData).ops
+            assertFalse(ops.any { it is PrefabOp.SetComponent && it.id == scriptId })
 
             SceneTreeData.apply(root, syncOnlyData, syncOnly = true)
             assertNotNull(child.component(scriptId) as? NodeScriptComponent)
@@ -287,6 +287,28 @@ class SceneNodeScriptTest {
             val reloadedRoot = reloadedScene.create("root")
             SceneTreeData.apply(reloadedRoot, fullSaved, syncOnly = false)
             assertTrue(executor.events.any { it == "start:pack:turret.node.kts:11:default" })
+        }
+    }
+
+    @Test
+    fun `two owners restore independent state for the same script in reverse order`() {
+        val saves = Scene(context).use { scene ->
+            val owners = listOf("left", "right").map { name ->
+                scene.create(name).apply { attach(NodeScriptComponent("pack:turret.node.kts")) }
+            }
+            executor.handles[0].increment(3)
+            executor.handles[1].increment(8)
+            owners.map { SceneTreeData.writeNode(it, syncOnly = false) }
+        }
+        executor.events.clear()
+        Scene(context).use { scene ->
+            saves.reversed().forEachIndexed { index, tag ->
+                SceneTreeData.apply(scene.create("root$index"), tag, syncOnly = false)
+            }
+            assertEquals(
+                listOf("start:pack:turret.node.kts:8:default", "start:pack:turret.node.kts:3:default"),
+                executor.events.filter { it.startsWith("start:") },
+            )
         }
     }
 

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.api.schema.published
 import ru.hollowhorizon.hollowengine.common.events.factory.post
@@ -122,10 +123,13 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             require(id !in entries) { "Duplicate component ID: $id" }
             val wasIsolated = isolatesChildren
             val entry = ComponentEntry(owner, id, this, value, enabled, persistent, unknown)
+            if (value is Component) entry.bind()
             entries[id] = entry
             val failures = SceneFailures()
+            val batch = owner.scene.extensionOrNull<ComponentLoad>()
+            if (batch != null && (value is Component || value is NodeScriptComponent)) batch.stage(entry)
             changed(id, ComponentChange.Added, persistent)
-            if (failures.capture { entry.lifecycle?.attach(owner, id) }) entry.refresh(owner.isActive, failures)
+            if (!entry.waitingForLoad && failures.capture { entry.attach() }) entry.refresh(owner.isActive, failures)
             updateTemplateIsolation(wasIsolated, failures)
             try {
                 failures.throwIfAny()
@@ -150,7 +154,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         if (value is Component && value !== entry.input) value.requireDetached()
         val binding = entry.binding
         if (binding != null) {
-            binding.replaceInput(value as GeneratedAccess, value.takeIf { persist && entry.persistent })
+            binding.replaceInput(value as GeneratedAccess, value.takeIf { it !is Component && persist && entry.persistent })
         } else replaceUnbound(entry, value, persist)
     }
 
@@ -170,26 +174,41 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         }
     }
 
+    fun publishFields(entry: ComponentEntry, change: ComponentChange) {
+        owner.scene.defer {
+            if (contains(entry)) owner.scene.mutate {
+                notifyValueChange(entry, isolatesChildren, entry.persistent, change)
+            }
+        }
+    }
+
     fun mutateBound(
         entry: ComponentEntry, saved: Any?, change: ComponentChange,
         inputChanged: Boolean, mutation: () -> Unit,
-    ) = owner.scene.mutate {
-        val id = entry.id
-        val wasIsolated = isolatesChildren
-        val persistedBefore = if (entry.persistent) entry.saved else null
-        val persisted = if (entry.persistent && saved != null) published(saved) else persistedBefore
-        val persistChanged = persistedBefore != persisted
-        mutation()
-        entry.persistedData = persisted
-        if (inputChanged) {
-            entry.invalidatePublication()
-            entry.drivenData = null
-            notifyValueChange(entry, wasIsolated, persistChanged, change)
-        } else if (persistChanged) {
-            changed(id, change, true)
+    ) {
+        if (entry.input is Component) {
+            mutation()
+            publishFields(entry, change)
+            return
         }
-        if (persistChanged && owner is SceneObject && entry.input is ChildOf) {
-            owner.scene.defer { SceneConstraintSolver.onConstraintMutated(owner) }
+        owner.scene.mutate {
+            val id = entry.id
+            val wasIsolated = isolatesChildren
+            val persistedBefore = if (entry.persistent) entry.saved else null
+            val persisted = if (entry.persistent && saved != null) published(saved) else persistedBefore
+            val persistChanged = persistedBefore != persisted
+            mutation()
+            entry.persistedData = persisted
+            if (inputChanged) {
+                entry.invalidatePublication()
+                entry.drivenData = null
+                notifyValueChange(entry, wasIsolated, persistChanged, change)
+            } else if (persistChanged) {
+                changed(id, change, true)
+            }
+            if (persistChanged && owner is SceneObject && entry.input is ChildOf) {
+                owner.scene.defer { SceneConstraintSolver.onConstraintMutated(owner) }
+            }
         }
     }
 
@@ -207,11 +226,10 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         if (replaced && (entry.lifecycle === current || current is Component)) {
             val wasEnabled = entry.enabled
             entry.finish(failures)
-            entry.replaceInput(value)
-            entry.lifecycle = owner.scene.context.createLifecycle(owner, id, value)
+            entry.replaceUnbound(value)
             entry.enabled = wasEnabled
             changed(id, ComponentChange.Replaced, bumpSceneRevision)
-            if (failures.capture { entry.lifecycle?.attach(owner, id) }) {
+            if (failures.capture { entry.attach() }) {
                 entry.refresh(owner.isActive, failures)
             } else {
                 entry.enabled = false

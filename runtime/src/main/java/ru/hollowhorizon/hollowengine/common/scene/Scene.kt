@@ -256,10 +256,24 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> extensionOrNull(type: KClass<T>): T? = extensions?.get(type) as T?
 
+    private fun extensionMap() = extensions ?: HashMap<KClass<*>, Any>().also { extensions = it }
+
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> extension(type: KClass<T>, create: () -> T): T {
-        val map = extensions ?: HashMap<KClass<*>, Any>().also { extensions = it }
+        val map = extensionMap()
         return map.getOrPut(type, create) as T
+    }
+
+    internal fun <R> withExtension(value: Any, block: () -> R): R {
+        val type = value::class
+        val map = extensionMap()
+        check(type !in map) { "Scene extension already registered: $type" }
+        map[type] = value
+        try {
+            return block()
+        } finally {
+            map.remove(type)
+        }
     }
 
     override fun close() = mutate {
@@ -461,11 +475,6 @@ inline fun <reified T : Any> Scene.extensionOrNull(): T? = extensionOrNull(T::cl
 inline fun <reified T : Any> Scene.extension(noinline create: () -> T): T = extension(T::class, create)
 
 fun SceneContext.createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? {
-    if (value is Component) {
-        value.bindOwner(owner, id)
-        if (!runsLifecycles) return null
-        return ComponentCallbacks(value, ComponentRuntimeRegistry.create(owner, id, value))
-    }
     if (!runsLifecycles) return null
     return (value as? ComponentLifecycle) ?: (value as? ComponentBehavior)?.bind(owner, id)
     ?: ComponentRuntimeRegistry.create(owner, id, value)

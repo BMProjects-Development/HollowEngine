@@ -6,15 +6,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.UseSerializers
 import net.minecraft.nbt.CompoundTag
-import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.NbtIo
 import net.minecraft.nbt.SnbtPrinterTagVisitor
 import net.minecraft.nbt.Tag
 import net.minecraft.nbt.TagParser
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.scene.migration.LegacySceneTreeMigration
-import ru.hollowhorizon.hollowengine.common.scene.migration.upgradeLegacyMounts
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
@@ -95,7 +92,10 @@ class ScenePrefab private constructor(
         return SceneEdit.Branch(owner.address, id, null, branch)
     }
 
-    internal fun applyTo(owner: SceneObject, syncOnly: Boolean, preserveIds: Boolean = false) {
+    internal fun applyTo(owner: SceneObject, syncOnly: Boolean, preserveIds: Boolean = false) =
+        owner.scene.loadComponents { applyResource(owner, syncOnly, preserveIds) }
+
+    private fun applyResource(owner: SceneObject, syncOnly: Boolean, preserveIds: Boolean) {
         if (preserveIds && base != null) {
             PrefabEvaluator.mountForEditing(owner, this)
             return
@@ -155,15 +155,8 @@ class ScenePrefab private constructor(
         }
 
         internal fun readTag(tag: CompoundTag): ScenePrefab {
-            if (!tag.contains("ops") && tag.contains("contents", Tag.TAG_COMPOUND.toInt())) {
-                return LegacySceneTreeMigration.readLegacyPrefab(tag)
-            }
-            val upgraded = (tag["ops"] as? ListTag)?.upgradeLegacyMounts()
-            val current = if (upgraded == null) tag else CompoundTag().apply {
-                for (key in tag.allKeys) put(key, checkNotNull(tag[key]))
-                put("ops", upgraded)
-            }
-            return NBTFormat.deserialize(serializer(), current)
+            require(tag.allKeys.all { it == "base" || it == "ops" }) { "Unsupported prefab format" }
+            return NBTFormat.deserialize(serializer(), tag)
         }
 
         fun capture(owner: SceneObject): ScenePrefab {
@@ -171,7 +164,6 @@ class ScenePrefab private constructor(
             val baseLocation = owner.sceneSource?.location
             val ops = SceneTreeData.captureOps(
                 owner = owner,
-                syncOnly = false,
                 includePendingSourceOps = true,
             )
             return ScenePrefab(baseLocation, SceneAddressRewriter.normalizeInternalAddresses(owner, ops))

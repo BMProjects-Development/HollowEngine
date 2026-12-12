@@ -19,7 +19,29 @@ internal class ComponentEntry(
     private var publication: Any? = null
     var binding: ComponentBinding? = null
         private set
-    var lifecycle = owner.scene.context.createLifecycle(owner, id, initial)
+    private var component: Component? = null
+    var lifecycle = prepare(initial)
+        private set
+
+    private fun prepare(value: Any): ComponentLifecycle? {
+        component = value as? Component
+        component?.bindOwner(owner, id)
+        if (!owner.scene.context.runsLifecycles) component = null
+        return owner.scene.context.createLifecycle(owner, id, value)
+    }
+
+    var waitingForLoad = false
+
+    fun attach() {
+        lifecycle?.attach(owner, id)
+        component?.awake()
+    }
+
+    fun replaceUnbound(value: Any) {
+        replaceInput(value)
+        lifecycle = prepare(value)
+    }
+
     var persistedData: Any? = null
     var persistedEnabled: Boolean? = null
     var drivenData: EvaluatedComponent<Any>? = null
@@ -44,7 +66,7 @@ internal class ComponentEntry(
     val data get() = if (binding == null) stored else drivenData?.output ?: publishInput()
 
     private fun publishInput(): Any {
-        if (binding == null) return stored
+        if (binding == null || stored is Component) return stored
         return publication ?: published(stored).also { publication = it }
     }
 
@@ -52,7 +74,7 @@ internal class ComponentEntry(
         binding?.let { return it }
         val value = input as? GeneratedAccess ?: return null
         if (unknown || value is Updatable<*> || value is ComponentLifecycle) return null
-        val live = SnapshotMode.OWNED.node(value)
+        val live = if (value is Component) value else SnapshotMode.OWNED.node(value)
         val result = ComponentBinding(this, live)
         stored = live
         publication = value
@@ -74,6 +96,7 @@ internal class ComponentEntry(
     var active = false
 
     fun refresh(ownerActive: Boolean, failures: SceneFailures) {
+        if (waitingForLoad) return
         val next = enabled && ownerActive
         if (active == next) return
         active = next
@@ -83,6 +106,7 @@ internal class ComponentEntry(
         } else {
             owner.scene.trackActiveComponent(type, owner, id)
             if (!failures.capture {
+                component?.enableComponent()
                 lifecycle?.activate()
                 context.onComponentStateChanged(owner, id, data, ComponentActivity.ACTIVE)
             }) {
@@ -96,12 +120,14 @@ internal class ComponentEntry(
     private fun suspend(context: SceneContext, failures: SceneFailures) {
         owner.scene.untrackActiveComponent(type, owner, id)
         failures.capture { lifecycle?.suspend() }
+        failures.capture { component?.disableComponent() }
         failures.capture { context.onComponentStateChanged(owner, id, data, ComponentActivity.SUSPENDED) }
     }
 
     fun finish(failures: SceneFailures) {
         refresh(false, failures)
         failures.capture { lifecycle?.remove() }
+        failures.capture { component?.destroyComponent() }
         failures.capture { owner.scene.context.onComponentStateChanged(owner, id, data, ComponentActivity.REMOVED) }
     }
 }

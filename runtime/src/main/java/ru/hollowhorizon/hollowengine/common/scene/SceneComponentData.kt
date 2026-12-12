@@ -3,11 +3,22 @@ package ru.hollowhorizon.hollowengine.common.scene
 import kotlinx.serialization.KSerializer
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
+import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
+import ru.hollowhorizon.hollowengine.api.schema.schema
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import java.util.UUID
+
+internal enum class ComponentProjection {
+    CONFIGURATION, WORLD, NETWORK;
+
+    companion object {
+        fun snapshot(syncOnly: Boolean) = if (syncOnly) NETWORK else WORLD
+    }
+}
 
 /** The saved and tracked form of an owner's components. */
 internal object SceneComponentData {
@@ -25,8 +36,8 @@ internal object SceneComponentData {
     fun write(owner: ComponentOwner, syncOnly: Boolean = false) = CompoundTag().apply {
         for ((id, value) in owner.persistedComponents()) {
             val persisted = if (!syncOnly) owner.componentLifecycle(id)?.onSerialize(value) ?: value else value
-            if (owner is SceneObject && owner.isUnchangedDefault(id, persisted)) continue
-            encode(persisted, owner.persistedComponentEnabled(id), syncOnly)?.let { put(id.toString(), it) }
+            if (persisted !is Component && owner is SceneObject && owner.isUnchangedDefault(id, persisted)) continue
+            encode(persisted, owner.persistedComponentEnabled(id), ComponentProjection.snapshot(syncOnly))?.let { put(id.toString(), it) }
         }
     }
 
@@ -43,7 +54,7 @@ internal object SceneComponentData {
         tag: CompoundTag,
         syncOnly: Boolean,
         removedDefaults: Set<UUID> = emptySet(),
-    ) {
+    ) = owner.scene.loadComponents {
         if (owner is SceneObject) {
             owner.applyRemovedDefaults(removedDefaults) { id ->
                 !syncOnly || owner.defaultComponents?.get(id)?.value?.let(::synced) != false
@@ -79,6 +90,27 @@ internal object SceneComponentData {
         val type = ComponentDescriptorRegistry.descriptorOrNull(key) ?: return false
         if (syncOnly && type.syncPolicy != ComponentSyncPolicy.SYNC) return false
         val data = tag.get("data") ?: return false
+        if (type.serializer is ComponentCodec<*> && (syncOnly || tag.contains("state"))) {
+            if (data !is CompoundTag) return false
+            val previous = owner.component(id)
+            val existing = previous?.takeUnless { replace && it is Unresolved }
+            if (existing != null && existing::class != type.value) return false
+            val component = (existing ?: type.create()) as Component
+            if (!owner.accepts(component)) return false
+            val schema = component.schema()
+            val codec = if (syncOnly) schema.syncCodec else schema.stateCodec
+            codec.restore(component, data)
+            val section = if (syncOnly) null else tag.getCompound("state")
+            val enabled = tag.getBoolean("enabled")
+            owner.scene.loadComponents {
+                if (existing == null) {
+                    if (previous != null) owner.detach(id)
+                    owner.attach(component, id, enabled)
+                } else if (owner.componentEnabled(id) != enabled) owner.setComponentEnabled(id, enabled)
+                if (section != null) owner.scene.extensionOrNull<ComponentLoad>()?.restore(component, section)
+            }
+            return true
+        }
         val value = runCatching { NBTFormat.deserialize(type.serializer, data) }.getOrNull() ?: return false
         if (!owner.accepts(value)) return false
         val current = owner.persistedComponent(id)
@@ -140,14 +172,42 @@ internal object SceneComponentData {
     fun synced(value: Any): Boolean =
         ComponentDescriptorRegistry.descriptorOrNull(value::class)?.syncPolicy == ComponentSyncPolicy.SYNC
 
-    fun syncedEntry(tag: CompoundTag): Boolean =
-        ResourceLocation.tryParse(tag.getString("type"))
-            ?.let(ComponentDescriptorRegistry::descriptorOrNull)?.syncPolicy == ComponentSyncPolicy.SYNC
+    /** Unresolved operations may have come from a world save or the resource editor. */
+    fun forNetwork(tag: CompoundTag): CompoundTag? {
+        val key = ResourceLocation.tryParse(tag.getString("type")) ?: return null
+        val type = ComponentDescriptorRegistry.descriptorOrNull(key) ?: return null
+        if (type.syncPolicy != ComponentSyncPolicy.SYNC) return null
+        if (type.serializer !is ComponentCodec<*>) return tag
+        val data = tag.getCompound("data")
+        val filtered = CompoundTag()
+        for (field in ComponentSchema.forClass(type.value.java).synced) {
+            data.get(field.key)?.let { filtered.put(field.key, it.copy()) }
+        }
+        return CompoundTag().apply {
+            putString("type", key.toString())
+            putBoolean("enabled", tag.getBoolean("enabled"))
+            put("data", filtered)
+        }
+    }
 
-    fun encode(value: Any, enabled: Boolean, syncOnly: Boolean = false): CompoundTag? {
+    fun encode(value: Any, enabled: Boolean, syncOnly: Boolean = false): CompoundTag? =
+        encode(value, enabled, if (syncOnly) ComponentProjection.NETWORK else ComponentProjection.CONFIGURATION)
+
+    fun encode(value: Any, enabled: Boolean, projection: ComponentProjection): CompoundTag? {
+        val syncOnly = projection == ComponentProjection.NETWORK
         if (value is Unresolved) return if (syncOnly) null else value.raw.copy()
         val type = ComponentDescriptorRegistry.descriptorOrNull(value::class) ?: return null
         if (syncOnly && type.syncPolicy != ComponentSyncPolicy.SYNC) return null
+        if (value is Component && projection != ComponentProjection.CONFIGURATION) {
+            val schema = value.schema()
+            val codec = if (syncOnly) schema.syncCodec else schema.stateCodec
+            return CompoundTag().apply {
+                putString("type", type.id.toString())
+                putBoolean("enabled", enabled)
+                put("data", codec.save(value))
+                if (!syncOnly) put("state", value.saveSection())
+            }
+        }
         @Suppress("UNCHECKED_CAST")
         val serializer = type.serializer as KSerializer<Any>
         val format = if (value is VfxNodeSpec) {

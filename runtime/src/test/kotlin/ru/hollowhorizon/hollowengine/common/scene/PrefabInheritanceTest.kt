@@ -22,7 +22,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.scene.migration.LegacySceneTreeMigration
 import ru.hollowhorizon.hollowengine.common.models.ItemSlot
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
@@ -35,7 +34,6 @@ import ru.hollowhorizon.hollowengine.common.models.assetMeshComponentId
 import ru.hollowhorizon.hollowengine.common.models.hasModelArmature
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.io.ByteArrayOutputStream
 import java.util.UUID
@@ -416,14 +414,14 @@ class PrefabInheritanceTest {
     }
 
     @Test
-    fun `old mounted prefab can change source and move with child overrides before reopening`() {
-        val sourceA = SceneSource("$namespace:legacy_source")
+    fun `mounted prefab can change source and move with child overrides before reopening`() {
+        val sourceA = SceneSource("$namespace:initial_source")
         val sourceB = SceneSource("$namespace:replacement_source")
         stored[sourceA.location.rl] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Part")))
         stored[sourceB.location.rl] = ScenePrefab.of(
             ops = listOf(PrefabOp.AddNode(name = "Part"), PrefabOp.AddNode(name = "Replacement")),
         )
-        val fixture = assertNotNull(javaClass.getResourceAsStream("/prefabs/legacy-mount.prefab")).use { it.readBytes() }
+        val fixture = assertNotNull(javaClass.getResourceAsStream("/prefabs/mount.prefab")).use { it.readBytes() }
         val socketId = UUID(1L, 2L)
         val saved = HollowIdePrefabDocument(fixture).use { doc ->
             assertNull(doc.error)
@@ -732,7 +730,7 @@ class PrefabInheritanceTest {
     }
 
     @Test
-    fun `SceneEdit Source and SceneTreeData round-trip single source and read legacy compound source`() {
+    fun `SceneEdit Source and SceneTreeData round-trip single source`() {
         val aId = "$namespace:src_a".rl
         val bId = "$namespace:src_b".rl
         stored[aId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "PartA")))
@@ -762,11 +760,5 @@ class PrefabInheritanceTest {
             assertEquals(SceneSource(aId.toString()), prop.sceneSource)
             assertNotNull(prop.importedChild(ScenePathSegment("PartA")))
         }
-
-        // Legacy compound { source: { location: "..." } } still deserializes via LegacySceneTreeMigration.readSource.
-        val legacySourceTag = CompoundTag().apply {
-            put("source", CompoundTag().apply { putString("location", bId.toString()) })
-        }
-        assertEquals(SceneSource(bId.toString()), LegacySceneTreeMigration.readSource(legacySourceTag))
     }
 }

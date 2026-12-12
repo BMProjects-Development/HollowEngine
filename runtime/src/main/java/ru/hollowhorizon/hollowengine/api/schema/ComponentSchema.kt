@@ -1,7 +1,11 @@
 package ru.hollowhorizon.hollowengine.api.schema
 
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.serializer
 import ru.hollowhorizon.hollowengine.common.scene.ComponentValue
 import ru.hollowhorizon.hollowengine.common.scene.SourceValue
+import java.lang.invoke.MethodHandles
+import java.lang.invoke.MethodType
 import kotlin.reflect.KProperty1
 
 /** Marker added to data classes by the FIR plugin, also available in the scripting IDE. */
@@ -13,10 +17,14 @@ interface GeneratedAccess {
     fun heValue(index: Int): ComponentValue<Any?>
     fun heRead(index: Int): Any? = heValue(index).exact
     fun heWrite(index: Int, value: Any?) = heValue(index).replaceExact(value)
-    fun heSnapshot(mode: SnapshotMode): GeneratedAccess
-    fun heCopy(source: SchemaValues): Any
     fun heBinding(): SchemaBinding?
     fun heBind(binding: SchemaBinding?)
+}
+
+/** Only values nested in a component and data specs may be copied. */
+interface GeneratedData : GeneratedAccess {
+    fun heSnapshot(mode: SnapshotMode): GeneratedAccess
+    fun heCopy(source: SchemaValues): Any
 }
 
 fun interface SchemaValues {
@@ -39,24 +47,36 @@ data class SchemaField(
     val mutable: Boolean,
     val serialized: Boolean,
     val synced: Boolean,
+    val persistent: Boolean,
+    val codec: KSerializer<Any?>?,
 )
 
 class SchemaBuilder internal constructor() {
     internal val fields = mutableListOf<SchemaField>()
 
-    fun field(name: String, key: String, mutable: Boolean, serialized: Boolean, synced: Boolean) {
-        fields += SchemaField(fields.size, name, key, mutable, serialized, synced)
+    fun field(
+        name: String, key: String, mutable: Boolean, serialized: Boolean, synced: Boolean,
+        persistent: Boolean, codec: KSerializer<Any?>?,
+    ) {
+        fields += SchemaField(fields.size, name, key, mutable, serialized, synced, persistent, codec)
     }
 }
+
+@Suppress("UNCHECKED_CAST", "unused")
+inline fun <reified T> fieldCodec(): KSerializer<Any?> = serializer<T>() as KSerializer<Any?>
 
 /** Per-class metadata. No global class-keyed registry keeps unloaded addon classes alive. */
 class ComponentSchema private constructor(val fields: List<SchemaField>) {
     private val byKey = fields.filter { it.serialized }.associateBy { it.key }
     private val byName = fields.associateBy { it.name }
+    val configuration = fields.filter { it.serialized }
+    val persistent = fields.filter { it.persistent }
+    internal val stateCodec by lazy { ComponentCodec<Any>("ComponentState", persistent) }
     val synced = fields.filter { it.synced }.sortedBy { it.key }
+    internal val syncCodec by lazy { ComponentCodec<Any>("ComponentSync", synced) }
 
     init {
-        require(byKey.size == fields.count { it.serialized }) { "Duplicate serialized field in $fields" }
+        require(fields.distinctBy { it.key }.size == fields.size) { "Duplicate field key in $fields" }
     }
 
     operator fun get(serialKey: String): SchemaField? = byKey[serialKey]
@@ -74,11 +94,20 @@ class ComponentSchema private constructor(val fields: List<SchemaField>) {
 
         fun of(value: Any): ComponentSchema? {
             if (value !is GeneratedAccess) return null
-            val slot = schemas.get(value.javaClass)
+            return of(value.javaClass, value::heDescribe)
+        }
+
+        fun forClass(type: Class<*>): ComponentSchema = of(type) { builder ->
+            val signature = MethodType.methodType(Void.TYPE, SchemaBuilder::class.java)
+            MethodHandles.publicLookup().findStatic(type, "heFields", signature).invoke(builder)
+        }
+
+        private fun of(type: Class<*>, describe: (SchemaBuilder) -> Unit): ComponentSchema {
+            val slot = schemas.get(type)
             return slot.schema ?: synchronized(slot) {
-                slot.schema ?: ComponentSchema(SchemaBuilder().also(value::heDescribe).fields.toList()).also {
-                        slot.schema = it
-                    }
+                slot.schema ?: ComponentSchema(SchemaBuilder().also(describe).fields.toList()).also {
+                    slot.schema = it
+                }
             }
         }
     }
