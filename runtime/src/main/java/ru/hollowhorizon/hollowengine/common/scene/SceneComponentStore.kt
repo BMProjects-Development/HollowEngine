@@ -147,6 +147,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         checkAttached()
         val entry = requireNotNull(entries[id]) { "Unknown component $id" }
         require(value::class == entry.type)
+        if (value is Component && value !== entry.input) value.requireDetached()
         val binding = entry.binding
         if (binding != null) {
             binding.replaceInput(value as GeneratedAccess, value.takeIf { persist && entry.persistent })
@@ -203,7 +204,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             true
         }
         val failures = SceneFailures()
-        if (replaced && entry.lifecycle === current) {
+        if (replaced && (entry.lifecycle === current || current is Component)) {
             val wasEnabled = entry.enabled
             entry.finish(failures)
             entry.replaceInput(value)

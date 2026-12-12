@@ -6,10 +6,10 @@ import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 
 /**
- * A script instance has run its body and is about to start: a node, a reload script or a startup script.
+ * A script is about to start. A retained node posts this once per activation.
  * Addons pick up the instances they work with here.
  *
- * @param scope lives exactly as long as the instance does.
+ * @param scope belongs to this activation.
  * @param entry what the instance was asked to start with, such as the stage named by `/hollowengine scripting run`.
  */
 class ScriptStartedEvent(

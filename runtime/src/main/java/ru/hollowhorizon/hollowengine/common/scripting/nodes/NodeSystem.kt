@@ -23,8 +23,7 @@ import kotlin.script.experimental.api.implicitReceivers
 internal fun NodeScript.persist(): CompoundTag {
     val serialization = SerializationContext(server, CompoundTag())
     onSaveHandlers.forEach { it(serialization) }
-    val savedSections = CompoundTag()
-    sections.forEach { (key, section) -> section.save()?.let { savedSections.put(key, it) } }
+    val savedSections = sections.save()
     return CompoundTag().apply {
         put(EXTRAS, serialization.tag)
         if (!savedSections.isEmpty) put(SECTIONS, savedSections)
@@ -78,24 +77,39 @@ internal fun buildNode(
         ScriptFailedEvent.post(ScriptFailedEvent(id))
     }.getOrNull() ?: return null
 
+    binding.finishDeclarations()
     return runCatching {
-        ScriptStartedEvent.post(ScriptStartedEvent(id, script, nodeScope, entry))
-
-        val sections = saved.getCompound(SECTIONS)
-        script.sections.forEach { (key, section) -> sections.get(key)?.let(section::load) }
+        script.announceActivation(entry, saved.getCompound(SECTIONS))
 
         extras?.let {
             val context = SerializationContext(server, it)
             script.onLoadHandlers.forEach { load -> load(context) }
         }
 
-        script.onStartHandlers.forEach { start -> nodeScope.launch { start() } }
+        script.awake()
+        script.enableNode()
         script
     }.onFailure {
         HollowEngine.LOGGER.error("Error while initializing $canonicalPath", it)
         nodeScope.cancel()
+        binding.stop.completion.invokeOnCompletion { script.destroyComponent() }
         ScriptFailedEvent.post(ScriptFailedEvent(id))
     }.getOrNull()
+}
+
+private fun NodeScript.announceActivation(entry: String?, initial: CompoundTag? = null) = sections.activate(initial) {
+    ScriptStartedEvent.post(ScriptStartedEvent(ScriptRegistry.parse(path), this, binding.scope, entry))
+}
+
+private fun NodeScript.enableNode() {
+    enableComponent()
+    onStartHandlers.forEach { start -> binding.scope.launch { start() } }
+}
+
+internal fun NodeScript.resumeNode(parent: CoroutineScope) {
+    binding.renew(parent)
+    announceActivation(null)
+    enableNode()
 }
 
 /**
