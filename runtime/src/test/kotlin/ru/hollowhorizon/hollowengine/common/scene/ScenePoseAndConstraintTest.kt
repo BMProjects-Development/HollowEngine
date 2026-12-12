@@ -103,8 +103,8 @@ class ScenePoseAndConstraintTest {
         Scene(SceneContext.SERVER).use { scene ->
             val parent = scene.create("parent").apply { persistedTransform.translate(1f, 0f, 0f) }
             val node = parent.create("box").apply { persistedTransform.translate(2f, 3f, 4f) }
-            val events = ArrayList<SceneChangedEvent.Kind>()
-            scene.onChanged.register { if (it.persistent) events += it.kind }
+            val events = ArrayList<SceneChangedEvent>()
+            scene.onChanged.register { if (it.persistent) events += it }
 
             node.localTransform.set(TrsTransformF().translate(9f, 8f, 7f))
             assertTrue(events.isEmpty())
@@ -122,7 +122,7 @@ class ScenePoseAndConstraintTest {
             }
 
             node.persistedTransform.translate(1f, 0f, 0f)
-            assertEquals(listOf(SceneChangedEvent.Kind.TRANSFORM), events)
+            assertTrue(events.single() is SceneChangedEvent.Transform)
             assertEquals(3f, node.localTransform.translation.x, 1e-5f)
             assertEquals(4f, node.worldTransform.m03, 1e-5f)
 

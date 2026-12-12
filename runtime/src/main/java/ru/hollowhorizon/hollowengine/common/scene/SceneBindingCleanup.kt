@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDesc
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import java.util.EnumMap
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Aggregated summary of bindings rehydrated, preserved, or pruned from one or more scenes after load/reload. */
@@ -146,18 +147,19 @@ object SceneBindingCleanup {
         if (node.sourceReady && !node.removedDefaults.isNullOrEmpty()) {
             val defaults = node.defaultComponents.orEmpty()
             val removed = node.removedDefaults!!
-            var pruned = 0
+            val pruned = linkedSetOf<UUID>()
             val iterator = removed.iterator()
             while (iterator.hasNext()) {
-                if (iterator.next() !in defaults) {
+                val id = iterator.next()
+                if (id !in defaults) {
                     iterator.remove()
-                    pruned++
+                    pruned += id
                 }
             }
-            if (pruned > 0) {
+            if (pruned.isNotEmpty()) {
                 if (removed.isEmpty()) node.removedDefaults = null
-                node.scene.notifyChanged(SceneChangedEvent.Kind.COMPONENT, persistent = node.isPersistent, node = node)
-                collector.recordRemovedDefaults(pruned)
+                node.removedDefaultsChanged { pruned }
+                collector.recordRemovedDefaults(pruned.size)
             }
         }
         for (child in node.children.toList()) {
@@ -174,7 +176,7 @@ object SceneBindingCleanup {
                 collector.recordOverride("$ownerLabel -> $pathLabel")
             }
             if (node.unresolvedOps == null) node.deferredSyncOnly = false
-            if (dropped.isNotEmpty()) node.scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = node.isPersistent, node = node)
+            if (dropped.isNotEmpty()) node.hierarchyChanged(node.isPersistent)
             return
         }
 
@@ -185,7 +187,7 @@ object SceneBindingCleanup {
                 collector.recordOverride(describeOverride(node, op.targetPath))
             }
             node.unresolvedOps = null
-            node.scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = node.isPersistent, node = node)
+            node.hierarchyChanged(node.isPersistent)
             return
         }
 

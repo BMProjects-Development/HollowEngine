@@ -12,11 +12,11 @@ import org.jetbrains.kotlin.ir.builders.declarations.addFunction
 import org.jetbrains.kotlin.ir.builders.declarations.addValueParameter
 import org.jetbrains.kotlin.ir.declarations.*
 import org.jetbrains.kotlin.ir.expressions.*
+import org.jetbrains.kotlin.ir.expressions.impl.IrThrowImpl
 import org.jetbrains.kotlin.ir.symbols.IrFieldSymbol
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
-import org.jetbrains.kotlin.ir.types.IrType
-import org.jetbrains.kotlin.ir.types.getClass
+import org.jetbrains.kotlin.ir.types.*
 import org.jetbrains.kotlin.ir.util.*
 import org.jetbrains.kotlin.ir.visitors.IrElementTransformerVoid
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
@@ -88,9 +88,12 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
     private val cell = cellType.getClass()!!
     private val read = cell.symbol.getSimpleFunction("read")!!
     private val write = cell.symbol.getSimpleFunction("write")!!
-    private val create = runtimeFunction("createComponentValue")
-    private val exact = runtimeFunction("readComponentValueExact")
-    private val bind = runtimeFunction("bindComponentValues")
+    private val create = requireNotNull(cell.primaryConstructor).symbol
+    private val exact = requireNotNull(cell.getPropertyGetter("exact"))
+    private val bind = requireNotNull(cell.getPropertySetter("binding"))
+    private val invalidIndex = context.finderForBuiltins()
+        .findClass(ClassId.topLevel(FqName("java.lang.IndexOutOfBoundsException")))!!
+        .owner.constructors.single { it.parameters.singleOrNull()?.type?.isInt() == true }.symbol
 
     private fun runtimeFunction(name: String): IrSimpleFunctionSymbol =
         context.finderForBuiltins().findFunctions(CallableId(FqName("$API.schema"), Name.identifier(name))).single()
@@ -186,12 +189,13 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
     }
 
     private fun newCell(storage: CellField, initial: IrExpression): IrExpression =
-        DeclarationIrBuilder(context, storage.field.symbol, initial.startOffset, initial.endOffset).irCall(create)
-            .apply {
+        DeclarationIrBuilder(context, storage.field.symbol, initial.startOffset, initial.endOffset).run {
+            irCallConstructor(create, listOf(context.irBuiltIns.anyNType)).apply {
                 arguments[0] = initial
-                arguments[1] = DeclarationIrBuilder(context, storage.field.symbol).irInt(storage.index)
-                arguments[2] = DeclarationIrBuilder(context, storage.field.symbol).irBoolean(storage.property.isVar)
+                arguments[1] = irInt(storage.index)
+                arguments[2] = irBoolean(storage.property.isVar)
             }
+        }
 
     private fun IrBuilderWithScope.rawValue(storage: CellField, value: IrExpression): IrExpression =
         irAs(irCall(exact).apply { arguments[0] = value }, storage.valueType)
@@ -206,9 +210,11 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
         }
         type.implement("heBind") { fn ->
             +irSetField(fn.receiver(), slot, irGet(fn.parameters[1]))
-            +irCall(bind).apply {
-                arguments[0] = fn.receiver()
-                arguments[1] = irGet(fn.parameters[1])
+            for (storage in fields) {
+                +irCall(bind).apply {
+                    arguments[0] = irGetField(fn.receiver(), storage.field)
+                    arguments[1] = irGet(fn.parameters[1])
+                }
             }
         }
         type.implement("heDescribe") { fn ->
@@ -237,6 +243,7 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
                 irGetField(fn.receiver(), fields[index].field)
             })
         }
+        generateSnapshot(component)
         type.implement("heCopy") { fn ->
             val source = fn.parameters[1]
             val get = source.type.getClass()!!.symbol.getSimpleFunction("value")!!
@@ -268,6 +275,75 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
         }
     }
 
+    private fun IrType?.snapshotKind(): String {
+        val klass = this?.getClass() ?: return "dynamic"
+        return when (klass.fqNameWhenAvailable?.asString()) {
+            in scalars -> "scalar"
+            in lists -> "list"
+            in sets -> "set"
+            in maps -> "map"
+            else -> when {
+                klass.kind == ClassKind.ENUM_CLASS -> "scalar"
+                klass.isData && klass.kind == ClassKind.CLASS && markers.any { klass.hasAnnotation(it) } -> "nested"
+                else -> "dynamic"
+            }
+        }
+    }
+
+    private fun IrBuilderWithScope.operation(type: IrType?): IrExpression {
+        val factory = runtimeFunction(type.snapshotKind() + "Snapshot")
+        val arguments = (type as? IrSimpleType)?.arguments.orEmpty()
+        return irCall(factory).also { call ->
+            for (index in call.arguments.indices) {
+                call.arguments[index] = operation(arguments.getOrNull(index)?.typeOrNull)
+            }
+        }
+    }
+
+    private fun generateSnapshot(component: ComponentClass) {
+        val (type, constructor, _, fields) = component
+        type.implement("heSnapshot") { fn ->
+            val mode = fn.parameters[1]
+            fun method(name: String) = mode.type.getClass()!!.symbol.getSimpleFunction(name)!!
+            val immutable = fields.all { !it.property.isVar && it.valueType.snapshotKind() == "scalar" }
+            if (immutable) {
+                +irIfThen(context.irBuiltIns.unitType, irCall(method("reuse")).apply {
+                    arguments[0] = irGet(mode)
+                    arguments[1] = fn.receiver()
+                }, irReturn(fn.receiver()))
+            }
+            val result = irCall(constructor.symbol)
+            for ((_, field, index, valueType) in fields) {
+                val exactValue = irCall(exact).apply { arguments[0] = irGetField(fn.receiver(), field) }
+                val value = when (val kind = valueType.snapshotKind()) {
+                    "scalar" -> exactValue
+                    "nested", "dynamic" -> irCall(method(kind)).apply {
+                        arguments[0] = irGet(mode)
+                        arguments[1] = exactValue
+                    }
+                    else -> {
+                        val plan = operation(valueType)
+                        val slot = type.addField("heSnapshot$index", plan.type).apply {
+                            isStatic = true
+                            isFinal = true
+                            initializer = irExprBody(plan)
+                        }
+                        irCall(plan.type.getClass()!!.symbol.getSimpleFunction("copy")!!).apply {
+                            arguments[0] = irGetField(null, slot)
+                            arguments[1] = irGet(mode)
+                            arguments[2] = exactValue
+                        }
+                    }
+                }
+                result.arguments[index] = irAs(value, valueType)
+            }
+            +irReturn(if (immutable) result else irCall(method("protect")).apply {
+                arguments[0] = irGet(mode)
+                arguments[1] = result
+            })
+        }
+    }
+
     private fun IrClass.implement(name: String, build: IrBlockBodyBuilder.(IrSimpleFunction) -> Unit) {
         val method = access.functions.single { it.name.asString() == name }
         val fn = addFunction(name, method.returnType)
@@ -283,11 +359,9 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
     ): IrExpression {
         val key = fn.parameters[1]
         val cases = indices.map { irBranch(irEquals(irGet(key), irInt(it)), expression(it)) }
-        val fail = access.symbol.getSimpleFunction("heInvalidIndex")!!
-        return irWhen(type, cases + irElseBranch(irCall(fail).apply {
-            arguments[0] = fn.receiver()
-            arguments[1] = irGet(key)
-        }))
+        val error = irCallConstructor(invalidIndex, emptyList()).apply { arguments[0] = irGet(key) }
+        val fail = IrThrowImpl(startOffset, endOffset, context.irBuiltIns.nothingType, error)
+        return irWhen(type, cases + irElseBranch(fail))
     }
 
     private fun IrSimpleFunction.receiver() = dispatchReceiverParameter!!.let {

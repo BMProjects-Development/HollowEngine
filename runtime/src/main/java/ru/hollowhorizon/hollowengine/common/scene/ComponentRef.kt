@@ -32,9 +32,7 @@ private fun <T> SourceValue<T>.requireSource(name: String): T = when (this) {
     SourceValue.Absent -> error("Component has no $name source")
 }
 
-class ComponentRef<T : Any> internal constructor(private val state: ManagedComponent) {
-    val owner get() = state.owner
-    val id get() = state.id
+class ComponentRef<T : Any> internal constructor(private val state: ComponentBinding) : ComponentHandle by state.entry {
     val data: SceneValue<T> = ComponentPathValue(state, SchemaPath())
     val enabled: SceneValue<Boolean> = ComponentEnabled(state)
 
@@ -73,27 +71,24 @@ fun <T : Any, V> SceneValue<T>.child(property: KProperty1<T, V>): SceneValue<V> 
 }
 
 inline fun <reified T : Any> ComponentOwner.componentRef(id: UUID): ComponentRef<T>? =
-    if (component(id) is T) findManagedRef(id) else null
+    referenceStore()?.reference(id, T::class.javaObjectType)
 
 @PublishedApi
-internal fun <T : Any> ComponentOwner.findManagedRef(id: UUID): ComponentRef<T>? {
-    val store = when (this) {
-        is SceneObject -> componentSet
-        is Scene -> componentSet
-        else -> return null
-    }
-    return store.managed(id)?.let { ComponentRef(it) }
+internal fun ComponentOwner.referenceStore(): SceneComponentStore? = when (this) {
+    is SceneObject -> componentState
+    is Scene -> componentSet
+    else -> null
 }
 
 inline fun <reified T : Any> ComponentOwner.componentRefs(): List<ComponentRef<T>> =
-    components.keys.mapNotNull { componentRef<T>(it) }
+    referenceStore()?.references(T::class.javaObjectType).orEmpty()
 
 inline fun <reified T : Any> ComponentOwner.requireSingleComponent(): ComponentRef<T> =
     componentRefs<T>().single()
 
 @Suppress("UNCHECKED_CAST")
 private class ComponentPathValue<T>(
-    val state: ManagedComponent,
+    val state: ComponentBinding,
     val path: SchemaPath,
 ) : SceneValue<T> {
     private fun source(root: Any?): SourceValue<T> =
@@ -110,7 +105,7 @@ private class ComponentPathValue<T>(
     override fun setPersisted(value: T) = state.write(path, value, persist = true)
 }
 
-private class ComponentEnabled(private val state: ManagedComponent) : SceneValue<Boolean> {
+private class ComponentEnabled(private val state: ComponentBinding) : SceneValue<Boolean> {
     override val definition get() = state.definition()?.let { SourceValue.Present(it.enabled) } ?: SourceValue.Absent
     override val persisted get() = if (state.persisted() == null) SourceValue.Absent
         else SourceValue.Present(state.owner.persistedComponentEnabled(state.id))

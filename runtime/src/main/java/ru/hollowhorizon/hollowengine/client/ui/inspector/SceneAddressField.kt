@@ -213,7 +213,7 @@ private fun SceneAddressPopup(
         )
     }
     var query by remember(id) { mutableStateOf("") }
-    val sceneChanges = owner?.scene?.onChanged.observe { it.kind != SceneChangedEvent.Kind.TRANSFORM }
+    val sceneChanges = owner?.scene?.onChanged.observe { it !is SceneChangedEvent.Transform }
     val options = remember(owner, sceneChanges) {
         owner?.let(SceneAddressPicker::collectOptions).orEmpty()
     }

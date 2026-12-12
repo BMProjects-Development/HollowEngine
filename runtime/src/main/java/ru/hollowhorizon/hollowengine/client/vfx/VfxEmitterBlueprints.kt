@@ -50,7 +50,7 @@ internal class VfxEmitterBlueprints {
         unwatch()
         watchedScene = scene
         sceneSubscription = scene.onChanged.register { event ->
-            if (event.kind != SceneChangedEvent.Kind.TRANSFORM) dirty = true
+            if (event !is SceneChangedEvent.Transform) dirty = true
         }
     }
 

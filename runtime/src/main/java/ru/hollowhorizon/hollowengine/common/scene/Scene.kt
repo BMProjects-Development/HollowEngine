@@ -14,13 +14,19 @@ import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
 import ru.hollowhorizon.hollowengine.common.entities.EntityBodies
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
-import ru.hollowhorizon.hollowengine.common.events.factory.post
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.UUID
 import java.util.WeakHashMap
 import kotlin.collections.ArrayDeque
 import kotlin.reflect.KClass
+
+internal fun Entity.onSceneComponentChanged(type: KClass<*>) {
+    when (type) {
+        BodyComponent::class -> EntityBodies.onComponentsChanged(this)
+        CollidersComponent::class -> EntityColliders.forget(this)
+    }
+}
 
 /** Context supplied by the owning server, entity, preview, or another scene host. */
 interface SceneContext {
@@ -34,9 +40,7 @@ interface SceneContext {
     fun worldSpace(): SceneWorldSpace = SceneWorldSpace.IDENTITY
     fun resolveExternalScene(ownerId: UUID): SceneObject? = null
     fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) = Unit
-    fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) = Unit
-    fun onComponentChanged(owner: ComponentOwner, id: UUID, type: KClass<*>, snapshot: () -> Any) =
-        onComponentChanged(owner, id, snapshot())
+    fun onComponentChanged(component: ComponentHandle, change: ComponentChange) = Unit
 
     private open class ServerSceneContext(
         private val hostEntity: Entity? = null,
@@ -71,23 +75,11 @@ interface SceneContext {
         }
 
         override fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) {
-            notifyHostEntity(value)
+            hostEntity?.onSceneComponentChanged(value::class)
         }
 
-        override fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) {
-            notifyHostEntity(value)
-        }
-
-        override fun onComponentChanged(owner: ComponentOwner, id: UUID, type: KClass<*>, snapshot: () -> Any) {
-            if (hostEntity != null && (type == BodyComponent::class || type == CollidersComponent::class)) {
-                notifyHostEntity(snapshot())
-            }
-        }
-
-        private fun notifyHostEntity(value: Any) {
-            val host = hostEntity ?: return
-            if (value is BodyComponent) EntityBodies.onComponentsChanged(host)
-            if (value is CollidersComponent) EntityColliders.forget(host)
+        override fun onComponentChanged(component: ComponentHandle, change: ComponentChange) {
+            hostEntity?.onSceneComponentChanged(component.type)
         }
     }
 
@@ -101,7 +93,6 @@ interface SceneContext {
 
         private class DataSceneContext(override val side: LogicalSide) : SceneContext {
             override val runsLifecycles: Boolean get() = false
-            override fun onComponentChanged(owner: ComponentOwner, id: UUID, type: KClass<*>, snapshot: () -> Any) = Unit
         }
 
         fun data(side: LogicalSide): SceneContext = when (side) {
@@ -200,16 +191,6 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     /** Event stream fired when scene hierarchy, components, or persisted transforms change. */
     val onChanged = EventHandler<SceneChangedEvent>()
 
-    internal fun notifyChanged(
-        kind: SceneChangedEvent.Kind,
-        persistent: Boolean = true,
-        node: SceneObject? = null,
-        componentId: UUID? = null,
-        componentPaths: Set<List<String>> = emptySet(),
-    ) {
-        onChanged.post { SceneChangedEvent(this, kind, persistent, node, componentId, componentPaths) }
-    }
-
     internal fun syncExternalTransformParent() {
         val parent = transformParent ?: return
         val version = parent.version
@@ -260,7 +241,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         createObject(null, name, id, persistent = persistent).also {
             roots.add(it)
             rootSnapshot = null
-            notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = persistent, node = it)
+            it.hierarchyChanged(persistent)
         }
     }
 
@@ -285,7 +266,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         if (!isClosed) {
             isClosed = true
             untrackLive(this)
-            notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = true)
+            hierarchyChanged(true)
             val failures = SceneFailures()
             roots.toList().asReversed().forEach { it.removeInternal(failures) }
             roots.clear()
@@ -380,7 +361,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         if (parent == null) {
             if (roots.remove(node)) {
                 rootSnapshot = null
-                notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = node.isPersistent, node = node)
+                node.hierarchyChanged(node.isPersistent)
             }
         } else parent.forgetChild(node)
     }

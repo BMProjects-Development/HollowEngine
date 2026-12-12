@@ -209,7 +209,7 @@ internal class NodePoseDriver(
         unwatchHierarchy()
         watchedScene = scene
         hierarchySubscription = scene.onChanged.register { event ->
-            if (event.kind == SceneChangedEvent.Kind.HIERARCHY) {
+            if (event is SceneChangedEvent.Hierarchy) {
                 cachedPlainTarget = null
             }
         }

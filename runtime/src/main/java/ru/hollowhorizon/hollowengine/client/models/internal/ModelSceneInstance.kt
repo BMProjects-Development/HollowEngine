@@ -22,7 +22,7 @@ class ModelSceneInstance private constructor(
     private var authoredConstraintsApplied = false
     private var target: PoseTarget? = null
     private val hierarchySubscription: EventSubscription = root.scene.onChanged.register { event ->
-        if (event.kind == SceneChangedEvent.Kind.HIERARCHY) target = null
+        if (event is SceneChangedEvent.Hierarchy) target = null
     }
 
     /** Imported pose nodes in hierarchy order, including loader-generated transforms. */

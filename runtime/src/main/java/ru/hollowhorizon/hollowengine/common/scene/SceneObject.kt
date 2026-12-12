@@ -32,7 +32,8 @@ class SceneObject internal constructor(
 
     private var visibleChildren: List<SceneObject>? = null
     private var childIndex: SceneChildIndex? = null
-    private var componentState: SceneComponentStore? = null
+    internal var componentState: SceneComponentStore? = null
+        private set
     internal var observer: SceneObjectObserver? = null
         private set
     internal val componentSet: SceneComponentStore
@@ -68,7 +69,7 @@ class SceneObject internal constructor(
             checkAttached()
             if (enabledState == value) return@mutate
             enabledState = value
-            scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = false, node = this)
+            hierarchyChanged(false)
             val failures = SceneFailures()
             refreshActivity(failures)
             failures.throwIfAny()
@@ -103,7 +104,7 @@ class SceneObject internal constructor(
             checkAttached()
             if (localVisible == value) return@mutate
             localVisible = value
-            scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = isPersistent, node = this)
+            hierarchyChanged(isPersistent)
             if (physicalParent?.isVisible != false) notifyBranchVisibility()
         }
     override var isRemoved: Boolean = false
@@ -206,7 +207,7 @@ class SceneObject internal constructor(
         name = value
         occurrenceValue = 1
         index?.add(this)
-        scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = isPersistent, node = this)
+        hierarchyChanged(isPersistent)
     }
 
     fun create(name: String, id: UUID = UUID.randomUUID(), persistent: Boolean = true): SceneObject = scene.mutate {
@@ -389,7 +390,7 @@ class SceneObject internal constructor(
         }
         if (changed) {
             invalidateVisibleChildren()
-            scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = isPersistent, node = this)
+            hierarchyChanged(isPersistent)
         }
     }
 
@@ -449,7 +450,7 @@ class SceneObject internal constructor(
         val children = ownChildren ?: return
         if (children.remove(child)) {
             if (children.isEmpty()) ownChildren = null
-            scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = child.isPersistent, node = this)
+            hierarchyChanged(child.isPersistent)
             val logical = if (child.isSynthetic) null else logicalOwner()
             if (logical != null && child.isPersistent == logical.isPersistent) logical.childIndex?.remove(child)
             invalidateVisibleChildren()
@@ -495,7 +496,7 @@ class SceneObject internal constructor(
     private fun addChild(child: SceneObject) {
         val children = ownChildren ?: ArrayList<SceneObject>().also { ownChildren = it }
         children.add(child)
-        scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = child.isPersistent, node = this)
+        hierarchyChanged(child.isPersistent)
         val logical = if (child.isSynthetic) null else logicalOwner()
         if (logical != null && child.isPersistent == logical.isPersistent) logical.childIndex?.add(child)
         invalidateVisibleChildren()

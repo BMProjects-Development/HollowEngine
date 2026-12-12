@@ -25,6 +25,9 @@ class ComponentSchemaTest {
     data class Pose(var amount: Float = 0f, var label: String? = null)
 
     @SchemaType
+    data class Groups(val groups: Map<String, List<Pose?>?>)
+
+    @SchemaType
     data class Inventory(
         val poses: MutableList<Pose>,
         val names: MutableMap<String, String?>,
@@ -60,6 +63,64 @@ class ComponentSchemaTest {
     @AfterTest
     fun unregister() {
         ComponentDescriptorRegistry.unregisterDescriptor(key)
+    }
+
+    @Test
+    fun snapshotIsolatesNestedNullableCollectionsAndTheirElements() {
+        val pose = Pose(3f)
+        val original = Groups(mapOf("group" to listOf(null, pose), "empty" to null))
+        val snapshot = published(original) as Groups
+        val draft = detached(snapshot) as Groups
+        pose.amount = 9f
+        draft.groups.getValue("group")!![1]!!.amount = 7f
+        assertEquals(listOf(null, Pose(3f)), snapshot.groups["group"])
+        assertTrue(snapshot.groups.containsKey("empty"))
+        assertNull(snapshot.groups["empty"])
+        assertFailsWith<IllegalStateException> { snapshot.groups.getValue("group")!![1]!!.amount = 2f }
+    }
+
+    @Test
+    fun componentEventsPreserveOwnershipAndCommitPathsAfterLiveChanges() {
+        Scene(SceneContext.SERVER_DATA).use { scene ->
+            val changes = mutableListOf<SceneChangedEvent.Component>()
+            scene.onChanged.register { if (it is SceneChangedEvent.Component) changes += it }
+            val id = scene.attach(Behavior())
+            val ref = scene.requireSingleComponent<Behavior>()
+            ref.live.factor = 3f
+            ref[Behavior::factor].commit()
+            ref.enabled.current = false
+            scene.detach(id)
+            scene.attach(Behavior(), id)
+
+            assertEquals(6, changes.size)
+            assertTrue(changes.all { it.owner === scene && it.id == id })
+            assertEquals(ComponentChange.Added, changes.first().change)
+            val update = assertIs<ComponentChange.Properties>(changes[1].change)
+            assertEquals("weight", update.paths.single().fields.single().key)
+            assertFalse(changes[1].persistent)
+            assertEquals(update, changes[2].change)
+            assertTrue(changes[2].persistent)
+            assertEquals(ComponentChange.Enabled(false), changes[3].change)
+            assertEquals(ComponentChange.Removed, changes[4].change)
+            assertEquals(ComponentChange.Added, changes[5].change)
+            assertFailsWith<IllegalStateException> { ref.snapshot() }
+        }
+    }
+
+    @Test
+    fun prefabRemovalEventsReportChangedIdsWithoutLiveEntries() {
+        Scene(SceneContext.SERVER_DATA).use { scene ->
+            val node = scene.create("actor")
+            val first = UUID.randomUUID()
+            val second = UUID.randomUUID()
+            val events = mutableListOf<SceneChangedEvent.RemovedDefaults>()
+            scene.onChanged.register { if (it is SceneChangedEvent.RemovedDefaults) events += it }
+            node.applyRemovedDefaults(setOf(first, second)) { true }
+            node.applyRemovedDefaults(setOf(first)) { true }
+            node.applyRemovedDefaults(setOf(first)) { true }
+            assertEquals(listOf(setOf(first, second), setOf(second)), events.map { it.ids })
+            assertTrue(events.all { it.owner === node && it.persistent })
+        }
     }
 
     @Test
@@ -149,15 +210,15 @@ class ComponentSchemaTest {
         Scene(SceneContext.SERVER_DATA).use { scene ->
             val id = scene.attach(Behavior())
             val ref = scene.requireSingleComponent<Behavior>()
-            val changes = mutableListOf<SceneChangedEvent>()
-            scene.onChanged.register { changes += it }
+            val changes = mutableListOf<SceneChangedEvent.Component>()
+            scene.onChanged.register { if (it is SceneChangedEvent.Component) changes += it }
 
             ref.live.factor = 3f
             ref.live.factor = 3f
             ref.live.pose[Pose::amount].current = 4f
             assertEquals(listOf(setOf(listOf("weight")), setOf(listOf("pose", "amount"))),
-                changes.map { it.componentPaths })
-            assertTrue(changes.all { it.componentId == id && !it.persistent })
+                changes.map { assertIs<ComponentChange.Properties>(it.change).paths.mapTo(linkedSetOf()) { path -> path.keys } })
+            assertTrue(changes.all { it.id == id && !it.persistent })
             assertEquals(Behavior(), scene.persistedComponent(id))
         }
     }
@@ -238,11 +299,11 @@ class ComponentSchemaTest {
             node.attach(Sound(), persistent = false)
             val ref = node.requireSingleComponent<Sound>()
             val volume = ref[Sound::playback].child(SoundPlayback::volume)
-            val changes = mutableListOf<SceneChangedEvent>()
-            scene.onChanged.register { changes += it }
+            val changes = mutableListOf<SceneChangedEvent.Component>()
+            scene.onChanged.register { if (it is SceneChangedEvent.Component) changes += it }
             volume.current = 0.25f
             assertEquals(0.25f, ref.live.playback.volume)
-            assertEquals(setOf(listOf("playback", "volume")), changes.single().componentPaths)
+            assertEquals(setOf(listOf("playback", "volume")), assertIs<ComponentChange.Properties>(changes.single().change).paths.mapTo(linkedSetOf()) { it.keys })
             assertEquals(SourceValue.Absent, volume.persisted)
             assertFailsWith<IllegalStateException> { volume.commit() }
             assertFailsWith<IllegalStateException> { volume.reset() }
