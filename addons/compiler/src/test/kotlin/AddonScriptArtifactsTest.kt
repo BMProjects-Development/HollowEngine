@@ -30,6 +30,13 @@ class AddonScriptArtifactsTest {
         scripts.resolve("registry.kts").writeText(
             """
                 @file:SharedScript
+                import kotlinx.serialization.Serializable
+                import ru.hollowhorizon.hollowengine.api.SchemaType
+                import ru.hollowhorizon.hollowengine.api.Syncable
+
+                @Serializable @SchemaType
+                data class Level(@Syncable var factor: Float)
+
                 val entries = mutableListOf<String>()
                 fun register(entry: String) { entries += entry }
                 fun titles() = entries.joinToString(",")
@@ -38,6 +45,12 @@ class AddonScriptArtifactsTest {
         scripts.resolve("writer.cached.kts").writeText(
             """
                 @file:Import("registry.kts")
+                import ru.hollowhorizon.hollowengine.api.schema.*
+
+                val level = Level(0f)
+                level.set { factor = 1f }
+                check(level.schema().synced.single().key == "factor")
+                check(level.readExact(Level::factor) == 1f)
                 register("shipped")
                 output += titles()
             """.trimIndent(),

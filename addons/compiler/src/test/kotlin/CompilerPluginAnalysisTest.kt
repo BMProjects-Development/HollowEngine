@@ -144,6 +144,68 @@ class CompilerPluginAnalysisTest {
     }
 
     @Test
+    fun `script analysis and execution share generated component schema`() {
+        withEnvironment { environment ->
+            val code = """
+                import kotlinx.serialization.SerialName
+                import kotlinx.serialization.Serializable
+                import ru.hollowhorizon.hollowengine.api.Registerable
+                import ru.hollowhorizon.hollowengine.api.SchemaType
+                import ru.hollowhorizon.hollowengine.api.Syncable
+                import ru.hollowhorizon.hollowengine.api.schema.*
+                import ru.hollowhorizon.hollowengine.common.scene.get
+
+                @Serializable @SchemaType
+                data class State(var secret: Int)
+
+                @Serializable
+                @Registerable
+                @SerialName("test:script_component")
+                data class Behavior(@Syncable @SerialName("weight") var factor: Float, val state: State)
+
+                val behavior = Behavior(0.1f, State(4))
+                behavior.set { factor = 0.8f }
+                val factor = behavior[Behavior::factor]
+                check(factor === behavior[Behavior::factor])
+                factor.current = 0.9f
+                check(behavior.state.schema().fields.single().key == "secret")
+                check(behavior.readExact(Behavior::factor) == 0.9f)
+                check(behavior.copy().factor == 0.9f)
+                check(behavior.schema().synced.map { it.key } == listOf("weight"))
+                check(Behavior.serializer().descriptor.elementsCount == 2)
+            """.trimIndent()
+            val path = "schema.analysis.kts"
+            assertNoErrors(environment.analyzer.diagnostic(path, code))
+            environment.compiler.compile(path, code).getOrThrow().execute<Any>().getOrThrow()
+        }
+    }
+
+    @Test
+    fun `script schema rejects mutable values without an ownership contract`() {
+        withEnvironment { environment ->
+            val code = """
+                import ru.hollowhorizon.hollowengine.api.SchemaType
+
+                @SchemaType data class Leaf(val raw: StringBuilder)
+                @SchemaType data class Exposed(@JvmField val unsafeField: Int)
+                @SchemaType data class Root(
+                    var concrete: ArrayList<Int>,
+                    val elements: MutableList<Any>,
+                    val nested: Leaf
+                )
+            """.trimIndent()
+            val path = "invalid-schema.analysis.kts"
+            val diagnostics = environment.analyzer.diagnostic(path, code)
+            val message = diagnostics.toString()
+            for (name in listOf("concrete", "elements", "nested")) {
+                assertTrue("Cannot manage component property '$name'" in message, message)
+            }
+            assertTrue("Component property 'unsafeField' cannot expose its backing field" in message, message)
+            assertTrue(environment.compiler.compile(path, code).isFailure)
+        }
+    }
+
+    @Test
     fun `analysis exposes serialization generated declarations`() {
         withEnvironment { environment ->
             val code = """

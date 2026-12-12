@@ -110,7 +110,7 @@ internal fun SceneObject.resolveEditTarget(target: SceneAddress): SceneObject? {
 }
 
 internal fun SceneObject.editComponentData(id: UUID, syncOnly: Boolean): CompoundTag? =
-    component(id)?.let { SceneComponentData.encode(it, componentEnabled(id), syncOnly) }
+    persistedComponent(id)?.let { SceneComponentData.encode(it, persistedComponentEnabled(id), syncOnly) }
 
 internal fun SceneObject.editPoseData(): CompoundTag? =
     persistedTransformOrNull?.let(SceneTreeData::writePose)

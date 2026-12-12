@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import ru.hollowhorizon.hollowengine.api.schema.published
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.*
@@ -302,7 +303,7 @@ internal fun SceneObject.isUnchangedDefault(id: UUID, value: Any): Boolean {
 
 internal fun SceneObject.setDefaultComponent(id: UUID, value: Any, enabled: Boolean = true) {
     val map = defaultComponents ?: LinkedHashMap<UUID, DefaultComponent>().also { defaultComponents = it }
-    val baseline = if (value is Updatable<*>) value.trySnapshot() else value
+    val baseline = if (value is Updatable<*>) value.trySnapshot() else published(value)
     val nextDefault = DefaultComponent(baseline, enabled)
     val previousDefault = map.put(id, nextDefault)
     if (removedDefaults?.contains(id) == true) return

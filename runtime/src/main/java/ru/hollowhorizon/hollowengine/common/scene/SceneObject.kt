@@ -35,7 +35,7 @@ class SceneObject internal constructor(
     private var componentState: SceneComponentStore? = null
     internal var observer: SceneObjectObserver? = null
         private set
-    private val componentSet: SceneComponentStore
+    internal val componentSet: SceneComponentStore
         get() = componentState ?: SceneComponentStore(this).also { componentState = it }
 
     internal var sourceMount: SceneSourceMount? = sceneSource?.let { src ->

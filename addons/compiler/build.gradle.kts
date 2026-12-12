@@ -30,6 +30,9 @@ val ijPlatform = "261.25134.147"
 val ijJava = "261.25134.137"
 
 val runtimeProjectPath = ":runtime"
+kotlin.sourceSets.named("main") {
+    kotlin.srcDir("schema/src/main/kotlin")
+}
 val minecraftTestClasspath = project(runtimeProjectPath).configurations.named("compileClasspath").map { classpath ->
     classpath.filter { file -> listOf("org.jetbrains", "androidx", "io.insert-koin").none { file.path.contains(it) } }
 }
@@ -233,6 +236,8 @@ val verifyCompilerPluginPackaging = tasks.register("verifyCompilerPluginPackagin
 
     doLast {
         val registrarClasses = mapOf(
+            "ru.hollowhorizon.hollowengine.schema.compiler.SchemaPluginRegistrar" to
+                    "ru/hollowhorizon/hollowengine/schema/compiler/SchemaPluginRegistrar.class",
             "androidx.compose.compiler.plugins.kotlin.ComposePluginRegistrar" to
                     "androidx/compose/compiler/plugins/kotlin/ComposePluginRegistrar.class",
             "org.jetbrains.kotlinx.serialization.compiler.extensions.SerializationComponentRegistrar" to

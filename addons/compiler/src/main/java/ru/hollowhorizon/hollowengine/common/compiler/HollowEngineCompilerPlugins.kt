@@ -5,6 +5,7 @@ import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
 import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 import org.jetbrains.kotlinx.serialization.compiler.extensions.SerializationComponentRegistrar
 import ru.hollowhorizon.hollowengine.common.plugin.HollowEngineCompilerPlugin
+import ru.hollowhorizon.hollowengine.schema.compiler.SchemaPluginRegistrar
 
 /**
  * Creates the complete compiler-plugin set used by both script compilation and IDE analysis.
@@ -17,4 +18,5 @@ internal fun createHollowEngineCompilerPluginRegistrars(): List<CompilerPluginRe
     HollowEngineCompilerPlugin(),
     ComposePluginRegistrar(),
     SerializationComponentRegistrar(),
+    SchemaPluginRegistrar(),
 )

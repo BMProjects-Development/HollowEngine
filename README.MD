@@ -57,6 +57,7 @@ HollowEngine is a content creation engine for Minecraft. It combines Kotlin scri
 - `bootstrap-fabric/`: Fabric bootstrap implementation
 - `bootstrap-neoforge/`: NeoForge bootstrap implementation
 - `addons/compiler/`: scripting compiler addon
+- `addons/compiler/schema/`: Kotlin compiler plugin for component schemas
 - `addons/narrative/`: story graphs, dialogue, and cutscene addon
 
 ## Quick Start
@@ -79,6 +80,11 @@ Use the Gradle wrapper from the repository root:
 `build` also produces the development jar, and `buildAndCollect` copies it into `merged/`. It exposes engine classes (including `common.addons` and UI), the bridge, and bundled libraries directly on the compile classpath. Use it as `compileOnly` with Mojang/Parchment mappings and the Kotlin version used by HE. Install the regular universal jar in the game; the development jar is only for compilation.
 
 For an addon tied to a mod, use the [addon template](addons/template/README.md). Its entrypoint is compiled into the mod jar and HE activates it only when that mod is installed. Independent addons continue to use the separate format-3 jar.
+
+### IntelliJ IDEA
+
+> [!NOTE]
+> In IntelliJ IDEA 2026.1, calls such as `component.schema()` may be marked unresolved even when Gradle builds successfully. The editor loads only bundled K2 compiler plugins by default. To enable component schema support, open **Find Action** (`Ctrl+Shift+A` on Windows/Linux), select **Registry...**, turn off `kotlin.k2.only.bundled.compiler.plugins.enabled`, and reload the Gradle project. This setting applies to the whole IDE.
 
 ## License
 

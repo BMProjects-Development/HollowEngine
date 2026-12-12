@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.sounds
 
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import kotlin.math.max
 import net.minecraft.sounds.SoundSource as SoundCategory
@@ -79,6 +80,7 @@ enum class SoundCurve {
  * [inside] moves the fade within the areas, so the sound is gone at their edge rather than past it.
  */
 @Serializable
+@SchemaType
 data class SoundFalloff(
     @EditorName("$LANG.falloff.distance")
     @EditorDescription("$LANG.falloff.distance.hint")
@@ -115,6 +117,7 @@ private const val MIN_FALLOFF = 0.01f
  * rest changes as it plays.
  */
 @Serializable
+@SchemaType
 data class SoundPlayback(
     @EditorName("$LANG.repeat")
     @EditorNotAnimated

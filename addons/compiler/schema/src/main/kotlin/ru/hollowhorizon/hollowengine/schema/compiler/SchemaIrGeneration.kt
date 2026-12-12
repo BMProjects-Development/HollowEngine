@@ -1,0 +1,296 @@
+package ru.hollowhorizon.hollowengine.schema.compiler
+
+import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
+import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
+import org.jetbrains.kotlin.descriptors.ClassKind
+import org.jetbrains.kotlin.ir.IrElement
+import org.jetbrains.kotlin.ir.IrStatement
+import org.jetbrains.kotlin.ir.builders.*
+import org.jetbrains.kotlin.ir.builders.declarations.addField
+import org.jetbrains.kotlin.ir.builders.declarations.addFunction
+import org.jetbrains.kotlin.ir.builders.declarations.addValueParameter
+import org.jetbrains.kotlin.ir.declarations.*
+import org.jetbrains.kotlin.ir.expressions.*
+import org.jetbrains.kotlin.ir.symbols.IrFieldSymbol
+import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
+import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+import org.jetbrains.kotlin.ir.types.IrType
+import org.jetbrains.kotlin.ir.types.getClass
+import org.jetbrains.kotlin.ir.util.*
+import org.jetbrains.kotlin.ir.visitors.IrElementTransformerVoid
+import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
+import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
+import org.jetbrains.kotlin.ir.visitors.transformChildrenVoid
+import org.jetbrains.kotlin.name.CallableId
+import org.jetbrains.kotlin.name.ClassId
+import org.jetbrains.kotlin.name.FqName
+import org.jetbrains.kotlin.name.Name
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+internal class SchemaIrGeneration : IrGenerationExtension {
+    override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
+        val finder = pluginContext.finderForBuiltins()
+        val access = finder.findClass(ClassId.topLevel(FqName("$API.schema.GeneratedAccess"))) ?: return
+        val generator = AccessGenerator(pluginContext, access.owner)
+        val classes = mutableListOf<ComponentClass>()
+        moduleFragment.acceptChildrenVoid(object : IrVisitorVoid() {
+            override fun visitElement(element: IrElement) = element.acceptChildrenVoid(this)
+
+            override fun visitClass(declaration: IrClass) {
+                if (declaration.kind == ClassKind.CLASS && declaration.isData && declaration.annotations.any { annotation ->
+                        markers.any { annotation.isAnnotation(it) }
+                    }) ComponentClass.inspect(declaration)?.let(classes::add)
+                declaration.acceptChildrenVoid(this)
+            }
+        })
+        val fields = classes.flatMap { it.fields }.associateBy { it.field.symbol }
+        generator.lowerFields(moduleFragment, fields)
+        classes.forEach(generator::generate)
+    }
+}
+
+private data class CellField(val property: IrProperty, val field: IrField, val index: Int, val valueType: IrType)
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private data class ComponentClass(
+    val type: IrClass,
+    val constructor: IrConstructor,
+    val parameters: List<IrValueParameter>,
+    val fields: List<CellField>,
+) {
+    companion object {
+        fun inspect(type: IrClass): ComponentClass? {
+            val constructor = type.primaryConstructor ?: return null
+            val parameters = constructor.parameters.filter { it.kind == IrParameterKind.Regular }
+            val byName = type.properties.associateBy { it.name }
+            val fields = parameters.mapIndexed { index, parameter ->
+                val property = byName.getValue(parameter.name)
+                val field = requireNotNull(property.backingField)
+                CellField(property, field, index, field.type)
+            }
+            return ComponentClass(type, constructor, parameters, fields)
+        }
+    }
+}
+
+private val syncable = FqName("$API.Syncable")
+private val serialName = FqName("kotlinx.serialization.SerialName")
+private val transient = FqName("kotlinx.serialization.Transient")
+private const val SERIALIZATION_KEY = "org.jetbrains.kotlinx.serialization.compiler.fir.SerializationPluginKey"
+private const val SERIALIZATION_ORIGIN = "KOTLINX_SERIALIZATION"
+
+/** One indexed switch per operation. The serial key, not the switch index, is the stable identity. */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private class AccessGenerator(private val context: IrPluginContext, private val access: IrClass) {
+    private val bindingType = access.functions.single { it.name.asString() == "heBinding" }.returnType
+    private val cellType = access.functions.single { it.name.asString() == "heValue" }.returnType
+    private val cell = cellType.getClass()!!
+    private val read = cell.symbol.getSimpleFunction("read")!!
+    private val write = cell.symbol.getSimpleFunction("write")!!
+    private val create = runtimeFunction("createComponentValue")
+    private val exact = runtimeFunction("readComponentValueExact")
+    private val bind = runtimeFunction("bindComponentValues")
+
+    private fun runtimeFunction(name: String): IrSimpleFunctionSymbol =
+        context.finderForBuiltins().findFunctions(CallableId(FqName("$API.schema"), Name.identifier(name))).single()
+
+    fun lowerFields(module: IrModuleFragment, fields: Map<IrFieldSymbol, CellField>) {
+        val getters = fields.values.mapNotNull { storage ->
+            storage.property.getter?.symbol?.let { it to storage }
+        }.toMap()
+        for (storage in fields.values) {
+            storage.field.type = cellType
+            storage.field.isFinal = true
+        }
+        module.transformChildrenVoid(object : IrElementTransformerVoid() {
+            private var serializing = false
+            private var constructor: IrConstructor? = null
+
+            override fun visitSimpleFunction(declaration: IrSimpleFunction): IrStatement {
+                val before = serializing
+                val origin = declaration.origin as? IrDeclarationOrigin.GeneratedByPlugin
+                serializing =
+                    before || origin?.pluginId == SERIALIZATION_KEY || declaration.origin.name == SERIALIZATION_ORIGIN
+                return try {
+                    super.visitSimpleFunction(declaration)
+                } finally {
+                    serializing = before
+                }
+            }
+
+            override fun visitField(declaration: IrField): IrStatement {
+                super.visitField(declaration)
+                val storage = fields[declaration.symbol] ?: return declaration
+                declaration.initializer?.let { it.expression = newCell(storage, it.expression) }
+                return declaration
+            }
+
+            override fun visitConstructor(declaration: IrConstructor): IrStatement {
+                val before = constructor
+                constructor = declaration
+                return try {
+                    super.visitConstructor(declaration)
+                } finally {
+                    constructor = before
+                }
+            }
+
+            override fun visitGetField(expression: IrGetField): IrExpression {
+                expression.transformChildrenVoid(this)
+                val storage = fields[expression.symbol] ?: return expression
+                return DeclarationIrBuilder(
+                    context,
+                    storage.field.symbol,
+                    expression.startOffset,
+                    expression.endOffset
+                ).run {
+                    rawValue(storage, irGetField(expression.receiver, storage.field))
+                }
+            }
+
+            override fun visitCall(expression: IrCall): IrExpression {
+                expression.transformChildrenVoid(this)
+                if (!serializing) return expression
+                val storage = getters[expression.symbol] ?: return expression
+                return DeclarationIrBuilder(
+                    context,
+                    storage.field.symbol,
+                    expression.startOffset,
+                    expression.endOffset
+                ).run {
+                    rawValue(storage, irGetField(expression.dispatchReceiver, storage.field))
+                }
+            }
+
+            override fun visitSetField(expression: IrSetField): IrExpression {
+                expression.transformChildrenVoid(this)
+                val storage = fields[expression.symbol] ?: return expression
+                if (constructor?.parent === storage.field.parent) {
+                    expression.value = newCell(storage, expression.value)
+                    return expression
+                }
+                return DeclarationIrBuilder(
+                    context,
+                    storage.field.symbol,
+                    expression.startOffset,
+                    expression.endOffset
+                ).run {
+                    irCall(write).apply {
+                        arguments[0] = irGetField(expression.receiver, storage.field)
+                        arguments[1] = expression.value
+                    }
+                }
+            }
+        })
+    }
+
+    private fun newCell(storage: CellField, initial: IrExpression): IrExpression =
+        DeclarationIrBuilder(context, storage.field.symbol, initial.startOffset, initial.endOffset).irCall(create)
+            .apply {
+                arguments[0] = initial
+                arguments[1] = DeclarationIrBuilder(context, storage.field.symbol).irInt(storage.index)
+                arguments[2] = DeclarationIrBuilder(context, storage.field.symbol).irBoolean(storage.property.isVar)
+            }
+
+    private fun IrBuilderWithScope.rawValue(storage: CellField, value: IrExpression): IrExpression =
+        irAs(irCall(exact).apply { arguments[0] = value }, storage.valueType)
+
+    fun generate(component: ComponentClass) {
+        val (type, constructor, parameters, fields) = component
+        val slot = type.addField("heSchemaBinding", bindingType)
+        type.superTypes += access.defaultType
+
+        type.implement("heBinding") { fn ->
+            +irReturn(irGetField(fn.receiver(), slot))
+        }
+        type.implement("heBind") { fn ->
+            +irSetField(fn.receiver(), slot, irGet(fn.parameters[1]))
+            +irCall(bind).apply {
+                arguments[0] = fn.receiver()
+                arguments[1] = irGet(fn.parameters[1])
+            }
+        }
+        type.implement("heDescribe") { fn ->
+            val sink = fn.parameters[1]
+            val record = sink.type.getClass()!!.symbol.getSimpleFunction("field")!!
+            fields.forEach { (prop, field, index) ->
+                val key = prop.name.asString()
+                val annotations = prop.annotations + field.annotations + parameters[index].annotations
+                val alias =
+                    annotations.firstOrNull { it.isAnnotation(serialName) }?.arguments?.firstOrNull() as? IrConst
+                val serial = alias?.value as? String ?: key
+                val saved = annotations.none { it.isAnnotation(transient) }
+                val sync = saved && (type.hasAnnotation(syncable) || annotations.any { it.isAnnotation(syncable) })
+                +irCall(record).apply {
+                    arguments[0] = irGet(sink)
+                    arguments[1] = irString(key)
+                    arguments[2] = irString(serial)
+                    arguments[3] = irBoolean(prop.isVar)
+                    arguments[4] = irBoolean(saved)
+                    arguments[5] = irBoolean(sync)
+                }
+            }
+        }
+        type.implement("heValue") { fn ->
+            +irReturn(switch(fn, fields.indices, cellType) { index ->
+                irGetField(fn.receiver(), fields[index].field)
+            })
+        }
+        type.implement("heCopy") { fn ->
+            val source = fn.parameters[1]
+            val get = source.type.getClass()!!.symbol.getSimpleFunction("value")!!
+            val call = irCall(constructor.symbol)
+            fields.forEach { (_, _, index, valueType) ->
+                call.arguments[index] = irAs(irCall(get).apply {
+                    arguments[0] = irGet(source)
+                    arguments[1] = irInt(index)
+                }, valueType)
+            }
+            +irReturn(call)
+        }
+        for ((property, field, _, valueType) in fields) {
+            val getter = property.getter ?: continue
+            getter.origin = IrDeclarationOrigin.DEFINED
+            getter.body = DeclarationIrBuilder(context, getter.symbol).irBlockBody {
+                +irReturn(irAs(irCall(read).apply {
+                    arguments[0] = irGetField(getter.receiver(), field)
+                }, valueType))
+            }
+            val setter = property.setter ?: continue
+            setter.origin = IrDeclarationOrigin.DEFINED
+            setter.body = DeclarationIrBuilder(context, setter.symbol).irBlockBody {
+                +irCall(write).apply {
+                    arguments[0] = irGetField(setter.receiver(), field)
+                    arguments[1] = irGet(setter.parameters.last())
+                }
+            }
+        }
+    }
+
+    private fun IrClass.implement(name: String, build: IrBlockBodyBuilder.(IrSimpleFunction) -> Unit) {
+        val method = access.functions.single { it.name.asString() == name }
+        val fn = addFunction(name, method.returnType)
+        fn.overriddenSymbols = listOf(method.symbol)
+        method.parameters.filter { it.kind == IrParameterKind.Regular }.forEach {
+            fn.addValueParameter(it.name, it.type)
+        }
+        fn.body = DeclarationIrBuilder(context, fn.symbol).irBlockBody { build(fn) }
+    }
+
+    private fun IrBuilderWithScope.switch(
+        fn: IrSimpleFunction, indices: Iterable<Int>, type: IrType, expression: (Int) -> IrExpression,
+    ): IrExpression {
+        val key = fn.parameters[1]
+        val cases = indices.map { irBranch(irEquals(irGet(key), irInt(it)), expression(it)) }
+        val fail = access.symbol.getSimpleFunction("heInvalidIndex")!!
+        return irWhen(type, cases + irElseBranch(irCall(fail).apply {
+            arguments[0] = fn.receiver()
+            arguments[1] = irGet(key)
+        }))
+    }
+
+    private fun IrSimpleFunction.receiver() = dispatchReceiverParameter!!.let {
+        DeclarationIrBuilder(context, symbol).irGet(it)
+    }
+}
