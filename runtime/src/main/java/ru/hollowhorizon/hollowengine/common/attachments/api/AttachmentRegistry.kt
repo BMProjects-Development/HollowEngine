@@ -195,7 +195,7 @@ object AttachmentRegistry {
             val root = CompoundTag()
             root.putInt(VERSION_NBT, CURRENT_VERSION)
 
-            state.modelSceneData(syncOnly = false)?.let { root.put(MODEL_SCENE_NBT, it) }
+            state.savedScene()?.let { root.put(MODEL_SCENE_NBT, it) }
 
             state.dataOrNull?.takeUnless { it.isEmpty() }?.let {
                     root.put(DATA_NBT, it.save())
@@ -263,7 +263,7 @@ object AttachmentRegistry {
         if (source == null && cached == null) return
 
         val data = source?.dataOrNull ?: cached?.data
-        val scene = source?.modelSceneData(syncOnly = false) ?: cached?.modelScene
+        val scene = source?.savedScene() ?: cached?.modelScene
 
         val target = state(new)
         target.applyModelScene(scene, syncOnly = false)
@@ -289,7 +289,7 @@ object AttachmentRegistry {
 
     private fun cacheForTransfer(level: Level, uuid: UUID, state: HollowAttachments) {
         val data = state.dataOrNull?.takeUnless { it.isEmpty() }
-        val scene = state.modelSceneData(syncOnly = false)
+        val scene = state.savedScene()
         if (data == null && scene == null) sideState(level).pendingByEntityUuid.remove(uuid)
         else sideState(level).pendingByEntityUuid[uuid] = PendingTransfer(data, scene)
     }
@@ -374,7 +374,7 @@ object AttachmentRegistry {
         HollowAttachments(entity).also { restoreFromTransfer(entity.level(), entity.uuid, it) }
 
     private fun rebind(source: HollowAttachments, entity: Entity): HollowAttachments {
-        val scene = source.modelSceneData(syncOnly = false)
+        val scene = source.savedScene()
         source.scope.cancel()
         source.closeRuntime()
         return source.rebindTo(entity, scene)

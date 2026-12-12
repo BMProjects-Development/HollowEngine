@@ -1,12 +1,20 @@
 package ru.hollowhorizon.hollowengine.common.scripting.nodes
 
 import kotlinx.coroutines.*
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.server.MinecraftServer
+import ru.hollowhorizon.hollowengine.api.Local
+import ru.hollowhorizon.hollowengine.api.Persistent
+import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorInfo
+import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
+import ru.hollowhorizon.hollowengine.common.attachments.sync.syncedScriptFields
 import ru.hollowhorizon.hollowengine.common.coroutines.SingleThreadDispatcher
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -23,6 +31,28 @@ import kotlin.test.*
 
 class SceneNodeScriptTest {
     private val nodeScriptTypeId = "hollowengine:node_script".rl
+
+    class Wallet(path: String, binding: NodeBinding) : NodeScript(path, binding) {
+        @Persistent
+        @Syncable
+        @SerialName("balance")
+        var money = 0
+        @Persistent
+        var reputation = 1
+        @Syncable
+        var visible = true
+        var greeting = "Welcome"
+        @Local
+        private val token = "private"
+
+        init {
+            binding.onStop { money++ }
+            onSaveHandlers += {
+                it.tag.putString("token", token)
+                it.tag.putInt("beforeStop", money)
+            }
+        }
+    }
 
     private class FakeHandle(
         parentScope: CoroutineScope,
@@ -47,7 +77,7 @@ class SceneNodeScriptTest {
                 events += "stop:$canonicalPath"
             }
             if (holdCleanup != null) {
-                CoroutineScope(job + Dispatchers.Default).launch {
+                CoroutineScope(job + Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
                     try {
                         awaitCancellation()
                     } finally {
@@ -108,6 +138,7 @@ class SceneNodeScriptTest {
         private val dispatcher: SingleThreadDispatcher,
     ) : NodeScriptExecutor {
         val unavailableNamespaces = HashSet<String>()
+        var createNode: ((ComponentOwner, UUID, String) -> NodeScript)? = null
         val rejectedPaths = HashSet<String>()
         var hostReady = true
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -135,6 +166,13 @@ class SceneNodeScriptTest {
             entry: String?,
             compiled: CompiledScript?,
         ): RunningNodeHandle? {
+            createNode?.let { create ->
+                val node = create(owner, componentId, canonicalPath)
+                node.restoreFields(saved)
+                node.awake()
+                node.enableComponent()
+                return DefaultRunningNodeHandle(node, 2)
+            }
             if (canonicalPath in rejectedPaths) {
                 events += "reject:$canonicalPath"
                 return null
@@ -291,6 +329,69 @@ class SceneNodeScriptTest {
     }
 
     @Test
+    fun `node inspection save and public field updates share one instance`() {
+        lateinit var wallet: Wallet
+        executor.createNode = { owner, id, path ->
+            val scope = CoroutineScope(dispatcher + SupervisorJob(executor.scope.coroutineContext.job))
+            Wallet(path, NodeBinding(owner, id, scope)).also { wallet = it }
+        }
+        Scene(context).use { server ->
+            val owner = server.create("seller")
+            val queue = SceneFieldSync()
+            server.onChanged.register { queue.record(it) }
+            val id = owner.attach(NodeScriptComponent("pack:wallet.node.kts"))
+            val info = wallet.editor.describe(wallet.path)
+            assertEquals(
+                setOf("balance", "reputation", "visible", "greeting"),
+                Json.parseToJsonElement(info.values).jsonObject.keys
+            )
+            assertFalse(wallet.editor.apply(JsonObject(mapOf("balance" to JsonPrimitive(15)))))
+            assertEquals(15, wallet.money)
+            wallet.reputation = 7
+            wallet.visible = false
+            wallet.greeting = "Hello"
+            val saved = SceneTreeData.write(owner, false)
+            Scene(SceneContext.CLIENT_DATA).use { client ->
+                val mirror = client.create("seller", owner.address.instanceId)
+                val baseline = assertNotNull(queue.drain(owner))
+                assertEquals(setOf("balance", "visible"), baseline.fields.single().fields.allKeys)
+                SceneTreeData.apply(mirror, assertNotNull(baseline.tree), true)
+                baseline.applyFields(mirror)
+                assertNull(mirror.component(id))
+                assertEquals(15, assertNotNull(mirror.syncedScriptFields(id)).getInt("balance"))
+                wallet.reputation++
+                assertFalse(queue.pending)
+                wallet.money++
+                val delta = assertNotNull(queue.drain(owner))
+                assertNull(delta.tree)
+                assertEquals(setOf("balance"), delta.fields.single().fields.allKeys)
+                delta.applyFields(mirror)
+                assertEquals(16, assertNotNull(mirror.syncedScriptFields(id)).getInt("balance"))
+                owner.detach(id)
+                assertNotNull(queue.drain(owner)).applyFields(mirror)
+                assertNull(mirror.syncedScriptFields(id))
+            }
+            SceneTreeData.apply(owner, saved, false)
+            assertEquals(15, wallet.money)
+            assertEquals(7, wallet.reputation)
+            assertTrue(wallet.visible)
+            assertEquals("Welcome", wallet.greeting)
+            val preview = SceneTreeData.writeNode(owner, ComponentProjection.CONFIGURATION)
+            val operation = SceneTreeData.readPayload(preview).ops.filterIsInstance<PrefabOp.SetComponent>().single()
+            val script = assertIs<NodeScriptComponent>(SceneComponentData.readPrefab(operation.component).data)
+            assertTrue(script.state.isEmpty)
+            val previous = wallet
+            val fingerprint = Fingerprint("v2", "wallet", "test")
+            val runtime = owner.componentLifecycle(id) as ServerNodeScriptRuntime
+            runtime.reloadChanged(NodeReloadPlan({ fingerprint }, { Result.success(FakeProgram(fingerprint)) }))
+            dispatcher.runTasks()
+            assertNotSame(previous, wallet)
+            assertEquals(16, wallet.money)
+            assertFailsWith<IllegalStateException> { previous.money++ }
+        }
+    }
+
+    @Test
     fun `two owners restore independent state for the same script in reverse order`() {
         val saves = Scene(context).use { scene ->
             val owners = listOf("left", "right").map { name ->
@@ -322,10 +423,12 @@ class SceneNodeScriptTest {
             root.setComponentEnabled(id, false)
             dispatcher.runTasks()
             val updated = Fingerprint("v2", "layout2", "rt")
-            runtime.reloadChanged(NodeReloadPlan(
-                fingerprint = { updated },
-                compile = { Result.success(FakeProgram(updated)) },
-            ))
+            runtime.reloadChanged(
+                NodeReloadPlan(
+                    fingerprint = { updated },
+                    compile = { Result.success(FakeProgram(updated)) },
+                )
+            )
             dispatcher.runTasks()
             assertEquals(1, executor.handles.size)
             root.setComponentEnabled(id, true)

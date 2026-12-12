@@ -7,6 +7,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.serializer
 import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
+import ru.hollowhorizon.hollowengine.api.schema.schema
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorInfo
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorJson
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptField
@@ -94,16 +96,42 @@ class NodeEditor internal constructor(private val script: NodeScript) {
         serializer(), name, description, icon, min, max, slider, multiline, assets, restart, onChange, default,
     )
 
-    internal fun describe(path: String): ScriptEditorInfo = ScriptEditorInfo(
-        path = path,
-        name = title.orEmpty(),
-        description = summary.orEmpty(),
-        icon = iconPath.orEmpty(),
-        fields = properties.values.map { it.field },
-        values = JsonObject(properties.mapValues { (_, property) -> property.encode() }).toString(),
-    )
+    private val configuration by lazy {
+        script.schema().configuration.associateBy { field ->
+            require(field.key !in properties) { "Duplicate editor field '${field.key}' in ${script.path}" }
+            field.key
+        }
+    }
+
+    internal fun describe(path: String): ScriptEditorInfo {
+        val access = script as GeneratedAccess
+        val fields = configuration.values.map { field ->
+            ScriptField(field.key, ScriptSchema.typeOf(checkNotNull(field.codec).descriptor))
+        }
+        val values = configuration.mapValues { (_, field) ->
+            ScriptEditorJson.encodeToJsonElement(checkNotNull(field.codec), access.heRead(field.index))
+        }
+        return ScriptEditorInfo(
+            path = path,
+            name = title.orEmpty(),
+            description = summary.orEmpty(),
+            icon = iconPath.orEmpty(),
+            fields = fields + properties.values.map { it.field },
+            values = JsonObject(values + properties.mapValues { (_, property) -> property.encode() }).toString(),
+        )
+    }
 
     internal fun apply(values: JsonObject): Boolean {
+        val edits = values.mapNotNull { (name, element) ->
+            val field = configuration[name] ?: return@mapNotNull null
+            field.index to ScriptEditorJson.decodeFromJsonElement(checkNotNull(field.codec), element)
+        }
+        val access = script as GeneratedAccess
+        for ((index, value) in edits) {
+            val binding = access.heBinding()
+            if (binding == null) access.heValue(index).assignExact(value)
+            else binding.write(index, value, immediate = true, persist = false)
+        }
         var restart = false
         values.forEach { (name, element) ->
             val property = properties[name] ?: return@forEach

@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.api.schema
 
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.CompositeDecoder
 import kotlinx.serialization.encoding.Decoder
@@ -21,19 +22,23 @@ internal class ComponentCodec<T : Any>(
         for (field in fields) element(field.key, checkNotNull(field.codec).descriptor, isOptional = true)
     }
 
-    override fun serialize(encoder: Encoder, value: T) {
+    override fun serialize(encoder: Encoder, value: T) = encode(encoder, value, null)
+
+    private fun encode(encoder: Encoder, value: T, selected: Set<String>?) {
         val access = value as GeneratedAccess
         encoder.encodeStructure(descriptor) {
             fields.forEachIndexed { index, field ->
+                if (selected != null && field.key !in selected) return@forEachIndexed
                 encodeSerializableElement(descriptor, index, checkNotNull(field.codec), access.heRead(field.index))
             }
         }
     }
 
-    override fun deserialize(decoder: Decoder): T =
-        checkNotNull(create) { "A state projection requires an existing owner" }.invoke().also { decode(decoder, it) }
+    fun createInstance(): T = checkNotNull(create) { "A state projection requires an existing owner" }.invoke()
 
-    private fun decode(decoder: Decoder, target: T) {
+    override fun deserialize(decoder: Decoder): T = createInstance().also { decode(decoder, it) }
+
+    private fun decode(decoder: Decoder, target: Any, immediate: Boolean = true) {
         val access = target as GeneratedAccess
         val changes = linkedMapOf<Int, Any?>()
         decoder.decodeStructure(descriptor) {
@@ -48,16 +53,22 @@ internal class ComponentCodec<T : Any>(
         if (binding == null) {
             for ((index, value) in changes) access.heValue(index).assignExact(value)
         } else {
-            for ((index, value) in changes) binding.write(index, value, immediate = true, persist = false)
+            for ((index, value) in changes) binding.write(index, value, immediate, persist = false)
         }
     }
 
-    fun restore(target: T, tag: CompoundTag) {
+    fun restore(target: Any, tag: CompoundTag, immediate: Boolean = true) {
         NBTFormat.deserialize(object : DeserializationStrategy<Unit> {
             override val descriptor = this@ComponentCodec.descriptor
-            override fun deserialize(decoder: Decoder) = decode(decoder, target)
+            override fun deserialize(decoder: Decoder) = decode(decoder, target, immediate)
         }, tag)
     }
+
+    fun save(value: T, selected: Set<String>): CompoundTag =
+        NBTFormat.serialize(object : SerializationStrategy<T> {
+            override val descriptor = this@ComponentCodec.descriptor
+            override fun serialize(encoder: Encoder, value: T) = encode(encoder, value, selected)
+        }, value) as CompoundTag
 
     fun save(value: T): CompoundTag = NBTFormat.serialize(this, value) as CompoundTag
 }

@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
 import ru.hollowhorizon.hollowengine.api.schema.schema
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import java.util.UUID
@@ -90,7 +91,7 @@ internal object SceneComponentData {
         val type = ComponentDescriptorRegistry.descriptorOrNull(key) ?: return false
         if (syncOnly && type.syncPolicy != ComponentSyncPolicy.SYNC) return false
         val data = tag.get("data") ?: return false
-        if (type.serializer is ComponentCodec<*> && (syncOnly || tag.contains("state"))) {
+        if (type.serializer is ComponentCodec<*>) {
             if (data !is CompoundTag) return false
             val previous = owner.component(id)
             val existing = previous?.takeUnless { replace && it is Unresolved }
@@ -98,9 +99,13 @@ internal object SceneComponentData {
             val component = (existing ?: type.create()) as Component
             if (!owner.accepts(component)) return false
             val schema = component.schema()
-            val codec = if (syncOnly) schema.syncCodec else schema.stateCodec
+            val section = if (!syncOnly && tag.contains("state")) tag.getCompound("state") else null
+            val codec = when {
+                syncOnly -> schema.syncCodec
+                section != null -> schema.stateCodec
+                else -> type.serializer
+            }
             codec.restore(component, data)
-            val section = if (syncOnly) null else tag.getCompound("state")
             val enabled = tag.getBoolean("enabled")
             owner.scene.loadComponents {
                 if (existing == null) {
@@ -208,6 +213,9 @@ internal object SceneComponentData {
                 if (!syncOnly) put("state", value.saveSection())
             }
         }
+        val payload = if (projection == ComponentProjection.CONFIGURATION && value is NodeScriptComponent) {
+            NodeScriptComponent(value.path)
+        } else value
         @Suppress("UNCHECKED_CAST")
         val serializer = type.serializer as KSerializer<Any>
         val format = if (value is VfxNodeSpec) {
@@ -215,7 +223,7 @@ internal object SceneComponentData {
         } else NBTFormat
         return CompoundTag().apply {
             putString("type", type.id.toString())
-            put("data", format.serialize(serializer, value))
+            put("data", format.serialize(serializer, payload))
             putBoolean("enabled", enabled)
         }
     }

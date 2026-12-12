@@ -6,21 +6,17 @@ import net.minecraft.nbt.CompoundTag
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
+import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
 import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneSyncGuard
+import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneSyncUpdate
 import ru.hollowhorizon.hollowengine.common.coroutines.EntityScope
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.data.Sync
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneContext
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
-import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
-import ru.hollowhorizon.hollowengine.common.scene.hasIdentityPose
-import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import java.util.UUID
+import java.util.*
 
 internal val ENTITY_SCENE_ROOT_ID: UUID = UUID(0L, 1L)
 
@@ -40,8 +36,8 @@ class HollowAttachments internal constructor(entity: Entity) {
     private var runtimeState: RuntimeAttachments? = null
     private var sceneRoot: SceneObject? = null
     private var syncRevision = 0
-    var scenePending = false
-        private set
+    private val sceneSync get() = sceneObjectOrNull?.scene?.extensionOrNull(SceneFieldSync::class)
+    val scenePending get() = sceneSync?.pending == true
     private var sceneSyncGuard: SceneSyncGuard? = null
 
     /** The entity's root [SceneObject], or null if it has not been created or has been removed. */
@@ -64,10 +60,10 @@ class HollowAttachments internal constructor(entity: Entity) {
             } else {
                 Scene(context).create("model", ENTITY_SCENE_ROOT_ID)
             }
-            created.scene.onChanged.register { event ->
-                if (event.persistent) {
-                    syncRevision++
-                    scenePending = true
+            if (context.side == LogicalSide.SERVER) {
+                val sync = created.scene.extension(SceneFieldSync::class, ::SceneFieldSync)
+                created.scene.onChanged.register { event ->
+                    if (sync.record(event)) syncRevision++
                 }
             }
             return created.also { sceneRoot = it }
@@ -87,15 +83,12 @@ class HollowAttachments internal constructor(entity: Entity) {
         }
     }
 
-    internal fun takeModelSceneChange(): CompoundTag? {
-        if (!scenePending) return null
-        val data = modelSceneData(syncOnly = true) ?: CompoundTag()
-        scenePending = false
-        return data
-    }
+    internal fun sceneBaseline() = sceneObjectOrNull?.let { sceneSync?.baseline(it) }
 
-    internal fun modelSceneData(syncOnly: Boolean): CompoundTag? = sceneObjectOrNull?.let {
-        SceneTreeData.writeNode(it, syncOnly)
+    internal fun takeModelSceneChange() = sceneObjectOrNull?.let { sceneSync?.drain(it) }
+
+    internal fun savedScene(): CompoundTag? = sceneObjectOrNull?.let {
+        SceneTreeData.writeNode(it, ComponentProjection.WORLD)
     }
 
     internal fun applyModelScene(data: CompoundTag?, syncOnly: Boolean) {
@@ -113,30 +106,27 @@ class HollowAttachments internal constructor(entity: Entity) {
         (sceneSyncGuard ?: SceneSyncGuard().also { sceneSyncGuard = it }).nextSequence()
 
     internal fun acknowledgeSceneEdit(sequence: Int, serverRevision: Int) {
-        sceneSyncGuard?.acknowledge(sequence, serverRevision)?.let(::applySyncedScene)
+        sceneSyncGuard?.acknowledge(sequence, serverRevision)?.let(::applySceneUpdate)
     }
 
     internal fun rejectSceneEdit(sequence: Int, serverRevision: Int): Boolean =
         sceneSyncGuard?.reject(sequence, serverRevision) ?: true
 
-    internal fun receiveSyncedScene(data: CompoundTag?, revision: Int) {
+    internal fun receiveSyncedScene(data: SceneSyncUpdate?, revision: Int) {
         if (data == null && sceneObjectOrNull == null) return
+        val update = data ?: SceneSyncUpdate(CompoundTag())
         val guard = sceneSyncGuard
-        val payload = if (guard != null) {
-            guard.receiveSync(data ?: CompoundTag(), revision) ?: return
-        } else {
-            data
-        }
-        applySyncedScene(payload)
+        applySceneUpdate(if (guard == null) update else guard.receiveSync(update, revision) ?: return)
     }
 
     internal fun tickSceneSyncGuard() {
-        sceneSyncGuard?.tick()?.let(::applySyncedScene)
+        sceneSyncGuard?.tick()?.let(::applySceneUpdate)
     }
 
-    internal fun applySyncedScene(data: CompoundTag?) {
-        applyModelScene(data, syncOnly = true)
-        (entity as? WorldObjectEntity)?.onComponentsChanged()
+    internal fun applySceneUpdate(update: SceneSyncUpdate) {
+        update.tree?.let { applyModelScene(it, syncOnly = true) }
+        sceneObjectOrNull?.let(update::applyFields)
+        if (update.tree != null) (entity as? WorldObjectEntity)?.onComponentsChanged()
     }
 
     /** The script storage, or null when nothing has ever been written to it. Creates nothing. */
@@ -191,8 +181,9 @@ class HollowAttachments internal constructor(entity: Entity) {
      * recomposes when the value the server sent for it changes.
      */
     private fun createDataStore(): NbtDataStore =
-        NbtDataStore(if (entity.level().isClientSide) mutableStateMapOf() else LinkedHashMap())
-            .also { store -> store.onChange = { EntityStateSync.markDirty(entity) } }
+        NbtDataStore(if (entity.level().isClientSide) mutableStateMapOf() else LinkedHashMap()).also { store ->
+                store.onChange = { EntityStateSync.markDirty(entity) }
+            }
 
     internal fun adoptData(store: NbtDataStore?) {
         dataStore = store?.also { it.onChange = { EntityStateSync.markDirty(entity) } }

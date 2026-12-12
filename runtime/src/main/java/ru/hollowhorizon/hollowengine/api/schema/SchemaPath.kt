@@ -17,6 +17,7 @@ data class SchemaPath private constructor(private val steps: List<Step>) {
     fun contains(other: SchemaPath) = steps.size <= other.steps.size && steps.indices.all { steps[it] == other.steps[it] }
 
     val isRoot get() = steps.isEmpty()
+    internal val rootField get() = steps.firstOrNull()?.let { it.schema.fields[it.index] }
     val fields get() = steps.map { it.schema.fields[it.index] }
     val keys: List<String> get() = steps.map { it.schema.fields[it.index].key }
 

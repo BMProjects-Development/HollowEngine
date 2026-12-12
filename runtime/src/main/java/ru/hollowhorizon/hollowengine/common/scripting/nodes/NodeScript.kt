@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scripting.nodes
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.job
 import kotlinx.coroutines.SupervisorJob
@@ -18,14 +19,15 @@ import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
 import java.util.*
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 
 class NodeBinding(
     val owner: ComponentOwner,
     val componentId: UUID,
     scope: CoroutineScope,
-    internal val server: MinecraftServer = owner.scene.context.capability(MinecraftServer::class)
-        ?: owner.scene.context.capability(Entity::class)?.server ?: error("ComponentOwner is not attached to a server"),
+    internal val server: MinecraftServer? = owner.scene.context.capability(MinecraftServer::class)
+        ?: owner.scene.context.capability(Entity::class)?.server,
     internal val initialTag: CompoundTag? = null,
 ) {
     internal var fingerprint: ScriptFingerprint.Fingerprint? = null
@@ -52,9 +54,13 @@ class NodeBinding(
         stopHandlers.forEach(stop::add)
     }
 
-    private fun newStop() = NodeStop(scope.coroutineContext.job, server.dispatcher) { exception ->
-        HollowEngine.LOGGER.error("Error in node script onStop handler", exception)
-    }.also { server.runtimeContext.nodeStops.track(it.completion) }
+    private fun newStop(): NodeStop {
+        val dispatcher = server?.dispatcher ?: scope.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher
+            ?: error("A node requires an owner dispatcher")
+        return NodeStop(scope.coroutineContext.job, dispatcher) { exception ->
+            HollowEngine.LOGGER.error("Error in node script onStop handler", exception)
+        }.also { server?.runtimeContext?.nodeStops?.track(it.completion) }
+    }
 }
 
 /**
@@ -80,7 +86,7 @@ abstract class NodeScript(
     override val coroutineContext: CoroutineContext
         get() = binding.scope.coroutineContext
 
-    val server: MinecraftServer get() = binding.server
+    val server: MinecraftServer get() = checkNotNull(binding.server) { "Node '$path' has no server" }
 
     /** Shared server scene, held in memory until the server runtime is stopped. */
     val serverScene: Scene get() = server.runtimeContext.scene
@@ -114,7 +120,6 @@ interface NodeSection {
     fun load(tag: Tag)
 }
 
-data class SerializationContext(
-    val server: MinecraftServer,
-    val tag: CompoundTag,
-)
+class SerializationContext(private val host: MinecraftServer?, val tag: CompoundTag) {
+    val server: MinecraftServer get() = checkNotNull(host) { "Node has no server" }
+}
