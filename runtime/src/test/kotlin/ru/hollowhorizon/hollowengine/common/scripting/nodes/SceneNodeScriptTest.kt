@@ -26,7 +26,7 @@ class SceneNodeScriptTest {
 
     private class FakeHandle(
         parentScope: CoroutineScope,
-        dispatcher: SingleThreadDispatcher,
+        private val dispatcher: SingleThreadDispatcher,
         val canonicalPath: String,
         initialSaved: CompoundTag,
         override val fingerprint: Fingerprint?,
@@ -34,8 +34,8 @@ class SceneNodeScriptTest {
         override val receiverCount: Int = 2,
         val holdCleanup: CountDownLatch? = null,
     ) : RunningNodeHandle {
-        override val job: Job = SupervisorJob(parentScope.coroutineContext[Job])
-        private val stop = NodeStop(job, dispatcher) { }
+        override var job: Job = SupervisorJob(parentScope.coroutineContext[Job])
+        private var stop = NodeStop(job, dispatcher) { }
         override val stopCompletion: CompletableJob get() = stop.completion
         private var counter = initialSaved.getCompound("extras").getInt("counter")
         private var setting = initialSaved.getCompound("extras").getString("setting").ifEmpty { "default" }
@@ -55,6 +55,22 @@ class SceneNodeScriptTest {
                     }
                 }
             }
+        }
+
+        override fun pause() {
+            events += "pause:$canonicalPath"
+        }
+
+        override fun resume(parentScope: CoroutineScope) {
+            check(stopCompletion.isCompleted)
+            job = SupervisorJob(parentScope.coroutineContext.job)
+            stop = NodeStop(job, dispatcher) {}
+            stop.add { events += "stop:$canonicalPath" }
+            events += "resume:$canonicalPath:$counter:$setting"
+        }
+
+        override fun destroy() {
+            stopCompletion.invokeOnCompletion { events += "destroy:$canonicalPath" }
         }
 
         fun increment(delta: Int = 1) {
@@ -201,7 +217,9 @@ class SceneNodeScriptTest {
             assertTrue("entry:patrol" in executor.events)
             assertEquals(1, executor.handles.size)
 
-            executor.handles.last().increment(7)
+            val original = executor.handles.single()
+            val firstJob = original.job
+            original.increment(7)
 
             branch.persistedEnabled = false
             dispatcher.runTasks()
@@ -209,8 +227,11 @@ class SceneNodeScriptTest {
 
             branch.persistedEnabled = true
             dispatcher.runTasks()
-            assertEquals(2, executor.handles.size)
-            assertTrue(executor.events.any { it == "start:pack:ai/guard.node.kts:7:default" })
+            assertSame(original, executor.handles.single())
+            assertNotSame(firstJob, original.job)
+            assertTrue(firstJob.isCompleted && original.job.isActive)
+            assertFalse(executor.events.any { it.startsWith("save:") })
+            assertTrue("resume:pack:ai/guard.node.kts:7:default" in executor.events)
         }
         dispatcher.runTasks()
         assertEquals(2, executor.events.count { it == "stop:pack:ai/guard.node.kts" })
@@ -232,7 +253,7 @@ class SceneNodeScriptTest {
             root.setComponentEnabled(id, true)
             dispatcher.runTasks()
 
-            assertTrue("start:pack:good.node.kts:3:default" in executor.events)
+            assertTrue("resume:pack:good.node.kts:3:default" in executor.events)
             assertTrue(NodeScriptRuntime.detach(root, "pack:good.node.kts"))
             dispatcher.runTasks()
             assertTrue(root.components.isEmpty())
@@ -266,6 +287,29 @@ class SceneNodeScriptTest {
             val reloadedRoot = reloadedScene.create("root")
             SceneTreeData.apply(reloadedRoot, fullSaved, syncOnly = false)
             assertTrue(executor.events.any { it == "start:pack:turret.node.kts:11:default" })
+        }
+    }
+
+    @Test
+    fun `reload during pause replaces the script only when enabled again`() {
+        Scene(context).use { scene ->
+            val root = scene.create("root")
+            val id = root.attach(NodeScriptComponent("pack:reload.node.kts"))
+            val runtime = root.componentLifecycle(id) as ServerNodeScriptRuntime
+            executor.handles.single().increment(5)
+            root.setComponentEnabled(id, false)
+            dispatcher.runTasks()
+            val updated = Fingerprint("v2", "layout2", "rt")
+            runtime.reloadChanged(NodeReloadPlan(
+                fingerprint = { updated },
+                compile = { Result.success(FakeProgram(updated)) },
+            ))
+            dispatcher.runTasks()
+            assertEquals(1, executor.handles.size)
+            root.setComponentEnabled(id, true)
+            dispatcher.runTasks()
+            assertEquals(2, executor.handles.size)
+            assertTrue("start:pack:reload.node.kts:5:default" in executor.events)
         }
     }
 

@@ -65,6 +65,9 @@ class SceneNodeScriptCompilationTest {
                     val currentOwner = sceneObject
                     val hostEntity = entity
                     val hostLevel = level
+                    onUpdate {
+                        if (currentOwner == null) remove()
+                    }
                     onStop {
                         if (currentOwner != null && hostEntity == null && hostLevel == null) {
                             detach(attachedId)

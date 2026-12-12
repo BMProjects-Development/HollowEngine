@@ -29,8 +29,8 @@ import java.util.UUID
  * ([Scene] or [SceneObject]).
  *
  * The component respects its owning branch's activation: disabling a [SceneObject] or any ancestor suspends the
- * script while keeping [state], re-enabling resumes from that state, and detaching or removing cancels its
- * coroutine scope and runs `onStop`.
+ * active scope while retaining the script instance. Re-enabling waits for cleanup and replays subscriptions.
+ * The serialized state is used for world saves, transfers and replacement of the script.
  */
 @Registerable
 @AllowMultiple
@@ -49,6 +49,9 @@ internal interface RunningNodeHandle {
     val stopCompletion: CompletableJob
     val fingerprint: ScriptFingerprint.Fingerprint?
     val receiverCount: Int
+    fun pause()
+    fun resume(parentScope: CoroutineScope)
+    fun destroy()
     fun persist(): CompoundTag
     fun describeEditor(): ScriptEditorInfo
     fun applyEditorValues(values: JsonObject): Boolean
@@ -159,6 +162,17 @@ private class DefaultRunningNodeHandle(
     override val stopCompletion: CompletableJob get() = script.binding.stop.completion
     override val fingerprint: ScriptFingerprint.Fingerprint? get() = script.binding.fingerprint
 
+    override fun pause() {
+        script.disableComponent()
+        script.sections.pause()
+    }
+
+    override fun resume(parentScope: CoroutineScope) = script.resumeNode(parentScope)
+
+    override fun destroy() {
+        stopCompletion.invokeOnCompletion { script.destroyComponent() }
+    }
+
     override fun persist(): CompoundTag = script.persist()
     override fun describeEditor(): ScriptEditorInfo = script.editor.describe(script.path)
     override fun applyEditorValues(values: JsonObject): Boolean = script.editor.apply(values)
@@ -183,7 +197,7 @@ class ServerNodeScriptRuntime(
 
     private var savedState: CompoundTag = initial.state.copy()
     private var lastAppliedState: CompoundTag = initial.state.copy()
-    private var running: RunningNodeHandle? = null
+    private var instance: RunningNodeHandle? = null
     private var pendingEntry: String? = null
     private var pendingCompiled: CompiledScript? = null
     private var discardOnStartFailure = false
@@ -213,9 +227,7 @@ class ServerNodeScriptRuntime(
 
     override fun activate() {
         active = true
-        val compiled = pendingCompiled
-        pendingCompiled = null
-        activateCurrent(compiled)
+        activateCurrent(pendingCompiled)
     }
 
     override fun change(value: Any) {
@@ -223,7 +235,8 @@ class ServerNodeScriptRuntime(
         val nextPath = normalizePath(spec.path)
         if (nextPath == canonicalPath && spec.state == lastAppliedState) return
 
-        stopRunning(cancelPendingStart = true)
+        stopRunning()
+        pendingCompiled = null
         canonicalPath = nextPath
         lastAppliedState = spec.state.copy()
         savedState = spec.state.copy()
@@ -236,25 +249,24 @@ class ServerNodeScriptRuntime(
         active = false
         waitingForLevel = false
         lifecycleKey()?.let(coordinator.lifecycle::cancelStart)
-        val current = running ?: run {
+        val current = instance ?: run {
             coordinator.notifyChanged()
             return
         }
-        persistSafely(current, "saving")?.let { savedState = it }
-        stopHandle(lifecycleKey(), current)
+        stopHandle(lifecycleKey(), current, retain = true)
         coordinator.notifyChanged()
     }
 
     override fun remove() {
         isDisposed = true
-        stopRunning(cancelPendingStart = true)
+        stopRunning()
         SceneNodeScriptRuntime.unregister(this)
         coordinator.notifyChanged()
     }
 
     override fun onSerialize(current: Any): Any {
         val currentComponent = current as? NodeScriptComponent ?: NodeScriptComponent(canonicalPath)
-        val latest = running?.let { persistSafely(it, "saving") } ?: savedState.copy()
+        val latest = instance?.let { persistSafely(it, "saving") } ?: savedState.copy()
         savedState = latest.copy()
         return currentComponent.copy(path = canonicalPath, state = latest)
     }
@@ -269,24 +281,30 @@ class ServerNodeScriptRuntime(
     }
 
     internal fun reloadChanged(plan: NodeReloadPlan) {
-        if (!active || waitingForLevel || isDisposed || canonicalPath.isBlank()) return
-        val current = running
+        if (isDisposed || canonicalPath.isBlank()) return
+        val current = instance
+        if (current == null && pendingCompiled == null && !dormant) return
         val expectedReceivers = current?.receiverCount ?: defaultExpectedReceivers(owner, canonicalPath)
+        val compiled = plan.replacement(canonicalPath, current?.fingerprint ?: pendingCompiled?.fingerprint, expectedReceivers)
+            ?: return
         if (current != null) {
-            plan.replacement(canonicalPath, current.fingerprint, expectedReceivers = expectedReceivers)
-                ?.let { compiled -> restartHandle(current, compiled) }
-            return
+            if (active && !waitingForLevel && current.job.isActive) {
+                restartHandle(current, compiled)
+                return
+            }
+            savedState = persistSafely(current, "reloading") ?: return
+            stopRunning()
         }
-        if (dormant) {
-            plan.replacement(canonicalPath, null, expectedReceivers = expectedReceivers)?.let(::startIfPossible)
-        }
+        pendingCompiled = compiled
+        if (active) activateCurrent(compiled)
     }
 
     internal fun suspendNamespace(namespace: String) {
         if (canonicalPath.isBlank() || ScriptRegistry.parse(canonicalPath).namespace != namespace) return
+        pendingCompiled = null
         val key = SceneNodeScriptRuntime.lifecycleKey(owner, canonicalPath)
         coordinator.lifecycle.cancelStart(key)
-        val current = running
+        val current = instance
         if (current != null) {
             persistSafely(current, "saving")?.let { savedState = it }
             dormant = true
@@ -304,10 +322,10 @@ class ServerNodeScriptRuntime(
         startIfPossible(compiled = null)
     }
 
-    internal fun describeEditor(): ScriptEditorInfo? = running?.describeEditor()
+    internal fun describeEditor(): ScriptEditorInfo? = instance?.takeIf { it.job.isActive }?.describeEditor()
 
     internal fun applyEditorValues(values: JsonObject): Boolean {
-        val current = running ?: return false
+        val current = instance?.takeIf { it.job.isActive } ?: return false
         return !current.applyEditorValues(values) || restartHandle(current, compiled = null)
     }
 
@@ -322,6 +340,7 @@ class ServerNodeScriptRuntime(
             return
         }
         waitingForLevel = false
+        pendingCompiled = null
         startIfPossible(compiled)
     }
 
@@ -340,13 +359,30 @@ class ServerNodeScriptRuntime(
         pendingEntry = null
         val discardOnFailure = discardOnStartFailure
         discardOnStartFailure = false
-        val snapshot = savedState.copy()
         var accepted = true
         coordinator.lifecycle.start(SceneNodeScriptRuntime.lifecycleKey(owner, canonicalPath)) {
-            accepted = startNow(snapshot, entry, compiled, discardOnFailure)
+            val retained = instance
+            accepted = if (retained == null) startNow(savedState, entry, compiled, discardOnFailure)
+            else resumeNow(retained)
+            lastStartSucceeded = accepted
         }
         lastStartSucceeded = accepted
         return accepted
+    }
+
+    private fun resumeNow(current: RunningNodeHandle): Boolean {
+        if (!active || isDisposed || owner.isRemoved || owner.scene.isClosed) return false
+        val parent = executor.parentScope(owner) ?: return false
+        return try {
+            current.resume(parent)
+            coordinator.notifyChanged()
+            true
+        } catch (failure: Exception) {
+            HollowEngine.LOGGER.error("Cannot reactivate node '$canonicalPath'", failure)
+            persistSafely(current, "recovering")?.let { savedState = it }
+            stopRunning()
+            false
+        }
     }
 
     private fun restartHandle(current: RunningNodeHandle, compiled: CompiledScript?): Boolean {
@@ -393,21 +429,28 @@ class ServerNodeScriptRuntime(
             return false
         }
         dormant = false
-        running = handle
+        instance = handle
         coordinator.notifyChanged()
         return true
     }
 
-    private fun stopRunning(cancelPendingStart: Boolean) {
+    private fun stopRunning() {
         val key = lifecycleKey()
-        if (cancelPendingStart && key != null) coordinator.lifecycle.cancelStart(key)
-        running?.let { current -> stopHandle(key, current) }
+        if (key != null) coordinator.lifecycle.cancelStart(key)
+        instance?.let { current -> stopHandle(key, current) }
     }
 
-    private fun stopHandle(key: String?, current: RunningNodeHandle) {
-        running = null
-        if (key != null) coordinator.lifecycle.stop(key, current.job, current.stopCompletion)
-        else current.job.cancel()
+    private fun stopHandle(key: String?, current: RunningNodeHandle, retain: Boolean = false) {
+        if (!retain) instance = null
+        try {
+            current.pause()
+        } catch (error: Exception) {
+            HollowEngine.LOGGER.error("Error while pausing node script '$canonicalPath'", error)
+        } finally {
+            if (!retain) current.destroy()
+            if (key != null) coordinator.lifecycle.stop(key, current.job, current.stopCompletion)
+            else current.job.cancel()
+        }
     }
 
     private fun persistSafely(handle: RunningNodeHandle, phase: String): CompoundTag? = runCatching {

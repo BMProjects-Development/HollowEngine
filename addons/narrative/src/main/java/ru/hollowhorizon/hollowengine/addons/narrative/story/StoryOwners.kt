@@ -58,9 +58,9 @@ object StoryOwners {
     fun onScriptStarted(event: ScriptStartedEvent) {
         StoryInstances.register(event.script, event.scope) // Каждый скрипт может содержать State-функции, поэтому их нужно зарегистрировать
         val node = event.script as? NodeScript ?: return
-        val runs = StoryRuns(NodeOwner(node))
+        val runs = StoryRuns(NodeOwner(node, event.scope))
         nodes[node] = runs
-        event.scope.coroutineContext.job.invokeOnCompletion { nodes.remove(node) }
+        event.scope.coroutineContext.job.invokeOnCompletion { nodes.remove(node, runs) }
         node.section(NODE_SECTION, object : NodeSection {
             override fun save(): Tag? = runs.save().takeIf { !it.isEmpty }
 
@@ -155,8 +155,7 @@ object StoryOwners {
             get() = entity.server ?: throw StoryException("Entity ${entity.uuid} has no server")
     }
 
-    private class NodeOwner(private val node: NodeScript) : StoryOwner {
-        override val scope: CoroutineScope get() = node
+    private class NodeOwner(private val node: NodeScript, override val scope: CoroutineScope) : StoryOwner {
         override val server: MinecraftServer get() = node.server
         override val entity: Entity? get() = node.entity
     }

@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scripting.nodes
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.time.inWholeTicks
@@ -17,7 +16,7 @@ fun onStart(block: suspend CoroutineScope.() -> Unit) {
 /** Runs [block] on the server thread after the node's coroutine scope has finished. */
 context(script: NodeScript)
 fun onStop(block: () -> Unit) {
-    script.binding.stop.add(block)
+    script.binding.onStop(block)
 }
 
 /** Registers a handler that writes persistent data into the node's tag on world save. */
@@ -37,7 +36,7 @@ context(script: NodeScript)
 fun onUpdate(every: Duration = 1.ticks, block: suspend CoroutineScope.() -> Unit) {
     val ticks = every.inWholeTicks
     require(ticks > 0) { "onUpdate interval must last a tick at least, got $every" }
-    TickEvent.Server.subscribe(script) {
-        if (TickHandler.serverTick % ticks == 0L) script.launch { block() }
+    script.events.create(TickEvent.Server, filter = { TickHandler.serverTick % ticks == 0L }) {
+        block()
     }
 }

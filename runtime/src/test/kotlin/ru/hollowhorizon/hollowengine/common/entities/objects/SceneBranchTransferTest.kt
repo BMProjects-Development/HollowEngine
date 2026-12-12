@@ -39,14 +39,21 @@ class SceneBranchTransferTest {
 
     private class FakeScriptHandle(
         parentScope: CoroutineScope,
-        dispatcher: SingleThreadDispatcher,
+        private val dispatcher: SingleThreadDispatcher,
         initialSaved: CompoundTag,
     ) : RunningNodeHandle {
-        override val job: Job = SupervisorJob(parentScope.coroutineContext[Job])
-        override val stopCompletion: CompletableJob = NodeStop(job, dispatcher) {}.completion
+        override var job: Job = SupervisorJob(parentScope.coroutineContext[Job])
+        override var stopCompletion: CompletableJob = NodeStop(job, dispatcher) {}.completion
         override val fingerprint: ScriptFingerprint.Fingerprint? = null
         override val receiverCount: Int = 2
         var value = initialSaved.getCompound("extras").getInt("value")
+
+        override fun pause() = Unit
+        override fun destroy() = Unit
+        override fun resume(parentScope: CoroutineScope) {
+            job = SupervisorJob(parentScope.coroutineContext.job)
+            stopCompletion = NodeStop(job, dispatcher) {}.completion
+        }
 
         override fun persist(): CompoundTag = CompoundTag().apply {
             put("extras", CompoundTag().apply { putInt("value", value) })

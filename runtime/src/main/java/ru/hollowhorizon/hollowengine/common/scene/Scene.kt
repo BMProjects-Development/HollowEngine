@@ -461,6 +461,11 @@ inline fun <reified T : Any> Scene.extensionOrNull(): T? = extensionOrNull(T::cl
 inline fun <reified T : Any> Scene.extension(noinline create: () -> T): T = extension(T::class, create)
 
 fun SceneContext.createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? {
+    if (value is Component) {
+        value.bindOwner(owner, id)
+        if (!runsLifecycles) return null
+        return ComponentCallbacks(value, ComponentRuntimeRegistry.create(owner, id, value))
+    }
     if (!runsLifecycles) return null
     return (value as? ComponentLifecycle) ?: (value as? ComponentBehavior)?.bind(owner, id)
     ?: ComponentRuntimeRegistry.create(owner, id, value)
