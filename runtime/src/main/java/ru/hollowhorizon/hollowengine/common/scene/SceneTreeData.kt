@@ -40,15 +40,19 @@ internal object SceneTreeData {
     private val payloadKeys = setOf("base", "ops", "name", "enabled", "pose")
     val importedPathSerializer = ListSerializer(ScenePathSegment.serializer())
 
-    fun write(root: SceneObject, syncOnly: Boolean): CompoundTag {
-        val ops = captureOps(root, projection = ComponentProjection.snapshot(syncOnly))
+    fun write(root: SceneObject, syncOnly: Boolean): CompoundTag = write(root, ComponentProjection.snapshot(syncOnly))
+
+    private fun write(root: SceneObject, projection: ComponentProjection): CompoundTag {
+        val ops = captureOps(root, projection = projection)
         return CompoundTag().apply {
             root.sceneSource?.let { putString("base", it.location) }
             if (ops.isNotEmpty()) put("ops", NBTFormat.serialize(prefabOpListSerializer, ops))
         }
     }
 
-    fun writeNode(node: SceneObject, syncOnly: Boolean): CompoundTag = write(node, syncOnly).apply {
+    fun writeNode(node: SceneObject, syncOnly: Boolean) = writeNode(node, ComponentProjection.snapshot(syncOnly))
+
+    fun writeNode(node: SceneObject, projection: ComponentProjection): CompoundTag = write(node, projection).apply {
         putString("name", node.name)
         if (!node.persistedEnabled) putBoolean("enabled", false)
         node.persistedTransformOrNull?.let { put("pose", writePose(it)) }

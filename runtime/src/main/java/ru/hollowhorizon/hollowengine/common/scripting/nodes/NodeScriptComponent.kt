@@ -22,7 +22,9 @@ import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.CompiledScript
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
-import java.util.UUID
+import java.util.*
+
+internal const val NODE_SCRIPT_ID = "hollowengine:node_script"
 
 /**
  * Server-only scene component binding a `*.node.kts` script and its persistent state to a [ComponentOwner]
@@ -37,7 +39,7 @@ import java.util.UUID
 @RequiresCapability(ComponentOwner::class)
 @Runtime(ServerNodeScriptRuntime::class, LogicalSide.SERVER)
 @Serializable
-@SerialName("hollowengine:node_script")
+@SerialName(NODE_SCRIPT_ID)
 @EditorHidden
 data class NodeScriptComponent(
     val path: String = "",
@@ -45,6 +47,7 @@ data class NodeScriptComponent(
 )
 
 internal interface RunningNodeHandle {
+    val component: Component? get() = null
     val job: Job
     val stopCompletion: CompletableJob
     val fingerprint: ScriptFingerprint.Fingerprint?
@@ -154,10 +157,11 @@ private object DefaultNodeScriptExecutor : NodeScriptExecutor {
     }
 }
 
-private class DefaultRunningNodeHandle(
+internal class DefaultRunningNodeHandle(
     private val script: NodeScript,
     override val receiverCount: Int,
 ) : RunningNodeHandle {
+    override val component: Component get() = script
     override val job: Job get() = script.coroutineContext.job
     override val stopCompletion: CompletableJob get() = script.binding.stop.completion
     override val fingerprint: ScriptFingerprint.Fingerprint? get() = script.binding.fingerprint
@@ -198,6 +202,14 @@ class ServerNodeScriptRuntime(
     private var savedState: CompoundTag = initial.state.copy()
     private var lastAppliedState: CompoundTag = initial.state.copy()
     private var instance: RunningNodeHandle? = null
+    internal val component: Component? get() = instance?.component
+    private var fieldBinding: ComponentBinding? = null
+    private val store: SceneComponentStore
+        get() = when (owner) {
+            is Scene -> owner.componentSet
+            is SceneObject -> owner.componentSet
+            else -> error("Unsupported script owner")
+        }
     private var pendingEntry: String? = null
     private var pendingCompiled: CompiledScript? = null
     private var discardOnStartFailure = false
@@ -285,8 +297,9 @@ class ServerNodeScriptRuntime(
         val current = instance
         if (current == null && pendingCompiled == null && !dormant) return
         val expectedReceivers = current?.receiverCount ?: defaultExpectedReceivers(owner, canonicalPath)
-        val compiled = plan.replacement(canonicalPath, current?.fingerprint ?: pendingCompiled?.fingerprint, expectedReceivers)
-            ?: return
+        val compiled =
+            plan.replacement(canonicalPath, current?.fingerprint ?: pendingCompiled?.fingerprint, expectedReceivers)
+                ?: return
         if (current != null) {
             if (active && !waitingForLevel && current.job.isActive) {
                 restartHandle(current, compiled)
@@ -326,7 +339,13 @@ class ServerNodeScriptRuntime(
 
     internal fun applyEditorValues(values: JsonObject): Boolean {
         val current = instance?.takeIf { it.job.isActive } ?: return false
-        return !current.applyEditorValues(values) || restartHandle(current, compiled = null)
+        val restart = try {
+            current.applyEditorValues(values)
+        } catch (invalid: IllegalArgumentException) {
+            HollowEngine.LOGGER.warn("Invalid editor fields for node '{}'", canonicalPath, invalid)
+            return false
+        }
+        return !restart || restartHandle(current, compiled = null)
     }
 
     internal fun belongsToServer(server: MinecraftServer): Boolean = executor.server(owner) === server
@@ -389,10 +408,12 @@ class ServerNodeScriptRuntime(
         val saved = persistSafely(current, "restarting") ?: return false
         savedState = saved.copy()
         val key = SceneNodeScriptRuntime.lifecycleKey(owner, canonicalPath)
-        stopHandle(key, current)
+        var latest = saved
+        stopHandle(key, current) {
+            latest = persistSafely(current, "saving stopped node") ?: saved
+        }
         var accepted = true
         coordinator.lifecycle.start(key) {
-            val latest = persistSafely(current, "saving stopped node") ?: saved
             savedState = latest.copy()
             accepted = startNow(latest, entry = null, compiled = compiled, discardOnFailure = false)
             lastStartSucceeded = accepted
@@ -430,6 +451,15 @@ class ServerNodeScriptRuntime(
         }
         dormant = false
         instance = handle
+        handle.component?.let { component ->
+            try {
+                fieldBinding = store.bindRuntime(id, component)
+            } catch (failure: Exception) {
+                stopHandle(lifecycleKey(), handle)
+                throw failure
+            }
+            store.runtimeChanged(id)
+        }
         coordinator.notifyChanged()
         return true
     }
@@ -440,8 +470,22 @@ class ServerNodeScriptRuntime(
         instance?.let { current -> stopHandle(key, current) }
     }
 
-    private fun stopHandle(key: String?, current: RunningNodeHandle, retain: Boolean = false) {
-        if (!retain) instance = null
+    private fun stopHandle(
+        key: String?, current: RunningNodeHandle, retain: Boolean = false, afterStop: (() -> Unit)? = null,
+    ) {
+        if (!retain) {
+            instance = null
+            val previous = fieldBinding
+            fieldBinding = null
+            current.stopCompletion.invokeOnCompletion {
+                try {
+                    afterStop?.invoke()
+                } finally {
+                    previous?.release()
+                }
+            }
+            if (previous != null) store.runtimeChanged(id)
+        }
         try {
             current.pause()
         } catch (error: Exception) {

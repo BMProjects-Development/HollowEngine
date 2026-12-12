@@ -7,6 +7,7 @@ import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.SerializersModuleBuilder
 import kotlinx.serialization.modules.polymorphic
 import kotlinx.serialization.serializerOrNull
+import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.api.LooseOnDeath
 import ru.hollowhorizon.hollowengine.api.Syncable
@@ -23,6 +24,7 @@ import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRules
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
 import ru.hollowhorizon.hollowengine.common.utils.JavaHacks
+import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
@@ -30,7 +32,6 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import java.lang.invoke.MethodHandles
 import java.lang.invoke.MethodType
 import kotlin.reflect.KClass
-import kotlin.reflect.full.createInstance
 import kotlin.reflect.full.findAnnotation
 
 enum class ComponentPersistencePolicy {
@@ -47,11 +48,19 @@ data class ComponentDescriptor<T : Any>(
     val serializer: KSerializer<T>,
     val persistencePolicy: ComponentPersistencePolicy = ComponentPersistencePolicy.PERSIST,
     val syncPolicy: ComponentSyncPolicy = ComponentSyncPolicy.NONE,
-    val defaultFactory: (() -> T)? = null,
 ) {
     val rules: ComponentRules get() = ComponentRules.of(value.java)
 
-    fun create(): T = defaultFactory?.invoke() ?: value.createInstance()
+    fun create(): T = when (serializer) {
+        is ComponentCodec<T> -> serializer.createInstance()
+        else -> NBTFormat.deserialize(serializer, CompoundTag())
+    }
+
+    internal val networkSerializer by lazy {
+        if (serializer is ComponentCodec<T>) {
+            ComponentCodec(id.toString(), ComponentSchema.forClass(value.java).synced, serializer::createInstance)
+        } else serializer
+    }
 }
 
 object ComponentDescriptorRegistry :
@@ -120,7 +129,6 @@ object ComponentDescriptorRegistry :
             if (type.hasAnnotationNamed(LooseOnDeath::class)) ComponentPersistencePolicy.LOOSE_ON_DEATH
             else ComponentPersistencePolicy.PERSIST,
             if (schema.synced.isEmpty()) ComponentSyncPolicy.NONE else ComponentSyncPolicy.SYNC,
-            factory,
         )
         register(descriptor)
         return ExtensionHandle { unregisterDescriptor(key) }

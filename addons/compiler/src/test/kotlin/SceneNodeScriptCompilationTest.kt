@@ -1,19 +1,73 @@
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
+import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.common.ScriptingEnvironmentImpl
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scripting.DefaultScriptDefinitions
 import ru.hollowhorizon.hollowengine.common.scripting.deobf.mappings.Mappings
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeBinding
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
 import java.io.File
+import java.util.*
+import kotlin.script.experimental.api.constructorArgs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class SceneNodeScriptCompilationTest {
+    @Test
+    fun `compiled node instances own distinct generated fields without a game server`() {
+        val path = "wallet.node.kts"
+        val provider = assertNotNull(DefaultScriptDefinitions.providerFor(path)).copy(implicitReceivers = emptyList())
+        val environment = ScriptingEnvironmentImpl(
+            javaHome = File(System.getProperty("java.home")),
+            classpath = System.getProperty("java.class.path").split(File.pathSeparator).filter(String::isNotBlank)
+                .map(::File).filter(File::exists),
+            scriptTypes = listOf(provider),
+            mappings = Mappings.EMPTY,
+            debugOutput = false,
+        )
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        try {
+            val program = environment.compiler.compile(
+                path, """
+                @Persistent @Syncable @SerialName("balance") var money = 1
+                @Local val scratch = Any()
+                money += 2
+            """.trimIndent()
+            ).getOrThrow()
+            Scene(SceneContext.SERVER).use { scene ->
+                fun create(): GeneratedAccess = program.execute<NodeScript> {
+                    constructorArgs(path, NodeBinding(scene, UUID.randomUUID(), scope))
+                }.getOrThrow() as GeneratedAccess
+
+                val first = create()
+                val second = create()
+                val schema = assertNotNull(ComponentSchema.of(first))
+                assertEquals(listOf("balance"), schema.synced.map { it.key })
+                assertEquals(schema.synced, schema.persistent)
+                val cell = first.heValue(schema.property("money").index)
+                assertEquals(3, cell.current)
+                cell.current = 12
+                assertEquals(12, first.heRead(schema.property("money").index))
+                assertEquals(3, second.heRead(schema.property("money").index))
+            }
+        } finally {
+            scope.cancel()
+            environment.close()
+        }
+    }
+
     @Test
     fun `node script can access the server scene and register synchronous cleanup`() {
         val environment = ScriptingEnvironmentImpl(
             javaHome = File(System.getProperty("java.home")),
-            classpath = System.getProperty("java.class.path").split(File.pathSeparator)
-                .filter(String::isNotBlank).map(::File).filter(File::exists),
+            classpath = System.getProperty("java.class.path").split(File.pathSeparator).filter(String::isNotBlank)
+                .map(::File).filter(File::exists),
             scriptTypes = listOf(assertNotNull(DefaultScriptDefinitions.providerFor("scene.node.kts"))),
             mappings = Mappings.EMPTY,
             debugOutput = false,
@@ -47,15 +101,35 @@ class SceneNodeScriptCompilationTest {
     fun `node script attached to SceneObject compiles with SceneObject receiver and explicit host properties`() {
         val environment = ScriptingEnvironmentImpl(
             javaHome = File(System.getProperty("java.home")),
-            classpath = System.getProperty("java.class.path").split(File.pathSeparator)
-                .filter(String::isNotBlank).map(::File).filter(File::exists),
+            classpath = System.getProperty("java.class.path").split(File.pathSeparator).filter(String::isNotBlank)
+                .map(::File).filter(File::exists),
             scriptTypes = listOf(assertNotNull(DefaultScriptDefinitions.providerFor("attached.node.kts"))),
             mappings = Mappings.EMPTY,
             debugOutput = false,
         )
         try {
+            val path = "attached.node.kts"
+            val invalid = """
+                @file:Attach(SceneObject::class)
+                @Local @Persistent var cache = 0
+                var invalidItems: List<List<StringBuilder>> = emptyList()
+                var amount = 0
+                    set(value) { field = value }
+            """.trimIndent()
+            val errors = environment.analyzer.diagnostic(path, invalid).toString()
+            for (message in listOf("@Local conflicts", "invalidItems", "custom accessors require @Local")) {
+                assertTrue(message in errors, errors)
+            }
+            val corrected = """
+                @file:Attach(SceneObject::class)
+                @Local var cache = 0
+                var items: List<List<Int>> = emptyList()
+                @Persistent var amount = 0
+            """.trimIndent()
+            val remaining = environment.analyzer.diagnostic(path, corrected).filter { it.severity.isError() }
+            assertTrue(remaining.isEmpty(), remaining.toString())
             val script = environment.compiler.compile(
-                "attached.node.kts",
+                path,
                 """
                     @file:Attach(SceneObject::class)
 

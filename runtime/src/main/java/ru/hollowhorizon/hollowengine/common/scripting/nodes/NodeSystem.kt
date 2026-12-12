@@ -22,7 +22,7 @@ import kotlin.script.experimental.api.implicitReceivers
 
 /** Serializes this node's `onSave` handlers and registered [NodeSection] entries into NBT. */
 internal fun NodeScript.persist(): CompoundTag {
-    val serialization = SerializationContext(server, CompoundTag())
+    val serialization = SerializationContext(binding.server, CompoundTag())
     onSaveHandlers.forEach { it(serialization) }
     val savedSections = sections.save()
     return CompoundTag().apply {
@@ -31,6 +31,10 @@ internal fun NodeScript.persist(): CompoundTag {
         put(EXTRAS, serialization.tag)
         if (!savedSections.isEmpty) put(SECTIONS, savedSections)
     }.copy()
+}
+
+internal fun NodeScript.restoreFields(saved: CompoundTag) {
+    if (saved.contains(FIELDS)) schema().stateCodec.restore(this, saved.getCompound(FIELDS))
 }
 
 /** A node save written by [persist] that holds only the script's own [extras]. */
@@ -82,7 +86,7 @@ internal fun buildNode(
 
     binding.finishDeclarations()
     return runCatching {
-        if (saved.contains(FIELDS)) script.schema().stateCodec.restore(script, saved.getCompound(FIELDS))
+        script.restoreFields(saved)
         script.announceActivation(entry, saved.getCompound(SECTIONS))
 
         extras?.let {

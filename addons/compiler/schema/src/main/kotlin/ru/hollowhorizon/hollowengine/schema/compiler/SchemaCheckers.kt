@@ -9,6 +9,7 @@ import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
 import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
 import org.jetbrains.kotlin.fir.analysis.checkers.declaration.DeclarationCheckers
 import org.jetbrains.kotlin.fir.analysis.checkers.declaration.FirRegularClassChecker
+import org.jetbrains.kotlin.fir.analysis.checkers.declaration.FirScriptChecker
 import org.jetbrains.kotlin.fir.analysis.extensions.FirAdditionalCheckersExtension
 import org.jetbrains.kotlin.fir.declarations.*
 import org.jetbrains.kotlin.fir.declarations.utils.isData
@@ -22,6 +23,7 @@ import org.jetbrains.kotlin.psi.KtElement
 
 internal class SchemaCheckers(session: FirSession) : FirAdditionalCheckersExtension(session) {
     override val declarationCheckers = object : DeclarationCheckers() {
+        override val scriptCheckers = setOf(NodeSchemaChecker)
         override val regularClassCheckers = setOf(SchemaClassChecker)
     }
 }
@@ -56,6 +58,45 @@ private val mutableContainers =
     setOf("kotlin.collections.MutableList", "kotlin.collections.MutableSet", "kotlin.collections.MutableMap")
 
 @OptIn(DirectDeclarationsAccess::class)
+private object NodeSchemaChecker : FirScriptChecker(MppCheckerKind.Common) {
+    context(context: CheckerContext, reporter: DiagnosticReporter)
+    override fun check(declaration: FirScript) {
+        if (context.containingFile?.name?.endsWith(".node.kts") != true) return
+        for (field in declaration.declarations.filterIsInstance<FirProperty>()) {
+            checkField(field, reporter, emptySet())
+        }
+    }
+}
+
+context(context: CheckerContext)
+private fun checkField(field: FirProperty, reporter: DiagnosticReporter, stack: Set<ClassId>) {
+    val symbol = field.symbol
+    val policy = field.annotations.firstOrNull { annotation ->
+        annotation.annotationTypeRef.coneType.classId in exposed
+    }
+    val problem = when {
+        field.hasAnnotation(localField, context.session) ->
+            if (policy != null) "@Local conflicts with @Persistent and @Syncable" else return
+        symbol.hasDelegate || !symbol.hasInitializer ->
+            if (policy != null) "a schema field needs an initializer and a backing field" else return
+        symbol.backingFieldSymbol?.hasAnnotation(jvmField, context.session) == true ->
+            "a schema property cannot expose its backing field"
+        field.getter?.body != null || field.setter?.body != null -> "custom accessors require @Local"
+        else -> symbol.resolvedReturnType.ownershipProblem(context.session, stack) ?: return
+    }
+    val source = when {
+        field.hasAnnotation(localField, context.session) -> policy?.source
+        field.setter?.body != null -> field.setter?.source
+        field.getter?.body != null -> field.getter?.source
+        else -> field.returnTypeRef.source
+    }
+    reporter.reportOn(
+        source ?: field.source, SchemaDiagnostics.UNSUPPORTED_FIELD,
+        "Cannot manage component property '${symbol.name}': $problem"
+    )
+}
+
+@OptIn(DirectDeclarationsAccess::class)
 private object SchemaClassChecker : FirRegularClassChecker(MppCheckerKind.Common) {
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(declaration: FirRegularClass) {
@@ -65,28 +106,13 @@ private object SchemaClassChecker : FirRegularClassChecker(MppCheckerKind.Common
             val constructor = declaration.symbol.primaryConstructorIfAny(context.session)
             if (constructor == null || constructor.valueParameterSymbols.any { !it.hasDefaultValue }) {
                 reporter.reportOn(
-                    declaration.source,
+                    constructor?.valueParameterSymbols?.firstOrNull { !it.hasDefaultValue }?.source ?: declaration.source,
                     SchemaDiagnostics.UNSUPPORTED_FIELD,
                     "A registered component requires a primary constructor without mandatory arguments"
                 )
             }
             for (field in declaration.declarations.filterIsInstance<FirProperty>()) {
-                val symbol = field.symbol
-                val annotated = exposed.any { field.hasAnnotation(it, context.session) }
-                val problem = when {
-                    field.hasAnnotation(localField, context.session) -> if (annotated) "@Local conflicts with @Persistent and @Syncable" else null
-
-                    symbol.hasDelegate || !symbol.hasInitializer -> if (annotated) "a schema field needs an initializer and a backing field" else null
-                    symbol.backingFieldSymbol?.hasAnnotation(jvmField, context.session) == true -> "a schema property cannot expose its backing field"
-
-                    field.getter?.body != null || field.setter?.body != null -> "custom accessors require @Local"
-                    else -> symbol.resolvedReturnType.ownershipProblem(context.session, setOf(declaration.symbol.classId))
-                }
-                if (problem != null) reporter.reportOn(
-                    field.source,
-                    SchemaDiagnostics.UNSUPPORTED_FIELD,
-                    "Cannot manage component property '${symbol.name}': $problem"
-                )
+                checkField(field, reporter, setOf(declaration.symbol.classId))
             }
             return
         }

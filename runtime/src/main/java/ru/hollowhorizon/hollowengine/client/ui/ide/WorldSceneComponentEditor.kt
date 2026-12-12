@@ -124,6 +124,7 @@ internal object WorldSceneComponentEditor {
                 owner.takeUnless { it.isRemoved }?.component(id)
             },
             owner = owner,
+            syncOnly = true,
         ) {
             rewrite(entity, owner, id, it, "component")
         }

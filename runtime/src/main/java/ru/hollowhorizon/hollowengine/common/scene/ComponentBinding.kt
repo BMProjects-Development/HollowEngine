@@ -3,12 +3,18 @@ package ru.hollowhorizon.hollowengine.common.scene
 import ru.hollowhorizon.hollowengine.api.schema.*
 
 /** Binds a schema tree to its entry. Only the entry owns the root and its publication. */
-internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAccess) {
+internal class ComponentBinding(
+    val entry: ComponentEntry,
+    initial: GeneratedAccess,
+    private val runtimeOwned: Boolean = false,
+) {
     val owner = entry.owner
     val id get() = entry.id
     private val store get() = entry.store
     private val root = SchemaPath()
-    private val instance get() = entry.live
+    private val liveComponent = initial.takeIf { it is Component }
+    internal val isLive get() = liveComponent != null
+    private val instance get() = liveComponent ?: entry.live
     private var immediateWrites = false
     private var editing = false
     private var transitionTick: Int? = null
@@ -18,8 +24,13 @@ internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAcc
         attach(initial, root)
     }
 
+    /** Runtime nodes keep their fields through asynchronous stop handlers, then release the whole binding. */
+    private fun validateOwner() {
+        if (!runtimeOwned) entry.validate()
+    }
+
     private fun checkWritable() {
-        entry.validate()
+        validateOwner()
         checkNotEditing()
     }
 
@@ -107,7 +118,7 @@ internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAcc
             if (immediate) snap(before, binding, index)
             return
         }
-        store.mutateBound(entry, saved, path.change(), changed) {
+        store.mutateBound(this, saved, path.change(), changed) {
             if (changed) {
                 val write = FieldWrite(binding, index, replacement)
                 apply(write, if (immediate) mapOf(path to replacement) else emptyMap())
@@ -165,7 +176,7 @@ internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAcc
             paths.isEmpty() -> ComponentChange.Replaced
             else -> ComponentChange.Properties(paths)
         }
-        store.mutateBound(entry, saved, change, changed) {
+        store.mutateBound(this, saved, change, changed) {
             if (newRoot != null) {
                 val previous = instance
                 attach(newRoot, root, previous, anchors)
@@ -280,6 +291,8 @@ internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAcc
         }
     }
 
+    fun release() = invalidate(instance)
+
     private fun invalidate(value: GeneratedAccess) {
         val binding = bindingOf(value)
         binding.valid = false
@@ -321,7 +334,7 @@ internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAcc
         var valid = true
 
         override fun checkAccess() {
-            entry.validate()
+            validateOwner()
             checkValid()
         }
 

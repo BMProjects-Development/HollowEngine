@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.common.entities.objects
 import kotlinx.serialization.Serializable
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.Registries
-import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.Tag
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceKey
@@ -23,23 +22,22 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
 import ru.hollowhorizon.hollowengine.common.attachments.editor.canEditEntities
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
+import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneSyncUpdate
 import ru.hollowhorizon.hollowengine.common.entities.objects.registry.ServerWorldObjects
 import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjects
 import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjectsOrNull
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddressRewriter
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddressRewriter
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
-import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
 import ru.hollowhorizon.hollowengine.common.scene.applyTo
 import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
 import ru.hollowhorizon.hollowengine.common.utils.literal
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForVec3
 import java.util.*
@@ -128,7 +126,7 @@ class EditWorldScenePacket(
             WorldSceneEditRejectedPacket(
                 entityId,
                 entityUuid,
-                SceneTreeData.writeNode(root, syncOnly = true),
+                checkNotNull(AttachmentRegistry.attachments(entity).sceneBaseline()),
                 edit,
                 sequence,
                 AttachmentRegistry.attachments(entity).sceneRevision,
@@ -159,7 +157,7 @@ class WorldSceneEditAckPacket(
 class WorldSceneEditRejectedPacket(
     val entityId: Int,
     val entityUuid: @Serializable(ForUuid::class) UUID,
-    val state: @Serializable(ForCompoundNBT::class) CompoundTag,
+    val state: SceneSyncUpdate,
     val rejected: SceneEdit? = null,
     val sequence: Int = 0,
     val serverRevision: Int = 0,
@@ -171,7 +169,7 @@ class WorldSceneEditRejectedPacket(
         if (!attachments.rejectSceneEdit(sequence, serverRevision)) return
         val root = entity.sceneObject
         rejected?.let { edit -> runCatching { edit.inverse().applyTo(root, syncOnly = true) } }
-        attachments.applySyncedScene(state)
+        attachments.applySceneUpdate(state)
         WorldHistory.forget(entityId)
         WorldObjectEditing.sceneEditRejected()
     }

@@ -18,7 +18,7 @@ data class EntityStateSyncPacket(
     val full: Boolean = false,
     val dataChanged: CompoundTag = CompoundTag(),
     val dataRemoved: List<String> = emptyList(),
-    val modelScene: CompoundTag? = null,
+    val modelScene: SceneSyncUpdate? = null,
     val modelSceneRevision: Int = 0,
 ) : HollowPacket {
     override fun handle(player: Player) {

@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.attachments.sync
 
 import net.minecraft.nbt.CompoundTag
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -41,7 +43,7 @@ class SceneSyncGuardTest {
         assertNull(guard.receiveSync(externalSnapshot, revision = 4))
 
         val applied = assertNotNull(guard.acknowledge(seq1, serverRevision = 2))
-        assertEquals("script_override", applied.getString("value"))
+        assertEquals("script_override", applied.tree!!.getString("value"))
     }
 
     @Test
@@ -73,9 +75,25 @@ class SceneSyncGuardTest {
             assertNull(guard.tick())
         }
         val flushed = assertNotNull(guard.tick())
-        assertEquals("server", flushed.getString("value"))
+        assertEquals("server", flushed.tree!!.getString("value"))
         assertFalse(guard.inFlight)
     }
 
-    private fun tag(value: String): CompoundTag = CompoundTag().apply { putString("value", value) }
+    @Test
+    fun deferredDeltasKeepTheirOrderWithoutRevivingAStaleTree() {
+        val guard = SceneSyncGuard()
+        val seq = guard.nextSequence()
+        val target = SceneAddress(UUID.randomUUID())
+        fun delta(value: Int) = SceneFieldDelta(target, target.instanceId, "test:profile",
+            CompoundTag().apply { putInt("score", value) })
+        val first = delta(1)
+        val second = delta(2)
+        assertNull(guard.receiveSync(tag("old"), 1))
+        assertNull(guard.receiveSync(SceneSyncUpdate(fields = listOf(first)), 3))
+        assertNull(guard.receiveSync(SceneSyncUpdate(fields = listOf(second)), 4))
+        assertEquals(SceneSyncUpdate(fields = listOf(first, second)), guard.acknowledge(seq, 2))
+        assertNull(guard.receiveSync(tag("late"), 3))
+    }
+
+    private fun tag(value: String): SceneSyncUpdate = SceneSyncUpdate(CompoundTag().apply { putString("value", value) })
 }

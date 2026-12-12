@@ -48,6 +48,7 @@ internal fun sceneComponentInspector(
     key: String, history: UndoHistory,
     read: () -> Any?,
     owner: SceneObject? = null,
+    syncOnly: Boolean = false,
     fieldFocus: (String) -> Unit = {},
     fieldDriven: (String) -> VfxDrivenValue? = { null },
     headerExtra: (@Composable () -> Unit)? = null,
@@ -56,7 +57,7 @@ internal fun sceneComponentInspector(
 ): InspectorTarget? {
     val value = read() ?: return null
     val descriptor = ComponentDescriptorRegistry.descriptorOrNull(value::class) ?: return null
-    val serializer = ComponentJson.serializerOf(value) ?: return null
+    val serializer = ComponentJson.serializerOf(value, syncOnly) ?: return null
     return InspectorTarget(key, componentLabel(value), componentIcon(value), history = history) {
         val current = read() ?: return@InspectorTarget
         if (current is VfxNodeSpec) {
@@ -77,7 +78,7 @@ internal fun sceneComponentInspector(
             }
             return@InspectorTarget
         }
-        val json = ComponentJson.encode(current) ?: return@InspectorTarget
+        val json = ComponentJson.encode(current, serializer) ?: return@InspectorTarget
         val bones = editorBonesFor(owner)
         var expanded by remember(key) { mutableStateOf(true) }
         CompositionLocalProvider(

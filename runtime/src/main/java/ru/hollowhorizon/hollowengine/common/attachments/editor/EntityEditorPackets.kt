@@ -63,7 +63,7 @@ object EntityEditorService {
         val files = ScriptRegistry.list()
         val root = entity.sceneObject
         val rootId = checkNotNull(root.createdId)
-        val sceneData = SceneTreeData.writeNode(root, syncOnly = false)
+        val sceneData = SceneTreeData.writeNode(root, ComponentProjection.CONFIGURATION)
 
         return EntityEditorSnapshot(
             entityId = entity.id,

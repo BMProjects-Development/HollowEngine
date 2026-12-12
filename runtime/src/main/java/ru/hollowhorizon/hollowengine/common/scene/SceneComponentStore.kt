@@ -25,6 +25,17 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     fun animationInput(id: UUID): Any? = entries[id]?.let { it.binding?.visualInput() ?: it.input }
     fun inputEnabled(id: UUID): Boolean = entries[id]?.inputEnabled == true
 
+    fun runtimeChanged(id: UUID) {
+        val entry = entries[id] ?: return
+        changed(id, ComponentChange.Replaced, entry.persistent)
+    }
+
+    fun bindRuntime(id: UUID, component: Component): ComponentBinding {
+        val entry = entries.getValue(id)
+        require(component.owner === owner && component.componentId == id)
+        return ComponentBinding(entry, component as GeneratedAccess, runtimeOwned = true)
+    }
+
     fun contains(entry: ComponentEntry) = entries[entry.id] === entry
 
     @PublishedApi
@@ -183,10 +194,11 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     }
 
     fun mutateBound(
-        entry: ComponentEntry, saved: Any?, change: ComponentChange,
+        binding: ComponentBinding, saved: Any?, change: ComponentChange,
         inputChanged: Boolean, mutation: () -> Unit,
     ) {
-        if (entry.input is Component) {
+        val entry = binding.entry
+        if (binding.isLive) {
             mutation()
             publishFields(entry, change)
             return

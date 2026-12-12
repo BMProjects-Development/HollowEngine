@@ -1,19 +1,12 @@
 package ru.hollowhorizon.hollowengine.common.attachments.sync
 
-import net.minecraft.nbt.CompoundTag
-
-/**
- * Coordinates optimistic local scene edits with asynchronous server snapshots on the client.
- * While edits are in flight, incoming snapshots are deferred; once all edits are acknowledged,
- * only snapshots at least as recent as the last acknowledged server revision are applied.
- */
+/** Keeps field batches in order while optimistic edits await confirmation. A newer tree supersedes older batches. */
 internal class SceneSyncGuard {
     private var lastSentSequence = 0
     private var ackedSequence = 0
     private var rejectedThroughSequence = 0
     private var minServerRevision = 0
-    private var deferredState: CompoundTag? = null
-    private var deferredRevision = 0
+    private val deferred = ArrayDeque<Pair<Int, SceneSyncUpdate>>()
     private var inFlightTicks = 0
 
     val inFlight: Boolean get() = ackedSequence < lastSentSequence
@@ -23,21 +16,18 @@ internal class SceneSyncGuard {
         return ++lastSentSequence
     }
 
-    fun receiveSync(state: CompoundTag, revision: Int): CompoundTag? {
+    fun receiveSync(state: SceneSyncUpdate, revision: Int): SceneSyncUpdate? {
+        if (revision < minServerRevision || revision < (deferred.lastOrNull()?.first ?: 0)) return null
         if (inFlight) {
-            if (deferredState == null || revision >= deferredRevision) {
-                deferredState = state.copy()
-                deferredRevision = revision
-            }
+            if (state.tree != null) deferred.clear()
+            deferred.addLast(revision to state)
             return null
         }
-        if (revision < minServerRevision) return null
-        deferredState = null
         minServerRevision = revision
         return state
     }
 
-    fun acknowledge(sequence: Int, serverRevision: Int): CompoundTag? {
+    fun acknowledge(sequence: Int, serverRevision: Int): SceneSyncUpdate? {
         if (sequence > ackedSequence) ackedSequence = sequence
         if (serverRevision > minServerRevision) minServerRevision = serverRevision
         if (inFlight) {
@@ -45,14 +35,7 @@ internal class SceneSyncGuard {
             return null
         }
         inFlightTicks = 0
-        val pending = deferredState
-        deferredState = null
-        return if (pending != null && deferredRevision >= minServerRevision) {
-            minServerRevision = deferredRevision
-            pending
-        } else {
-            null
-        }
+        return drain()
     }
 
     /**
@@ -64,13 +47,13 @@ internal class SceneSyncGuard {
         rejectedThroughSequence = maxOf(rejectedThroughSequence, lastSentSequence)
         ackedSequence = maxOf(ackedSequence, lastSentSequence)
         if (serverRevision > minServerRevision) minServerRevision = serverRevision
-        deferredState = null
+        deferred.clear()
         inFlightTicks = 0
         return true
     }
 
     /** Safety valve when an edit packet never receives a reply (for example, revoked permissions). */
-    fun tick(timeoutTicks: Int = DEFAULT_TIMEOUT_TICKS): CompoundTag? {
+    fun tick(timeoutTicks: Int = DEFAULT_TIMEOUT_TICKS): SceneSyncUpdate? {
         if (!inFlight) {
             inFlightTicks = 0
             return null
@@ -78,14 +61,21 @@ internal class SceneSyncGuard {
         if (++inFlightTicks < timeoutTicks) return null
         ackedSequence = lastSentSequence
         inFlightTicks = 0
-        val pending = deferredState
-        deferredState = null
-        return if (pending != null && deferredRevision >= minServerRevision) {
-            minServerRevision = deferredRevision
-            pending
-        } else {
-            null
+        return drain()
+    }
+
+    private fun drain(): SceneSyncUpdate? {
+        while (deferred.isNotEmpty() && deferred.first().first < minServerRevision) deferred.removeFirst()
+        if (deferred.isEmpty()) return null
+        minServerRevision = deferred.last().first
+        val first = deferred.removeFirst().second
+        if (deferred.isEmpty()) return first
+        val fields = buildList {
+            addAll(first.fields)
+            for ((_, update) in deferred) addAll(update.fields)
         }
+        deferred.clear()
+        return first.copy(fields = fields)
     }
 
     companion object {

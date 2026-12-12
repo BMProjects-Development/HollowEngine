@@ -58,14 +58,19 @@ internal object ComponentJson {
         (ComponentDescriptorRegistry.descriptorOrNull(type)?.serializer
             ?: VirtualComponentRegistry.descriptor(type)?.serializer) as KSerializer<Any>?
 
-    fun serializerOf(component: Any): KSerializer<Any>? = serializerOf(component::class)
+    @Suppress("UNCHECKED_CAST")
+    fun serializerOf(component: Any, syncOnly: Boolean = false): KSerializer<Any>? {
+        if (!syncOnly) return serializerOf(component::class)
+        val type = ComponentDescriptorRegistry.descriptorOrNull(component::class) ?: return null
+        return type.networkSerializer as KSerializer<Any>
+    }
 
     fun idOf(component: Any): ResourceLocation? =
         ComponentDescriptorRegistry.idFor(component::class)
             ?: VirtualComponentRegistry.descriptor(component::class)?.id
 
-    fun encode(component: Any): JsonObject? {
-        val serializer = serializerOf(component) ?: return null
+    fun encode(component: Any, serializer: KSerializer<Any>? = serializerOf(component)): JsonObject? {
+        if (serializer == null) return null
         return runCatching { format.encodeToJsonElement(serializer, component) as? JsonObject }.getOrNull()
     }
 
