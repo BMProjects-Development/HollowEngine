@@ -173,6 +173,18 @@ class CompilerPluginAnalysisTest {
                 check(behavior.copy().factor == 0.9f)
                 check(behavior.schema().synced.map { it.key } == listOf("weight"))
                 check(Behavior.serializer().descriptor.elementsCount == 2)
+                val generated: Any = behavior
+                val invalid = runCatching { (generated as GeneratedAccess).heValue(-1) }
+                check(invalid.exceptionOrNull() is IndexOutOfBoundsException)
+
+                @SchemaType data class Inventory(val entries: List<State>)
+                val inventory = Inventory(listOf(behavior.state))
+                val frozen = SnapshotMode.PUBLISHED.dynamic(inventory) as Inventory
+                val draft = SnapshotMode.DETACHED.dynamic(frozen) as Inventory
+                behavior.state.secret = 7
+                draft.entries.single().secret = 8
+                check(frozen.entries.single().secret == 4)
+                check(runCatching { frozen.entries.single().secret = 9 }.isFailure)
             """.trimIndent()
             val path = "schema.analysis.kts"
             assertNoErrors(environment.analyzer.diagnostic(path, code))

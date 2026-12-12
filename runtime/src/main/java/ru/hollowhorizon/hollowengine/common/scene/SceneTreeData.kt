@@ -337,7 +337,7 @@ internal object SceneTreeData {
             val nextDeferred = deferredByMount[node]?.takeIf { it.isNotEmpty() }
             if (node.unresolvedOps != nextDeferred) {
                 node.unresolvedOps = nextDeferred
-                node.scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = node.isPersistent, node = node)
+                node.hierarchyChanged(node.isPersistent)
             }
         }
         SceneComponentData.apply(node, patch?.components ?: CompoundTag(), syncOnly, patch?.removedDefaults ?: emptySet())

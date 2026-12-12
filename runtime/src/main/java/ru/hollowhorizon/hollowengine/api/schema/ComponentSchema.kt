@@ -13,10 +13,10 @@ interface GeneratedAccess {
     fun heValue(index: Int): ComponentValue<Any?>
     fun heRead(index: Int): Any? = heValue(index).exact
     fun heWrite(index: Int, value: Any?) = heValue(index).replaceExact(value)
+    fun heSnapshot(mode: SnapshotMode): GeneratedAccess
     fun heCopy(source: SchemaValues): Any
     fun heBinding(): SchemaBinding?
     fun heBind(binding: SchemaBinding?)
-    fun heInvalidIndex(index: Int): Nothing = error("No accessible component property at index $index")
 }
 
 fun interface SchemaValues {
@@ -31,17 +31,6 @@ interface SchemaBinding {
     fun previous(value: ComponentValue<*>): Any? = read(value)
     fun edit(block: (Any) -> Unit, immediate: Boolean)
 }
-
-/** Runtime entry points used by the compiler-generated accessors. */
-fun createComponentValue(value: Any?, index: Int, mutable: Boolean): ComponentValue<Any?> =
-    ComponentValue(value, index, mutable)
-
-fun GeneratedAccess.bindComponentValues(binding: SchemaBinding?) {
-    val schema = requireNotNull(ComponentSchema.of(this))
-    for (field in schema.fields) heValue(field.index).binding = binding
-}
-
-fun ComponentValue<Any?>.readComponentValueExact(): Any? = exact
 
 data class SchemaField(
     val index: Int,

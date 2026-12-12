@@ -4,13 +4,13 @@ import ru.hollowhorizon.hollowengine.api.schema.SchemaBinding
 import ru.hollowhorizon.hollowengine.api.schema.detached
 
 /** Backing storage generated for a schema property. Its presentation and owner share the same exact value. */
-class ComponentValue<T> internal constructor(
+class ComponentValue<T> @PublishedApi internal constructor(
     initial: T,
     private val index: Int,
     private val mutable: Boolean,
 ) : SceneValue<T> {
-    internal var binding: SchemaBinding? = null
-    internal var exact: T = initial
+    @PublishedApi internal var binding: SchemaBinding? = null
+    @PublishedApi internal var exact: T = initial
         private set
     private var start: Number? = null
     private var startTick: Int? = null

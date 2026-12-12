@@ -1,70 +1,92 @@
 package ru.hollowhorizon.hollowengine.api.schema
 
-import java.util.Collections
 import ru.hollowhorizon.hollowengine.common.scene.ComponentValue
+import java.util.*
 
-/** Snapshot schema-owned nodes and standard collection containers without a serialization round trip. */
-internal fun detached(value: Any?): Any? = when (value) {
-    is GeneratedAccess -> value.heCopy { detached(value.heRead(it)) }
-    is List<*> -> value.mapTo(ArrayList(value.size), ::detached)
-    is Set<*> -> value.mapTo(LinkedHashSet(value.size), ::detached)
-    is Map<*, *> -> value.entries.associateTo(LinkedHashMap()) { detached(it.key) to detached(it.value) }
-    is Array<*> -> copyArray(value, ::detached)
-    is FloatArray -> value.copyOf()
-    is DoubleArray -> value.copyOf()
-    is ByteArray -> value.copyOf()
-    is ShortArray -> value.copyOf()
-    is IntArray -> value.copyOf()
-    is LongArray -> value.copyOf()
-    is BooleanArray -> value.copyOf()
-    is CharArray -> value.copyOf()
-    else -> value
-}
+internal fun detached(value: Any?): Any? = SnapshotMode.DETACHED.dynamic(value)
+internal fun owned(value: Any?): Any? = SnapshotMode.OWNED.dynamic(value)
+internal fun published(value: Any): Any = if (value is GeneratedAccess) SnapshotMode.PUBLISHED.node(value) else value
 
-/** Components published by the store are immutable. Collections are edited on a private draft. */
-internal fun published(value: Any): Any = if (value is GeneratedAccess) freeze(value) else value
+/** Generated code reads exact cells and invokes only the operations selected for their declared types. */
+enum class SnapshotMode {
+    DETACHED, OWNED, PUBLISHED;
 
-/** Container ownership is isolated before an instance is bound to the scene. */
-internal fun owned(value: Any?): Any? = when (value) {
-    is GeneratedAccess -> value.heCopy { owned(value.heRead(it)) }
-    is List<*>, is Set<*>, is Map<*, *>, is Array<*> -> freezeField(value)
-    else -> detached(value)
-}
+    internal val elements get() = if (this == OWNED) PUBLISHED else this
 
-private fun freeze(value: GeneratedAccess): Any {
-    val binding = value.heBinding()
-    if (binding is PublishedBinding) return value
-    val schema = requireNotNull(ComponentSchema.of(value))
-    val fields = schema.fields.map { field ->
-        freezeField(value.heRead(field.index))
+    fun node(value: GeneratedAccess): GeneratedAccess =
+        if (this == PUBLISHED && value.heBinding() === PublishedBinding) value else value.heSnapshot(this)
+
+    fun nested(value: Any?): Any? = if (value == null) null else node(value as GeneratedAccess)
+
+    fun reuse(value: GeneratedAccess): Boolean = this == PUBLISHED && value.heBinding() == null
+
+    fun protect(value: GeneratedAccess): GeneratedAccess {
+        if (this == PUBLISHED) value.heBind(PublishedBinding)
+        return value
     }
-    val needsBinding = schema.fields.any { it.mutable } || fields.any { it != null && it.javaClass.isArray }
-    if (!needsBinding && binding == null && fields.indices.all { fields[it] === value.heRead(it) }) return value
-    val copy = value.heCopy(fields::get) as GeneratedAccess
-    if (needsBinding) copy.heBind(PublishedBinding)
-    return copy
-}
 
-private fun freezeField(value: Any?): Any? = when (value) {
-    is GeneratedAccess -> freeze(value)
-    is List<*> -> Collections.unmodifiableList(value.map(::freezeField))
-    is Set<*> -> Collections.unmodifiableSet(value.mapTo(LinkedHashSet(), ::freezeField))
-    is Map<*, *> -> Collections.unmodifiableMap(value.entries.associate { freezeField(it.key) to freezeField(it.value) })
-    is Array<*> -> copyArray(value, ::freezeField)
-    else -> detached(value)
-}
-
-@Suppress("UNCHECKED_CAST")
-private fun copyArray(value: Array<*>, copy: (Any?) -> Any?): Array<*> =
-    (value.copyOf() as Array<Any?>).also { result ->
-        for (index in result.indices) result[index] = copy(value[index])
+    /** Erased API inputs and polymorphic fields in legacy specs. */
+    fun dynamic(value: Any?): Any? = when (value) {
+        is GeneratedAccess -> node(value)
+        is List<*> -> dynamicList.copy(this, value)
+        is Set<*> -> dynamicSet.copy(this, value)
+        is Map<*, *> -> dynamicMap.copy(this, value)
+        is Array<*> -> copyArray(value)
+        is FloatArray -> value.copyOf()
+        is DoubleArray -> value.copyOf()
+        is ByteArray -> value.copyOf()
+        is ShortArray -> value.copyOf()
+        is IntArray -> value.copyOf()
+        is LongArray -> value.copyOf()
+        is BooleanArray -> value.copyOf()
+        is CharArray -> value.copyOf()
+        else -> value
     }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun copyArray(value: Array<*>): Array<*> = (value.copyOf() as Array<Any?>).also { result ->
+        for (index in result.indices) result[index] = elements.dynamic(value[index])
+    }
+}
+
+/** The compiler builds one immutable operation per collection field at class initialization. */
+fun interface SnapshotOperation {
+    fun copy(mode: SnapshotMode, value: Any?): Any?
+}
+
+fun scalarSnapshot() = SnapshotOperation { _, value -> value }
+fun nestedSnapshot() = SnapshotOperation(SnapshotMode::nested)
+fun dynamicSnapshot() = SnapshotOperation(SnapshotMode::dynamic)
+
+fun listSnapshot(element: SnapshotOperation) = SnapshotOperation { mode, value ->
+    if (value == null) return@SnapshotOperation null
+    val copy = (value as List<*>).map { element.copy(mode.elements, it) }
+    if (mode == SnapshotMode.DETACHED) copy else Collections.unmodifiableList(copy)
+}
+
+fun setSnapshot(element: SnapshotOperation) = SnapshotOperation { mode, value ->
+    if (value == null) return@SnapshotOperation null
+    val copy = (value as Set<*>).mapTo(LinkedHashSet(value.size)) { element.copy(mode.elements, it) }
+    if (mode == SnapshotMode.DETACHED) copy else Collections.unmodifiableSet(copy)
+}
+
+fun mapSnapshot(key: SnapshotOperation, item: SnapshotOperation) = SnapshotOperation { mode, value ->
+    if (value == null) return@SnapshotOperation null
+    val copy = LinkedHashMap<Any?, Any?>()
+    for ((k, v) in value as Map<*, *>) copy[key.copy(mode.elements, k)] = item.copy(mode.elements, v)
+    if (mode == SnapshotMode.DETACHED) copy else Collections.unmodifiableMap(copy)
+}
+
+private val dynamicList = listSnapshot(dynamicSnapshot())
+private val dynamicSet = setSnapshot(dynamicSnapshot())
+private val dynamicMap = mapSnapshot(dynamicSnapshot(), dynamicSnapshot())
 
 private object PublishedBinding : SchemaBinding {
     override fun read(value: ComponentValue<*>): Any? {
         val exact = value.exact
         return if (exact != null && exact.javaClass.isArray) detached(exact) else exact
     }
+
     override fun write(index: Int, value: Any?, immediate: Boolean, persist: Boolean) = readOnly()
     override fun edit(block: (Any) -> Unit, immediate: Boolean) = readOnly()
     private fun readOnly(): Nothing = error("Published component is read-only. Use componentRef().live or edit.")

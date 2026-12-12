@@ -126,7 +126,7 @@ internal object SceneDebugOverlays {
         var dirty: Boolean = true
         var colors: Map<String, Int> = emptyMap()
         private val subscription: EventSubscription = scene.onChanged.register { event ->
-            if (event.kind != SceneChangedEvent.Kind.TRANSFORM) dirty = true
+            if (event !is SceneChangedEvent.Transform) dirty = true
         }
 
         override fun close() {

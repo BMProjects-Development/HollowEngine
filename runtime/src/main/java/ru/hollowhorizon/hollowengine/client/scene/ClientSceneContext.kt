@@ -7,10 +7,6 @@ import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.BodyComponent
-import ru.hollowhorizon.hollowengine.common.colliders.CollidersComponent
-import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
-import ru.hollowhorizon.hollowengine.common.entities.EntityBodies
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.*
@@ -76,7 +72,7 @@ class ClientSceneContext(
 
     override fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) {
         if (owner !is SceneObject) return
-        notifyHostEntity(value)
+        hostEntity?.onSceneComponentChanged(value::class)
         val key = SceneComponentKey(owner, id)
         val type = value::class
         val system = systems?.get(type) ?: run {
@@ -94,25 +90,10 @@ class ClientSceneContext(
         system.onStateChanged(key, state)
     }
 
-    override fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) {
-        if (owner !is SceneObject) return
-        notifyHostEntity(value)
-        systems?.get(value::class)?.onValueChanged(SceneComponentKey(owner, id), value)
-    }
-
-    override fun onComponentChanged(owner: ComponentOwner, id: UUID, type: KClass<*>, snapshot: () -> Any) {
-        if (owner !is SceneObject) return
-        val system = systems?.get(type)
-        val affectsEntity = hostEntity != null && (type == BodyComponent::class || type == CollidersComponent::class)
-        if (system == null && !affectsEntity) return
-        val value = snapshot()
-        if (affectsEntity) notifyHostEntity(value)
-        system?.onValueChanged(SceneComponentKey(owner, id), value)
-    }
-    private fun notifyHostEntity(value: Any) {
-        val host = hostEntity ?: return
-        if (value is BodyComponent) EntityBodies.onComponentsChanged(host)
-        if (value is CollidersComponent) EntityColliders.forget(host)
+    override fun onComponentChanged(component: ComponentHandle, change: ComponentChange) {
+        val owner = component.owner as? SceneObject ?: return
+        hostEntity?.onSceneComponentChanged(component.type)
+        systems?.get(component.type)?.onValueChanged(SceneComponentKey(owner, component.id), component.snapshot())
     }
 
     /** Returns the system initialized for [type] in this scene, if any binding has activated it. */

@@ -1,70 +1,64 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.api.schema.*
-import java.util.UUID
 
-/** Owns the live instance and publishes protected snapshots on demand. */
-internal class ManagedComponent(
-    val owner: ComponentOwner,
-    val id: UUID,
-    private val store: SceneComponentStore,
-    initial: GeneratedAccess,
-    private val attached: () -> Boolean,
-) {
+/** Binds a schema tree to its entry. Only the entry owns the root and its publication. */
+internal class ComponentBinding(val entry: ComponentEntry, initial: GeneratedAccess) {
+    val owner = entry.owner
+    val id get() = entry.id
+    private val store get() = entry.store
     private val root = SchemaPath()
-    private var instance = owned(initial) as GeneratedAccess
-    private var snapshot: Any? = initial
+    private val instance get() = entry.live
     private var editing = false
     private var transitionTick: Int? = null
     private val context get() = owner.scene.context
 
     init {
-        attach(instance, root)
-    }
-
-    private fun validate() {
-        check(attached() && !owner.isRemoved && !owner.scene.isClosed) { "Stale component reference $id" }
+        attach(initial, root)
     }
 
     private fun checkWritable() {
-        validate()
+        entry.validate()
+        checkNotEditing()
+    }
+
+    private fun checkNotEditing() {
         check(!editing) { "Use the draft inside edit for component $id" }
     }
 
     fun input(): GeneratedAccess {
-        validate()
+        entry.validate()
         return instance
     }
 
-    fun stored(): GeneratedAccess = instance
-
-    // Lifecycle callbacks can still inspect the last published value during removal.
-    fun publication(): Any = snapshot ?: published(instance).also { snapshot = it }
-
     fun definition(): DefaultComponent? {
-        validate()
+        entry.validate()
         return (owner as? SceneObject)?.defaultComponentEntry(id)
     }
 
     fun persisted(): Any? {
-        validate()
+        entry.validate()
+        return savedInput()
+    }
+
+    private fun savedInput(): Any? {
         if (owner is SceneObject && !owner.isPersistent) return null
-        return store.persistedComponent(id)
+        return if (entry.persistent) entry.saved else null
     }
 
     fun enabled(): Boolean {
-        validate()
-        return store.inputEnabled(id)
+        entry.validate()
+        return entry.inputEnabled
     }
 
     fun enable(value: Boolean, persist: Boolean) {
         checkWritable()
-        if (persist) check(persisted() != null) { "Temporary component $id" }
-        store.setEnabled(id, value, persist, keepOutput = true)
+        if (persist) check(savedInput() != null) { "Temporary component $id" }
+        store.setEnabled(entry, value, persist, keepOutput = true)
     }
 
     fun visualInput(): Any {
-        val value = input()
+        val value = instance
         if (transitionTick == null || transitionTick != context.interpolationTick) return value
         val alpha = context.partialTick.coerceIn(0f, 1f)
         if (alpha >= 1f) return value
@@ -73,6 +67,10 @@ internal class ManagedComponent(
 
     fun write(path: SchemaPath, value: Any?, immediate: Boolean = false, persist: Boolean = false) {
         checkWritable()
+        writePath(path, value, immediate, persist)
+    }
+
+    private fun writePath(path: SchemaPath, value: Any?, immediate: Boolean, persist: Boolean) {
         val saved = if (persist) savedReplacement(path, value) else null
         val leaf = path.field(instance)
         if (leaf != null && leaf.second.mutable) {
@@ -87,11 +85,9 @@ internal class ManagedComponent(
     }
 
     private fun savedReplacement(path: SchemaPath, value: Any?): Any =
-        path.replace(checkNotNull(persisted()) { "Temporary component $id" }, detached(value))
+        path.replace(checkNotNull(savedInput()) { "Temporary component $id" }, detached(value))
 
     private fun assign(binding: LiveBinding, index: Int, value: Any?, saved: Any?, immediate: Boolean) {
-        checkWritable()
-        binding.checkAccess()
         val before = binding.source.heRead(index)
         val changed = before != value
         val replacement = if (changed) owned(value) else before
@@ -100,62 +96,67 @@ internal class ManagedComponent(
             if (immediate) snap(before, binding, index)
             return
         }
-        store.mutateManaged(id, saved, if (changed) setOf(path) else emptySet()) {
+        store.mutateBound(entry, saved, path.change(), changed) {
             if (changed) {
                 val write = FieldWrite(binding, index, replacement)
                 apply(write, if (immediate) mapOf(path to replacement) else emptyMap())
-                snapshot = null
             } else if (immediate) snap(before, binding, index)
         }
     }
 
     fun edit(path: SchemaPath, immediate: Boolean, block: (Any) -> Unit) {
         checkWritable()
-        val before = input()
-        val draft = ComponentDraft(detached(path.read(before)) as GeneratedAccess, path)
+        val before = instance
+        val draft = ComponentDraft(SnapshotMode.DETACHED.node(path.read(before) as GeneratedAccess), path)
         editing = true
         val result = try {
             draft.run(immediate, block)
         } finally {
             editing = false
         }
-        checkWritable()
-        check(input() === before) { "Component $id was replaced during edit" }
+        entry.validate()
+        check(instance === before) { "Component $id was replaced during edit" }
         replace(path.replace(before, result) as GeneratedAccess, null, draft.writes, draft.snaps)
     }
 
-    fun replace(
+    fun replaceInput(next: GeneratedAccess, saved: Any?) {
+        checkNotEditing()
+        replace(next, saved)
+    }
+
+    private fun replace(
         next: GeneratedAccess, saved: Any?, replacements: Set<SchemaPath> = emptySet(),
         anchors: Map<SchemaPath, Any?> = emptyMap(),
         changedPath: SchemaPath? = null,
     ) {
-        checkWritable()
         val writes = mutableListOf<FieldWrite>()
         val keepRoot = collect(bindingOf(instance), next, replacements, writes)
-        val newRoot = if (keepRoot) null else owned(next) as GeneratedAccess
-        val paths = when {
-            writes.isEmpty() && newRoot == null -> emptySet()
-            changedPath != null -> setOf(changedPath)
-            newRoot != null -> setOf(root)
-            else -> writes.mapTo(linkedSetOf(), FieldWrite::path)
-        }
-        if (paths.isEmpty() && saved == null) {
+        val newRoot = if (keepRoot) null else SnapshotMode.OWNED.node(next)
+        val changed = newRoot != null || writes.isNotEmpty()
+        if (!changed && saved == null) {
             applySnaps(anchors)
             return
         }
-        store.mutateManaged(id, saved, paths) {
+        val paths = buildSet { writes.mapTo(this, FieldWrite::path) }
+        val change = when {
+            changedPath != null -> changedPath.change()
+            paths.isEmpty() -> ComponentChange.Replaced
+            else -> ComponentChange.Properties(paths)
+        }
+        store.mutateBound(entry, saved, change, changed) {
             if (newRoot != null) {
                 val previous = instance
                 attach(newRoot, root, previous, anchors)
-                instance = newRoot
+                entry.replaceInput(newRoot)
                 invalidate(previous)
             } else {
                 for (write in writes) apply(write, anchors)
-                applySnaps(anchors, writes.mapTo(linkedSetOf(), FieldWrite::path))
+                applySnaps(anchors, paths)
             }
-            if (paths.isNotEmpty()) snapshot = null
         }
     }
+
+    private fun SchemaPath.change() = if (isRoot) ComponentChange.Replaced else ComponentChange.Properties(setOf(this))
 
     private data class FieldWrite(val binding: LiveBinding, val index: Int, val value: Any?) {
         val path get() = binding.children[index]
@@ -171,9 +172,11 @@ internal class ManagedComponent(
             val old = binding.source.heRead(field.index)
             val value = next.heRead(field.index)
             if (old === value) continue
-            if (old is GeneratedAccess && value is GeneratedAccess && old.javaClass == value.javaClass &&
-                replacements.none { it.contains(key) } && collect(bindingOf(old), value, replacements, into)
-            ) continue
+            if (old is GeneratedAccess && value is GeneratedAccess && old.javaClass == value.javaClass && replacements.none {
+                    it.contains(
+                        key
+                    )
+                } && collect(bindingOf(old), value, replacements, into)) continue
             if (old == value) continue
             if (!field.mutable) {
                 into.subList(start, into.size).clear()
@@ -230,7 +233,10 @@ internal class ManagedComponent(
         val oldBinding = before?.let(::bindingOf)
         val forceSubtree = forced || path in anchors
         val baseline = if (forceSubtree) {
-            (anchors.getOrDefault(path, inheritedAnchor) as? GeneratedAccess)?.takeIf { it.javaClass == value.javaClass }
+            (anchors.getOrDefault(
+                path,
+                inheritedAnchor
+            ) as? GeneratedAccess)?.takeIf { it.javaClass == value.javaClass }
         } else before
         val binding = LiveBinding(value, schema, path)
         value.heBind(binding)
@@ -281,14 +287,18 @@ internal class ManagedComponent(
         return value.heCopy { updates.getOrDefault(it, value.heRead(it)) }
     }
 
-    internal inner class LiveBinding(
+    private inner class LiveBinding(
         val source: GeneratedAccess, val schema: ComponentSchema, val path: SchemaPath,
     ) : SchemaBinding {
         val children = schema.fields.map { path.child(schema, it.index) }
         var valid = true
 
         override fun checkAccess() {
-            validate()
+            entry.validate()
+            checkValid()
+        }
+
+        private fun checkValid() {
             check(valid) { "Replaced component property in $id" }
         }
 
@@ -315,10 +325,11 @@ internal class ManagedComponent(
         }
 
         override fun write(index: Int, value: Any?, immediate: Boolean, persist: Boolean) {
-            checkAccess()
+            checkWritable()
+            checkValid()
             val leaf = children[index]
             if (!schema.fields[index].mutable) {
-                write(leaf, value, immediate, persist)
+                writePath(leaf, value, immediate, persist)
                 return
             }
             val saved = if (persist) savedReplacement(leaf, value) else null
@@ -326,7 +337,7 @@ internal class ManagedComponent(
         }
 
         override fun source(index: Int, persisted: Boolean): SourceValue<Any?> {
-            checkAccess()
+            checkValid()
             val root = if (persisted) persisted() else definition()?.value
             val leaf = children[index]
             if (root == null || !leaf.matches(root)) return SourceValue.Absent
@@ -339,55 +350,8 @@ internal class ManagedComponent(
         }
 
         override fun edit(block: (Any) -> Unit, immediate: Boolean) {
-            checkAccess()
+            checkValid()
             edit(path, immediate, block)
-        }
-    }
-}
-
-/** Writes stay private until the block succeeds, including writes through a nested reference. */
-private class ComponentDraft(val value: GeneratedAccess, val root: SchemaPath) {
-    val writes = mutableSetOf<SchemaPath>()
-    val snaps = mutableMapOf<SchemaPath, Any?>()
-    private var snap = false
-
-    fun run(immediate: Boolean, block: (Any) -> Unit): Any {
-        bind(value, root)
-        edit(value, immediate, block)
-        return requireNotNull(detached(value))
-    }
-
-    private fun edit(instance: Any, immediate: Boolean, block: (Any) -> Unit) {
-        val previous = snap
-        snap = previous || immediate
-        try {
-            block(instance)
-        } finally {
-            snap = previous
-        }
-    }
-
-    private fun bind(instance: GeneratedAccess, path: SchemaPath) {
-        val schema = requireNotNull(ComponentSchema.of(instance))
-        instance.heBind(object : SchemaBinding {
-            override fun read(value: ComponentValue<*>) = value.exact
-            override fun edit(block: (Any) -> Unit, immediate: Boolean) = edit(instance, immediate, block)
-            override fun write(index: Int, value: Any?, immediate: Boolean, persist: Boolean) {
-                check(!persist) { "A draft property has no persisted state" }
-                val key = path.child(schema, index)
-                val next = detached(value)
-                instance.heWrite(index, next)
-                writes += key
-                if (snap || immediate) {
-                    snaps.keys.removeAll(key::contains)
-                    snaps[key] = detached(next)
-                }
-                if (next is GeneratedAccess) bind(next, key)
-            }
-        })
-        for (field in schema.fields) {
-            val child = instance.heRead(field.index)
-            if (child is GeneratedAccess) bind(child, path.child(schema, field.index))
         }
     }
 }

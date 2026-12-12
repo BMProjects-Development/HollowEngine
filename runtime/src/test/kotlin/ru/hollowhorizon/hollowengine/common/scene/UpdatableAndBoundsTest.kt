@@ -41,8 +41,8 @@ class UpdatableAndBoundsTest {
         override val side = LogicalSide.CLIENT
         val valueChanges = ArrayList<Pair<UUID, Any>>()
 
-        override fun onComponentChanged(owner: ComponentOwner, id: UUID, value: Any) {
-            valueChanges += id to value
+        override fun onComponentChanged(component: ComponentHandle, change: ComponentChange) {
+            valueChanges += component.id to component.snapshot()
         }
     }
 

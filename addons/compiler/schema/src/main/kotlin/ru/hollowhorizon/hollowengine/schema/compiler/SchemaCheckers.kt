@@ -46,12 +46,12 @@ internal object SchemaDiagnostics : KtDiagnosticsContainer() {
 
 private val markerIds = markers.map(ClassId::topLevel)
 private val jvmField = ClassId.topLevel(FqName("kotlin.jvm.JvmField"))
-private val scalars = setOf(
+internal val scalars = setOf(
     "Boolean", "Byte", "Short", "Int", "Long", "Float", "Double", "Char", "String",
 ).mapTo(hashSetOf()) { "kotlin.$it" }
-private val lists = setOf("kotlin.collections.List", "kotlin.collections.MutableList")
-private val sets = setOf("kotlin.collections.Set", "kotlin.collections.MutableSet")
-private val maps = setOf("kotlin.collections.Map", "kotlin.collections.MutableMap")
+internal val lists = setOf("kotlin.collections.List", "kotlin.collections.MutableList")
+internal val sets = setOf("kotlin.collections.Set", "kotlin.collections.MutableSet")
+internal val maps = setOf("kotlin.collections.Map", "kotlin.collections.MutableMap")
 private val mutableContainers = setOf("kotlin.collections.MutableList", "kotlin.collections.MutableSet", "kotlin.collections.MutableMap")
 
 private object SchemaClassChecker : FirRegularClassChecker(MppCheckerKind.Common) {

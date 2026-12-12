@@ -530,7 +530,7 @@ private fun RebindTargetPopup(
     onPick: (List<ScenePathSegment>) -> Unit,
 ) {
     var query by remember(id) { mutableStateOf("") }
-    val sceneChanges = root.scene.onChanged.observe { it.kind != SceneChangedEvent.Kind.TRANSFORM }
+    val sceneChanges = root.scene.onChanged.observe { it !is SceneChangedEvent.Transform }
     val targets = remember(root, sceneChanges) { BrokenOpRebindPicker.collectTargets(root) }
     val matches = remember(targets, query) {
         if (query.isBlank()) targets

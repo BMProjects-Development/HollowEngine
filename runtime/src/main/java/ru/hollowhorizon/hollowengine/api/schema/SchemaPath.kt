@@ -2,8 +2,8 @@ package ru.hollowhorizon.hollowengine.api.schema
 
 /** A field index is valid only for the schema that assigned it, including after script reload. */
 @ConsistentCopyVisibility
-internal data class SchemaPath private constructor(private val steps: List<Step>) {
-    constructor() : this(emptyList())
+data class SchemaPath private constructor(private val steps: List<Step>) {
+    internal constructor() : this(emptyList())
 
     private data class Step(val schema: ComponentSchema, val index: Int) {
         fun access(value: Any?): GeneratedAccess {
@@ -12,13 +12,15 @@ internal data class SchemaPath private constructor(private val steps: List<Step>
         }
     }
 
-    fun child(schema: ComponentSchema, index: Int) = SchemaPath(steps + Step(schema, index))
+    internal fun child(schema: ComponentSchema, index: Int) = SchemaPath(steps + Step(schema, index))
 
     fun contains(other: SchemaPath) = steps.size <= other.steps.size && steps.indices.all { steps[it] == other.steps[it] }
 
+    val isRoot get() = steps.isEmpty()
+    val fields get() = steps.map { it.schema.fields[it.index] }
     val keys: List<String> get() = steps.map { it.schema.fields[it.index].key }
 
-    fun field(root: Any): Pair<GeneratedAccess, SchemaField>? {
+    internal fun field(root: Any): Pair<GeneratedAccess, SchemaField>? {
         val last = steps.lastOrNull() ?: return null
         var node: Any? = root
         for (i in 0 until steps.lastIndex) {
@@ -28,9 +30,9 @@ internal data class SchemaPath private constructor(private val steps: List<Step>
         return last.access(node) to last.schema.fields[last.index]
     }
 
-    fun read(root: Any): Any? = steps.fold<Step, Any?>(root) { value, step -> step.access(value).heRead(step.index) }
+    internal fun read(root: Any): Any? = steps.fold<Step, Any?>(root) { value, step -> step.access(value).heRead(step.index) }
 
-    fun matches(root: Any): Boolean {
+    internal fun matches(root: Any): Boolean {
         var node: Any? = root
         for (step in steps) {
             if (node !is GeneratedAccess || ComponentSchema.of(node) !== step.schema) return false
@@ -39,7 +41,7 @@ internal data class SchemaPath private constructor(private val steps: List<Step>
         return true
     }
 
-    fun replace(root: Any, value: Any?): Any = requireNotNull(replaceAt(root, value, 0))
+    internal fun replace(root: Any, value: Any?): Any = requireNotNull(replaceAt(root, value, 0))
 
     private fun replaceAt(node: Any?, value: Any?, depth: Int): Any? {
         if (depth == steps.size) return value
@@ -52,7 +54,7 @@ internal data class SchemaPath private constructor(private val steps: List<Step>
     }
 
     companion object {
-        fun resolve(root: Any, keys: List<String>): SchemaPath? {
+        internal fun resolve(root: Any, keys: List<String>): SchemaPath? {
             var value: Any? = root
             var path = SchemaPath()
             for (key in keys) {

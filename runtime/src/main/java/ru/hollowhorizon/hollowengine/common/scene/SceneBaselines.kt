@@ -174,7 +174,7 @@ internal fun SceneObject.clearPersistedTransform() {
     val effective = baseTransform()
     if (!localTransform.hasSamePoseAs(effective)) localTransform.set(effective)
     if (wasActive && isPersistent) {
-        scene.notifyChanged(SceneChangedEvent.Kind.TRANSFORM, persistent = true, node = this)
+        transformChanged()
     }
 }
 
@@ -190,13 +190,13 @@ internal fun SceneObject.onPersistedTransformChanged(transform: PersistedTransfo
         val effective = baseTransform()
         if (!localTransform.hasSamePoseAs(effective)) localTransform.set(effective)
         if (wasActive && isPersistent) {
-            scene.notifyChanged(SceneChangedEvent.Kind.TRANSFORM, persistent = true, node = this)
+            transformChanged()
         }
     } else {
         transform.active = true
         if (!localTransform.hasSamePoseAs(transform)) localTransform.set(transform)
         if (isPersistent) {
-            scene.notifyChanged(SceneChangedEvent.Kind.TRANSFORM, persistent = true, node = this)
+            transformChanged()
         }
     }
 }
@@ -232,7 +232,7 @@ internal fun SceneObject.setPersistedEnabledValue(value: Boolean) = scene.mutate
     val persistedChanged = isPersistent && previousPersisted != value
     if (!runtimeChanged && !persistedChanged) return@mutate
     if (runtimeChanged) applyEnabledState(value)
-    scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = persistedChanged, node = this)
+    hierarchyChanged(persistedChanged)
     if (runtimeChanged) {
         val failures = SceneFailures()
         refreshActivity(failures)
@@ -257,7 +257,7 @@ internal fun SceneObject.setDefaultEnabled(value: Boolean) {
         if (enabled == previous) {
             scene.mutate {
                 applyEnabledState(value)
-                scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = isPersistent, node = this)
+                hierarchyChanged(isPersistent)
                 val failures = SceneFailures()
                 refreshActivity(failures)
                 failures.throwIfAny()
@@ -291,7 +291,7 @@ internal fun SceneObject.setPrefabTransform(transform: TrsTransformF?) {
         val effective = baseTransform()
         if (!localTransform.hasSamePoseAs(effective)) localTransform.set(effective)
     }
-    scene.notifyChanged(SceneChangedEvent.Kind.HIERARCHY, persistent = isPersistent, node = this)
+    hierarchyChanged(isPersistent)
 }
 
 internal fun SceneObject.defaultComponentEntry(id: UUID): DefaultComponent? = defaultComponents?.get(id)
@@ -353,7 +353,7 @@ internal fun SceneObject.applyRemovedDefaults(ids: Set<UUID>, isSynced: (UUID) -
     val changed = current.orEmpty() != next
     removedDefaults = next.takeIf { it.isNotEmpty() }
     for (id in ids) detachInternal(id, recordDefaultRemoval = false)
-    if (changed) scene.notifyChanged(SceneChangedEvent.Kind.COMPONENT, persistent = isPersistent, node = this)
+    if (changed) removedDefaultsChanged { (current.orEmpty() - next) + (next - current.orEmpty()) }
 }
 
 internal fun SceneObject.clearRemovedDefaultOnAttach(id: UUID) {
@@ -365,5 +365,5 @@ internal fun SceneObject.clearRemovedDefaultOnAttach(id: UUID) {
 internal fun SceneObject.recordDefaultRemovalOnDetach(id: UUID) {
     if (defaultComponents?.containsKey(id) != true) return
     val removed = removedDefaults ?: LinkedHashSet<UUID>().also { removedDefaults = it }
-    if (removed.add(id)) scene.notifyChanged(SceneChangedEvent.Kind.COMPONENT, persistent = isPersistent, node = this)
+    if (removed.add(id)) removedDefaultsChanged { setOf(id) }
 }
