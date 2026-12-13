@@ -56,7 +56,7 @@ internal object AnimationClipCatalog {
             if (node.isRemoved || node.isSynthetic) return
             val name = when {
                 node.modelSource != null -> node.poseName
-                node !== root && node.isPersistent -> node.name
+                node !== root -> node.name
                 else -> ""
             }
             if (name.isNotBlank()) result += name
@@ -73,7 +73,7 @@ internal object AnimationClipCatalog {
         if (root == null || root.isRemoved || root.scene.isClosed) return options
         fun walk(node: SceneObject, path: List<ScenePathSegment>, trail: List<String>) {
             for (child in node.physicalChildren) {
-                if (child.isRemoved || child.isSynthetic || !child.isPersistent) continue
+                if (child.isRemoved || child.isSynthetic) continue
                 val childPath = path + ScenePathSegment(child.name, child.importedOccurrence ?: 1)
                 val childLabel = WorldObjectParts.nodeLabel(child)
                 val nextTrail = trail + childLabel
@@ -97,7 +97,7 @@ internal object AnimationClipCatalog {
         val result = ArrayList<List<ScenePathSegment>>()
         fun walk(node: SceneObject, path: List<ScenePathSegment>) {
             for (child in node.physicalChildren) {
-                if (child.isRemoved || child.isSynthetic || !child.isPersistent) continue
+                if (child.isRemoved || child.isSynthetic) continue
                 val childPath = path + ScenePathSegment(child.name, child.importedOccurrence ?: 1)
                 if (child.modelSource == null) {
                     val hasModel =
@@ -150,7 +150,7 @@ internal object AnimationClipCatalog {
         val trimmed = clipRef.trim()
         if (trimmed.isEmpty()) return null
         embeddedModelClips(root, previewTarget)[trimmed]?.takeIf { it > 0f }?.let { return it }
-        if (CompanionMeta.expandHashReference(trimmed, AnimationAssets.SUFFIX, AnimationAssets.LEGACY_SUFFIX) == null) {
+        if (CompanionMeta.expandHashReference(trimmed, AnimationAssets.SUFFIX) == null) {
             val hash = trimmed.indexOf('#')
             if (hash > 0) {
                 val modelLoc = ResourceLocation.tryParse(trimmed.substring(0, hash))
@@ -168,7 +168,7 @@ internal object AnimationClipCatalog {
         val trimmed = clipRef.trim()
         if (trimmed.isEmpty()) return animationText("unnamed_clip")
         return trimmed.substringAfter('#').substringAfterLast('/').removeSuffix(AnimationAssets.SUFFIX)
-            .removeSuffix(AnimationAssets.LEGACY_SUFFIX)
+
     }
 
     fun clipBadge(placement: AnimationClipPlacement): String? {
@@ -233,7 +233,7 @@ internal object AnimationClipCatalog {
         root: SceneObject?,
         previewTarget: String,
     ): Triple<String, Model, AnimationClip>? {
-        if (CompanionMeta.expandHashReference(clipRef, AnimationAssets.SUFFIX, AnimationAssets.LEGACY_SUFFIX) != null) {
+        if (CompanionMeta.expandHashReference(clipRef, AnimationAssets.SUFFIX) != null) {
             return null
         }
         val hash = clipRef.indexOf('#')

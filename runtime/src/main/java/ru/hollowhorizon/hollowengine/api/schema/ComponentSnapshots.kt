@@ -82,5 +82,5 @@ private val dynamicMap = mapSnapshot(dynamicSnapshot(), dynamicSnapshot())
 
 private object PublishedBinding : SchemaBinding {
     override fun write(index: Int, value: Any?) = readOnly()
-    private fun readOnly(): Nothing = error("Published component is read-only. Use componentRef().live or edit.")
+    private fun readOnly(): Nothing = error("Published component is read-only. Replace it with setComponent().")
 }

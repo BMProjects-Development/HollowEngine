@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import net.minecraft.nbt.CompoundTag
@@ -67,14 +68,14 @@ class SceneComponentDataTest {
                 val to = second.create("to")
                 val owner = from.create("effect", id)
                 owner.setSceneSource(SceneSource("hollowengine:vfx/soul.vfx"))
-                owner.persistedTransform.translate(0f, 2f, 0f)
+                owner.localTransform.set(TrsTransformF().translate(0f, 2f, 0f))
                 assertEquals(SceneSource("hollowengine:vfx/soul.vfx"), owner.sceneSource)
 
                 SceneTreeData.apply(to, SceneTreeData.write(from, syncOnly = false), syncOnly = false)
                 val copy = to.children.single()
                 assertEquals(owner.createdId, copy.createdId)
                 assertEquals(owner.sceneSource, copy.sceneSource)
-                owner.persistedTransform.translate(4f, 0f, 0f)
+                owner.localTransform.set(TrsTransformF().set(owner.localTransform).translate(4f, 0f, 0f))
                 SceneTreeData.apply(to, SceneTreeData.write(from, syncOnly = true), syncOnly = true)
                 assertSame(copy, to.children.single())
                 assertEquals(Vec3f(4f, 2f, 0f), copy.localTransform.translation)

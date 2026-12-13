@@ -79,9 +79,9 @@ class SceneMeshTest {
                     assertTrue(edit.inverse().applyTo(model.sceneRoot, syncOnly = true))
                     assertEquals(Color.WHITE, collect(modelScene).single().color)
 
-                    bone.persistedEnabled = false
+                    bone.enabled = false
                     assertTrue(collect(modelScene).isEmpty())
-                    bone.persistedEnabled = true
+                    bone.enabled = true
                     assertEquals(1, collect(modelScene).size)
                     bone.detach(binding)
                     assertTrue(collect(modelScene).isEmpty())

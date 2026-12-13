@@ -102,7 +102,7 @@ internal object GameViewportDrop {
                     ),
                 )
                 else -> create("decal").apply {
-                    persistedTransform.set(decalPoseOf(face))
+                    localTransform.set(decalPoseOf(face))
                     attach(Decal(texture = asset))
                 }
             }

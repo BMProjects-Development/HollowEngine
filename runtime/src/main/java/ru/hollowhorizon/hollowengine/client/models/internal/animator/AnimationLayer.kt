@@ -39,6 +39,7 @@ class PoseTarget(
 
     private val masks = HashMap<BoneMask, Set<Int>>()
     private val animatedNodes = BitSet()
+    private val initialPoses = IdentityHashMap<SceneObject, TrsTransformF>()
     private val fallbackMorphs = HashMap<Int, MorphState>()
     private val authoredClipCache = IdentityHashMap<AnimationAsset, AuthoredAnimationClip>()
     private val scopedTargets = IdentityHashMap<SceneObject, PoseTarget>()
@@ -98,7 +99,7 @@ class PoseTarget(
     }
 
     fun restTransformOf(node: SceneObject): TrsTransformF =
-        node.persistedTransformOrNull ?: node.baseTransform()
+        node.baseTransformOrNull() ?: initialPoses.getOrPut(node) { TrsTransformF().set(node.localTransform) }
 
     /** Resolves a clip by local model name, virtual `model#clip` reference, or authored `.anim` asset id. */
     fun resolveAnimation(id: String, client: Boolean = true): AnimationClip? {
@@ -106,7 +107,7 @@ class PoseTarget(
         animations[id]?.let { return it }
         val hash = id.indexOf('#')
         val isHashReference =
-            CompanionMeta.expandHashReference(id, AnimationAssets.SUFFIX, AnimationAssets.LEGACY_SUFFIX) != null
+            CompanionMeta.expandHashReference(id, AnimationAssets.SUFFIX) != null
         if (hash > 0 && client && !isHashReference) {
             val modelId = ResourceLocation.tryParse(id.substring(0, hash))
             val clipName = id.substring(hash + 1)
@@ -162,8 +163,8 @@ class PoseTarget(
     fun resetPose() {
         for ((index, node) in poseNodesByIndex) {
             if (!acceptsPose(node)) continue
-            val rest = node.persistedTransformOrNull ?: node.baseTransformOrNull()
-                ?: if (animatedNodes.get(index)) node.baseTransform() else null
+            SceneConstraintSolver.restore(node)
+            val rest = initialPoses.remove(node) ?: node.baseTransformOrNull()
             if (rest != null && !node.localTransform.hasSamePoseAs(rest)) {
                 node.localTransform.set(rest)
             }
@@ -272,7 +273,7 @@ class PoseTarget(
                     val idx = node.poseIndex
                     byIndex[idx] = node
                     if (idx > maxModelIndex) maxModelIndex = idx
-                } else if ((includeRoot || node !== root) && node.isPersistent && !node.isSynthetic) {
+                } else if ((includeRoot || node !== root) && !node.isSynthetic) {
                     plainNodes += node
                 }
                 if (isNestedModelRoot) return

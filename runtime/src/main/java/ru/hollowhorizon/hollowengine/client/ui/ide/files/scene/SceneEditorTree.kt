@@ -131,7 +131,7 @@ private fun visibleTreeComponents(node: SceneObject, isRoot: Boolean): List<Map.
 }
 
 private fun hasVisibleTreeChildren(node: SceneObject, isRoot: Boolean): Boolean =
-    visibleTreeComponents(node, isRoot).isNotEmpty() || node.children.any { it.isPersistent }
+    visibleTreeComponents(node, isRoot).isNotEmpty() || node.children.isNotEmpty()
 
 private fun MutableList<UiTreeItem<Any?>>.appendTreeNode(
     node: SceneObject,
@@ -160,7 +160,6 @@ private fun MutableList<UiTreeItem<Any?>>.appendTreeNode(
         )
     }
     for (child in node.children) {
-        if (!child.isPersistent) continue
         val childAddress = child.address
         val childKey = childAddress.keyString()
         nodesByKey[childKey] = child
@@ -292,8 +291,8 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
         val canEdit = node.createdId != null
         val parent = node.parent?.takeIf { it !== document.root }
         val grand = parent?.parent?.takeIf { it !== document.root }
-        val grandSiblings = (grand ?: document.root).children.filter { it.isPersistent }
-        val siblings = (parent ?: document.root).children.filter { it.isPersistent }
+        val grandSiblings = (grand ?: document.root).children
+        val siblings = (parent ?: document.root).children
         val authoredSiblings = siblings.filter { it.createdId != null }
         val authoredIndex = authoredSiblings.indexOf(node)
 

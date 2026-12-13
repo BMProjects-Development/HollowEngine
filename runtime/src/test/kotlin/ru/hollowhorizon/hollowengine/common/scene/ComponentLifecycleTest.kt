@@ -23,8 +23,8 @@ class ComponentLifecycleTest {
             owner.setComponentEnabled(id, true)
             assertFailsWith<IllegalStateException> { scene.create("other").attach(probe, persistent = false) }
             assertTrue(probe.isActive)
-            owner.persistedEnabled = false
-            owner.persistedEnabled = true
+            owner.enabled = false
+            owner.enabled = true
             owner.detach(id)
             assertFalse(probe.isActive)
             assertEquals(listOf("awake", "enable", "disable", "enable", "disable", "destroy"), probe.calls)

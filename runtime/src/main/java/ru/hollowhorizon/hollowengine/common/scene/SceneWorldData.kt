@@ -22,8 +22,8 @@ internal object SceneWorldData {
             putUUID("id", id)
             if (variant != null) putString("variant", variant.id)
             else putString("prefab", requireNotNull(source).location)
-            root.persistedTransformOrNull?.let { put("pose", SceneTreeData.writePose(it)) }
-            if (!root.persistedEnabled) putBoolean("enabled", false)
+            root.localTransform.takeUnless { it.hasIdentityPose() }?.let { put("pose", SceneTreeData.writePose(it)) }
+            if (!root.enabled) putBoolean("enabled", false)
             if (state != null && !state.isEmpty) put("state", state)
         }
     }
@@ -61,8 +61,8 @@ internal object SceneWorldData {
         val state = root.scene.extension(::SceneWorldState)
         root.scene.loadComponents {
             state.load(id, tag.getCompound("state"))
-            if (pose == null) root.resetPersistedTransform() else root.persistedTransform.set(pose)
-            root.persistedEnabled = !tag.contains("enabled") || tag.getBoolean("enabled")
+            if (pose == null) root.localTransform.setIdentity() else root.localTransform.set(pose)
+            root.enabled = !tag.contains("enabled") || tag.getBoolean("enabled")
             root.worldVariant = variant
             if (variant == null) root.setSceneSource(SceneSource(tag.getString("prefab")))
             else variant.mount(root)
@@ -111,7 +111,7 @@ internal class SceneWorldState {
             if (address.first !== root) continue
             val key = address.second
             require(written.add(key)) { "Duplicate component address $key in ${root.sceneSource}" }
-            val value = entry.input
+            val value = entry.data
             val data = CompoundTag()
             when (value) {
                 is Component -> {
@@ -151,7 +151,7 @@ internal class SceneWorldState {
         val state = pending[root.createdId] ?: return
         if (!state.contains(key)) return
         val data = state.getCompound(key)
-        val value = entry.input
+        val value = entry.data
         if (ComponentDescriptorRegistry.idFor(value::class)?.toString() != data.getString("type") ||
             value is NodeScriptComponent && value.path != data.getString("script")) {
             HollowEngine.LOGGER.warn("Ignoring incompatible component state at {} in {}", key, root.sceneSource)
@@ -176,9 +176,16 @@ internal class SceneWorldState {
     private fun address(entry: ComponentEntry): Pair<SceneObject, String>? {
         val node = entry.owner as SceneObject
         val address = node.componentAddress(entry.id) ?: return null
+        val root = address.first
+        val variant = root.worldVariant
+        var current = node
+        while (current !== root) {
+            val id = current.createdId
+            if (id != null && (variant == null || id !in variant.nodes)) return null
+            current = current.physicalParent ?: return null
+        }
         if (node.defaultComponentEntry(entry.id) == null) {
-            val root = address.first
-            val doc = root.worldVariant?.document ?: return null
+            val doc = variant?.document ?: return null
             if (doc.ops.none { it is PrefabOp.SetComponent && it.id == entry.id && root.resolveRelative(it.path) === node }) return null
         }
         return address

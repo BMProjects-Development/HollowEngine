@@ -46,7 +46,7 @@ internal object BrokenOpRebindPicker {
                 icon = WorldObjectParts.nodeIcon(node),
             )
             for (child in node.children) {
-                if (child.isPersistent) walk(child, depth + 1, nextTrail)
+                walk(child, depth + 1, nextTrail)
             }
         }
         walk(root, 0, emptyList())

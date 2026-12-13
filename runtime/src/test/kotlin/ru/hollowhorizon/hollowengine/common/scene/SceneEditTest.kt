@@ -4,8 +4,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
-import ru.hollowhorizon.hollowengine.client.editor.GizmoEditMode
-import ru.hollowhorizon.hollowengine.client.editor.GizmoTransformValues
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
@@ -13,7 +11,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelAssetS
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.bytes
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneObjectGizmoTarget
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
@@ -22,10 +19,7 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ModelNodeSource
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.models.setModelSource
-import ru.hollowhorizon.hollowengine.common.utils.math.MutableQuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.utils.math.deg
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.UUID
@@ -293,8 +287,8 @@ class SceneEditTest {
                 root.importChild("joint")
                 val joint = root.importChild("joint")
                 val component = joint.attach(Visible(1))
-                joint.persistedEnabled = false
-                joint.persistedTransform.set(TrsTransformF().translate(2f, 1f, 0f))
+                joint.enabled = false
+                joint.localTransform.set(TrsTransformF().translate(2f, 1f, 0f))
                 val replica = client.create("root", checkNotNull(root.createdId))
                 val first = replica.importChild("joint")
                 val second = replica.importChild("joint")
@@ -306,8 +300,8 @@ class SceneEditTest {
                 assertEquals(Visible(1), second.component(component))
 
                 joint.detach(component)
-                joint.persistedEnabled = true
-                joint.resetPersistedTransform()
+                joint.enabled = true
+                joint.localTransform.set(joint.baseTransform())
                 SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
                 assertTrue(second.enabled)
                 assertNull(second.component(component))
@@ -367,7 +361,7 @@ class SceneEditTest {
     }
 
     @Test
-    fun `imported model child pose overrides have deterministic paths across resetPose and are not serialized as created children`() {
+    fun `imported model child edits have deterministic paths and are not serialized as created children`() {
         val tipDef = NodeDefinition(1, "tip", mutableListOf(), TrsTransformF().translate(1f, 2f, 3f))
         val handDef = NodeDefinition(0, "hand", mutableListOf(tipDef), TrsTransformF()).also { tipDef.parent = it }
         val assetModel = AssetModel(0, listOf(ModelAssetScene(listOf(handDef))), emptySet())
@@ -399,10 +393,11 @@ class SceneEditTest {
                         SceneTreeData.writePose(TrsTransformF().translate(4f, 0f, 0f)),
                     )
                     assertTrue(pose.applyTo(firstOwner, syncOnly = false))
-                    firstInstance.resetPose()
                     assertEquals(4f, tip1.localTransform.translation.x)
 
                     val saved = SceneTreeData.write(firstMount, syncOnly = false)
+                    firstInstance.resetPose()
+                    assertEquals(1f, tip1.localTransform.translation.x)
                     assertFalse(saved.contains("children"))
                     SceneTreeData.apply(firstMount, saved, syncOnly = false)
                     assertFalse(tip1.isRemoved)
@@ -496,7 +491,7 @@ class SceneEditTest {
     }
 
     @Test
-    fun `animating a model bone does not bump branch or scene revision while changing its rest pose does`() {
+    fun `only an explicit scene edit publishes a pose change`() {
         Scene(context).use { scene ->
             val root = scene.create("root")
             val bone = root.importChild("bone")
@@ -516,7 +511,8 @@ class SceneEditTest {
             assertEquals(2f, bone.worldTransform.getTranslation().x)
             assertEquals(0, saveEvents)
 
-            bone.persistedTransform.set(TrsTransformF().translate(0f, 5f, 0f))
+            val next = SceneTreeData.writePose(TrsTransformF().translate(0f, 5f, 0f))
+            assertTrue(SceneEdit.Pose(bone.address, bone.editPoseData(), next).applyTo(root))
             assertTrue(saveEvents > 0)
         }
     }
@@ -593,23 +589,4 @@ class SceneEditTest {
         }
     }
 
-    @Test
-    fun `scene gizmo rotate preserves persisted translation and scale instead of animated localTransform`() {
-        HollowIdePrefabDocument(ByteArray(0)).use { document ->
-            val node = document.addNode(document.root, "lamp", TrsTransformF().translate(1f, 2f, 3f).scale(2f))
-            node.localTransform.setCompositionOf(Vec3f(50f, 60f, 70f), node.localTransform.rotation, Vec3f(9f, 9f, 9f))
-
-            val gizmo = SceneObjectGizmoTarget(document, node)
-            val rotated = MutableQuatF().rotate(90f.deg, Vec3f.Y_AXIS)
-            gizmo.place(GizmoTransformValues(Vec3f(50f, 60f, 70f), rotated, Vec3f(9f, 9f, 9f)), GizmoEditMode.ROTATE)
-
-            val saved = assertNotNull(node.persistedTransformOrNull)
-            assertEquals(1f, saved.translation.x, 1e-4f)
-            assertEquals(2f, saved.translation.y, 1e-4f)
-            assertEquals(3f, saved.translation.z, 1e-4f)
-            assertEquals(2f, saved.scale.x, 1e-4f)
-            assertEquals(2f, saved.scale.y, 1e-4f)
-            assertEquals(2f, saved.scale.z, 1e-4f)
-        }
-    }
 }

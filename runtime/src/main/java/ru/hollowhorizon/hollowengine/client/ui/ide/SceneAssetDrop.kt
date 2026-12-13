@@ -13,7 +13,6 @@ import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadableP
 import ru.hollowhorizon.hollowengine.common.models.ModelMetadata
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 import java.util.*
 
@@ -75,8 +74,7 @@ internal object SceneAssetDrop {
     }
 
     fun read(path: String): ScenePrefab? = when {
-        path.endsWith(VfxFormat.EXTENSION, ignoreCase = true) -> VfxBranch.read(path.fromReadablePath().readBytes())
-        path.endsWith(ScenePrefab.EXTENSION, ignoreCase = true) -> {
+        path.endsWith(VfxFormat.EXTENSION, ignoreCase = true) || path.endsWith(ScenePrefab.EXTENSION, ignoreCase = true) -> {
             val file = path.fromReadablePath()
             if (file.isFile && file.length() == 0L) ScenePrefab.empty() else file.inputStream().use(ScenePrefab::read)
         }

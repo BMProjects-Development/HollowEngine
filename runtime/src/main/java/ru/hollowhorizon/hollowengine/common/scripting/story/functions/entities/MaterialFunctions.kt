@@ -38,7 +38,7 @@ fun SceneObject.resetMaterials(slot: String? = null) {
     if (isRemoved) return
     for ((id, component) in components) {
         if (component !is Mesh) continue
-        val defaultMesh = defaultComponents?.get(id) as? Mesh
+        val defaultMesh = defaultComponents?.get(id)?.value as? Mesh
         val targetMaterial = defaultMesh?.material ?: MaterialRef.Default
         if (slot != null && (defaultMesh?.material as? MaterialRef.Model)?.name != slot &&
             (component.material as? MaterialRef.Model)?.name != slot

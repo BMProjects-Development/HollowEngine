@@ -89,7 +89,7 @@ class MontageScenePlayerTest {
     }
 
     @Test
-    fun `non-persistent created nodes are standard SceneObject children ignored by saves, prefabs, and unrelated syncs`() {
+    fun `clip nodes use local paths without registering their authoring IDs in the scene`() {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("root")
             val hand = root.create("hand")
@@ -133,8 +133,8 @@ class MontageScenePlayerTest {
             val resolvedTip = root.resolveAddress(SceneAddress.self("hand", "pivot", "tip"))
             assertNotNull(resolvedPivot)
             assertNotNull(resolvedTip)
-            assertFalse(resolvedPivot.isPersistent)
-            assertFalse(resolvedTip.isPersistent)
+            assertNull(scene.resolve(SceneAddress(pivotId)))
+            assertNull(scene.resolve(SceneAddress(tipId)))
             assertSame(resolvedPivot, hand.children.single())
             assertSame(resolvedTip, resolvedPivot.children.single())
             assertSame(resolvedPivot, scene.resolve(resolvedPivot.address))
@@ -142,19 +142,14 @@ class MontageScenePlayerTest {
             assertEquals(Vec3f(3f, 1.5f, 0f), resolvedTip.worldTransform.getTranslation())
 
             assertEquals(0, saveEvents)
-            assertEquals(baselineSave, SceneTreeData.write(root, syncOnly = false))
-            assertSamePrefab(baselinePrefab, ScenePrefab.capture(root))
-
-            SceneTreeData.apply(root, baselineSave, syncOnly = true)
-            assertFalse(resolvedPivot.isRemoved)
-            assertFalse(resolvedTip.isRemoved)
-            assertEquals(0, saveEvents)
 
             player.apply(root, target = null, moments = emptyList())
             assertFalse(player.isActive)
             assertNull(root.resolveAddress(SceneAddress.self("hand", "pivot")))
             assertTrue(resolvedPivot.isRemoved)
             assertTrue(resolvedTip.isRemoved)
+            assertEquals(baselineSave, SceneTreeData.write(root, syncOnly = false))
+            assertSamePrefab(baselinePrefab, ScenePrefab.capture(root))
             assertEquals(0, saveEvents)
 
             player.apply(root, null, listOf(AnimationMoment(asset, time = 0f, weight = 1f)))
@@ -251,7 +246,7 @@ class MontageScenePlayerTest {
             assertEquals(400f, (activeSound.playback.filters.single() as LowPassFilter).cutoff, 1e-5f)
             assertEquals(1, hand.components.values.filterIsInstance<VfxPlaneSpec>().size)
             assertEquals(1, hand.components.values.filterIsInstance<Collider>().size)
-            val modelHolder = hand.children.single { !it.isPersistent }
+            val modelHolder = hand.children.single()
             assertEquals(SceneSource("test:models/cup.gltf"), modelHolder.sceneSource)
             assertEquals(ModelArmature("test:models/cup.gltf"), modelHolder.component(ModelArmature.COMPONENT_ID))
             assertTrue(hand.persistedComponents().isEmpty())
@@ -348,7 +343,7 @@ class MontageScenePlayerTest {
     }
 
     @Test
-    fun `node visibility returns to the authored state when the last clip ends`() {
+    fun `node visibility returns to the initial state when the last clip ends`() {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("root")
             val lamp = root.create("lamp")
@@ -381,21 +376,16 @@ class MontageScenePlayerTest {
             val player = AnimationScenePlayer()
             player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 0.25f, weight = 1f)))
             assertFalse(lamp.enabled)
-            assertTrue(lamp.persistedEnabled)
             assertEquals(0, saveEvents)
-            assertEquals(savedBefore, SceneTreeData.write(root, syncOnly = false))
-            assertSamePrefab(prefabBefore, ScenePrefab.capture(root))
 
             player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 1.25f, weight = 1f)))
             assertTrue(lamp.enabled)
-            assertTrue(lamp.persistedEnabled)
             assertEquals(0, saveEvents)
 
             player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 0.25f, weight = 1f)))
             assertFalse(lamp.enabled)
             player.clear()
             assertTrue(lamp.enabled)
-            assertTrue(lamp.persistedEnabled)
             assertFalse(player.isActive)
             assertEquals(0, saveEvents)
             assertEquals(savedBefore, SceneTreeData.write(root, syncOnly = false))
@@ -552,22 +542,8 @@ class MontageScenePlayerTest {
     }
 
     @Test
-    fun `AnimationFormat upgrades legacy montage JSON and round-trips SceneAddress and path fields`() {
-        val legacyJson = """
-            {
-              "duration": 2.0,
-              "previewModel": "test:models/hero.gltf",
-              "tracks": [ { "property": "size.x", "curves": [] } ],
-              "bones": [ { "bone": "hand", "property": "ROTATION", "curves": [] } ]
-            }
-            """.trimIndent()
-        val legacy = AnimationFormat.read(legacyJson.toByteArray(Charsets.UTF_8))
-        assertEquals("test:models/hero.gltf", legacy.previewTarget)
-        assertNull(legacy.properties.single().target)
-        assertNull(legacy.properties.single().componentId)
-        assertEquals("hand", legacy.nodes.single().node)
-        assertNull(legacy.nodes.single().target)
-
+    fun `AnimationFormat round-trips SceneAddress and path fields`() {
+        assertFails { AnimationFormat.read("{}".encodeToByteArray()) }
         val componentId = UUID.fromString("12345678-1234-5678-9abc-123456789abc")
         val target = SceneAddress.self("right", "hand")
         val path = listOf(ScenePathSegment("right"), ScenePathSegment("hand"))
@@ -675,7 +651,7 @@ class MontageScenePlayerTest {
     }
 
     @Test
-    fun `animation sceneOps apply transiently during active windows and restore persisted state on exit`() {
+    fun `animation sceneOps apply transiently during active windows and restore initial state on exit`() {
         val bladeId = "test_montage:blade".rl
         val bladeColliderId = UUID.randomUUID()
         val bladeTag = SceneComponentData.encode(Collider(id = "edge"), enabled = true)!!
@@ -774,7 +750,6 @@ class MontageScenePlayerTest {
             player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 1.1f, weight = 1f)))
             val bladeTip = root.resolveAddress(SceneAddress.self("hand", "socket", "blade", "blade_tip"))
             assertNotNull(bladeTip)
-            assertFalse(bladeTip.isPersistent)
             assertEquals(Collider(id = "edge"), bladeTip.component(bladeColliderId))
             assertEquals(Vec3f(5f, 1f, 0f), prop.localTransform.translation)
             assertEquals(Vec3f(2f, 0f, 0f), (prop.component(propColliderId) as Collider).offset)
@@ -784,15 +759,6 @@ class MontageScenePlayerTest {
 
             player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 1.5f, weight = 1f)))
             assertFalse(prop.enabled)
-            assertTrue(prop.persistedEnabled)
-            val savedProp = SceneTreeData.readPayload(
-                SceneTreeData.write(
-                    root, syncOnly = false
-                )
-            ).ops.filterIsInstance<PrefabOp.AddNode>().single { it.id == prop.createdId }
-            assertTrue(savedProp.enabled)
-            assertEquals(savedBefore, SceneTreeData.write(root, syncOnly = false))
-            assertSamePrefab(prefabBefore, ScenePrefab.capture(root))
 
             player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 1.9f, weight = 1f)))
             assertTrue(prop.enabled)

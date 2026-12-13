@@ -75,12 +75,13 @@ object ChildOfKeepPose {
 
     /**
      * Converts [desiredLocal] into rest-relative animation track offsets (`position`, Euler XYZ degrees `rotation`,
-     * multiplicative `scale`) relative to [restTransform] (defaulting to [node]'s persisted or base transform).
+     * multiplicative `scale`) relative to [restTransform] (before the constraint was applied).
      */
     fun computeRestRelativeOffset(
         node: SceneObject,
         desiredLocal: TrsTransformF,
-        restTransform: TrsTransformF = node.persistedTransformOrNull ?: node.baseTransform(),
+        restTransform: TrsTransformF = node.baseTransformOrNull()
+            ?: node.scene.extensionOrNull<SceneConstraintState>()?.returnPoses?.get(node) ?: node.localTransform,
     ): RestRelativePoseOffset {
         val posDelta = Vec3f(
             desiredLocal.translation.x - restTransform.translation.x,
@@ -125,13 +126,12 @@ object ChildOfKeepPose {
     }
 
     /**
-     * Non-animated scene edit: bakes [node]'s current world pose into `persistedTransform` (and `localTransform`)
+     * Non-animated scene edit: bakes [node]'s current world pose into `localTransform`
      * and disables [ChildOf] component [componentId]. Returns the baked local transform or `null` on failure.
      */
     fun applyDetachKeepingPose(node: SceneObject, componentId: UUID): TrsTransformF? {
         val baked = computeDetachLocalTransform(node) ?: return null
         node.setComponentEnabled(componentId, false, persist = true)
-        node.persistedTransform.set(baked)
         node.localTransform.set(baked)
         SceneConstraintSolver.evaluate(node)
         return baked
@@ -140,7 +140,7 @@ object ChildOfKeepPose {
     /**
      * Detaches [ChildOf] component [componentId] on a root host node (`WorldObjectEntity.sceneObject`) by moving
      * the physical host entity via [relocateHost] by the baked translation delta and keeping only rotation/scale
-     * on `root.persistedTransform` (clearing persisted transform when identity).
+     * on `root.localTransform`.
      */
     fun applyRootDetachRelocatingHost(
         root: SceneObject,
@@ -154,11 +154,6 @@ object ChildOfKeepPose {
             root.detach(componentId)
         } else {
             root.setComponentEnabled(componentId, false, persist = true)
-        }
-        if (localRemaining.hasIdentityPose()) {
-            root.resetPersistedTransform()
-        } else {
-            root.persistedTransform.set(localRemaining)
         }
         root.localTransform.set(localRemaining)
         relocateHost(translationDelta)

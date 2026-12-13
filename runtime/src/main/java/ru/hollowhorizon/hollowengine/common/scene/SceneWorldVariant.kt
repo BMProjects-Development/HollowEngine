@@ -19,6 +19,8 @@ internal var SceneObject.worldVariant: SceneWorldVariant?
 
 /** Immutable project resources. Private editor data is never advertised in the client prefab catalog. */
 internal class SceneWorldVariant private constructor(val id: String, val document: ScenePrefab?) {
+    internal val nodes = document?.ops.orEmpty().mapNotNullTo(hashSetOf()) { (it as? PrefabOp.AddNode)?.id }
+
     fun mount(root: SceneObject) {
         val prefab = document ?: return
         root.setSceneSource(prefab.base?.let(::SceneSource))

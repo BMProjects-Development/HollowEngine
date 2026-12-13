@@ -69,8 +69,8 @@ internal fun EntitySceneTreeSection(session: EntityEditorSession) {
 
 @Composable
 private fun SceneNodeRows(session: EntityEditorSession, node: SceneObject, depth: Int) {
-    if (node.isRemoved || !node.isPersistent || node.isSynthetic) return
-    val visibleChildren = node.children.filter { !it.isRemoved && it.isPersistent && !it.isSynthetic }
+    if (node.isRemoved || node.isSynthetic) return
+    val visibleChildren = node.children.filter { !it.isRemoved && !it.isSynthetic }
     val isExpanded = node.address in session.expandedNodes
     val isSelected = node === session.selectedNode
     val isRoot = node === session.sceneRoot

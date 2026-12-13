@@ -1,12 +1,10 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
 import kotlinx.serialization.SerialName
-import net.minecraft.nbt.TagParser
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyVfxMigration
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
@@ -16,16 +14,6 @@ import kotlin.reflect.full.findAnnotation
 internal object VfxBranch {
     internal val settingsId = bindingId("settings")
     internal val meshId = bindingId("mesh")
-
-    fun read(bytes: ByteArray): ScenePrefab {
-        if (ScenePrefab.isBinaryNbt(bytes)) return LegacyVfxMigration.migrateLegacyPrefab(ScenePrefab.read(bytes))
-        val text = bytes.decodeToString().removePrefix("\uFEFF")
-        val snbt = if (text.isBlank()) null else runCatching { TagParser.parseTag(text) }.getOrNull()
-        if (snbt != null && (snbt.isEmpty || snbt.contains("ops") || snbt.contains("contents") || snbt.contains("base"))) {
-            return LegacyVfxMigration.migrateLegacyPrefab(ScenePrefab.readTag(snbt))
-        }
-        return LegacyVfxMigration.readLegacyPrefab(bytes, text)
-    }
 
     fun children(root: SceneObject): List<SceneObject> = root.children
 

@@ -365,7 +365,7 @@ internal class AnimationTimelineSession(
                     )
                 }
                 for (child in node.physicalChildren) {
-                    if (child.isRemoved || child.isSynthetic || !child.isPersistent) continue
+                    if (child.isRemoved || child.isSynthetic) continue
                     walk(child, path + ScenePathSegment(child.name, child.importedOccurrence ?: 1))
                 }
             }
@@ -803,7 +803,7 @@ internal class AnimationTimelineSession(
         val root = sceneRoot()?.takeUnless { it.isRemoved || it.scene.isClosed }
         if (root != null) {
             fun collectBones(node: SceneObject, path: List<ScenePathSegment>) {
-                if (node.isRemoved || node.isSynthetic || !node.isPersistent) return
+                if (node.isRemoved || node.isSynthetic) return
                 val childPath =
                     if (node === root) emptyList() else path + ScenePathSegment(node.name, node.importedOccurrence ?: 1)
                 if (node !== root) {
@@ -1555,7 +1555,7 @@ internal class AnimationTimelineSession(
         val root = currentSceneRoot() ?: return false
         fun search(node: SceneObject): Boolean {
             for (child in node.physicalChildren) {
-                if (child.isRemoved || child.isSynthetic || !child.isPersistent) continue
+                if (child.isRemoved || child.isSynthetic) continue
                 if (child.name == name) return child.modelSource == null
                 if (search(child)) return true
             }

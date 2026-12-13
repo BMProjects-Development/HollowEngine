@@ -13,7 +13,7 @@ import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
 
 /**
- * An open `.anim` (or legacy `.montage`) file: one [AnimationAsset] the editor rewrites whole.
+ * An open `.anim` file: one [AnimationAsset] the editor rewrites whole.
  */
 class HollowIdeAnimationDocument(
     bytes: ByteArray,

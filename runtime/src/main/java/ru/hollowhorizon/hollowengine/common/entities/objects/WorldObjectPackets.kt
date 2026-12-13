@@ -203,7 +203,7 @@ class WorldObjectPosePacket(
         val transform = TrsTransformF().setCompositionOf(tr, quat, scl).copyValidatedPoseTo(TrsTransformF()) ?: return
         target.snapPosition(x, y, z)
         val root = target.sceneObject
-        root.persistedTransform.set(transform)
+        root.localTransform.set(transform)
         EntityStateSync.markDirty(target)
         target.onComponentsChanged()
         if (sequence > 0) {

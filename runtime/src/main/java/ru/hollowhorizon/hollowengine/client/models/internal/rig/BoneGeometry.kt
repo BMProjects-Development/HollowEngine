@@ -129,13 +129,11 @@ object SceneMeshGeometry {
         resolveAssetModel: (String) -> Model? = ::resolveDefaultAssetModel,
     ): Map<SceneObject, MeshTargetGeometry> {
         if (root.isRemoved || !root.isActive) return emptyMap()
-        val persistentOnly = root.isPersistent
         val activeNodes = ArrayList<SceneObject>()
         val groupedNodes = LinkedHashMap<SceneObject, MutableList<SceneObject>>()
 
         fun visit(node: SceneObject) {
             if (node.isRemoved || !node.isActive) return
-            if (persistentOnly && !node.isPersistent) return
             activeNodes += node
             if (node.modelSource != null) {
                 enclosingModelRoot(node)?.let { modelRoot ->

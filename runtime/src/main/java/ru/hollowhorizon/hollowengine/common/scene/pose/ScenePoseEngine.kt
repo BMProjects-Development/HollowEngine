@@ -11,8 +11,7 @@ import java.util.*
  * Every mounted model ([ScenePoseModel]) and active animator ([ScenePoseAnimator]) registers itself here through its
  * component lifecycle (`activate`/`suspend`/`remove`), eliminating per-frame tree discovery across rendering,
  * colliders, VFX, and editors. One [evaluate] call runs the full pose pipeline across the entire [Scene],
- * mutating [SceneObject.localTransform] directly so [SceneObject.worldTransform] updates lazily without affecting
- * [SceneObject.persistedTransformOrNull].
+ * mutating [SceneObject.localTransform] directly so [SceneObject.worldTransform] updates lazily.
  */
 internal class ScenePoseEngine : AutoCloseable {
     private val models = LinkedHashMap<SceneObject, ScenePoseModel>()
@@ -44,7 +43,7 @@ internal class ScenePoseEngine : AutoCloseable {
 
     fun modelOf(node: SceneObject): ScenePoseModel? = models[node]?.takeIf { it.isMounted }
 
-    /** Resets mounted descendant models below [root] back to their rest/persisted pose before applying parent layers. */
+    /** Resets mounted descendant models below [root] back to their rest pose before applying parent layers. */
     fun resetDescendantModels(root: SceneObject) {
         if (models.isEmpty()) return
         for (model in models.values) {

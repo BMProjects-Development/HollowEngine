@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableQuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.UUID
@@ -32,12 +33,14 @@ data class SceneConstraintReport(
     }
 }
 
-/** Per-scene runtime tracking for [ChildOf] cycle log deduplication. */
+/** Only nodes currently driven by a constraint need a return pose. */
 internal class SceneConstraintState : AutoCloseable {
+    val returnPoses = IdentityHashMap<SceneObject, TrsTransformF>()
     val loggedCycles: MutableSet<String> = HashSet()
     var lastReport: SceneConstraintReport = SceneConstraintReport.EMPTY
 
     override fun close() {
+        returnPoses.clear()
         loggedCycles.clear()
         lastReport = SceneConstraintReport.EMPTY
     }
@@ -57,6 +60,10 @@ object SceneConstraintSolver {
         val target: SceneObject,
     )
 
+    internal fun restore(node: SceneObject) {
+        node.scene.extensionOrNull<SceneConstraintState>()?.returnPoses?.remove(node)?.let(node.localTransform::set)
+    }
+
     /** True when any active, enabled [ChildOf] exists in [scene]. */
     fun hasActiveConstraints(scene: Scene): Boolean =
         !scene.isClosed && scene.activeBindings(ChildOf::class).isNotEmpty()
@@ -69,7 +76,7 @@ object SceneConstraintSolver {
 
     /**
      * Re-evaluates remaining [ChildOf] constraints on [node], or restores [node]'s local transform back to its
-     * persisted/base pose when no effective [ChildOf] remains, and notifies mounted models so cached static
+     * pre-constraint pose when no effective [ChildOf] remains, and notifies mounted models so cached static
      * submissions refresh immediately.
      */
     internal fun onConstraintMutated(node: SceneObject) {
@@ -77,10 +84,7 @@ object SceneConstraintSolver {
         if (hasEffectiveConstraint(node)) {
             evaluateScene(node.scene)
         } else {
-            val rest = node.persistedTransformOrNull ?: node.baseTransform()
-            if (!node.localTransform.hasSamePoseAs(rest)) {
-                node.localTransform.set(rest)
-            }
+            restore(node)
         }
         node.scene.poseEngineOrNull?.notifyMountedModels()
     }
@@ -325,6 +329,7 @@ object SceneConstraintSolver {
         val targetR = MutableQuatF()
         val targetS = MutableVec3f()
         desiredLocal.decompose(targetT, targetR, targetS)
+        node.scene.extension(::SceneConstraintState).returnPoses.getOrPut(node) { TrsTransformF().set(node.localTransform) }
         node.localTransform.setCompositionOf(targetT, targetR, targetS)
         return true
     }

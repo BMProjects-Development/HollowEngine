@@ -83,12 +83,6 @@ fun ComponentOwner.canOfferInEditor(descriptor: ComponentDescriptor<*>): Boolean
     return rules.requires.all { required -> components.values.any { required.java.isInstance(it) } }
 }
 
-internal fun ComponentOwner.isComponentPersistent(id: UUID): Boolean = when (this) {
-    is Scene -> isComponentPersistent(id)
-    is SceneObject -> isComponentPersistent(id)
-    else -> true
-}
-
 internal fun ComponentOwner.persistedComponent(id: UUID): Any? = when (this) {
     is Scene -> persistedComponent(id)
     is SceneObject -> persistedComponent(id)

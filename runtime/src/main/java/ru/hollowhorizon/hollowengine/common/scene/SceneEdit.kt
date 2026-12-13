@@ -82,8 +82,9 @@ fun SceneEdit.applyTo(root: SceneObject, syncOnly: Boolean = false): Boolean {
             node.rename(after)
             true
         }
-        is SceneEdit.Enable -> if (node.persistedEnabled != before) false else {
-            node.persistedEnabled = after
+        is SceneEdit.Enable -> if (node.enabled != before) false else {
+            node.enabled = after
+            node.hierarchyChanged(true)
             true
         }
         is SceneEdit.Move -> {
@@ -113,7 +114,7 @@ internal fun SceneObject.editComponentData(id: UUID, syncOnly: Boolean): Compoun
     persistedComponent(id)?.let { SceneComponentData.encode(it, persistedComponentEnabled(id), syncOnly) }
 
 internal fun SceneObject.editPoseData(): CompoundTag? =
-    persistedTransformOrNull?.let(SceneTreeData::writePose)
+    poseOverride()?.let(SceneTreeData::writePose)
 
 internal fun SceneObject.editBranchData(syncOnly: Boolean): CompoundTag =
     SceneTreeData.writeNode(this, if (syncOnly) ComponentProjection.NETWORK else ComponentProjection.CONFIGURATION)
@@ -148,8 +149,8 @@ private fun SceneEdit.Component.applyComponent(node: SceneObject, syncOnly: Bool
 private fun SceneEdit.Pose.applyPose(node: SceneObject): Boolean {
     if (node.editPoseData() != before) return false
     val pose = after?.let { SceneTreeData.readPose(it) ?: return false }
-    if (pose == null) node.resetPersistedTransform()
-    else node.persistedTransform.set(pose)
+    node.localTransform.set(pose ?: node.baseTransform())
+    node.transformChanged()
     return true
 }
 

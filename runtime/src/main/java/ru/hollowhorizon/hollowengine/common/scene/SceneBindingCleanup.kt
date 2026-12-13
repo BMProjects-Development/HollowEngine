@@ -95,7 +95,7 @@ object SceneBindingCleanup {
         val collector = Collector()
         cleanupOwner(scene, collector)
         for (root in scene.children.toList()) {
-            if (root.isPersistent && !root.isRemoved) cleanupNode(root, scene.context.side, collector)
+            if (!root.isRemoved) cleanupNode(root, scene.context.side, collector)
         }
         return collector.finish(scene, log)
     }
@@ -145,7 +145,7 @@ object SceneBindingCleanup {
     }
 
     private fun cleanupNode(node: SceneObject, side: LogicalSide, collector: Collector) {
-        if (node.isRemoved || !node.isPersistent) return
+        if (node.isRemoved) return
         node.scene.loadComponents {
             cleanupOwner(node, collector)
         }
@@ -182,7 +182,7 @@ object SceneBindingCleanup {
                 collector.recordOverride("$ownerLabel -> $pathLabel")
             }
             if (node.unresolvedOps == null) node.deferredSyncOnly = false
-            if (dropped.isNotEmpty()) node.hierarchyChanged(node.isPersistent)
+            if (dropped.isNotEmpty()) node.hierarchyChanged(true)
             return
         }
 
@@ -193,7 +193,7 @@ object SceneBindingCleanup {
                 collector.recordOverride(describeOverride(node, op.targetPath))
             }
             node.unresolvedOps = null
-            node.hierarchyChanged(node.isPersistent)
+            node.hierarchyChanged(true)
             return
         }
 

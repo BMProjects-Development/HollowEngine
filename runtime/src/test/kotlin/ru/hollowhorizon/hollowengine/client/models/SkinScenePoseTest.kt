@@ -73,7 +73,7 @@ class SkinScenePoseTest {
         assertEquals(3f, surface.matrix.getTranslation().x)
         assertSame(matrices, surface.skinMatrices())
         assertTrue(surface.isVisible)
-        instance.sceneRoot.persistedEnabled = false
+        instance.sceneRoot.enabled = false
         assertFalse(surface.isVisible)
         instance.close()
     }

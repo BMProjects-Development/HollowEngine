@@ -14,7 +14,6 @@ import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.io.File
 import java.util.UUID
@@ -291,8 +290,23 @@ class SceneWorldDataTest {
             assertEquals(2f, section.getFloat("opening"))
             second.clear()
             first.clear()
-            assertNull(leaf.persistedTransformOrNull)
-            assertTrue(leaf.persistedEnabled)
+            assertTrue(leaf.localTransform.hasIdentityPose())
+            assertTrue(leaf.enabled)
+        }
+    }
+
+    @Test
+    fun runtimeChildrenAndTheirMountedPrefabsDoNotEnterThePlacement() {
+        source.files[room] = ScenePrefab.of(ops = emptyList())
+        source.files[door] = door("leaf", "wood")
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("room", placement)
+            root.setSceneSource(SceneSource(room.toString()))
+            val before = assertNotNull(SceneWorldData.write(root))
+            val child = root.create("script-created")
+            child.setSceneSource(SceneSource(door.toString()))
+            child.counter().count = 9
+            assertEquals(before, SceneWorldData.write(root))
         }
     }
 
@@ -303,10 +317,7 @@ class SceneWorldDataTest {
             val root = scene.create("room", placement)
             assertNull(SceneWorldData.write(root))
             root.setSceneSource(SceneSource(room.toString()))
-            root.children.first().persistedTransform.apply {
-                translation.x = 9f
-                markDirty()
-            }
+            root.children.first().localTransform.set(TrsTransformF().translate(9f, 0f, 0f))
             val saved = assertNotNull(SceneWorldData.write(root))
             assertEquals(setOf("id", "prefab"), saved.allKeys)
             assertFailsWith<IllegalArgumentException> {

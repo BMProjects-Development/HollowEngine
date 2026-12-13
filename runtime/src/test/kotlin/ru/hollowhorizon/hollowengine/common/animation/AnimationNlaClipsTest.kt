@@ -459,10 +459,10 @@ class AnimationNlaClipsTest {
         val canonical = CompanionMeta.toHashReference(legacy)
         assertEquals("sandbox:prefabs/npc.prefab#cutscene.anim", canonical)
 
-        val expanded = CompanionMeta.expandHashReference(canonical, ".anim", ".montage")
+        val expanded = CompanionMeta.expandHashReference(canonical, ".anim")
         assertEquals(legacy, expanded)
 
-        assertNull(CompanionMeta.expandHashReference("hollowengine:models/hero.gltf#walk", ".anim", ".montage"))
+        assertNull(CompanionMeta.expandHashReference("hollowengine:models/hero.gltf#walk", ".anim"))
         assertNull(AnimationAssets.locationOf("hollowengine:models/hero.gltf#walk"))
 
         assertEquals(

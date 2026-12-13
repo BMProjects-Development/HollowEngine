@@ -99,7 +99,6 @@ private object AnimationAssetType : EditorAssetType {
     override val id: String = "anim"
     override val extensions: List<String> = listOf(
         normalizeAssetExtension(AnimationAssets.SUFFIX),
-        normalizeAssetExtension(AnimationAssets.LEGACY_SUFFIX),
     )
     override val preferCompanionOfOwner: Boolean = true
     override val supportsVirtualResourceOpen: Boolean = true
@@ -135,13 +134,11 @@ private object AnimationAssetType : EditorAssetType {
     }
 
     override fun toLocalPaths(location: ResourceLocation): List<String> = buildList {
-        val base = location.path.removeSuffix(".anim").removeSuffix(".montage")
+        val base = location.path.removeSuffix(".anim")
         if (location.path.startsWith(ScenePrefabs.PREFIX)) {
             add("$base.anim")
-            add("$base.montage")
         }
         add("assets/${location.namespace}/$base.anim")
-        add("assets/${location.namespace}/$base.montage")
     }
 
     override fun onLocalSaved(projectPath: String, reference: String?) {

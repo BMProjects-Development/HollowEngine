@@ -42,24 +42,24 @@ internal object SceneBranchTransfer {
     /** True only when [address] resolves to a real authored persistent branch (never root, synthetic, or imported). */
     fun isTransferableBranch(root: SceneObject, address: SceneAddress): Boolean {
         val node = root.resolveEditTarget(address) ?: return false
-        return node !== root && node.createdId != null && node.parent != null && !node.isSynthetic && node.isPersistent
+        return node !== root && node.createdId != null && node.parent != null && !node.isSynthetic
     }
 
     /** True when [destination] can accept an authored branch as a child. */
     fun isValidDestination(targetRoot: SceneObject, destination: SceneAddress): Boolean {
         val parent = targetRoot.resolveEditTarget(destination) ?: return false
-        return !parent.isSynthetic && parent.isPersistent
+        return !parent.isSynthetic
     }
 
     fun hasAnyCreatedIdConflict(branch: SceneObject, targetScene: Scene): Boolean {
         branch.createdId?.let { id ->
             if (targetScene.resolve(SceneAddress(id)) != null) return true
         }
-        return branch.children.any { it.isPersistent && hasAnyCreatedIdConflict(it, targetScene) }
+        return branch.children.any { hasAnyCreatedIdConflict(it, targetScene) }
     }
 
     fun uniqueSiblingName(parent: SceneObject, preferred: String): String {
-        val existing = parent.children.filter { it.isPersistent }.mapTo(HashSet()) { it.name }
+        val existing = parent.children.mapTo(HashSet()) { it.name }
         if (preferred !in existing) return preferred
         var index = 2
         while ("$preferred ($index)" in existing) index++
@@ -128,12 +128,12 @@ internal object SceneBranchTransfer {
         val branch = sourceRoot.resolveEditTarget(branchAddress) ?: return null
         val sourceParent = branch.parent ?: return null
         val targetParent = targetRoot.resolveEditTarget(targetParentAddress) ?: return null
-        if (targetParent.isSynthetic || !targetParent.isPersistent) return null
+        if (targetParent.isSynthetic) return null
         if (hasAnyCreatedIdConflict(branch, targetRoot.scene)) return null
 
         val sourceParentAddress = sourceParent.address
         val sourceName = branch.name
-        val sourceLocalPose = TrsTransformF().set(branch.persistedTransformOrNull ?: branch.localTransform)
+        val sourceLocalPose = TrsTransformF().set(branch.localTransform)
         val targetLocalPose = explicitLocalPose?.let { TrsTransformF().set(it) } ?: computeLocalPoseInTarget(
             sourcePosition,
             branch.worldTransform,
@@ -149,7 +149,7 @@ internal object SceneBranchTransfer {
         val authored = SceneWorldVariant.branch(sourceRoot, branch)
         val sourceVersion = if (authored != null) SceneWorldVariant.without(sourceRoot, branch) else sourceRoot.worldVariant
         val targetVersion = if (authored == null) targetRoot.worldVariant else {
-            insertion(targetRoot, targetParent, branchId, targetName, targetLocalPose, branch.persistedEnabled, authored)
+            insertion(targetRoot, targetParent, branchId, targetName, targetLocalPose, branch.enabled, authored)
         }
         if (!removeBranch(branch, branchId)) return null
         return runCatching {
@@ -191,7 +191,7 @@ internal object SceneBranchTransfer {
         val sourceParent = branch.parent ?: return null
         val sourceParentAddress = sourceParent.address
         val sourceName = branch.name
-        val sourceLocalPose = TrsTransformF().set(branch.persistedTransformOrNull ?: branch.localTransform)
+        val sourceLocalPose = TrsTransformF().set(branch.localTransform)
         val extractedPlacement = computeExtractedPlacement(sourcePosition, branch.worldTransform)
         val full = SceneTreeData.writeNode(branch, ComponentProjection.TRANSFER)
 
@@ -239,9 +239,9 @@ internal object SceneBranchTransfer {
     ): Boolean {
         if (sourceRoot.scene === extractedRoot.scene) return false
         val parent = sourceRoot.resolveEditTarget(sourceParentAddress) ?: return false
-        if (parent.isSynthetic || !parent.isPersistent) return false
+        if (parent.isSynthetic) return false
         if (sourceRoot.scene.resolve(SceneAddress(branchId)) != null) return false
-        if (extractedRoot.children.any { it.isPersistent && hasAnyCreatedIdConflict(it, sourceRoot.scene) }) {
+        if (extractedRoot.children.any { hasAnyCreatedIdConflict(it, sourceRoot.scene) }) {
             return false
         }
 
@@ -255,7 +255,7 @@ internal object SceneBranchTransfer {
             null
         } else {
             val prefab = SceneWorldVariant.authored(extractedRoot).remap(extractedUuid, branchId)
-            insertion(sourceRoot, parent, branchId, restoredName, originalLocalPose, extractedRoot.persistedEnabled, prefab)
+            insertion(sourceRoot, parent, branchId, restoredName, originalLocalPose, extractedRoot.enabled, prefab)
         }
         ScenePrefab.insert(parent, branchId, payload, syncOnly = false)
         sourceRoot.worldVariant = version
