@@ -14,7 +14,9 @@ import ru.hollowhorizon.hollowengine.common.models.AnimationExpression
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
-import ru.hollowhorizon.hollowengine.common.npcs.NpcAnimationRuntime
+import ru.hollowhorizon.hollowengine.common.models.resolveTarget
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import java.util.UUID
 import kotlin.math.ceil
 
 /**
@@ -148,6 +150,7 @@ class AnimationHandle internal constructor(
 
 /** Starts `.anim` animations on entities through their unified [AnimatorComponent] and ticks handles on the server. */
 object AnimationPlayback {
+    private val ENTITY_ANIMATOR_ID = UUID.nameUUIDFromBytes("hollowengine:entity_animator".encodeToByteArray())
     private val playing = ArrayList<AnimationHandle>()
 
     /**
@@ -200,12 +203,12 @@ object AnimationPlayback {
         }
     }
 
-    internal fun animatorOf(entity: Entity): AnimatorComponent? {
-        val root = entity.sceneObjectOrNull ?: return null
-        val rootAddress = root.address
-        return root.components.values.filterIsInstance<AnimatorComponent>()
-            .firstOrNull { it.target == null || it.target == rootAddress }
-    }
+    internal fun animatorOf(entity: Entity): AnimatorComponent? = entity.sceneObjectOrNull?.rootAnimator()
+
+    internal fun SceneObject.rootAnimator(): AnimatorComponent? =
+        components.values.firstNotNullOfOrNull { value ->
+            (value as? AnimatorComponent)?.takeIf { it.resolveTarget(this) === this }
+        }
 
     internal fun edit(
         entity: Entity,
@@ -213,20 +216,16 @@ object AnimationPlayback {
         change: (AnimatorComponent) -> AnimatorComponent,
     ) {
         val root = if (createIfMissing) entity.sceneObject else entity.sceneObjectOrNull ?: return
-        val rootAddress = root.address
-        val existing = root.components.entries.firstOrNull { (_, value) ->
-            value is AnimatorComponent && (value.targetAddress == null || value.targetAddress == rootAddress)
-        }
-        if (existing != null) {
-            val current = existing.value as AnimatorComponent
+        val current = root.rootAnimator()
+        if (current != null) {
             val updated = change(current)
-            if (updated != current) root.setComponent(existing.key, updated)
+            if (updated !== current) root.setComponent(current.componentId, updated)
             return
         }
         if (!createIfMissing) return
         val default = AnimatorComponent()
         val updated = change(default)
-        if (updated != default) root.attach(updated, id = NpcAnimationRuntime.ENTITY_ANIMATOR_ID)
+        if (updated != default) root.attach(updated, id = ENTITY_ANIMATOR_ID)
     }
 
     internal fun tick(server: MinecraftServer) {

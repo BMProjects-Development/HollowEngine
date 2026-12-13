@@ -57,7 +57,7 @@ object RagdollSceneGenerator : SceneGenerator {
                         GeneratedComponent(
                             target,
                             Joint(
-                                parent = target.targetAddressOf(parent),
+                                parent = parent,
                             ),
                         )
                     )

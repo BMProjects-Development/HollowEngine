@@ -630,12 +630,13 @@ class VfxNativeAuthoringTest {
             val childP = assertNotNull(document.root.findNamed("A")?.findNamed("shared"))
             val childAddress = childP.address
             assertTrue(document.moveNode(childAddress, null, 0))
-            assertTrue(document.node(childAddress)?.parent === document.root)
-            val moved = assertNotNull(document.node(childAddress))
+            assertNull(document.node(childAddress))
+            val moved = assertNotNull(document.root.child("shared (2)"))
+            assertSame(document.root, moved.parent)
             assertEquals("shared (2)", moved.name)
 
             HollowIdeVfxDocument(document.encode()).use { reopened ->
-                assertEquals("shared (2)", assertNotNull(reopened.node(childAddress)).name)
+                assertEquals("shared (2)", assertNotNull(reopened.node(moved.address)).name)
             }
         }
     }
@@ -822,16 +823,18 @@ class VfxNativeAuthoringTest {
             assertEquals("emitter (2) (2)", assertNotNull(document.node(duplicate)).name)
             assertTrue(document.shiftNode(added, -1))
             assertTrue(document.moveNode(duplicate, emitter))
+            val moved = emitter.child(duplicate.path.last())
+            assertNull(document.node(duplicate))
 
             HollowIdeVfxDocument(document.encode()).use { reopened ->
                 assertEquals(listOf(added, emitter), VfxBranch.children(reopened.root).map { it.address })
-                assertEquals(emitter, assertNotNull(reopened.node(duplicate)).parent?.address)
-                assertTrue(reopened.removeNode(duplicate))
-                assertNull(reopened.node(duplicate))
+                assertEquals(emitter, assertNotNull(reopened.node(moved)).parent?.address)
+                assertTrue(reopened.removeNode(moved))
+                assertNull(reopened.node(moved))
                 assertTrue(reopened.history.undo())
-                assertEquals(emitter, assertNotNull(reopened.node(duplicate)).parent?.address)
+                assertEquals(emitter, assertNotNull(reopened.node(moved)).parent?.address)
                 assertTrue(reopened.history.redo())
-                assertNull(reopened.node(duplicate))
+                assertNull(reopened.node(moved))
             }
         }
     }

@@ -223,8 +223,7 @@ internal class AnimationScenePlayer {
             }
             for ((entry, tracks) in grouped) {
                 val input = entry.data
-                val working = if (input is Component) input.cloneConfig() else input
-                val result = ComponentFields.applyTracks(working, tracks, moment.time, moment.weight)
+                val result = ComponentFields.applyTracks(input, tracks, moment.time, moment.weight, entry.binding)
                 if (result !== input) {
                     entry.store.set(entry.id, result, persist = false)
                 }

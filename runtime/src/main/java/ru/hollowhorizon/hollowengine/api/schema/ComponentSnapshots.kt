@@ -1,7 +1,14 @@
 package ru.hollowhorizon.hollowengine.api.schema
 
+import net.minecraft.nbt.Tag
+import net.minecraft.network.chat.Component as ChatComponent
+import net.minecraft.world.item.ItemStack
+import org.joml.Matrix4f
+import org.joml.Vector3d
+import org.joml.Vector3f
 import java.util.*
 
+@PublishedApi
 internal fun detached(value: Any?): Any? = SnapshotMode.DETACHED.dynamic(value)
 internal fun owned(value: Any?): Any? = SnapshotMode.OWNED.dynamic(value)
 internal fun published(value: Any): Any = if (value is GeneratedAccess) SnapshotMode.PUBLISHED.node(value) else value
@@ -27,6 +34,12 @@ enum class SnapshotMode {
     /** Erased API inputs and polymorphic fields in legacy specs. */
     fun dynamic(value: Any?): Any? = when (value) {
         is GeneratedAccess -> node(value)
+        is Tag -> value.copy()
+        is ItemStack -> value.copy()
+        is ChatComponent -> value.copy()
+        is Matrix4f -> Matrix4f(value)
+        is Vector3d -> Vector3d(value)
+        is Vector3f -> Vector3f(value)
         is List<*> -> dynamicList.copy(this, value)
         is Set<*> -> dynamicSet.copy(this, value)
         is Map<*, *> -> dynamicMap.copy(this, value)

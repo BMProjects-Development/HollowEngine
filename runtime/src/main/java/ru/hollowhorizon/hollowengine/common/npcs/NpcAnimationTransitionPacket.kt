@@ -5,7 +5,7 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
+import ru.hollowhorizon.hollowengine.common.animation.AnimationPlayback
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
@@ -15,7 +15,6 @@ import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.ServerModelAnimationMetadata
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.firstModelLocation
-import java.util.*
 import kotlin.math.ceil
 
 @SubscribeEvent
@@ -24,8 +23,6 @@ fun onNpcAnimationServerTick(event: TickEvent.Server) {
 }
 
 object NpcAnimationRuntime {
-    internal val ENTITY_ANIMATOR_ID: UUID = UUID.nameUUIDFromBytes("hollowengine:entity_animator".encodeToByteArray())
-
     /** Clips already reported missing, so a script playing one in a loop warns once. */
     private val reportedMissing = HashSet<Pair<String, String>>()
 
@@ -55,7 +52,7 @@ object NpcAnimationRuntime {
         if (to != null && model != null) warnIfMissing(model, to)
         val gameTime = entity.level().gameTime
         val createIfMissing = !to.isNullOrBlank()
-        editAnimator(entity, createIfMissing = createIfMissing) { current ->
+        AnimationPlayback.edit(entity, createIfMissing = createIfMissing) { current ->
             val withoutOld = from?.let { current.fadeOutClip(gameTime, it, duration) } ?: current
             to?.takeIf(String::isNotBlank)?.let { animation ->
                 val id = "npc:$animation"
@@ -86,11 +83,11 @@ object NpcAnimationRuntime {
     }
 
     fun removeLayer(entity: Entity, layerId: String) {
-        editAnimator(entity, createIfMissing = false) { it.withoutLayer(layerId) }
+        AnimationPlayback.edit(entity, createIfMissing = false) { it.withoutLayer(layerId) }
     }
 
     fun clear(entity: Entity) {
-        editAnimator(entity, createIfMissing = false) { current ->
+        AnimationPlayback.edit(entity, createIfMissing = false) { current ->
             val kept = current.layers.filterNot { it is ClipAnimationLayerSpec }
             if (kept.size == current.layers.size) current else current.withLayers(kept)
         }
@@ -120,28 +117,6 @@ object NpcAnimationRuntime {
             }
         }
         for (child in node.children.toList()) pruneExpiredInBranch(child, now)
-    }
-
-    private fun editAnimator(
-        entity: Entity,
-        createIfMissing: Boolean,
-        change: (AnimatorComponent) -> AnimatorComponent,
-    ) {
-        val root = if (createIfMissing) entity.sceneObject else entity.sceneObjectOrNull ?: return
-        val rootAddress = root.address
-        val existing = root.components.entries.firstOrNull { (_, value) ->
-            value is AnimatorComponent && (value.targetAddress == null || value.targetAddress == rootAddress)
-        }
-        if (existing != null) {
-            val current = existing.value as AnimatorComponent
-            val updated = change(current)
-            if (updated != current) root.setComponent(existing.key, updated)
-            return
-        }
-        if (!createIfMissing) return
-        val default = AnimatorComponent()
-        val updated = change(default)
-        if (updated != default) root.attach(updated, id = ENTITY_ANIMATOR_ID)
     }
 
     /**

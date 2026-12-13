@@ -20,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -126,17 +127,17 @@ class ScenePrefabTest {
     }
 
     @Test
-    fun `applying a prefab updates the numbered imported node without changing model rest data`() {
+    fun `applying a prefab updates the named imported node without changing model rest data`() {
         Scene(Context()).use { scene ->
             val template = scene.create("template")
-            template.importChild("hand")
+            template.importChild("leftHand")
             val authored = template.importChild("hand")
             authored.localTransform.set(TrsTransformF().translate(3f, 0f, 0f))
             val label = authored.attach(Label("held object"))
             val prefab = roundTrip(template)
 
             val target = scene.create("target")
-            val first = target.importChild("hand")
+            val first = target.importChild("leftHand")
             val second = target.importChild("hand")
             val asset = object : ModelNodeSource {
                 override val index = 0
@@ -149,7 +150,6 @@ class ScenePrefabTest {
             second.setModelSource(asset)
             prefab.applyTo(target)
 
-
             assertTrue(first.components.isEmpty())
             assertLabel("held object", second.component(label))
             assertEquals(3f, second.localTransform.translation.x)
@@ -158,7 +158,7 @@ class ScenePrefabTest {
             assertEquals(0f, asset.restTransform.translation.x)
 
             val incomplete = scene.create("incomplete")
-            incomplete.importChild("hand")
+            incomplete.importChild("leftHand")
             assertFailsWith<IllegalArgumentException> { prefab.applyTo(incomplete) }
             assertTrue(incomplete.children.single().components.isEmpty())
         }

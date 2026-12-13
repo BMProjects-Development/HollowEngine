@@ -47,7 +47,7 @@ class JointLimitAxesTests {
         attachLimb("thigh", null)
         val thighNode = modelInstance.poseNodes.first { it.name == "thigh" }
         val shinNode = modelInstance.poseNodes.first { it.name == "shin" }
-        attachLimb("shin", Joint(parent = shinNode.targetAddressOf(thighNode), limits = limits))
+        attachLimb("shin", Joint(parent = thighNode, limits = limits))
         val target = modelInstance.poseTarget()
 
         val plan = requireNotNull(RagdollPlan.build(target, spec, target.mask(BoneMask.full())))

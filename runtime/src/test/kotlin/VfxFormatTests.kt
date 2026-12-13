@@ -7,12 +7,16 @@ import net.minecraft.server.packs.PackType
 import net.minecraft.server.packs.PathPackResources
 import net.minecraft.server.packs.repository.PackSource
 import net.minecraft.server.packs.resources.MultiPackResourceManager
+import net.minecraft.server.packs.resources.ResourceManager
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.scene.sceneAnimatorComponent
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.asset.*
 import ru.hollowhorizon.hollowengine.client.vfx.VfxAssets
@@ -32,6 +36,8 @@ import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.models.Mesh
+import ru.hollowhorizon.hollowengine.common.models.SharedAssetsReload
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackAction
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackRule
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -261,14 +267,22 @@ class VfxFormatTests {
             MultiPackResourceManager(PackType.CLIENT_RESOURCES, listOf(pack)).use { manager ->
                 ScenePrefabs.reloadResourcePrefabs(LogicalSide.CLIENT, manager)
                 assertEquals(files.map { ResourceLocation.parse("hollowengine:vfx/${it.name}") }.toSet(), VfxAssets.ids)
-                files.forEach { checkShippedEffect(it, manager) }
+                val previous = SharedAssetsReload.clientResources
+                try {
+                    SharedAssetsReload.clientReloaded(manager)
+                    AnimatorAssets.reload(manager)
+                    files.forEach(::checkShippedEffect)
+                } finally {
+                    for (file in files) AnimatorAssets.unregister(ResourceLocation.parse("hollowengine:vfx/${file.name}.hemeta/main.animator"))
+                    SharedAssetsReload.clientReloaded(previous ?: ResourceManager.Empty.INSTANCE)
+                }
             }
         } finally {
             ScenePrefabs.clearResourcePrefabs()
         }
     }
 
-    private fun checkShippedEffect(file: File, manager: MultiPackResourceManager) {
+    private fun checkShippedEffect(file: File) {
         assertTrue(ScenePrefab.isBinaryNbt(file.readBytes()), "${file.name} should be binary NBT")
         val assetId = ResourceLocation.parse("hollowengine:vfx/${file.name}")
         val prefab = assertNotNull(VfxAssets.prefab(assetId))
@@ -286,9 +300,12 @@ class VfxFormatTests {
 
             if (file.nameWithoutExtension !in setOf("example", "fireworks")) {
                 val animator = root.components.values.filterIsInstance<AnimatorComponent>().single()
-                val layer = assertIs<ClipAnimationLayerSpec>(animator.layers.single())
+                assertEquals("$assetId.hemeta/main.animator", animator.animator)
+                val controller = assertNotNull(AnimatorAssets.get(ResourceLocation.parse(animator.animator)))
+                val layer = assertIs<ClipAnimationLayerSpec>(controller.layers.single())
+                assertEquals("$assetId#main.anim", layer.animation)
                 val id = assertNotNull(AnimationAssets.locationOf(layer.animation))
-                val clip = manager.open(id).use { AnimationFormat.read(it.readBytes()) }
+                val clip = assertNotNull(AnimationAssets.of(layer.animation, client = true))
                 assertTrue(clip.nodes.isNotEmpty() || clip.properties.isNotEmpty(), file.name)
                 for (track in clip.nodes) assertNotNull(root.resolveRelative(assertNotNull(track.target).path))
                 for (track in clip.properties) {
@@ -296,6 +313,17 @@ class VfxFormatTests {
                     val component = assertNotNull(node.component(assertNotNull(track.componentId)))
                     assertNotNull(ComponentFields.read(component, track.property), "$id: ${track.property}")
                 }
+                val runtime = assertNotNull(root.sceneAnimatorComponent())
+                val targets = clip.nodes.map { assertNotNull(root.resolveRelative(assertNotNull(it.target).path)) }
+                val initial = targets.map { TrsTransformF().set(it.localTransform) }
+                val animated = (0..(clip.duration * 20).toInt()).any { frame ->
+                    runtime.advance(AnimatorEvaluationContext().apply {
+                        gameTime = frame / 20f
+                        time = gameTime * 20f
+                    }, frame.toLong())
+                    targets.indices.any { !targets[it].localTransform.hasSamePoseAs(initial[it]) }
+                }
+                assertTrue(animated, "$id did not move any of its targets")
             }
 
             val sources = root.collectExpressions()

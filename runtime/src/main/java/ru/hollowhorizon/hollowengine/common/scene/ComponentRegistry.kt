@@ -226,12 +226,9 @@ object ComponentRegistry : MutableRegistry<ComponentType<*>> by componentRegistr
     }
 
     private fun <T : Component> createFactory(type: Class<T>): () -> T {
-        val heCreate = runCatching {
-            MethodHandles.publicLookup().findStatic(type, "heCreate", MethodType.methodType(type))
-        }.getOrNull()
-        if (heCreate != null) return { type.cast(heCreate.invoke()) }
-        val ctor = type.getDeclaredConstructor().apply { isAccessible = true }
-        return { ctor.newInstance() }
+        val lookup = MethodHandles.privateLookupIn(type, MethodHandles.lookup())
+        val factory = lookup.findStatic(type, "heCreate", MethodType.methodType(type))
+        return { type.cast(factory.invoke()) }
     }
 
     /** Lazy fallback for standalone unit tests where `HollowModProcessor` did not run. */

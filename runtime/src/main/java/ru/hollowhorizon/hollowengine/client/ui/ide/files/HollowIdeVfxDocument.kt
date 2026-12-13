@@ -89,7 +89,7 @@ class HollowIdeVfxDocument private constructor(
         if (owner.children.any { it !== target && it.name == trimmed }) return false
         return editScene(
             SceneEdit.Rename(address, target.name, trimmed),
-            mergeKey = "rename:${address.keyString()}",
+            mergeKey = "rename",
             recorded = recorded,
         )
     }

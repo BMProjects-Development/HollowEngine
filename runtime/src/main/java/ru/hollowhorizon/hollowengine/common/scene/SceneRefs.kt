@@ -20,6 +20,7 @@ class NodeRef internal constructor(
 
     fun bindIndex(index: Int) {
         fieldIndex = index
+        cached?.let { target -> address = resolveAddressFor(owner, target) }
     }
 
     fun applyAddress(next: SceneAddress?) {
@@ -31,7 +32,7 @@ class NodeRef internal constructor(
         val addr = address ?: return null
         val current = cached
         if (current != null && !current.isRemoved && !current.scene.isClosed) return current
-        val host = owner.ownerOrNull as? SceneObject ?: return null
+        val host = owner.sceneObject ?: return null
         return host.resolveAddress(addr).also { cached = it }
     }
 
@@ -61,6 +62,7 @@ class ComponentRef<T : Component> @PublishedApi internal constructor(
 
     fun bindIndex(index: Int) {
         fieldIndex = index
+        cached?.sceneObject?.let { target -> address = resolveAddressFor(owner, target) }
     }
 
     fun applyAddress(next: SceneAddress?) {
@@ -72,12 +74,12 @@ class ComponentRef<T : Component> @PublishedApi internal constructor(
     operator fun getValue(thisRef: Any?, property: KProperty<*>): T? {
         val addr = address ?: return null
         val current = cached
-        if (current != null && current.ownerOrNull != null && !current.owner.isRemoved && !current.scene.isClosed &&
+        if (current != null && current.sceneObject != null && !current.owner.isRemoved && !current.scene.isClosed &&
             current.owner.component(current.componentId) === current
         ) {
             return current
         }
-        val host = owner.ownerOrNull as? SceneObject ?: return null
+        val host = owner.sceneObject ?: return null
         val targetNode = host.resolveAddress(addr) ?: return null
         return targetNode.components.values.firstOrNull { type.java.isInstance(it) }
             ?.let { it as T }
@@ -85,7 +87,7 @@ class ComponentRef<T : Component> @PublishedApi internal constructor(
     }
 
     operator fun setValue(thisRef: Any?, property: KProperty<*>, value: T?) {
-        val targetNode = value?.ownerOrNull as? SceneObject
+        val targetNode = value?.sceneObject
         val next = targetNode?.let { resolveAddressFor(owner, it) }
         if (fieldIndex >= 0 && owner is GeneratedAccess) {
             owner.heAssign(fieldIndex, next)
@@ -109,7 +111,7 @@ fun Component.setRefAddress(propertyName: String, address: SceneAddress?) {
 }
 
 private fun resolveAddressFor(component: Component, target: SceneObject): SceneAddress {
-    val host = component.ownerOrNull as? SceneObject ?: return target.address
+    val host = component.sceneObject ?: return target.address
     if (target.scene === host.scene) return host.targetAddressOf(target)
     val externalEntity = target.scene.extensionOrNull<Entity>()
     return if (externalEntity != null) SceneAddress.external(externalEntity.uuid, target.address) else target.address

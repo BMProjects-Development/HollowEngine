@@ -29,6 +29,10 @@ internal class ComponentBinding(
         store.publishFields(entry, ComponentChange.Properties(writes.mapTo(linkedSetOf(), FieldWrite::path)), persist && entry.persistent)
     }
 
+    fun writeAnimated(index: Int, value: Any?) {
+        bindingOf(instance).write(index, value, persistent = false)
+    }
+
     private fun SchemaPath.change() = ComponentChange.Properties(setOf(this))
 
     private data class FieldWrite(val binding: LiveBinding, val index: Int, val value: Any?) {
@@ -117,12 +121,14 @@ internal class ComponentBinding(
             return container
         }
 
-        override fun write(index: Int, value: Any?) {
+        override fun write(index: Int, value: Any?) = write(index, value, entry.persistent)
+
+        fun write(index: Int, value: Any?, persistent: Boolean) {
             checkAccess()
             if (source.heRead(index) == value) return
             val write = FieldWrite(this, index, isolate(value))
             apply(write)
-            store.publishFields(entry, write.path.change())
+            store.publishFields(entry, write.path.change(), persistent)
         }
     }
 }

@@ -14,7 +14,9 @@ internal class SceneEditStep(
     override fun redo(): Boolean = apply(edit)
 
     override fun merge(next: UndoStep): UndoStep? {
-        if (next !is SceneEditStep || next.owner !== owner || next.edit.target != edit.target) return null
+        if (next !is SceneEditStep || next.owner !== owner) return null
+        val target = if (edit is SceneEdit.Rename) edit.target.withLastSegment(edit.after) else edit.target
+        if (next.edit.target != target) return null
         val subsequent = next.edit
         val combined = when (edit) {
             is SceneEdit.Pose if subsequent is SceneEdit.Pose && edit.after == subsequent.before -> edit.copy(after = subsequent.after)

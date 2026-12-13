@@ -95,7 +95,7 @@ class RagdollPlanTests {
         val hipsNode = byName.getValue("hips")
         val chestNode = byName.getValue("chest")
         body("hips", Vec3f(0.4f, 0.2f, 0.2f)).forEach { hipsNode.attach(it, persistent = false) }
-        body("chest", Vec3f(0.3f, 0.3f, 0.3f), SphereColliderShape, Joint(parent = chestNode.targetAddressOf(hipsNode))).forEach {
+        body("chest", Vec3f(0.3f, 0.3f, 0.3f), SphereColliderShape, Joint(parent = hipsNode)).forEach {
             chestNode.attach(it, persistent = false)
         }
         val target = instance.poseTarget()

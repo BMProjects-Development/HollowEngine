@@ -73,6 +73,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
                 "Duplicate unique component ${value::class.simpleName} on owner"
             }
         }
+        if (value is Component) value.requireDetached()
         val resolved = promoteForSide(value)
         return insert(published(resolved), id, enabled, persistent, unknown = false)
     }
@@ -82,10 +83,10 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         val canonical = ComponentRegistry.canonicalType(value::class).java
         if (value.javaClass != canonical) return value
         val sided = ComponentRegistry.createRuntime(canonical, owner.scene.context.side) ?: return value
-        val source = value as? GeneratedAccess ?: return sided
-        val target = sided as? GeneratedAccess ?: return sided
-        val schema = ComponentSchema.of(source) ?: return sided
-        for (field in schema.fields) target.heWrite(field.index, source.heRead(field.index))
+        require(canonical.isInstance(sided)) { "Runtime ${sided.javaClass.name} must extend ${canonical.name}" }
+        require(value is GeneratedAccess && sided is GeneratedAccess) { "Missing component schema for ${canonical.name}" }
+        val schema = requireNotNull(ComponentSchema.of(value))
+        for (field in schema.fields) sided.heWrite(field.index, value.heRead(field.index))
         return sided
     }
 
@@ -135,7 +136,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         val binding = entry.binding
         if (binding != null) {
             binding.replace(value as GeneratedAccess, persist)
-            if (entry.persistent && persist && owner is SceneObject && value is ChildOf) {
+            if (entry.persistent && persist && owner is SceneObject && entry.data is ChildOf) {
                 owner.scene.defer { SceneConstraintSolver.onConstraintMutated(owner) }
             }
             return
