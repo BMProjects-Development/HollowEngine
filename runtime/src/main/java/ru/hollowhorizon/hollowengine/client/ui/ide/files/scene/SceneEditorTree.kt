@@ -6,7 +6,6 @@ import ru.hollowhorizon.hollowengine.client.history.UndoKeys
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.SceneGenerators
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.buildClipContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxIcons
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.vfxText

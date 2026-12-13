@@ -12,7 +12,6 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationComponentKey
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationPick
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationTimelineSession

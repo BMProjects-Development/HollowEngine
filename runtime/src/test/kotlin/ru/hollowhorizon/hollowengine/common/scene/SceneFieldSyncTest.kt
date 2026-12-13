@@ -35,12 +35,13 @@ class SceneFieldSyncTest {
     fun unregister() { ComponentDescriptorRegistry.unregisterDescriptor("test:profile".rl) }
 
     @Test
-    fun inspectorWorldAndTrackingUseIndependentSelections() {
+    fun inspectorWorldAndTrackingUseIndependentSelections() = TestScenePrefab(Profile()).use { fixture ->
         Scene(SceneContext.SERVER).use { server ->
             val owner = server.create("seller")
             val queue = SceneFieldSync()
             server.onChanged.register { queue.record(it) }
-            val profile = owner.addComponent<Profile>()
+            owner.setSceneSource(fixture.source)
+            val profile = owner.requireSingleComponent<Profile>().live
             val json = assertNotNull(ComponentJson.encode(profile))
             assertEquals(setOf("label", "score", "visible", "reputation"), json.keys)
             val network = assertNotNull(ComponentJson.serializerOf(profile, syncOnly = true))
@@ -67,15 +68,17 @@ class SceneFieldSyncTest {
                 assertFalse(configuration.visible)
                 assertEquals(0f, configuration.progress)
             }
-            val save = SceneTreeData.write(owner, false)
-            val restored = server.create("copy")
-            SceneTreeData.apply(restored, save, false)
-            val saved = restored.requireSingleComponent<Profile>().live
-            assertEquals(30, saved.points)
-            assertEquals(17, saved.reputation)
-            assertEquals("default", saved.label)
-            assertTrue(saved.visible)
-            assertEquals(0f, saved.progress)
+            val save = assertNotNull(SceneWorldData.write(owner))
+            Scene(SceneContext.SERVER).use { loaded ->
+                val restored = loaded.create("copy", owner.address.instanceId)
+                SceneWorldData.apply(restored, save)
+                val saved = restored.requireSingleComponent<Profile>().live
+                assertEquals(30, saved.points)
+                assertEquals(17, saved.reputation)
+                assertEquals("default", saved.label)
+                assertTrue(saved.visible)
+                assertEquals(0f, saved.progress)
+            }
 
             Scene(SceneContext.CLIENT_DATA).use { client ->
                 val mirror = client.create("seller", owner.address.instanceId)

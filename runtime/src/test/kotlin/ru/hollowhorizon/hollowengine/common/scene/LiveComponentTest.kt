@@ -92,7 +92,7 @@ class LiveComponentTest {
     }
 
     @Test
-    fun restoresBeforeAwakeAndKeepsNetworkAndManualFieldsSeparate() {
+    fun transferRestoresLiveValuesAndManualSectionsBeforeAwake() {
         Scene(SceneContext.SERVER).use { scene ->
             val owner = scene.create("shop")
             val a = owner.addComponent<Merchant>(enabled = false) { money = 20 }
@@ -107,7 +107,7 @@ class LiveComponentTest {
             assertEquals(20, result.observed)
             assertEquals(listOf(99, 101), result.peers)
             assertFalse(result.isActive)
-            assertTrue(result.visible)
+            assertFalse(result.visible)
             assertEquals(99, result.custom)
             assertEquals(30, (restored.component(b.componentId) as Merchant).money)
             val deferred = SceneComponentData.forNetwork(SceneComponentData.write(owner).getCompound(a.componentId.toString()))

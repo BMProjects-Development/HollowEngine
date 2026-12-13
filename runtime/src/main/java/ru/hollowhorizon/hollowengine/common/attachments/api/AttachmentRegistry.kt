@@ -21,6 +21,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.data.Sync
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneWorldData
 import ru.hollowhorizon.hollowengine.common.scene.hasEnabledComponent
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
 import java.util.*
@@ -32,7 +33,7 @@ private data class LevelEntityState(
 /** The pieces of a [HollowAttachments] that outlive the entity instance they were attached to. */
 private class PendingTransfer(
     val data: NbtDataStore?,
-    val modelScene: CompoundTag?,
+    val modelScene: SceneTransfer?,
 )
 
 private data class SideTransferState(
@@ -198,13 +199,13 @@ object AttachmentRegistry {
             state.savedScene()?.let { root.put(MODEL_SCENE_NBT, it) }
 
             state.dataOrNull?.takeUnless { it.isEmpty() }?.let {
-                    root.put(DATA_NBT, it.save())
-                    writeSyncPolicies(root, it.syncPolicies())
-                }
+                root.put(DATA_NBT, it.save())
+                writeSyncPolicies(root, it.syncPolicies())
+            }
 
             if (root.allKeys.any { it != VERSION_NBT }) tag.put(ROOT_NBT, root) else tag.remove(ROOT_NBT)
         } catch (e: Exception) {
-            HollowEngine.LOGGER.warn("Failed to save entity {} ({})", entity.id, entity.uuid, e)
+            throw IllegalStateException("Failed to save entity ${entity.id} (${entity.uuid})", e)
         }
     }
 
@@ -213,12 +214,13 @@ object AttachmentRegistry {
         val data = root.compoundOrNull(DATA_NBT)
         val modelScene = root.compoundOrNull(MODEL_SCENE_NBT)
         if (data == null && modelScene == null) return
+        modelScene?.let(SceneWorldData::validate)
         val state = state(entity)
         if (data != null) {
             state.data.load(data)
             state.data.loadSyncPolicies(readSyncPolicies(root.compoundOrNull(DATA_SYNC_NBT)))
         }
-        if (modelScene != null) state.applyModelScene(modelScene, syncOnly = false)
+        if (modelScene != null) state.restoreScene(modelScene)
     }
 
     private fun writeSyncPolicies(root: CompoundTag, policies: Map<String, Sync>) {
@@ -263,10 +265,10 @@ object AttachmentRegistry {
         if (source == null && cached == null) return
 
         val data = source?.dataOrNull ?: cached?.data
-        val scene = source?.savedScene() ?: cached?.modelScene
+        val scene = source?.transferScene() ?: cached?.modelScene
 
         val target = state(new)
-        target.applyModelScene(scene, syncOnly = false)
+        target.acceptTransfer(scene)
         if (dropLooseOnDeath) target.sceneObjectOrNull?.stripLooseOnDeath()
         data?.takeUnless { it.isEmpty() }?.let(target::adoptData)
     }
@@ -289,7 +291,7 @@ object AttachmentRegistry {
 
     private fun cacheForTransfer(level: Level, uuid: UUID, state: HollowAttachments) {
         val data = state.dataOrNull?.takeUnless { it.isEmpty() }
-        val scene = state.savedScene()
+        val scene = state.transferScene()
         if (data == null && scene == null) sideState(level).pendingByEntityUuid.remove(uuid)
         else sideState(level).pendingByEntityUuid[uuid] = PendingTransfer(data, scene)
     }
@@ -300,7 +302,7 @@ object AttachmentRegistry {
 
     private fun restoreFromTransfer(level: Level, uuid: UUID, target: HollowAttachments) {
         takePendingTransfer(level, uuid)?.let { cached ->
-            target.applyModelScene(cached.modelScene, syncOnly = false)
+            target.acceptTransfer(cached.modelScene)
             cached.data?.let(target::adoptData)
         }
         sideState(level).transferringEntityUuids.remove(uuid)
@@ -374,7 +376,7 @@ object AttachmentRegistry {
         HollowAttachments(entity).also { restoreFromTransfer(entity.level(), entity.uuid, it) }
 
     private fun rebind(source: HollowAttachments, entity: Entity): HollowAttachments {
-        val scene = source.savedScene()
+        val scene = source.transferScene()
         source.scope.cancel()
         source.closeRuntime()
         return source.rebindTo(entity, scene)

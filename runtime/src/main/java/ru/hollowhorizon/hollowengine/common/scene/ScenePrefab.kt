@@ -87,7 +87,7 @@ class ScenePrefab private constructor(
         val branch = Scene(SceneContext.data(owner.scene.context.side)).use { scene ->
             val root = scene.create(name, id)
             applyTo(root)
-            SceneTreeData.writeNode(root, syncOnly = false)
+            SceneTreeData.writeNode(root, ComponentProjection.CONFIGURATION)
         }
         return SceneEdit.Branch(owner.address, id, null, branch)
     }
@@ -169,7 +169,7 @@ class ScenePrefab private constructor(
             return ScenePrefab(baseLocation, SceneAddressRewriter.normalizeInternalAddresses(owner, ops))
         }
 
-        internal fun insert(parent: SceneObject, id: UUID, data: CompoundTag, syncOnly: Boolean) {
+        internal fun insert(parent: SceneObject, id: UUID, data: CompoundTag, syncOnly: Boolean) = parent.scene.loadComponents {
             val payload = SceneTreeData.readPayload(data)
             val name = payload.name.orEmpty()
             requireUniqueName(parent.children, name)
@@ -240,7 +240,8 @@ class ScenePrefab private constructor(
             }
 
             val rollback = ArrayDeque<() -> Unit>()
-            val pendingComponentWrites = ArrayList<Triple<SceneObject, UUID, SceneComponentData.Value>>()
+            data class Write(val node: SceneObject, val id: UUID, val value: SceneComponentData.Value, val section: CompoundTag?)
+            val pendingComponentWrites = ArrayList<Write>()
             val pendingActivations = ArrayList<SceneObject>()
             val attemptedSourceMounts = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
 
@@ -384,7 +385,8 @@ class ScenePrefab private constructor(
                             if (syncOnly) require(SceneComponentData.synced(value.data)) {
                                 "Component cannot be edited over the network"
                             }
-                            pendingComponentWrites += Triple(node, op.id, value)
+                            val section = if (syncOnly) null else entryTag.get("state") as? CompoundTag
+                            pendingComponentWrites += Write(node, op.id, value, section)
                         }
 
                         is PrefabOp.RemoveComponent -> {
@@ -413,12 +415,16 @@ class ScenePrefab private constructor(
                     }
                 }
 
-                for ((node, id, value) in pendingComponentWrites) {
+                for ((node, id, value, section) in pendingComponentWrites) {
                     val previous = node.component(id)?.let { SceneComponentData.Value(it, node.componentEnabled(id)) }
                     rollback.addFirst {
                         if (previous == null) node.detach(id) else SceneComponentData.put(node, id, previous)
                     }
                     SceneComponentData.put(node, id, value)
+                    if (section != null) {
+                        val component = node.component(id) as? Component ?: continue
+                        scene.extensionOrNull<ComponentLoad>()?.restore(component, section)
+                    }
                 }
                 for (node in pendingActivations) {
                     val previous = node.persistedEnabled

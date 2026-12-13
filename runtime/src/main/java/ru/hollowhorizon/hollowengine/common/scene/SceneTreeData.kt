@@ -33,9 +33,7 @@ private class NodePatch {
     var hasSource = false
 }
 
-/**
- * Serializes and reconciles persistent [SceneObject] subtrees in the unified `base + ops` format.
- */
+/** Tree snapshots for editing, transfer and replication. World saves use [SceneWorldData]. */
 internal object SceneTreeData {
     private val payloadKeys = setOf("base", "ops", "name", "enabled", "pose")
     val importedPathSerializer = ListSerializer(ScenePathSegment.serializer())
@@ -138,7 +136,8 @@ internal object SceneTreeData {
                 }
             }
             for ((compId, value) in node.persistedComponents()) {
-                val persisted = if (projection == ComponentProjection.WORLD) {
+                if (projection == ComponentProjection.RELOAD && value is Component && node.defaultComponentEntry(compId) != null) continue
+                val persisted = if (projection == ComponentProjection.TRANSFER) {
                     node.componentLifecycle(compId)?.onSerialize(value) ?: value
                 } else value
                 if (persisted !is Component && node.isUnchangedDefault(compId, persisted)) continue
@@ -353,7 +352,7 @@ internal object SceneTreeData {
     internal fun retainSourceOverrides(owner: SceneObject) {
         if (!owner.sourceReady) return
         val existing = owner.unresolvedOps.orEmpty()
-        val captured = captureOps(owner, includeSelfComponents = false, includeDirectAuthoredChildren = false)
+        val captured = captureOps(owner, projection = ComponentProjection.RELOAD, includeSelfComponents = false, includeDirectAuthoredChildren = false)
         owner.unresolvedOps = (existing + captured).takeIf { it.isNotEmpty() }
         owner.deferredSyncOnly = false
         owner.sourceReady = false

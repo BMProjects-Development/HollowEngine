@@ -125,6 +125,7 @@ internal class ComponentEntry(
     }
 
     fun finish(failures: SceneFailures) {
+        owner.scene.extensionOrNull<SceneWorldState>()?.untrack(this)
         refresh(false, failures)
         failures.capture { lifecycle?.remove() }
         failures.capture { component?.destroyComponent() }

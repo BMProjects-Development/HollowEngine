@@ -7,7 +7,6 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimationExpressionEditing
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*

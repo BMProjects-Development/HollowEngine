@@ -29,7 +29,8 @@ import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjec
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddressRewriter
+import ru.hollowhorizon.hollowengine.common.scene.SceneWorldData
+import ru.hollowhorizon.hollowengine.common.scene.SceneWorldVariant
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.applyTo
@@ -57,7 +58,7 @@ class SpawnPrefabPacket(
         if (!level.isInWorldBounds(BlockPos.containing(position))) return
         val created = WorldObjectEntity(level)
         created.moveTo(position.x, position.y, position.z, 0f, 0f)
-        if (runCatching { prefab.applyTo(created.sceneObject, syncOnly = true) }.isFailure) {
+        if (runCatching { SceneWorldVariant.spawn(created.sceneObject, prefab) }.isFailure) {
             created.closeScene()
             player.displayClientMessage(
                 Component.translatable("hollowengine.gui.ide.objects.prefab_spawn_failed"), true
@@ -344,7 +345,7 @@ class DuplicateWorldObjectPacket(val entityId: Int) : HollowPacket {
         WorldObjectSpawnedPacket(copy.id).send(player as? ServerPlayer ?: return)
     }
 
-    /** A copy of [source] with its full scene tree, components, and scripts. */
+    /** A new placement of the same resource, starting with its authored defaults. */
     private fun duplicate(source: WorldObjectEntity): WorldObjectEntity? {
         val level = source.level() as? ServerLevel ?: return null
         val tag = ServerWorldObjects.saveEntity(source)
@@ -353,7 +354,7 @@ class DuplicateWorldObjectPacket(val entityId: Int) : HollowPacket {
         if (tag.contains("HollowEngine", Tag.TAG_COMPOUND.toInt())) {
             val engineTag = tag.getCompound("HollowEngine")
             if (engineTag.contains("scene", Tag.TAG_COMPOUND.toInt())) {
-                SceneAddressRewriter.remapAddressInstance(engineTag.getCompound("scene"), source.uuid, copyUuid)
+                SceneWorldData.duplicate(engineTag.getCompound("scene"), copyUuid)
             }
         }
         val copy = EntityType.create(tag, level).orElse(null) as? WorldObjectEntity ?: return null

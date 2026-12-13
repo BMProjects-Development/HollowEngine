@@ -329,6 +329,34 @@ class SceneNodeScriptTest {
     }
 
     @Test
+    fun `a placement restores script state before starting its subscriptions`() {
+        lateinit var wallet: Wallet
+        executor.createNode = { owner, id, path ->
+            val scope = CoroutineScope(dispatcher + SupervisorJob(executor.scope.coroutineContext.job))
+            Wallet(path, NodeBinding(owner, id, scope)).also { wallet = it }
+        }
+        TestScenePrefab(NodeScriptComponent("pack:wallet.node.kts")).use { fixture ->
+            val id = UUID.randomUUID()
+            val save = Scene(context).use { scene ->
+                val owner = scene.create("seller", id)
+                owner.setSceneSource(fixture.source)
+                wallet.money = 13
+                wallet.reputation = 7
+                wallet.visible = false
+                assertNotNull(SceneWorldData.write(owner))
+            }
+            val previous = wallet
+            Scene(context).use { scene ->
+                SceneWorldData.apply(scene.create("seller", id), save)
+                assertNotSame(previous, wallet)
+                assertEquals(13, wallet.money)
+                assertEquals(7, wallet.reputation)
+                assertTrue(wallet.visible)
+            }
+        }
+    }
+
+    @Test
     fun `node inspection save and public field updates share one instance`() {
         lateinit var wallet: Wallet
         executor.createNode = { owner, id, path ->

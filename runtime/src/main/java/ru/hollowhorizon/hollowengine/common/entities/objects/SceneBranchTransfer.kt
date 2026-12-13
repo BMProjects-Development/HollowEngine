@@ -141,14 +141,21 @@ internal object SceneBranchTransfer {
             targetParent.worldTransform,
         )
         val targetName = uniqueSiblingName(targetParent, preferredName ?: sourceName)
-        val full = SceneTreeData.writeNode(branch, syncOnly = false).apply {
+        val full = SceneTreeData.writeNode(branch, ComponentProjection.TRANSFER).apply {
             putString("name", targetName)
             put("pose", SceneTreeData.writePose(targetLocalPose))
         }
 
+        val authored = SceneWorldVariant.branch(sourceRoot, branch)
+        val sourceVersion = if (authored != null) SceneWorldVariant.without(sourceRoot, branch) else sourceRoot.worldVariant
+        val targetVersion = if (authored == null) targetRoot.worldVariant else {
+            insertion(targetRoot, targetParent, branchId, targetName, targetLocalPose, branch.persistedEnabled, authored)
+        }
         if (!removeBranch(branch, branchId)) return null
         return runCatching {
             ScenePrefab.insert(targetParent, branchId, full, syncOnly = false)
+            sourceRoot.worldVariant = sourceVersion
+            targetRoot.worldVariant = targetVersion
             TransferResult(
                 branchId = branchId,
                 sourceParent = sourceParentAddress,
@@ -186,7 +193,7 @@ internal object SceneBranchTransfer {
         val sourceName = branch.name
         val sourceLocalPose = TrsTransformF().set(branch.persistedTransformOrNull ?: branch.localTransform)
         val extractedPlacement = computeExtractedPlacement(sourcePosition, branch.worldTransform)
-        val full = SceneTreeData.writeNode(branch, syncOnly = false)
+        val full = SceneTreeData.writeNode(branch, ComponentProjection.TRANSFER)
 
         val rootPayload = full.copy().apply {
             putString("name", extractedRoot.name)
@@ -194,9 +201,14 @@ internal object SceneBranchTransfer {
         }
         SceneAddressRewriter.remapAddressInstance(rootPayload, branchId, extractedUuid)
 
+        val authored = SceneWorldVariant.branch(sourceRoot, branch)
+        val sourceVersion = if (authored != null) SceneWorldVariant.without(sourceRoot, branch) else sourceRoot.worldVariant
+        val extractedVersion = authored?.let { SceneWorldVariant.publish(it.remap(branchId, extractedUuid)) }
         if (!removeBranch(branch, branchId)) return null
         return runCatching {
             SceneTreeData.apply(extractedRoot, rootPayload, syncOnly = false)
+            sourceRoot.worldVariant = sourceVersion
+            extractedRoot.worldVariant = extractedVersion
             ExtractResult(
                 branchId = branchId,
                 sourceParent = sourceParentAddress,
@@ -234,13 +246,33 @@ internal object SceneBranchTransfer {
         }
 
         val restoredName = uniqueSiblingName(parent, originalName)
-        val payload = SceneTreeData.writeNode(extractedRoot, syncOnly = false).apply {
+        val payload = SceneTreeData.writeNode(extractedRoot, ComponentProjection.TRANSFER).apply {
             putString("name", restoredName)
             put("pose", SceneTreeData.writePose(originalLocalPose))
         }
         SceneAddressRewriter.remapAddressInstance(payload, extractedUuid, branchId)
+        val version = if (extractedRoot.worldVariant == null && sourceRoot.worldVariant == null && sourceRoot.sceneSource == null) {
+            null
+        } else {
+            val prefab = SceneWorldVariant.authored(extractedRoot).remap(extractedUuid, branchId)
+            insertion(sourceRoot, parent, branchId, restoredName, originalLocalPose, extractedRoot.persistedEnabled, prefab)
+        }
         ScenePrefab.insert(parent, branchId, payload, syncOnly = false)
+        sourceRoot.worldVariant = version
         return true
+    }
+
+    private fun ScenePrefab.remap(from: UUID, to: UUID): ScenePrefab = withOps(ops.map { op ->
+        if (op !is PrefabOp.SetComponent) op
+        else op.copy(component = op.component.copy().also { SceneAddressRewriter.remapAddressInstance(it, from, to) })
+    })
+
+    private fun insertion(
+        root: SceneObject, parent: SceneObject, id: UUID, name: String, pose: TrsTransformF, enabled: Boolean, prefab: ScenePrefab,
+    ): SceneWorldVariant? {
+        val payload = SceneTreeData.branchTag(name, prefab.base, enabled, pose, prefab.ops)
+        val edit = SceneEdit.Branch(parent.address, id, null, payload)
+        return SceneWorldVariant.publish(PrefabOpEditor.applySceneEdit(SceneWorldVariant.authored(root), root, edit))
     }
 
     private fun removeBranch(branch: SceneObject, branchId: UUID): Boolean {

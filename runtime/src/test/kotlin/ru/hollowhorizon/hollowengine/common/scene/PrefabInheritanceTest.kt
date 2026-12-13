@@ -16,7 +16,6 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.scene.testModelFlowResolver
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
@@ -341,6 +340,7 @@ class PrefabInheritanceTest {
         brokenChild = PrefabOpEditor.removeOp(brokenChild, 2)
         stored[childId] = brokenChild
 
+        Scene.reloadDependentSources(LogicalSide.SERVER, childId)
         val repairedEval = ScenePrefabs.evaluate(childId, side = LogicalSide.SERVER)!!
         assertTrue(repairedEval.diagnostics.isEmpty())
 

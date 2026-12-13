@@ -10,6 +10,7 @@ internal object PrefabOpApplier {
         for (diag in evaluated.diagnostics) {
             HollowEngine.LOGGER.warn("{}", diag.message)
         }
+        owner.sourceMount?.definitions = evaluated.definitions
         owner.resolvedDependencies = evaluated.dependencies
         owner.sourceReady = !evaluated.pending
         mountNode(owner, evaluated.root, applyPlacement = false, selfRoot = owner)
@@ -165,13 +166,14 @@ internal object PrefabOpApplier {
         }
         for ((id, rawTag) in node.components) {
             val value = readComponentResolvingSelf(rawTag, selfRoot) ?: continue
-            if (!target.accepts(value.data)) continue
+            if (!SceneComponentData.isUnknown(value.data) && !target.accepts(value.data)) continue
             if (target.defaultComponentEntry(id)?.let { it.value == value.data && it.enabled == value.enabled } != true) {
                 target.setDefaultComponent(id, value.data, value.enabled)
             }
         }
         for ((segment, childEval) in node.children) {
             val child = target.importedChild(segment) ?: target.importModelChild(segment)
+            childEval.authoredId?.let { child.authoredId = it }
             childEval.pose?.let { SceneTreeData.readPose(it)?.let(child::setPrefabTransform) }
             childEval.enabled?.let(child::setDefaultEnabled)
             val nextSource = childEval.source?.let(::SceneSource)
@@ -185,6 +187,7 @@ internal object PrefabOpApplier {
 
     private fun mountNode(target: SceneObject, node: EvaluatedNode, applyPlacement: Boolean, selfRoot: SceneObject) {
         if (applyPlacement) {
+            target.authoredId = node.authoredId
             if (target.createdId == null) {
                 val pose = node.pose?.let { SceneTreeData.readPose(it) }
                 if (pose != null || target.prefabTransform != null) {
@@ -213,7 +216,7 @@ internal object PrefabOpApplier {
         val retainedDefaults = LinkedHashSet<UUID>()
         for ((id, rawTag) in node.components) {
             val value = readComponentResolvingSelf(rawTag, selfRoot) ?: continue
-            if (!target.accepts(value.data)) continue
+            if (!SceneComponentData.isUnknown(value.data) && !target.accepts(value.data)) continue
             target.setDefaultComponent(id, value.data, value.enabled)
             retainedDefaults += id
         }

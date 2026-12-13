@@ -9,6 +9,7 @@ import java.util.UUID
  */
 internal class SceneSourceMount {
     var source: SceneSource? = null
+    var definitions: List<ScenePrefab> = emptyList()
     var resolvedDependencies: Set<ResourceLocation> = emptySet()
     var unresolvedOps: List<PrefabOp>? = null
     var pendingSourceOps: List<PrefabOp>? = null
@@ -165,6 +166,7 @@ internal fun SceneObject.hasPrefabSourceCycle(source: SceneSource): Boolean {
 }
 
 internal fun SceneObject.setMountSource(source: SceneSource?) {
+    sourceMount?.definitions = emptyList()
     if (source == null) {
         sourceMount?.source = null
         pruneMount()
@@ -188,7 +190,7 @@ internal fun SceneObject.setDefaultSceneSource(source: SceneSource?, ops: List<P
     pendingSourceOps = ops
     if (!isSceneSourceOverridden) {
         if (sceneSource != source) setSceneSourceState(source, overridden = false)
-        else if (source != null && reload) reloadSceneSource()
+        else if (source != null && reload) reloadMountedSource()
     }
 }
 
@@ -249,8 +251,12 @@ internal fun SceneObject.mountSceneSource() {
     val current = sceneSource ?: return
     val targetId = ScenePrefabs.parse(current.location) ?: return
     val evaluated = ScenePrefabs.evaluate(targetId, collectAncestorDependencies(), scene.context.side) ?: return
-    if (sourceReady) SceneTreeData.retainSourceOverrides(this)
-    PrefabEvaluator.mount(this, evaluated)
+    scene.loadComponents {
+        val reload = sourceReady
+        if (reload) SceneTreeData.retainSourceOverrides(this)
+        PrefabEvaluator.mount(this, evaluated)
+        if (reload) generateSequence(this) { it.parent }.last().let { it.worldVariant?.applyPatches(it) }
+    }
 }
 
 private fun SceneObject.collectAncestorDependencies(): Set<ResourceLocation> {

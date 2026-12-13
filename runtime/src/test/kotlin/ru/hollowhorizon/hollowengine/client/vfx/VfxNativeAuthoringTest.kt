@@ -20,7 +20,6 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
@@ -113,6 +112,7 @@ class VfxNativeAuthoringTest {
                 plane.attach(spec, id = VfxBranch.settingsId)
                 VfxBranch.mesh(spec)?.let { plane.attach(it, id = VfxBranch.meshId) }
             }
+            Scene.reloadDependentSources(LogicalSide.CLIENT, prefabId)
             HollowIdeVfxDocument(saved).use { reopened ->
                 assertNull(reopened.error)
                 val plane = assertNotNull(reopened.root.findNamed("plane"))

@@ -116,7 +116,7 @@ internal fun SceneObject.editPoseData(): CompoundTag? =
     persistedTransformOrNull?.let(SceneTreeData::writePose)
 
 internal fun SceneObject.editBranchData(syncOnly: Boolean): CompoundTag =
-    SceneTreeData.writeNode(this, syncOnly)
+    SceneTreeData.writeNode(this, if (syncOnly) ComponentProjection.NETWORK else ComponentProjection.CONFIGURATION)
 
 /** Captures the canonical result after validation, including any defaults filled in on insert. */
 internal fun SceneEdit.withResult(root: SceneObject, syncOnly: Boolean): SceneEdit = when (this) {

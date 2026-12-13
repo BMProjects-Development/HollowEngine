@@ -133,6 +133,10 @@ object SceneBindingCleanup {
             if (raw != null && key != null && ComponentDescriptorRegistry.descriptorOrNull(key) != null &&
                 SceneComponentData.set(owner, id, raw, syncOnly = false, replace = true)
             ) {
+                if (owner is SceneObject && owner.defaultComponentEntry(id)?.value === unknown) {
+                    val component = requireNotNull(owner.component(id))
+                    owner.defaultComponents?.set(id, DefaultComponent(component, owner.componentEnabled(id)))
+                }
                 collector.recordRehydratedComponentType(key.toString())
                 continue
             }
@@ -142,7 +146,9 @@ object SceneBindingCleanup {
 
     private fun cleanupNode(node: SceneObject, side: LogicalSide, collector: Collector) {
         if (node.isRemoved || !node.isPersistent) return
-        cleanupOwner(node, collector)
+        node.scene.loadComponents {
+            cleanupOwner(node, collector)
+        }
         cleanupOverrides(node, side, collector)
         if (node.sourceReady && !node.removedDefaults.isNullOrEmpty()) {
             val defaults = node.defaultComponents.orEmpty()

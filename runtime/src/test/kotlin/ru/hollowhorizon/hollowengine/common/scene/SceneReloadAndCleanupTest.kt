@@ -462,8 +462,8 @@ class SceneReloadAndCleanupTest {
                 val root = scene.create("hero")
                 root.setSceneSource(SceneSource(countingHeroId.toString()))
 
-                // evaluate(hero) reads swordId once while building scratch + mount(HandSocket) reads once for HandSocket's own mount (never doubled).
-                assertEquals(2, swordReads)
+                // Evaluation and the nested mount share the same source definition.
+                assertEquals(1, swordReads)
                 val handSocket = assertNotNull(root.importedChild(ScenePathSegment("HandSocket")))
                 val blade = assertNotNull(handSocket.importedChild(ScenePathSegment("Blade")))
                 assertEquals(ReloadNote("enchanted-blade"), blade.component(noteId))

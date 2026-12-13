@@ -1,11 +1,9 @@
-package ru.hollowhorizon.hollowengine.client.ui.ide.files
+package ru.hollowhorizon.hollowengine.common.scene
 
 import net.minecraft.nbt.CompoundTag
-import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.*
 
-/** Editor-side manipulation helpers for explicit [PrefabOp] lists on open prefab documents. */
 internal object PrefabOpEditor {
     fun relativePath(root: SceneObject, node: SceneObject): List<ScenePathSegment> =
         SceneAddressRewriter.relativePath(root, node)

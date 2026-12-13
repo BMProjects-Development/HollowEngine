@@ -20,6 +20,8 @@ import java.util.*
 
 internal val ENTITY_SCENE_ROOT_ID: UUID = UUID(0L, 1L)
 
+internal class SceneTransfer(val tree: CompoundTag, val variant: SceneWorldVariant?, val unresolved: CompoundTag?)
+
 /**
  * Everything attached to one entity, under one owner:
  * - [sceneObject] holds the entity's scene tree and components (including synced `@Syncable` state).
@@ -87,19 +89,29 @@ class HollowAttachments internal constructor(entity: Entity) {
 
     internal fun takeModelSceneChange() = sceneObjectOrNull?.let { sceneSync?.drain(it) }
 
-    internal fun savedScene(): CompoundTag? = sceneObjectOrNull?.let {
-        SceneTreeData.writeNode(it, ComponentProjection.WORLD)
+    internal fun savedScene() = sceneObjectOrNull?.let(SceneWorldData::write)
+
+    internal fun restoreScene(data: CompoundTag) = SceneWorldData.apply(sceneObject, data)
+
+    internal fun transferScene() = sceneObjectOrNull?.let { root ->
+        SceneTransfer(
+            SceneTreeData.writeNode(root, ComponentProjection.TRANSFER),
+            root.worldVariant,
+            root.scene.extensionOrNull<SceneWorldState>()?.unresolved(root),
+        )
     }
 
-    internal fun applyModelScene(data: CompoundTag?, syncOnly: Boolean) {
-        if (data == null && sceneObjectOrNull == null) return
+    internal fun acceptTransfer(transfer: SceneTransfer?) {
+        if (transfer == null && sceneObjectOrNull == null) return
         val root = sceneObject
-        if (data == null || data.isEmpty) {
+        root.worldVariant = transfer?.variant
+        if (transfer == null) {
             root.resetPersistedTransform()
             root.resetPersistedEnabled()
             root.rename(if (entity is WorldObjectEntity) "object" else "model")
         }
-        SceneTreeData.apply(root, data ?: CompoundTag(), syncOnly)
+        root.scene.extension(::SceneWorldState).load(requireNotNull(root.createdId), transfer?.unresolved ?: CompoundTag())
+        SceneTreeData.apply(root, transfer?.tree ?: CompoundTag(), syncOnly = false)
     }
 
     internal fun nextSceneEditSequence(): Int =
@@ -124,7 +136,7 @@ class HollowAttachments internal constructor(entity: Entity) {
     }
 
     internal fun applySceneUpdate(update: SceneSyncUpdate) {
-        update.tree?.let { applyModelScene(it, syncOnly = true) }
+        update.tree?.let { SceneTreeData.apply(sceneObject, it, syncOnly = true) }
         sceneObjectOrNull?.let(update::applyFields)
         if (update.tree != null) (entity as? WorldObjectEntity)?.onComponentsChanged()
     }
@@ -194,9 +206,9 @@ class HollowAttachments internal constructor(entity: Entity) {
      * the old one is canceled by the caller, which hands [scene] over so node script components re-attach
      * once the new instance joins a level.
      */
-    internal fun rebindTo(newEntity: Entity, scene: CompoundTag?): HollowAttachments =
+    internal fun rebindTo(newEntity: Entity, scene: SceneTransfer?): HollowAttachments =
         HollowAttachments(newEntity).also { target ->
-            target.applyModelScene(scene, syncOnly = false)
+            target.acceptTransfer(scene)
             target.adoptData(dataStore)
             target.syncVersion = syncVersion
             target.lastSyncedData = lastSyncedData

@@ -138,7 +138,12 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             entries[id] = entry
             val failures = SceneFailures()
             val batch = owner.scene.extensionOrNull<ComponentLoad>()
-            if (batch != null && (value is Component || value is NodeScriptComponent)) batch.stage(entry)
+            if (value is Component || value is NodeScriptComponent) {
+                if (persistent && owner is SceneObject && owner.scene.context.runsLifecycles) {
+                    owner.scene.extension(::SceneWorldState).track(entry)
+                }
+                batch?.stage(entry)
+            }
             changed(id, ComponentChange.Added, persistent)
             if (!entry.waitingForLoad && failures.capture { entry.attach() }) entry.refresh(owner.isActive, failures)
             updateTemplateIsolation(wasIsolated, failures)

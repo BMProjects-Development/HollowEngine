@@ -91,7 +91,10 @@ object EntityEditorService {
     }
 
     fun applySceneEdit(entity: Entity, edit: SceneEdit): Boolean {
-        val applied = runCatching { edit.applyTo(entity.sceneObject, syncOnly = false) }.getOrDefault(false)
+        val root = entity.sceneObject
+        val applied = runCatching {
+            SceneWorldVariant.edit(root, edit, syncOnly = false) { edit.applyTo(root) }
+        }.getOrDefault(false)
         if (!applied) return false
         EntityStateSync.markDirty(entity)
         (entity as? WorldObjectEntity)?.onComponentsChanged()

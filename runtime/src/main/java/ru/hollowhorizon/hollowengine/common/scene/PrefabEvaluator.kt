@@ -21,6 +21,7 @@ internal data class EvaluatedPrefab(
     val diagnostics: List<PrefabDiagnostic>,
     val dependencies: Set<ResourceLocation>,
     val pending: Boolean,
+    val definitions: List<ScenePrefab> = emptyList(),
 )
 
 /** Pure inheritance and composition evaluator for [ScenePrefab] (`base + ops`), independent of live scene nodes. */
@@ -119,7 +120,7 @@ internal object PrefabEvaluator {
                 )
             }
         }
-        return EvaluatedPrefab(root, diagnostics, dependencies, pending)
+        return EvaluatedPrefab(root, diagnostics, dependencies, pending, layers.map { it.prefab })
     }
 
     internal fun applyOverlayOps(

@@ -255,10 +255,7 @@ internal class EntityEditorSession(
     fun addChildNode(parent: SceneObject = selectedNode, baseName: String = "Node"): Boolean {
         val id = UUID.randomUUID()
         val name = nextChildName(parent, baseName)
-        val branch = Scene(sceneContext).use { temp ->
-            val created = temp.create(name, id)
-            SceneTreeData.writeNode(created, syncOnly = false)
-        }
+        val branch = SceneTreeData.branchTag(name)
         val edit = SceneEdit.Branch(parent.address, id, before = null, after = branch)
         if (!applySceneEdit(edit)) return false
         expandedNodes += parent.address
