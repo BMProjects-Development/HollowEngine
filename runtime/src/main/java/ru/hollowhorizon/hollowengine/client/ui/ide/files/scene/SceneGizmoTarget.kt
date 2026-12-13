@@ -16,7 +16,7 @@ internal class SceneObjectGizmoTarget(
     private val document: HollowIdePrefabDocument,
     private val node: SceneObject,
 ) : GizmoTarget {
-    private val startLocal = TrsTransformF().set(node.persistedTransformOrNull ?: node.baseTransform())
+    private val startLocal = TrsTransformF().set(node.localTransform)
     private val parentWorldRotation = node.parent?.let(::worldRotationOf) ?: QuatF.IDENTITY
     private val worldToParent = node.parent?.worldTransform?.let { parentMatrix ->
         MutableMat4f().takeIf(parentMatrix::invert)

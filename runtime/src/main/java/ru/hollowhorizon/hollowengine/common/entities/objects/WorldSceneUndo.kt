@@ -273,7 +273,7 @@ internal class WorldSceneUndo {
         }
         val placement = saved.extractedPlacement
         recreated.snapPosition(placement.position.x, placement.position.y, placement.position.z)
-        recreated.sceneObject.persistedTransform.set(placement.localTransform)
+        recreated.sceneObject.localTransform.set(placement.localTransform)
         saved.extractedName?.let { recreated.customName = it.literal }
         if (!level.addFreshEntity(recreated)) {
             SceneBranchTransfer.restoreExtractedBranch(

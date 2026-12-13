@@ -113,7 +113,7 @@ interface SceneContext {
 
 enum class ComponentActivity { ACTIVE, SUSPENDED, REMOVED }
 
-internal data class SceneComponentRef(val owner: ComponentOwner, val id: UUID)
+internal data class SceneComponentRef<out T : ComponentOwner>(val owner: T, val id: UUID)
 
 /** A scene may be placed under a transform supplied by its owner. */
 interface SceneTransformParent {
@@ -177,7 +177,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     private var rootSnapshot: List<SceneObject>? = null
     private val created = mutableMapOf<UUID, SceneObject>()
     internal val componentSet = SceneComponentStore(this)
-    private val activeComponents = HashMap<KClass<*>, LinkedHashSet<SceneComponentRef>>()
+    private val activeComponents = HashMap<KClass<*>, LinkedHashSet<SceneComponentRef<ComponentOwner>>>()
     private var extensions: HashMap<KClass<*>, Any>? = null
     private var mutating = false
     private var flushingDeferred = false
@@ -186,7 +186,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     private var hasExternalTransformVersion: Boolean = false
     internal val hasExternalTransformParent: Boolean get() = transformParent != null
 
-    /** Event stream fired when scene hierarchy, components, or persisted transforms change. */
+    /** Event stream fired when scene hierarchy, components, or explicit pose edits change. */
     val onChanged = EventHandler<SceneChangedEvent>()
 
     internal fun syncExternalTransformParent() {
@@ -221,7 +221,6 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
 
     internal fun restoreUnknown(value: Any, id: UUID) = componentSet.restoreUnknown(value, id)
     internal fun unknownComponents(): Map<UUID, Any> = componentSet.unknownComponents()
-    internal fun isComponentPersistent(id: UUID): Boolean = componentSet.isPersistent(id)
     internal fun persistedComponent(id: UUID): Any? = componentSet.persistedComponent(id)
     internal fun persistedComponentEnabled(id: UUID): Boolean = componentSet.persistedComponentEnabled(id)
     internal fun persistedComponents(): Map<UUID, Any> = componentSet.persistedComponents()
@@ -233,13 +232,13 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
 
     override fun detach(id: UUID): Boolean = componentSet.remove(id)
 
-    fun create(name: String, id: UUID = UUID.randomUUID(), persistent: Boolean = true): SceneObject = mutate {
+    fun create(name: String, id: UUID = UUID.randomUUID()): SceneObject = mutate {
         checkOpen()
-        requireUniqueName(roots.filter { it.isPersistent == persistent }, name)
-        createObject(null, name, id, persistent = persistent).also {
+        requireUniqueName(roots, name)
+        createObject(null, name, id).also {
             roots.add(it)
             rootSnapshot = null
-            it.hierarchyChanged(persistent)
+            it.hierarchyChanged(true)
         }
     }
 
@@ -304,18 +303,17 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         if (bucket.isEmpty()) activeComponents.remove(type)
     }
 
-    internal fun activeBindings(type: KClass<*>): Set<SceneComponentRef> = activeComponents[type] ?: emptySet()
+    internal fun activeBindings(type: KClass<*>): Set<SceneComponentRef<ComponentOwner>> = activeComponents[type] ?: emptySet()
 
     internal fun createObject(
         parent: SceneObject?, name: String, id: UUID?, occurrence: Int = 1, synthetic: Boolean = false,
-        sceneSource: SceneSource? = null, persistent: Boolean = true,
     ): SceneObject {
         require(name.isNotBlank()) { "Scene object name cannot be blank" }
         require(id != null || parent != null) { "An imported node must belong to a created instance" }
         require(!synthetic || id == null) { "A synthetic node cannot have a created object ID" }
         require(occurrence > 0) { "Scene path occurrence must be positive" }
         if (id != null) require(id !in created) { "Duplicate scene object ID: $id" }
-        return SceneObject(this, parent, name, id, occurrence, synthetic, sceneSource, persistent).also {
+        return SceneObject(this, parent, name, id, occurrence, synthetic).also {
             if (id != null) created[id] = it
         }
     }
@@ -386,7 +384,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         if (parent == null) {
             if (roots.remove(node)) {
                 rootSnapshot = null
-                node.hierarchyChanged(node.isPersistent)
+                node.hierarchyChanged(true)
             }
         } else parent.forgetChild(node)
     }

@@ -614,7 +614,7 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String):
         if (node.isRemoved) return
         val id = scenePathNodeId(path, NodePrefix)
         nodeById[id] = node to path
-        val children = node.physicalChildren.filter { !it.isRemoved && !it.isSynthetic && it.isPersistent }
+        val children = node.physicalChildren.filter { !it.isRemoved && !it.isSynthetic }
         val components = entriesByPath[path].orEmpty()
         val hasChildren = children.isNotEmpty() || components.isNotEmpty()
         val open = if (path.isEmpty()) state.rootExpanded else id in state.expanded
@@ -738,7 +738,7 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String):
 /** The asset id an animation file goes by in scripts and animators. */
 internal fun animationId(path: String): String =
     path.substringAfter("assets/").replaceFirst("/", ":").removeSuffix(AnimationAssets.SUFFIX)
-        .removeSuffix(AnimationAssets.LEGACY_SUFFIX)
+
 
 internal fun animationKey(name: String): String = "hollowengine.gui.montage_editor.$name"
 

@@ -30,6 +30,7 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
+import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackAction
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackRule
@@ -39,7 +40,6 @@ import ru.hollowhorizon.hollowengine.common.utils.ColorGradientStop
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSection
 import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyVfxMigration
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import ru.hollowhorizon.hollowengine.common.vfx.modules.VfxForceKind
@@ -58,7 +58,7 @@ import kotlin.io.path.writeText
 import kotlin.test.*
 
 /**
- * Verifies scene-native VFX persistence, packaged resource effects, and legacy JSON import.
+ * Verifies scene-native VFX persistence, packaged effects, and their animation bindings.
  */
 class VfxFormatTests {
     private val registeredHandles = ArrayList<ExtensionHandle>()
@@ -192,7 +192,7 @@ class VfxFormatTests {
                     )
                     val editable = indexed.decodeScene(manager.readAsset(AssetResourceScope.CLIENT, indexed))
                     assertFalse(ScenePrefab.isBinaryNbt(editable))
-                    assertEquals(expectedBase, VfxBranch.read(editable).base)
+                    assertEquals(expectedBase, ScenePrefab.read(editable).base)
 
                     ScenePrefabs.reloadEffect(id, LogicalSide.CLIENT, manager)
                     assertEquals(expectedBase, VfxAssets.prefab(id)?.base)
@@ -239,7 +239,7 @@ class VfxFormatTests {
     }
 
     @Test
-    fun `the seven binary built-in effects load through the resource manager and resolve old references`() {
+    fun `the seven binary built-in effects load through the resource manager and resolve animation bindings`() {
         val folder = javaClass.classLoader.getResource(EXAMPLES_PATH)?.toURI()?.let(::File)
             ?: error("The example effects are missing from the resources: $EXAMPLES_PATH")
         val files = folder.listFiles().orEmpty()
@@ -261,14 +261,14 @@ class VfxFormatTests {
             MultiPackResourceManager(PackType.CLIENT_RESOURCES, listOf(pack)).use { manager ->
                 ScenePrefabs.reloadResourcePrefabs(LogicalSide.CLIENT, manager)
                 assertEquals(files.map { ResourceLocation.parse("hollowengine:vfx/${it.name}") }.toSet(), VfxAssets.ids)
-                files.forEach(::checkShippedEffect)
+                files.forEach { checkShippedEffect(it, manager) }
             }
         } finally {
             ScenePrefabs.clearResourcePrefabs()
         }
     }
 
-    private fun checkShippedEffect(file: File) {
+    private fun checkShippedEffect(file: File, manager: MultiPackResourceManager) {
         assertTrue(ScenePrefab.isBinaryNbt(file.readBytes()), "${file.name} should be binary NBT")
         val assetId = ResourceLocation.parse("hollowengine:vfx/${file.name}")
         val prefab = assertNotNull(VfxAssets.prefab(assetId))
@@ -283,6 +283,20 @@ class VfxFormatTests {
             val root = scene.create("effect")
             prefab.applyTo(root)
             assertTrue(root.children.isNotEmpty(), "${file.name} has no nodes")
+
+            if (file.nameWithoutExtension !in setOf("example", "fireworks")) {
+                val animator = root.components.values.filterIsInstance<AnimatorComponent>().single()
+                val layer = assertIs<ClipAnimationLayerSpec>(animator.layers.single())
+                val id = assertNotNull(AnimationAssets.locationOf(layer.animation))
+                val clip = manager.open(id).use { AnimationFormat.read(it.readBytes()) }
+                assertTrue(clip.nodes.isNotEmpty() || clip.properties.isNotEmpty(), file.name)
+                for (track in clip.nodes) assertNotNull(root.resolveRelative(assertNotNull(track.target).importedPath))
+                for (track in clip.properties) {
+                    val node = assertNotNull(root.resolveRelative(assertNotNull(track.target).importedPath))
+                    val component = assertNotNull(node.component(assertNotNull(track.componentId)))
+                    assertNotNull(ComponentFields.read(component, track.property), "$id: ${track.property}")
+                }
+            }
 
             val sources = root.collectExpressions()
             if (sources.isNotEmpty()) {
@@ -303,85 +317,6 @@ class VfxFormatTests {
                     )
                 }
             }
-        }
-    }
-
-    @Test
-    fun `legacy migration imports empty input, groups, relative beam targets, and AnimatorComponent tracks`() {
-        val empty = LegacyVfxMigration.readLegacyPrefab(ByteArray(0))
-        Scene(ClientSceneContext()).use { scene ->
-            val root = scene.create("empty")
-            empty.applyTo(root)
-            assertTrue(root.children.isEmpty())
-            assertTrue(root.components.isEmpty())
-        }
-
-        val legacyJson = """
-            {
-              "nodes": [
-                {
-                  "type": "hollowengine:vfx/group",
-                  "id": "root_group",
-                  "name": "Anchor",
-                  "children": [
-                    {
-                      "type": "hollowengine:vfx/plane",
-                      "id": "target_node",
-                      "name": "Target"
-                    }
-                  ]
-                },
-                {
-                  "type": "hollowengine:vfx/beam",
-                  "id": "arc",
-                  "name": "Arc",
-                  "target": "target_node"
-                }
-              ],
-              "timeline": {
-                "duration": 4.0,
-                "tracks": [
-                  {
-                    "node": "target_node",
-                    "property": "transform.position",
-                    "curves": [
-                      { "channel": 1, "keys": [ { "time": 0.0, "value": 2.5 } ] }
-                    ]
-                  },
-                  {
-                    "node": "missing_legacy",
-                    "property": "enabled",
-                    "curves": [
-                      { "channel": 0, "keys": [ { "time": 0.0, "value": 1.0 } ] }
-                    ]
-                  }
-                ]
-              }
-            }
-        """.trimIndent()
-        val imported = LegacyVfxMigration.readLegacyPrefab(legacyJson.encodeToByteArray())
-        Scene(ClientSceneContext()).use { scene ->
-            val root = scene.create("migrated")
-            imported.applyTo(root)
-
-            val group = assertNotNull(root.findNamed("Anchor"))
-            assertNull(VfxBranch.settings(group))
-
-            val target = assertNotNull(root.findNamed("Target"))
-            assertSame(group, target.parent)
-
-            val arc = assertNotNull(root.findNamed("Arc"))
-            val beam = assertNotNull(VfxBranch.settings(arc) as? VfxBeamSpec)
-            assertSame(target, arc.resolveAddress(assertNotNull(beam.target)))
-
-            val animator = assertNotNull(root.components.values.filterIsInstance<AnimatorComponent>().singleOrNull())
-            val clipId = assertIs<ClipAnimationLayerSpec>(animator.layers.single()).animation
-            val clip = assertNotNull(AnimationAssets.of(clipId, client = true))
-            assertEquals(4f, clip.duration)
-            val track = clip.nodes.single()
-            assertEquals(NodeTrackProperty.POSITION, track.property)
-            assertEquals(SceneAddress.self("Anchor", "Target"), track.target)
-            assertEquals(2.5f, track.curves.single().keys.single().value)
         }
     }
 

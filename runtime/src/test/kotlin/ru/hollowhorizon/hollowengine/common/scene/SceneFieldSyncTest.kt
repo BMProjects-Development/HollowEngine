@@ -41,7 +41,7 @@ class SceneFieldSyncTest {
             val queue = SceneFieldSync()
             server.onChanged.register { queue.record(it) }
             owner.setSceneSource(fixture.source)
-            val profile = owner.requireSingleComponent<Profile>().live
+            val profile = owner.componentsOfType<Profile>().single()
             val json = assertNotNull(ComponentJson.encode(profile))
             assertEquals(setOf("label", "score", "visible", "reputation"), json.keys)
             val network = assertNotNull(ComponentJson.serializerOf(profile, syncOnly = true))
@@ -63,7 +63,7 @@ class SceneFieldSyncTest {
             Scene(SceneContext.SERVER_DATA).use { editor ->
                 val preview = editor.create("preview")
                 SceneTreeData.apply(preview, SceneTreeData.writeNode(owner, ComponentProjection.CONFIGURATION), false)
-                val configuration = preview.requireSingleComponent<Profile>().live
+                val configuration = preview.componentsOfType<Profile>().single()
                 assertEquals("custom", configuration.label)
                 assertFalse(configuration.visible)
                 assertEquals(0f, configuration.progress)
@@ -72,7 +72,7 @@ class SceneFieldSyncTest {
             Scene(SceneContext.SERVER).use { loaded ->
                 val restored = loaded.create("copy", owner.address.instanceId)
                 SceneWorldData.apply(restored, save)
-                val saved = restored.requireSingleComponent<Profile>().live
+                val saved = restored.componentsOfType<Profile>().single()
                 assertEquals(30, saved.points)
                 assertEquals(17, saved.reputation)
                 assertEquals("default", saved.label)
@@ -84,7 +84,7 @@ class SceneFieldSyncTest {
                 val mirror = client.create("seller", owner.address.instanceId)
                 val baseline = assertNotNull(queue.drain(owner))
                 SceneTreeData.apply(mirror, assertNotNull(baseline.tree), true)
-                val replica = mirror.requireSingleComponent<Profile>().live
+                val replica = mirror.componentsOfType<Profile>().single()
                 assertEquals(30, replica.points)
                 assertFalse(replica.visible)
                 assertEquals(0.5f, replica.progress)

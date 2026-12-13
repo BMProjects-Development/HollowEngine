@@ -83,12 +83,12 @@ class SceneModelsTest {
             assertNotNull(first.findNode("arm"))
             val child = node.create("marker")
 
-            node.persistedEnabled = false
+            node.enabled = false
             assertFalse(node.isActive)
             assertFalse(node.isRemoved)
             assertTrue(child in node.children)
 
-            node.persistedEnabled = true
+            node.enabled = true
             assertSame(first, ClientModelMount.ofRoot(node))
 
             node.setSceneSource(SceneSource("test:models/prop_b.gltf"))
@@ -131,10 +131,10 @@ class SceneModelsTest {
             assertEquals(Vec3f(1f, 0f, -1f), bounds.min)
             assertEquals(Vec3f(3f, 2f, 1f), bounds.max)
 
-            box.persistedEnabled = false
+            box.enabled = false
             assertNull(box.calculateBounds())
 
-            box.persistedEnabled = true
+            box.enabled = true
             box.detach(id)
             assertNull(box.calculateBounds())
         }
@@ -313,7 +313,7 @@ class SceneModelsTest {
 
                 val plainRoot = scene.create("door_prefab")
                 val panel = plainRoot.create("panel").apply {
-                    persistedTransform.translate(1f, 0f, 0f)
+                    localTransform.set(TrsTransformF().translate(1f, 0f, 0f))
                 }
                 val panelColliderId = panel.attach(Collider(id = "door_box", offset = Vec3f(0f, 0f, 0f)))
                 val plainAnimId = "test:animations/door_open"

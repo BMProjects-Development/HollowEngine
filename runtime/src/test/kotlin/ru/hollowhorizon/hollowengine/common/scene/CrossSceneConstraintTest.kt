@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.KSerializer
 import net.minecraft.resources.ResourceLocation
 import org.joml.Vector3d
@@ -105,8 +106,8 @@ class CrossSceneConstraintTest {
             val fromNbt = NBTFormat.deserialize(SceneAddress.serializer(), tag)
             assertEquals(address, fromNbt)
 
-            val json = AnimationFormat.fields.encodeToString(SceneAddress.serializer(), address)
-            val fromJson = AnimationFormat.fields.decodeFromString(SceneAddress.serializer(), json)
+            val json = Json.encodeToString(SceneAddress.serializer(), address)
+            val fromJson = Json.decodeFromString(SceneAddress.serializer(), json)
             assertEquals(address, fromJson)
         }
         assertFalse(cases[0].isExternal)
@@ -142,10 +143,10 @@ class CrossSceneConstraintTest {
             Scene(world.context { SceneWorldSpace(Vector3d(20.0, 0.0, 0.0)) }).use { sceneB ->
                 Scene(world.context { SceneWorldSpace(Vector3d(30.0, 0.0, 0.0)) }).use { sceneC ->
                     val rootA = sceneA.create("actorA")
-                    val handA = rootA.create("Hand").apply { persistedTransform.translate(1f, 2f, 0f) }
+                    val handA = rootA.create("Hand").apply { localTransform.set(TrsTransformF().translate(1f, 2f, 0f)) }
 
                     val rootB = sceneB.create("propB")
-                    rootB.create("Socket").persistedTransform.translate(0f, 1f, 0f)
+                    rootB.create("Socket").localTransform.set(TrsTransformF().translate(0f, 1f, 0f))
 
                     val rootC = sceneC.create("attachmentC")
 
@@ -216,7 +217,7 @@ class CrossSceneConstraintTest {
                     val tip = checkNotNull(armRoot.resolveAddress(SceneAddress.self("upper", "lower", "tip")))
 
                     val propRoot = propScene.create("prop")
-                    propRoot.create("Handle").apply { persistedTransform.translate(0f, 0.2f, 0f) }
+                    propRoot.create("Handle").apply { localTransform.set(TrsTransformF().translate(0f, 0.2f, 0f)) }
 
                     world.register(armRoot)
                     val propRef = world.register(propRoot)
@@ -370,14 +371,14 @@ class CrossSceneConstraintTest {
             Scene(world.context { SceneWorldSpace(Vector3d(8.0, 0.0, 4.0)) }).use { mugScene ->
                 val actor = handScene.create("actor")
                 val hand = actor.create("Hand").apply {
-                    persistedTransform.translate(2f, 1.5f, -1f).rotate(35f.deg, Vec3f.Y_AXIS).scale(1.2f)
+                    localTransform.set(TrsTransformF().translate(2f, 1.5f, -1f).rotate(35f.deg, Vec3f.Y_AXIS).scale(1.2f))
                 }
                 val mugParent = mugScene.create("table").apply {
-                    persistedTransform.translate(0f, 1f, 0f).rotate(15f.deg, Vec3f.Z_AXIS)
+                    localTransform.set(TrsTransformF().translate(0f, 1f, 0f).rotate(15f.deg, Vec3f.Z_AXIS))
                 }
                 val mug = mugParent.create("mug").apply {
-                    persistedTransform.translate(1.5f, 0.3f, 2f).rotate(25f.deg, Vec3f.X_AXIS)
-                        .scale(Vec3f(0.8f, 1.1f, 0.9f))
+                    localTransform.set(TrsTransformF().translate(1.5f, 0.3f, 2f).rotate(25f.deg, Vec3f.X_AXIS)
+                        .scale(Vec3f(0.8f, 1.1f, 0.9f)))
                 }
 
                 val handRef = world.register(actor)
@@ -391,14 +392,14 @@ class CrossSceneConstraintTest {
                 assertTrue(mug.componentEnabled(childOfId))
                 assertMatrixNear(beforeAttachWorld, mug.worldTransform)
 
-                hand.persistedTransform.translate(3f, 2f, 1f).rotate(40f.deg, Vec3f.Y_AXIS)
+                hand.localTransform.set(TrsTransformF().set(hand.localTransform).translate(3f, 2f, 1f).rotate(40f.deg, Vec3f.Y_AXIS))
                 SceneConstraintSolver.evaluateScenes(listOf(handScene, mugScene))
                 val beforeDetachWorld = MutableMat4f().set(mug.worldTransform)
                 assertTrue(abs(beforeDetachWorld.m03 - beforeAttachWorld.m03) > 0.5f)
 
                 assertNotNull(ChildOfKeepPose.applyDetachKeepingPose(mug, childOfId))
                 assertFalse(mug.componentEnabled(childOfId))
-                hand.persistedTransform.translate(-10f, 0f, 0f)
+                hand.localTransform.set(TrsTransformF().set(hand.localTransform).translate(-10f, 0f, 0f))
                 SceneConstraintSolver.evaluateScenes(listOf(handScene, mugScene))
                 assertMatrixNear(beforeDetachWorld, mug.worldTransform)
             }
@@ -409,8 +410,8 @@ class CrossSceneConstraintTest {
     fun `AnimationScenePlayer animates component enabled state and restores persisted state cleanly`() {
         Scene(SceneContext.SERVER).use { scene ->
             val root = scene.create("root")
-            val target = root.create("Hand").apply { persistedTransform.translate(4f, 0f, 0f) }
-            val prop = root.create("Prop").apply { persistedTransform.translate(1f, 0f, 0f) }
+            val target = root.create("Hand").apply { localTransform.set(TrsTransformF().translate(4f, 0f, 0f)) }
+            val prop = root.create("Prop").apply { localTransform.set(TrsTransformF().translate(1f, 0f, 0f)) }
             val childOfId = prop.attach(ChildOf(target = prop.targetAddressOf(target)), enabled = false)
 
             val anim = AnimationAsset(
@@ -460,8 +461,8 @@ class CrossSceneConstraintTest {
     fun `AnimationTimelineSession atomic Keep-Pose attach and detach scrub forward and backward with zero jump`() {
         Scene(SceneContext.SERVER).use { scene ->
             val root = scene.create("root")
-            val hand = root.create("Hand").apply { persistedTransform.translate(0f, 1f, 0f) }
-            val prop = root.create("Prop").apply { persistedTransform.translate(2f, 0f, 0f) }
+            val hand = root.create("Hand").apply { localTransform.set(TrsTransformF().translate(0f, 1f, 0f)) }
+            val prop = root.create("Prop").apply { localTransform.set(TrsTransformF().translate(2f, 0f, 0f)) }
             val handAddr = prop.targetAddressOf(hand)
             val childOfId = prop.attach(ChildOf(target = handAddr), enabled = false)
 
@@ -621,9 +622,9 @@ class CrossSceneConstraintTest {
         Scene(world.context { SceneWorldSpace(Vector3d(10.0, 64.0, 20.0)) }).use { actorScene ->
             Scene(world.context { SceneWorldSpace(Vector3d(8.0, 64.0, 19.0)) }).use { propScene ->
                 val actorRoot = actorScene.create("npc")
-                actorRoot.create("RightHand").persistedTransform.translate(0.5f, 1.5f, 0f)
+                actorRoot.create("RightHand").localTransform.set(TrsTransformF().translate(0.5f, 1.5f, 0f))
                 val propRoot = propScene.create("mug").apply {
-                    persistedTransform.translate(0f, 0.25f, 0f)
+                    localTransform.set(TrsTransformF().translate(0f, 0.25f, 0f))
                 }
 
                 val actorId = world.register(actorRoot)
@@ -645,14 +646,12 @@ class CrossSceneConstraintTest {
                 assertEquals(2.5f, propRoot.localTransform.translation.x, 1e-4f)
                 assertEquals(1.5f, propRoot.localTransform.translation.y, 1e-4f)
 
-                // Disabling ChildOf persistently restores persistedTransform immediately.
                 val beforeDisable = posedNotifications
                 propRoot.setComponentEnabled(childOfId, false, persist = true)
                 assertEquals(0f, propRoot.localTransform.translation.x, 1e-4f)
                 assertEquals(0.25f, propRoot.localTransform.translation.y, 1e-4f)
                 assertTrue(posedNotifications > beforeDisable)
 
-                // Re-enabling moves back to target; detaching restores persistedTransform immediately.
                 propRoot.setComponentEnabled(childOfId, true, persist = true)
                 assertEquals(2.5f, propRoot.localTransform.translation.x, 1e-4f)
 
@@ -675,8 +674,7 @@ class CrossSceneConstraintTest {
             Scene(world.context { SceneWorldSpace(Vector3d(propPos)) }).use { propScene ->
                 val actorRoot = actorScene.create("npc")
                 actorRoot.create("RightHand").apply {
-                    persistedTransform.translate(0.5f, 1.2f, -0.3f)
-                    persistedTransform.rotate(45f.deg, Vec3f.Y_AXIS)
+                    localTransform.set(TrsTransformF().translate(0.5f, 1.2f, -0.3f).rotate(45f.deg, Vec3f.Y_AXIS))
                 }
                 val propRoot = propScene.create("mug")
 
@@ -709,12 +707,12 @@ class CrossSceneConstraintTest {
                 assertEquals(worldBeforePos.x, propPos.x, 1e-4)
                 assertEquals(worldBeforePos.y, propPos.y, 1e-4)
                 assertEquals(worldBeforePos.z, propPos.z, 1e-4)
-                assertEquals(0f, propRoot.persistedTransform.translation.x, 1e-5f)
-                assertEquals(0f, propRoot.persistedTransform.translation.y, 1e-5f)
-                assertEquals(0f, propRoot.persistedTransform.translation.z, 1e-5f)
-                assertEquals(1.5f, propRoot.persistedTransform.scale.x, 1e-4f)
-                assertEquals(1.5f, propRoot.persistedTransform.scale.y, 1e-4f)
-                assertEquals(1.5f, propRoot.persistedTransform.scale.z, 1e-4f)
+                assertEquals(0f, propRoot.localTransform.translation.x, 1e-5f)
+                assertEquals(0f, propRoot.localTransform.translation.y, 1e-5f)
+                assertEquals(0f, propRoot.localTransform.translation.z, 1e-5f)
+                assertEquals(1.5f, propRoot.localTransform.scale.x, 1e-4f)
+                assertEquals(1.5f, propRoot.localTransform.scale.y, 1e-4f)
+                assertEquals(1.5f, propRoot.localTransform.scale.z, 1e-4f)
 
                 assertEquals(worldBefore.m00, propRoot.worldTransform.m00, 1e-3f)
                 assertEquals(worldBefore.m02, propRoot.worldTransform.m02, 1e-3f)
@@ -725,7 +723,7 @@ class CrossSceneConstraintTest {
     }
 
     @Test
-    fun `applyRootDetachRelocatingHost clears persistedTransform when remaining pose is identity`() {
+    fun `applyRootDetachRelocatingHost leaves an identity pose when remaining pose is identity`() {
         val world = TestWorld()
         val targetPos = Vector3d(12.5, 65.0, -4.25)
         val propPos = Vector3d(10.0, 64.0, -4.0)
@@ -746,7 +744,7 @@ class CrossSceneConstraintTest {
                 }
 
                 assertFalse(propRoot.componentEnabled(childOfId))
-                assertNull(propRoot.persistedTransformOrNull)
+                assertTrue(propRoot.localTransform.hasIdentityPose())
                 assertEquals(targetPos.x, propPos.x, 1e-4)
                 assertEquals(targetPos.y, propPos.y, 1e-4)
                 assertEquals(targetPos.z, propPos.z, 1e-4)

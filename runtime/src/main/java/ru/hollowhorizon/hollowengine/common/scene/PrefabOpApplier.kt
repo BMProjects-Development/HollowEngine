@@ -2,7 +2,6 @@ package ru.hollowhorizon.hollowengine.common.scene
 
 import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.HollowEngine
-import java.util.UUID
 
 /** Applies [EvaluatedPrefab] results and editor-authored [PrefabOp] lists onto live [SceneObject] subtrees. */
 internal object PrefabOpApplier {
@@ -10,10 +9,19 @@ internal object PrefabOpApplier {
         for (diag in evaluated.diagnostics) {
             HollowEngine.LOGGER.warn("{}", diag.message)
         }
-        owner.sourceMount?.definitions = evaluated.definitions
+        val mount = owner.mount()
+        mount.definitions = evaluated.definitions
         owner.resolvedDependencies = evaluated.dependencies
         owner.sourceReady = !evaluated.pending
-        mountNode(owner, evaluated.root, applyPlacement = false, selfRoot = owner)
+        val staleNodes = mount.imported.toMutableSet()
+        val staleComponents = mount.defaults.toMutableSet()
+        mountNode(owner, evaluated.root, owner, mount, staleNodes, staleComponents)
+        for (old in staleNodes) if (!old.isRemoved) old.remove()
+        mount.imported.removeAll(staleNodes)
+        for ((target, id) in staleComponents) {
+            if (!target.isRemoved) target.removeDefaultComponent(id)
+        }
+        mount.defaults.removeAll(staleComponents)
         if (owner.sourceReady) {
             if (!owner.isSceneSourceOverridden) owner.pendingSourceOps?.let { ops -> applyDefaultOps(owner, ops) }
             SceneTreeData.applyDeferredOverrides(owner, owner.deferredSyncOnly)
@@ -83,8 +91,8 @@ internal object PrefabOpApplier {
                         ?: continue
                     val child = parent.children.firstOrNull { it.createdId == op.id }
                         ?: parent.create(uniqueChildName(parent, op.name), op.id)
-                    op.pose?.let { SceneTreeData.readPose(it)?.let(child.persistedTransform::set) }
-                    child.persistedEnabled = op.enabled
+                    op.pose?.let { SceneTreeData.readPose(it)?.let(child.localTransform::set) }
+                    child.enabled = op.enabled
                     op.source?.let { child.setSceneSource(SceneSource(it)) }
                     createdByPath[op.parent + ScenePathSegment(child.name, 1)] = child
                 }
@@ -92,12 +100,12 @@ internal object PrefabOpApplier {
                 is PrefabOp.SetPose -> {
                     val target = resolveOrReport(owner, op.path, op, index, createdByPath, deferMissing, diagnostics) ?: continue
                     val pose = SceneTreeData.readPose(op.pose) ?: continue
-                    target.persistedTransform.set(pose)
+                    target.localTransform.set(pose)
                 }
 
                 is PrefabOp.SetEnabled -> {
                     val target = resolveOrReport(owner, op.path, op, index, createdByPath, deferMissing, diagnostics) ?: continue
-                    target.persistedEnabled = op.enabled
+                    target.enabled = op.enabled
                 }
 
                 is PrefabOp.SetComponent -> {
@@ -136,8 +144,8 @@ internal object PrefabOpApplier {
         return diagnostics
     }
 
-    fun uniqueChildName(parent: SceneObject, preferred: String, persistent: Boolean = true): String {
-        val names = parent.children.filter { it.isPersistent == persistent }.mapTo(HashSet()) { it.name }
+    fun uniqueChildName(parent: SceneObject, preferred: String): String {
+        val names = parent.children.mapTo(HashSet()) { it.name }
         if (preferred !in names) return preferred
         var suffix = 2
         while ("$preferred ($suffix)" in names) suffix++
@@ -146,7 +154,7 @@ internal object PrefabOpApplier {
 
     private fun seedImportedChildren(sceneNode: SceneObject, evalNode: EvaluatedNode) {
         for (child in sceneNode.children) {
-            if (!child.isPersistent || child.createdId != null) continue
+            if (child.createdId != null) continue
             val occ = child.importedOccurrence ?: continue
             val seg = ScenePathSegment(child.name, occ)
             val next = EvaluatedNode(source = child.defaultSceneSource?.location)
@@ -174,8 +182,8 @@ internal object PrefabOpApplier {
         for ((segment, childEval) in node.children) {
             val child = target.importedChild(segment) ?: target.importModelChild(segment)
             childEval.authoredId?.let { child.authoredId = it }
-            childEval.pose?.let { SceneTreeData.readPose(it)?.let(child::setPrefabTransform) }
-            childEval.enabled?.let(child::setDefaultEnabled)
+            childEval.pose?.let { SceneTreeData.readPose(it)?.let(child.localTransform::set) }
+            childEval.enabled?.let { child.enabled = it }
             val nextSource = childEval.source?.let(::SceneSource)
             val nextOps = childEval.mountedOps.takeIf { it.isNotEmpty() }?.toList()
             if (nextSource != child.defaultSceneSource || nextOps != null) {
@@ -185,48 +193,34 @@ internal object PrefabOpApplier {
         }
     }
 
-    private fun mountNode(target: SceneObject, node: EvaluatedNode, applyPlacement: Boolean, selfRoot: SceneObject) {
-        if (applyPlacement) {
+    private fun mountNode(
+        target: SceneObject, node: EvaluatedNode, selfRoot: SceneObject, mount: SceneSourceMount,
+        staleNodes: MutableSet<SceneObject>, staleComponents: MutableSet<SceneComponentRef<SceneObject>>,
+    ) {
+        if (target !== selfRoot) {
+            staleNodes.remove(target)
+            mount.imported.add(target)
             target.authoredId = node.authoredId
-            if (target.createdId == null) {
-                val pose = node.pose?.let { SceneTreeData.readPose(it) }
-                if (pose != null || target.prefabTransform != null) {
-                    target.setPrefabTransform(pose)
-                }
-            }
-            target.setDefaultEnabled(node.enabled ?: true)
+            val pose = node.pose?.let(SceneTreeData::readPose)
+            if (pose != null) target.localTransform.set(pose) else target.localTransform.setIdentity()
+            target.enabled = node.enabled ?: true
 
             target.setDefaultSceneSource(node.source?.let(::SceneSource), node.mountedOps.takeIf { it.isNotEmpty() }?.toList())
         }
 
-        val retainedChildren = LinkedHashSet<SceneObject>()
         for ((segment, childEval) in node.children) {
             val child = target.importedChild(segment) ?: target.importModelChild(segment)
-            mountNode(child, childEval, applyPlacement = true, selfRoot = selfRoot)
-            retainedChildren += child
+            mountNode(child, childEval, selfRoot, mount, staleNodes, staleComponents)
         }
-        val previousChildren = if (applyPlacement) target.enclosingImportedChildren else target.sourceImportedChildren
-        previousChildren?.toList()?.forEach { oldChild ->
-            if (oldChild !in retainedChildren && !oldChild.isRemoved) oldChild.remove()
-        }
-        val storedChildren = retainedChildren.takeIf { it.isNotEmpty() }
-        if (applyPlacement) target.enclosingImportedChildren = storedChildren
-        else target.sourceImportedChildren = storedChildren
 
-        val retainedDefaults = LinkedHashSet<UUID>()
         for ((id, rawTag) in node.components) {
             val value = readComponentResolvingSelf(rawTag, selfRoot) ?: continue
             if (!SceneComponentData.isUnknown(value.data) && !target.accepts(value.data)) continue
             target.setDefaultComponent(id, value.data, value.enabled)
-            retainedDefaults += id
+            val ref = SceneComponentRef(target, id)
+            staleComponents.remove(ref)
+            mount.defaults.add(ref)
         }
-        val previousDefaults = if (applyPlacement) target.enclosingDefaultComponents else target.sourceDefaultComponents
-        previousDefaults?.toList()?.forEach { oldId ->
-            if (oldId !in retainedDefaults) target.removeDefaultComponent(oldId)
-        }
-        val storedDefaults = retainedDefaults.takeIf { it.isNotEmpty() }
-        if (applyPlacement) target.enclosingDefaultComponents = storedDefaults
-        else target.sourceDefaultComponents = storedDefaults
     }
 
     private fun resolveOrReport(

@@ -52,7 +52,7 @@ private const val SkeletonIcon = "hollowengine:textures/gui/icons/rig/skeleton.s
 private const val ColliderIcon = "hollowengine:textures/gui/icons/rig/colliders.svg"
 
 /**
- * Shared read/diagnostic banner rendered at the top of scene-based file editors (`.prefab`, `.vfx`, `.montage`).
+ * Shared read/diagnostic banner rendered at the top of scene-based file editors (`.prefab`, `.vfx`, `.anim`).
  */
 @Composable
 internal fun SceneDiagnosticsBanner(

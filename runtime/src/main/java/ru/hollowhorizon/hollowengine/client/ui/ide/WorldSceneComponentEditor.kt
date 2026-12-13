@@ -268,7 +268,7 @@ internal object WorldSceneComponentEditor {
     private fun canExtractBranch(entity: WorldObjectEntity, node: SceneObject): Boolean {
         val root = entity.sceneObjectOrNull ?: return false
         if (node === root || node.isRemoved) return false
-        return node.createdId != null && node.parent != null && !node.isSynthetic && node.isPersistent
+        return node.createdId != null && node.parent != null && !node.isSynthetic
     }
 
     private fun moveNodes(

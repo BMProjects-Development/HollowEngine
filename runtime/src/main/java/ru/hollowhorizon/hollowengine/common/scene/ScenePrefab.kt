@@ -34,6 +34,8 @@ class ScenePrefab private constructor(
     @Transient
     internal val pending: Boolean = false,
 ) {
+    internal val placements by lazy { PrefabPlacementIndex(ops) }
+
     fun withBase(base: String?): ScenePrefab =
         ScenePrefab(base?.takeIf(String::isNotBlank), ops, pending)
 
@@ -324,19 +326,18 @@ class ScenePrefab private constructor(
                             }
                             op.pose?.let { raw ->
                                 val pose = requireNotNull(SceneTreeData.readPose(raw)) { "Invalid prefab pose" }
-                                val prevPersisted = node.persistedTransformOrNull?.let { TrsTransformF().set(it) }
+                                val previousPose = TrsTransformF().set(node.localTransform)
                                 rollback.addFirst {
-                                    if (prevPersisted != null) node.persistedTransform.set(prevPersisted)
-                                    else node.resetPersistedTransform()
+                                    node.localTransform.set(previousPose)
                                 }
-                                node.persistedTransform.set(pose)
+                                node.localTransform.set(pose)
                             }
-                            if (node.persistedEnabled != op.enabled) {
+                            if (node.enabled != op.enabled) {
                                 if (op.enabled) pendingActivations += node
                                 else {
-                                    val previous = node.persistedEnabled
-                                    rollback.addFirst { node.persistedEnabled = previous }
-                                    node.persistedEnabled = false
+                                    val previous = node.enabled
+                                    rollback.addFirst { node.enabled = previous }
+                                    node.enabled = false
                                 }
                             }
                             op.source?.let { updateSource(node, SceneSource(it)) }
@@ -346,22 +347,21 @@ class ScenePrefab private constructor(
                         is PrefabOp.SetPose -> {
                             val node = lookupOverrideTarget(op.path, "SetPose") ?: continue
                             val pose = requireNotNull(SceneTreeData.readPose(op.pose)) { "Invalid prefab pose" }
-                            val prevPersisted = node.persistedTransformOrNull?.let { TrsTransformF().set(it) }
+                            val previousPose = TrsTransformF().set(node.localTransform)
                             rollback.addFirst {
-                                if (prevPersisted != null) node.persistedTransform.set(prevPersisted)
-                                else node.resetPersistedTransform()
+                                node.localTransform.set(previousPose)
                             }
-                            node.persistedTransform.set(pose)
+                            node.localTransform.set(pose)
                         }
 
                         is PrefabOp.SetEnabled -> {
                             val node = lookupOverrideTarget(op.path, "SetEnabled") ?: continue
-                            if (node.persistedEnabled != op.enabled) {
+                            if (node.enabled != op.enabled) {
                                 if (op.enabled) pendingActivations += node
                                 else {
-                                    val previous = node.persistedEnabled
-                                    rollback.addFirst { node.persistedEnabled = previous }
-                                    node.persistedEnabled = false
+                                    val previous = node.enabled
+                                    rollback.addFirst { node.enabled = previous }
+                                    node.enabled = false
                                 }
                             }
                         }
@@ -427,9 +427,9 @@ class ScenePrefab private constructor(
                     }
                 }
                 for (node in pendingActivations) {
-                    val previous = node.persistedEnabled
-                    rollback.addFirst { node.persistedEnabled = previous }
-                    node.persistedEnabled = true
+                    val previous = node.enabled
+                    rollback.addFirst { node.enabled = previous }
+                    node.enabled = true
                 }
             } catch (failure: Exception) {
                 for (undo in rollback) {

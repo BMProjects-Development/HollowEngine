@@ -84,7 +84,7 @@ class HollowIdeVfxDocument private constructor(
         val target = node(address)?.takeIf { it.createdId != null } ?: return false
         if (trimmed.isEmpty() || trimmed == target.name) return false
         val owner = target.parent ?: return false
-        if (owner.children.any { it !== target && it.isPersistent == target.isPersistent && it.name == trimmed }) return false
+        if (owner.children.any { it !== target && it.name == trimmed }) return false
         return editScene(
             SceneEdit.Rename(address, target.name, trimmed),
             mergeKey = "rename:${address.keyString()}",
@@ -314,7 +314,7 @@ class HollowIdeVfxDocument private constructor(
     private fun load(bytes: ByteArray) {
         original = bytes.copyOf()
         error = runCatching {
-            val prefab = VfxBranch.read(bytes)
+            val prefab = ScenePrefab.read(bytes)
             prefabDocument.reload(prefab.bytes())
             history.clear()
             history.markSaved()

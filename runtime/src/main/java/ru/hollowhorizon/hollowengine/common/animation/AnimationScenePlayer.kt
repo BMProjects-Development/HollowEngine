@@ -19,16 +19,16 @@ internal class AnimationScenePlayer {
     private val attachedComponents = LinkedHashMap<ComponentKey, ComponentEntry>()
     private var activeRoot: SceneObject? = null
     private var removal: AutoCloseable? = null
-    private val poses = Windows<SceneObject> { node ->
-        if (!node.isRemoved && !node.scene.isClosed) node.localTransform.set(node.persistedTransformOrNull ?: node.baseTransform())
+    private val poses = Windows<SceneObject, TrsTransformF>({ TrsTransformF().set(it.localTransform) }) { node, pose ->
+        if (!node.isRemoved && !node.scene.isClosed) node.localTransform.set(pose)
     }
-    private val switches = Windows<SceneObject> { node ->
-        if (!node.isRemoved && !node.scene.isClosed) node.enabled = node.persistedEnabled
+    private val switches = Windows<SceneObject, Boolean>({ it.enabled }) { node, initial ->
+        if (!node.isRemoved && !node.scene.isClosed) node.enabled = initial
     }
-    private val components = Windows<ComponentEntry> { entry ->
+    private val components = Windows<ComponentEntry, Unit>({}) { entry, _ ->
         if (entry.attached()) entry.store.set(entry.id, entry.saved, persist = false)
     }
-    private val enabled = Windows<ComponentEntry> { entry ->
+    private val enabled = Windows<ComponentEntry, Unit>({}) { entry, _ ->
         if (entry.attached()) entry.store.setEnabled(entry.id, entry.store.persistedComponentEnabled(entry.id), persist = false)
     }
     private val windows = listOf(poses, switches, components, enabled)
@@ -81,25 +81,27 @@ internal class AnimationScenePlayer {
         failures.throwIfAny()
     }
 
-    private class Windows<T>(private val exit: (T) -> Unit) {
-        private var active = linkedSetOf<T>()
-        private var seen = linkedSetOf<T>()
+    private class Windows<T, V : Any>(private val enter: (T) -> V, private val exit: (T, V) -> Unit) {
+        private val active = linkedMapOf<T, V>()
+        private val seen = hashSetOf<T>()
 
         operator fun plusAssign(target: T) {
+            active.getOrPut(target) { enter(target) }
             seen.add(target)
         }
 
         fun endFrame(failures: SceneFailures) {
-            val previous = active
-            active = seen
-            seen = previous
-            seen.removeAll(active)
-            for (target in seen) failures.capture { exit(target) }
+            val iterator = active.iterator()
+            while (iterator.hasNext()) {
+                val (target, value) = iterator.next()
+                if (target in seen) continue
+                iterator.remove()
+                failures.capture { exit(target, value) }
+            }
             seen.clear()
         }
 
         fun clear(failures: SceneFailures) {
-            active.addAll(seen)
             seen.clear()
             endFrame(failures)
         }
@@ -172,8 +174,8 @@ internal class AnimationScenePlayer {
                             if (attachedComponents[key] !== entry) continue
                             frameAttached += key
                         }
-                        if (entry.persistent && entry.input !is Component) components += entry
-                        if (entry.input !== value.data) node.setComponent(op.id, value.data, persist = false)
+                        if (entry.persistent && entry.data !is Component) components += entry
+                        if (entry.data !== value.data) node.setComponent(op.id, value.data, persist = false)
                         setEnabled(entry, value.enabled)
                     }
 
@@ -216,7 +218,7 @@ internal class AnimationScenePlayer {
                 }
             }
             for ((entry, tracks) in grouped) {
-                val input = entry.input
+                val input = entry.data
                 val result = ComponentFields.applyTracks(input, tracks, moment.time, moment.weight)
                 if (result !== input) {
                     entry.store.set(entry.id, result, persist = false)
@@ -262,11 +264,8 @@ internal class AnimationScenePlayer {
             if (existing != null && !existing.node.isRemoved && !existing.node.scene.isClosed) {
                 existing.node.remove()
             }
-            val collision = parent.scene.resolve(SceneAddress(id))
-            if (collision?.isPersistent == true) return null
-            val instanceId = if (collision == null) id else UUID.randomUUID()
-            val uniqueName = PrefabOpApplier.uniqueChildName(parent, preferredName, persistent = false)
-            parent.create(uniqueName, instanceId, persistent = false).also {
+            val uniqueName = PrefabOpApplier.uniqueChildName(parent, preferredName)
+            parent.importChild(uniqueName).also {
                 spawnedNodes[id] = SpawnedNode(it, parent)
             }
         }
@@ -276,7 +275,7 @@ internal class AnimationScenePlayer {
         }
         if (enabled != null) node.enabled = enabled
         if (node.sceneSource != source) {
-            node.setSceneSource(source)
+            node.setDefaultSceneSource(source, null)
         }
         return node
     }
@@ -344,20 +343,20 @@ internal class AnimationScenePlayer {
             }
         }
         if (track.node.isBlank()) return scopedRoot
-        target?.node(track.node)?.takeUnless { it.isRemoved || !it.isPersistent }?.let { return it }
+        target?.node(track.node)?.takeUnless { it.isRemoved }?.let { return it }
         return findDescendantByName(scopedRoot, track.node)
     }
 
     private fun resolveAddressNode(root: SceneObject, address: SceneAddress): SceneObject? {
         val local = if (address.isExternal) null else spawnedNodes[address.instanceId]?.node
-        val target = if (local == null) address else address.copy(instanceId = checkNotNull(local.createdId))
-        return root.resolveAddress(target)?.takeUnless { it.isRemoved }
+        if (local != null) return local.resolveRelative(address.importedPath)?.takeUnless { it.isRemoved }
+        return root.resolveAddress(address)?.takeUnless { it.isRemoved }
     }
 
     private fun findDescendantByName(node: SceneObject, name: String): SceneObject? {
         for (child in node.physicalChildren) {
             if (child.isRemoved) continue
-            if (!child.isSynthetic && child.isPersistent && child.name == name) return child
+            if (!child.isSynthetic && child.name == name) return child
             findDescendantByName(child, name)?.let { return it }
         }
         return null

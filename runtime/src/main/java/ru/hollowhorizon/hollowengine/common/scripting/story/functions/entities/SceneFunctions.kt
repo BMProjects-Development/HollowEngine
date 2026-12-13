@@ -165,9 +165,9 @@ fun Entity.attachTo(
  *
  * When [keepPose] is `true`, the linked scenes are evaluated first so the world transform stays continuous:
  * - For a root [WorldObjectEntity] (`nodePath` is blank / targets the root), the physical entity is relocated
- *   to the final world position and only rotation/scale remain in [SceneObject.persistedTransform].
+ *   to the final world position and only rotation/scale remain in [SceneObject.localTransform].
  * - For child nodes inside a scene (e.g. a hat inside a character prefab) or non-[WorldObjectEntity] hosts,
- *   the full transform is baked into [SceneObject.persistedTransform].
+ *   the full transform is baked into [SceneObject.localTransform].
  */
 fun Entity.detachConstraint(
     nodePath: String = "",

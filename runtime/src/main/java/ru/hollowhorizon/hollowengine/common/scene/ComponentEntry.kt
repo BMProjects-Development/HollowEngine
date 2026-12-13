@@ -1,8 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
-import ru.hollowhorizon.hollowengine.api.schema.SnapshotMode
-import ru.hollowhorizon.hollowengine.api.schema.published
 import java.util.UUID
 
 /** Owns one component instance and publishes immutable data for legacy specifications. */
@@ -15,8 +13,8 @@ internal class ComponentEntry(
     val persistent: Boolean,
     val unknown: Boolean,
 ) : ComponentHandle {
-    private var stored = initial
-    private var publication: Any? = null
+    var data = initial
+        private set
     var binding: ComponentBinding? = null
         private set
     private var component: Component? = null
@@ -56,36 +54,14 @@ internal class ComponentEntry(
         return data
     }
 
-    val input get() = stored
-    val saved get() = persistedData ?: publishInput()
-    val data get() = publishInput()
+    val saved get() = persistedData ?: data
 
-    private fun publishInput(): Any {
-        if (binding == null || stored is Component) return stored
-        return publication ?: published(stored).also { publication = it }
+    fun bind(value: GeneratedAccess) {
+        binding = ComponentBinding(this, value)
     }
-
-    fun bind(): ComponentBinding? {
-        binding?.let { return it }
-        val value = input as? GeneratedAccess ?: return null
-        if (unknown || value is Updatable<*> || value is ComponentLifecycle) return null
-        val live = if (value is Component) value else SnapshotMode.OWNED.node(value)
-        val result = ComponentBinding(this, live)
-        stored = live
-        publication = value
-        binding = result
-        return result
-    }
-
-    val live get() = stored as GeneratedAccess
 
     fun replaceInput(value: Any) {
-        stored = value
-        publication = null
-    }
-
-    fun invalidatePublication() {
-        publication = null
+        data = value
     }
 
     var active = false

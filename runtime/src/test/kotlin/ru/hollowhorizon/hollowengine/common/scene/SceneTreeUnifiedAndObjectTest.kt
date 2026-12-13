@@ -88,8 +88,8 @@ class SceneTreeUnifiedAndObjectTest {
             val root = serverScene.create("entity")
             root.setSceneSource(SceneSource(rootId.toString()))
             val mount = assertNotNull(root.importedChild(ScenePathSegment("Mount")))
-            mount.persistedTransform.set(TrsTransformF().apply { translation.set(Vec3f(1f, 2f, 3f)) })
-            mount.persistedEnabled = false
+            mount.localTransform.set(TrsTransformF().apply { translation.set(Vec3f(1f, 2f, 3f)) })
+            mount.enabled = false
             mount.detach(removedCompId)
 
             val attached = mount.create("Extra")
@@ -97,7 +97,7 @@ class SceneTreeUnifiedAndObjectTest {
             attached.attach(ServerTag("private"), serverOnlyId)
             attached.setSceneSource(SceneSource(subId.toString()))
             val tip = assertNotNull(attached.importedChild(ScenePathSegment("Tip")))
-            tip.persistedEnabled = false
+            tip.enabled = false
 
             val disk = SceneTreeData.write(root, syncOnly = false)
             assertEquals(rootId.toString(), disk.getString("base"))
@@ -167,7 +167,6 @@ class SceneTreeUnifiedAndObjectTest {
         Scene(context).use { scene ->
             val plain = scene.create("plain")
             assertNull(plain.sourceMount)
-            assertNull(scene.extensionOrNull<SceneNodeBaselines>())
             assertNull(scene.extensionOrNull<SceneModelIndex>())
 
             // Model node is allocated only when setModelSource is called, and freed on clearModelSource.
@@ -187,13 +186,10 @@ class SceneTreeUnifiedAndObjectTest {
             plain.setSceneSource(SceneSource(baseId.toString()))
             assertNotNull(plain.sourceMount)
             val part = assertNotNull(plain.importedChild(ScenePathSegment("Part")))
-            assertNotNull(scene.extensionOrNull<SceneNodeBaselines>()?.get(part))
             assertNull(part.sourceMount)
 
             plain.unpackSceneSource()
             assertNull(plain.sourceMount)
-            assertNull(scene.extensionOrNull<SceneNodeBaselines>()?.get(plain))
-            assertNull(scene.extensionOrNull<SceneNodeBaselines>()?.get(part))
             assertNull(part.sourceMount)
             assertNotNull(part.createdId)
         }

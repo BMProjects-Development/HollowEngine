@@ -16,7 +16,7 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneObject
  *
  * Drives base animation, registered extra layers/montage contributors, `.anim` scene effects (`scenePlayer`),
  * `ChildOf` constraints, authored rig constraints, and IK via [PosePipeline], mutating [SceneObject.localTransform]
- * directly without modifying [SceneObject.persistedTransformOrNull].
+ * directly.
  */
 internal class NodePoseDriver(
     val animator: ModelAnimator = ModelAnimator(),

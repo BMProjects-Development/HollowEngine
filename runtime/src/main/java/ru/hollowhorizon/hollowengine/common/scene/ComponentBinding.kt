@@ -2,22 +2,15 @@ package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.api.schema.*
 
-/** Binds a schema tree to its entry. Only the entry owns the root and its publication. */
 internal class ComponentBinding(
-    val entry: ComponentEntry,
-    initial: GeneratedAccess,
+    private val entry: ComponentEntry,
+    private val instance: GeneratedAccess,
     private val runtimeOwned: Boolean = false,
 ) {
-    val id get() = entry.id
     private val store get() = entry.store
-    private val root = SchemaPath()
-    private val liveComponent = initial.takeIf { it is Component }
-    internal val isLive get() = liveComponent != null
-    private val instance get() = liveComponent ?: entry.live
-    private var editing = false
 
     init {
-        attach(initial, root)
+        attach(instance, SchemaPath())
     }
 
     /** Runtime nodes keep their fields through asynchronous stop handlers, then release the whole binding. */
@@ -25,62 +18,15 @@ internal class ComponentBinding(
         if (!runtimeOwned) entry.validate()
     }
 
-    private fun checkWritable() {
-        validateOwner()
-        checkNotEditing()
-    }
-
-    private fun checkNotEditing() {
-        check(!editing) { "Use the draft inside edit for component $id" }
-    }
-
-    fun input(): GeneratedAccess {
-        entry.validate()
-        return instance
-    }
-
     private fun isolate(value: Any?): Any? =
-        if (isLive && (value is Collection<*> || value is Map<*, *>)) value else owned(value)
+        if (value is Collection<*> || value is Map<*, *>) value else owned(value)
 
-    fun edit(block: (Any) -> Unit) {
-        checkWritable()
-        if (isLive) return block(instance)
-        val before = instance
-        val draft = SnapshotMode.DETACHED.node(before)
-        editing = true
-        try {
-            block(draft)
-        } finally {
-            editing = false
-        }
-        entry.validate()
-        check(instance === before) { "Component $id was replaced during edit" }
-        replace(draft, null)
-    }
-
-    fun replaceInput(next: GeneratedAccess, saved: Any?) {
-        checkNotEditing()
-        replace(next, saved)
-    }
-
-    private fun replace(next: GeneratedAccess, saved: Any?) {
+    fun replace(next: GeneratedAccess) {
         val writes = mutableListOf<FieldWrite>()
-        val keepRoot = collect(bindingOf(instance), next, writes)
-        val newRoot = if (keepRoot) null else SnapshotMode.OWNED.node(next)
-        val changed = newRoot != null || writes.isNotEmpty()
-        if (!changed && saved == null) return
-        val change = if (newRoot != null || writes.isEmpty()) ComponentChange.Replaced
-        else ComponentChange.Properties(writes.mapTo(linkedSetOf(), FieldWrite::path))
-        store.mutateBound(this, saved, change, changed) {
-            if (newRoot != null) {
-                val previous = instance
-                attach(newRoot, root)
-                entry.replaceInput(newRoot)
-                invalidate(previous)
-            } else {
-                for (write in writes) apply(write)
-            }
-        }
+        collect(bindingOf(instance), next, writes)
+        if (writes.isEmpty()) return
+        writes.forEach(::apply)
+        store.publishFields(entry, ComponentChange.Properties(writes.mapTo(linkedSetOf(), FieldWrite::path)))
     }
 
     private fun SchemaPath.change() = ComponentChange.Properties(setOf(this))
@@ -92,23 +38,18 @@ internal class ComponentBinding(
     private fun collect(
         binding: LiveBinding, next: GeneratedAccess,
         into: MutableList<FieldWrite>,
-    ): Boolean {
-        val start = into.size
+    ) {
         for (field in binding.schema.fields) {
             val old = binding.source.heRead(field.index)
             val value = next.heRead(field.index)
             if (old === value) continue
-            if (old is GeneratedAccess && value is GeneratedAccess && old.javaClass == value.javaClass &&
+            if (old is GeneratedAccess && value is GeneratedAccess && old.javaClass == value.javaClass) {
                 collect(bindingOf(old), value, into)
-            ) continue
-            if (old == value) continue
-            if (!field.mutable && instance !is Component) {
-                into.subList(start, into.size).clear()
-                return false
+                continue
             }
+            if (old == value) continue
             into += FieldWrite(binding, field.index, isolate(value))
         }
-        return true
     }
 
     private fun apply(write: FieldWrite) {
@@ -159,11 +100,11 @@ internal class ComponentBinding(
         }
 
         private fun checkValid() {
-            check(valid) { "Replaced component property in $id" }
+            check(valid) { "Replaced component property in ${entry.id}" }
         }
 
         fun manage(index: Int, value: Any?): Any? {
-            if (instance !is Component || (value !is Collection<*> && value !is Map<*, *>)) return value
+            if (value !is Collection<*> && value !is Map<*, *>) return value
             lateinit var container: Any
             val owner = CollectionOwner(
                 validate = {
@@ -177,13 +118,11 @@ internal class ComponentBinding(
         }
 
         override fun write(index: Int, value: Any?) {
-            checkWritable()
-            checkValid()
+            checkAccess()
             if (source.heRead(index) == value) return
             val write = FieldWrite(this, index, isolate(value))
-            store.mutateBound(this@ComponentBinding, null, write.path.change(), true) {
-                apply(write)
-            }
+            apply(write)
+            store.publishFields(entry, write.path.change())
         }
     }
 }

@@ -11,10 +11,7 @@ import ru.hollowhorizon.hollowengine.api.schema.*
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
-import ru.hollowhorizon.hollowengine.common.sounds.Sound
-import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.UUID
 import kotlin.test.*
@@ -47,15 +44,26 @@ class ComponentSchemaTest {
         fun incrementSecret() { secret++ }
     }
 
+    @Registerable
+    @AllowMultiple
+    @RequiresCapability(ComponentOwner::class)
+    @SerialName("test:live_behavior")
+    class LiveBehavior : Component() {
+        @Syncable @SerialName("weight") var factor = 0f
+        var pose = Pose()
+    }
+
     private val key = "test:schema_behavior".rl
 
     @BeforeTest
     fun register() {
+        ComponentDescriptorRegistry.registerAnnotated(LiveBehavior::class.java)
         ComponentDescriptorRegistry.register(ComponentDescriptor(key, Behavior::class, Behavior.serializer()))
     }
 
     @AfterTest
     fun unregister() {
+        ComponentDescriptorRegistry.unregisterDescriptor("test:live_behavior".rl)
         ComponentDescriptorRegistry.unregisterDescriptor(key)
     }
 
@@ -78,23 +86,23 @@ class ComponentSchemaTest {
         Scene(SceneContext.SERVER_DATA).use { scene ->
             val changes = mutableListOf<SceneChangedEvent.Component>()
             scene.onChanged.register { if (it is SceneChangedEvent.Component) changes += it }
-            val id = scene.attach(Behavior())
-            val ref = scene.requireSingleComponent<Behavior>()
-            ref.live.factor = 3f
+            val live = scene.addComponent<LiveBehavior>()
+            val id = live.componentId
+            live.factor = 3f
             scene.setComponentEnabled(id, false)
             scene.detach(id)
-            scene.attach(Behavior(), id)
+            scene.addComponent<LiveBehavior>(id)
 
             assertEquals(5, changes.size)
             assertTrue(changes.all { it.owner === scene && it.id == id })
             assertEquals(ComponentChange.Added, changes.first().change)
             val update = assertIs<ComponentChange.Properties>(changes[1].change)
             assertEquals("weight", update.paths.single().fields.single().key)
-            assertFalse(changes[1].persistent)
+            assertTrue(changes[1].persistent)
             assertEquals(ComponentChange.Enabled(false), changes[2].change)
             assertEquals(ComponentChange.Removed, changes[3].change)
             assertEquals(ComponentChange.Added, changes[4].change)
-            assertFailsWith<IllegalStateException> { ref.snapshot() }
+            assertFailsWith<IllegalStateException> { live.factor = 5f }
         }
     }
 
@@ -130,8 +138,7 @@ class ComponentSchemaTest {
     @Test
     fun replacingNestedDataInvalidatesItsOldWriter() {
         Scene(SceneContext.SERVER_DATA).use { scene ->
-            scene.attach(Behavior())
-            val live = scene.requireSingleComponent<Behavior>().live
+            val live = scene.addComponent<LiveBehavior>()
             val old = live.pose
             live.pose = Pose(8f)
             assertFailsWith<IllegalStateException> { old.amount = 1f }
@@ -142,23 +149,22 @@ class ComponentSchemaTest {
     @Test
     fun writesPublishOnlyTheChangedPropertyPath() {
         Scene(SceneContext.SERVER_DATA).use { scene ->
-            val id = scene.attach(Behavior())
-            val ref = scene.requireSingleComponent<Behavior>()
+            val live = scene.addComponent<LiveBehavior>()
+            val id = live.componentId
             val changes = mutableListOf<SceneChangedEvent.Component>()
             scene.onChanged.register { if (it is SceneChangedEvent.Component) changes += it }
 
-            ref.live.factor = 3f
-            ref.live.factor = 3f
-            ref.live.pose.amount = 4f
+            live.factor = 3f
+            live.factor = 3f
+            live.pose.amount = 4f
             assertEquals(listOf(setOf(listOf("weight")), setOf(listOf("pose", "amount"))),
                 changes.map { assertIs<ComponentChange.Properties>(it.change).paths.mapTo(linkedSetOf()) { path -> path.keys } })
-            assertTrue(changes.all { it.id == id && !it.persistent })
-            assertEquals(Behavior(), scene.persistedComponent(id))
+            assertTrue(changes.all { it.id == id && it.persistent })
         }
     }
 
     @Test
-    fun collectionEditsAreIsolatedAndPublishOnce() {
+    fun publishedCollectionsAreIsolatedFromTheirSource() {
         Scene(SceneContext.SERVER_DATA).use { scene ->
             val node = scene.create("inventory")
             val original = Inventory(
@@ -167,48 +173,26 @@ class ComponentSchemaTest {
                 mutableSetOf(1, 2),
             )
             val id = node.attach(original, persistent = false)
-            val ref = node.requireSingleComponent<Inventory>()
+            val snapshot = assertIs<Inventory>(node.component(id))
             original.poses.first().amount = 99f
-            assertEquals(1f, ref.live.poses.first().amount)
-            assertFailsWith<IllegalStateException> { (node.component(id) as Inventory).poses.first().amount = 90f }
-            assertFailsWith<UnsupportedOperationException> { ref.live.poses.clear() }
-            var changes = 0
-            scene.onChanged.register { changes++ }
-            assertFailsWith<IllegalStateException> {
-                ref.edit {
-                    poses.first().amount = 10f
-                    names.clear()
-                    error("rollback")
-                }
-            }
-            assertEquals(0, changes)
-            assertTrue(ref.live.names.containsKey("first"))
-            ref.edit {
-                poses.subList(1, 3).clear()
-                poses.single().amount += 2f
-                names.entries.first().setValue("updated")
-                tags.iterator().apply { next(); remove() }
-            }
-            assertEquals(1, changes)
-            assertEquals(listOf(Pose(3f)), ref.live.poses)
-            assertEquals("updated", ref.live.names["first"])
-            assertEquals(setOf(2), ref.live.tags)
+            original.names.clear()
+            original.tags.clear()
+            assertEquals(1f, snapshot.poses.first().amount)
+            assertTrue(snapshot.names.containsKey("first"))
+            assertEquals(setOf(1, 2), snapshot.tags)
+            assertFailsWith<IllegalStateException> { snapshot.poses.first().amount = 90f }
+            assertFailsWith<UnsupportedOperationException> { snapshot.poses.clear() }
         }
     }
 
     @Test
-    fun handlesAreScopedToOneEntryAndStaleAfterClose() {
-        val scene = Scene(SceneContext.SERVER_DATA)
-        val live = scene.use {
-            val first = scene.attach(Behavior(), enabled = false)
-            scene.attach(Behavior())
-            assertEquals(2, scene.componentRefs<Behavior>().size)
-            assertFailsWith<IllegalArgumentException> { scene.requireSingleComponent<Behavior>() }
-            assertNull(scene.componentRef<Sound>(first))
-            val ref = assertNotNull(scene.componentRef<Behavior>(first))
-            ref.live.factor = 3f
-            assertEquals(0f, scene.componentRefs<Behavior>().last().live.factor)
-            ref.live
+    fun componentsAreIndependentAndStaleAfterClose() {
+        val live = Scene(SceneContext.SERVER_DATA).use { scene ->
+            val first = scene.addComponent<LiveBehavior>(enabled = false)
+            val second = scene.addComponent<LiveBehavior>()
+            first.factor = 3f
+            assertEquals(0f, second.factor)
+            first
         }
         assertFailsWith<IllegalStateException> { live.factor = 1f }
     }

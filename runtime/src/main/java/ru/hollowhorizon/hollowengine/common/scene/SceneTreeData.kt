@@ -53,8 +53,8 @@ internal object SceneTreeData {
 
     fun writeNode(node: SceneObject, projection: ComponentProjection): CompoundTag = write(node, projection).apply {
         putString("name", node.name)
-        if (!node.persistedEnabled) putBoolean("enabled", false)
-        node.persistedTransformOrNull?.let { put("pose", writePose(it)) }
+        if (!node.enabled) putBoolean("enabled", false)
+        node.poseOverride()?.let { put("pose", writePose(it)) }
     }
 
     fun branchTag(
@@ -115,18 +115,17 @@ internal object SceneTreeData {
         ops: MutableList<PrefabOp>,
     ) {
         val syncOnly = projection == ComponentProjection.NETWORK
-        if (!isRoot && !node.isPersistent) return
         val id = node.createdId
         if (id != null) {
             if (!isRoot) {
-                val poseTag = node.persistedTransformOrNull?.let(::writePose)
-                ops += PrefabOp.AddNode(path.dropLast(1), node.name, poseTag, node.persistedEnabled, id, node.sceneSource?.location)
+                val poseTag = node.poseOverride()?.let(::writePose)
+                ops += PrefabOp.AddNode(path.dropLast(1), node.name, poseTag, node.enabled, id, node.sceneSource?.location)
             }
         } else {
-            node.persistedTransformOrNull?.let {
+            node.poseOverride()?.let {
                 ops += PrefabOp.SetPose(path, writePose(it))
             }
-            if (node.persistedEnabled != node.defaultEnabled) ops += PrefabOp.SetEnabled(path, node.persistedEnabled)
+            if (node.enabled != node.defaultEnabled) ops += PrefabOp.SetEnabled(path, node.enabled)
             if (!isRoot && node.isSceneSourceOverridden) ops += PrefabOp.SetSource(path, node.sceneSource?.location)
         }
 
@@ -159,12 +158,11 @@ internal object SceneTreeData {
 
         val usedByName = HashMap<String, MutableSet<Int>>()
         for (child in node.children) {
-            if (child.isPersistent && child.createdId == null) {
+            if (child.createdId == null) {
                 child.importedOccurrence?.let { occ -> usedByName.getOrPut(child.name) { HashSet() }.add(occ) }
             }
         }
         for (child in node.children) {
-            if (!child.isPersistent) continue
             val segment = if (child.createdId != null) {
                 if (isRoot && !includeDirectAuthoredChildren) continue
                 allocateAuthoredSegment(child.name, usedByName)
@@ -243,7 +241,7 @@ internal object SceneTreeData {
                 if (op.name.isBlank() || !seenCreatedIds.add(op.id)) continue
                 val existing = root.scene.resolve(SceneAddress(op.id))
                 if (existing === root || (existing != null && existing !in unlinkedNodes &&
-                        (!existing.isPersistent || root.resolveEditTarget(SceneAddress(op.id)) == null))
+                        root.resolveEditTarget(SceneAddress(op.id)) == null)
                 ) {
                     continue
                 }
@@ -325,7 +323,7 @@ internal object SceneTreeData {
         deferredByMount: IdentityHashMap<SceneObject, MutableList<PrefabOp>>,
         syncOnly: Boolean,
     ) {
-        if (node.isRemoved || (!isRoot && !node.isPersistent)) return
+        if (node.isRemoved) return
         val patch = patches[node]
         if (!isRoot && node.createdId == null) {
             applyNodePlacement(
@@ -341,12 +339,12 @@ internal object SceneTreeData {
             val nextDeferred = deferredByMount[node]?.takeIf { it.isNotEmpty() }
             if (node.unresolvedOps != nextDeferred) {
                 node.unresolvedOps = nextDeferred
-                node.hierarchyChanged(node.isPersistent)
+                node.hierarchyChanged(true)
             }
         }
         SceneComponentData.apply(node, patch?.components ?: CompoundTag(), syncOnly, patch?.removedDefaults ?: emptySet())
         for (child in node.children.toList()) {
-            if (!child.isRemoved && child.isPersistent) reconcileSubtree(child, false, patches, deferredByMount, syncOnly)
+            if (!child.isRemoved) reconcileSubtree(child, false, patches, deferredByMount, syncOnly)
         }
     }
 
@@ -411,9 +409,7 @@ internal object SceneTreeData {
                 authoredByPath[op.parent + ScenePathSegment(child.name)] = child
             }
             is PrefabOp.SetPose -> readPose(op.pose)?.let { applyNodePlacement(target, it, enabled = null, clearPoseIfMissing = false) }
-            is PrefabOp.SetEnabled -> if (target.persistedEnabled != op.enabled || target.enabled != op.enabled) {
-                target.persistedEnabled = op.enabled
-            }
+            is PrefabOp.SetEnabled -> target.enabled = op.enabled
             is PrefabOp.SetSource -> {
                 val src = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
                 if (!target.isSynthetic) target.setSceneSourceOverride(src)
@@ -439,7 +435,7 @@ internal object SceneTreeData {
     ): SceneObject {
         lateinit var child: SceneObject
         root.scene.mutate {
-            val conflict = parentNode.children.firstOrNull { it.isPersistent && it !== existing && it.name == spec.name }
+            val conflict = parentNode.children.firstOrNull { it !== existing && it.name == spec.name }
             if (conflict != null) {
                 if (conflict.createdId != null) {
                     conflict.unlinkForReconciliation()
@@ -477,15 +473,8 @@ internal object SceneTreeData {
     }
 
     private fun applyNodePlacement(node: SceneObject, pose: TrsTransformF?, enabled: Boolean?, clearPoseIfMissing: Boolean) {
-        if (pose != null) {
-            val current = node.persistedTransformOrNull
-            if (current == null || !pose.hasSamePoseAs(current)) node.persistedTransform.set(pose)
-        } else if (clearPoseIfMissing) {
-            node.resetPersistedTransform()
-        }
-        if (enabled != null && (node.persistedEnabled != enabled || node.enabled != enabled)) {
-            node.persistedEnabled = enabled
-        }
+        if (pose != null || clearPoseIfMissing) node.localTransform.set(pose ?: node.baseTransform())
+        if (enabled != null) node.enabled = enabled
     }
 
     private fun resolveTarget(
@@ -525,7 +514,7 @@ internal object SceneTreeData {
         val usedByName = cache.getOrPut(parent) {
             HashMap<String, MutableSet<Int>>().also { map ->
                 for (child in parent.children) {
-                    if (child.isPersistent && child.createdId == null) {
+                    if (child.createdId == null) {
                         child.importedOccurrence?.let { occ -> map.getOrPut(child.name) { HashSet() }.add(occ) }
                     }
                 }
@@ -562,7 +551,6 @@ internal object SceneTreeData {
         ancestorPruned: Boolean,
     ) {
         for (child in node.children.toList()) {
-            if (!child.isPersistent) continue
             val id = child.createdId
             val childPruned = ancestorPruned || (id != null && id !in incomingIds)
             if (ancestorPruned && id != null && id in incomingIds) {
@@ -577,7 +565,6 @@ internal object SceneTreeData {
 
     private fun prune(node: SceneObject, incomingIds: Set<UUID>, failures: SceneFailures) {
         for (child in node.children.toList()) {
-            if (!child.isPersistent) continue
             if (child.createdId != null && child.createdId !in incomingIds) child.removeInternal(failures)
             else prune(child, incomingIds, failures)
         }

@@ -227,9 +227,9 @@ class ColliderScenePoseTest {
                 assertEquals(Vec3(2.0, 1.0, 2.0), moved.getValue("hand").volume.center)
                 assertEquals(Vec3(2.0, 2.0, 3.0), moved.getValue("blade").volume.center)
 
-                hand.persistedEnabled = false
+                hand.enabled = false
                 assertTrue(owner.placeSceneColliders(MutableMat4f(), Vec3.ZERO).isEmpty())
-                hand.persistedEnabled = true
+                hand.enabled = true
                 assertEquals(2, owner.placeSceneColliders(MutableMat4f(), Vec3.ZERO).size)
             }
         }
@@ -347,12 +347,12 @@ class ColliderScenePoseTest {
             assertEquals(Vec3(0.0, 2.0, 0.0), placed.getValue("hat_col").volume.center)
             assertEquals(Vec3(-2.0, 1.0, 0.0), placed.getValue("shield_col").volume.center)
 
-            shield.persistedEnabled = false
+            shield.enabled = false
             assertEquals(
                 setOf("arm_col", "hat_col"), root.placeSceneColliders(MutableMat4f(), Vec3.ZERO).map { it.name }.toSet()
             )
 
-            shield.persistedEnabled = true
+            shield.enabled = true
             assertEquals(
                 setOf("arm_col", "hat_col", "shield_col"), root.collectSceneColliderSpecs().map { it.second.id }.toSet()
             )

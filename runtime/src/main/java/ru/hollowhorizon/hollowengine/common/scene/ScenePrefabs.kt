@@ -7,7 +7,6 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.models.ModelResourceIO
-import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 import ru.hollowhorizon.hollowengine.common.scripting.source.SandboxScriptSource
 import java.io.File
@@ -98,7 +97,7 @@ class AddonPrefabSource(
         return JarFile(archive).use { jar ->
             val entry = jar.getJarEntry(entryName) ?: return@use null
             when {
-                entryName.endsWith(VfxFormat.EXTENSION) -> jar.getInputStream(entry).use { VfxBranch.read(it.readBytes()) }
+                entryName.endsWith(VfxFormat.EXTENSION) -> jar.getInputStream(entry).use(ScenePrefab::read)
                 entry.size == 0L -> ScenePrefab.empty()
                 else -> jar.getInputStream(entry).use(ScenePrefab::read)
             }
@@ -274,7 +273,7 @@ object ScenePrefabs {
         }.getOrDefault(emptyMap())
 
         for ((id, resource) in effectResources) {
-            loadedEffects[id] = { resource.open().use { VfxBranch.read(it.readBytes()) } }
+            loadedEffects[id] = { resource.open().use(ScenePrefab::read) }
         }
 
         synchronized(lock) {
@@ -301,8 +300,8 @@ object ScenePrefabs {
     internal fun reloadEffect(id: ResourceLocation, side: LogicalSide, manager: ResourceManager) {
         val resource = manager.getResource(id).orElse(null)
         val load = {
-            ModelResourceIO.openLocal(id)?.use { VfxBranch.read(it.readBytes()) }
-                ?: resource?.open()?.use { VfxBranch.read(it.readBytes()) }
+            ModelResourceIO.openLocal(id)?.use(ScenePrefab::read)
+                ?: resource?.open()?.use(ScenePrefab::read)
                 ?: readEffect(id)
         }
         val updated = runCatching(load).getOrElse {
@@ -318,7 +317,7 @@ object ScenePrefabs {
     }
 
     private fun readEffect(id: ResourceLocation): ScenePrefab? =
-        if (ModelResourceIO.exists(id)) ModelResourceIO.open(id).use { VfxBranch.read(it.readBytes()) }
+        if (ModelResourceIO.exists(id)) ModelResourceIO.open(id).use(ScenePrefab::read)
         else source(id.namespace)?.read(id)
 
     fun updateSyncedCatalog(ids: Collection<ResourceLocation>) {

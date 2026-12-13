@@ -42,7 +42,7 @@ sealed interface SceneChangedEvent : Event {
 
     /** Prefab removal overrides can change even when no component is attached. */
     class RemovedDefaults(override val owner: SceneObject, val ids: Set<UUID>) : SceneChangedEvent {
-        override val persistent = owner.isPersistent
+        override val persistent = true
     }
 }
 

@@ -3,29 +3,19 @@ package ru.hollowhorizon.hollowengine.common.animation
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.modules.SerializersModule
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtIo
 import net.minecraft.resources.ResourceLocation
-import ru.hollowhorizon.hollowengine.common.animation.migration.LegacyAnimationMigration
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeTypes
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
-import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerTypes
 import ru.hollowhorizon.hollowengine.common.models.SharedAssets
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSection
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSections
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackStep
 import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
-import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
-import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -171,57 +161,11 @@ data class PropertyAnimationTrack(
     val curves: List<TrackCurve> = emptyList(),
 ) : AnimationTarget
 
-/**
- * Compact binary NBT serialization for `.anim` assets (matching `.prefab` binary NBT and `.animator`).
- * Legacy JSON `.anim`/`.montage` payloads are delegated to [LegacyAnimationMigration].
- */
 object AnimationFormat {
-    private class Built(val revision: Int, val legacyJson: Json, val fields: Json)
-
-    @Volatile
-    private var cached: Built? = null
-
-    private val built: Built
-        get() {
-            val revision = TagModuleRevision.current
-            cached?.takeIf { it.revision == revision }?.let { return it }
-            val module = SerializersModule {
-                ColliderShapeTypes.registerInto(this)
-                AnimatorLayerTypes.registerInto(this)
-                ComponentDescriptorRegistry.registerVfxNodesInto(this)
-                VfxModuleTypes.registerInto(this)
-                SoundFilterTypes.registerInto(this)
-            }
-            val legacyJson = Json {
-                serializersModule = module
-                ignoreUnknownKeys = true
-                encodeDefaults = false
-                allowComments = true
-                allowTrailingComma = true
-                classDiscriminator = "type"
-            }
-            val fields = Json {
-                serializersModule = module
-                ignoreUnknownKeys = true
-                encodeDefaults = true
-                classDiscriminator = "type"
-            }
-            return Built(revision, legacyJson, fields).also { cached = it }
-        }
-
-    /** Used only by [LegacyAnimationMigration] for reading pre-NBT JSON files. */
-    internal val legacyJson: Json get() = built.legacyJson
-
-    /** Every field of a component, defaults too, for animating them by name; see [ru.hollowhorizon.hollowengine.common.models.ComponentFields]. */
-    internal val fields: Json get() = built.fields
-
     fun read(bytes: ByteArray): AnimationAsset {
         if (bytes.isEmpty()) return AnimationAsset.EMPTY
-        if (ScenePrefab.isBinaryNbt(bytes)) {
-            val tag = DataInputStream(bytes.inputStream()).use(NbtIo::read)
-            return NBTFormat.deserialize(AnimationAsset.serializer(), tag)
-        }
-        return LegacyAnimationMigration.readLegacyJson(bytes)
+        val tag = DataInputStream(bytes.inputStream()).use(NbtIo::read)
+        return NBTFormat.deserialize(AnimationAsset.serializer(), tag)
     }
 
     fun write(animation: AnimationAsset): ByteArray {
@@ -235,16 +179,8 @@ object AnimationAssets {
     private val animAssets = SharedAssets("anim") { AnimationFormat.read(it.readBytes()) }
 
     fun of(id: String, client: Boolean): AnimationAsset? {
-        if (id.isBlank()) return null
-        val loc = locationOf(id)
-        if (loc != null) {
-            animAssets.of(loc, client)?.let { return it }
-            readPrefabCompanion(loc)?.let { loaded ->
-                animAssets.put(loc, loaded)
-                return loaded
-            }
-        }
-        return LegacyAnimationMigration.loadLegacyMontage(id, client)
+        val loc = locationOf(id) ?: return null
+        return animAssets.of(loc, client) ?: readPrefabCompanion(loc)?.also { animAssets.put(loc, it) }
     }
 
     private fun readPrefabCompanion(location: ResourceLocation): AnimationAsset? {
@@ -260,18 +196,11 @@ object AnimationAssets {
     fun locationOf(id: String): ResourceLocation? {
         if (id.isBlank()) return null
         val normalized = if ('#' in id) {
-            CompanionMeta.expandHashReference(id, SUFFIX, LegacyAnimationMigration.LEGACY_SUFFIX) ?: return null
+            CompanionMeta.expandHashReference(id, SUFFIX) ?: return null
         } else id
         val location = ResourceLocation.tryParse(normalized) ?: return null
-        return when {
-            location.path.endsWith(SUFFIX) -> location
-            location.path.endsWith(LegacyAnimationMigration.LEGACY_SUFFIX) ->
-                location.withPath(location.path.removeSuffix(LegacyAnimationMigration.LEGACY_SUFFIX) + SUFFIX)
-
-            else -> location.withSuffix(SUFFIX)
-        }
+        return if (location.path.endsWith(SUFFIX)) location else location.withSuffix(SUFFIX)
     }
 
     const val SUFFIX = ".anim"
-    const val LEGACY_SUFFIX = LegacyAnimationMigration.LEGACY_SUFFIX
 }

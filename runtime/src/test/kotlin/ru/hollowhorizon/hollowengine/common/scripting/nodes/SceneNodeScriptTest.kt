@@ -259,11 +259,11 @@ class SceneNodeScriptTest {
             val firstJob = original.job
             original.increment(7)
 
-            branch.persistedEnabled = false
+            branch.enabled = false
             dispatcher.runTasks()
             assertTrue("stop:pack:ai/guard.node.kts" in executor.events)
 
-            branch.persistedEnabled = true
+            branch.enabled = true
             dispatcher.runTasks()
             assertSame(original, executor.handles.single())
             assertNotSame(firstJob, original.job)

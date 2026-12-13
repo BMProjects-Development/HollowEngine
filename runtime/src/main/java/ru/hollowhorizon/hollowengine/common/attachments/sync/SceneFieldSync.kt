@@ -45,7 +45,7 @@ data class SceneSyncUpdate(val tree: CompoundTag? = null, val fields: List<Scene
 }
 
 private class ScriptFields {
-    val values = mutableMapOf<SceneComponentRef, CompoundTag>()
+    val values = mutableMapOf<SceneComponentRef<SceneObject>, CompoundTag>()
 }
 
 /** Public fields of a server script. The script and its save sections stay on the server. */
@@ -55,14 +55,13 @@ fun SceneObject.syncedScriptFields(id: UUID): CompoundTag? =
 /** Confined to the owning server scene. Structural changes supersede pending field writes. */
 internal class SceneFieldSync {
     private var structural = false
-    private val dirty = linkedMapOf<SceneComponentRef, MutableSet<String>>()
-    private val scripts = mutableSetOf<SceneComponentRef>()
+    private val dirty = linkedMapOf<SceneComponentRef<SceneObject>, MutableSet<String>>()
+    private val scripts = mutableSetOf<SceneComponentRef<SceneObject>>()
     val pending get() = structural || dirty.isNotEmpty()
 
     fun record(event: SceneChangedEvent): Boolean {
         if (!event.persistent) return false
         val node = event.owner as? SceneObject ?: return false
-        if (!node.isPersistent) return false
         if (event is SceneChangedEvent.Component) {
             val ref = SceneComponentRef(node, event.id)
             val value = node.component(event.id)
@@ -89,8 +88,8 @@ internal class SceneFieldSync {
 
     private fun SceneObject.script(id: UUID) = (componentLifecycle(id) as? ServerNodeScriptRuntime)?.component
 
-    private fun encode(ref: SceneComponentRef, keys: Set<String>?): SceneFieldDelta? {
-        val owner = ref.owner as SceneObject
+    private fun encode(ref: SceneComponentRef<SceneObject>, keys: Set<String>?): SceneFieldDelta? {
+        val owner = ref.owner
         if (owner.isRemoved) return null
         val value = owner.component(ref.id) ?: return null
         val component = value as? Component ?: owner.script(ref.id) ?: return null

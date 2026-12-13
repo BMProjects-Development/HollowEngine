@@ -77,7 +77,7 @@ class ScenePrefabTest {
             val first = original.attach(Label("first"))
             val second = original.attach(Label("second"))
             val behavior = original.attach(Behavior("initial"))
-            val marker = original.create("marker").also { it.persistedTransform.translate(2f, 0f, 0f) }
+            val marker = original.create("marker").also { it.localTransform.set(TrsTransformF().translate(2f, 0f, 0f)) }
 
             val initial = roundTrip(original)
             original.setComponent(first, Label("edited"))
@@ -100,8 +100,8 @@ class ScenePrefabTest {
                 assertEquals(Label("second"), target.component(second))
                 assertEquals(Label("keep"), target.component(other))
                 assertEquals(Behavior("changed"), target.component(behavior))
-                target.persistedEnabled = false
-                target.persistedEnabled = true
+                target.enabled = false
+                target.enabled = true
                 target.detach(behavior)
                 assertEquals(listOf("attach", "activate", "changed", "suspend", "activate", "suspend", "remove"), context.events)
 
@@ -114,12 +114,12 @@ class ScenePrefabTest {
     }
 
     @Test
-    fun `prefab overrides address the numbered imported node and keep its rest pose`() {
+    fun `applying a prefab updates the numbered imported node without changing model rest data`() {
         Scene(Context()).use { scene ->
             val template = scene.create("template")
             template.importChild("hand")
             val authored = template.importChild("hand")
-            authored.persistedTransform.set(TrsTransformF().translate(3f, 0f, 0f))
+            authored.localTransform.set(TrsTransformF().translate(3f, 0f, 0f))
             val label = authored.attach(Label("held object"))
             val prefab = roundTrip(template)
 
@@ -136,12 +136,13 @@ class ScenePrefabTest {
             }
             second.setModelSource(asset)
             prefab.applyTo(target)
-            second.localTransform.translate(5f, 0f, 0f)
-            PoseTarget(mapOf(0 to second), emptyMap()).resetPose()
+
 
             assertTrue(first.components.isEmpty())
             assertEquals(Label("held object"), second.component(label))
             assertEquals(3f, second.localTransform.translation.x)
+            PoseTarget(mapOf(0 to second), emptyMap()).resetPose()
+            assertEquals(0f, second.localTransform.translation.x)
             assertEquals(0f, asset.restTransform.translation.x)
 
             val incomplete = scene.create("incomplete")

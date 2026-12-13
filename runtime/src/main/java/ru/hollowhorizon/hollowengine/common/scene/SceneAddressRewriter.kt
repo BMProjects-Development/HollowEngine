@@ -72,7 +72,6 @@ internal object SceneAddressRewriter {
         root.createdId?.let { result[it] = emptyList() }
         fun walk(node: SceneObject, prefix: List<ScenePathSegment>) {
             for (child in node.children) {
-                if (!child.isPersistent) continue
                 val id = child.createdId
                 if (id != null) {
                     val path = prefix + ScenePathSegment(child.name, 1)

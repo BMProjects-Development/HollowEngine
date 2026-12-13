@@ -22,8 +22,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
-import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
-import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
+import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.toReadablePath
@@ -66,7 +65,7 @@ class VfxNativeAuthoringTest {
     @Test
     fun `derived effect fields and undo preserve base and unresolved operations`() {
         val prefabId = "native_edit:base".rl
-        var base = VfxBranch.read(legacy())
+        var base = effect()
         ScenePrefabs.register(object : PrefabSource {
             override val namespace = prefabId.namespace
             override fun list() = listOf(prefabId)
@@ -140,8 +139,8 @@ class VfxNativeAuthoringTest {
         try {
             assertNull(SceneAssetDrop.effectReference("assets/effect.vfx"))
             assertNull(SceneAssetDrop.effectReference("assets//effect.vfx"))
-            Files.write(path, legacy())
-            Files.write(nestedPath, legacy())
+            Files.write(path, effectBytes())
+            Files.write(nestedPath, effectBytes())
 
             Scene(ClientSceneContext()).use { scene ->
                 val root = scene.create("world")
@@ -199,8 +198,8 @@ class VfxNativeAuthoringTest {
     }
 
     @Test
-    fun `legacy file is edited and reopened as a scene with migrated AnimatorComponent`() {
-        HollowIdeVfxDocument(legacy()).use { document ->
+    fun `editing and reopening an effect preserves its animator`() {
+        HollowIdeVfxDocument(effectBytes()).use { document ->
             assertNull(document.error)
             val plane = assertNotNull(document.root.findNamed("plane"))
             val mesh = plane.components.entries.single { it.value is Mesh }
@@ -243,7 +242,7 @@ class VfxNativeAuthoringTest {
 
     @Test
     fun `the same effect plays on a tracked plain node and on an imported bone`() {
-        val prefab = VfxBranch.read(legacy())
+        val prefab = effect()
         val context = ClientSceneContext()
         Scene(context).use { scene ->
             val root = scene.create("world")
@@ -287,7 +286,7 @@ class VfxNativeAuthoringTest {
 
     @Test
     fun `property tracks bind to the component and removed geometry is not recreated by playback`() {
-        val prefab = VfxBranch.read(legacy())
+        val prefab = effect()
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("effect")
             prefab.applyTo(root)
@@ -331,9 +330,8 @@ class VfxNativeAuthoringTest {
     }
 
     @Test
-    fun `VfxBranch reads legacy JSON, SNBT prefab, and legacy binary NBT`() {
-        val jsonBytes = legacy()
-        val prefab = VfxBranch.read(jsonBytes)
+    fun `effect snapshots match across SNBT and binary NBT`() {
+        val prefab = effect()
         fun snapshot(source: ScenePrefab): List<Any?> = Scene(SceneContext.CLIENT_DATA).use { scene ->
             val root = scene.create("effect")
             source.applyTo(root)
@@ -361,8 +359,8 @@ class VfxNativeAuthoringTest {
         }.toByteArray()
         assertTrue(ScenePrefab.isBinaryNbt(binaryBytes))
 
-        assertEquals(expected, snapshot(VfxBranch.read(snbtBytes)))
-        assertEquals(expected, snapshot(VfxBranch.read(binaryBytes)))
+        assertEquals(expected, snapshot(ScenePrefab.read(snbtBytes)))
+        assertEquals(expected, snapshot(ScenePrefab.read(binaryBytes)))
     }
 
     @Test
@@ -391,7 +389,7 @@ class VfxNativeAuthoringTest {
 
     @Test
     fun `SceneVfxEffects pauses on suspend and cleans up on remove or close`() {
-        val prefab = VfxBranch.read(legacy())
+        val prefab = effect()
         val context = ClientSceneContext()
         Scene(context).use { scene ->
             val plain = scene.create("plain")
@@ -406,13 +404,13 @@ class VfxNativeAuthoringTest {
             assertFalse(system.isClosed)
             assertFalse(scene.isClosed)
 
-            plain.persistedEnabled = false
+            plain.enabled = false
             assertFalse(system.isClosed)
             val suspendedFrame = RenderFrame(isPreview = true)
             scene.collectDraws(suspendedFrame, Matrix4f())
             assertTrue(suspendedFrame.vfxOrNull()?.entries.orEmpty().isEmpty())
 
-            plain.persistedEnabled = true
+            plain.enabled = true
             val resumedFrame = RenderFrame(isPreview = true)
             scene.collectDraws(resumedFrame, Matrix4f())
             assertSame(entry.behavior, resumedFrame.vfxOrNull()!!.entries.single().behavior)
@@ -426,7 +424,7 @@ class VfxNativeAuthoringTest {
 
     @Test
     fun `Vfx document modified state tracks edits across undo, redo, and markSaved`() {
-        HollowIdeVfxDocument(legacy()).use { document ->
+        HollowIdeVfxDocument(effectBytes()).use { document ->
             assertFalse(document.isModified)
             val emitter = assertNotNull(document.root.findNamed("emitter")).address
             document.editNodePose(emitter, VfxTransform(position = Vec3f(2f, 0f, 0f)))
@@ -448,13 +446,13 @@ class VfxNativeAuthoringTest {
         val packNamespace = "vfx_pack_catalog"
         try {
             packDir.resolve("assets/$packNamespace/prefabs").createDirectories().resolve("prop.prefab").writeText("")
-            packDir.resolve("assets/$packNamespace/vfx").createDirectories().resolve("spark.vfx").writeBytes(legacy())
+            packDir.resolve("assets/$packNamespace/vfx").createDirectories().resolve("spark.vfx").writeBytes(effectBytes())
 
             ZipOutputStream(Files.newOutputStream(jarPath)).use { zip ->
                 zip.putNextEntry(ZipEntry("prefabs/hero.prefab"))
                 zip.closeEntry()
                 zip.putNextEntry(ZipEntry("assets/$addonNamespace/vfx/flare.vfx"))
-                zip.write(legacy())
+                zip.write(effectBytes())
                 zip.closeEntry()
             }
 
@@ -686,7 +684,7 @@ class VfxNativeAuthoringTest {
                 id = VfxBranch.settingsId,
             )
             val marker = group.create("marker")
-            marker.persistedTransform.translate(2f, 0f, 0f)
+            marker.localTransform.set(TrsTransformF().translate(2f, 0f, 0f))
             val spec = VfxPlaneSpec()
             marker.attach(spec, id = VfxBranch.settingsId)
             VfxBranch.mesh(spec)?.let { marker.attach(it, id = VfxBranch.meshId) }
@@ -742,7 +740,7 @@ class VfxNativeAuthoringTest {
 
     @Test
     fun `two instances from the same prefab run pause and close independently`() {
-        val prefab = VfxBranch.read(legacy())
+        val prefab = effect()
         val firstScene = Scene(ClientSceneContext())
         val secondScene = Scene(ClientSceneContext())
         try {
@@ -780,7 +778,7 @@ class VfxNativeAuthoringTest {
 
     @Test
     fun `VfxPreviewState simulates in an isolated preview scene without mutating document nodes`() {
-        HollowIdeVfxDocument(legacy()).use { document ->
+        HollowIdeVfxDocument(effectBytes()).use { document ->
             val plane = assertNotNull(document.root.findNamed("plane"))
             val address = plane.address
 
@@ -803,7 +801,7 @@ class VfxNativeAuthoringTest {
 
     @Test
     fun `authored node addresses order and parent survive reopening and removal undo`() {
-        HollowIdeVfxDocument(legacy()).use { document ->
+        HollowIdeVfxDocument(effectBytes()).use { document ->
             val emitter = assertNotNull(document.root.findNamed("emitter")).address
             val added = assertNotNull(
                 document.addChildNode(
@@ -851,42 +849,26 @@ class VfxNativeAuthoringTest {
         return null
     }
 
-    private fun legacy(): ByteArray = """
-        {
-          "nodes": [
-            {
-              "type": "hollowengine:vfx/emitter",
-              "id": "emitter",
-              "emission": {
-                "rate": { "type": "const", "value": 24.0 },
-                "burst": 4
-              },
-              "children": [
-                {
-                  "type": "hollowengine:vfx/plane",
-                  "id": "plane"
-                }
-              ]
-            }
-          ],
-          "timeline": {
-            "tracks": [
-              {
-                "node": "plane",
-                "property": "transform.position",
-                "curves": [
-                  { "channel": 0, "keys": [ { "time": 0.0, "value": 2.0 } ] }
-                ]
-              },
-              {
-                "node": "emitter",
-                "property": "emission.rate",
-                "curves": [
-                  { "channel": 0, "keys": [ { "time": 0.0, "value": 24.0 } ] }
-                ]
-              }
-            ]
-          }
-        }
-    """.trimIndent().encodeToByteArray()
+    private fun effect(): ScenePrefab = captureVfxPrefab { root ->
+        val emitter = root.create("emitter")
+        emitter.attach(VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.Const(24f), burst = 4)), VfxBranch.settingsId)
+        val plane = emitter.create("plane")
+        val spec = VfxPlaneSpec()
+        plane.attach(spec, VfxBranch.settingsId)
+        plane.attach(checkNotNull(VfxBranch.mesh(spec)), VfxBranch.meshId)
+
+        val id = "test:emitter.anim"
+        val position = NodeAnimationTrack(
+            node = "plane", property = NodeTrackProperty.POSITION, target = SceneAddress.self("emitter", "plane"),
+            curves = listOf(TrackCurve(0, keys = listOf(CurveKey(0f, 2f, CurveInterpolation.LINEAR)))),
+        )
+        val rate = PropertyAnimationTrack(
+            target = SceneAddress.self("emitter"), componentId = VfxBranch.settingsId, property = "emission.rate",
+            curves = listOf(TrackCurve(0, keys = listOf(CurveKey(0f, 24f, CurveInterpolation.LINEAR)))),
+        )
+        AnimationAssets.put(id, AnimationAsset(nodes = listOf(position), properties = listOf(rate)))
+        root.attach(AnimatorComponent(layers = listOf(ClipAnimationLayerSpec(id = "effect", animation = id))))
+    }
+
+    private fun effectBytes() = ByteArrayOutputStream().also(effect()::write).toByteArray()
 }

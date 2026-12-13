@@ -33,11 +33,11 @@ import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.writeProjectFile
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriver
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
-import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.*
@@ -384,9 +384,9 @@ internal class SceneAnimationHost(
         discovered: MutableList<SceneAnimOption>,
     ) {
         if (animId.isBlank() || !seenIds.add(animId)) return
-        if ('#' in animId && CompanionMeta.expandHashReference(animId, ".anim", ".montage") == null) return
+        if ('#' in animId && CompanionMeta.expandHashReference(animId, ".anim") == null) return
         discovered += SceneAnimOption(
-            label = animId.substringAfter('#').substringAfterLast('/').removeSuffix(".anim").removeSuffix(".montage"),
+            label = animId.substringAfter('#').substringAfterLast('/').removeSuffix(".anim"),
             filePath = EditorAssetRegistry.resolveLocalProjectFile(animId, rootDir),
             animId = animId,
             isCompanion = false,
@@ -394,7 +394,7 @@ internal class SceneAnimationHost(
     }
 
     private fun cleanAnimName(raw: String): String? {
-        val trimmed = raw.trim().removeSuffix(".anim").removeSuffix(".montage").trim()
+        val trimmed = raw.trim().removeSuffix(".anim").trim()
         if (trimmed.isEmpty()) return null
         if ('/' in trimmed || '\\' in trimmed || ".." in trimmed || ':' in trimmed) return null
         return trimmed

@@ -101,10 +101,8 @@ object ColliderSceneGenerator : SceneGenerator {
 
     fun collectTakenColliderIds(root: SceneObject): MutableSet<String> {
         val taken = HashSet<String>()
-        val persistentOnly = root.isPersistent
         fun visit(node: SceneObject) {
             if (node.isRemoved || !node.isActive) return
-            if (persistentOnly && !node.isPersistent) return
             for ((id, value) in node.components) {
                 if (value is Collider && node.componentEnabled(id)) taken += value.id
             }

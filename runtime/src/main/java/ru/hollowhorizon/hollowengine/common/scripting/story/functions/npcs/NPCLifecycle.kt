@@ -81,7 +81,7 @@ fun npc(
         yBodyRot = rotation.x
 
         setModel(model)
-        modelNode.persistedTransform.set(transform)
+        modelNode.localTransform.set(transform)
 
         if (attributes.isNotEmpty()) {
             setAttributes(attributes)
@@ -111,7 +111,7 @@ fun ServerLevel.npc(
 fun ServerLevel.buildNpc(pos: Vec3, builder: NpcEntity.() -> Unit = {}): NpcEntity = NpcEntity(this).apply {
     moveTo(pos.x, pos.y, pos.z, 0f, 0f)
     setModel(Model.DEFAULT)
-    modelNode.resetPersistedTransform()
+    modelNode.localTransform.setIdentity()
     setNameplate("NPC")
 
     builder()

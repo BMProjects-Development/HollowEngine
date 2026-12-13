@@ -13,10 +13,8 @@ import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.scene.migration.LegacyVfxMigration
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import kotlin.test.*
 
@@ -99,86 +97,6 @@ class VfxSceneHierarchyTest {
     }
 
     @Test
-    fun `a legacy asset migrates its timeline into AnimatorComponent and draws through the scene transform`() {
-        val legacyJson = """
-            {
-              "nodes": [
-                {
-                  "type": "hollowengine:vfx/group",
-                  "id": "group",
-                  "name": "group",
-                  "transform": { "scale": [2.0, 1.0, 1.0] },
-                  "children": [
-                    {
-                      "type": "hollowengine:vfx/plane",
-                      "id": "plane",
-                      "name": "plane",
-                      "transform": { "rotation": [0.0, 0.0, 45.0] }
-                    }
-                  ]
-                }
-              ],
-              "timeline": {
-                "tracks": [
-                  {
-                    "node": "plane",
-                    "property": "transform.position",
-                    "curves": [
-                      { "channel": 0, "keys": [ { "time": 0.0, "value": 3.0 } ] }
-                    ]
-                  }
-                ]
-              }
-            }
-        """.trimIndent()
-        val prefab = LegacyVfxMigration.readLegacyPrefab(legacyJson.encodeToByteArray())
-        Scene(ClientSceneContext()).use { scene ->
-            val root = scene.create("effect")
-            prefab.applyTo(root)
-            val animator = assertNotNull(root.sceneAnimatorComponent())
-            animator.advance(AnimatorEvaluationContext().apply { time = 0f }, frame = 1L)
-            val runtime = assertNotNull(scene.vfxEffects)
-            runtime.update(0f)
-
-            val parent = assertNotNull(root.children.firstOrNull { it.name == "group" })
-            val plane = assertNotNull(parent.children.firstOrNull { it.name == "plane" })
-            val planeBehavior = assertNotNull(plane.vfxBehavior())
-            val address = plane.address
-            assertSame(parent, plane.parent)
-            assertSame(plane, scene.resolve(address))
-            assertEquals(6f, planeBehavior.worldMatrix.m03, 1e-4f)
-            assertEquals(3f, plane.localTransform.translation.x, 1e-4f)
-
-            val draws = VfxDrawList()
-            runtime.collect(draws, Matrix4f())
-            assertEquals(planeBehavior.worldMatrix.m03, draws.quads.single().batch.matrix.m30(), 1e-4f)
-
-            val binding = assertNotNull(VfxBranch.meshBinding(plane))
-            val mesh = plane.component(binding) as Mesh
-            assertEquals(BuiltInMeshIds.PLANE, mesh.meshId)
-            val edit = SceneEdit.Component(
-                plane.address, binding, plane.editComponentData(binding, syncOnly = false),
-                SceneComponentData.encode(
-                    mesh.copy(source = MeshSource.Procedural(BuiltInMeshIds.CUBE.toString())),
-                    enabled = true
-                ),
-            )
-            assertTrue(edit.applyTo(root))
-            draws.clear()
-            runtime.collect(draws, Matrix4f())
-            assertTrue(draws.quads.isEmpty())
-            assertEquals(BuiltInMeshIds.CUBE, draws.meshes.single().geometry.id)
-            assertTrue(edit.inverse().applyTo(root))
-            assertEquals(BuiltInMeshIds.PLANE, (plane.component(binding) as Mesh).meshId)
-
-            parent.localTransform.translate(2f, 0f, 0f)
-            runtime.repose()
-            assertSame(plane, scene.resolve(address))
-            assertEquals(8f, planeBehavior.worldMatrix.m03, 1e-4f)
-        }
-    }
-
-    @Test
     fun `disabling a group pauses its emitter and particles keep a single template node`() {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("effect")
@@ -204,14 +122,14 @@ class VfxSceneHierarchyTest {
             assertSame(emitterNode, planeNode.parent)
             assertSame(planeNode, emitterNode.children.single())
 
-            group.persistedEnabled = false
+            group.enabled = false
             runtime.repose()
             assertFalse(plane.isNodeActive)
             val age = emitter.age
             runtime.update(0.5f)
             assertEquals(age, emitter.age)
             assertEquals(particleCount, runtime.particleCount)
-            group.persistedEnabled = true
+            group.enabled = true
             runtime.repose()
             runtime.update(0.5f)
             assertTrue(runtime.particleCount > particleCount)
@@ -409,14 +327,14 @@ class VfxSceneHierarchyTest {
                 assertTrue(editedDraws.meshes.any { it.geometry.id == BuiltInMeshIds.CUBE })
 
                 // Disabling child plane hides only its draws while keeping emitter active.
-                planeNode.persistedEnabled = false
+                planeNode.enabled = false
                 val disabledChildDraws = VfxDrawList()
                 runtime.collect(disabledChildDraws, Matrix4f())
                 assertTrue(disabledChildDraws.meshes.isEmpty())
                 assertTrue(disabledChildDraws.quads.isNotEmpty()) // sub-emitter still draws
 
                 // Re-enabling plane and removing Mesh hides meshes; disabling emitter hides all draws.
-                planeNode.persistedEnabled = true
+                planeNode.enabled = true
                 planeNode.detach(meshId)
                 val noMeshDraws = VfxDrawList()
                 runtime.collect(noMeshDraws, Matrix4f())

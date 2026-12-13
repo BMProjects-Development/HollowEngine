@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.common.models.modelSource
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.UUID
 
 /**
@@ -16,8 +18,8 @@ internal class SceneSourceMount {
     var customSourceReloader: (() -> Unit)? = null
     var deferredSyncOnly: Boolean = false
     var sourceReady: Boolean = false
-    var sourceImportedChildren: MutableSet<SceneObject>? = null
-    var sourceDefaultComponents: MutableSet<UUID>? = null
+    val imported = linkedSetOf<SceneObject>()
+    val defaults = linkedSetOf<SceneComponentRef<SceneObject>>()
     var defaultSource: SceneSource? = null
     var sourceOverridden: Boolean = false
     var hasMountedModel: Boolean = false
@@ -30,105 +32,47 @@ internal class SceneSourceMount {
             customSourceReloader == null &&
             !deferredSyncOnly &&
             !sourceReady &&
-            sourceImportedChildren == null &&
-            sourceDefaultComponents == null &&
+            imported.isEmpty() &&
+            defaults.isEmpty() &&
             defaultSource == null &&
             !sourceOverridden &&
             !hasMountedModel
 }
 
-private fun SceneObject.mount(): SceneSourceMount = sourceMount ?: SceneSourceMount().also { sourceMount = it }
+internal fun SceneObject.mount(): SceneSourceMount = sourceMount ?: SceneSourceMount().also { sourceMount = it }
 private fun SceneObject.pruneMount() {
     if (sourceMount?.isEmpty() == true) sourceMount = null
 }
 
+private inline fun SceneObject.updateMount(required: Boolean, change: SceneSourceMount.() -> Unit) {
+    val state = sourceMount ?: if (required) mount() else return
+    state.change()
+    if (!required) pruneMount()
+}
+
 internal var SceneObject.resolvedDependencies: Set<ResourceLocation>
     get() = sourceMount?.resolvedDependencies ?: emptySet()
-    set(value) {
-        if (value.isEmpty()) {
-            sourceMount?.resolvedDependencies = emptySet()
-            pruneMount()
-        } else {
-            mount().resolvedDependencies = value
-        }
-    }
+    set(value) = updateMount(value.isNotEmpty()) { resolvedDependencies = value }
 
 internal var SceneObject.unresolvedOps: List<PrefabOp>?
     get() = sourceMount?.unresolvedOps
-    set(value) {
-        if (value == null) {
-            sourceMount?.unresolvedOps = null
-            pruneMount()
-        } else {
-            mount().unresolvedOps = value
-        }
-    }
+    set(value) = updateMount(value != null) { unresolvedOps = value }
 
 internal var SceneObject.pendingSourceOps: List<PrefabOp>?
     get() = sourceMount?.pendingSourceOps
-    set(value) {
-        if (value == null) {
-            sourceMount?.pendingSourceOps = null
-            pruneMount()
-        } else {
-            mount().pendingSourceOps = value
-        }
-    }
+    set(value) = updateMount(value != null) { pendingSourceOps = value }
 
 internal var SceneObject.customSourceReloader: (() -> Unit)?
     get() = sourceMount?.customSourceReloader
-    set(value) {
-        if (value == null) {
-            sourceMount?.customSourceReloader = null
-            pruneMount()
-        } else {
-            mount().customSourceReloader = value
-        }
-    }
+    set(value) = updateMount(value != null) { customSourceReloader = value }
 
 internal var SceneObject.deferredSyncOnly: Boolean
     get() = sourceMount?.deferredSyncOnly == true
-    set(value) {
-        if (!value) {
-            sourceMount?.deferredSyncOnly = false
-            pruneMount()
-        } else {
-            mount().deferredSyncOnly = true
-        }
-    }
+    set(value) = updateMount(value) { deferredSyncOnly = value }
 
 internal var SceneObject.sourceReady: Boolean
     get() = sourceMount?.sourceReady == true
-    set(value) {
-        if (!value) {
-            sourceMount?.sourceReady = false
-            pruneMount()
-        } else {
-            mount().sourceReady = true
-        }
-    }
-
-internal var SceneObject.sourceImportedChildren: MutableSet<SceneObject>?
-    get() = sourceMount?.sourceImportedChildren
-    set(value) {
-        if (value == null) {
-            sourceMount?.sourceImportedChildren = null
-            pruneMount()
-        } else {
-            mount().sourceImportedChildren = value
-        }
-    }
-
-internal var SceneObject.sourceDefaultComponents: MutableSet<UUID>?
-    get() = sourceMount?.sourceDefaultComponents
-    set(value) {
-        if (value == null) {
-            sourceMount?.sourceDefaultComponents = null
-            pruneMount()
-        } else {
-            mount().sourceDefaultComponents = value
-        }
-    }
+    set(value) = updateMount(value) { sourceReady = value }
 
 internal val SceneObject.defaultSceneSource: SceneSource?
     get() = sourceMount?.defaultSource
@@ -141,14 +85,7 @@ internal val SceneObject.sourceManagedSources: Boolean
 
 internal var SceneObject.hasMountedModel: Boolean
     get() = sourceMount?.hasMountedModel == true
-    set(value) {
-        if (!value) {
-            sourceMount?.hasMountedModel = false
-            pruneMount()
-        } else {
-            mount().hasMountedModel = true
-        }
-    }
+    set(value) = updateMount(value) { hasMountedModel = value }
 
 internal fun SceneObject.dependsOn(dependency: ResourceLocation): Boolean =
     dependency in resolvedDependencies || sceneSource?.location?.let(ScenePrefabs::parse) == dependency
@@ -208,14 +145,14 @@ internal fun SceneObject.setSceneSourceState(source: SceneSource?, overridden: B
     if (isSceneSourceOverridden != authoredOverride) {
         mount().sourceOverridden = authoredOverride
         pruneMount()
-        if (!changed) hierarchyChanged(isPersistent)
+        if (!changed) hierarchyChanged(true)
     }
     if (!changed) return@mutate
     setMountSource(source)
     if (createdId != null) pendingSourceOps = null
     resolvedDependencies = emptySet()
     sourceReady = false
-    hierarchyChanged(isPersistent)
+    hierarchyChanged(createdId != null || overridden != false)
     if (source != null && scene.context.runsLifecycles) {
         scene.defer {
             if (!isRemoved && !scene.isClosed && sceneSource == source) {
@@ -241,9 +178,9 @@ internal fun SceneObject.unpackMountedSource() = scene.mutate {
     checkAttached()
     if (sceneSource == null) return@mutate
     sourceMount = null
-    clearBaselines()
+    unpackDefaults()
     promoteImportedDescendants()
-    hierarchyChanged(isPersistent)
+    hierarchyChanged(true)
 }
 
 internal fun SceneObject.mountSceneSource() {
@@ -289,27 +226,28 @@ internal fun SceneObject.enclosingSourceReady(): Boolean {
 }
 
 private fun SceneObject.clearPrefabSourceContents(failures: SceneFailures) {
-    sourceImportedChildren?.toList()?.forEach { child ->
+    val mount = sourceMount ?: return
+    for (child in mount.imported.toList()) {
         if (!child.isRemoved) child.removeChildInMutation(failures)
     }
-    sourceImportedChildren = null
-    sourceDefaultComponents?.toList()?.forEach { oldId ->
-        removeDefaultComponent(oldId, failures)
+    mount.imported.clear()
+    for ((owner, id) in mount.defaults.toList()) {
+        if (!owner.isRemoved) owner.removeDefaultComponent(id, failures)
     }
-    sourceDefaultComponents = null
+    mount.defaults.clear()
 }
 
 private fun SceneObject.promoteImportedDescendants() {
     for (child in physicalChildren.toList()) {
-        if (child.isSynthetic || !child.isPersistent) continue
+        if (child.isSynthetic) continue
         if (child.createdId == null) {
             val id = UUID.randomUUID()
             val targetName = uniqueAuthoredChildName(child.name)
-            child.clearBaselines()
+            child.unpackDefaults()
             if (child.sceneSource == null) child.sourceMount = null
             else {
-                child.sourceImportedChildren = null
-                child.sourceDefaultComponents = null
+                child.sourceMount?.imported?.clear()
+                child.sourceMount?.defaults?.clear()
                 if (child.isSceneSourceOverridden) child.pendingSourceOps = null
                 child.sourceMount?.defaultSource = null
                 child.sourceMount?.sourceOverridden = false
@@ -320,3 +258,67 @@ private fun SceneObject.promoteImportedDescendants() {
         child.promoteImportedDescendants()
     }
 }
+
+/** Indexed once per asset. Nested mounts use the outermost matching override. */
+internal class PrefabPlacementIndex(ops: List<PrefabOp>) {
+    val poses = HashMap<UUID, TrsTransformF>()
+    val disabled = HashSet<UUID>()
+    val poseOverrides = HashMap<List<ScenePathSegment>, TrsTransformF>()
+    val switchOverrides = HashMap<List<ScenePathSegment>, Boolean>()
+
+    init {
+        for (op in ops) when (op) {
+            is PrefabOp.AddNode -> {
+                op.pose?.let(SceneTreeData::readPose)?.let { poses[op.id] = it }
+                if (!op.enabled) disabled += op.id
+            }
+            is PrefabOp.SetPose -> SceneTreeData.readPose(op.pose)?.let { poseOverrides[op.path] = it }
+            is PrefabOp.SetEnabled -> switchOverrides[op.path] = op.enabled
+            else -> Unit
+        }
+    }
+}
+
+private inline fun <T : Any> SceneObject.inherited(
+    overrides: (PrefabPlacementIndex) -> Map<List<ScenePathSegment>, T>,
+    initial: (PrefabPlacementIndex, UUID) -> T?,
+): T? {
+    if (createdId != null || isSynthetic) return null
+    var node = this
+    var result: T? = null
+    var id = authoredId
+    while (node.createdId == null) {
+        node = node.parent ?: break
+        val mount = node.sourceMount ?: continue
+        var path: List<ScenePathSegment>? = null
+        for (layer in mount.definitions) {
+            val index = layer.placements
+            val changes = overrides(index)
+            if (changes.isNotEmpty()) {
+                if (path == null) path = SceneAddressRewriter.relativePath(node, this)
+                val change = changes[path]
+                if (change != null) {
+                    result = change
+                    break
+                }
+            }
+            if (id != null && result == null) result = initial(index, id)
+        }
+        if (mount.sourceOverridden) break
+        if (mount.definitions.isNotEmpty()) id = null
+    }
+    return result
+}
+
+private val IDENTITY_TRANSFORM = TrsTransformF()
+
+internal val SceneObject.defaultEnabled: Boolean
+    get() = inherited({ it.switchOverrides }) { index, id -> if (id in index.disabled) false else null } ?: true
+
+internal fun SceneObject.baseTransformOrNull(): TrsTransformF? =
+    inherited({ it.poseOverrides }) { index, id -> index.poses[id] } ?: modelSource?.restTransform
+
+internal fun SceneObject.baseTransform(): TrsTransformF = baseTransformOrNull() ?: IDENTITY_TRANSFORM
+
+internal fun SceneObject.poseOverride(): TrsTransformF? =
+    localTransform.takeUnless { it.hasSamePoseAs(baseTransform()) }

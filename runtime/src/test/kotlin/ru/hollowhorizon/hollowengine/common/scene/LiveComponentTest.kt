@@ -87,7 +87,7 @@ class LiveComponentTest {
                 assertNull(scene.extensionOrNull<ComponentLoad>())
                 assertTrue(owner.componentsOfType<Merchant>().isEmpty())
                 scene.loadComponents { owner.addComponent<Merchant> { money = 7 } }
-                assertEquals(7, owner.requireSingleComponent<Merchant>().live.observed)
+                assertEquals(7, owner.componentsOfType<Merchant>().single().observed)
             }
         }
     }
@@ -130,7 +130,6 @@ class LiveComponentTest {
         Scene(SceneContext.SERVER).use { scene ->
             val owner = scene.create("shop")
             val merchant = owner.addComponent<Merchant>()
-            val ref = owner.requireSingleComponent<Merchant>()
             val items = merchant.items
             val observed = mutableListOf<Triple<Int, Int, Int>>()
             scene.onChanged.register {
@@ -138,7 +137,7 @@ class LiveComponentTest {
                 observed += Triple(merchant.money, merchant.stock.getValue("food").single().count, items.size)
             }
             assertFailsWith<IllegalStateException> {
-                ref.edit {
+                merchant.apply {
                     money = 50
                     assertEquals(50, merchant.money)
                     stock.getValue("food").single().count = 9
@@ -146,7 +145,7 @@ class LiveComponentTest {
                     error("Interrupted edit")
                 }
             }
-            assertSame(merchant, ref.live)
+            assertSame(merchant, owner.component(merchant.componentId))
             assertSame(items, merchant.items)
             assertEquals(50, merchant.money)
             assertEquals(9, merchant.stock.getValue("food").single().count)
@@ -214,7 +213,7 @@ class LiveComponentTest {
             merchant.stock.entries.single().setValue(mutableListOf(Stock(5)))
             assertFailsWith<IllegalStateException> { food.add(Stock(10)) }
             assertEquals(3, changes)
-            owner.requireSingleComponent<Merchant>().edit { items.add("second") }
+            merchant.items.add("second")
             merchant.items.subList(0, 1).clear()
             assertEquals(listOf("second"), merchant.items)
             assertEquals(5, changes)

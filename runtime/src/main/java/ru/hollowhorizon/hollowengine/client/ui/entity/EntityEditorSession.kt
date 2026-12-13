@@ -296,7 +296,7 @@ internal class EntityEditorSession(
     }
 
     fun nodePose(node: SceneObject): TrsTransformF =
-        TrsTransformF().set(node.persistedTransformOrNull ?: node.baseTransform())
+        TrsTransformF().set(node.localTransform)
 
     fun setSceneSource(node: SceneObject, source: SceneSource?): Boolean {
         if (node.isRemoved || node.isSynthetic || node.sceneSource == source) return false
@@ -383,7 +383,7 @@ internal class EntityEditorSession(
     }
 
     private fun countPersistentNodes(node: SceneObject): Int {
-        if (node.isRemoved || !node.isPersistent || node.isSynthetic) return 0
+        if (node.isRemoved || node.isSynthetic) return 0
         var total = 1
         for (child in node.children) total += countPersistentNodes(child)
         return total

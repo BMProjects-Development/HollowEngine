@@ -331,7 +331,7 @@ class SceneBranchTransferTest {
     }
 
     @Test
-    fun `rejects virtual imported nodes, roots, non-persistent nodes, and createdId conflicts`() {
+    fun `rejects virtual imported nodes, roots, and createdId conflicts`() {
         val propId = "$namespace:prop".rl
         stored[propId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "part")))
 
@@ -342,20 +342,9 @@ class SceneBranchTransferTest {
                 val prop = sourceRoot.create("prop")
                 prop.setSceneSource(SceneSource(propId.toString()))
                 val virtualPart = checkNotNull(prop.importedChild(ScenePathSegment("part", 1)))
-                val tempChild = sourceRoot.create("ephemeral", persistent = false)
 
                 assertFalse(SceneBranchTransfer.isTransferableBranch(sourceRoot, sourceRoot.address))
                 assertFalse(SceneBranchTransfer.isTransferableBranch(sourceRoot, virtualPart.address))
-                assertFalse(SceneBranchTransfer.isTransferableBranch(sourceRoot, tempChild.address))
-                assertNull(
-                    SceneBranchTransfer.extractBranch(
-                        sourceRoot = sourceRoot,
-                        sourcePosition = Vector3d(),
-                        branchId = checkNotNull(tempChild.createdId),
-                        extractedRoot = targetRoot,
-                        extractedUuid = checkNotNull(targetRoot.createdId),
-                    )
-                )
 
                 // Reject when a conflicting createdId already exists in targetScene.
                 val collidingId = UUID.randomUUID()

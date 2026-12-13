@@ -14,8 +14,6 @@ import ru.hollowhorizon.hollowengine.common.scripting.ide.ScriptCompilationExcep
 import ru.hollowhorizon.hollowengine.common.scripting.source.DEFAULT_SANDBOX_NAMESPACE
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
-import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
-import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 import ru.hollowhorizon.hollowengine.runtime.remap.*
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -214,9 +212,7 @@ object ProjectExporter {
     }
 
     private fun packScene(path: String, file: File): ScenePrefab = try {
-        val bytes = file.readBytes()
-        if (path.endsWith(VfxFormat.EXTENSION, ignoreCase = true)) VfxBranch.read(bytes)
-        else ScenePrefab.read(bytes)
+        file.inputStream().use(ScenePrefab::read)
     } catch (failure: Exception) {
         throw ProjectException(
             ProjectMessage(ProjectLang.EXPORT_SCENE_FAILED, path, describe(failure))

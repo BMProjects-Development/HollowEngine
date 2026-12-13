@@ -115,13 +115,6 @@ class ModelSceneInstance private constructor(
             }
             if ((node.modelSource as? NodeDefinition)?.visible != definition.visible) node.isVisible = definition.visible
             node.setModelSource(definition)
-            if (node.persistedTransformOrNull == null &&
-                node.prefabTransform == null &&
-                !node.localTransform.hasSamePoseAs(definition.baseTransform)
-            ) {
-                node.dropUnmodifiedPersistedCache()
-                node.localTransform.set(definition.baseTransform)
-            }
             next[definition.index] = node
             var geometry = definition.mesh != null
             definition.children.forEach { child ->
