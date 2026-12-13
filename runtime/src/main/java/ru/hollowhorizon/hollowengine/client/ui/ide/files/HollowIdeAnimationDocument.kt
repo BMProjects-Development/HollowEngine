@@ -27,6 +27,7 @@ class HollowIdeAnimationDocument(
     var error by mutableStateOf<String?>(null)
         private set
 
+    private var saved = AnimationAsset.EMPTY
     private var original: ByteArray = ByteArray(0)
 
     override val readOnly: Boolean get() = locked || error != null
@@ -61,11 +62,13 @@ class HollowIdeAnimationDocument(
 
     fun endGesture() = history.commit()
 
+    fun cancelGesture() = history.rollback()
+
     private fun restore(snapshot: AnimationAsset) = apply(snapshot)
 
     private fun apply(next: AnimationAsset) {
         animation = next
-        isModified = true
+        isModified = next != saved
         changes.markChanged()
     }
 
@@ -80,6 +83,7 @@ class HollowIdeAnimationDocument(
     }
 
     override fun markSaved() {
+        saved = animation
         isModified = false
     }
 
@@ -93,5 +97,6 @@ class HollowIdeAnimationDocument(
             error = e.message ?: e::class.simpleName
             HollowEngine.LOGGER.warn("Could not read animation: {}", error)
         }
+        saved = animation
     }
 }

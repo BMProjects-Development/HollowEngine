@@ -39,7 +39,7 @@ data class SceneSyncUpdate(val tree: CompoundTag? = null, val fields: List<Scene
             }
             val component = node.component(delta.id) as? Component ?: continue
             if (ComponentDescriptorRegistry.idFor(component::class)?.toString() != delta.type) continue
-            component.schema().syncCodec.restore(component, delta.fields, immediate = tree != null)
+            component.schema().syncCodec.restore(component, delta.fields)
         }
     }
 }

@@ -30,20 +30,18 @@ class ScenePrefabTest {
     private data class Label(val text: String)
 
     @Serializable
-    private data class Behavior(val text: String) : ComponentBehavior {
-        override fun bind(owner: ComponentOwner, id: UUID): ComponentLifecycle {
-            val context = owner.scene.context as Context
-            return object : ComponentLifecycle {
-                override fun attach(owner: ComponentOwner, id: UUID) {
-                    check(!context.rejectBehavior) { "Rejected behavior" }
-                    context.events.add("attach")
-                }
-                override fun activate() { context.events.add("activate") }
-                override fun suspend() { context.events.add("suspend") }
-                override fun change(value: Any) { context.events.add((value as Behavior).text) }
-                override fun remove() { context.events.add("remove") }
-            }
+    private data class Behavior(val text: String)
+
+    private class BehaviorRuntime(owner: ComponentOwner) : ComponentLifecycle {
+        private val context = owner.scene.context as Context
+        override fun attach(owner: ComponentOwner, id: UUID) {
+            check(!context.rejectBehavior) { "Rejected behavior" }
+            context.events.add("attach")
         }
+        override fun activate() { context.events.add("activate") }
+        override fun suspend() { context.events.add("suspend") }
+        override fun change(value: Any) { context.events.add((value as Behavior).text) }
+        override fun remove() { context.events.add("remove") }
     }
 
     private class Context(val rejectBehavior: Boolean = false) : SceneContext {
@@ -61,11 +59,13 @@ class ScenePrefabTest {
         @JvmStatic
         fun register() {
             descriptors.forEach(ComponentDescriptorRegistry::register)
+            ComponentRuntimeRegistry.register(Behavior::class.java, LogicalSide.SERVER) { owner, _, _ -> BehaviorRuntime(owner) }
         }
 
         @AfterAll
         @JvmStatic
         fun unregister() {
+            ComponentRuntimeRegistry.unregister(Behavior::class.java)
             descriptors.forEach { ComponentDescriptorRegistry.unregisterDescriptor(it.id) }
         }
     }

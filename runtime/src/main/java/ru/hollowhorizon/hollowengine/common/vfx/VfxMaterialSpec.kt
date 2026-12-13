@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -36,6 +37,7 @@ enum class VfxLighting {
  * a flipbook is cut out of this region by the frame-atlas module, so the two work together.
  */
 @Serializable
+@SchemaType
 data class VfxUvRect(
     val u0: Float = 0f,
     val v0: Float = 0f,
@@ -54,6 +56,7 @@ data class VfxUvRect(
  * How a surface is drawn: a plane, a mesh, a trail or a beam.
  */
 @Serializable
+@SchemaType
 data class VfxMaterialSpec(
     val texture: String = DEFAULT_TEXTURE,
     val blend: VfxBlend = VfxBlend.BLEND,
@@ -80,6 +83,7 @@ data class VfxMaterialSpec(
  * A uniform a shader declares, and what the effect writes into it every frame.
  */
 @Serializable
+@SchemaType
 data class VfxUniformSpec(
     val name: String = "",
     val value: VfxUniformValue = VfxUniformValue.Scalar(),
@@ -116,6 +120,7 @@ sealed interface VfxUniformValue {
 
 /** A texture bound to a sampler the shader declares. */
 @Serializable
+@SchemaType
 data class VfxSamplerSpec(
     val name: String = "",
     val texture: String = "",

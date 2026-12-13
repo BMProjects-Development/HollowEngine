@@ -8,7 +8,7 @@ import ru.hollowhorizon.hollowengine.common.events.factory.EventSubscription
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.createLifecycle
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRuntimeRegistry
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import java.util.*
@@ -90,7 +90,7 @@ internal class VfxEmitterBlueprints {
                     existing.removeBlueprint()
                     topologyChanged = true
                 }
-                val created = item.node.scene.context.createLifecycle(
+                val created = ComponentRuntimeRegistry.create(
                     item.node,
                     item.bindingId,
                     item.spec

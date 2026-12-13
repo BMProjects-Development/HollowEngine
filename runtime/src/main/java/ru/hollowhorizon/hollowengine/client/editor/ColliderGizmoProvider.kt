@@ -57,7 +57,9 @@ internal object ColliderGizmoProvider : ComponentGizmoProvider<Collider> {
                     host.editComponent(node, componentId, mutate(delta), mergeKey = "collider:$componentId:$handleId")
                 },
                 onCancel = {
-                    host.editComponent(node, componentId, component, mergeKey = "collider:$componentId:$handleId")
+                    host.restoreEdit {
+                        host.editComponent(node, componentId, component, mergeKey = "collider:$componentId:$handleId")
+                    }
                 },
                 onEnd = host::endEdit,
                 readout = { delta -> formatGizmoNumber(readout(delta).toDouble()) },

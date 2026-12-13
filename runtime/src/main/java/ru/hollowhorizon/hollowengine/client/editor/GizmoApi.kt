@@ -404,6 +404,7 @@ interface SceneGizmoHost {
 
     fun beginEdit()
     fun endEdit()
+    fun restoreEdit(restore: () -> Unit) = restore()
     fun <T : Any> editComponent(node: SceneObject, componentId: UUID, next: T, mergeKey: String? = null)
 }
 

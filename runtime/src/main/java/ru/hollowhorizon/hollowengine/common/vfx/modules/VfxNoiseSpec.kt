@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.vfx.modules
 
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.common.vfx.VfxValue
@@ -10,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.sources
  */
 @Serializable
 @SerialName("hollowengine:vfx/noise")
+@SchemaType
 data class VfxNoiseSpec(
     override val id: String = "noise",
     override val enabled: Boolean = true,

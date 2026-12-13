@@ -22,8 +22,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     fun persistedComponent(id: UUID): Any? = entries[id]?.takeIf { it.persistent }?.saved
 
     fun input(id: UUID): Any? = entries[id]?.input
-    fun animationInput(id: UUID): Any? = entries[id]?.let { it.binding?.visualInput() ?: it.input }
-    fun inputEnabled(id: UUID): Boolean = entries[id]?.inputEnabled == true
+    fun entry(id: UUID): ComponentEntry? = entries[id]
 
     fun runtimeChanged(id: UUID) {
         val entry = entries[id] ?: return
@@ -51,36 +50,8 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         return entry.bind()?.let { ComponentRef(it) }
     }
 
-    fun evaluate(id: UUID, player: Any, value: Any?) = owner.scene.mutate {
-        val entry = entries[id] ?: return@mutate
-        if (value == null && entry.drivenData == null) return@mutate
-        require(value == null || value::class == entry.type)
-        val before = entry.data
-        val binding = entry.binding
-        val outputs = entry.drivenData ?: EvaluatedComponent(before.takeIf { binding == null }?.let(::snapshotValue))
-        outputs.update(player, value?.let(::published))
-        val wasIsolated = isolatesChildren
-        entry.drivenData = outputs.takeUnless { it.empty }
-        if (binding == null) {
-            applyValue(id, entry, checkNotNull(outputs.output ?: outputs.input), bumpSceneRevision = false)
-        } else if (before != entry.data) {
-            notifyValueChange(entry, wasIsolated, false)
-        }
-        Unit
-    }
-
-    fun evaluateEnabled(id: UUID, player: Any, value: Boolean?) = owner.scene.mutate {
-        val entry = entries[id] ?: return@mutate
-        if (value == null && entry.drivenEnabled == null) return@mutate
-        val outputs = entry.drivenEnabled ?: EvaluatedComponent(entry.enabled)
-        outputs.update(player, value)
-        val output = checkNotNull(outputs.output ?: outputs.input)
-        entry.drivenEnabled = outputs.takeUnless { it.empty }
-        if (entry.enabled != output) applyEnabled(id, entry, output, false)
-    }
-
     fun persistedComponentEnabled(id: UUID): Boolean =
-        entries[id]?.let { it.persistedEnabled ?: it.inputEnabled } == true
+        entries[id]?.let { it.persistedEnabled ?: it.enabled } == true
 
     fun persistedComponents(): Map<UUID, Any> {
         if (entries.isEmpty()) return emptyMap()
@@ -103,10 +74,10 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     fun lifecycle(id: UUID): ComponentLifecycle? = entries[id]?.lifecycle
 
     val isolatesChildren: Boolean
-        get() = entries.values.any { it.active && (it.view as? TemplateChildrenOwner)?.isolatesChildren == true }
+        get() = entries.values.any { it.active && (it.input as? TemplateChildrenOwner)?.isolatesChildren == true }
 
     val isolatesChildrenWhenActive: Boolean
-        get() = entries.values.any { it.enabled && (it.view as? TemplateChildrenOwner)?.isolatesChildren == true }
+        get() = entries.values.any { it.enabled && (it.input as? TemplateChildrenOwner)?.isolatesChildren == true }
 
     private fun updateTemplateIsolation(wasIsolated: Boolean, failures: SceneFailures) {
         if (owner is SceneObject && wasIsolated != isolatesChildren) {
@@ -181,7 +152,6 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         val next = published(value)
         val persisted = if (persist) next else previous
         val persistedChanged = entry.persistent && previous != persisted
-        entry.drivenData = null
         entry.persistedData = if (entry.persistent && persisted != next) snapshotValue(persisted) else null
         val applied = applyValue(id, entry, next, bumpSceneRevision = persistedChanged)
         if (!applied && persistedChanged) changed(id, ComponentChange.Replaced, true)
@@ -218,7 +188,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             entry.persistedData = persisted
             if (inputChanged) {
                 entry.invalidatePublication()
-                entry.drivenData = null
+
                 notifyValueChange(entry, wasIsolated, persistChanged, change)
             } else if (persistChanged) {
                 changed(id, change, true)
@@ -231,13 +201,15 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
 
     private fun applyValue(id: UUID, entry: ComponentEntry, value: Any, bumpSceneRevision: Boolean): Boolean {
         val wasIsolated = isolatesChildren
-        val current = entry.data
+        val current = entry.input
+
+
         val replaced = if (current is Updatable<*> && current.tryCanUpdate(value)) {
             if (!current.tryUpdate(value)) return false
             false
         } else {
             if (current == value) return false
-            true
+            current != value
         }
         val failures = SceneFailures()
         if (replaced && (entry.lifecycle === current || current is Component)) {
@@ -279,22 +251,11 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
 
     fun enabled(id: UUID): Boolean = entries[id]?.enabled == true
 
-    fun setEnabled(id: UUID, enabled: Boolean, persist: Boolean = true) {
+    fun setEnabled(id: UUID, enabled: Boolean, persist: Boolean = true) = owner.scene.mutate {
         checkAttached()
         val entry = requireNotNull(entries[id]) { "Unknown component $id" }
-        setEnabled(entry, enabled, persist, keepOutput = false)
-    }
-
-    fun setEnabled(entry: ComponentEntry, enabled: Boolean, persist: Boolean, keepOutput: Boolean) = owner.scene.mutate {
-        val id = entry.id
-        val previous = entry.persistedEnabled ?: entry.inputEnabled
+        val previous = entry.persistedEnabled ?: entry.enabled
         val bumpSceneRevision = entry.persistent && persist && previous != enabled
-        if (keepOutput && persist && enabled == entry.inputEnabled) {
-            entry.persistedEnabled = null
-            if (bumpSceneRevision) changed(id, ComponentChange.Enabled(enabled), true)
-            return@mutate
-        }
-        entry.drivenEnabled = null
         entry.persistedEnabled = previous.takeIf { entry.persistent && !persist && it != enabled }
         if (entry.enabled == enabled) {
             if (bumpSceneRevision) changed(id, ComponentChange.Enabled(enabled), true)

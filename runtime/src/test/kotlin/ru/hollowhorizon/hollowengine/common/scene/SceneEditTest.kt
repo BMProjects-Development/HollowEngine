@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.editor.GizmoEditMode
@@ -521,14 +522,8 @@ class SceneEditTest {
     }
 
     @Serializable
-    private class SpyBehavior : ComponentBehavior {
-        @kotlinx.serialization.Transient
-        var binds = 0
-
-        override fun bind(owner: ComponentOwner, id: UUID): ComponentLifecycle {
-            binds++
-            return object : ComponentLifecycle {}
-        }
+    private class SpyBehavior {
+        @Transient var binds = 0
     }
 
     @Test
@@ -567,6 +562,10 @@ class SceneEditTest {
     fun `data contexts suppress component behaviors while live contexts activate per side`() {
         val behaviorType = "test:edit_behavior".rl
         ComponentDescriptorRegistry.register(ComponentDescriptor(behaviorType, SpyBehavior::class, SpyBehavior.serializer()))
+        ComponentRuntimeRegistry.register(SpyBehavior::class.java, LogicalSide.SERVER) { _, _, value ->
+            (value as SpyBehavior).binds++
+            null
+        }
         try {
             Scene(SceneContext.CLIENT_DATA).use { clientData ->
                 val spy = SpyBehavior()
@@ -589,6 +588,7 @@ class SceneEditTest {
             assertNotSame(firstClient, secondClient)
             assertSame(SceneContext.SERVER, SceneContext.forSide(LogicalSide.SERVER))
         } finally {
+            ComponentRuntimeRegistry.unregister(SpyBehavior::class.java)
             ComponentDescriptorRegistry.unregisterDescriptor(behaviorType)
         }
     }

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
@@ -8,6 +9,7 @@ fun newVfxNodeId(prefix: String): String = "$prefix-${Integer.toHexString((0..0x
 
 /** A node placement inside an effect, using Euler degrees for editor/gizmo interaction. */
 @Serializable
+@SchemaType
 data class VfxTransform(
     val position: Vec3f = Vec3f.ZERO,
     val rotation: Vec3f = Vec3f.ZERO,
@@ -47,6 +49,7 @@ interface VfxParticleRendererSpec {
  * can differ.
  */
 @Serializable
+@SchemaType
 data class VfxAppearance(
     val size: VfxVec3Value = VfxVec3Value.all(0.25f),
     val uniformSize: Boolean = true,

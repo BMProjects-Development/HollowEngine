@@ -121,7 +121,7 @@ internal class SceneWorldState {
                     if (!section.isEmpty) data.put("section", section.copy())
                 }
                 is NodeScriptComponent -> {
-                    val script = entry.lifecycle?.onSerialize(value) as? NodeScriptComponent ?: value
+                    val script = SceneComponentData.scriptSnapshot(entry.owner, entry.id, value)
                     val section = script.state
                     if (section.allKeys.any { section.get(it) !is CompoundTag || !section.getCompound(it).isEmpty }) {
                         data.put("section", section.copy())

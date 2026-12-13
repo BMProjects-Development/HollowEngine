@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.sounds
 
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import kotlinx.serialization.*
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
@@ -110,6 +111,7 @@ class UnknownSoundFilter(
 @Serializable
 @SerialName(LowPassFilter.TYPE_ID)
 @EditorName("$LANG.low_pass")
+@SchemaType
 data class LowPassFilter(
     @EditorName("$LANG.cutoff") @EditorDescription("$LANG.cutoff.hint") @EditorRange(
         min = 20.0,
@@ -126,6 +128,7 @@ data class LowPassFilter(
 @Serializable
 @SerialName(HighPassFilter.TYPE_ID)
 @EditorName("$LANG.high_pass")
+@SchemaType
 data class HighPassFilter(
     @EditorName("$LANG.cutoff") @EditorDescription("$LANG.cutoff.hint") @EditorRange(
         min = 20.0,
@@ -142,6 +145,7 @@ data class HighPassFilter(
 @Serializable
 @SerialName(BandPassFilter.TYPE_ID)
 @EditorName("$LANG.band_pass")
+@SchemaType
 data class BandPassFilter(
     @EditorName("$LANG.low") @EditorRange(min = 20.0, max = 20000.0) val low: Float = 300f,
     @EditorName("$LANG.high") @EditorRange(min = 20.0, max = 20000.0) val high: Float = 3000f,
@@ -156,6 +160,7 @@ data class BandPassFilter(
 @Serializable
 @SerialName(ReverbFilter.TYPE_ID)
 @EditorName("$LANG.reverb")
+@SchemaType
 data class ReverbFilter(
     @EditorName("$LANG.decay") @EditorDescription("$LANG.decay.hint") @EditorRange(
         min = 0.1,
@@ -194,6 +199,7 @@ data class ReverbFilter(
 @Serializable
 @SerialName(EchoFilter.TYPE_ID)
 @EditorName("$LANG.echo")
+@SchemaType
 data class EchoFilter(
     @EditorName("$LANG.delay") @EditorDescription("$LANG.delay.hint") @EditorRange(
         min = 0.0,
@@ -222,6 +228,7 @@ data class EchoFilter(
 @Serializable
 @SerialName(DistortionFilter.TYPE_ID)
 @EditorName("$LANG.distortion")
+@SchemaType
 data class DistortionFilter(
     @EditorName("$LANG.edge")
     @EditorDescription("$LANG.edge.hint")

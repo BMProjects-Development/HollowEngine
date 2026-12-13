@@ -35,8 +35,6 @@ class ClientSceneContext(
     override val preserveUnresolvedBindings: Boolean = false,
 ) : SceneContext {
     override val side = LogicalSide.CLIENT
-    override val interpolationTick get() = TickHandler.clientFrame
-    override val partialTick get() = TickHandler.partialTick
     override val enforcesCapabilities: Boolean get() = hostEntity != null
 
     private var systems: MutableMap<KClass<*>, SceneComponentSystem>? = null

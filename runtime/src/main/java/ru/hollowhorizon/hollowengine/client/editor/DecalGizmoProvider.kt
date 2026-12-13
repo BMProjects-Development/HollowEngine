@@ -71,7 +71,9 @@ internal object DecalGizmoProvider : ComponentGizmoProvider<Decal> {
                     host.editComponent(node, componentId, mutate(delta), mergeKey = "decal:$componentId:$handleId")
                 },
                 onCancel = {
-                    host.editComponent(node, componentId, component, mergeKey = "decal:$componentId:$handleId")
+                    host.restoreEdit {
+                        host.editComponent(node, componentId, component, mergeKey = "decal:$componentId:$handleId")
+                    }
                 },
                 onEnd = host::endEdit,
                 readout = { delta -> formatGizmoNumber(readout(delta).toDouble()) },

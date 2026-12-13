@@ -153,7 +153,7 @@ class CompilerPluginAnalysisTest {
                 import ru.hollowhorizon.hollowengine.api.SchemaType
                 import ru.hollowhorizon.hollowengine.api.Syncable
                 import ru.hollowhorizon.hollowengine.api.schema.*
-                import ru.hollowhorizon.hollowengine.common.scene.get
+
 
                 @Serializable @SchemaType
                 data class State(var secret: Int)
@@ -164,17 +164,14 @@ class CompilerPluginAnalysisTest {
                 data class Behavior(@Syncable @SerialName("weight") var factor: Float, val state: State)
 
                 val behavior = Behavior(0.1f, State(4))
-                behavior.set { factor = 0.8f }
-                val factor = behavior[Behavior::factor]
-                check(factor === behavior[Behavior::factor])
-                factor.current = 0.9f
+                behavior.factor = 0.9f
                 check(behavior.state.schema().fields.single().key == "secret")
-                check(behavior.readExact(Behavior::factor) == 0.9f)
+                check(behavior.factor == 0.9f)
                 check(behavior.copy().factor == 0.9f)
                 check(behavior.schema().synced.map { it.key } == listOf("weight"))
                 check(Behavior.serializer().descriptor.elementsCount == 2)
                 val generated: Any = behavior
-                val invalid = runCatching { (generated as GeneratedAccess).heValue(-1) }
+                val invalid = runCatching { (generated as GeneratedAccess).heRead(-1) }
                 check(invalid.exceptionOrNull() is IndexOutOfBoundsException)
 
                 @SchemaType data class Inventory(val entries: List<State>)

@@ -128,9 +128,7 @@ class NodeEditor internal constructor(private val script: NodeScript) {
         }
         val access = script as GeneratedAccess
         for ((index, value) in edits) {
-            val binding = access.heBinding()
-            if (binding == null) access.heValue(index).assignExact(value)
-            else binding.write(index, value, immediate = true, persist = false)
+            access.heAssign(index, value)
         }
         var restart = false
         values.forEach { (name, element) ->

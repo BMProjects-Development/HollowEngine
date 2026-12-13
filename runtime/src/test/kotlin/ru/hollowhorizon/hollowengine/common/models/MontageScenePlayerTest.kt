@@ -156,6 +156,19 @@ class MontageScenePlayerTest {
             assertTrue(resolvedPivot.isRemoved)
             assertTrue(resolvedTip.isRemoved)
             assertEquals(0, saveEvents)
+
+            player.apply(root, null, listOf(AnimationMoment(asset, time = 0f, weight = 1f)))
+            assertTrue(player.isActive)
+            val other = AnimationScenePlayer()
+            val otherRoot = scene.create("other")
+            otherRoot.create("hand")
+            other.apply(otherRoot, null, listOf(AnimationMoment(asset, time = 0f, weight = 1f)))
+            val otherTip = assertNotNull(otherRoot.resolveAddress(SceneAddress.self("hand", "pivot", "tip")))
+            root.remove()
+            assertFalse(player.isActive)
+            assertFalse(otherTip.isRemoved)
+            other.clear()
+            assertTrue(otherTip.isRemoved)
         }
     }
 
@@ -255,7 +268,7 @@ class MontageScenePlayerTest {
     }
 
     @Test
-    fun `component tracks blend from the saved value and restore persisted state on stop without saving`() {
+    fun `component tracks blend from the current value and leave the last write on stop`() {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("root")
             val hand = root.create("hand")
@@ -328,14 +341,14 @@ class MontageScenePlayerTest {
 
             player.apply(root, target = null, moments = emptyList())
             assertEquals(liveChain, hand.component(chainId))
-            assertEquals(explicitSound, hand.component(soundId))
+            assertEquals(0.85f, (hand.component(soundId) as Sound).playback.volume, 1e-5f)
             assertEquals(explicitSound, hand.persistedComponent(soundId))
             assertEquals(2, saveEvents)
         }
     }
 
     @Test
-    fun `node enabled tracks drive runtime enabled state and restore persistedEnabled with zero save events`() {
+    fun `node visibility returns to the authored state when the last clip ends`() {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("root")
             val lamp = root.create("lamp")
@@ -485,15 +498,12 @@ class MontageScenePlayerTest {
                 assertTrue(leftNode.enabled)
                 assertFalse(rightNode.enabled)
 
-                val nextPlayer = AnimationScenePlayer()
                 val enabledOnly = asset.copy(sceneOps = emptyList(), properties = emptyList())
-                nextPlayer.apply(mount.sceneRoot, target, listOf(AnimationMoment(enabledOnly, 0f, 1f)))
-                player.clear()
-                assertTrue(rightNode.enabled)
-                assertEquals(0.1f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
-                nextPlayer.apply(mount.sceneRoot, target, listOf(AnimationMoment(enabledOnly, 0f, 1f)))
+                player.apply(mount.sceneRoot, target, listOf(AnimationMoment(enabledOnly, 0f, 1f)))
                 assertFalse(rightNode.enabled)
-                nextPlayer.clear()
+                assertEquals(0.9f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
+                assertTrue(rightNode.components.values.none { it is Collider })
+                player.clear()
                 assertTrue(rightNode.enabled)
             }
         }
@@ -576,6 +586,23 @@ class MontageScenePlayerTest {
         )
         val roundTripped = AnimationFormat.read(AnimationFormat.write(addressed))
         assertEquals(addressed, roundTripped)
+    }
+
+    @Test
+    fun `a continuous disable window suspends the target only once`() {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("target")
+            val transitions = mutableListOf<Boolean>()
+            root.attach(object : ComponentLifecycle {
+                override fun activate() { transitions += true }
+                override fun suspend() { transitions += false }
+            }, persistent = false)
+            val player = AnimationScenePlayer()
+            val clip = AnimationAsset(sceneOps = listOf(AnimationSceneOp(PrefabOp.SetEnabled(emptyList(), false))))
+            repeat(3) { player.apply(root, null, listOf(AnimationMoment(clip, 0f, 1f))) }
+            player.clear()
+            assertEquals(listOf(true, false, true), transitions)
+        }
     }
 
     @Test

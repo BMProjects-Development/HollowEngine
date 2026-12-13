@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
@@ -25,6 +26,7 @@ enum class VfxSimulationSpace {
 
 /** How many particles appear and when the emitter stops. */
 @Serializable
+@SchemaType
 data class VfxEmission(
     /** Particles per second. */
     val rate: VfxValue = VfxValue.Const(20f),
@@ -64,6 +66,7 @@ enum class VfxDirectionMode {
  * Where particles are born.
  */
 @Serializable
+@SchemaType
 data class VfxShape(
     val kind: VfxShapeKind = VfxShapeKind.POINT,
     val radius: VfxValue = VfxValue.Const(0.5f),
@@ -85,6 +88,7 @@ data class VfxShape(
  * What a particle is given at spawn and never changes afterward.
  */
 @Serializable
+@SchemaType
 data class VfxSpawn(
     /** Seconds the particle lives. */
     val lifetime: VfxValue = VfxValue.Const(1f),
@@ -103,6 +107,7 @@ data class VfxSpawn(
  * The forces every emitter has, as opposed to the ones that come from modules.
  */
 @Serializable
+@SchemaType
 data class VfxMotion(
     /** Blocks per second squared, pulling down. */
     val gravity: VfxValue = VfxValue.ZERO,
@@ -128,6 +133,7 @@ enum class VfxParticleEvent {
 }
 
 @Serializable
+@SchemaType
 data class VfxSubEmission(
     val event: VfxParticleEvent = VfxParticleEvent.DEATH,
     val count: VfxValue = VfxValue.Const(12f),

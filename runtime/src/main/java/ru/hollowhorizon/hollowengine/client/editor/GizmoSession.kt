@@ -235,7 +235,11 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
             }
             return finish(result) || result == GizmoKeyResult.CHANGED
         }
-        if (drag != null) return false
+        if (drag != null) {
+            if (key != GLFW.GLFW_KEY_ESCAPE) return false
+            cancel()
+            return true
+        }
         if (HollowKeys.ORIENTATION.matches(key, modifiers)) {
             GizmoSettings.nextOrientation()
             return true
@@ -260,7 +264,7 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
         clearHover()
     }
 
-    /** Ends whatever is under way, putting a keyboard transform or custom handle drag back. */
+    /** Cancels the current gesture, including ordinary pointer drags. */
     fun cancel() {
         if (keyboard != null) finish(GizmoKeyResult.CANCELLED)
         customDrag?.let { active ->
@@ -268,6 +272,7 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
             active.cancel()
             interactionChanges.markChanged()
         }
+        if (drag != null) held?.restore()
         release()
         clearHover()
     }

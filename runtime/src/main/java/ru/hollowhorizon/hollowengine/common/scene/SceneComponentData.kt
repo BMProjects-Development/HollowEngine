@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.api.schema.schema
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.ServerNodeScriptRuntime
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import java.util.UUID
@@ -34,9 +35,12 @@ internal object SceneComponentData {
 
     data class Value(val data: Any, val enabled: Boolean)
 
+    fun scriptSnapshot(owner: ComponentOwner, id: UUID, value: NodeScriptComponent): NodeScriptComponent =
+        (owner.componentLifecycle(id) as? ServerNodeScriptRuntime)?.snapshot() ?: value
+
     fun write(owner: ComponentOwner, syncOnly: Boolean = false) = CompoundTag().apply {
         for ((id, value) in owner.persistedComponents()) {
-            val persisted = if (!syncOnly) owner.componentLifecycle(id)?.onSerialize(value) ?: value else value
+            val persisted = if (!syncOnly && value is NodeScriptComponent) scriptSnapshot(owner, id, value) else value
             if (persisted !is Component && owner is SceneObject && owner.isUnchangedDefault(id, persisted)) continue
             val enabled = owner.persistedComponentEnabled(id)
             val item = if (!syncOnly && persisted is Component) {
@@ -134,7 +138,6 @@ internal object SceneComponentData {
         val enabled = tag.getBoolean("enabled")
         if (!replace && current != null && current::class != value::class) return false
         put(owner, id, Value(value, enabled))
-        if (!syncOnly) owner.componentLifecycle(id)?.onDeserialize(value)
         return true
     }
 

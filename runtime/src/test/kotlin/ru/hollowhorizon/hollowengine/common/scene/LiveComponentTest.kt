@@ -9,7 +9,8 @@ import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.api.schema.schema
-import ru.hollowhorizon.hollowengine.api.schema.set
+import ru.hollowhorizon.hollowengine.common.animation.*
+import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -130,7 +131,6 @@ class LiveComponentTest {
             val owner = scene.create("shop")
             val merchant = owner.addComponent<Merchant>()
             val ref = owner.requireSingleComponent<Merchant>()
-            val cell = merchant[Merchant::money]
             val items = merchant.items
             val observed = mutableListOf<Triple<Int, Int, Int>>()
             scene.onChanged.register {
@@ -140,16 +140,15 @@ class LiveComponentTest {
             assertFailsWith<IllegalStateException> {
                 ref.edit {
                     money = 50
-                    assertEquals(50, cell.current)
+                    assertEquals(50, merchant.money)
                     stock.getValue("food").single().count = 9
                     items.add("second")
                     error("Interrupted edit")
                 }
             }
             assertSame(merchant, ref.live)
-            assertSame(cell, merchant[Merchant::money])
             assertSame(items, merchant.items)
-            assertEquals(50, cell.current)
+            assertEquals(50, merchant.money)
             assertEquals(9, merchant.stock.getValue("food").single().count)
             assertEquals(listOf("first", "second"), merchant.items)
             assertEquals(listOf(Triple(50, 2, 1), Triple(50, 9, 1), Triple(50, 9, 2)), observed)
@@ -173,26 +172,29 @@ class LiveComponentTest {
     }
 
     @Test
-    fun immediateWritesEndWithTheOuterSetEvenOnFailure() {
-        val clock = object : SceneContext {
-            override val side = LogicalSide.CLIENT
-            override val interpolationTick = 0
-            override val partialTick = 0.5f
+    fun editorPreviewDoesNotMutateTheSourceOrPublishChanges() {
+        Scene(SceneContext.SERVER).use { scene ->
+            val merchant = scene.create("shop").addComponent<Merchant>()
+            val track = PropertyAnimationTrack(
+                property = "balance",
+                curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 20f, CurveInterpolation.LINEAR)))),
+            )
+            var changes = 0
+            scene.onChanged.register { changes++ }
+            val shown = ComponentFields.driveAll(merchant, listOf(track), 0f, 1f) as Merchant
+            assertEquals(20, shown.money)
+            assertEquals(1, merchant.money)
+            assertEquals(0, changes)
         }
-        Scene(clock).use { scene ->
-            val owner = scene.create("shop")
-            val merchant = owner.addComponent<Merchant>()
-            val ref = owner.requireSingleComponent<Merchant>()
-            assertFailsWith<IllegalStateException> {
-                merchant.set {
-                    merchant.set { weight = 2f }
-                    ref.edit { weight = 4f }
-                    error("Interrupted set")
-                }
-            }
-            assertEquals(4f, merchant.weight)
-            ref.edit { weight = 8f }
-            assertEquals(6f, merchant.weight)
+    }
+
+    @Test
+    fun clientWritesAreVisibleImmediately() {
+        Scene(object : SceneContext { override val side = LogicalSide.CLIENT }).use { scene ->
+            val merchant = scene.create("shop").addComponent<Merchant>()
+            merchant.weight = 2f
+            merchant.weight = 8f
+            assertEquals(8f, merchant.weight)
         }
     }
 

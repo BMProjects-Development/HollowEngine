@@ -31,8 +31,6 @@ internal fun Entity.onSceneComponentChanged(type: KClass<*>) {
 /** Context supplied by the owning server, entity, preview, or another scene host. */
 interface SceneContext {
     val side: LogicalSide
-    val interpolationTick: Int? get() = null
-    val partialTick: Float get() = 1f
     val runsLifecycles: Boolean get() = true
     val enforcesCapabilities: Boolean get() = false
     val preserveUnresolvedBindings: Boolean get() = !runsLifecycles
@@ -488,9 +486,3 @@ internal fun requireUniqueName(siblings: List<SceneObject>, name: String, except
 inline fun <reified T : Any> Scene.extensionOrNull(): T? = extensionOrNull(T::class)
 
 inline fun <reified T : Any> Scene.extension(noinline create: () -> T): T = extension(T::class, create)
-
-fun SceneContext.createLifecycle(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? {
-    if (!runsLifecycles) return null
-    return (value as? ComponentLifecycle) ?: (value as? ComponentBehavior)?.bind(owner, id)
-    ?: ComponentRuntimeRegistry.create(owner, id, value)
-}

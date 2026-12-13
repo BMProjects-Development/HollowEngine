@@ -2,11 +2,8 @@ package ru.hollowhorizon.hollowengine.api.schema
 
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.serializer
-import ru.hollowhorizon.hollowengine.common.scene.ComponentValue
-import ru.hollowhorizon.hollowengine.common.scene.SourceValue
 import java.lang.invoke.MethodHandles
 import java.lang.invoke.MethodType
-import kotlin.reflect.KProperty1
 
 /** Marker added to data classes by the FIR plugin, also available in the scripting IDE. */
 interface ComponentSpec
@@ -14,9 +11,12 @@ interface ComponentSpec
 /** Binary contract between the compiler plugin and runtime. Indices never escape their schema. */
 interface GeneratedAccess {
     fun heDescribe(sink: SchemaBuilder)
-    fun heValue(index: Int): ComponentValue<Any?>
-    fun heRead(index: Int): Any? = heValue(index).exact
-    fun heWrite(index: Int, value: Any?) = heValue(index).replaceExact(value)
+    fun heRead(index: Int): Any?
+    fun heWrite(index: Int, value: Any?)
+    fun heAssign(index: Int, value: Any?) {
+        val observer = heBinding()
+        if (observer == null) heWrite(index, value) else observer.write(index, value)
+    }
     fun heBinding(): SchemaBinding?
     fun heBind(binding: SchemaBinding?)
 }
@@ -33,11 +33,12 @@ fun interface SchemaValues {
 
 interface SchemaBinding {
     fun checkAccess() = Unit
-    fun read(value: ComponentValue<*>): Any?
-    fun write(index: Int, value: Any?, immediate: Boolean, persist: Boolean)
-    fun source(index: Int, persisted: Boolean): SourceValue<Any?> = SourceValue.Absent
-    fun previous(value: ComponentValue<*>): Any? = read(value)
-    fun edit(block: (Any) -> Unit, immediate: Boolean)
+    fun write(index: Int, value: Any?)
+}
+
+fun readFieldValue(owner: GeneratedAccess, value: Any?): Any? {
+    owner.heBinding()?.checkAccess()
+    return if (value != null && value.javaClass.isArray && owner.heBinding() != null) detached(value) else value
 }
 
 data class SchemaField(
@@ -49,6 +50,7 @@ data class SchemaField(
     val synced: Boolean,
     val persistent: Boolean,
     val codec: KSerializer<Any?>?,
+    val animatable: Boolean,
 )
 
 class SchemaBuilder internal constructor() {
@@ -56,9 +58,9 @@ class SchemaBuilder internal constructor() {
 
     fun field(
         name: String, key: String, mutable: Boolean, serialized: Boolean, synced: Boolean,
-        persistent: Boolean, codec: KSerializer<Any?>?,
+        persistent: Boolean, codec: KSerializer<Any?>?, animatable: Boolean,
     ) {
-        fields += SchemaField(fields.size, name, key, mutable, serialized, synced, persistent, codec)
+        fields += SchemaField(fields.size, name, key, mutable, serialized, synced, persistent, codec, animatable)
     }
 }
 
@@ -114,14 +116,3 @@ class ComponentSchema private constructor(val fields: List<SchemaField>) {
 }
 
 fun ComponentSpec.schema(): ComponentSchema = requireNotNull(ComponentSchema.of(this))
-
-@Suppress("UNCHECKED_CAST")
-fun <T : ComponentSpec> T.set(block: T.() -> Unit) {
-    val binding = (this as GeneratedAccess).heBinding()
-    if (binding == null) block() else binding.edit({ block(it as T) }, immediate = true)
-}
-
-@Suppress("UNCHECKED_CAST")
-fun <T : ComponentSpec, V> T.readExact(property: KProperty1<T, V>): V {
-    return (this as GeneratedAccess).heValue(schema().property(property.name).index).current as V
-}
