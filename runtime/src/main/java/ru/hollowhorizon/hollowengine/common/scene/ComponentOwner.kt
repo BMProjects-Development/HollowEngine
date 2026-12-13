@@ -29,7 +29,7 @@ inline fun <reified T : Component> ComponentOwner.addComponent(
     val type = requireNotNull(ComponentRegistry.ofOrNull(T::class)) {
         "Unregistered component ${T::class}"
     }
-    val instance = type.create(scene.context.side) as T
+    val instance = type.create(scene.context.side.takeIf { scene.context.runsLifecycles }) as T
     instance.configure()
     attach(instance, id, enabled)
     return instance
@@ -48,8 +48,8 @@ inline fun <reified T : Any> ComponentOwner.componentOfType(includeDisabled: Boo
 inline fun <reified T : Any> ComponentOwner.hasEnabledComponent(): Boolean = componentOfType<T>() != null
 
 fun ComponentOwner.setUniqueComponent(value: Any, enabled: Boolean = true): UUID {
-    val type = value::class
-    val existing = components.entries.firstOrNull { (_, current) -> current::class == type }
+    val type = ComponentRegistry.canonicalType(value::class)
+    val existing = components.entries.firstOrNull { (_, current) -> ComponentRegistry.canonicalType(current::class) == type }
     if (existing != null) {
         setComponent(existing.key, value)
         if (componentEnabled(existing.key) != enabled) setComponentEnabled(existing.key, enabled)
@@ -59,9 +59,10 @@ fun ComponentOwner.setUniqueComponent(value: Any, enabled: Boolean = true): UUID
 }
 
 fun ComponentOwner.removeComponentOfType(type: KClass<*>): Boolean {
+    val canonical = ComponentRegistry.canonicalType(type)
     var removed = false
     for ((id, value) in components.entries.toList()) {
-        if (value::class == type && detach(id)) removed = true
+        if (ComponentRegistry.canonicalType(value::class) == canonical && detach(id)) removed = true
     }
     return removed
 }

@@ -18,7 +18,6 @@ import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -107,9 +106,9 @@ class RagdollRigGeneratorTests {
         nodes: Map<String, SceneObject>,
         generated: List<GeneratedComponent>,
         name: String,
-    ): SceneAddress? {
+    ): SceneObject? {
         val node = nodes.getValue(name)
-        return generated.filter { it.target === node }.map { it.value }.filterIsInstance<Joint>().singleOrNull()?.parentAddress
+        return generated.filter { it.target === node }.map { it.value }.filterIsInstance<Joint>().singleOrNull()?.parent
     }
 
     @Test
@@ -117,9 +116,9 @@ class RagdollRigGeneratorTests {
         withPlayerLikeScene { nodes, generated ->
             val body = nodes.getValue("Body")
             assertNull(jointParentOf(nodes, generated, "Body"), "The largest body is the root")
-            assertEquals(nodes.getValue("LeftLeg").targetAddressOf(body), jointParentOf(nodes, generated, "LeftLeg"))
-            assertEquals(nodes.getValue("RightLeg").targetAddressOf(body), jointParentOf(nodes, generated, "RightLeg"))
-            assertEquals(nodes.getValue("Head").targetAddressOf(body), jointParentOf(nodes, generated, "Head"))
+            assertEquals(body, jointParentOf(nodes, generated, "LeftLeg"))
+            assertEquals(body, jointParentOf(nodes, generated, "RightLeg"))
+            assertEquals(body, jointParentOf(nodes, generated, "Head"))
         }
     }
 
@@ -169,7 +168,7 @@ class RagdollRigGeneratorTests {
                 val leftNode = byName.getValue("LeftLeg")
                 val bodyNode = byName.getValue("Body")
                 val knee = Joint(
-                    parent = leftNode.targetAddressOf(bodyNode),
+                    parent = bodyNode,
                     limits = JointLimits.hinge(-130f, 0f)
                 )
                 leftNode.attach(RigidBody(), persistent = false)
@@ -182,7 +181,7 @@ class RagdollRigGeneratorTests {
                 )
                 assertEquals(knee, leftNode.components.values.filterIsInstance<Joint>().single())
                 assertEquals(
-                    byName.getValue("RightLeg").targetAddressOf(bodyNode),
+                    bodyNode,
                     jointParentOf(byName, generated, "RightLeg")
                 )
             }
@@ -230,8 +229,7 @@ class RagdollRigGeneratorTests {
                 val headCollider = headItems.filterIsInstance<Collider>().single()
                 assertEquals(SphereColliderShape, headCollider.shape)
                 val headJoint = headItems.filterIsInstance<Joint>().single()
-                assertEquals(head.targetAddressOf(torso), headJoint.parentAddress)
-                assertNotNull(headJoint.parentAddress?.let(head::resolveAddress))
+                assertEquals(torso, headJoint.parent)
 
                 val armCollider = byTarget.getValue(limb).filterIsInstance<Collider>().single()
                 assertTrue(armCollider.shape is CylinderColliderShape)

@@ -3,7 +3,8 @@ package ru.hollowhorizon.hollowengine.api.schema
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.serializer
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ContextualTagModule
-import java.lang.reflect.Method
+import java.lang.invoke.MethodHandles
+import java.lang.invoke.MethodType
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.typeOf
 
@@ -23,7 +24,11 @@ interface GeneratedAccess {
     fun heBind(binding: SchemaBinding?)
 }
 
-/** Only values nested in a component and data specs may be copied. */
+/** Copies configuration without bindings, runtime state or lifecycle callbacks. */
+interface GeneratedComponentConfig : GeneratedAccess {
+    fun heCopyConfig(): GeneratedComponentConfig
+}
+
 interface GeneratedData : GeneratedAccess {
     fun heSnapshot(mode: SnapshotMode): GeneratedAccess
     fun heCopy(source: SchemaValues): Any
@@ -104,19 +109,9 @@ class ComponentSchema private constructor(val fields: List<SchemaField>) {
         }
 
         fun forClass(type: Class<*>): ComponentSchema = of(type) { builder ->
-            findFieldsMethod(type).invoke(null, builder)
-        }
-
-        private fun findFieldsMethod(type: Class<*>): Method {
-            var current: Class<*>? = type
-            while (current != null && current != Any::class.java) {
-                val method = runCatching {
-                    current.getDeclaredMethod("heFields", SchemaBuilder::class.java).apply { isAccessible = true }
-                }.getOrNull()
-                if (method != null) return method
-                current = current.superclass
-            }
-            throw NoSuchMethodException("heFields not found in hierarchy of ${type.name}")
+            val lookup = MethodHandles.privateLookupIn(type, MethodHandles.lookup())
+            val signature = MethodType.methodType(Void.TYPE, SchemaBuilder::class.java)
+            lookup.findStatic(type, "heFields", signature).invoke(builder)
         }
 
         private fun of(type: Class<*>, describe: (SchemaBuilder) -> Unit): ComponentSchema {

@@ -172,7 +172,7 @@ class RagdollPoseTests {
         byName.getValue("head").apply {
             attach(Collider(id = "collider", size = Vec3f(0.2f, 0.2f, 0.2f)), persistent = false)
             attach(RigidBody(), persistent = false)
-            attach(Joint(parent = targetAddressOf(chestNode)), persistent = false)
+            attach(Joint(parent = chestNode), persistent = false)
         }
         val target = instance.poseTarget()
 

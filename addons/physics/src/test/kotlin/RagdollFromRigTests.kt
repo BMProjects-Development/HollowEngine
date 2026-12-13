@@ -54,7 +54,7 @@ class RagdollFromRigTests {
             node.attach(RigidBody(), persistent = false)
             parent?.let { parentName ->
                 val parentNode = instance.poseNodes.single { it.poseName == parentName }
-                node.attach(Joint(parent = node.targetAddressOf(parentNode)), persistent = false)
+                node.attach(Joint(parent = parentNode), persistent = false)
             }
         }
         attachPart("body", "body", Vec3f(0.5f, 0.75f, 0.25f))
@@ -127,7 +127,7 @@ class RagdollFromRigTests {
         thighNode.attach(RigidBody(), persistent = false)
         shinNode.attach(Collider(id = "shin", size = leg), persistent = false)
         shinNode.attach(RigidBody(), persistent = false)
-        shinNode.attach(Joint(parent = shinNode.targetAddressOf(thighNode), limits = JointLimits.hinge(min = -120f, max = 0f)), persistent = false)
+        shinNode.attach(Joint(parent = thighNode, limits = JointLimits.hinge(min = -120f, max = 0f)), persistent = false)
         val target = modelInstance.poseTarget()
 
         val plan = requireNotNull(RagdollPlan.build(target, spec, target.mask(BoneMask.full())))

@@ -432,6 +432,11 @@ object AnimationNla {
             mergedBone.translation = blendWeightedVec3(sampled, nodeIndex) { it.translation }
             mergedBone.rotation = blendWeightedQuat(sampled, nodeIndex)
             mergedBone.scale = blendWeightedVec3(sampled, nodeIndex) { it.scale }
+            if (sampled.any { it.pose[nodeIndex]?.scaleOffset != null }) {
+                mergedBone.scaleOffset = blendWeightedVec3(sampled, nodeIndex) {
+                    if (it.scale != null) it.scaleOffset ?: Vec3f.ZERO else null
+                }
+            }
             mergedBone.weights = blendWeightedMorphs(sampled, nodeIndex)
         }
         mergePoseInto(acc, combinedPose, dominantMode, 1f)
@@ -558,10 +563,19 @@ object AnimationNla {
                     if (track.absoluteOrigin) target.poseNodesByIndex[bone.node]?.let(target::restTransformOf) else null
                 val scale = if (rest != null) {
                     val absScale = sampleAbsoluteVec3(track, time, rest.scale)
+                    val base = rest.scale
+                    fun singular(axis: Float) = axis in -1e-6f..1e-6f
+                    if (singular(base.x) || singular(base.y) || singular(base.z)) {
+                        bone.scaleOffset = Vec3f(
+                            if (singular(base.x)) absScale.x - base.x else 0f,
+                            if (singular(base.y)) absScale.y - base.y else 0f,
+                            if (singular(base.z)) absScale.z - base.z else 0f,
+                        )
+                    }
                     Vec3f(
-                        if (rest.scale.x in -1e-6f..1e-6f) 1f else absScale.x / rest.scale.x,
-                        if (rest.scale.y in -1e-6f..1e-6f) 1f else absScale.y / rest.scale.y,
-                        if (rest.scale.z in -1e-6f..1e-6f) 1f else absScale.z / rest.scale.z,
+                        if (singular(base.x)) 1f else absScale.x / base.x,
+                        if (singular(base.y)) 1f else absScale.y / base.y,
+                        if (singular(base.z)) 1f else absScale.z / base.z,
                     )
                 } else {
                     track.valueAt(time)
@@ -610,6 +624,9 @@ object AnimationNla {
                     src.scale?.let { sampled ->
                         val prev = dst.scale ?: Vec3f.ONES
                         dst.scale = Vec3f(prev).mix(sampled, w)
+                        if (dst.scaleOffset != null || src.scaleOffset != null) {
+                            dst.scaleOffset = (dst.scaleOffset ?: Vec3f.ZERO).mix(src.scaleOffset ?: Vec3f.ZERO, w)
+                        }
                     }
                     src.weights?.let { sampled ->
                         val prev = dst.weights
@@ -636,6 +653,9 @@ object AnimationNla {
                         val prev = dst.scale ?: Vec3f.ONES
                         val delta = Vec3f.ONES.mix(sampled, w)
                         dst.scale = prev * delta
+                        if (dst.scaleOffset != null || src.scaleOffset != null) {
+                            dst.scaleOffset = (dst.scaleOffset ?: Vec3f.ZERO) * delta + (src.scaleOffset ?: Vec3f.ZERO) * w
+                        }
                     }
                     src.weights?.let { sampled ->
                         val prev = dst.weights

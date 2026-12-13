@@ -32,10 +32,11 @@ interface SceneDrawSystem : SceneComponentSystem {
 }
 
 class ClientSceneContext(
-    override var hostEntity: Entity? = null,
+    var hostEntity: Entity? = null,
     override val preserveUnresolvedBindings: Boolean = false,
 ) : SceneContext {
     override val side = LogicalSide.CLIENT
+    override fun <T : Any> extensionOrNull(type: KClass<T>): T? = entityExtension(type, hostEntity, null)
     override val enforcesCapabilities: Boolean get() = hostEntity != null
 
     private var systems: MutableMap<KClass<*>, SceneComponentSystem>? = null

@@ -146,7 +146,7 @@ data class JointLimits(
 @Requires(RigidBody::class)
 @SerialName(Joint.TYPE_ID)
 class Joint(
-    parent: SceneAddress? = null,
+    parent: SceneObject? = null,
     @EditorName("$LANG.joint.limits")
     var limits: JointLimits = JointLimits(),
     @EditorName("$LANG.joint.pivot")
@@ -155,9 +155,11 @@ class Joint(
 ) : Component() {
     @EditorName("$LANG.joint.parent")
     @EditorDescription("$LANG.joint.parent.hint")
-    var parent: SceneObject? by nodeRef(parent)
+    var parent: SceneObject? by nodeRef()
 
-    val parentAddress: SceneAddress? get() = refAddress("parent")
+    init {
+        this.parent = parent
+    }
 
     companion object {
         const val TYPE_ID = "hollowengine:physics/joint"

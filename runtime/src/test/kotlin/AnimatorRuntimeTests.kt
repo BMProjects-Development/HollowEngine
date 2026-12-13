@@ -23,6 +23,8 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.math.floor
+import ru.hollowhorizon.hollowengine.common.animation.AnimationPlayback.rootAnimator
+import kotlin.test.assertSame
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -36,6 +38,20 @@ class AnimatorRuntimeTests {
     fun cleanup() {
         ComponentRegistry.unregister(animatorId)
         ComponentRegistry.unregister(hideVanillaModelId)
+    }
+
+    @Test
+    fun rootPlaybackResolvesExplicitTargetAndSkipsMissingTargets() {
+        registerAnimatorDescriptor()
+        Scene(SceneContext.CLIENT_DATA).use { scene ->
+            val root = scene.create("root")
+            val child = root.create("child")
+            root.attach(AnimatorComponent().apply { target = child })
+            child.remove()
+            val animator = AnimatorComponent().apply { target = root }
+            root.attach(animator)
+            assertSame(animator, root.rootAnimator())
+        }
     }
 
     @Test

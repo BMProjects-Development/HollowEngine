@@ -258,6 +258,27 @@ class LiveComponentTest {
     }
 
     @Test
+    fun configurationCopyIsolatedFromLiveFieldsAndRuntimeState() {
+        Scene(SceneContext.CLIENT_DATA).use { scene ->
+            val root = scene.create("root")
+            val beacon = root.addComponent<Beacon> { radius = 4f }
+            assertEquals(Beacon::class, beacon::class)
+            beacon.extra.putInt("value", 1)
+            beacon.changedKeys += "private"
+            val copy = beacon.cloneConfig()
+            assertEquals(4f, copy.radius)
+            copy.extra.putInt("value", 2)
+            assertEquals(1, beacon.extra.getInt("value"))
+            assertTrue(copy.changedKeys.isEmpty())
+            assertNull(copy.sceneObject)
+            val merchant = root.addComponent<Merchant>()
+            val preview = merchant.cloneConfig()
+            preview.stock.getValue("food").single().count = 9
+            assertEquals(2, merchant.stock.getValue("food").single().count)
+        }
+    }
+
+    @Test
     fun runtimeSubclassInheritanceRefsAndSerializableFieldsWork() {
         Scene(object : SceneContext { override val side = LogicalSide.CLIENT }).use { clientScene ->
             val root = clientScene.create("root")
@@ -286,6 +307,13 @@ class LiveComponentTest {
             val mirror = root.create("mirror")
             val attachedId = mirror.attach(restored)
             val liveMirror = assertIs<ClientBeacon>(mirror.component(attachedId))
+            assertEquals(beacon.offset, liveMirror.offset)
+            assertEquals(beacon.radius, liveMirror.radius)
+            assertFailsWith<IllegalStateException> { mirror.create("another").attach(beacon) }
+            mirror.setUniqueComponent(Beacon().apply { radius = 7f })
+            assertSame(liveMirror, mirror.component(attachedId))
+            assertEquals(7f, liveMirror.radius)
+            mirror.setComponent(attachedId, restored)
             assertSame(other, liveMirror.target)
             assertSame(merchant, liveMirror.merchant)
 

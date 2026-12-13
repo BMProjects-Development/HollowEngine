@@ -73,7 +73,7 @@ class RagdollSceneTests {
     }
 
     @Test
-    fun `scene component bodies and SceneAddress parent resolve on duplicate model node names`() {
+    fun `scene component bodies and parent reference resolve on duplicate model node names`() {
         val leftHand = NodeDefinition(3, "hand", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
         val leftArm = NodeDefinition(2, "arm", mutableListOf(leftHand), TrsTransformF().translate(-1f, 0f, 0f))
         val rightHand = NodeDefinition(1, "hand", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
@@ -97,7 +97,7 @@ class RagdollSceneTests {
         val leftArmNode = target.node(SceneAddress.self("torso", "arm#2"))!!
         val leftHandNode = target.node(SceneAddress.self("torso", "arm#2", "hand"))!!
         val rightHandNode = target.node(SceneAddress.self("torso", "arm", "hand"))!!
-        leftHandNode.attach(Joint(parent = leftHandNode.targetAddressOf(leftArmNode)), persistent = false)
+        leftHandNode.attach(Joint(parent = leftArmNode), persistent = false)
 
         val plan = requireNotNull(RagdollPlan.build(target, RagdollStateSpec(), target.mask(BoneMask.full())))
         val leftHandBone = plan.bones.single { it.nodeIndex == leftHandNode.poseIndex }
@@ -184,7 +184,7 @@ class RagdollSceneTests {
             armNode.attach(RigidBody())
             handNode.attach(Collider(id = "part", size = Vec3f(0.2f, 0.4f, 0.2f)))
             handNode.attach(RigidBody())
-            handNode.attach(Joint(parent = handNode.targetAddressOf(armNode)))
+            handNode.attach(Joint(parent = armNode))
 
             val target = instance.poseTarget()
             val plan = requireNotNull(RagdollPlan.build(target, RagdollStateSpec(), target.mask(BoneMask.full())))

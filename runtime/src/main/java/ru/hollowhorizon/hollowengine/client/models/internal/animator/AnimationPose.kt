@@ -69,6 +69,9 @@ class AnimationPose {
                     a?.scale != null -> Vec3f(a.scale!!).mix(Vec3f.ONES, clamped)
                     else -> null
                 }
+                if (a?.scaleOffset != null || b?.scaleOffset != null) {
+                    mixed.scaleOffset = (a?.scaleOffset ?: Vec3f.ZERO).mix(b?.scaleOffset ?: Vec3f.ZERO, clamped)
+                }
                 mixed.weights = mixWeights(a?.weights, b?.weights, clamped)
             }
 
@@ -122,6 +125,11 @@ class AnimationPose {
                     val sum = MutableVec3f()
                     bones.forEachIndexed { i, bone -> sum += (bone?.scale ?: Vec3f.ONES) * (weights[i] / total) }
                     blended.scale = sum
+                    if (bones.any { it?.scaleOffset != null }) {
+                        val offset = MutableVec3f()
+                        bones.forEachIndexed { i, bone -> bone?.scaleOffset?.let { offset += it * (weights[i] / total) } }
+                        blended.scaleOffset = offset
+                    }
                 }
                 if (bones.any { it?.weights != null }) {
                     val size = bones.maxOf { it?.weights?.size ?: 0 }
@@ -155,6 +163,7 @@ class BonePose(val node: Int) {
     var translation: Vec3f? = null
     var rotation: QuatF? = null
     var scale: Vec3f? = null
+    var scaleOffset: Vec3f? = null
     var weights: FloatArray? = null
     var cover: Float = 1f
 }
@@ -219,6 +228,7 @@ private fun TrsTransformF.applyOverride(pose: BonePose, base: TrsTransformF, wei
 
     pose.scale?.let { sampled ->
         val target = Vec3f(base.scale).mul(sampled, MutableVec3f())
+        pose.scaleOffset?.let { target += it }
         scale.set(Vec3f(scale).mix(target, weight))
     }
 }
@@ -244,6 +254,9 @@ private fun TrsTransformF.applyAdditive(
         val referenceScale = reference?.scale ?: Vec3f.ONES
         val delta = Vec3f.ONES.mix(sampled / referenceScale, weight)
         scale.set(Vec3f(scale).mul(delta, MutableVec3f()))
+        if (pose.scaleOffset != null || reference?.scaleOffset != null) {
+            scale += ((pose.scaleOffset ?: Vec3f.ZERO) - (reference?.scaleOffset ?: Vec3f.ZERO)) * weight
+        }
     }
 }
 

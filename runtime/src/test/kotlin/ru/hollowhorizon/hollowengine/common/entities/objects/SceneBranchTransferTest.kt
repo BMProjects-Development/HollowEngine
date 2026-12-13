@@ -125,6 +125,8 @@ class SceneBranchTransferTest {
 
     @Test
     fun `transfer preserves world pose, createdIds, overrides, and live script state at large coordinates`() {
+        val sourcePosition = Vector3d(15.0, 3.0, -4.0)
+        val targetPosition = Vector3d(-2.0, 5.0, 12.0)
         val weaponId = "$namespace:sword".rl
         stored[weaponId] = ScenePrefab.of(
             ops = listOf(

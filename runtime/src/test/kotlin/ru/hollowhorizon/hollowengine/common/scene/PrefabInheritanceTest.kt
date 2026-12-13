@@ -209,25 +209,25 @@ class PrefabInheritanceTest {
                 assertEquals(heroLoc, (root.component(ModelArmature.COMPONENT_ID) as ModelArmature).model)
                 assertTrue(root.hasMountedModel)
 
-                val armR = assertNotNull(root.importedChild("Arm_R"))
+                val armR = assertNotNull(root.child("Arm_R"))
                 assertNote("cyborg-arm", ColorCfg(255, 64, 0), armR.component(noteId))
                 assertEquals(1f, armR.localTransform.translation.x)
 
-                val cape = assertNotNull(root.importedChild("Cape"))
+                val cape = assertNotNull(root.child("Cape"))
                 assertTrue(cape.enabled)
                 assertNull(cape.component(mesh0Id))
 
-                val armSocket = assertNotNull(root.importedChild("ArmSocket"))
+                val armSocket = assertNotNull(root.child("ArmSocket"))
                 assertEquals(0.5f, armSocket.localTransform.translation.x)
-                val shoulder = assertNotNull(armSocket.importedChild("Shoulder"))
-                val wrist = assertNotNull(shoulder.importedChild("Wrist"))
+                val shoulder = assertNotNull(armSocket.child("Shoulder"))
+                val wrist = assertNotNull(shoulder.child("Wrist"))
                 val wristMesh = wrist.component(mesh0Id) as Mesh
                 assertEquals(MeshSource.Asset(roboArmLoc, "Wrist", 0), wristMesh.source)
                 assertEquals(MaterialRef.Model("steel"), wristMesh.material)
-                assertNotNull(wrist.importedChild("LaserEmitter"))
+                assertNotNull(wrist.child("LaserEmitter"))
 
-                val handSocket = assertNotNull(root.importedChild("HandSocket_R"))
-                val blade = assertNotNull(handSocket.importedChild("Blade"))
+                val handSocket = assertNotNull(root.child("HandSocket_R"))
+                val blade = assertNotNull(handSocket.child("Blade"))
                 assertEquals("hum", (blade.component(soundId) as Sound).source)
 
                 // Updating base layer updates untouched inherited pose on live instance while preserving cyborg ops.
@@ -289,7 +289,7 @@ class PrefabInheritanceTest {
             Scene.reloadAll(LogicalSide.SERVER)
 
             assertNote("shared", ColorCfg(1, 2, 3), root.component(noteId))
-            assertEquals(1f, root.importedChild("Head")!!.localTransform.translation.x)
+            assertEquals(1f, root.child("Head")!!.localTransform.translation.x)
 
             // Reset removes the explicit ops and restores live base inheritance on reload.
             derivedPrefab = PrefabOpEditor.resetComponent(derivedPrefab, emptyList(), noteId)
@@ -299,7 +299,7 @@ class PrefabInheritanceTest {
             Scene.reloadAll(LogicalSide.SERVER)
 
             assertNote("updated-base", ColorCfg(9, 9, 9), root.component(noteId))
-            assertEquals(5f, root.importedChild("Head")!!.localTransform.translation.x)
+            assertEquals(5f, root.child("Head")!!.localTransform.translation.x)
         }
     }
 
@@ -337,8 +337,8 @@ class PrefabInheritanceTest {
         Scene(SceneContext.SERVER).use { scene ->
             val node = scene.create("actor")
             node.setSceneSource(SceneSource(childId.toString()))
-            assertNull(node.importedChild("OldBone"))
-            assertNotNull(node.importedChild("NewBone"))
+            assertNull(node.child("OldBone"))
+            assertNotNull(node.child("NewBone"))
         }
 
         // Rebind broken bone paths to NewBone and drop the bad component removal.
@@ -355,7 +355,7 @@ class PrefabInheritanceTest {
         Scene(SceneContext.SERVER).use { scene ->
             val node = scene.create("repaired")
             node.setSceneSource(SceneSource(childId.toString()))
-            val newBone = assertNotNull(node.importedChild("NewBone"))
+            val newBone = assertNotNull(node.child("NewBone"))
             assertEquals(3f, newBone.localTransform.translation.x)
             assertNote("preserved", actual = newBone.component(noteId))
         }
@@ -385,12 +385,12 @@ class PrefabInheritanceTest {
 
         HollowIdePrefabDocument(initialBytes).use { doc ->
             // Inherited child -> SceneEdit.Source records PrefabOp.SetSource, supports undo/redo and survives encode/read.
-            val inherited = assertNotNull(doc.root.importedChild("InheritedSlot"))
+            val inherited = assertNotNull(doc.root.child("InheritedSlot"))
             val srcA = SceneSource(srcAId.toString())
             val srcB = SceneSource(srcBId.toString())
             assertTrue(doc.edit(SceneEdit.Source(inherited.address, null, srcA)))
             assertEquals(srcA, inherited.sceneSource)
-            assertNotNull(inherited.importedChild("PartA"))
+            assertNotNull(inherited.child("PartA"))
             assertTrue(doc.prefab.ops.any {
                 it is PrefabOp.SetSource && it.path == listOf("InheritedSlot") && it.source == srcA.location
             })
@@ -398,12 +398,12 @@ class PrefabInheritanceTest {
             // Changing source replaces imported subtree cleanly, and clearing restores empty node.
             assertTrue(doc.edit(SceneEdit.Source(inherited.address, srcA, srcB)))
             assertEquals(srcB, inherited.sceneSource)
-            assertNull(inherited.importedChild("PartA"))
-            assertNotNull(inherited.importedChild("PartB"))
+            assertNull(inherited.child("PartA"))
+            assertNotNull(inherited.child("PartB"))
 
             assertTrue(doc.history.undo())
             assertEquals(srcA, inherited.sceneSource)
-            assertNotNull(inherited.importedChild("PartA"))
+            assertNotNull(inherited.child("PartA"))
 
             assertTrue(doc.history.redo())
             assertEquals(srcB, inherited.sceneSource)
@@ -416,7 +416,7 @@ class PrefabInheritanceTest {
             Scene(SceneContext.SERVER).use { scene ->
                 val instance = scene.create("actor")
                 instance.setSceneSource(SceneSource(docId.toString()))
-                assertNotNull(instance.importedChild("InheritedSlot")?.importedChild("PartB"))
+                assertNotNull(instance.child("InheritedSlot")?.child("PartB"))
             }
         }
     }
@@ -430,16 +430,15 @@ class PrefabInheritanceTest {
             ops = listOf(PrefabOp.AddNode(name = "Part"), PrefabOp.AddNode(name = "Replacement")),
         )
         val fixture = assertNotNull(javaClass.getResourceAsStream("/prefabs/mount.prefab")).use { it.readBytes() }
-        val socketId = UUID(1L, 2L)
         val saved = HollowIdePrefabDocument(fixture).use { doc ->
             assertNull(doc.error)
-            val socket = assertNotNull(doc.root.scene.resolve(SceneAddress(socketId)))
+            val socket = assertNotNull(doc.root.child("Socket"))
             val destination = doc.root.children.single { it.name == "Destination" }
             assertEquals(sourceA, socket.sceneSource)
-            assertFalse(assertNotNull(socket.importedChild("Part")).enabled)
+            assertFalse(assertNotNull(socket.child("Part")).enabled)
 
             assertTrue(doc.edit(SceneEdit.Source(socket.address, sourceA, sourceB)))
-            assertNotNull(socket.importedChild("Replacement"))
+            assertNotNull(socket.child("Replacement"))
             assertTrue(doc.edit(SceneEdit.Rename(socket.address, "Socket", "renamed")))
             assertTrue(doc.edit(SceneEdit.Move(socket.address, doc.root.address, destination.address)))
             doc.encode()
@@ -448,12 +447,12 @@ class PrefabInheritanceTest {
         val cleared = HollowIdePrefabDocument(saved).use { doc ->
             assertNull(doc.error)
             assertTrue(doc.diagnostics.isEmpty(), doc.diagnostics.toString())
-            val socket = assertNotNull(doc.root.scene.resolve(SceneAddress(socketId)))
+            val socket = assertNotNull(doc.root.child("Destination")?.child("renamed"))
             assertEquals("renamed", socket.name)
             assertEquals("Destination", socket.parent?.name)
             assertEquals(sourceB, socket.sceneSource)
-            assertNotNull(socket.importedChild("Replacement"))
-            assertFalse(assertNotNull(socket.importedChild("Part")).enabled)
+            assertNotNull(socket.child("Replacement"))
+            assertFalse(assertNotNull(socket.child("Part")).enabled)
             assertFalse(socket.children.single { it.name == "OwnChild" }.enabled)
 
             assertTrue(doc.edit(SceneEdit.Source(socket.address, sourceB, null)))
@@ -461,9 +460,9 @@ class PrefabInheritanceTest {
         }
         HollowIdePrefabDocument(cleared).use { doc ->
             assertNull(doc.error)
-            val socket = assertNotNull(doc.root.scene.resolve(SceneAddress(socketId)))
+            val socket = assertNotNull(doc.root.child("Destination")?.child("renamed"))
             assertNull(socket.sceneSource)
-            assertNull(socket.importedChild("Part"))
+            assertNull(socket.child("Part"))
             assertFalse(socket.children.single { it.name == "OwnChild" }.enabled)
         }
     }
@@ -480,7 +479,7 @@ class PrefabInheritanceTest {
             val root = scene.create("original")
             root.setSceneSource(base)
             val socket = assertNotNull(root.resolveRelative(socketPath))
-            assertNotNull(socket.importedChild("Part"))
+            assertNotNull(socket.child("Part"))
             socket.setSceneSource(null)
             assertNull(socket.sceneSource)
             ScenePrefab.capture(root)
@@ -500,7 +499,7 @@ class PrefabInheritanceTest {
             assertNull(socket.sceneSource)
             SceneTreeData.apply(root, CompoundTag().apply { putString("base", base.location) }, syncOnly = false)
             assertEquals(nested, socket.sceneSource)
-            assertNotNull(socket.importedChild("Part"))
+            assertNotNull(socket.child("Part"))
         }
     }
 
@@ -587,8 +586,8 @@ class PrefabInheritanceTest {
             HollowModelManager.notifyModelPublished(modelLoc)
 
             assertTrue(root.sourceReady)
-            assertNotNull(root.importedChild("Root"))
-            val hand = assertNotNull(root.importedChild("RightHandItem"))
+            assertNotNull(root.child("Root"))
+            val hand = assertNotNull(root.child("RightHandItem"))
             assertNotNull(hand.component(assetMeshComponentId(0)) as? Mesh)
             assertEquals(RigItemSlot.MAINHAND, hand.components.values.filterIsInstance<ItemSlot>().single().slot)
             assertEquals(initialModel, mount.model)
@@ -597,7 +596,7 @@ class PrefabInheritanceTest {
             root.unpackSceneSource()
             assertNull(root.sceneSource)
             assertTrue(root.hasModelArmature())
-            assertNotNull(hand.createdId)
+            assertFalse(hand.isImported)
 
             flow.value = updatedModel
             root.ensureModelsReady()
@@ -677,30 +676,29 @@ class PrefabInheritanceTest {
             // Rebind broken op to BaseBone and test undo/redo.
             assertTrue(doc.rebindBrokenOp(doc.diagnostics.single(), listOf("BaseBone")))
             assertTrue(doc.diagnostics.isEmpty())
-            assertNote("broken", actual = doc.root.importedChild("BaseBone")!!.component(noteId))
+            assertNote("broken", actual = doc.root.child("BaseBone")!!.component(noteId))
 
             assertTrue(doc.history.undo())
             assertEquals(1, doc.diagnostics.size)
-            assertNote("from-base", actual = doc.root.importedChild("BaseBone")!!.component(noteId))
+            assertNote("from-base", actual = doc.root.child("BaseBone")!!.component(noteId))
 
             assertTrue(doc.history.redo())
             assertTrue(doc.diagnostics.isEmpty())
-            val baseBone = assertNotNull(doc.root.importedChild("BaseBone"))
+            val baseBone = assertNotNull(doc.root.child("BaseBone"))
             assertNote("broken", actual = baseBone.component(noteId))
 
             // Add an authored child and attach a TargetLink pointing at it -> encode normalizes to SceneAddress.SELF.
-            val targetId = UUID.randomUUID()
             assertTrue(
                 doc.edit(
                     SceneEdit.Branch(
                         doc.root.address,
-                        targetId,
+                        "Sensor",
                         null,
                         CompoundTag().apply { putString("name", "Sensor"); putBoolean("enabled", true) },
                     ),
                 ),
             )
-            val sensor = assertNotNull(doc.root.scene.resolve(SceneAddress(targetId)))
+            val sensor = assertNotNull(doc.root.child("Sensor"))
             assertTrue(
                 doc.edit(
                     SceneEdit.Component(
@@ -714,7 +712,7 @@ class PrefabInheritanceTest {
 
             // Reset component override on BaseBone removes explicit SetComponent and restores inherited base value.
             assertTrue(doc.resetComponentToBase(baseBone, noteId))
-            assertNote("from-base", actual = doc.root.importedChild("BaseBone")!!.component(noteId))
+            assertNote("from-base", actual = doc.root.child("BaseBone")!!.component(noteId))
 
             val savedBytes = doc.encode()
             val savedPrefab = ScenePrefab.read(savedBytes.inputStream())
@@ -729,7 +727,7 @@ class PrefabInheritanceTest {
             Scene(SceneContext.SERVER).use { scene ->
                 val instance = scene.create("instance")
                 instance.setSceneSource(SceneSource(liveId.toString()))
-                val instSensor = assertNotNull(instance.importedChild("Sensor"))
+                val instSensor = assertNotNull(instance.child("Sensor"))
                 val resolvedLink = instance.component(linkId) as TargetLink
                 assertEquals(instSensor.address, resolvedLink.target)
                 assertSame(instSensor, resolvedLink.target?.let(instance::resolveAddress))
@@ -751,7 +749,7 @@ class PrefabInheritanceTest {
             val edit = SceneEdit.Source(node.address, null, sourceA)
             assertTrue(edit.applyTo(root))
             assertEquals(sourceA, node.sceneSource)
-            assertNotNull(node.importedChild("PartA"))
+            assertNotNull(node.child("PartA"))
 
             assertTrue(edit.inverse().applyTo(root))
             assertNull(node.sceneSource)
@@ -766,7 +764,7 @@ class PrefabInheritanceTest {
             SceneTreeData.apply(replica, editTag, syncOnly = false)
             val prop = replica.children.single()
             assertEquals(SceneSource(aId.toString()), prop.sceneSource)
-            assertNotNull(prop.importedChild("PartA"))
+            assertNotNull(prop.child("PartA"))
         }
     }
 }

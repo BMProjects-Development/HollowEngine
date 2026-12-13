@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedData
 import ru.hollowhorizon.hollowengine.api.schema.detached
 import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.ComponentBinding
 import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
 import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
 import ru.hollowhorizon.hollowengine.common.animation.PropertyAnimationTrack
@@ -115,7 +116,7 @@ object ComponentFields {
     fun read(spec: Any, property: String): FloatArray? = numbers(at(spec, fieldName(spec, property).split('.')))
 
     /** Immutable configuration rebuilds only the addressed branch. Live fields use the generated setter. */
-    private fun replace(node: Any?, keys: List<String>, depth: Int, value: Any?): Any? {
+    private fun replace(node: Any?, keys: List<String>, depth: Int, value: Any?, binding: ComponentBinding? = null): Any? {
         if (depth == keys.size) return value
         val key = keys[depth]
         return when (node) {
@@ -125,6 +126,7 @@ object ComponentFields {
                 val next = replace(old, keys, depth + 1, value)
                 if (old == next) node
                 else if (node is GeneratedData) node.heCopy { if (it == index) next else node.heRead(it) }
+                else if (binding != null) node.also { binding.writeAnimated(index, next) }
                 else node.also { it.heAssign(index, next) }
             }
             is List<*> -> {
@@ -141,7 +143,10 @@ object ComponentFields {
     fun drive(spec: Any, property: String, time: Float, track: PropertyAnimationTrack, weight: Float): Any? =
         applyTrack(preview(spec), property, time, track, weight)
 
-    private fun applyTrack(spec: Any, property: String, time: Float, track: PropertyAnimationTrack, weight: Float): Any? {
+    private fun applyTrack(
+        spec: Any, property: String, time: Float, track: PropertyAnimationTrack, weight: Float,
+        binding: ComponentBinding? = null,
+    ): Any? {
         if (weight <= 0f) return spec
         val keys = fieldName(spec, property).split('.')
         val source = at(spec, keys)
@@ -154,14 +159,18 @@ object ComponentFields {
             v[i] = if (weight >= 1f) target else v[i] + (target - v[i]) * weight
             mask = mask or (1 shl i)
         }
-        return if (mask == 0) spec else replace(spec, keys, 0, sampled(source, v, mask))
+        return if (mask == 0) spec else replace(spec, keys, 0, sampled(source, v, mask), binding)
     }
 
     fun driveAll(spec: Any, tracks: List<PropertyAnimationTrack>, time: Float, weight: Float): Any =
         if (tracks.isEmpty()) spec else applyTracks(preview(spec), tracks, time, weight)
 
-    internal fun applyTracks(spec: Any, tracks: List<PropertyAnimationTrack>, time: Float, weight: Float): Any =
-        tracks.fold(spec) { current, track -> applyTrack(current, track.property, time, track, weight) ?: current }
+    internal fun applyTracks(
+        spec: Any, tracks: List<PropertyAnimationTrack>, time: Float, weight: Float,
+        binding: ComponentBinding? = null,
+    ): Any = tracks.fold(spec) { current, track ->
+        applyTrack(current, track.property, time, track, weight, binding) ?: current
+    }
 
     fun changed(before: Any, after: Any): List<String> = buildList { diff(before, after, "", this) }
 

@@ -30,25 +30,37 @@ internal fun Entity.onSceneComponentChanged(type: KClass<*>) {
     }
 }
 
+internal fun <T : Any> entityExtension(type: KClass<T>, entity: Entity?, scope: CoroutineScope?): T? {
+    val value = when {
+        type.java.isInstance(entity) -> entity
+        type == MinecraftServer::class -> entity?.server
+        type == ServerLevel::class -> entity?.level() as? ServerLevel
+        type == CoroutineScope::class -> scope ?: entity?.let { AttachmentRegistry.attachmentsOrNull(it)?.scope }
+        else -> null
+    }
+    return type.java.cast(value)
+}
+
 /** Context supplied by the owning server, entity, preview, or another scene host. */
 interface SceneContext {
     val side: LogicalSide
     val runsLifecycles: Boolean get() = true
     val enforcesCapabilities: Boolean get() = false
     val preserveUnresolvedBindings: Boolean get() = !runsLifecycles
-    val hostEntity: Entity? get() = null
-    val hostScope: CoroutineScope? get() = null
+    fun <T : Any> extensionOrNull(type: KClass<T>): T? = null
     fun worldSpace(): SceneWorldSpace = SceneWorldSpace.IDENTITY
     fun resolveExternalScene(ownerId: UUID): SceneObject? = null
     fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) = Unit
     fun onComponentChanged(component: ComponentHandle, change: ComponentChange) = Unit
 
     private open class ServerSceneContext(
-        override val hostEntity: Entity? = null,
-        override val hostScope: CoroutineScope? = null,
+        private val hostEntity: Entity? = null,
+        private val hostScope: CoroutineScope? = null,
         override val enforcesCapabilities: Boolean = hostEntity != null,
     ) : SceneContext {
         override val side = LogicalSide.SERVER
+        override fun <T : Any> extensionOrNull(type: KClass<T>): T? =
+            entityExtension(type, hostEntity, hostScope)
 
         override fun worldSpace(): SceneWorldSpace {
             val entity = hostEntity?.takeUnless { it.isRemoved } ?: return SceneWorldSpace.IDENTITY
@@ -248,17 +260,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
                 if (type.java.isInstance(value)) return value as T
             }
         }
-        val entity = context.hostEntity
-        if (entity != null) {
-            if (type.java.isInstance(entity)) return entity as T
-            when (type) {
-                MinecraftServer::class -> return entity.server as T?
-                ServerLevel::class -> return (entity.level() as? ServerLevel) as T?
-                CoroutineScope::class -> return (context.hostScope ?: AttachmentRegistry.attachmentsOrNull(entity)?.scope) as T?
-            }
-        }
-        if (type == CoroutineScope::class) return context.hostScope as T?
-        return null
+        return context.extensionOrNull(type)
     }
 
     private fun extensionMap() = extensions ?: HashMap<KClass<*>, Any>().also { extensions = it }

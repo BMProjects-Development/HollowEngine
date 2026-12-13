@@ -153,7 +153,8 @@ class CompilerPluginAnalysisTest {
                 import ru.hollowhorizon.hollowengine.api.SchemaType
                 import ru.hollowhorizon.hollowengine.api.Syncable
                 import ru.hollowhorizon.hollowengine.api.schema.*
-
+                import ru.hollowhorizon.hollowengine.common.scene.Component
+                import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
 
                 @Serializable @SchemaType
                 data class State(var secret: Int)
@@ -162,6 +163,16 @@ class CompilerPluginAnalysisTest {
                 @Registerable
                 @SerialName("test:script_component")
                 data class Behavior(@Syncable @SerialName("weight") var factor: Float, val state: State)
+
+                @Registerable
+                @SerialName("test:script_live_component")
+                class LiveBehavior(var state: State = State(1)) : Component()
+
+                val live = LiveBehavior(State(5))
+                val config = live.cloneConfig()
+                check(config.state.secret == 5)
+                config.state.secret = 6
+                check(live.state.secret == 5)
 
                 val behavior = Behavior(0.1f, State(4))
                 behavior.factor = 0.9f
