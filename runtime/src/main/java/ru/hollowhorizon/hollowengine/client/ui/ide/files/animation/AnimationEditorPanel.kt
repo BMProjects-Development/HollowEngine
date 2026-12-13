@@ -13,7 +13,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorStylesheet
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneNodeEyeButton

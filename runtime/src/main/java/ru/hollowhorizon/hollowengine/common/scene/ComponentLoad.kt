@@ -30,6 +30,9 @@ internal class ComponentLoad {
 
     fun finish(scene: Scene) {
         if (pending.isEmpty() && sections.isEmpty()) return
+        scene.extensionOrNull<SceneWorldState>()?.let { state ->
+            for (entry in pending) if (entry.store.contains(entry)) state.restore(entry, this)
+        }
         scene.mutate {
             for ((component, tag) in sections) {
                 if (component.owner.component(component.componentId) === component) component.loadSection(tag)

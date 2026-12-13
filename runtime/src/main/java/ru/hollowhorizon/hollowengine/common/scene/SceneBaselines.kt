@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.api.schema.published
+import ru.hollowhorizon.hollowengine.api.schema.schema
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.*
@@ -303,12 +304,27 @@ internal fun SceneObject.isUnchangedDefault(id: UUID, value: Any): Boolean {
 
 internal fun SceneObject.setDefaultComponent(id: UUID, value: Any, enabled: Boolean = true) {
     val map = defaultComponents ?: LinkedHashMap<UUID, DefaultComponent>().also { defaultComponents = it }
+    val attached = component(id)
+    if (value is Component && attached is Component && attached::class == value::class && map[id]?.value === attached) {
+        val previous = map.put(id, DefaultComponent(attached, enabled))
+        val codec = attached.schema().stateCodec
+        if (codec.fields.isNotEmpty()) codec.restore(value, codec.save(attached))
+        setComponent(id, value, persist = isPersistent)
+        if (componentEnabled(id) == previous?.enabled && previous.enabled != enabled) {
+            setComponentEnabled(id, enabled, persist = isPersistent)
+        }
+        return
+    }
     val baseline = if (value is Updatable<*>) value.trySnapshot() else published(value)
     val nextDefault = DefaultComponent(baseline, enabled)
     val previousDefault = map.put(id, nextDefault)
     if (removedDefaults?.contains(id) == true) return
     val current = if (isPersistent) persistedComponent(id) else component(id)
     val currentEnabled = current != null && if (isPersistent) persistedComponentEnabled(id) else componentEnabled(id)
+    if (SceneComponentData.isUnknown(value)) {
+        if (current == null) restoreUnknown(value, id)
+        return
+    }
     if (current == null) {
         if (previousDefault == null && component(id) == null) {
             attach(if (value is Updatable<*>) value.trySnapshot() else value, id, enabled, persistent = isPersistent)

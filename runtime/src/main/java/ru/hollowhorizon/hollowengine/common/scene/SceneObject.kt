@@ -25,6 +25,9 @@ class SceneObject internal constructor(
     var createdId: UUID? = createdId
         private set
 
+    /** Stable ID within the authored prefab, independent of the runtime path and placement UUID. */
+    internal var authoredId: UUID? = null
+
     internal var physicalParent: SceneObject? = physicalParent
         private set
     private var ownChildren: MutableList<SceneObject>? = null
@@ -128,7 +131,12 @@ class SceneObject internal constructor(
     fun setSceneSource(source: SceneSource?) = updateSceneSource(source)
 
     /** Reloads the currently linked [sceneSource] from disk/registry while retaining local overrides. */
-    fun reloadSceneSource() = reloadMountedSource()
+    fun reloadSceneSource() {
+        checkAttached()
+        sceneSource?.location?.let(ScenePrefabs::parse)?.let { ScenePrefabs.invalidate(scene.context.side, it) }
+        for (id in resolvedDependencies) ScenePrefabs.invalidate(scene.context.side, id)
+        reloadMountedSource()
+    }
 
     /** Breaks the link to [sceneSource], promoting all imported children and default components into regular authored data. */
     fun unpackSceneSource() = unpackMountedSource()

@@ -167,11 +167,14 @@ object ScenePrefabs {
     const val PREFIX = "$DIRECTORY/"
 
     private val lock = Any()
+    private val cache = PrefabCache()
+
+    internal fun invalidate(side: LogicalSide, id: ResourceLocation? = null) = cache.invalidate(side, id)
     private val sources = LinkedHashMap<String, PrefabSource>()
-    private var serverResourcePrefabs = LinkedHashMap<ResourceLocation, ScenePrefab>()
-    private var clientResourcePrefabs = LinkedHashMap<ResourceLocation, ScenePrefab>()
-    private var serverResourceEffects = LinkedHashMap<ResourceLocation, ScenePrefab>()
-    private var clientResourceEffects = LinkedHashMap<ResourceLocation, ScenePrefab>()
+    private var serverResourcePrefabs = LinkedHashMap<ResourceLocation, () -> ScenePrefab>()
+    private var clientResourcePrefabs = LinkedHashMap<ResourceLocation, () -> ScenePrefab>()
+    private var serverResourceEffects = LinkedHashMap<ResourceLocation, () -> ScenePrefab?>()
+    private var clientResourceEffects = LinkedHashMap<ResourceLocation, () -> ScenePrefab?>()
 
     private fun resourcePrefabs(side: LogicalSide) =
         if (side == LogicalSide.CLIENT) clientResourcePrefabs else serverResourcePrefabs
@@ -219,6 +222,7 @@ object ScenePrefabs {
                 "Prefab namespace '${source.namespace}' is already provided by $existing"
             }
             sources[source.namespace] = source
+            cache.invalidate()
         }
         notifyCatalogChanged()
     }
@@ -227,7 +231,10 @@ object ScenePrefabs {
         val removed = synchronized(lock) {
             if (namespace != sandboxSource.namespace) sources.remove(namespace) != null else false
         }
-        if (removed) notifyCatalogChanged()
+        if (removed) {
+            cache.invalidate()
+            notifyCatalogChanged()
+        }
     }
 
     fun reloadSandbox(source: SandboxPrefabSource = SandboxPrefabSource()) {
@@ -236,12 +243,13 @@ object ScenePrefabs {
             if (sources[previous.namespace] === previous) sources.remove(previous.namespace)
             sandboxSource = source
             sources[source.namespace] = source
+            cache.invalidate()
         }
         notifyCatalogChanged()
     }
 
     fun reloadResourcePrefabs(side: LogicalSide, manager: ResourceManager) {
-        val loaded = LinkedHashMap<ResourceLocation, ScenePrefab>()
+        val loaded = LinkedHashMap<ResourceLocation, () -> ScenePrefab>()
         val resources = runCatching {
             manager.listResources(DIRECTORY) { it.path.endsWith(ScenePrefab.EXTENSION, ignoreCase = true) }
         }.onFailure { error ->
@@ -255,17 +263,10 @@ object ScenePrefabs {
             val prefabPath = location.path.removePrefix(PREFIX).dropLast(ScenePrefab.EXTENSION.length)
             if (prefabPath.isEmpty()) continue
             val id = ResourceLocation.tryBuild(location.namespace, prefabPath) ?: continue
-            runCatching {
-                val bytes = resource.open().use { it.readBytes() }
-                if (bytes.isEmpty()) ScenePrefab.empty() else ScenePrefab.read(bytes.inputStream())
-            }.onSuccess { prefab ->
-                loaded[id] = prefab
-            }.onFailure { error ->
-                HollowEngine.LOGGER.warn("Skipping malformed prefab resource '{}': {}", location, error.message)
-            }
+            loaded[id] = { resource.open().use(ScenePrefab::read) }
         }
 
-        val loadedEffects = LinkedHashMap<ResourceLocation, ScenePrefab>()
+        val loadedEffects = LinkedHashMap<ResourceLocation, () -> ScenePrefab?>()
         val effectResources = runCatching {
             manager.listResources(VfxFormat.RESOURCE_FOLDER) { it.path.endsWith(VfxFormat.EXTENSION) }
         }.onFailure { error ->
@@ -273,9 +274,7 @@ object ScenePrefabs {
         }.getOrDefault(emptyMap())
 
         for ((id, resource) in effectResources) {
-            runCatching { resource.open().use { VfxBranch.read(it.readBytes()) } }
-                .onSuccess { loadedEffects[id] = it }
-                .onFailure { HollowEngine.LOGGER.warn("Could not read effect {}", id, it) }
+            loadedEffects[id] = { resource.open().use { VfxBranch.read(it.readBytes()) } }
         }
 
         synchronized(lock) {
@@ -289,6 +288,7 @@ object ScenePrefabs {
                     clientResourceEffects = loadedEffects
                 }
             }
+            cache.invalidate(side)
         }
         notifyCatalogChanged()
     }
@@ -299,17 +299,19 @@ object ScenePrefabs {
 
     /** Re-read the effective resource after a project save, on the thread owning this side. */
     internal fun reloadEffect(id: ResourceLocation, side: LogicalSide, manager: ResourceManager) {
-        val updated = runCatching {
+        val resource = manager.getResource(id).orElse(null)
+        val load = {
             ModelResourceIO.openLocal(id)?.use { VfxBranch.read(it.readBytes()) }
-                ?: manager.getResource(id).orElse(null)?.open()?.use { VfxBranch.read(it.readBytes()) }
+                ?: resource?.open()?.use { VfxBranch.read(it.readBytes()) }
                 ?: readEffect(id)
-        }.getOrElse {
+        }
+        val updated = runCatching(load).getOrElse {
             HollowEngine.LOGGER.warn("Could not reload effect {}", id, it)
             return
         }
         synchronized(lock) {
             val entries = resourceEffects(side)
-            if (updated == null) entries.remove(id) else entries[id] = updated
+            if (updated == null) entries.remove(id) else entries[id] = load
         }
         Scene.reloadDependentSources(side, id)
         effectReloadListeners.forEach { it(side, id) }
@@ -337,6 +339,7 @@ object ScenePrefabs {
 
     internal fun clearResourcePrefabs() {
         synchronized(lock) {
+            cache.invalidate()
             serverResourcePrefabs = LinkedHashMap()
             clientResourcePrefabs = LinkedHashMap()
             serverResourceEffects = LinkedHashMap()
@@ -408,29 +411,15 @@ object ScenePrefabs {
     }
 
     fun get(id: ResourceLocation, side: LogicalSide = LogicalSide.SERVER): ScenePrefab? {
-        if (id.path.endsWith(VfxFormat.EXTENSION)) {
-            synchronized(lock) {
-                resourceEffects(side)[id]?.let { return it }
-            }
-            val effect = runCatching { readEffect(id) }.onFailure {
-                HollowEngine.LOGGER.warn("Could not read effect {}", id, it)
-            }.getOrNull()
-            return effect?.let { synchronized(lock) { resourceEffects(side).getOrPut(id) { effect } } }
-        }
-        if (ModelPrefabImporter.isModelAsset(id)) {
-            return ModelPrefabImporter.getOrImport(id, side)
-        }
-        source(id.namespace)?.let { source ->
-            val direct = runCatching { source.read(id) }
-                .onFailure { HollowEngine.LOGGER.error("Failed to read prefab '{}'", id, it) }
-                .getOrNull()
-            if (direct != null) return direct
-        }
-        return synchronized(lock) {
-            when (side) {
-                LogicalSide.SERVER -> serverResourcePrefabs[id] ?: clientResourcePrefabs[id]
-                LogicalSide.CLIENT -> clientResourcePrefabs[id] ?: serverResourcePrefabs[id]
-            }
+        if (ModelPrefabImporter.isModelAsset(id)) return ModelPrefabImporter.getOrImport(id, side)
+        return cache.get(side, id) {
+            runCatching {
+                if (id.path.endsWith(VfxFormat.EXTENSION)) {
+                    synchronized(lock) { resourceEffects(side)[id] }?.invoke() ?: readEffect(id)
+                } else {
+                    source(id.namespace)?.read(id) ?: synchronized(lock) { resourcePrefabs(side)[id] }?.invoke()
+                }
+            }.onFailure { HollowEngine.LOGGER.error("Failed to load prefab '{}' on {}", id, side, it) }.getOrNull()
         }
     }
 

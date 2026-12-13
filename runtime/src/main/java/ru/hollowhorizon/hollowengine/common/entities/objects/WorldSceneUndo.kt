@@ -24,6 +24,7 @@ internal class WorldSceneUndo {
         val child: UUID,
         val visible: CompoundTag,
         val full: CompoundTag,
+        val authored: ScenePrefab?,
     ) : UndoRecord
 
     private data class TransferredBranch(
@@ -71,7 +72,14 @@ internal class WorldSceneUndo {
         if (restore) {
             val saved = records[operation] as? RemovedBranch ?: return false
             if (saved.worldObject != entityUuid || saved.parent != edit.target || saved.child != edit.id || saved.visible != edit.after || edit.before != null) return false
+            val restored = saved.authored?.let { prefab ->
+                val data = SceneTreeData.readPayload(saved.full)
+                val tag = SceneTreeData.branchTag(data.name.orEmpty(), prefab.base, data.enabled ?: true, data.pose, prefab.ops)
+                val doc = PrefabOpEditor.applySceneEdit(SceneWorldVariant.authored(root), root, edit.copy(after = tag))
+                SceneWorldVariant.publish(doc)
+            }
             if (!edit.copy(after = saved.full).applyTo(root)) return false
+            if (saved.authored != null) root.worldVariant = restored
             records.remove(operation)
             return true
         }
@@ -81,7 +89,8 @@ internal class WorldSceneUndo {
         val parent = root.resolveEditTarget(edit.target) ?: return false
         val child = parent.scene.resolve(SceneAddress(edit.id))?.takeIf { it.parent === parent } ?: return false
         if (child.editBranchData(syncOnly = true) != visible) return false
-        val full = child.editBranchData(syncOnly = false)
+        val full = SceneTreeData.writeNode(child, ComponentProjection.TRANSFER)
+        val authored = SceneWorldVariant.branch(root, child)
         try {
             child.remove()
         } catch (failure: Exception) {
@@ -89,7 +98,7 @@ internal class WorldSceneUndo {
             HollowEngine.LOGGER.error("Scene branch {} was removed with lifecycle errors", edit.id, failure)
         }
 
-        record(operation, RemovedBranch(entityUuid, edit.target, edit.id, visible, full))
+        record(operation, RemovedBranch(entityUuid, edit.target, edit.id, visible, full, authored))
         return true
     }
 
@@ -303,11 +312,15 @@ internal class WorldSceneUndo {
             operation: UUID?,
             restore: Boolean,
         ): Boolean {
-            if (edit is SceneEdit.Branch) {
-                val token = operation ?: return false
-                return historyOf(player).applyBranch(entityUuid, root, edit, token, restore)
+            if (restore) {
+                if (edit !is SceneEdit.Branch || operation == null) return false
+                return historyOf(player).applyBranch(entityUuid, root, edit, operation, true)
             }
-            return !restore && edit.applyTo(root, syncOnly = true)
+            return SceneWorldVariant.edit(root, edit, syncOnly = true) {
+                if (edit is SceneEdit.Branch) {
+                    operation != null && historyOf(player).applyBranch(entityUuid, root, edit, operation, false)
+                } else edit.applyTo(root, syncOnly = true)
+            }
         }
 
         fun transfer(

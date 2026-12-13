@@ -88,6 +88,7 @@ class SceneEditTest {
             val saved = SceneTreeData.writeNode(root, syncOnly = false)
 
             stored.remove(prefabId)
+            ScenePrefabs.invalidate(context.side, prefabId)
             Scene(context).use { loading ->
                 val local = loading.create("root", checkNotNull(root.createdId))
                 SceneTreeData.apply(local, saved, syncOnly = false)
@@ -468,6 +469,7 @@ class SceneEditTest {
             val savedBranch = SceneTreeData.write(template, syncOnly = false)
 
             stored.remove(prefabId)
+            ScenePrefabs.invalidate(context.side, prefabId)
             val unloadedMount = scene.create("unloaded").apply {
                 setSceneSource(SceneSource(prefabId.toString()))
             }

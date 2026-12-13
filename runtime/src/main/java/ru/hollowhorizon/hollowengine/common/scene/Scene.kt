@@ -330,13 +330,18 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     /** Reloads every [SceneSource] mounted in this scene (for example after `F3+T` or saving a prefab). */
     fun reloadSources() {
         checkOpen()
+        ScenePrefabs.invalidate(context.side)
+        refreshSources()
+    }
+
+    private fun refreshSources() {
         fun visit(node: SceneObject) {
             if (node.isRemoved) return
             if (node.customSourceReloader != null) {
-                node.reloadSceneSource()
+                node.reloadMountedSource()
                 return
             }
-            if (node.sceneSource != null && !node.sourceManagedSources) node.reloadSceneSource()
+            if (node.sceneSource != null && !node.sourceManagedSources) node.reloadMountedSource()
             for (child in node.children.toList()) visit(child)
         }
         for (root in roots.toList()) visit(root)
@@ -345,6 +350,11 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     /** Reloads mounted [SceneSource] subtrees in this scene whose dependency graph includes [dependency]. */
     fun reloadSources(dependency: ResourceLocation) {
         checkOpen()
+        ScenePrefabs.invalidate(context.side, dependency)
+        refreshSources(dependency)
+    }
+
+    private fun refreshSources(dependency: ResourceLocation) {
         fun branchDependsOn(node: SceneObject): Boolean {
             if (node.isRemoved) return false
             if (node.sceneSource != null && node.dependsOn(dependency)) return true
@@ -354,11 +364,11 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         fun visit(node: SceneObject) {
             if (node.isRemoved) return
             if (node.customSourceReloader != null) {
-                if (branchDependsOn(node)) node.reloadSceneSource()
+                if (branchDependsOn(node)) node.reloadMountedSource()
                 return
             }
             if (node.sceneSource != null && node.dependsOn(dependency)) {
-                node.reloadSceneSource()
+                node.reloadMountedSource()
                 for (child in node.children.toList()) {
                     if (!child.sourceManagedSources) visit(child)
                 }
@@ -370,7 +380,10 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     }
 
     internal fun forget(node: SceneObject) {
-        node.createdId?.let(created::remove)
+        node.createdId?.let { id ->
+            created.remove(id)
+            extensionOrNull<SceneWorldState>()?.forget(id)
+        }
         val parent = node.physicalParent
         if (parent == null) {
             if (roots.remove(node)) {
@@ -447,19 +460,21 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
 
         /** Reloads every mounted [SceneSource] across all live scenes on [side] (called on F3+T and project reloads). */
         fun reloadAll(side: LogicalSide) {
+            ScenePrefabs.invalidate(side)
             val map = liveMap(side)
             val scenes = synchronized(map) { map.keys.toList() }
             for (scene in scenes) {
-                if (!scene.isClosed) scene.reloadSources()
+                if (!scene.isClosed) scene.refreshSources()
             }
         }
 
         /** Reloads mounted [SceneSource] subtrees depending on [dependency] across all live scenes on [side]. */
         fun reloadDependentSources(side: LogicalSide, dependency: ResourceLocation) {
+            ScenePrefabs.invalidate(side, dependency)
             val map = liveMap(side)
             val scenes = synchronized(map) { map.keys.toList() }
             for (scene in scenes) {
-                if (!scene.isClosed) scene.reloadSources(dependency)
+                if (!scene.isClosed) scene.refreshSources(dependency)
             }
         }
     }
