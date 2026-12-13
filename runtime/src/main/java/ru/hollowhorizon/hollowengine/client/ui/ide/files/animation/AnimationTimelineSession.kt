@@ -354,7 +354,7 @@ internal class AnimationTimelineSession(
         if (root != null) {
             fun walk(node: SceneObject, path: List<String>) {
                 if (node.isRemoved) return
-                for ((id, spec) in node.persistentComponents()) {
+                for ((id, spec) in node.components) {
                     if (isHiddenComponent(spec)) continue
                     val key = AnimationComponentKey(path, id)
                     if (key in ownedKeys) continue

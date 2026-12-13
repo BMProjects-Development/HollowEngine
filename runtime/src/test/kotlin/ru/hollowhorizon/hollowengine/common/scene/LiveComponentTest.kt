@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.api.schema.schema
+import ru.hollowhorizon.hollowengine.api.schema.get
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
@@ -132,9 +133,9 @@ class LiveComponentTest {
             a.custom = 99
             b.custom = 101
             a.visible = false
-            val saved = SceneTreeData.write(owner, false)
+            val saved = ScenePrefab.branch(owner, ComponentProjection.TRANSFER)
             val restored = scene.create("restored")
-            SceneTreeData.apply(restored, saved, false)
+            PrefabOverrides.replace(restored, saved)
             val result = restored.component(a.componentId) as Merchant
             assertEquals(20, result.observed)
             assertEquals(listOf(99, 101), result.peers)
@@ -198,6 +199,31 @@ class LiveComponentTest {
             assertFailsWith<IllegalStateException> { merchant.schema().stateCodec.restore(merchant, invalid) }
             assertEquals(1, merchant.money)
             assertEquals(0, changes)
+        }
+    }
+
+    @Test
+    fun localCollectionWritesRetainOwnershipAndReferencesUseTheSchemaAddress() {
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("shop")
+            val target = root.create("target")
+            val merchant = target.addComponent<Merchant>()
+            val beacon = root.addComponent<Beacon>()
+            val events = mutableListOf<Boolean>()
+            scene.onChanged.register { if (it is SceneChangedEvent.Component) events += it.replicate }
+            val items = merchant.items
+            merchant[Merchant::items].setLocal(mutableListOf("second"))
+            assertFailsWith<IllegalStateException> { items.add("stale") }
+            merchant.items.add("third")
+            val stock = merchant.stock.getValue("food").single()
+            stock[Stock::count].setLocal(4)
+            assertEquals(4, stock.count)
+            stock.count++
+            beacon[Beacon::target].setLocal(target)
+            beacon[Beacon::merchant].setLocal(merchant)
+            assertSame(target, beacon.target)
+            assertSame(merchant, beacon.merchant)
+            assertEquals(listOf(false, true, false, true, false, false), events)
         }
     }
 

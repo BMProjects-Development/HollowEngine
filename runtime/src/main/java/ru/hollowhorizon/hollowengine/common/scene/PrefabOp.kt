@@ -2,11 +2,9 @@
 
 package ru.hollowhorizon.hollowengine.common.scene
 
-import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
-import kotlinx.serialization.builtins.ListSerializer
 import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import java.util.*
@@ -72,10 +70,6 @@ data class PrefabDiagnostic(
     val kind: PrefabDiagnosticKind,
     val message: String,
 )
-
-internal val prefabOpListSerializer: KSerializer<List<PrefabOp>> by lazy {
-    ListSerializer(PrefabOp.serializer())
-}
 
 internal val PrefabOp.targetPath: List<String>
     get() = when (this) {

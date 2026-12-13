@@ -20,7 +20,7 @@ import java.util.*
 
 internal val ENTITY_SCENE_ROOT_ID: UUID = UUID(0L, 1L)
 
-internal class SceneTransfer(val tree: CompoundTag, val variant: SceneWorldVariant?, val unresolved: CompoundTag?)
+internal class SceneTransfer(val name: String, val prefab: ScenePrefab, val variant: SceneWorldVariant?, val unresolved: CompoundTag?)
 
 /**
  * Everything attached to one entity, under one owner:
@@ -91,7 +91,7 @@ class HollowAttachments internal constructor(entity: Entity) {
 
     internal fun transferScene() = sceneObjectOrNull?.let { root ->
         SceneTransfer(
-            SceneTreeData.writeNode(root, ComponentProjection.TRANSFER),
+            root.name, ScenePrefab.branch(root, ComponentProjection.TRANSFER),
             root.worldVariant,
             root.scene.extensionOrNull<SceneWorldState>()?.unresolved(root),
         )
@@ -107,7 +107,8 @@ class HollowAttachments internal constructor(entity: Entity) {
             root.rename(if (entity is WorldObjectEntity) "object" else "model")
         }
         root.scene.extension(::SceneWorldState).load(root, transfer?.unresolved ?: CompoundTag())
-        SceneTreeData.apply(root, transfer?.tree ?: CompoundTag(), syncOnly = false)
+        transfer?.let { if (root.name != it.name) root.rename(it.name) }
+        PrefabOverrides.replace(root, transfer?.prefab ?: ScenePrefab.empty())
     }
 
     internal fun nextSceneEditSequence(): Int =
@@ -122,7 +123,7 @@ class HollowAttachments internal constructor(entity: Entity) {
 
     internal fun receiveSyncedScene(data: SceneSyncUpdate?, revision: Int) {
         if (data == null && sceneObjectOrNull == null) return
-        val update = data ?: SceneSyncUpdate(CompoundTag())
+        val update = data ?: SceneSyncUpdate(nodes = emptyList())
         val guard = sceneSyncGuard
         applySceneUpdate(if (guard == null) update else guard.receiveSync(update, revision) ?: return)
     }
@@ -132,9 +133,8 @@ class HollowAttachments internal constructor(entity: Entity) {
     }
 
     internal fun applySceneUpdate(update: SceneSyncUpdate) {
-        update.tree?.let { SceneTreeData.apply(sceneObject, it, syncOnly = true) }
-        sceneObjectOrNull?.let(update::applyFields)
-        if (update.tree != null) (entity as? WorldObjectEntity)?.onComponentsChanged()
+        update.applyTo(sceneObject)
+        if (update.nodes != null) (entity as? WorldObjectEntity)?.onComponentsChanged()
     }
 
     /** The script storage, or null when nothing has ever been written to it. Creates nothing. */

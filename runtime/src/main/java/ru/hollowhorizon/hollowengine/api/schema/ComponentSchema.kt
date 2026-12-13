@@ -40,7 +40,12 @@ fun interface SchemaValues {
 
 interface SchemaBinding {
     fun checkAccess() = Unit
-    fun write(index: Int, value: Any?)
+    fun write(index: Int, value: Any?, replicate: Boolean = true)
+}
+
+internal fun GeneratedAccess.setLocal(index: Int, value: Any?) {
+    val binding = heBinding()
+    if (binding == null) heWrite(index, value) else binding.write(index, value, replicate = false)
 }
 
 fun readFieldValue(owner: GeneratedAccess, value: Any?): Any? {

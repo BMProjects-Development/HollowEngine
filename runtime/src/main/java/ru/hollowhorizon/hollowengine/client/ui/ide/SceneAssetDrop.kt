@@ -114,7 +114,7 @@ internal object SceneAssetDrop {
         while (owner.children.any { it.name == name }) {
             name = "$preferred (${suffix++})"
         }
-        val tag = SceneTreeData.branchTag(name = name, base = reference)
+        val tag = ScenePrefab.of(base = reference)
         return SceneEdit.Branch(owner.address, name, null, tag)
     }
 

@@ -8,7 +8,7 @@ import ru.hollowhorizon.hollowengine.api.schema.detached
 /** Nested containers and element cells notify the owning schema field. Removing a branch invalidates its handles. */
 internal class CollectionOwner(
     private val validate: () -> Unit,
-    val changed: () -> Unit,
+    private val onChanged: (Boolean) -> Unit,
 ) {
     private var attached = true
 
@@ -17,7 +17,9 @@ internal class CollectionOwner(
         validate()
     }
 
-    private fun child() = CollectionOwner(::checkWrite, changed)
+    fun changed(replicate: Boolean = true) = onChanged(replicate)
+
+    private fun child() = CollectionOwner(::checkWrite, onChanged)
 
     fun own(value: Any?): Any? = when (value) {
         is List<*> -> FieldList(child(), value)
@@ -53,14 +55,14 @@ internal class CollectionOwner(
         override val scope: CollectionOwner,
         val value: GeneratedData,
     ) : SchemaBinding, Container {
-        override fun write(index: Int, value: Any?) {
+        override fun write(index: Int, value: Any?, replicate: Boolean) {
             scope.checkWrite()
             val old = this.value.heRead(index)
             if (old == value) return
             val next = scope.own(value)
             scope.release(old)
             this.value.heWrite(index, next)
-            scope.changed()
+            scope.changed(replicate)
         }
     }
 

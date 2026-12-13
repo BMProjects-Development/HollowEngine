@@ -40,9 +40,9 @@ class JointLimitAxesTests {
         val modelInstance = sceneModel(thigh)
         fun attachLimb(name: String, joint: Joint?) {
             val node = modelInstance.poseNodes.first { it.name == name }
-            node.attach(Collider(id = name, offset = Vec3f(0f, -0.2f, 0f), size = Vec3f(0.12f, 0.4f, 0.12f)), persistent = false)
-            node.attach(RigidBody(), persistent = false)
-            if (joint != null) node.attach(joint, persistent = false)
+            node.attachLocal(Collider(id = name, offset = Vec3f(0f, -0.2f, 0f), size = Vec3f(0.12f, 0.4f, 0.12f)))
+            node.attachLocal(RigidBody())
+            if (joint != null) node.attachLocal(joint)
         }
         attachLimb("thigh", null)
         val thighNode = modelInstance.poseNodes.first { it.name == "thigh" }

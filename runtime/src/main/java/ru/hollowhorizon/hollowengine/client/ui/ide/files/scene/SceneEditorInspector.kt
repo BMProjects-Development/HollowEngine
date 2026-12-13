@@ -185,7 +185,7 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                                     ?: return@ChildOfKeepPoseActions
                                 val beforeComp = owner.editComponentData(selectedComponent, false)
                                 val beforePose = owner.editPoseData()
-                                val afterPose = SceneTreeData.writePose(baked)
+                                val afterPose = SceneTransformSerializer.writePose(baked)
                                 document.history.begin()
                                 try {
                                     document.edit(

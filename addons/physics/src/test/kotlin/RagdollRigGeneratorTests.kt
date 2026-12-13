@@ -91,10 +91,8 @@ class RagdollRigGeneratorTests {
                     val def = poseNode.modelSource as? NodeDefinition ?: return@forEach
                     val mesh = def.mesh ?: return@forEach
                     mesh.primitives.forEachIndexed { idx, _ ->
-                        poseNode.attach(
-                            MeshComponent(MeshSource.Asset(assetId, poseNode.poseName, idx)),
-                            persistent = false
-                        )
+                        poseNode.attachLocal(
+                            MeshComponent(MeshSource.Asset(assetId, poseNode.poseName, idx)))
                     }
                 }
                 block(byName, RagdollSceneGenerator.generate(owner))
@@ -159,10 +157,8 @@ class RagdollRigGeneratorTests {
                     val def = poseNode.modelSource as? NodeDefinition ?: return@forEach
                     val mesh = def.mesh ?: return@forEach
                     mesh.primitives.forEachIndexed { idx, _ ->
-                        poseNode.attach(
-                            MeshComponent(MeshSource.Asset(assetId, poseNode.poseName, idx)),
-                            persistent = false
-                        )
+                        poseNode.attachLocal(
+                            MeshComponent(MeshSource.Asset(assetId, poseNode.poseName, idx)))
                     }
                 }
                 val leftNode = byName.getValue("LeftLeg")
@@ -171,8 +167,8 @@ class RagdollRigGeneratorTests {
                     parent = bodyNode,
                     limits = JointLimits.hinge(-130f, 0f)
                 )
-                leftNode.attach(RigidBody(), persistent = false)
-                leftNode.attach(knee, persistent = false)
+                leftNode.attachLocal(RigidBody())
+                leftNode.attachLocal(knee)
 
                 val generated = RagdollSceneGenerator.generate(owner)
                 assertTrue(
@@ -206,19 +202,19 @@ class RagdollRigGeneratorTests {
                 val root = scene.create("doll")
                 val torso = root.create("torso").apply {
                     localTransform.translate(0f, 1f, 0f)
-                    attach(MeshComponent(MeshSource.Procedural(BuiltInMeshIds.CUBE.toString())), persistent = false)
+                    attachLocal(MeshComponent(MeshSource.Procedural(BuiltInMeshIds.CUBE.toString())))
                 }
                 val head = torso.create("head").apply {
                     localTransform.translate(0f, 0.8f, 0f)
-                    attach(MeshComponent(MeshSource.Procedural(BuiltInMeshIds.SPHERE.toString())), persistent = false)
+                    attachLocal(MeshComponent(MeshSource.Procedural(BuiltInMeshIds.SPHERE.toString())))
                 }
                 val limb = torso.create("arm").apply {
                     localTransform.translate(0.7f, 0f, 0f)
-                    attach(MeshComponent(MeshSource.Procedural(BuiltInMeshIds.CYLINDER.toString())), persistent = false)
+                    attachLocal(MeshComponent(MeshSource.Procedural(BuiltInMeshIds.CYLINDER.toString())))
                 }
                 val foil = head.create("visor").apply {
                     localTransform.translate(0f, 0f, 0.5f)
-                    attach(MeshComponent(MeshSource.Procedural(BuiltInMeshIds.PLANE.toString())), persistent = false)
+                    attachLocal(MeshComponent(MeshSource.Procedural(BuiltInMeshIds.PLANE.toString())))
                 }
 
                 val generated = RagdollSceneGenerator.generate(root)

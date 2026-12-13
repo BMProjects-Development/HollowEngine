@@ -30,7 +30,9 @@ class WorldObjectIndexTest {
         val index = WorldObjectIndex(file)
         val entityNbt = CompoundTag().apply {
             putString("CustomName", "Mug")
-            put("SceneTree", CompoundTag().apply { putString("base", "hollowengine:prefabs/mug.prefab") })
+            put("HollowEngine", CompoundTag().apply {
+                put("scene", CompoundTag().apply { putString("prefab", "hollowengine:prefabs/mug.prefab") })
+            })
         }
         val registered = index.register(record, entityNbt)
         assertEquals("tavern:mug", registered.id)

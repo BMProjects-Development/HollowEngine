@@ -128,7 +128,7 @@ internal class SceneWorldVariant private constructor(val id: String, val documen
                 patch(prefab, root, node, edit)
             } else PrefabOpEditor.applySceneEdit(prefab, root, edit)
             if (syncOnly && edit is SceneEdit.Branch && edit.after != null &&
-                !SceneTreeData.readPayload(edit.after).ops.all(::allowed)) return false
+                !edit.after.ops.all(::allowed)) return false
             val version = try {
                 publish(next)
             } catch (failure: Exception) {

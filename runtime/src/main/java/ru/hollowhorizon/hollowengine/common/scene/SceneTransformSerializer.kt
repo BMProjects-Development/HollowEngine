@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import net.minecraft.nbt.CompoundTag
+import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encoding.Decoder
@@ -12,6 +14,12 @@ import kotlin.math.abs
 
 /** The saved and network representation of a node's local transform. */
 internal object SceneTransformSerializer : KSerializer<TrsTransformF> {
+    fun writePose(transform: TrsTransformF): CompoundTag =
+        NBTFormat.omittingDefaults.serialize(this, transform) as CompoundTag
+
+    fun readPose(tag: CompoundTag, destination: TrsTransformF = TrsTransformF()): TrsTransformF? =
+        runCatching { NBTFormat.deserialize(this, tag) }.getOrNull()?.copyValidatedPoseTo(destination)
+
     @Serializable
     private data class Fields(
         val position: Vec3f = Vec3f.ZERO,

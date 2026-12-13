@@ -38,6 +38,10 @@ class SceneNodeScriptCompilationTest {
                 @Persistent @Syncable @SerialName("balance") var money = 1
                 @Local val scratch = Any()
                 money += 2
+                AnimatorComponent().let { animator ->
+                    animator[AnimatorComponent::animator].setLocal("test:sample.animator")
+                    check(animator.animator == "test:sample.animator")
+                }
             """.trimIndent()
             ).getOrThrow()
             Scene(SceneContext.SERVER).use { scene ->

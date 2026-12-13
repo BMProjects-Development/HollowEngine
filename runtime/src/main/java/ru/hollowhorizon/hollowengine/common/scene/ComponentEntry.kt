@@ -10,7 +10,6 @@ internal class ComponentEntry(
     val store: SceneComponentStore,
     initial: Any,
     var enabled: Boolean,
-    val persistent: Boolean,
     val unknown: Boolean,
 ) : ComponentHandle {
     var data = initial

@@ -179,7 +179,7 @@ object ModelPrefabImporter {
             ops += PrefabOp.AddNode(
                 parent = parentPath,
                 name = segment,
-                pose = SceneTreeData.writePose(definition.baseTransform),
+                pose = SceneTransformSerializer.writePose(definition.baseTransform),
                 enabled = definition.visible,
             )
             for ((componentId, component) in defaultComponentsFor(assetId, definition)) {

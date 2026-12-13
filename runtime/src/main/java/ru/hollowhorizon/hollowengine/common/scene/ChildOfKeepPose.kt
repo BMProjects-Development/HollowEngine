@@ -107,8 +107,8 @@ object ChildOfKeepPose {
      */
     fun applyAttachKeepingPose(node: SceneObject, componentId: UUID, targetAddress: SceneAddress): ChildOf? {
         val computed = computeAttachOffsets(node, targetAddress) ?: return null
-        node.setComponent(componentId, computed, persist = true)
-        node.setComponentEnabled(componentId, true, persist = true)
+        node.setComponent(componentId, computed)
+        node.setComponentEnabled(componentId, true)
         SceneConstraintSolver.evaluate(node)
         return computed
     }
@@ -131,7 +131,7 @@ object ChildOfKeepPose {
      */
     fun applyDetachKeepingPose(node: SceneObject, componentId: UUID): TrsTransformF? {
         val baked = computeDetachLocalTransform(node) ?: return null
-        node.setComponentEnabled(componentId, false, persist = true)
+        node.setComponentEnabled(componentId, false)
         node.localTransform.set(baked)
         SceneConstraintSolver.evaluate(node)
         return baked
@@ -153,7 +153,7 @@ object ChildOfKeepPose {
         if (remove) {
             root.detach(componentId)
         } else {
-            root.setComponentEnabled(componentId, false, persist = true)
+            root.setComponentEnabled(componentId, false)
         }
         root.localTransform.set(localRemaining)
         relocateHost(translationDelta)

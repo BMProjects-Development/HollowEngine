@@ -638,12 +638,12 @@ class CrossSceneConstraintTest {
                 assertEquals(1.5f, propRoot.localTransform.translation.y, 1e-4f)
 
                 val beforeDisable = posedNotifications
-                propRoot.setComponentEnabled(childOfId, false, persist = true)
+                propRoot.setComponentEnabled(childOfId, false)
                 assertEquals(0f, propRoot.localTransform.translation.x, 1e-4f)
                 assertEquals(0.25f, propRoot.localTransform.translation.y, 1e-4f)
                 assertTrue(posedNotifications > beforeDisable)
 
-                propRoot.setComponentEnabled(childOfId, true, persist = true)
+                propRoot.setComponentEnabled(childOfId, true)
                 assertEquals(2.5f, propRoot.localTransform.translation.x, 1e-4f)
 
                 val beforeDetach = posedNotifications

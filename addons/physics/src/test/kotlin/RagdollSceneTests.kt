@@ -91,13 +91,13 @@ class RagdollSceneTests {
         val target = instance.poseTarget()
 
         for (node in instance.poseNodes) {
-            node.attach(Collider(id = "body", size = Vec3f(0.2f, 0.3f, 0.2f)), persistent = false)
-            node.attach(RigidBody(), persistent = false)
+            node.attachLocal(Collider(id = "body", size = Vec3f(0.2f, 0.3f, 0.2f)))
+            node.attachLocal(RigidBody())
         }
         val leftArmNode = target.node(SceneAddress.self("torso", "arm#2"))!!
         val leftHandNode = target.node(SceneAddress.self("torso", "arm#2", "hand"))!!
         val rightHandNode = target.node(SceneAddress.self("torso", "arm", "hand"))!!
-        leftHandNode.attach(Joint(parent = leftArmNode), persistent = false)
+        leftHandNode.attachLocal(Joint(parent = leftArmNode))
 
         val plan = requireNotNull(RagdollPlan.build(target, RagdollStateSpec(), target.mask(BoneMask.full())))
         val leftHandBone = plan.bones.single { it.nodeIndex == leftHandNode.poseIndex }
@@ -148,7 +148,7 @@ class RagdollSceneTests {
                 val owner = scene.create("owner")
                 val instance = ModelSceneInstance.create(owner, "model", model)
                 val meshNode = instance.poseNodes.single { it.poseName == "mesh" }
-                meshNode.attach(MeshComponent(MeshSource.Asset(assetId, "mesh", 0)), persistent = false)
+                meshNode.attachLocal(MeshComponent(MeshSource.Asset(assetId, "mesh", 0)))
 
                 val armNode = instance.poseNodes.single { it.poseName == "arm" }
                 val generated = RagdollSceneGenerator.generate(owner)

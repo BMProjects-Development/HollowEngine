@@ -67,7 +67,7 @@ object NodeScriptRuntime {
         discardOnFailure: Boolean,
     ): Boolean {
         val id = UUID.randomUUID()
-        owner.attach(NodeScriptComponent(canonicalPath, saved), id, enabled = false, persistent = true)
+        owner.attach(NodeScriptComponent(canonicalPath, saved), id, enabled = false)
         val runtime = owner.component(id) as? ServerNodeScriptRuntime
         runtime?.setInitialLaunch(entry, compiled, discardOnFailure)
         owner.setComponentEnabled(id, true)

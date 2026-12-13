@@ -35,15 +35,8 @@ internal object PrefabOpEditor {
                 if (edit.after == null) {
                     removeNode(prefab, path + edit.name)
                 } else {
-                    val payload = SceneTreeData.readPayload(edit.after)
-                    val childName = payload.name.orEmpty().ifBlank { edit.name }
-                    val pose = payload.pose?.let(SceneTreeData::writePose)
-                    val enabled = payload.enabled ?: true
-                    val childFullPath = path + childName
-                    val collected = ArrayList<PrefabOp>(1 + payload.ops.size)
-                    collected += PrefabOp.AddNode(path, childName, pose, enabled, payload.base?.location)
-                    payload.ops.mapTo(collected) { it.replacePathPrefix(emptyList(), childFullPath) }
-                    prefab.withOps(prefab.ops + collected)
+                    val branch = edit.after
+                    prefab.withOps(prefab.ops + branch.insertOps(path, edit.name))
                 }
             }
 
@@ -61,7 +54,7 @@ internal object PrefabOpEditor {
     }
 
     fun setPose(prefab: ScenePrefab, path: List<String>, pose: TrsTransformF): ScenePrefab =
-        setPoseTag(prefab, path, SceneTreeData.writePose(pose))
+        setPoseTag(prefab, path, SceneTransformSerializer.writePose(pose))
 
     private fun setPoseTag(prefab: ScenePrefab, path: List<String>, poseTag: CompoundTag): ScenePrefab =
         setOp(prefab, PrefabOp.SetPose(path, poseTag)) { it is PrefabOp.SetPose && it.path == path }
@@ -124,7 +117,7 @@ internal object PrefabOpEditor {
         pose: TrsTransformF? = null,
         enabled: Boolean = true,
     ): ScenePrefab = prefab.withOp(
-        PrefabOp.AddNode(parentPath, name, pose?.let(SceneTreeData::writePose), enabled),
+        PrefabOp.AddNode(parentPath, name, pose?.let(SceneTransformSerializer::writePose), enabled),
     )
 
     fun renameNode(

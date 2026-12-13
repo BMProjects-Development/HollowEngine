@@ -153,7 +153,7 @@ internal fun SceneObject.setSceneSourceState(source: SceneSource?, overridden: B
     resolvedDependencies = emptySet()
     sourceReady = false
     hierarchyChanged(!isImported || overridden != false)
-    if (source != null && scene.context.runsLifecycles) {
+    if (source != null && scene.context.mountsSources) {
         scene.defer {
             if (!isRemoved && !scene.isClosed && sceneSource == source) {
                 mountSceneSource()
@@ -169,7 +169,7 @@ internal fun SceneObject.reloadMountedSource() {
         reloader()
         return
     }
-    if (scene.context.runsLifecycles) {
+    if (scene.context.mountsSources) {
         mountSceneSource()
     }
 }
@@ -190,7 +190,7 @@ internal fun SceneObject.mountSceneSource() {
     val evaluated = ScenePrefabs.evaluate(targetId, collectAncestorDependencies(), scene.context.side) ?: return
     scene.loadComponents {
         val reload = sourceReady
-        if (reload) SceneTreeData.retainSourceOverrides(this)
+        if (reload) PrefabOverrides.retainSourceOverrides(this)
         PrefabEvaluator.mount(this, evaluated)
         if (reload) generateSequence(this) { it.parent }.last().let { it.worldVariant?.applyPatches(it) }
     }
@@ -228,7 +228,7 @@ internal fun SceneObject.enclosingSourceReady(): Boolean {
 private fun SceneObject.clearPrefabSourceContents(failures: SceneFailures) {
     val mount = sourceMount ?: return
     for (child in mount.imported.toList()) {
-        if (!child.isRemoved) child.removeChildInMutation(failures)
+        if (!child.isRemoved) child.removeInternal(failures)
     }
     mount.imported.clear()
     for ((owner, id) in mount.defaults.toList()) {
@@ -266,10 +266,10 @@ internal class PrefabPlacementIndex(ops: List<PrefabOp>) {
         for (op in ops) when (op) {
             is PrefabOp.AddNode -> {
                 val path = op.parent + op.name
-                op.pose?.let(SceneTreeData::readPose)?.let { poses[path] = it }
+                op.pose?.let(SceneTransformSerializer::readPose)?.let { poses[path] = it }
                 if (!op.enabled) switches[path] = false
             }
-            is PrefabOp.SetPose -> SceneTreeData.readPose(op.pose)?.let { poses[op.path] = it }
+            is PrefabOp.SetPose -> SceneTransformSerializer.readPose(op.pose)?.let { poses[op.path] = it }
             is PrefabOp.SetEnabled -> switches[op.path] = op.enabled
             else -> Unit
         }

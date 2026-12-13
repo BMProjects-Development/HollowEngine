@@ -1,0 +1,246 @@
+package ru.hollowhorizon.hollowengine.common.scene
+
+import net.minecraft.nbt.CompoundTag
+import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import java.util.*
+
+private sealed interface TargetResolution {
+    data class Found(val node: SceneObject) : TargetResolution
+    data class Deferred(val mount: SceneObject, val mountPath: List<String>) : TargetResolution
+    data object Missing : TargetResolution
+}
+
+internal object PrefabOverrides {
+    fun captureOps(
+        owner: SceneObject,
+        projection: ComponentProjection = ComponentProjection.CONFIGURATION,
+    ): List<PrefabOp> = buildList {
+        val reload = projection == ComponentProjection.RELOAD
+        val syncOnly = projection == ComponentProjection.NETWORK
+        fun capture(node: SceneObject, path: List<String>) {
+            val isRoot = node === owner
+            if (!node.isImported) {
+                if (!isRoot) {
+                    val poseTag = node.poseOverride()?.let(SceneTransformSerializer::writePose)
+                    this += PrefabOp.AddNode(path.dropLast(1), node.name, poseTag, node.enabled, node.sceneSource?.location)
+                }
+            } else if (!isRoot) {
+                node.poseOverride()?.let {
+                    this += PrefabOp.SetPose(path, SceneTransformSerializer.writePose(it))
+                }
+                if (node.enabled != node.defaultEnabled) this += PrefabOp.SetEnabled(path, node.enabled)
+                if (node.isSceneSourceOverridden) this += PrefabOp.SetSource(path, node.sceneSource?.location)
+            }
+
+            if (!isRoot || !reload) {
+                for (removedId in node.removedDefaults.orEmpty()) {
+                    if (!syncOnly || node.defaultComponentEntry(removedId)?.value?.let(SceneComponentData::synced) != false) {
+                        this += PrefabOp.RemoveComponent(path, removedId)
+                    }
+                }
+                for ((compId, value) in node.components) {
+                    if (reload && value is Component && node.defaultComponentEntry(compId) != null) continue
+                    if (projection != ComponentProjection.TRANSFER && node.isUnchangedDefault(compId, value)) continue
+                    val encoded = if (syncOnly) SceneComponentData.network(node, compId)
+                    else SceneComponentData.encode(value, node.componentEnabled(compId), projection)
+                    if (encoded != null) this += PrefabOp.SetComponent(path, compId, encoded)
+                }
+            }
+
+            node.unresolvedOps?.forEach { deferred ->
+                filterOpForSync(deferred, syncOnly)?.let { this += it.replacePathPrefix(emptyList(), path) }
+            }
+            if (!reload && !node.isImported && node.sceneSource != null && !node.sourceReady) {
+                node.pendingSourceOps?.forEach { pending ->
+                    filterOpForSync(pending, syncOnly)?.let { this += it.replacePathPrefix(emptyList(), path) }
+                }
+            }
+
+            for (child in node.children) {
+                if (isRoot && reload && !child.isImported) continue
+                capture(child, path + child.name)
+            }
+        }
+        capture(owner, emptyList())
+    }
+
+    /** Reconcile an editor mirror or a transferred branch without recreating matching live instances. */
+    fun replace(root: SceneObject, prefab: ScenePrefab) = root.scene.loadComponents {
+        val byPath = prefab.ops.groupBy { it.targetPath }.toMutableMap()
+        fun visit(node: SceneObject, path: List<String>, source: String?) {
+            val changes = byPath.remove(path).orEmpty()
+            node.unresolvedOps = null
+            if (!node.isSynthetic) {
+                val override = changes.filterIsInstance<PrefabOp.SetSource>().lastOrNull()
+                when {
+                    override != null -> node.setSceneSourceOverride(override.source?.let(::SceneSource))
+                    node.isImported -> node.resetSceneSourceOverride()
+                    else -> node.setSceneSource(source?.let(::SceneSource))
+                }
+                if (node.sceneSource != null && !node.sourceReady) node.mountSceneSource()
+            }
+            node.localTransform.set(prefab.placements.poses[path] ?: node.baseTransform())
+            node.enabled = prefab.placements.switches[path] ?: node.defaultEnabled
+            val data = CompoundTag()
+            val removals = linkedSetOf<UUID>()
+            val children = linkedMapOf<String, PrefabOp.AddNode>()
+            for (op in changes) when (op) {
+                is PrefabOp.AddNode -> children[op.name] = op
+                is PrefabOp.SetComponent -> {
+                    removals.remove(op.id)
+                    data.put(op.id.toString(), op.component)
+                }
+                is PrefabOp.RemoveComponent -> {
+                    data.remove(op.id.toString())
+                    removals += op.id
+                }
+                else -> Unit
+            }
+            SceneComponentData.apply(node, data, syncOnly = false, removals)
+            node.reconcileChildren(children.keys) { child ->
+                visit(child, path + child.name, children[child.name]?.source)
+            }
+        }
+        visit(root, emptyList(), prefab.base)
+        if (byPath.isNotEmpty()) {
+            root.unresolvedOps = prefab.ops.filter { it.targetPath in byPath }
+            applyDeferredOverrides(root, syncOnly = false)
+        }
+        if (!root.scene.context.preserveUnresolvedBindings && SceneBindingsLifecycle.areResourcesLoaded(root.scene.context.side)) {
+            SceneBindingCleanup.cleanupBranch(root, log = true)
+        }
+    }
+
+    internal fun retainSourceOverrides(owner: SceneObject) {
+        if (!owner.sourceReady) return
+        val captured = captureOps(owner, projection = ComponentProjection.RELOAD)
+        owner.unresolvedOps = captured.takeIf { it.isNotEmpty() }
+        owner.deferredSyncOnly = false
+        owner.sourceReady = false
+    }
+
+    internal fun applyDeferredOverrides(
+        owner: SceneObject,
+        syncOnly: Boolean,
+        logDropped: Boolean = true,
+    ): List<String> {
+        val pending = owner.unresolvedOps ?: return emptyList()
+        val remaining = ArrayList<PrefabOp>()
+        val droppedPaths = ArrayList<String>()
+        val authoredByPath = HashMap<List<String>, SceneObject>().apply { put(emptyList(), owner) }
+        val deferredAuthored = HashSet<List<String>>()
+        var nextIndex = 0
+        try {
+            while (nextIndex < pending.size) {
+                val op = pending[nextIndex]
+                val targetPath = op.targetPath
+                when (val walk = resolveTarget(owner, targetPath, authoredByPath, deferredAuthored)) {
+                    is TargetResolution.Deferred -> {
+                        if (walk.mount === owner) remaining += op
+                        else walk.mount.unresolvedOps = walk.mount.unresolvedOps.orEmpty() + op.replacePathPrefix(walk.mountPath, emptyList())
+                        if (op is PrefabOp.AddNode) deferredAuthored += targetPath + op.name
+                    }
+                    TargetResolution.Missing -> {
+                        if (owner.sourceReady) droppedPaths += formatOverridePath(targetPath) else remaining += op
+                    }
+                    is TargetResolution.Found -> applySingleDeferredOp(walk.node, op, syncOnly, authoredByPath)
+                }
+                nextIndex++
+            }
+        } finally {
+            while (nextIndex < pending.size) remaining += pending[nextIndex++]
+            owner.unresolvedOps = remaining.takeIf { it.isNotEmpty() }
+            if (logDropped) warnDropped(owner.name, droppedPaths)
+        }
+        return droppedPaths
+    }
+
+    private fun applySingleDeferredOp(
+        target: SceneObject,
+        op: PrefabOp,
+        syncOnly: Boolean,
+        authoredByPath: MutableMap<List<String>, SceneObject>,
+    ) {
+        when (op) {
+            is PrefabOp.AddNode -> {
+                if (op.name.isBlank()) return
+                val child = target.child(op.name)?.takeUnless { it.isImported }
+                    ?: target.create(PrefabOpApplier.uniqueChildName(target, op.name))
+                applyAuthoredPlacement(child, op)
+                if (child.sceneSource != null && !child.sourceReady) child.mountSceneSource()
+                authoredByPath[op.parent + child.name] = child
+            }
+            is PrefabOp.SetPose -> SceneTransformSerializer.readPose(op.pose)?.let { applyNodePlacement(target, it, enabled = null, clearPoseIfMissing = false) }
+            is PrefabOp.SetEnabled -> target.enabled = op.enabled
+            is PrefabOp.SetSource -> {
+                val src = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
+                if (!target.isSynthetic) target.setSceneSourceOverride(src)
+            }
+            is PrefabOp.SetComponent -> {
+                if (!SceneComponentData.set(target, op.id, op.component, syncOnly, replace = true) && !syncOnly && target.component(op.id) == null) {
+                    SceneComponentData.restoreUnknown(target, op.id, op.component)
+                }
+            }
+            is PrefabOp.RemoveComponent -> {
+                if (!syncOnly || target.defaultComponentEntry(op.id)?.value?.let(SceneComponentData::synced) != false) target.detach(op.id)
+            }
+        }
+    }
+
+    private fun applyAuthoredPlacement(node: SceneObject, op: PrefabOp.AddNode) {
+        applyNodePlacement(node, op.pose?.let(SceneTransformSerializer::readPose), op.enabled, clearPoseIfMissing = true)
+        val source = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
+        if (!node.isSynthetic && node.sceneSource != source) node.setSceneSource(source)
+    }
+
+    private fun applyNodePlacement(node: SceneObject, pose: TrsTransformF?, enabled: Boolean?, clearPoseIfMissing: Boolean) {
+        if (pose != null || clearPoseIfMissing) node.localTransform.set(pose ?: node.baseTransform())
+        if (enabled != null) node.enabled = enabled
+    }
+
+    private fun resolveTarget(
+        root: SceneObject,
+        path: List<String>,
+        authoredByPath: Map<List<String>, SceneObject>,
+        deferredAuthoredPaths: Set<List<String>>,
+    ): TargetResolution {
+        var current = root
+        var lastMount: SceneObject? = if (root.sceneSource != null && !root.sourceReady) root else null
+        var lastMountLen = 0
+        for (i in path.indices) {
+            val prefix = path.subList(0, i + 1)
+            val next = authoredByPath[prefix] ?: current.child(path[i])
+            if (next == null) {
+                return when {
+                    prefix in deferredAuthoredPaths && lastMount != null -> TargetResolution.Deferred(lastMount, path.subList(0, lastMountLen))
+                    current.sceneSource != null && !current.sourceReady -> TargetResolution.Deferred(current, path.subList(0, i))
+                    lastMount != null && !current.enclosingSourceReady() -> TargetResolution.Deferred(lastMount, path.subList(0, lastMountLen))
+                    else -> TargetResolution.Missing
+                }
+            }
+            current = next
+            if (current.sceneSource != null && !current.sourceReady) {
+                lastMount = current
+                lastMountLen = i + 1
+            }
+        }
+        return TargetResolution.Found(current)
+    }
+
+    private fun filterOpForSync(op: PrefabOp, syncOnly: Boolean): PrefabOp? =
+        if (syncOnly && op is PrefabOp.SetComponent) {
+            SceneComponentData.forNetwork(op.component)?.let { op.copy(component = it) }
+        } else op
+
+    private fun warnDropped(ownerName: String, droppedPaths: List<String>) {
+        if (droppedPaths.isEmpty()) return
+        HollowEngine.LOGGER.warn(
+            "Dropping {} unresolved override(s) under '{}': target node(s) no longer exist [{}]",
+            droppedPaths.size, ownerName, droppedPaths.joinToString(", "),
+        )
+    }
+
+    internal fun formatOverridePath(path: List<String>): String = path.joinToString("/")
+
+}

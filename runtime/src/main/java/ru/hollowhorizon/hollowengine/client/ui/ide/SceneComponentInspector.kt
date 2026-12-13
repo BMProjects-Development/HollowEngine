@@ -227,7 +227,7 @@ internal fun sceneNodeInspector(
             setCompositionOf(next.position, eulerRotationXyz(next.rotation), next.scale)
         }.copyValidatedPoseTo(TrsTransformF()) ?: return
         change(
-            SceneEdit.Pose(node.address, node.editPoseData(), SceneTreeData.writePose(normalized)),
+            SceneEdit.Pose(node.address, node.editPoseData(), SceneTransformSerializer.writePose(normalized)),
             "$key/pose:$mergeSuffix",
         )
     }

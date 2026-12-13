@@ -175,7 +175,7 @@ object SceneBindingCleanup {
     private fun cleanupOverrides(node: SceneObject, side: LogicalSide, collector: Collector) {
         val pending = node.unresolvedOps ?: return
         if (node.sourceReady) {
-            val dropped = SceneTreeData.applyDeferredOverrides(node, node.deferredSyncOnly, logDropped = false)
+            val dropped = PrefabOverrides.applyDeferredOverrides(node, node.deferredSyncOnly, logDropped = false)
             for (pathLabel in dropped) {
                 val ownerLabel = node.sceneSource?.location ?: node.name
                 collector.recordOverride("$ownerLabel -> $pathLabel")
@@ -203,7 +203,7 @@ object SceneBindingCleanup {
 
     private fun describeOverride(node: SceneObject, path: List<String>): String {
         val ownerLabel = node.sceneSource?.location ?: node.name
-        val pathLabel = SceneTreeData.formatOverridePath(path).ifEmpty { "<root>" }
+        val pathLabel = PrefabOverrides.formatOverridePath(path).ifEmpty { "<root>" }
         return "$ownerLabel -> $pathLabel"
     }
 

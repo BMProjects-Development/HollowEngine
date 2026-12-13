@@ -123,7 +123,7 @@ internal class SceneAnimationHost(
             }
         }
 
-        val rootAnimators = prefabDocument.root.persistentComponents().values.filterIsInstance<AnimatorComponent>()
+        val rootAnimators = prefabDocument.root.components.values.filterIsInstance<AnimatorComponent>()
         for (component in rootAnimators) {
             val referenced =
                 component.animator.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let(AnimatorAssets::get)
@@ -165,7 +165,7 @@ internal class SceneAnimationHost(
             ?: AnimationFormat.write(AnimationAsset(duration = 5f))
 
         val doc = HollowIdeAnimationDocument(bytes, locked = option.filePath == null, history = prefabDocument.history)
-        val nextSession = AnimationTimelineSession(doc, selfIdProvider = { option.animId }) { preview.displayRoot(prefabDocument.root) }.apply {
+        val nextSession = AnimationTimelineSession(doc, selfIdProvider = { option.animId }) { preview.previewRoot }.apply {
             onPick = { pick ->
                 playbackPick = if (pick is AnimationPick.Playback) pick.pick else null
                 clipPickId = if (pick is AnimationPick.Clip) pick.id else null
@@ -216,7 +216,7 @@ internal class SceneAnimationHost(
         AnimationAssets.put(animId, initial)
 
         val existingEntry =
-            prefabDocument.root.persistentComponents().entries.firstOrNull { it.value is AnimatorComponent }
+            prefabDocument.root.components.entries.firstOrNull { it.value is AnimatorComponent }
         val compId = existingEntry?.key ?: UUID.randomUUID()
         val existingAnimator = existingEntry?.value as? AnimatorComponent
         val animatorPath = existingAnimator?.animator?.takeIf(String::isNotBlank)
@@ -300,7 +300,7 @@ internal class SceneAnimationHost(
         val node = selectedAddress?.let(prefabDocument.root.scene::resolve)
         val path = if (node == null || node === prefabDocument.root) emptyList()
         else PrefabOpEditor.relativePath(prefabDocument.root, node)
-        val componentIds = node?.persistentComponents()?.keys.orEmpty()
+        val componentIds = node?.components?.keys.orEmpty()
         val entries = componentIds.map { AnimationComponentKey(path, it) }
         val activeId = selectedComponent ?: node?.let(VfxBranch::settingsBinding)
         val pickedKey =
@@ -314,7 +314,7 @@ internal class SceneAnimationHost(
         if (activeSession.timeline.isPlaying && deltaSeconds > 0f) {
             activeSession.timeline.onUpdate(deltaSeconds)
         }
-        val displayRoot = preview.displayRoot(prefabDocument.root)
+        val displayRoot = preview.previewRoot ?: return
         if (displayRoot.isRemoved || displayRoot.scene.isClosed) return
         if (boundPreviewRoot !== displayRoot) {
             detachPreviewAnimator()

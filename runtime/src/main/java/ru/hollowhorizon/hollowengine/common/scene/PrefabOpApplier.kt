@@ -24,7 +24,7 @@ internal object PrefabOpApplier {
         mount.defaults.removeAll(staleComponents)
         if (owner.sourceReady) {
             if (!owner.isSceneSourceOverridden) owner.pendingSourceOps?.let { ops -> applyDefaultOps(owner, ops) }
-            SceneTreeData.applyDeferredOverrides(owner, owner.deferredSyncOnly)
+            PrefabOverrides.applyDeferredOverrides(owner, owner.deferredSyncOnly)
             owner.deferredSyncOnly = false
         }
     }
@@ -92,14 +92,14 @@ internal object PrefabOpApplier {
                         ?: continue
                     val child = parent.child(op.name)?.takeUnless { it.isImported }
                         ?: parent.create(uniqueChildName(parent, op.name))
-                    op.pose?.let { SceneTreeData.readPose(it)?.let(child.localTransform::set) }
+                    op.pose?.let { SceneTransformSerializer.readPose(it)?.let(child.localTransform::set) }
                     child.enabled = op.enabled
                     op.source?.let { child.setSceneSource(SceneSource(it)) }
                 }
 
                 is PrefabOp.SetPose -> {
                     val target = resolveOrReport(owner, op.path, op, index, deferMissing, diagnostics) ?: continue
-                    val pose = SceneTreeData.readPose(op.pose) ?: continue
+                    val pose = SceneTransformSerializer.readPose(op.pose) ?: continue
                     target.localTransform.set(pose)
                 }
 
@@ -157,7 +157,7 @@ internal object PrefabOpApplier {
         for (child in sceneNode.children) {
             if (!child.isImported) continue
             val next = EvaluatedNode(source = child.defaultSceneSource?.location)
-            for ((cid, comp) in child.persistentComponents()) {
+            for ((cid, comp) in child.components) {
                 SceneComponentData.encode(comp, child.componentEnabled(cid), syncOnly = false)?.let {
                     next.components[cid] = it
                 }
@@ -180,7 +180,7 @@ internal object PrefabOpApplier {
         }
         for ((name, childEval) in node.children) {
             val child = target.child(name)?.takeIf { it.isImported } ?: target.importChild(name)
-            childEval.pose?.let { SceneTreeData.readPose(it)?.let(child.localTransform::set) }
+            childEval.pose?.let { SceneTransformSerializer.readPose(it)?.let(child.localTransform::set) }
             childEval.enabled?.let { child.enabled = it }
             val nextSource = childEval.source?.let(::SceneSource)
             val nextOps = childEval.mountedOps.takeIf { it.isNotEmpty() }?.toList()
@@ -198,7 +198,7 @@ internal object PrefabOpApplier {
         if (target !== selfRoot) {
             staleNodes.remove(target)
             mount.imported.add(target)
-            val pose = node.pose?.let(SceneTreeData::readPose)
+            val pose = node.pose?.let(SceneTransformSerializer::readPose)
             if (pose != null) target.localTransform.set(pose) else target.localTransform.setIdentity()
             target.enabled = node.enabled ?: true
 

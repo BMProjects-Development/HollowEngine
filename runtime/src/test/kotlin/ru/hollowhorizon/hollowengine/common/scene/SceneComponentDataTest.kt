@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
 import kotlinx.serialization.SerialName
 import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.api.SchemaType
@@ -80,17 +81,17 @@ class SceneComponentDataTest {
                 owner.localTransform.set(TrsTransformF().translate(0f, 2f, 0f))
                 assertEquals(SceneSource("hollowengine:vfx/soul.vfx"), owner.sceneSource)
 
-                SceneTreeData.apply(to, SceneTreeData.write(from, syncOnly = false), syncOnly = false)
+                PrefabOverrides.replace(to, ScenePrefab.branch(from, ComponentProjection.TRANSFER))
                 val copy = to.children.single()
                 assertEquals(owner.name, copy.name)
                 assertFalse(copy.isImported)
                 assertEquals(owner.sceneSource, copy.sceneSource)
                 owner.localTransform.set(TrsTransformF().set(owner.localTransform).translate(4f, 0f, 0f))
-                SceneTreeData.apply(to, SceneTreeData.write(from, syncOnly = true), syncOnly = true)
+                SceneFieldSync().baseline(from).applyTo(to)
                 assertSame(copy, to.children.single())
                 assertEquals(Vec3f(4f, 2f, 0f), copy.localTransform.translation)
                 owner.remove()
-                SceneTreeData.apply(to, SceneTreeData.write(from, syncOnly = true), syncOnly = true)
+                SceneFieldSync().baseline(from).applyTo(to)
                 assertTrue(to.children.isEmpty())
             }
         }

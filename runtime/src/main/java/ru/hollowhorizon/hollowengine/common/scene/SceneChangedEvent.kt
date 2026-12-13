@@ -25,29 +25,29 @@ sealed interface ComponentChange {
 sealed interface SceneChangedEvent : Event {
     val owner: ComponentOwner
     val scene get() = owner.scene
-    val persistent: Boolean
+    val replicate: Boolean
 
-    class Hierarchy(override val owner: ComponentOwner, override val persistent: Boolean) : SceneChangedEvent
+    class Hierarchy(override val owner: ComponentOwner, override val replicate: Boolean) : SceneChangedEvent
 
     class Transform(override val owner: SceneObject) : SceneChangedEvent {
-        override val persistent = true
+        override val replicate = true
     }
 
     class Component(
         override val owner: ComponentOwner,
         val id: UUID,
         val change: ComponentChange,
-        override val persistent: Boolean,
+        override val replicate: Boolean,
     ) : SceneChangedEvent
 
     /** Prefab removal overrides can change even when no component is attached. */
     class RemovedDefaults(override val owner: SceneObject, val ids: Set<UUID>) : SceneChangedEvent {
-        override val persistent = true
+        override val replicate = true
     }
 }
 
-internal fun ComponentOwner.hierarchyChanged(persistent: Boolean) {
-    scene.onChanged.post { SceneChangedEvent.Hierarchy(this, persistent) }
+internal fun ComponentOwner.hierarchyChanged(replicate: Boolean) {
+    scene.onChanged.post { SceneChangedEvent.Hierarchy(this, replicate) }
 }
 
 internal fun SceneObject.transformChanged() {

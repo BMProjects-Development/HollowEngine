@@ -37,10 +37,7 @@ internal object WorldSceneComponentEditor {
                 var index = 1
                 var name = "node_$index"
                 while (root.children.any { it.name == name }) name = "node_${++index}"
-                if (editNode(entity, root, name, CompoundTag().apply {
-                        putString("name", name)
-                        putBoolean("enabled", true)
-                    })) {
+                if (editNode(entity, root, name, ScenePrefab.empty())) {
                     WorldObjectScene.expand(entity.uuid.toString())
                     ownerAddress?.let {
                         WorldObjectScene.expand(WorldObjectParts.rowId(entity.uuid, it))
@@ -287,7 +284,7 @@ internal object WorldSceneComponentEditor {
                 val normalized = transform.copyValidatedPoseTo(TrsTransformF()) ?: return@SceneNodeGizmo
                 apply(
                     entity,
-                    SceneEdit.Pose(node.address, node.editPoseData(), SceneTreeData.writePose(normalized)),
+                    SceneEdit.Pose(node.address, node.editPoseData(), SceneTransformSerializer.writePose(normalized)),
                     "pose:${node.address}",
                 )
             }
@@ -337,7 +334,7 @@ internal object WorldSceneComponentEditor {
         return apply(entity, edit, mergeKey?.let { "$id/$it" }, label, recorded)
     }
 
-    private fun editNode(entity: WorldObjectEntity, parent: SceneObject, name: String, next: CompoundTag?): Boolean {
+    private fun editNode(entity: WorldObjectEntity, parent: SceneObject, name: String, next: ScenePrefab?): Boolean {
         if (parent.isRemoved) return false
         val before = parent.child(name)?.editBranchData(syncOnly = true)
         return apply(entity, SceneEdit.Branch(parent.address, name, before, next))

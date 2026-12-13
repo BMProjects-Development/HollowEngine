@@ -5,7 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import ru.hollowhorizon.hollowengine.client.history.*
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.GeneratedComponent
-import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -14,9 +14,19 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.io.ByteArrayOutputStream
 import java.util.*
 
+private object PrefabEditorContext : SceneContext {
+    override val side = LogicalSide.CLIENT
+    override val runsLifecycles = false
+    override val mountsSources = true
+
+    init {
+        ClientModelMount.ensureClientImporterProvider()
+    }
+}
+
 internal class HollowIdePrefabDocument(
     bytes: ByteArray,
-    private val context: SceneContext = ClientSceneContext(preserveUnresolvedBindings = true),
+    private val context: SceneContext = PrefabEditorContext,
 ) : HollowIdeFileDocument, UndoOwner {
     private var scene = Scene(context)
     var root = scene.create("prefab")

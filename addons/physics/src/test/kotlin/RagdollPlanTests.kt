@@ -94,9 +94,9 @@ class RagdollPlanTests {
         val byName = instance.poseNodes.associateBy { it.name }
         val hipsNode = byName.getValue("hips")
         val chestNode = byName.getValue("chest")
-        body("hips", Vec3f(0.4f, 0.2f, 0.2f)).forEach { hipsNode.attach(it, persistent = false) }
+        body("hips", Vec3f(0.4f, 0.2f, 0.2f)).forEach { hipsNode.attachLocal(it) }
         body("chest", Vec3f(0.3f, 0.3f, 0.3f), SphereColliderShape, Joint(parent = hipsNode)).forEach {
-            chestNode.attach(it, persistent = false)
+            chestNode.attachLocal(it)
         }
         val target = instance.poseTarget()
 
@@ -164,7 +164,7 @@ class RagdollPlanTests {
         for ((boneName, components) in bones) {
             val node = requireNotNull(byName[boneName]) { "Missing bone $boneName" }
             for (component in components) {
-                node.attach(component, persistent = false)
+                node.attachLocal(component)
             }
         }
         return instance.poseTarget()

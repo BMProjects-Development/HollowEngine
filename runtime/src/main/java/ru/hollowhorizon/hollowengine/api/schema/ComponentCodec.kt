@@ -26,12 +26,13 @@ class ComponentCodec<T : Any>(
 
     override fun serialize(encoder: Encoder, value: T) = encode(encoder, value, null)
 
-    private fun encode(encoder: Encoder, value: T, selected: Set<String>?) {
+    private fun encode(encoder: Encoder, value: T, selected: Set<String>?, source: SchemaValues? = null) {
         val access = value as GeneratedAccess
         encoder.encodeStructure(descriptor) {
             fields.forEachIndexed { index, field ->
                 if (selected != null && field.key !in selected) return@forEachIndexed
-                encodeSerializableElement(descriptor, index, checkNotNull(field.codec), access.heRead(field.index))
+                val stored = if (source == null) access.heRead(field.index) else source.value(field.index)
+                encodeSerializableElement(descriptor, index, checkNotNull(field.codec), stored)
             }
         }
     }
@@ -61,10 +62,10 @@ class ComponentCodec<T : Any>(
         }, tag)
     }
 
-    fun save(value: T, selected: Set<String>): CompoundTag =
-        NBTFormat.serialize(object : SerializationStrategy<T> {
+    fun save(value: T, selected: Set<String>?, source: SchemaValues? = null, format: NBTFormat = NBTFormat): CompoundTag =
+        format.serialize(object : SerializationStrategy<T> {
             override val descriptor = this@ComponentCodec.descriptor
-            override fun serialize(encoder: Encoder, value: T) = encode(encoder, value, selected)
+            override fun serialize(encoder: Encoder, value: T) = encode(encoder, value, selected, source)
         }, value) as CompoundTag
 
     fun save(value: T): CompoundTag = NBTFormat.serialize(this, value) as CompoundTag

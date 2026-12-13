@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.scene
 import kotlinx.serialization.KSerializer
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.api.schema.SchemaValues
 import ru.hollowhorizon.hollowengine.api.schema.schema
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
@@ -31,10 +32,12 @@ internal object SceneComponentData {
     data class Value(val data: Any, val enabled: Boolean)
 
     fun write(owner: ComponentOwner, syncOnly: Boolean = false) = CompoundTag().apply {
-        for ((id, value) in owner.persistentComponents()) {
+        for ((id, value) in owner.components) {
+            if (syncOnly && owner.isLocal(id)) continue
             if (owner is SceneObject && owner.isUnchangedDefault(id, value)) continue
-            val enabled = owner.componentEnabled(id)
-            val item = encode(value, enabled, ComponentProjection.snapshot(syncOnly))
+            val item = if (syncOnly && owner is SceneObject) {
+                network(owner, id)
+            } else encode(value, owner.componentEnabled(id), ComponentProjection.snapshot(syncOnly))
             if (item != null) put(id.toString(), item)
         }
     }
@@ -55,36 +58,48 @@ internal object SceneComponentData {
     ) = owner.scene.loadComponents {
         if (owner is SceneObject) {
             owner.applyRemovedDefaults(removedDefaults) { id ->
-                !syncOnly || owner.defaultComponents?.get(id)?.value?.let(::synced) != false
+                !syncOnly || !owner.isLocal(id) && owner.defaultComponents?.get(id)?.value?.let(::synced) != false
             }
+        }
+        // Remove stale slots first so a new ID can claim a unique component type.
+        for ((id, value) in owner.components) {
+            if (syncOnly && owner.isLocal(id)) continue
+            if (syncOnly && !synced(value)) continue
+            if (tag.contains(id.toString())) continue
+            if (owner is SceneObject) {
+                if (owner.defaultComponentEntry(id) == null) owner.detachInternal(id, recordDefaultRemoval = false)
+            } else owner.detach(id)
         }
         for (key in tag.allKeys) {
             val id = runCatching { UUID.fromString(key) }.getOrNull() ?: continue
+            if (syncOnly && owner.isLocal(id)) continue
             val item = tag.getCompound(key)
             if (!set(owner, id, item, syncOnly, replace = true) && !syncOnly && owner.component(id) == null) {
                 restoreUnknown(owner, id, item)
             }
         }
-        if (owner is SceneObject) {
-            val removed = owner.removedDefaults.orEmpty()
-            for ((id, defaultEntry) in owner.defaultComponents.orEmpty()) {
-                if (id !in removed && !tag.contains(id.toString()) && (!syncOnly || synced(defaultEntry.value))) {
-                    val fresh = if (defaultEntry.value is Component) defaultEntry.value.cloneConfig() else defaultEntry.value
-                    put(owner, id, Value(fresh, defaultEntry.enabled))
+        if (owner !is SceneObject) return@loadComponents
+        for ((id, default) in owner.defaultComponents.orEmpty()) {
+            if ((syncOnly && owner.isLocal(id)) || id in owner.removedDefaults.orEmpty() || tag.contains(id.toString())) continue
+            val value = default.value
+            if (syncOnly && !synced(value)) continue
+            val current = owner.component(id)
+            if (syncOnly && current is Component && value is Component) {
+                val codec = value.schema().syncCodec
+                val data = codec.save(value)
+                codec.restore(current, data)
+                if (owner.componentEnabled(id) != default.enabled) owner.setComponentEnabled(id, default.enabled)
+                owner.componentSet.entry(id)?.let {
+                    owner.scene.extensionOrNull<SceneSyncProjection>()?.received(it, data.allKeys, structural = true)
                 }
-            }
-        }
-        for ((id, value) in owner.persistentComponents()) {
-            if (!tag.contains(id.toString()) && (!syncOnly || synced(value)) &&
-                (owner !is SceneObject || !owner.isUnchangedDefault(id, value))
-            ) {
-                if (owner is SceneObject) owner.detachInternal(id, recordDefaultRemoval = false)
-                else owner.detach(id)
+            } else if (current == null || !owner.isUnchangedDefault(id, current)) {
+                put(owner, id, Value(if (value is Component) value.cloneConfig() else value, default.enabled))
             }
         }
     }
 
     fun set(owner: ComponentOwner, id: UUID, tag: CompoundTag, syncOnly: Boolean, replace: Boolean = false): Boolean {
+        if (syncOnly && owner.isLocal(id)) return false
         val key = ResourceLocation.tryParse(tag.getString("type")) ?: return false
         val type = ComponentRegistry.ofOrNull(key) ?: return false
         if (syncOnly && !type.synced) return false
@@ -97,7 +112,7 @@ internal object SceneComponentData {
         ) {
             return false
         }
-        val component = (existing ?: type.create(owner.scene.context.side)) as Component
+        val component = (existing ?: type.create(owner.scene.context.side.takeIf { owner.scene.context.runsLifecycles })) as Component
         if (!owner.accepts(component)) return false
         val section = if (!syncOnly && tag.contains("state")) tag.getCompound("state") else null
         val codec = if (syncOnly) component.schema().syncCodec else type.codec
@@ -108,6 +123,9 @@ internal object SceneComponentData {
                 if (previous != null) owner.detach(id)
                 owner.attach(component, id, enabled)
             } else if (owner.componentEnabled(id) != enabled) owner.setComponentEnabled(id, enabled)
+            if (syncOnly && owner is SceneObject) owner.componentSet.entry(id)?.let {
+                owner.scene.extensionOrNull<SceneSyncProjection>()?.received(it, data.allKeys, structural = true)
+            }
             if (section != null) owner.scene.extensionOrNull<ComponentLoad>()?.restore(component, section)
         }
         return true
@@ -180,7 +198,16 @@ internal object SceneComponentData {
     fun encode(value: Any, enabled: Boolean, syncOnly: Boolean = false): CompoundTag? =
         encode(value, enabled, if (syncOnly) ComponentProjection.NETWORK else ComponentProjection.CONFIGURATION)
 
-    fun encode(value: Any, enabled: Boolean, projection: ComponentProjection): CompoundTag? {
+    fun network(
+        node: SceneObject, id: UUID,
+        projection: SceneSyncProjection? = node.scene.extensionOrNull(),
+    ): CompoundTag? {
+        if (node.isLocal(id)) return null
+        val entry = node.componentSet.entry(id) ?: return null
+        return encode(entry.data, projection?.enabled(entry) ?: entry.enabled, ComponentProjection.NETWORK, projection?.fields(entry))
+    }
+
+    fun encode(value: Any, enabled: Boolean, projection: ComponentProjection, source: SchemaValues? = null): CompoundTag? {
         val syncOnly = projection == ComponentProjection.NETWORK
         if (value is Unresolved) return if (syncOnly) null else value.raw.copy()
         val type = ComponentRegistry.ofOrNull(value::class) ?: return null
@@ -191,7 +218,7 @@ internal object SceneComponentData {
         val format = if (component is VfxNodeSpec) NBTFormat.omittingDefaults else NBTFormat
         return CompoundTag().apply {
             putString("type", type.id.toString())
-            val data = if (syncOnly) format.serialize(component.schema().syncCodec, component)
+            val data = if (syncOnly) component.schema().syncCodec.save(component, null, source, format)
                 else format.serialize(serializer, component)
             put("data", data)
             if (projection == ComponentProjection.TRANSFER) put("state", component.saveSection())

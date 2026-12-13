@@ -19,7 +19,7 @@ internal class SceneSyncGuard {
     fun receiveSync(state: SceneSyncUpdate, revision: Int): SceneSyncUpdate? {
         if (revision < minServerRevision || revision < (deferred.lastOrNull()?.first ?: 0)) return null
         if (inFlight) {
-            if (state.tree != null) deferred.clear()
+            if (state.nodes != null) deferred.clear()
             deferred.addLast(revision to state)
             return null
         }

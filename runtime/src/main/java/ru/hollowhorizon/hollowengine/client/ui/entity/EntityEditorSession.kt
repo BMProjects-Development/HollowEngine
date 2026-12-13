@@ -104,7 +104,7 @@ internal class EntityEditorSession(
         get() {
             sceneRevision
             val node = selectedNode
-            val sceneEntries = node.persistentComponents().entries.mapNotNull { (instanceId, value) ->
+            val sceneEntries = node.components.entries.mapNotNull { (instanceId, value) ->
                 if (value is NodeScriptComponent || value is VfxNodeSpec || SceneComponentData.isUnknown(value)) {
                     return@mapNotNull null
                 }
@@ -130,7 +130,7 @@ internal class EntityEditorSession(
             sceneRevision
             val node = selectedNode
             val isRoot = node === sceneRoot
-            val presentTypes = node.persistentComponents().values.mapTo(HashSet()) { ComponentRegistry.canonicalType(it::class) }
+            val presentTypes = node.components.values.mapTo(HashSet()) { ComponentRegistry.canonicalType(it::class) }
             val ownerType = entity?.javaClass ?: Entity::class.java
             return ComponentRegistry.map { it.value }.filter { descriptor ->
                 if (descriptor.type == NodeScriptComponent::class ||
@@ -166,7 +166,7 @@ internal class EntityEditorSession(
     fun accept(next: EntityEditorSnapshot) {
         if (next.entityId != entityId) return
         snapshot = next
-        SceneTreeData.apply(sceneRoot, next.sceneData, syncOnly = false)
+        PrefabOverrides.replace(sceneRoot, next.sceneData)
         if (resolveNode(selectedAddress) == null) selectedAddress = sceneRoot.address
         sceneRevision++
         pending = 0
@@ -241,7 +241,7 @@ internal class EntityEditorSession(
 
     fun addChildNode(parent: SceneObject = selectedNode, baseName: String = "Node"): Boolean {
         val name = nextChildName(parent, baseName)
-        val branch = SceneTreeData.branchTag(name)
+        val branch = ScenePrefab.empty()
         val edit = SceneEdit.Branch(parent.address, name, before = null, after = branch)
         if (!applySceneEdit(edit)) return false
         expandedNodes += parent.address
@@ -278,7 +278,7 @@ internal class EntityEditorSession(
         if (node.isRemoved) return false
         val normalized = pose.copyValidatedPoseTo(TrsTransformF()) ?: return false
         val before = node.editPoseData()
-        val after = SceneTreeData.writePose(normalized)
+        val after = SceneTransformSerializer.writePose(normalized)
         if (before == after) return false
         return applySceneEdit(SceneEdit.Pose(node.address, before, after))
     }
@@ -345,7 +345,7 @@ internal class EntityEditorSession(
 
     private fun createRoot(state: EntityEditorSnapshot): SceneObject =
         mirrorScene.create(ROOT_NAME).also { root ->
-            SceneTreeData.apply(root, state.sceneData, syncOnly = false)
+            PrefabOverrides.replace(root, state.sceneData)
         }
 
     private fun resolveNode(address: SceneAddress): SceneObject? =

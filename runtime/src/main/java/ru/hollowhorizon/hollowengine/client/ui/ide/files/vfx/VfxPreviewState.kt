@@ -19,6 +19,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.VfxBudget
 import ru.hollowhorizon.hollowengine.client.vfx.VfxPlaneEnvironment
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
 /**
@@ -124,10 +125,9 @@ class VfxPreviewState(
     private var pendingSeek = Float.NaN
     private var sourceRoot: SceneObject? = null
     private var sourceRevision = -1
-    private var previewRoot: SceneObject? = null
+    internal var previewRoot: SceneObject? = null
+        private set
     private var runtimeRoot: SceneObject? = null
-
-    internal fun displayRoot(fallback: SceneObject): SceneObject = previewRoot ?: fallback
 
     internal fun node(address: SceneAddress): SceneObject? = previewRoot?.scene?.resolve(address)
 
@@ -138,12 +138,8 @@ class VfxPreviewState(
         if (sourceRoot === root && sourceRevision == docRevision) return false
         val current = previewRoot?.takeIf { sourceRoot === root }
         val next = if (current != null) {
-            val contents = SceneTreePayload(
-                name = root.name, enabled = root.enabled, pose = root.localTransform, base = root.sceneSource,
-                ops = SceneTreeData.captureOps(root, includePendingSourceOps = true),
-                hasPlacementHeader = true,
-            )
-            SceneTreeData.applyPayload(current, contents, syncOnly = false)
+            current.scene.poseEngineOrNull?.resetDrivers()
+            PrefabOverrides.replace(current, ScenePrefab.branch(root))
             current
         } else {
             val scene = Scene(ClientSceneContext())
