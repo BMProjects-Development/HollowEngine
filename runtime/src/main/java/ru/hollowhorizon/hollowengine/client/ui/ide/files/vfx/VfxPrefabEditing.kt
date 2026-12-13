@@ -15,7 +15,7 @@ internal fun HollowIdePrefabDocument.createVfxGroup(
 ): SceneObject {
     val taken = parent.children.mapTo(HashSet()) { it.name }
     val name = uniqueName(preferredName, taken)
-    return addNode(parent, name, TrsTransformF(), enabled = true, id = UUID.randomUUID())
+    return addNode(parent, name, TrsTransformF(), enabled = true)
 }
 
 /** Creates an authored VFX subtree for [spec] (plus optional default children from [VfxBranch.defaultChildren]). */
@@ -33,8 +33,7 @@ internal fun HollowIdePrefabDocument.createVfxBranch(
         eulerRotationXyz(transform.rotation),
         transform.scale,
     )
-    val id = UUID.randomUUID()
-    val created = addNode(parent, name, pose, enabled = true, id = id)
+    val created = addNode(parent, name, pose, enabled = true)
     setComponent(created, VfxBranch.settingsId, spec, enabled = true)
     VfxBranch.mesh(spec)?.let { mesh ->
         setComponent(created, VfxBranch.meshId, mesh, enabled = true)
@@ -56,7 +55,8 @@ internal fun HollowIdePrefabDocument.cloneVfxBranch(parent: SceneObject, source:
     for ((compId, value) in source.components) {
         val enabled = source.componentEnabled(compId)
         val targetId = if (compId == oldSettingsId && newSettingsId != null) newSettingsId else UUID.randomUUID()
-        setComponent(created, targetId, value, enabled)
+        val copy = if (value is Component) value.cloneConfig() else value
+        setComponent(created, targetId, copy, enabled)
     }
     for (child in VfxBranch.children(source)) {
         cloneVfxBranch(created, child)
@@ -100,14 +100,14 @@ internal fun HollowIdePrefabDocument.applyNodeSpec(
         writeTypedComponent(target, settingsId, spec, enabled)
     }
     val nextMesh = VfxBranch.mesh(spec)
-    if (VfxBranch.mesh(beforeSpec) != nextMesh) {
+    if (VfxBranch.mesh(beforeSpec)?.source != nextMesh?.source) {
         val binding = VfxBranch.meshBinding(target)
         if (binding != null) {
             val previous = target.component(binding) as Mesh
             writeTypedComponent(
                 target,
                 binding,
-                nextMesh?.copy(material = previous.material),
+                nextMesh?.also { it.material = previous.material },
                 target.componentEnabled(binding),
             )
         } else if (nextMesh != null) {
@@ -117,10 +117,10 @@ internal fun HollowIdePrefabDocument.applyNodeSpec(
 }
 
 /** Move each authored branch together with its dependent operations. */
-internal fun reorderBranches(prefab: ScenePrefab, paths: List<List<ScenePathSegment>>): ScenePrefab {
-    fun branch(op: PrefabOp): List<ScenePathSegment>? {
+internal fun reorderBranches(prefab: ScenePrefab, paths: List<List<String>>): ScenePrefab {
+    fun branch(op: PrefabOp): List<String>? {
         val path = when (op) {
-            is PrefabOp.AddNode -> op.parent + ScenePathSegment(op.name)
+            is PrefabOp.AddNode -> op.parent + op.name
             is PrefabOp.SetPose -> op.path
             is PrefabOp.SetEnabled -> op.path
             is PrefabOp.SetComponent -> op.path

@@ -13,7 +13,6 @@ import ru.hollowhorizon.hollowengine.common.coroutines.runtimeContext
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
 import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.componentLifecycle
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.CompiledScript
 import java.util.*
 import java.util.concurrent.CopyOnWriteArrayList
@@ -69,7 +68,7 @@ object NodeScriptRuntime {
     ): Boolean {
         val id = UUID.randomUUID()
         owner.attach(NodeScriptComponent(canonicalPath, saved), id, enabled = false, persistent = true)
-        val runtime = owner.componentLifecycle(id) as? ServerNodeScriptRuntime
+        val runtime = owner.component(id) as? ServerNodeScriptRuntime
         runtime?.setInitialLaunch(entry, compiled, discardOnFailure)
         owner.setComponentEnabled(id, true)
         if (runtime != null && !runtime.lastStartSucceeded) {
@@ -144,9 +143,8 @@ object NodeScriptRuntime {
 
     fun editors(entity: Entity): List<ScriptEditorInfo> = entity.sceneObjectOrNull?.let(::editors).orEmpty()
 
-    fun editors(owner: ComponentOwner): List<ScriptEditorInfo> = owner.components.entries.mapNotNull { (id, value) ->
-        if (value !is NodeScriptComponent) return@mapNotNull null
-        (owner.componentLifecycle(id) as? ServerNodeScriptRuntime)?.describeEditor()
+    fun editors(owner: ComponentOwner): List<ScriptEditorInfo> = owner.components.values.mapNotNull { value ->
+        (value as? ServerNodeScriptRuntime)?.describeEditor()
     }.sortedBy(ScriptEditorInfo::path)
 
     fun applyEditorValues(entity: Entity, path: String, values: JsonObject): Boolean =
@@ -154,9 +152,9 @@ object NodeScriptRuntime {
 
     fun applyEditorValues(owner: ComponentOwner, path: String, values: JsonObject): Boolean {
         val canonicalPath = canonicalNodePath(path)
-        val runtime = owner.components.entries.firstNotNullOfOrNull { (id, value) ->
-            if (value is NodeScriptComponent && value.path.isNotBlank() && canonicalNodePath(value.path) == canonicalPath) {
-                owner.componentLifecycle(id) as? ServerNodeScriptRuntime
+        val runtime = owner.components.values.firstNotNullOfOrNull { value ->
+            if (value is ServerNodeScriptRuntime && value.path.isNotBlank() && canonicalNodePath(value.path) == canonicalPath) {
+                value
             } else null
         } ?: return false
         return runtime.applyEditorValues(values)
@@ -225,8 +223,8 @@ internal object SceneNodeScriptRuntime {
         synchronized(coordinators) {
             coordinators.getOrPut(scene) {
                 SceneScriptCoordinator(scopeSupplier ?: {
-                    scene.context.capability(CoroutineScope::class)
-                        ?: scene.context.capability(MinecraftServer::class)?.runtimeContext?.scope
+                    scene.extensionOrNull(CoroutineScope::class)
+                        ?: scene.extensionOrNull(MinecraftServer::class)?.runtimeContext?.scope
                         ?: DEFAULT_INACTIVE_SCOPE
                 })
             }

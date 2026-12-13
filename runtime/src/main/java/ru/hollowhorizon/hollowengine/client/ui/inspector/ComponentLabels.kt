@@ -7,7 +7,6 @@ import kotlinx.serialization.descriptors.SerialDescriptor
 import net.minecraft.locale.Language
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.ui.ide.PartIcons
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 
 /**

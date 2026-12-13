@@ -10,16 +10,16 @@ import java.security.MessageDigest
 import java.util.HexFormat
 
 internal var SceneObject.worldVariant: SceneWorldVariant?
-    get() = scene.extensionOrNull<SceneWorldState>()?.variants?.get(createdId)
+    get() = scene.extensionOrNull<SceneWorldState>()?.variants?.get(this)
     set(value) {
-        val id = requireNotNull(createdId)
-        if (value == null) scene.extensionOrNull<SceneWorldState>()?.variants?.remove(id)
-        else scene.extension(::SceneWorldState).variants[id] = value
+        if (value == null) scene.extensionOrNull<SceneWorldState>()?.variants?.remove(this)
+        else scene.extension(::SceneWorldState).variants[this] = value
     }
 
 /** Immutable project resources. Private editor data is never advertised in the client prefab catalog. */
 internal class SceneWorldVariant private constructor(val id: String, val document: ScenePrefab?) {
-    internal val nodes = document?.ops.orEmpty().mapNotNullTo(hashSetOf()) { (it as? PrefabOp.AddNode)?.id }
+    internal val nodes: Set<List<String>> =
+        document?.ops.orEmpty().mapNotNullTo(hashSetOf()) { (it as? PrefabOp.AddNode)?.let { op -> op.parent + op.name } }
 
     fun mount(root: SceneObject) {
         val prefab = document ?: return
@@ -32,11 +32,7 @@ internal class SceneWorldVariant private constructor(val id: String, val documen
     fun applyPatches(root: SceneObject) {
         for (op in document?.ops.orEmpty()) {
             if (op !is PrefabOp.SetComponent || !op.component.getBoolean("patch")) continue
-            val address = op.component.getString("address")
-            val target = root.resolveRelative(op.path)
-            val node = if (address.isEmpty() || target?.componentAddress(op.id)?.second == address) target
-                else root.scene.extensionOrNull<SceneWorldState>()?.resolve(root, op.id, address)
-            if (node == null) continue
+            val node = root.resolveRelative(op.path) ?: continue
             if (node.component(op.id) !is Component) continue
             val data = op.component.copy()
             if (!data.contains("enabled")) data.putBoolean("enabled", node.componentEnabled(op.id))
@@ -93,14 +89,14 @@ internal class SceneWorldVariant private constructor(val id: String, val documen
         /** Only editor-created branches participate. Runtime attachments have no authoring document. */
         fun branch(root: SceneObject, child: SceneObject): ScenePrefab? {
             val doc = authored(root)
-            val added = doc.ops.filterIsInstance<PrefabOp.AddNode>().singleOrNull { it.id == child.createdId } ?: return null
             val path = PrefabOpEditor.relativePath(root, child)
+            val added = doc.ops.filterIsInstance<PrefabOp.AddNode>().singleOrNull { it.parent + it.name == path } ?: return null
             val ops = doc.ops.filter { it.affectsSubtree(path) }.map { it.replacePathPrefix(path, emptyList()) }
             return ScenePrefab.of(added.source, ops)
         }
 
         fun without(root: SceneObject, child: SceneObject): SceneWorldVariant? =
-            publish(PrefabOpEditor.removeNode(authored(root), requireNotNull(child.createdId), PrefabOpEditor.relativePath(root, child)))
+            publish(PrefabOpEditor.removeNode(authored(root), PrefabOpEditor.relativePath(root, child)))
 
         fun spawn(root: SceneObject, prefab: ScenePrefab) {
             require(prefab.ops.all(::allowed)) { "Invalid network prefab" }
@@ -146,19 +142,14 @@ internal class SceneWorldVariant private constructor(val id: String, val documen
 
         private fun patch(prefab: ScenePrefab, root: SceneObject, node: SceneObject, edit: SceneEdit.Component): ScenePrefab {
             val path = PrefabOpEditor.relativePath(root, node)
-            val address = node.componentAddress(edit.id)?.second
             val previous = prefab.ops.filterIsInstance<PrefabOp.SetComponent>().lastOrNull {
-                it.id == edit.id && (it.path == path || address != null && it.component.getString("address") == address)
+                it.id == edit.id && it.path == path
             }
-            val base = if (previous != null && previous.path != path) {
-                PrefabOpEditor.resetComponent(prefab, previous.path, edit.id)
-            } else prefab
             val before = requireNotNull(edit.before)
             val after = requireNotNull(edit.after)
             val data = previous?.component?.copy() ?: CompoundTag().apply {
                 putString("type", before.getString("type"))
                 putBoolean("patch", true)
-                if (address != null) putString("address", address)
                 put("data", CompoundTag())
             }
             val schema = (node.component(edit.id) as Component).schema()
@@ -178,11 +169,11 @@ internal class SceneWorldVariant private constructor(val id: String, val documen
                 if (inherited?.getBoolean("enabled") == enabled) data.remove("enabled")
                 else data.putBoolean("enabled", enabled)
             }
-            if (fields.isEmpty && !data.contains("enabled")) return PrefabOpEditor.resetComponent(base, path, edit.id)
-            return PrefabOpEditor.setComponent(base, path, edit.id, data)
+            if (fields.isEmpty && !data.contains("enabled")) return PrefabOpEditor.resetComponent(prefab, path, edit.id)
+            return PrefabOpEditor.setComponent(prefab, path, edit.id, data)
         }
 
-        private fun inheritedComponent(prefab: ScenePrefab, path: List<ScenePathSegment>, edit: SceneEdit.Component): CompoundTag? {
+        private fun inheritedComponent(prefab: ScenePrefab, path: List<String>, edit: SceneEdit.Component): CompoundTag? {
             val base = prefab.base?.let(ScenePrefabs::parse) ?: return null
             var node = ScenePrefabs.evaluate(base)?.root ?: return null
             for (segment in path) {

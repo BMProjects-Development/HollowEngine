@@ -48,6 +48,30 @@ private val componentBase = ClassId.topLevel(FqName("ru.hollowhorizon.hollowengi
 private val localField = ClassId.topLevel(FqName("$API.Local"))
 private val exposed = listOf("Persistent", "Syncable").map { ClassId.topLevel(FqName("$API.$it")) }
 private val jvmField = ClassId.topLevel(FqName("kotlin.jvm.JvmField"))
+private val serializableAnnotation = ClassId.topLevel(FqName("kotlinx.serialization.Serializable"))
+private val polymorphicAnnotation = ClassId.topLevel(FqName("kotlinx.serialization.Polymorphic"))
+private val contextualAnnotation = ClassId.topLevel(FqName("kotlinx.serialization.Contextual"))
+internal val refDelegateIds = setOf(
+    ClassId.topLevel(FqName("ru.hollowhorizon.hollowengine.common.scene.NodeRef")),
+    ClassId.topLevel(FqName("ru.hollowhorizon.hollowengine.common.scene.ComponentRef")),
+)
+private val contextualTypes = setOf(
+    "net.minecraft.nbt.Tag",
+    "net.minecraft.nbt.CompoundTag",
+    "net.minecraft.nbt.ListTag",
+    "net.minecraft.nbt.StringTag",
+    "net.minecraft.resources.ResourceLocation",
+    "net.minecraft.core.BlockPos",
+    "net.minecraft.world.phys.Vec3",
+    "net.minecraft.network.chat.Component",
+    "net.minecraft.world.item.ItemStack",
+    "net.minecraft.world.level.block.state.BlockState",
+    "org.joml.Matrix4f",
+    "org.joml.Vector3d",
+    "org.joml.Vector3f",
+    "java.util.UUID",
+    "kotlin.Number",
+)
 internal val scalars = setOf(
     "Boolean", "Byte", "Short", "Int", "Long", "Float", "Double", "Char", "String",
 ).mapTo(hashSetOf()) { "kotlin.$it" }
@@ -75,13 +99,30 @@ private fun checkField(field: FirProperty, reporter: DiagnosticReporter, stack: 
         annotation.annotationTypeRef.coneType.classId in exposed
     }
     val problem = when {
-        field.hasAnnotation(localField, context.session) ->
-            if (policy != null) "@Local conflicts with @Persistent and @Syncable" else return
-        symbol.hasDelegate || !symbol.hasInitializer ->
+        field.hasAnnotation(
+            localField,
+            context.session
+        ) -> if (policy != null) "@Local conflicts with @Persistent and @Syncable" else return
+
+        symbol.hasDelegate -> {
+            val delegateClassId =
+                field.delegate?.resolvedType?.classId ?: field.delegateFieldSymbol?.resolvedReturnType?.classId
+            if (delegateClassId in refDelegateIds) return
             if (policy != null) "a schema field needs an initializer and a backing field" else return
-        symbol.backingFieldSymbol?.hasAnnotation(jvmField, context.session) == true ->
-            "a schema property cannot expose its backing field"
+        }
+
+        !symbol.hasInitializer -> if (policy != null) "a schema field needs an initializer and a backing field" else return
+        symbol.backingFieldSymbol?.hasAnnotation(
+            jvmField,
+            context.session
+        ) == true -> "a schema property cannot expose its backing field"
+
         field.getter?.body != null || field.setter?.body != null -> "custom accessors require @Local"
+        field.hasAnnotation(contextualAnnotation, context.session) || field.hasAnnotation(
+            serializableAnnotation,
+            context.session
+        ) -> return
+
         else -> symbol.resolvedReturnType.ownershipProblem(context.session, stack) ?: return
     }
     val source = when {
@@ -91,7 +132,8 @@ private fun checkField(field: FirProperty, reporter: DiagnosticReporter, stack: 
         else -> field.returnTypeRef.source
     }
     reporter.reportOn(
-        source ?: field.source, SchemaDiagnostics.UNSUPPORTED_FIELD,
+        source ?: field.source,
+        SchemaDiagnostics.UNSUPPORTED_FIELD,
         "Cannot manage component property '${symbol.name}': $problem"
     )
 }
@@ -102,11 +144,12 @@ private object SchemaClassChecker : FirRegularClassChecker(MppCheckerKind.Common
     override fun check(declaration: FirRegularClass) {
         if (declaration.classKind != ClassKind.CLASS || !declaration.symbol.hasSchema(context.session)) return
         if (!declaration.isData) {
-            if (declaration.superTypeRefs.none { (it as? FirResolvedTypeRef)?.coneType?.classId == componentBase }) return
+            if (!declaration.symbol.isComponentSubtype(context.session)) return
             val constructor = declaration.symbol.primaryConstructorIfAny(context.session)
             if (constructor == null || constructor.valueParameterSymbols.any { !it.hasDefaultValue }) {
                 reporter.reportOn(
-                    constructor?.valueParameterSymbols?.firstOrNull { !it.hasDefaultValue }?.source ?: declaration.source,
+                    constructor?.valueParameterSymbols?.firstOrNull { !it.hasDefaultValue }?.source
+                        ?: declaration.source,
                     SchemaDiagnostics.UNSUPPORTED_FIELD,
                     "A registered component requires a primary constructor without mandatory arguments"
                 )
@@ -119,7 +162,11 @@ private object SchemaClassChecker : FirRegularClassChecker(MppCheckerKind.Common
         val fields = declaration.symbol.schemaParameters(context.session)
         val names = fields.mapTo(hashSetOf()) { it.name }
         declaration.processAllDeclarations(context.session) { member ->
-            if (member is FirPropertySymbol && member.name in names && member.backingFieldSymbol?.hasAnnotation(jvmField, context.session) == true) {
+            if (member is FirPropertySymbol && member.name in names && member.backingFieldSymbol?.hasAnnotation(
+                    jvmField,
+                    context.session
+                ) == true
+            ) {
                 reporter.reportOn(
                     member.source,
                     SchemaDiagnostics.UNSUPPORTED_FIELD,
@@ -127,7 +174,9 @@ private object SchemaClassChecker : FirRegularClassChecker(MppCheckerKind.Common
                 )
             }
         }
-        if (fields.none { it.isVar || it.resolvedReturnType.classId?.asSingleFqName()?.asString() in mutableContainers }) return
+        if (fields.none {
+                it.isVar || it.resolvedReturnType.classId?.asSingleFqName()?.asString() in mutableContainers
+            }) return
         for (field in fields) {
             val problem = field.resolvedReturnType.ownershipProblem(context.session, setOf(declaration.symbol.classId))
                 ?: continue
@@ -137,6 +186,20 @@ private object SchemaClassChecker : FirRegularClassChecker(MppCheckerKind.Common
             )
         }
     }
+}
+
+private fun FirRegularClassSymbol.isComponentSubtype(
+    session: FirSession,
+    visited: MutableSet<ClassId> = hashSetOf(),
+): Boolean {
+    if (!visited.add(classId)) return false
+    for (superType in resolvedSuperTypes) {
+        val superId = superType.classId ?: continue
+        if (superId == componentBase) return true
+        val superSymbol = superType.toRegularClassSymbol(session) ?: continue
+        if (superSymbol.isComponentSubtype(session, visited)) return true
+    }
+    return false
 }
 
 private fun FirRegularClassSymbol.hasSchema(session: FirSession): Boolean = markerIds.any { hasAnnotation(it, session) }
@@ -157,8 +220,12 @@ private fun ConeKotlinType.ownershipProblem(session: FirSession, stack: Set<Clas
             item.ownershipProblem(session, stack, key = qualified in sets || qualified in maps && index == 0)
         }
     }
+    if (qualified in contextualTypes) return null
+    if (symbol.hasAnnotation(serializableAnnotation, session) || symbol.hasAnnotation(polymorphicAnnotation, session)) {
+        if (!symbol.hasSchema(session)) return null
+    }
     if (!symbol.hasSchema(session) || !symbol.rawStatus.isData || symbol.classKind != ClassKind.CLASS) {
-        return "$this needs a supported scalar, a standard collection, or a data class with @SchemaType"
+        return "$this needs a supported scalar, a standard collection, a @Serializable value, or a data class with @SchemaType"
     }
     if (symbol.classId in stack) return "$this makes the property schema recursive"
     return symbol.schemaParameters(session).firstNotNullOfOrNull { field ->

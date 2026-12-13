@@ -5,7 +5,7 @@ import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import java.util.UUID
 
 /**
- * A component (or its client [ComponentLifecycle]) that submits draw data directly into a [RenderFrame].
+ * A component that submits draw data directly into a [RenderFrame].
  */
 interface Renderable {
     val hasDraws: Boolean get() = true

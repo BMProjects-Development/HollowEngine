@@ -1,5 +1,6 @@
 import net.minecraft.nbt.Tag
 import org.junit.jupiter.api.Test
+import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderContact
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderModes
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderOverride
@@ -28,6 +29,8 @@ class ColliderOverrideTest {
             ),
         )
 
-        assertEquals(component, NBTFormat.deserialize<CollidersComponent, Tag>(NBTFormat.serialize(component)))
+        val codec = ComponentCodec(CollidersComponent::class.java)
+        val restored = NBTFormat.deserialize(codec, NBTFormat.serialize(codec, component))
+        assertEquals(component.overrides, restored.overrides)
     }
 }

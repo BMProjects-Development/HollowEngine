@@ -1,10 +1,11 @@
-import kotlinx.serialization.Serializable
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.phys.Vec3
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import ru.hollowhorizon.hollowengine.api.LooseOnDeath
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.attachments.components.*
 import ru.hollowhorizon.hollowengine.common.attachments.components.ai.*
 import ru.hollowhorizon.hollowengine.common.models.*
@@ -33,12 +34,12 @@ class EntitySerializationTests {
 
     @AfterEach
     fun cleanup() {
-        ComponentDescriptorRegistry.unregisterDescriptor(basicId)
-        ComponentDescriptorRegistry.unregisterDescriptor(looseId)
-        ComponentDescriptorRegistry.unregisterDescriptor(repeatableId)
-        ComponentDescriptorRegistry.unregisterDescriptor(scopeSceneId)
-        ComponentDescriptorRegistry.unregisterDescriptor(hostCapId)
-        registeredForTest.forEach(ComponentDescriptorRegistry::unregisterDescriptor)
+        ComponentRegistry.unregister(basicId)
+        ComponentRegistry.unregister(looseId)
+        ComponentRegistry.unregister(repeatableId)
+        ComponentRegistry.unregister(scopeSceneId)
+        ComponentRegistry.unregister(hostCapId)
+        registeredForTest.forEach(ComponentRegistry::unregister)
         registeredForTest.clear()
     }
 
@@ -85,8 +86,8 @@ class EntitySerializationTests {
             val root = scene.create("root")
             SceneTreeData.apply(root, tag, syncOnly = false)
 
-            assertEquals(BasicComponent("keep"), root.componentOfType<BasicComponent>())
-            assertEquals(LooseComponent("drop_root"), root.componentOfType<LooseComponent>())
+            assertEquals("keep", root.componentOfType<BasicComponent>()?.value)
+            assertEquals("drop_root", root.componentOfType<LooseComponent>()?.value)
             val look = root.componentOfType<LookAtTargetComponent>()
             val patrol = root.componentOfType<PatrolPathComponent>()
             assertNotNull(look)
@@ -102,21 +103,24 @@ class EntitySerializationTests {
             assertNotNull(root.componentOfType<BasicComponent>())
             val child = root.children.single()
             assertNull(child.componentOfType<LooseComponent>())
-            assertEquals(BasicComponent("keep_child"), child.componentOfType<BasicComponent>())
+            assertEquals("keep_child", child.componentOfType<BasicComponent>()?.value)
         }
     }
 
     @Test
     fun `component rules enforce default uniqueness, AllowMultiple, RootOnly, RequiresCapability, and editor-only Requires`() {
         registerTestDescriptors()
-        ensureRegistered(noAiId, NoAi::class, NoAi.serializer())
-        ensureRegistered(meshId, Mesh::class, Mesh.serializer())
-        ensureRegistered(extrusionId, MeshExtrusionSpec::class, MeshExtrusionSpec.serializer())
+        ensureRegistered(noAiId, NoAi::class)
+        ensureRegistered(meshId, Mesh::class)
+        if (ComponentRegistry.ofOrNull(MeshExtrusionSpec::class) == null) {
+            ComponentRegistry.registerAnnotated(MeshExtrusionSpec::class.java)
+            registeredForTest += extrusionId
+        }
 
-        val basicDescriptor = ComponentDescriptorRegistry.descriptorOrNull(basicId)!!
-        val repeatableDescriptor = ComponentDescriptorRegistry.descriptorOrNull(repeatableId)!!
-        val extrusionDescriptor = ComponentDescriptorRegistry.descriptorOrNull(extrusionId)!!
-        val noAiDescriptor = ComponentDescriptorRegistry.descriptorOrNull(noAiId)!!
+        val basicType = ComponentRegistry.ofOrNull(basicId)!!
+        val repeatableType = ComponentRegistry.ofOrNull(repeatableId)!!
+        val extrusionType = ComponentRegistry.ofOrNull(MeshExtrusionSpec::class)!!
+        val noAiType = ComponentRegistry.ofOrNull(noAiId)!!
 
         Scene(SceneContext.CLIENT_DATA).use { scene ->
             val root = scene.create("root")
@@ -128,30 +132,30 @@ class EntitySerializationTests {
 
             // @RootOnly
             assertTrue(root.accepts(NoAi()))
-            assertTrue(root.canOfferInEditor(noAiDescriptor))
+            assertTrue(root.canOfferInEditor(noAiType))
             assertFalse(child.accepts(NoAi()))
-            assertFalse(child.canOfferInEditor(noAiDescriptor))
+            assertFalse(child.canOfferInEditor(noAiType))
 
             // Unique by default
             val id = root.setUniqueComponent(BasicComponent("first"))
-            assertFalse(root.canOfferInEditor(basicDescriptor))
+            assertFalse(root.canOfferInEditor(basicType))
             assertThrows<IllegalArgumentException> { root.attach(BasicComponent("second")) }
             assertEquals(id, root.setUniqueComponent(BasicComponent("updated")))
-            assertEquals(BasicComponent("updated"), root.componentOfType<BasicComponent>())
+            assertEquals("updated", root.componentOfType<BasicComponent>()?.value)
 
             // @AllowMultiple
             root.attach(RepeatableComponent("one"))
             root.attach(RepeatableComponent("two"))
             assertEquals(2, root.componentsOfType<RepeatableComponent>().size)
-            assertTrue(root.canOfferInEditor(repeatableDescriptor))
+            assertTrue(root.canOfferInEditor(repeatableType))
 
             // Offline SceneContext does not enforce external capabilities (@RequiresCapability(CustomHostCapability::class))
             assertTrue(root.accepts(HostCapabilityComponent("offline")))
 
             // @Requires(Mesh::class) in editor vs arbitrary-order NBT deserialization
-            assertFalse(child.canOfferInEditor(extrusionDescriptor))
+            assertFalse(child.canOfferInEditor(extrusionType))
             child.attach(Mesh())
-            assertTrue(child.canOfferInEditor(extrusionDescriptor))
+            assertTrue(child.canOfferInEditor(extrusionType))
 
             val extrusionFirstId = UUID.fromString("00000000-0000-0000-0000-000000000001")
             val meshSecondId = UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff")
@@ -165,79 +169,57 @@ class EntitySerializationTests {
             assertNotNull(loadedNode.componentOfType<Mesh>())
         }
 
-        val withoutCapability = object : SceneContext {
-            override val side = ru.hollowhorizon.hollowengine.common.events.LogicalSide.SERVER
-            override val enforcesCapabilities = true
-        }
-        Scene(withoutCapability).use { scene ->
+        Scene(SceneContext.SERVER_ENFORCED).use { scene ->
             assertFalse(scene.create("root").accepts(HostCapabilityComponent("missing")))
         }
 
-        val withCapability = object : SceneContext {
-            override val side = ru.hollowhorizon.hollowengine.common.events.LogicalSide.SERVER
-            override val enforcesCapabilities = true
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : Any> capability(type: KClass<T>): T? =
-                if (type == CustomHostCapability::class) CustomHostCapability as T else null
-        }
-        Scene(withCapability).use { scene ->
+        Scene(SceneContext.SERVER_ENFORCED).use { scene ->
+            scene.setExtension(CustomHostCapability)
             assertTrue(scene.create("root").accepts(HostCapabilityComponent("present")))
         }
     }
 
     private fun registerTestDescriptors() {
-        ensureRegistered(basicId, BasicComponent::class, BasicComponent.serializer())
-        ensureRegistered(
-            looseId,
-            LooseComponent::class,
-            LooseComponent.serializer(),
-            persistencePolicy = ComponentPersistencePolicy.LOOSE_ON_DEATH,
-        )
-        ensureRegistered(repeatableId, RepeatableComponent::class, RepeatableComponent.serializer())
-        ensureRegistered(scopeSceneId, SceneOnlyComponent::class, SceneOnlyComponent.serializer())
-        ensureRegistered(hostCapId, HostCapabilityComponent::class, HostCapabilityComponent.serializer())
+        ensureRegistered(basicId, BasicComponent::class)
+        ensureRegistered(looseId, LooseComponent::class, looseOnDeath = true)
+        ensureRegistered(repeatableId, RepeatableComponent::class)
+        ensureRegistered(scopeSceneId, SceneOnlyComponent::class)
+        ensureRegistered(hostCapId, HostCapabilityComponent::class)
     }
 
     private fun ensureAiDescriptors() {
-        ensureRegistered(lookAtId, LookAtTargetComponent::class, LookAtTargetComponent.serializer())
-        ensureRegistered(patrolId, PatrolPathComponent::class, PatrolPathComponent.serializer())
+        ensureRegistered(lookAtId, LookAtTargetComponent::class)
+        ensureRegistered(patrolId, PatrolPathComponent::class)
     }
 
-    private fun <T : Any> ensureRegistered(
+    private fun <T : Component> ensureRegistered(
         id: ResourceLocation,
         type: KClass<T>,
-        serializer: kotlinx.serialization.KSerializer<T>,
-        persistencePolicy: ComponentPersistencePolicy = ComponentPersistencePolicy.PERSIST,
+        looseOnDeath: Boolean = false,
     ) {
-        if (ComponentDescriptorRegistry.descriptorOrNull(id) != null) return
-        ComponentDescriptorRegistry.register(
-            ComponentDescriptor(
-                id = id,
-                value = type,
-                serializer = serializer,
-                persistencePolicy = persistencePolicy,
-            )
-        )
+        if (ComponentRegistry.ofOrNull(id) != null) return
+        ComponentRegistry.register(id, type, looseOnDeath = looseOnDeath)
         registeredForTest += id
     }
 }
 
-@Serializable
-private data class BasicComponent(val value: String)
+@SchemaType
+private class BasicComponent(var value: String = "") : Component()
 
-@Serializable
-private data class LooseComponent(val value: String)
+@LooseOnDeath
+@SchemaType
+private class LooseComponent(var value: String = "") : Component()
 
 @AllowMultiple
-@Serializable
-private data class RepeatableComponent(val value: String)
+@SchemaType
+private class RepeatableComponent(var value: String = "") : Component()
 
 @RequiresCapability(Scene::class)
-@Serializable
-private data class SceneOnlyComponent(val value: String)
+@SchemaType
+private class SceneOnlyComponent(var value: String = "") : Component()
 
 private object CustomHostCapability
 
 @RequiresCapability(CustomHostCapability::class)
-@Serializable
-private data class HostCapabilityComponent(val value: String)
+@SchemaType
+private class HostCapabilityComponent(var value: String = "") : Component()

@@ -13,15 +13,14 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.models.renderModelNode
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.animation.*
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.PrefabOp
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
+import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.sounds.LowPassFilter
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -32,30 +31,30 @@ import java.util.*
 import kotlin.test.*
 
 class MontageTests {
-    private val descriptors = listOf(
-        ComponentDescriptor("test:montage_unit_decal".rl, Decal::class, Decal.serializer()),
-        ComponentDescriptor("test:montage_unit_ik".rl, IkChain::class, IkChain.serializer()),
-        ComponentDescriptor("test:montage_unit_sound".rl, Sound::class, Sound.serializer()),
-        ComponentDescriptor("test:montage_unit_vfx".rl, VfxPlaneSpec::class, VfxPlaneSpec.serializer()),
+    private val types = listOf(
+        "test:montage_unit_ik".rl to IkChain::class,
+        "test:montage_unit_sound".rl to Sound::class,
+        "test:montage_unit_vfx".rl to VfxPlaneSpec::class,
     )
     private val registered = ArrayList<ResourceLocation>()
 
     @BeforeTest
     fun setUp() {
-        for (descriptor in descriptors) {
-            if (ComponentDescriptorRegistry.descriptorOrNull(descriptor.id) == null && ComponentDescriptorRegistry.descriptorOrNull(
-                    descriptor.value
-                ) == null
-            ) {
-                ComponentDescriptorRegistry.register(descriptor)
-                registered += descriptor.id
+        if (ComponentRegistry.ofOrNull(Decal::class) == null) {
+            ComponentRegistry.registerAnnotated(Decal::class.java)
+            registered += Decal.TYPE_ID.rl
+        }
+        for ((id, type) in types) {
+            if (ComponentRegistry.ofOrNull(id) == null && ComponentRegistry.ofOrNull(type) == null) {
+                ComponentRegistry.register(id, type)
+                registered += id
             }
         }
     }
 
     @AfterTest
     fun tearDown() {
-        registered.forEach(ComponentDescriptorRegistry::unregisterDescriptor)
+        registered.forEach(ComponentRegistry::unregister)
         registered.clear()
     }
 
@@ -66,8 +65,8 @@ class MontageTests {
             property = "decal.width",
             curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 3f, CurveInterpolation.LINEAR)))),
         )
-        val driven = ComponentFields.drive(Decal(width = 2f), track.property, 0f, track, 1f)
-        assertEquals(Decal(width = 3f), driven)
+        val driven = assertIs<Decal>(ComponentFields.drive(Decal(width = 2f), track.property, 0f, track, 1f))
+        assertEquals(3f, driven.width)
     }
 
     private val arm = renderModelNode(
@@ -183,7 +182,7 @@ class MontageTests {
             val chainId = hand.attach(IkChain(weight = AnimationExpression("0.2")))
             val vfxId = UUID.randomUUID()
             val vfxTag = checkNotNull(SceneComponentData.encode(VfxPlaneSpec(), enabled = true))
-            val handPath = listOf(ScenePathSegment("hand"))
+            val handPath = listOf("hand")
 
             val asset = AnimationAsset(
                 duration = 2f,
@@ -219,7 +218,7 @@ class MontageTests {
     @Test
     fun `an animation animates fields nested inside sound playback and ComponentFields discovers animatable fields`() {
         val soundId = UUID.randomUUID()
-        val handPath = listOf(ScenePathSegment("hand"))
+        val handPath = listOf("hand")
         val soundSpec = Sound(
             source = "minecraft:block.beacon.ambient",
             playback = ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback(
@@ -272,7 +271,7 @@ class MontageTests {
             )
             assertEquals(
                 listOf("playback.pitch"),
-                ComponentFields.changed(playing, playing.copy(playback = playing.playback.copy(pitch = 2f))),
+                ComponentFields.changed(playing, playing.edited { playback = playback.copy(pitch = 2f) }),
             )
         }
     }

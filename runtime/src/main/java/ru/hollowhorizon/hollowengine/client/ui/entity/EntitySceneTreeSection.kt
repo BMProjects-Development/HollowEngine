@@ -105,7 +105,7 @@ private fun SceneNodeRows(session: EntityEditorSession, node: SceneObject, depth
             tags = listOf("ee-tree-label"),
             modifier = Modifier.grow(1f),
         )
-        if (!isRoot && node.createdId != null) {
+        if (!isRoot && !node.isImported) {
             InspectorIconButton(
                 if (node.enabled) EntityEditorIcons.EYE else EntityEditorIcons.EYE_OFF,
                 EntityEditorLang.nodeEnabled,
@@ -133,7 +133,7 @@ private fun SelectedNodeProperties(session: EntityEditorSession, node: SceneObje
     val address = node.address.toString()
 
     Column(tags = listOf("ee-card-body")) {
-        if (node.createdId != null) {
+        if (!node.isImported && node.parent != null) {
             TextRow(
                 label = EntityEditorLang.nodeName,
                 value = node.name,

@@ -17,7 +17,7 @@ import kotlin.collections.ArrayDeque
 /** One explicit cycle detected among [ChildOf] and hierarchy dependencies. */
 data class ChildOfCycle(val nodes: List<SceneObject>) {
     fun describe(): String = nodes.joinToString(" -> ") { node ->
-        if (node.isRemoved) node.name else "${node.name}(${node.address.instanceId.toString().take(8)})"
+        if (node.isRemoved) node.name else node.address.path.joinToString("/").ifEmpty { node.name }
     }
 }
 
@@ -227,8 +227,8 @@ object SceneConstraintSolver {
         var result: ArrayList<BoundConstraint>? = null
         for ((id, component) in node.components) {
             if (component !is ChildOf || !node.componentEnabled(id)) continue
-            val address = component.target ?: continue
-            val target = node.resolveAddress(address) ?: continue
+            val address = component.targetAddress ?: continue
+            val target = component.target ?: continue
             if (target.isRemoved || target.scene.isClosed || !target.isActive) continue
             val list = result ?: ArrayList<BoundConstraint>(1).also { result = it }
             list += BoundConstraint(id, component, address, target)

@@ -8,8 +8,7 @@ import ru.hollowhorizon.hollowengine.addons.physics.rig.*
 import ru.hollowhorizon.hollowengine.client.models.internal.*
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
 import ru.hollowhorizon.hollowengine.client.render.DebugLines
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.BoneMask
@@ -23,7 +22,6 @@ import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.test.Test
@@ -92,13 +90,12 @@ class RagdollSceneTests {
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
         val target = instance.poseTarget()
 
-        val collider = Collider(id = "body", size = Vec3f(0.2f, 0.3f, 0.2f))
         for (node in instance.poseNodes) {
-            node.attach(collider, persistent = false)
+            node.attach(Collider(id = "body", size = Vec3f(0.2f, 0.3f, 0.2f)), persistent = false)
             node.attach(RigidBody(), persistent = false)
         }
-        val leftArmNode = target.node(SceneAddress(SceneAddress.SELF, listOf(ScenePathSegment("torso"), ScenePathSegment("arm", 2))))!!
-        val leftHandNode = target.node(SceneAddress(SceneAddress.SELF, listOf(ScenePathSegment("torso"), ScenePathSegment("arm", 2), ScenePathSegment("hand"))))!!
+        val leftArmNode = target.node(SceneAddress.self("torso", "arm#2"))!!
+        val leftHandNode = target.node(SceneAddress.self("torso", "arm#2", "hand"))!!
         val rightHandNode = target.node(SceneAddress.self("torso", "arm", "hand"))!!
         leftHandNode.attach(Joint(parent = leftHandNode.targetAddressOf(leftArmNode)), persistent = false)
 
@@ -163,19 +160,15 @@ class RagdollSceneTests {
 
     @Test
     fun `ragdoll plan reads components directly from SceneObject`() {
-        val bodyDesc = ComponentDescriptor("test:ragdoll_body".rl, RigidBody::class, RigidBody.serializer())
-        val jointDesc = ComponentDescriptor("test:ragdoll_joint".rl, Joint::class, Joint.serializer())
-        val colDesc = ComponentDescriptor(
-            "test:ragdoll_col".rl,
-            Collider::class,
-            Collider.serializer()
-        )
-        val regBody = ComponentDescriptorRegistry.descriptorOrNull(RigidBody::class) == null
-        val regJoint = ComponentDescriptorRegistry.descriptorOrNull(Joint::class) == null
-        val regCol = ComponentDescriptorRegistry.descriptorOrNull(Collider::class) == null
-        if (regBody) ComponentDescriptorRegistry.register(bodyDesc)
-        if (regJoint) ComponentDescriptorRegistry.register(jointDesc)
-        if (regCol) ComponentDescriptorRegistry.register(colDesc)
+        val bodyId = "test:ragdoll_body".rl
+        val jointId = "test:ragdoll_joint".rl
+        val colId = "test:ragdoll_col".rl
+        val regBody = ComponentRegistry.ofOrNull(RigidBody::class) == null
+        val regJoint = ComponentRegistry.ofOrNull(Joint::class) == null
+        val regCol = ComponentRegistry.ofOrNull(Collider::class) == null
+        if (regBody) ComponentRegistry.register(bodyId, RigidBody::class)
+        if (regJoint) ComponentRegistry.register(jointId, Joint::class)
+        if (regCol) ComponentRegistry.register(colId, Collider::class)
         try {
             val hand = NodeDefinition(1, "hand", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
             val arm = NodeDefinition(0, "arm", mutableListOf(hand), TrsTransformF())
@@ -187,10 +180,9 @@ class RagdollSceneTests {
             val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
             val armNode = instance.poseNodes.single { it.poseName == "arm" }
             val handNode = instance.poseNodes.single { it.poseName == "hand" }
-            val collider = Collider(id = "part", size = Vec3f(0.2f, 0.4f, 0.2f))
-            armNode.attach(collider)
+            armNode.attach(Collider(id = "part", size = Vec3f(0.2f, 0.4f, 0.2f)))
             armNode.attach(RigidBody())
-            handNode.attach(collider)
+            handNode.attach(Collider(id = "part", size = Vec3f(0.2f, 0.4f, 0.2f)))
             handNode.attach(RigidBody())
             handNode.attach(Joint(parent = handNode.targetAddressOf(armNode)))
 
@@ -200,20 +192,20 @@ class RagdollSceneTests {
             assertEquals(listOf(-1, 0), plan.bones.map { it.parent })
             scene.close()
         } finally {
-            if (regBody) ComponentDescriptorRegistry.unregisterDescriptor(bodyDesc.id)
-            if (regJoint) ComponentDescriptorRegistry.unregisterDescriptor(jointDesc.id)
-            if (regCol) ComponentDescriptorRegistry.unregisterDescriptor(colDesc.id)
+            if (regBody) ComponentRegistry.unregister(bodyId)
+            if (regJoint) ComponentRegistry.unregister(jointId)
+            if (regCol) ComponentRegistry.unregister(colId)
         }
     }
 
     @Test
     fun `physics rig overlay draws joints and limits across SceneObject hierarchy`() {
-        val bodyDesc = ComponentDescriptor("test:overlay_body".rl, RigidBody::class, RigidBody.serializer())
-        val jointDesc = ComponentDescriptor("test:overlay_joint".rl, Joint::class, Joint.serializer())
-        val regBody = ComponentDescriptorRegistry.descriptorOrNull(RigidBody::class) == null
-        val regJoint = ComponentDescriptorRegistry.descriptorOrNull(Joint::class) == null
-        if (regBody) ComponentDescriptorRegistry.register(bodyDesc)
-        if (regJoint) ComponentDescriptorRegistry.register(jointDesc)
+        val bodyId = "test:overlay_body".rl
+        val jointId = "test:overlay_joint".rl
+        val regBody = ComponentRegistry.ofOrNull(RigidBody::class) == null
+        val regJoint = ComponentRegistry.ofOrNull(Joint::class) == null
+        if (regBody) ComponentRegistry.register(bodyId, RigidBody::class)
+        if (regJoint) ComponentRegistry.register(jointId, Joint::class)
         try {
             Scene(object : SceneContext {
                 override val side = LogicalSide.CLIENT
@@ -247,8 +239,8 @@ class RagdollSceneTests {
                 assertTrue(points.any { it.distance(Vec3f.ZERO) < 1e-4f })
             }
         } finally {
-            if (regBody) ComponentDescriptorRegistry.unregisterDescriptor(bodyDesc.id)
-            if (regJoint) ComponentDescriptorRegistry.unregisterDescriptor(jointDesc.id)
+            if (regBody) ComponentRegistry.unregister(bodyId)
+            if (regJoint) ComponentRegistry.unregister(jointId)
         }
     }
 }

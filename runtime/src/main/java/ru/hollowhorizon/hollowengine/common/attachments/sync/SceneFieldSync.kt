@@ -6,7 +6,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.api.schema.schema
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NODE_SCRIPT_ID
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent
@@ -38,7 +37,7 @@ data class SceneSyncUpdate(val tree: CompoundTag? = null, val fields: List<Scene
                 continue
             }
             val component = node.component(delta.id) as? Component ?: continue
-            if (ComponentDescriptorRegistry.idFor(component::class)?.toString() != delta.type) continue
+            if (ComponentRegistry.idFor(component::class)?.toString() != delta.type) continue
             component.schema().syncCodec.restore(component, delta.fields)
         }
     }
@@ -86,14 +85,15 @@ internal class SceneFieldSync {
         return true
     }
 
-    private fun SceneObject.script(id: UUID) = (componentLifecycle(id) as? ServerNodeScriptRuntime)?.component
+    private fun SceneObject.script(id: UUID) = (component(id) as? ServerNodeScriptRuntime)?.component
 
     private fun encode(ref: SceneComponentRef<SceneObject>, keys: Set<String>?): SceneFieldDelta? {
         val owner = ref.owner
         if (owner.isRemoved) return null
         val value = owner.component(ref.id) ?: return null
-        val component = value as? Component ?: owner.script(ref.id) ?: return null
-        val type = ComponentDescriptorRegistry.idFor(value::class) ?: return null
+        val component = if (value is ServerNodeScriptRuntime) value.component ?: return null
+        else value as? Component ?: return null
+        val type = ComponentRegistry.idFor(value::class) ?: return null
         val codec = component.schema().syncCodec
         if (codec.fields.isEmpty()) return null
         val data = if (keys == null) codec.save(component) else codec.save(component, keys)

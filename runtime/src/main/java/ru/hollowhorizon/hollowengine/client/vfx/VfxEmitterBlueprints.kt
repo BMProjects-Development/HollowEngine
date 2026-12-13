@@ -8,14 +8,13 @@ import ru.hollowhorizon.hollowengine.common.events.factory.EventSubscription
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.ComponentRuntimeRegistry
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import java.util.*
 
 /**
  * Reconciles and drives child-template [VfxBehaviorComponent] blueprints under one owning [VfxEmitter]
- * without activating [ComponentLifecycle] entries on the template [SceneObject]s themselves.
+ * without activating the template [SceneObject]s themselves.
  */
 internal class VfxEmitterBlueprints {
     private data class BlueprintKey(val node: SceneObject, val bindingId: UUID)
@@ -79,9 +78,9 @@ internal class VfxEmitterBlueprints {
             seen.add(key)
             val childEnabled = isEnabledUpTo(item.node, owner) && item.node.componentEnabled(item.bindingId)
             val existing = entries[key]
-            val behavior = if (existing != null && existing.spec::class == item.spec::class) {
+            val behavior = if (existing != null && existing.spec === item.spec) {
                 val wasActive = existing.isNodeActive
-                existing.change(item.spec)
+                existing.onSpecChanged(null)
                 if (childEnabled) existing.resumeBlueprint(host, emitter) else existing.suspendBlueprint()
                 if (wasActive != existing.isNodeActive) topologyChanged = true
                 existing
@@ -90,11 +89,11 @@ internal class VfxEmitterBlueprints {
                     existing.removeBlueprint()
                     topologyChanged = true
                 }
-                val created = ComponentRuntimeRegistry.create(
+                val created = ClientVfxBridge.createBehavior(
                     item.node,
                     item.bindingId,
-                    item.spec
-                ) as? VfxBehaviorComponent<*> ?: continue
+                    item.spec,
+                ) ?: continue
                 entries[key] = created
                 topologyChanged = true
                 if (childEnabled) {

@@ -16,9 +16,9 @@ import ru.hollowhorizon.hollowengine.client.render.RenderPasses
 import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.common.scene.Bounded
-import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.componentsOfType
 import ru.hollowhorizon.hollowengine.common.ui.UiDefinitionRegistry
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
@@ -26,63 +26,42 @@ import ru.hollowhorizon.hollowengine.common.utils.math.BoundsBuilder
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.UUID
 
-/**
- * Client-side lifecycle and [Renderable] for a [UiPanel] component on a [SceneObject].
- */
-internal class ClientUiPanel(
-    val owner: SceneObject,
-    val id: UUID,
-    private var spec: UiPanel,
-) : ComponentLifecycle, Renderable, Bounded {
-    private var panel: UiPanelInstance? = null
-    private var active = false
+/** Client-side [Renderable] and [Bounded] implementation of [UiPanel]. */
+internal class ClientUiPanel : UiPanel(), Renderable, Bounded {
+    private var instance: UiPanelInstance? = null
 
-    override val hasDraws: Boolean get() = active && spec.panel.isNotBlank()
+    override val hasDraws: Boolean get() = isActive && panel.isNotBlank()
 
-    override fun activate() {
-        active = true
-        SceneRenderables.register(owner, id, this)
+    override fun onEnable() {
+        SceneRenderables.register(owner as SceneObject, componentId, this)
     }
 
-    override fun change(value: Any) {
-        val next = value as? UiPanel ?: return
-        spec = next
-    }
-
-    override fun suspend() {
-        active = false
-        SceneRenderables.unregister(owner, id)
-        drop()
-    }
-
-    override fun remove() {
-        active = false
-        SceneRenderables.unregister(owner, id)
+    override fun onDisable() {
+        SceneRenderables.unregister(owner as SceneObject, componentId)
         drop()
     }
 
     override fun includeBounds(owner: SceneObject, builder: BoundsBuilder) {
-        if (!active || !owner.isVisible || spec.panel.isBlank()) return
-        val halfW = spec.width * 0.5f
-        val halfH = (panel?.definition?.let { spec.width * it.height / it.width } ?: spec.width) * 0.5f
+        if (!isActive || !owner.isVisible || panel.isBlank()) return
+        val halfW = width * 0.5f
+        val halfH = (instance?.definition?.let { width * it.height / it.width } ?: width) * 0.5f
         if (halfW <= 0f || halfH <= 0f) return
         builder.include(Bounds3f(Vec3f(-halfW, -halfH, -0.05f), Vec3f(halfW, halfH, 0.05f)), owner.worldTransform)
     }
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
-        if (!active || !owner.isActive || !owner.isVisible) return
-        val hostEntity = owner.scene.context.capability(Entity::class)
-        val shown = panel(hostEntity) ?: return
+        if (!isActive || !owner.isActive || !owner.isVisible) return
+        val hostEntity = owner.scene.extensionOrNull(Entity::class)
+        val shown = resolveInstance(hostEntity) ?: return
         val definition = shown.definition
-        val width = spec.width
         val height = width * definition.height / definition.width
         val placement = Matrix4f(sceneToView)
             .mul(owner.worldTransform.asMatrix4f())
             .scale(width, height, 1f)
 
         shown.seenFrame = TickHandler.renderFrame
-        shown.reach = spec.reach
-        shown.interactive = spec.interactive
+        shown.reach = reach
+        shown.interactive = interactive
         if (!frame.isPreview && RenderManager.isWorldPass && !RenderManager.isShadowPass && hostEntity != null) {
             val camera = Minecraft.getInstance().gameRenderer.mainCamera.position
             shown.worldPlacement = Matrix4f()
@@ -92,7 +71,7 @@ internal class ClientUiPanel(
 
         val drawPlacement = Matrix4f(placement)
         frame.viewToPreview?.let { drawPlacement.mulLocal(it) }
-        val brightness = if (spec.emissive) LightTexture.FULL_BRIGHT else light
+        val brightness = if (emissive) LightTexture.FULL_BRIGHT else light
         val texture = shown.texture
         frame.submit(RenderPasses.SURFACE) {
             val pose = PoseStack()
@@ -113,28 +92,28 @@ internal class ClientUiPanel(
         }
     }
 
-    private fun panel(hostEntity: Entity?): UiPanelInstance? {
-        val id = ResourceLocation.tryParse(spec.panel) ?: return drop()
+    private fun resolveInstance(hostEntity: Entity?): UiPanelInstance? {
+        val id = ResourceLocation.tryParse(panel) ?: return drop()
         val definition = UiDefinitionRegistry.panel(id) ?: return drop()
         val entity = hostEntity ?: Minecraft.getInstance().player ?: return drop()
-        val current = panel
+        val current = instance
         if (current != null && current.definition === definition && current.entity === entity) return current
         drop()
         return UiPanelInstance(definition, entity).also {
-            panel = it
+            instance = it
             UiPanels.add(it)
         }
     }
 
     private fun drop(): UiPanelInstance? {
-        panel?.let {
+        instance?.let {
             UiPanels.remove(it)
             it.close()
         }
-        panel = null
+        instance = null
         return null
     }
 }
 
 internal fun SceneObject.uiPanels(): List<ClientUiPanel> =
-    components.keys.mapNotNull { id -> if (componentEnabled(id)) componentLifecycle(id) as? ClientUiPanel else null }
+    componentsOfType<ClientUiPanel>().filter { it.isActive }

@@ -6,6 +6,7 @@ import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
+import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 
@@ -20,9 +21,8 @@ enum class NameplateMode {
 @RootOnly
 @RequiresCapability(Entity::class)
 @Syncable
-@Serializable
 @SerialName("hollowengine:entity/nameplate")
-data class NameplateComponent(val mode: NameplateMode)
+class NameplateComponent(var mode: NameplateMode = NameplateMode.SHOW) : Component()
 
 val Entity.nameplateComponent: NameplateComponent?
     get() = componentOrNull()

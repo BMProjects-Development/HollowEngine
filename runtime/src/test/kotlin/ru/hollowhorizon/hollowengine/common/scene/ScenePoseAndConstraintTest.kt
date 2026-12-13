@@ -5,9 +5,6 @@ import net.minecraft.resources.ResourceLocation
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.models.IkChain
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
@@ -32,6 +29,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 
 class ScenePoseAndConstraintTest {
@@ -39,29 +37,24 @@ class ScenePoseAndConstraintTest {
 
     @BeforeTest
     fun setUp() {
-        registerIfMissing(ChildOf.TYPE_ID.rl, ChildOf::class, ChildOf.serializer())
-        registerIfMissing(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer())
-        registerIfMissing("hollowengine:ik_chain".rl, IkChain::class, IkChain.serializer())
+        registerIfMissing(ChildOf.TYPE_ID.rl, ChildOf::class)
+        registerIfMissing(ModelArmature.TYPE_ID, ModelArmature::class)
+        registerIfMissing("hollowengine:ik_chain".rl, IkChain::class)
     }
 
     @AfterTest
     fun tearDown() {
-        registeredIds.forEach(ComponentDescriptorRegistry::unregisterDescriptor)
+        registeredIds.forEach(ComponentRegistry::unregister)
         registeredIds.clear()
         ModelPrefabImporter.invalidate()
     }
 
-    private fun <T : Any> registerIfMissing(
+    private fun <T : Component> registerIfMissing(
         id: ResourceLocation,
         type: KClass<T>,
-        serializer: KSerializer<T>,
     ) {
-        if (ComponentDescriptorRegistry.descriptorOrNull(id) == null &&
-            ComponentDescriptorRegistry.descriptorOrNull(type) == null
-        ) {
-            ComponentDescriptorRegistry.register(
-                ComponentDescriptor(id, type, serializer, syncPolicy = ComponentSyncPolicy.SYNC)
-            )
+        if (ComponentRegistry.ofOrNull(id) == null && ComponentRegistry.ofOrNull(type) == null) {
+            ComponentRegistry.register(id, type, synced = true)
             registeredIds += id
         }
     }

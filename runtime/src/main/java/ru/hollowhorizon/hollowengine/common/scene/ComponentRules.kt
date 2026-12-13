@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.api.Registerable
 import kotlin.reflect.KClass
 
 /**
@@ -53,7 +54,7 @@ data class ComponentRules(
         if (!ownerCapabilities.all { it.java.isInstance(candidate) }) return false
         if (rootOnly && (candidate !is SceneObject || candidate.parent != null)) return false
         if (contextCapabilities.isNotEmpty() && candidate.scene.context.enforcesCapabilities) {
-            if (!contextCapabilities.all { candidate.scene.context.capability(it) != null }) return false
+            if (!contextCapabilities.all { candidate.scene.extensionOrNull(it) != null }) return false
         }
         return true
     }
@@ -69,17 +70,30 @@ data class ComponentRules(
 
         private val cache = object : ClassValue<ComponentRules>() {
             override fun computeValue(type: Class<*>): ComponentRules {
-                val declared = type.getAnnotation(RequiresCapability::class.java)?.capabilities?.toList().orEmpty()
+                val target = resolveAnnotatedClass(type)
+                val declared = target.getAnnotation(RequiresCapability::class.java)?.capabilities?.toList().orEmpty()
                 val (ownerCaps, contextCaps) = declared.partition {
                     ComponentOwner::class.java.isAssignableFrom(it.java)
                 }
                 return ComponentRules(
                     ownerCapabilities = ownerCaps.ifEmpty { DEFAULT_OWNER_CAPABILITIES },
                     contextCapabilities = contextCaps,
-                    allowMultiple = type.isAnnotationPresent(AllowMultiple::class.java),
-                    rootOnly = type.isAnnotationPresent(RootOnly::class.java),
-                    requires = type.getAnnotation(Requires::class.java)?.components?.toList().orEmpty(),
+                    allowMultiple = target.isAnnotationPresent(AllowMultiple::class.java),
+                    rootOnly = target.isAnnotationPresent(RootOnly::class.java),
+                    requires = target.getAnnotation(Requires::class.java)?.components?.toList().orEmpty(),
                 )
+            }
+
+            private fun resolveAnnotatedClass(type: Class<*>): Class<*> {
+                if (!Component::class.java.isAssignableFrom(type) || type.isAnnotationPresent(Registerable::class.java)) {
+                    return type
+                }
+                var current: Class<*>? = type.superclass
+                while (current != null && current != Component::class.java && current != Any::class.java) {
+                    if (current.isAnnotationPresent(Registerable::class.java)) return current
+                    current = current.superclass
+                }
+                return type
             }
         }
 

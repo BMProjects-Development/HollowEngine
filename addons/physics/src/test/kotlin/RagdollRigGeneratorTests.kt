@@ -109,7 +109,7 @@ class RagdollRigGeneratorTests {
         name: String,
     ): SceneAddress? {
         val node = nodes.getValue(name)
-        return generated.filter { it.target === node }.map { it.value }.filterIsInstance<Joint>().singleOrNull()?.parent
+        return generated.filter { it.target === node }.map { it.value }.filterIsInstance<Joint>().singleOrNull()?.parentAddress
     }
 
     @Test
@@ -230,8 +230,8 @@ class RagdollRigGeneratorTests {
                 val headCollider = headItems.filterIsInstance<Collider>().single()
                 assertEquals(SphereColliderShape, headCollider.shape)
                 val headJoint = headItems.filterIsInstance<Joint>().single()
-                assertEquals(head.targetAddressOf(torso), headJoint.parent)
-                assertNotNull(headJoint.parent?.let(head::resolveAddress))
+                assertEquals(head.targetAddressOf(torso), headJoint.parentAddress)
+                assertNotNull(headJoint.parentAddress?.let(head::resolveAddress))
 
                 val armCollider = byTarget.getValue(limb).filterIsInstance<Collider>().single()
                 assertTrue(armCollider.shape is CylinderColliderShape)

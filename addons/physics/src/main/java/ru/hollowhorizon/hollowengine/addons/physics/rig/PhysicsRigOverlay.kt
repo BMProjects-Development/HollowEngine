@@ -31,7 +31,7 @@ object PhysicsRigOverlay : RigOverlay {
             node.worldTransform.decompose(position, rotation, null)
 
             node.firstEnabledJoint()?.let { joint ->
-                val parent = joint.parent?.let(node::resolveAddress)?.takeIf { it !== node && it in bodySet }
+                val parent = joint.parent?.takeIf { it !== node && it in bodySet }
                     ?: node.bodyAncestor(bodySet)
                     ?: return@let
                 lines.line(node.origin(), parent.origin(), JOINT_COLOR)

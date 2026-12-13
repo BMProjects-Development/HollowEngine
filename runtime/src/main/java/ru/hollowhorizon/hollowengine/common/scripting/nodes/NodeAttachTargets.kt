@@ -57,17 +57,13 @@ object NodeAttachTargets {
 
     fun resolveReceiver(id: ScriptId, owner: SceneObject): Any? = when (val target = of(id)) {
         AttachTarget.None -> null
-        AttachTarget.Unknown -> owner.scene.context.capability(Entity::class) ?: owner
+        AttachTarget.Unknown -> owner.scene.extensionOrNull(Entity::class) ?: owner
         is AttachTarget.Host -> {
             val type = target.type
             when {
-                type == null -> owner.scene.context.capability(Entity::class) ?: owner
+                type == null -> owner.scene.extensionOrNull(Entity::class) ?: owner
                 type.isInstance(owner) -> owner
-                else -> {
-                    val entity = owner.scene.context.capability(Entity::class)
-                    if (entity != null && type.isInstance(entity)) entity
-                    else owner.scene.context.capability(type.kotlin)
-                }
+                else -> owner.scene.extensionOrNull(type.kotlin)
             }
         }
     }

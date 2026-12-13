@@ -25,7 +25,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
 /** Collects persistent non-synthetic targets inside an open prefab for rebinding broken operations. */
 internal object BrokenOpRebindPicker {
     internal data class Target(
-        val path: List<ScenePathSegment>,
+        val path: List<String>,
         val displayName: String,
         val pathLabel: String,
         val depth: Int,
@@ -121,7 +121,7 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                                     if (session.isRecording || animated) {
                                         session.editComponentEnabled(animKey, entry, enabled)
                                     } else {
-                                        val currentSpec = owner.persistedComponent(selectedComponent) ?: entry.spec
+                                        val currentSpec = owner.component(selectedComponent) ?: entry.spec
                                         val data = SceneComponentData.encode(currentSpec, enabled) ?: return@ToggleRow
                                         document.edit(
                                             SceneEdit.Component(
@@ -140,7 +140,7 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                 },
                 footerExtra = { current ->
                     val childOf = current as? ChildOf ?: return@sceneComponentInspector
-                    val targetAddress = childOf.target
+                    val targetAddress = childOf.targetAddress
                     val canAttach = targetAddress != null && owner.resolveAddress(targetAddress) != null
                     val relPath = PrefabOpEditor.relativePath(document.root, owner)
                     val animKey = AnimationComponentKey(relPath, selectedComponent)
@@ -180,7 +180,7 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                             } else {
                                 val baked = ChildOfKeepPose.computeDetachLocalTransform(owner)
                                     ?: return@ChildOfKeepPoseActions
-                                val currentSpec = owner.persistedComponent(selectedComponent) ?: childOf
+                                val currentSpec = owner.component(selectedComponent) ?: childOf
                                 val disabledData = SceneComponentData.encode(currentSpec, enabled = false)
                                     ?: return@ChildOfKeepPoseActions
                                 val beforeComp = owner.editComponentData(selectedComponent, false)
@@ -526,7 +526,7 @@ private fun RebindTargetPopup(
     id: String,
     root: SceneObject,
     onDismiss: () -> Unit,
-    onPick: (List<ScenePathSegment>) -> Unit,
+    onPick: (List<String>) -> Unit,
 ) {
     var query by remember(id) { mutableStateOf("") }
     val sceneChanges = root.scene.onChanged.observe { it !is SceneChangedEvent.Transform }

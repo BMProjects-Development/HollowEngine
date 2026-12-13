@@ -3,10 +3,11 @@ package ru.hollowhorizon.hollowengine.common.scene
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.serialization.Serializable
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import org.junit.jupiter.api.Test
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
@@ -14,9 +15,6 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientModelArmature
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.testModelFlowResolver
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
@@ -26,6 +24,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.io.ByteArrayOutputStream
 import java.util.UUID
+import kotlin.reflect.KClass
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.assertEquals
@@ -40,14 +39,19 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 
 class SceneReloadAndCleanupTest {
-    @Serializable
-    private data class ReloadNote(val text: String = "")
+    @SchemaType
+    @Syncable
+    private class ReloadNote(var text: String = "") : Component()
 
-    @Serializable
-    private data class RemovedAddonComp(val value: Int = 42)
+    @SchemaType
+    private class RemovedAddonComp(var value: Int = 42) : Component()
 
-    @Serializable
-    private data class LateAddonComp(val value: Int = 99)
+    @SchemaType
+    private class LateAddonComp(var value: Int = 99) : Component()
+
+    private fun assertNote(expected: String, actual: Any?) {
+        assertEquals(expected, (actual as? ReloadNote)?.text)
+    }
 
     private val namespace = "test_reload_cleanup"
     private val stored = LinkedHashMap<ResourceLocation, ScenePrefab>()
@@ -61,30 +65,9 @@ class SceneReloadAndCleanupTest {
     @BeforeTest
     fun setUp() {
         LogicalSide.entries.forEach(SceneBindingsLifecycle::resetResourcesLoaded)
-        registerIfMissing(
-            ComponentDescriptor(
-                ModelArmature.TYPE_ID,
-                ModelArmature::class,
-                ModelArmature.serializer(),
-                syncPolicy = ComponentSyncPolicy.SYNC,
-            )
-        )
-        registerIfMissing(
-            ComponentDescriptor(
-                "test:reload_note".rl,
-                ReloadNote::class,
-                ReloadNote.serializer(),
-                syncPolicy = ComponentSyncPolicy.SYNC
-            )
-        )
-        registerIfMissing(
-            ComponentDescriptor(
-                "test:reload_mesh".rl,
-                Mesh::class,
-                Mesh.serializer(),
-                syncPolicy = ComponentSyncPolicy.SYNC
-            )
-        )
+        registerIfMissing(ModelArmature.TYPE_ID, ModelArmature::class)
+        registerIfMissing("test:reload_note".rl, ReloadNote::class)
+        registerIfMissing("test:reload_mesh".rl, Mesh::class)
         ScenePrefabs.register(prefabSource)
     }
 
@@ -94,18 +77,15 @@ class SceneReloadAndCleanupTest {
         ModelPrefabImporter.invalidate()
         ScenePrefabs.unregister(namespace)
         stored.clear()
-        registered.forEach(ComponentDescriptorRegistry::unregisterDescriptor)
+        registered.forEach(ComponentRegistry::unregister)
         registered.clear()
         LogicalSide.entries.forEach(SceneBindingsLifecycle::resetResourcesLoaded)
     }
 
-    private fun registerIfMissing(descriptor: ComponentDescriptor<*>) {
-        if (ComponentDescriptorRegistry.descriptorOrNull(descriptor.id) == null && ComponentDescriptorRegistry.descriptorOrNull(
-                descriptor.value
-            ) == null
-        ) {
-            ComponentDescriptorRegistry.register(descriptor)
-            registered += descriptor.id
+    private fun <T : Component> registerIfMissing(id: ResourceLocation, type: KClass<T>) {
+        if (ComponentRegistry.ofOrNull(id) == null && ComponentRegistry.ofOrNull(type) == null) {
+            ComponentRegistry.register(id, type, synced = true)
+            registered += id
         }
     }
 
@@ -132,8 +112,8 @@ class SceneReloadAndCleanupTest {
         stored[baseId] = ScenePrefab.of(
             ops = listOf(
                 PrefabOp.AddNode(name = "Torso"),
-                PrefabOp.AddNode(parent = listOf(ScenePathSegment("Torso")), name = "Arm_L"),
-                PrefabOp.AddNode(parent = listOf(ScenePathSegment("Torso")), name = "LegacyWing"),
+                PrefabOp.AddNode(parent = listOf("Torso"), name = "Arm_L"),
+                PrefabOp.AddNode(parent = listOf("Torso"), name = "LegacyWing"),
             ),
         )
 
@@ -141,38 +121,38 @@ class SceneReloadAndCleanupTest {
             val root = scene.create("actor")
             root.setSceneSource(SceneSource(baseId.toString()))
 
-            val torso = assertNotNull(root.importedChild(ScenePathSegment("Torso")))
-            val armL = assertNotNull(torso.importedChild(ScenePathSegment("Arm_L")))
-            val legacyWing = assertNotNull(torso.importedChild(ScenePathSegment("LegacyWing")))
+            val torso = assertNotNull(root.child("Torso"))
+            val armL = assertNotNull(torso.child("Arm_L"))
+            val legacyWing = assertNotNull(torso.child("LegacyWing"))
 
             armL.localTransform.set(TrsTransformF().translate(2f, 1f, 0f))
             armL.enabled = false
             armL.attach(ReloadNote("custom-arm"), noteId)
             val handAnchor = armL.create("HandAnchor")
             torso.setSceneSource(SceneSource(turretId.toString()))
-            assertNotNull(torso.importedChild(ScenePathSegment("Barrel")))
+            assertNotNull(torso.child("Barrel"))
 
             // Reload base prefab with a renamed sibling removing LegacyWing and adding Head.
             stored[baseId] = ScenePrefab.of(
                 ops = listOf(
                     PrefabOp.AddNode(name = "Torso"),
-                    PrefabOp.AddNode(parent = listOf(ScenePathSegment("Torso")), name = "Arm_L"),
-                    PrefabOp.AddNode(parent = listOf(ScenePathSegment("Torso")), name = "Head"),
+                    PrefabOp.AddNode(parent = listOf("Torso"), name = "Arm_L"),
+                    PrefabOp.AddNode(parent = listOf("Torso"), name = "Head"),
                 ),
             )
             Scene.reloadAll(LogicalSide.SERVER)
 
-            assertSame(torso, root.importedChild(ScenePathSegment("Torso")))
-            assertSame(armL, torso.importedChild(ScenePathSegment("Arm_L")))
-            assertSame(handAnchor, armL.children.first { it.createdId != null })
+            assertSame(torso, root.child("Torso"))
+            assertSame(armL, torso.child("Arm_L"))
+            assertSame(handAnchor, armL.children.first { !it.isImported })
             assertEquals(2f, armL.localTransform.translation.x)
             assertFalse(armL.enabled)
-            assertEquals(ReloadNote("custom-arm"), armL.component(noteId))
-            assertNotNull(torso.importedChild(ScenePathSegment("Head")))
-            assertNull(torso.importedChild(ScenePathSegment("LegacyWing")))
+            assertNote("custom-arm", armL.component(noteId))
+            assertNotNull(torso.child("Head"))
+            assertNull(torso.child("LegacyWing"))
             assertTrue(legacyWing.isRemoved)
             assertEquals(SceneSource(turretId.toString()), torso.sceneSource)
-            assertNotNull(torso.importedChild(ScenePathSegment("Barrel")))
+            assertNotNull(torso.child("Barrel"))
         }
     }
 
@@ -225,17 +205,17 @@ class SceneReloadAndCleanupTest {
                 val root = scene.create("client_hero")
                 root.setSceneSource(SceneSource(prefabId.toString()))
 
-                val bodyBefore = assertNotNull(root.importedChild(ScenePathSegment("Body")))
+                val bodyBefore = assertNotNull(root.child("Body"))
                 val customSocket = bodyBefore.create("WeaponSocket")
 
                 stored[prefabId] = ScenePrefab.of(base = modelBLoc.toString())
                 Scene.reloadAll(LogicalSide.CLIENT)
 
-                val bodyAfter = assertNotNull(root.importedChild(ScenePathSegment("Body")))
+                val bodyAfter = assertNotNull(root.child("Body"))
                 assertSame(bodyBefore, bodyAfter)
-                assertSame(customSocket, bodyAfter.children.first { it.createdId != null })
-                assertEquals("Helmet", bodyAfter.importedChild(ScenePathSegment("Helmet"))?.name)
-                val armatureLifecycle = root.componentLifecycle(ModelArmature.COMPONENT_ID) as? ClientModelArmature
+                assertSame(customSocket, bodyAfter.children.first { !it.isImported })
+                assertEquals("Helmet", bodyAfter.child("Helmet")?.name)
+                val armatureLifecycle = root.component(ModelArmature.COMPONENT_ID) as? ClientModelArmature
                 assertNotNull(armatureLifecycle?.mount)
                 assertEquals(modelBLoc, armatureLifecycle.mount?.location)
                 assertEquals(modelB, armatureLifecycle.mount?.model)
@@ -251,7 +231,7 @@ class SceneReloadAndCleanupTest {
         Scene(SceneContext.SERVER).use { scene ->
             val root = scene.create("actor")
             root.setSceneSource(SceneSource(baseId.toString()))
-            val bone = assertNotNull(root.importedChild(ScenePathSegment("Bone")))
+            val bone = assertNotNull(root.child("Bone"))
             bone.enabled = false
 
             // Asset vanishes before reload: reloadSceneSource must not retain duplicate unresolvedOps.
@@ -267,15 +247,9 @@ class SceneReloadAndCleanupTest {
     @Test
     fun `SceneBindingCleanup preserves before ready and in editors then rehydrates or prunes after resources load`() {
         val unknownTypeId = "$namespace:removed_addon_comp".rl
-        val unknownDescriptor = ComponentDescriptor(
-            unknownTypeId,
-            RemovedAddonComp::class,
-            RemovedAddonComp.serializer(),
-            syncPolicy = ComponentSyncPolicy.NONE,
-        )
-        ComponentDescriptorRegistry.register(unknownDescriptor)
+        ComponentRegistry.register(unknownTypeId, RemovedAddonComp::class, synced = false)
         val unknownTag = checkNotNull(SceneComponentData.encode(RemovedAddonComp(77), enabled = true, syncOnly = false))
-        ComponentDescriptorRegistry.unregisterDescriptor(unknownTypeId)
+        ComponentRegistry.unregister(unknownTypeId)
 
         val baseId = "$namespace:cleanup_base".rl
         val pendingModelLoc = "$namespace:models/pending_cleanup.glb".rl
@@ -284,15 +258,9 @@ class SceneReloadAndCleanupTest {
         val unknownCompId = UUID.randomUUID()
         val rehydratableCompId = UUID.randomUUID()
         val rehydratableTypeId = "$namespace:late_addon_comp".rl
-        val lateDescriptor = ComponentDescriptor(
-            rehydratableTypeId,
-            LateAddonComp::class,
-            LateAddonComp.serializer(),
-            syncPolicy = ComponentSyncPolicy.NONE,
-        )
-        ComponentDescriptorRegistry.register(lateDescriptor)
+        ComponentRegistry.register(rehydratableTypeId, LateAddonComp::class, synced = false)
         val lateTag = checkNotNull(SceneComponentData.encode(LateAddonComp(99), enabled = true, syncOnly = false))
-        ComponentDescriptorRegistry.unregisterDescriptor(rehydratableTypeId)
+        ComponentRegistry.unregister(rehydratableTypeId)
 
         val staleRemovedId = UUID.randomUUID()
         val snapshotWithInvalid = NBTFormat.serialize(ScenePrefab.serializer(), ScenePrefab.of(
@@ -300,7 +268,7 @@ class SceneReloadAndCleanupTest {
             ops = listOf(
                 PrefabOp.SetComponent(emptyList(), unknownCompId, unknownTag),
                 PrefabOp.SetComponent(emptyList(), rehydratableCompId, lateTag),
-                PrefabOp.SetEnabled(listOf(ScenePathSegment("DeletedBone")), false),
+                PrefabOp.SetEnabled(listOf("DeletedBone"), false),
                 PrefabOp.RemoveComponent(emptyList(), staleRemovedId),
             ),
         )) as CompoundTag
@@ -328,23 +296,23 @@ class SceneReloadAndCleanupTest {
             // Keep an orphan unresolved override + a pending model override + a missing addon prefab override.
             val orphan = root.create("orphan")
             orphan.unresolvedOps = listOf(
-                PrefabOp.SetEnabled(listOf(ScenePathSegment("MissingChild")), false),
+                PrefabOp.SetEnabled(listOf("MissingChild"), false),
             )
             val pendingNode = root.create("pending")
             pendingNode.setSceneSource(SceneSource(pendingModelLoc.toString()))
             assertFalse(pendingNode.sourceReady)
             pendingNode.unresolvedOps = listOf(
-                PrefabOp.SetEnabled(listOf(ScenePathSegment("AsyncBone")), false),
+                PrefabOp.SetEnabled(listOf("AsyncBone"), false),
             )
             val missingAddonPrefabNode = root.create("missing_addon_prefab")
             missingAddonPrefabNode.setSceneSource(SceneSource("$namespace:unloaded_addon_prefab"))
             assertFalse(missingAddonPrefabNode.sourceReady)
             missingAddonPrefabNode.unresolvedOps = listOf(
-                PrefabOp.SetEnabled(listOf(ScenePathSegment("AddonBone")), false),
+                PrefabOp.SetEnabled(listOf("AddonBone"), false),
             )
 
-            // Re-register late descriptor, simulate SceneBindingsLifecycle + cleanupAll on reload.
-            ComponentDescriptorRegistry.register(lateDescriptor)
+            // Re-register late type, simulate SceneBindingsLifecycle + cleanupAll on reload.
+            ComponentRegistry.register(rehydratableTypeId, LateAddonComp::class, synced = false)
             try {
                 SceneBindingsLifecycle.markResourcesLoaded(LogicalSide.CLIENT)
                 val report = SceneBindingCleanup.cleanupAll(LogicalSide.CLIENT, log = false)
@@ -358,7 +326,7 @@ class SceneReloadAndCleanupTest {
                 // Missing component types and missing-prefab overrides are preserved intact rather than deleted.
                 assertNotNull(root.component(unknownCompId))
                 assertTrue(SceneComponentData.isUnknown(root.component(unknownCompId)!!))
-                assertEquals(LateAddonComp(99), root.component(rehydratableCompId))
+                assertEquals(99, (root.component(rehydratableCompId) as? LateAddonComp)?.value)
                 assertNull(orphan.unresolvedOps)
                 assertNull(root.removedDefaults)
                 assertNotNull(pendingNode.unresolvedOps)
@@ -372,16 +340,16 @@ class SceneReloadAndCleanupTest {
                 assertTrue(SceneComponentData.isUnknown(reloaded.component(unknownCompId)!!))
 
                 // Once the missing addon returns, cleanup rehydrates the preserved component with its original data.
-                ComponentDescriptorRegistry.register(unknownDescriptor)
+                ComponentRegistry.register(unknownTypeId, RemovedAddonComp::class, synced = false)
                 try {
                     val reviveReport = SceneBindingCleanup.cleanupBranch(reloaded, log = false)
                     assertEquals(mapOf(unknownTypeId.toString() to 1), reviveReport.rehydratedComponentTypes)
-                    assertEquals(RemovedAddonComp(77), reloaded.component(unknownCompId))
+                    assertEquals(77, (reloaded.component(unknownCompId) as? RemovedAddonComp)?.value)
                 } finally {
-                    ComponentDescriptorRegistry.unregisterDescriptor(unknownTypeId)
+                    ComponentRegistry.unregister(unknownTypeId)
                 }
             } finally {
-                ComponentDescriptorRegistry.unregisterDescriptor(rehydratableTypeId)
+                ComponentRegistry.unregister(rehydratableTypeId)
             }
 
             // Once resources are loaded, applying entity NBT with missing addon components preserves them while pruning stale defaults.
@@ -406,13 +374,13 @@ class SceneReloadAndCleanupTest {
 
         HollowIdePrefabDocument(bytes).use { doc ->
             val socket = assertNotNull(doc.root.children.firstOrNull { it.name == "Socket" })
-            assertNotNull(socket.importedChild(ScenePathSegment("PartV1")))
+            assertNotNull(socket.child("PartV1"))
 
             stored[mountedId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "PartV2")))
             Scene.reloadAll(LogicalSide.CLIENT)
 
-            assertNull(socket.importedChild(ScenePathSegment("PartV1")))
-            assertNotNull(socket.importedChild(ScenePathSegment("PartV2")))
+            assertNull(socket.child("PartV1"))
+            assertNotNull(socket.child("PartV2"))
         }
     }
 
@@ -434,12 +402,12 @@ class SceneReloadAndCleanupTest {
                     ops = listOf(
                         PrefabOp.AddNode(name = "HandSocket", source = countingSwordId.toString()),
                         PrefabOp.SetComponent(
-                            listOf(ScenePathSegment("HandSocket"), ScenePathSegment("Blade")),
+                            listOf("HandSocket", "Blade"),
                             noteId,
                             encode(ReloadNote("enchanted-blade")),
                         ),
                         PrefabOp.AddNode(
-                            parent = listOf(ScenePathSegment("HandSocket"), ScenePathSegment("Blade")),
+                            parent = listOf("HandSocket", "Blade"),
                             name = "Gem",
                         ),
                     ),
@@ -464,10 +432,10 @@ class SceneReloadAndCleanupTest {
 
                 // Evaluation and the nested mount share the same source definition.
                 assertEquals(1, swordReads)
-                val handSocket = assertNotNull(root.importedChild(ScenePathSegment("HandSocket")))
-                val blade = assertNotNull(handSocket.importedChild(ScenePathSegment("Blade")))
-                assertEquals(ReloadNote("enchanted-blade"), blade.component(noteId))
-                assertNotNull(blade.importedChild(ScenePathSegment("Gem")))
+                val handSocket = assertNotNull(root.child("HandSocket"))
+                val blade = assertNotNull(handSocket.child("Blade"))
+                assertNote("enchanted-blade", blade.component(noteId))
+                assertNotNull(blade.child("Gem"))
 
                 // Now update ONLY countingSwordId (adding Guard) and reload only dependent sources of countingSwordId.
                 swordReads = 0
@@ -480,10 +448,10 @@ class SceneReloadAndCleanupTest {
                 Scene.reloadDependentSources(LogicalSide.SERVER, countingSwordId)
 
                 assertEquals(1, swordReads)
-                assertNotNull(handSocket.importedChild(ScenePathSegment("Guard")))
-                assertSame(blade, handSocket.importedChild(ScenePathSegment("Blade")))
-                assertEquals(ReloadNote("enchanted-blade"), blade.component(noteId))
-                assertNotNull(blade.importedChild(ScenePathSegment("Gem")))
+                assertNotNull(handSocket.child("Guard"))
+                assertSame(blade, handSocket.child("Blade"))
+                assertNote("enchanted-blade", blade.component(noteId))
+                assertNotNull(blade.child("Gem"))
             }
         } finally {
             ScenePrefabs.unregister(countingNs)
@@ -505,9 +473,9 @@ class SceneReloadAndCleanupTest {
         Scene(SceneContext.SERVER).use { scene ->
             val root = scene.create("actor")
             root.setSceneSource(SceneSource(baseId.toString()))
-            val first = assertNotNull(root.importedChild(ScenePathSegment("First")))
-            val second = assertNotNull(root.importedChild(ScenePathSegment("Second")))
-            val third = assertNotNull(root.importedChild(ScenePathSegment("Third")))
+            val first = assertNotNull(root.child("First"))
+            val second = assertNotNull(root.child("Second"))
+            val third = assertNotNull(root.child("Third"))
 
             var shouldThrowOnSecond = true
             second.observe(object : SceneObjectObserver {
@@ -517,10 +485,10 @@ class SceneReloadAndCleanupTest {
             })
 
             root.unresolvedOps = listOf(
-                PrefabOp.SetComponent(listOf(ScenePathSegment("First")), noteId, encode(ReloadNote("one"))),
-                PrefabOp.SetEnabled(listOf(ScenePathSegment("Second")), false),
-                PrefabOp.SetComponent(listOf(ScenePathSegment("Second")), noteId, encode(ReloadNote("two"))),
-                PrefabOp.SetComponent(listOf(ScenePathSegment("Third")), noteId, encode(ReloadNote("three"))),
+                PrefabOp.SetComponent(listOf("First"), noteId, encode(ReloadNote("one"))),
+                PrefabOp.SetEnabled(listOf("Second"), false),
+                PrefabOp.SetComponent(listOf("Second"), noteId, encode(ReloadNote("two"))),
+                PrefabOp.SetComponent(listOf("Third"), noteId, encode(ReloadNote("three"))),
             )
 
             assertFailsWith<IllegalStateException> {
@@ -528,7 +496,7 @@ class SceneReloadAndCleanupTest {
             }
 
             // First was applied and removed from pending; Second and Third must still be preserved.
-            assertEquals(ReloadNote("one"), first.component(noteId))
+            assertNote("one", first.component(noteId))
             val remaining = assertNotNull(root.unresolvedOps)
             assertEquals(3, remaining.size)
             assertNull(third.component(noteId))
@@ -538,8 +506,8 @@ class SceneReloadAndCleanupTest {
             SceneTreeData.applyDeferredOverrides(root, syncOnly = false)
             assertNull(root.unresolvedOps)
             assertFalse(second.enabled)
-            assertEquals(ReloadNote("two"), second.component(noteId))
-            assertEquals(ReloadNote("three"), third.component(noteId))
+            assertNote("two", second.component(noteId))
+            assertNote("three", third.component(noteId))
         }
     }
 }

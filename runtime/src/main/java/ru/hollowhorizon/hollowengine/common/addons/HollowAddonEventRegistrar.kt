@@ -4,12 +4,11 @@ import io.github.classgraph.ClassGraph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.job
 import ru.hollowhorizon.hollowengine.api.Registerable
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.events.*
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
 import ru.hollowhorizon.hollowengine.common.network.HollowAddonPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
-import ru.hollowhorizon.hollowengine.common.scene.ComponentRuntimeRegistry
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.Runtimes
 import ru.hollowhorizon.hollowengine.common.utils.ModList
@@ -70,7 +69,7 @@ internal object HollowAddonEventRegistrar {
 
         scanResult.components.filter { packagePrefix == null || it.startsWith(packagePrefix) }.forEach { className ->
             val type = Class.forName(className, false, classLoader)
-            val handle = ComponentDescriptorRegistry.registerAnnotated(type)
+            val handle = ComponentRegistry.registerAnnotated(type)
             scope.coroutineContext.job.invokeOnCompletion { handle.close() }
         }
 
@@ -81,11 +80,11 @@ internal object HollowAddonEventRegistrar {
             var registeredAny = false
             for (annotation in annotations) {
                 if (annotation.side == LogicalSide.CLIENT && !isPhysicalClient) continue
-                ComponentRuntimeRegistry.registerAnnotated(type, annotation, lookup)
+                ComponentRegistry.registerRuntime(type, annotation, lookup)
                 registeredAny = true
             }
             if (registeredAny) {
-                scope.coroutineContext.job.invokeOnCompletion { ComponentRuntimeRegistry.unregister(type) }
+                scope.coroutineContext.job.invokeOnCompletion { ComponentRegistry.unregisterRuntime(type) }
             }
         }
     }

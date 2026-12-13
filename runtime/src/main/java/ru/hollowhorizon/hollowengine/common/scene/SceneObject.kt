@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -13,16 +12,11 @@ class SceneObject internal constructor(
     override val scene: Scene,
     physicalParent: SceneObject?,
     name: String,
-    /** Null for imported nodes, which are addressed by their path from the nearest created instance. */
-    createdId: UUID?,
-    occurrence: Int,
+    isImported: Boolean = false,
     internal val isSynthetic: Boolean = false,
 ) : ComponentOwner {
-    var createdId: UUID? = createdId
-        private set
-
-    /** Stable ID within the authored prefab, independent of the runtime path and placement UUID. */
-    internal var authoredId: UUID? = null
+    var isImported: Boolean = isImported
+        internal set
 
     internal var physicalParent: SceneObject? = physicalParent
         private set
@@ -30,7 +24,6 @@ class SceneObject internal constructor(
     internal val physicalChildren: List<SceneObject> get() = ownChildren ?: emptyList()
 
     private var visibleChildren: List<SceneObject>? = null
-    private var childIndex: SceneChildIndex? = null
     internal var componentState: SceneComponentStore? = null
         private set
     internal var observer: SceneObjectObserver? = null
@@ -63,9 +56,6 @@ class SceneObject internal constructor(
     override fun component(id: UUID): Any? = componentState?.component(id)
     var name: String = name
         private set
-    internal val occurrence: Int get() = occurrenceValue
-    private var occurrenceValue: Int = occurrence
-    val importedOccurrence: Int? get() = if (createdId == null) occurrenceValue else null
 
     /**
      * Runtime local switch of this scene object; mutations affect [isActive] without triggering
@@ -160,7 +150,6 @@ class SceneObject internal constructor(
     internal fun unpackDefaults() {
         componentState?.defaults = null
         componentState?.removedDefaults = null
-        authoredId = null
     }
 
     /** Cached live view; copy it when the matrix must remain unchanged after later scene updates. */
@@ -173,46 +162,44 @@ class SceneObject internal constructor(
     val address: SceneAddress
         get() {
             checkAttached()
-            val segments = mutableListOf<ScenePathSegment>()
-            var current = this
-            while (current.createdId == null) {
-                if (!current.isSynthetic) segments.add(ScenePathSegment(current.name, current.occurrenceValue))
-                current = checkNotNull(current.physicalParent) { "Imported node has no created instance" }
+            val segments = ArrayList<String>()
+            var current: SceneObject? = this
+            while (current != null) {
+                if (!current.isSynthetic) segments.add(current.name)
+                current = current.physicalParent
             }
-            return SceneAddress(checkNotNull(current.createdId), segments.asReversed())
+            return SceneAddress(segments.asReversed())
         }
+
+    fun child(name: String): SceneObject? = children.firstOrNull { it.name == name }
+
+    fun resolveRelative(path: List<String>): SceneObject? {
+        var current: SceneObject = this
+        for (segment in path) current = current.child(segment) ?: return null
+        return current
+    }
 
     fun rename(value: String) = scene.mutate {
         checkAttached()
         if (name == value) return@mutate
-        val siblings = (parent?.children ?: scene.children)
+        val siblings = parent?.children ?: scene.children
         requireUniqueName(siblings, value, this)
-        val index = parent?.childIndex
-        index?.remove(this)
         name = value
-        occurrenceValue = 1
-        index?.add(this)
         hierarchyChanged(true)
     }
 
-    fun create(name: String, id: UUID = UUID.randomUUID()): SceneObject = scene.mutate {
+    fun create(name: String): SceneObject = scene.mutate {
         checkAttached()
         requireUniqueName(children, name)
-        scene.createObject(this, name, id).also(::addChild)
+        scene.createObject(this, name, imported = false).also(::addChild)
     }
 
     fun importChild(name: String): SceneObject = scene.mutate {
         checkAttached()
-        require(name.isNotBlank()) { "Scene object name cannot be blank" }
-        val siblings = children
-        require(siblings.none { it.createdId != null && it.name == name }) {
-            "Duplicate sibling name: $name"
-        }
-        val occ = (siblings.asSequence().filter { it.createdId == null && it.name == name }.maxOfOrNull { it.occurrenceValue }
-            ?: 0) + 1
-        scene.createObject(this, name, null, occ).also(::addChild)
+        val logical = if (isSynthetic) checkNotNull(parent) else this
+        requireUniqueName(logical.children, name)
+        scene.createObject(this, name, imported = true).also(::addChild)
     }
-
 
     private fun notifyBranchVisibility() {
         notifyObserverActivity()
@@ -223,7 +210,7 @@ class SceneObject internal constructor(
     fun reparent(newParent: SceneObject) = scene.mutate {
         checkAttached()
         newParent.checkAttached()
-        require(createdId != null && parent != null) { "Only authored children can be moved" }
+        require(!isImported && parent != null) { "Only authored children can be moved" }
         require(newParent.scene === scene && !newParent.isSynthetic) { "Invalid scene parent" }
         if (parent === newParent) return@mutate
         var ancestor: SceneObject? = newParent
@@ -253,13 +240,13 @@ class SceneObject internal constructor(
             val externalRoot = scene.context.resolveExternalScene(ownerId)
                 ?.takeUnless { it.isRemoved || it.scene.isClosed }
                 ?: return null
-            return if (address.instanceId == SceneAddress.SELF) {
-                externalRoot.resolveRelative(address.importedPath)
+            return if (address.relative) {
+                externalRoot.resolveRelative(address.path)
             } else {
                 externalRoot.scene.resolve(address.local())
             }?.takeUnless { it.isRemoved || it.scene.isClosed }
         }
-        return if (address.instanceId == SceneAddress.SELF) enclosingSourceRoot().resolveRelative(address.importedPath)
+        return if (address.relative) enclosingSourceRoot().resolveRelative(address.path)
         else scene.resolve(address)
     }
 
@@ -278,16 +265,16 @@ class SceneObject internal constructor(
         return target to out
     }
 
-    /** Builds a relative [SceneAddress.SELF] address from `this` root down to [target], or null if outside this subtree. */
+    /** Builds a relative address from `this` root down to [target], or null if outside this subtree. */
     fun selfAddressOf(target: SceneObject): SceneAddress? {
         if (target === this) return SceneAddress.self()
-        val segments = ArrayList<ScenePathSegment>()
+        val segments = ArrayList<String>()
         var current: SceneObject? = target
         while (current != null && current !== this) {
-            if (!current.isSynthetic) segments += ScenePathSegment(current.name, current.importedOccurrence ?: 1)
+            if (!current.isSynthetic) segments += current.name
             current = current.physicalParent
         }
-        return if (current === this) SceneAddress(SceneAddress.SELF, segments.asReversed()) else null
+        return if (current === this) SceneAddress.self(segments.asReversed()) else null
     }
 
     /** Builds a [SceneAddress] from this node's enclosing source scope to [target], falling back to [target]'s address. */
@@ -314,10 +301,7 @@ class SceneObject internal constructor(
 
     internal fun restoreUnknown(value: Any, id: UUID) = componentSet.restoreUnknown(value, id)
     internal fun unknownComponents(): Map<UUID, Any> = componentState?.unknownComponents() ?: emptyMap()
-    internal fun persistedComponent(id: UUID): Any? = componentState?.persistedComponent(id)
-    internal fun persistedComponentEnabled(id: UUID): Boolean = componentState?.persistedComponentEnabled(id) == true
-    internal fun persistedComponents(): Map<UUID, Any> = componentState?.persistedComponents().orEmpty()
-    internal fun componentLifecycle(id: UUID): ComponentLifecycle? = componentState?.lifecycle(id)
+    internal fun persistentComponents(): Map<UUID, Any> = componentState?.persistentComponents().orEmpty()
     internal fun removeComponentInMutation(id: UUID, failures: SceneFailures) {
         componentState?.removeInMutation(id, failures)
     }
@@ -325,7 +309,7 @@ class SceneObject internal constructor(
     /** Detaches every `@LooseOnDeath` component on this node and its descendants. */
     internal fun stripLooseOnDeath() {
         for ((id, value) in components.entries.toList()) {
-            if (ComponentDescriptorRegistry.isLooseOnDeath(value)) detach(id)
+            if (ComponentRegistry.isLooseOnDeath(value)) detach(id)
         }
         ownChildren?.toList()?.forEach { it.stripLooseOnDeath() }
     }
@@ -363,7 +347,7 @@ class SceneObject internal constructor(
         var changed = false
         for (index in children.indices) {
             val child = children[index]
-            if (child.createdId == null) continue
+            if (child.isImported) continue
             val expected = ordered[next++]
             if (child !== expected) {
                 children[index] = expected
@@ -376,14 +360,11 @@ class SceneObject internal constructor(
         }
     }
 
-    internal fun importedChild(segment: ScenePathSegment): SceneObject? =
-        if (ownChildren.isNullOrEmpty()) null else index().imported[segment]
-
     internal fun moveWithinLogicalParent(newParent: SceneObject) = scene.mutate {
         checkAttached()
         newParent.checkAttached()
         require(newParent.scene === scene) { "Cannot move a node between scenes" }
-        require(createdId == null && !isSynthetic) { "Only authored imported nodes can be moved" }
+        require(isImported && !isSynthetic) { "Only authored imported nodes can be moved" }
         val logicalParent = if (newParent.isSynthetic) newParent.parent else newParent
         require(logicalParent === parent) { "Moving a node must preserve its authored parent" }
         val previous = checkNotNull(physicalParent)
@@ -400,41 +381,14 @@ class SceneObject internal constructor(
 
     internal fun importSynthetic(name: String): SceneObject = scene.mutate {
         checkAttached()
-        scene.createObject(this, name, null, synthetic = true).also(::addChild)
-    }
-
-    internal fun importModelChild(segment: ScenePathSegment): SceneObject = scene.mutate {
-        checkAttached()
-        val index = (if (isSynthetic) checkNotNull(parent) else this).index()
-        require(segment !in index.imported) { "Duplicate imported path segment: $segment" }
-        require(segment.name !in index.createdNames) { "Duplicate sibling name: ${segment.name}" }
-        scene.createObject(this, segment.name, null, segment.occurrence).also(::addChild)
-    }
-
-    internal fun promoteImportedToAuthored(id: UUID, targetName: String) {
-        val oldSegment = ScenePathSegment(name, occurrenceValue)
-        createdId = id
-        name = targetName
-        occurrenceValue = 1
-        scene.registerAuthored(this, id)
-        logicalOwner()?.childIndex?.promote(oldSegment, this)
-    }
-
-    internal fun uniqueAuthoredChildName(preferred: String): String {
-        val existing = children.filter { it.createdId != null }.mapTo(HashSet()) { it.name }
-        if (preferred !in existing) return preferred
-        var index = 2
-        while ("$preferred ($index)" in existing) index++
-        return "$preferred ($index)"
+        scene.createObject(this, name, imported = true, synthetic = true).also(::addChild)
     }
 
     internal fun forgetChild(child: SceneObject) {
         val children = ownChildren ?: return
         if (children.remove(child)) {
             if (children.isEmpty()) ownChildren = null
-            hierarchyChanged(child.createdId != null)
-            val logical = if (child.isSynthetic) null else logicalOwner()
-            logical?.childIndex?.remove(child)
+            hierarchyChanged(!child.isImported)
             invalidateVisibleChildren()
         }
     }
@@ -482,17 +436,8 @@ class SceneObject internal constructor(
     private fun addChild(child: SceneObject) {
         val children = ownChildren ?: ArrayList<SceneObject>().also { ownChildren = it }
         children.add(child)
-        hierarchyChanged(child.createdId != null)
-        val logical = if (child.isSynthetic) null else logicalOwner()
-        logical?.childIndex?.add(child)
+        hierarchyChanged(!child.isImported)
         invalidateVisibleChildren()
-    }
-
-    private fun logicalOwner(): SceneObject? = if (isSynthetic) parent else this
-
-    private fun index(): SceneChildIndex = childIndex ?: SceneChildIndex().also { index ->
-        children.forEach(index::add)
-        childIndex = index
     }
 
     private fun invalidateVisibleChildren() {

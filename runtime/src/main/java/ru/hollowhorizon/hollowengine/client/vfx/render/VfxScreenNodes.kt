@@ -83,9 +83,9 @@ class VfxCameraShake(
 
     override val rendersDraws: Boolean get() = true
 
-    override fun onParametersChanged(previous: VfxCameraShakeSpec, next: VfxCameraShakeSpec) {
-        strength = VfxSamplers.scalar(next.strength, expressions, 1f, VfxRangeMode.PER_PARTICLE)
-        frequency = VfxSamplers.scalar(next.frequency, expressions, 14f, VfxRangeMode.PER_PARTICLE)
+    override fun onParametersChanged() {
+        strength = VfxSamplers.scalar(spec.strength, expressions, 1f, VfxRangeMode.PER_PARTICLE)
+        frequency = VfxSamplers.scalar(spec.frequency, expressions, 14f, VfxRangeMode.PER_PARTICLE)
     }
 
     override fun onBind() {

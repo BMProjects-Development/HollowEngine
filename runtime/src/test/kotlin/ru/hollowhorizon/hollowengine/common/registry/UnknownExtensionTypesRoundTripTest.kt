@@ -4,6 +4,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import net.minecraft.nbt.Tag
 import org.junit.jupiter.api.Test
+import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
+import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.sounds.LowPassFilter
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilter
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterType
@@ -60,15 +62,16 @@ class UnknownExtensionTypesRoundTripTest {
             ),
         )
 
+        val codec = ComponentCodec(VfxEmitterSpec::class.java)
         val encodedNbt: Tag
         val encodedJson: String
         VfxModuleTypes.register(moduleType).use {
-            encodedNbt = NBTFormat.serialize(original)
-            encodedJson = VfxFormat.json.encodeToString(VfxEmitterSpec.serializer(), original)
+            encodedNbt = NBTFormat.serialize(codec, original)
+            encodedJson = VfxFormat.json.encodeToString(codec, original)
         }
 
         // Without addon: NBT preserves unknown module instead of failing the emitter.
-        val withoutAddonNbt = NBTFormat.deserialize<VfxEmitterSpec, Tag>(encodedNbt)
+        val withoutAddonNbt = NBTFormat.deserialize(codec, encodedNbt)
         assertEquals(2, withoutAddonNbt.modules.size)
         val unknownFromNbt = assertIs<UnknownVfxModuleSpec>(withoutAddonNbt.modules[1])
         assertEquals(TEST_VFX_MODULE_ID, unknownFromNbt.typeId)
@@ -78,23 +81,23 @@ class UnknownExtensionTypesRoundTripTest {
         // Toggling enabled on the placeholder updates only the enabled field while preserving addon payload.
         val toggled = assertIs<UnknownVfxModuleSpec>(unknownFromNbt.withEnabled(false))
         assertFalse(toggled.enabled)
-        val resavedNbt = NBTFormat.serialize(withoutAddonNbt.copy(modules = listOf(withoutAddonNbt.modules[0], toggled)))
+        val resavedNbt = NBTFormat.serialize(codec, withoutAddonNbt.edited { modules = listOf(modules[0], toggled) })
 
         // Without addon: JSON round-trip also preserves the unknown module intact.
-        val withoutAddonJson = VfxFormat.json.decodeFromString(VfxEmitterSpec.serializer(), encodedJson)
+        val withoutAddonJson = VfxFormat.json.decodeFromString(codec, encodedJson)
         assertEquals(2, withoutAddonJson.modules.size)
         val unknownFromJson = assertIs<UnknownVfxModuleSpec>(withoutAddonJson.modules[1])
         assertEquals(TEST_VFX_MODULE_ID, unknownFromJson.typeId)
         assertEquals("custom_swirl", unknownFromJson.id)
-        val resavedJson = VfxFormat.json.encodeToString(VfxEmitterSpec.serializer(), withoutAddonJson)
+        val resavedJson = VfxFormat.json.encodeToString(codec, withoutAddonJson)
 
         // When addon returns: both NBT and JSON deserialize back into the original addon type.
         VfxModuleTypes.register(moduleType).use {
-            val restoredNbt = NBTFormat.deserialize<VfxEmitterSpec, Tag>(resavedNbt)
+            val restoredNbt = NBTFormat.deserialize(codec, resavedNbt)
             val restoredModuleNbt = assertIs<AddonVfxModuleSpec>(restoredNbt.modules[1])
             assertEquals(AddonVfxModuleSpec(id = "custom_swirl", enabled = false, intensity = 3.25f, label = "spiral"), restoredModuleNbt)
 
-            val restoredJson = VfxFormat.json.decodeFromString(VfxEmitterSpec.serializer(), resavedJson)
+            val restoredJson = VfxFormat.json.decodeFromString(codec, resavedJson)
             val restoredModuleJson = assertIs<AddonVfxModuleSpec>(restoredJson.modules[1])
             assertEquals(AddonVfxModuleSpec(id = "custom_swirl", enabled = true, intensity = 3.25f, label = "spiral"), restoredModuleJson)
         }

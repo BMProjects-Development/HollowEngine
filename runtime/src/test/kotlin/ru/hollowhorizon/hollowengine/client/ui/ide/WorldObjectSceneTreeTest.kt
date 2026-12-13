@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.serialization.Serializable
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
 import org.junit.jupiter.api.AfterAll
@@ -25,10 +24,10 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorState
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneObjectGizmoTarget
 import ru.hollowhorizon.hollowengine.client.ui.inspector.SceneAddressPicker
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.client.vfx.vfxOrNull
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -46,23 +45,23 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelAssetScene
 
 class WorldObjectSceneTreeTest {
-    @Serializable
-    private data class Marker(val label: String)
+    @SchemaType
+    private class Marker(var label: String = "") : Component()
 
     companion object {
-        private val descriptors = listOf(
-            ComponentDescriptor(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer()),
-            ComponentDescriptor("test:scene_marker".rl, Marker::class, Marker.serializer()),
-            ComponentDescriptor("test:scene_sound".rl, Sound::class, Sound.serializer()),
+        private val types = listOf(
+            ModelArmature.TYPE_ID to ModelArmature::class,
+            "test:scene_marker".rl to Marker::class,
+            "test:scene_sound".rl to Sound::class,
         )
-        private val annotatedHandles = ArrayList<ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle>()
+        private val annotatedHandles = ArrayList<ExtensionHandle>()
 
         @JvmStatic
         @BeforeAll
         fun registerComponents() {
-            descriptors.forEach(ComponentDescriptorRegistry::register)
-            if (ComponentDescriptorRegistry.descriptorOrNull(VfxPlaneSpec::class) == null) {
-                annotatedHandles += ComponentDescriptorRegistry.registerAnnotated(VfxPlaneSpec::class.java)
+            types.forEach { (id, type) -> ComponentRegistry.register(id, type) }
+            if (ComponentRegistry.ofOrNull(VfxPlaneSpec::class) == null) {
+                annotatedHandles += ComponentRegistry.registerAnnotated(VfxPlaneSpec::class.java)
             }
         }
 
@@ -71,7 +70,7 @@ class WorldObjectSceneTreeTest {
         fun unregisterComponents() {
             annotatedHandles.forEach { it.close() }
             annotatedHandles.clear()
-            descriptors.forEach { ComponentDescriptorRegistry.unregisterDescriptor(it.id) }
+            types.forEach { (id, _) -> ComponentRegistry.unregister(id) }
         }
     }
 
@@ -443,13 +442,13 @@ class WorldObjectSceneTreeTest {
                 val handOption = options[1]
                 assertTrue(handOption.isSelf)
                 assertEquals(1, handOption.depth)
-                assertEquals(SceneAddress(SceneAddress.SELF, listOf(ScenePathSegment("hand"))), handOption.address)
+                assertEquals(SceneAddress.self(listOf("hand")), handOption.address)
 
                 val wristOption = options[2]
                 assertFalse(wristOption.isSelf)
                 assertEquals("actor / hand / wrist", wristOption.pathLabel)
                 assertEquals(
-                    SceneAddress(SceneAddress.SELF, listOf(ScenePathSegment("hand"), ScenePathSegment("wrist"))),
+                    SceneAddress.self(listOf("hand", "wrist")),
                     wristOption.address,
                 )
 
@@ -459,7 +458,7 @@ class WorldObjectSceneTreeTest {
                 assertEquals(barrel, hand.resolveAddress(externalOption.address))
                 val barrelOptions = SceneAddressPicker.collectOptions(barrel)
                 assertEquals(
-                    SceneAddress(SceneAddress.SELF, listOf(ScenePathSegment("barrel"))),
+                    SceneAddress.self(listOf("barrel")),
                     barrelOptions.single { it.isSelf }.address,
                 )
                 assertEquals(hand.address, barrelOptions.first { it.displayName == "hand" }.address)
@@ -480,7 +479,7 @@ class WorldObjectSceneTreeTest {
                     "ghost#2 (missing)",
                     SceneAddressPicker.formatDisplay(
                         hand,
-                        SceneAddress(SceneAddress.SELF, listOf(ScenePathSegment("ghost", 2))),
+                        SceneAddress.self(listOf("ghost#2")),
                         "none",
                         "self",
                         "missing",
@@ -577,15 +576,15 @@ class WorldObjectSceneTreeTest {
             assertEquals(
                 listOf(
                     emptyList(),
-                    listOf(ScenePathSegment("Socket")),
-                    listOf(ScenePathSegment("Socket"), ScenePathSegment("Mount"))
+                    listOf("Socket"),
+                    listOf("Socket", "Mount")
                 ), targets.map { it.path })
 
             val brokenPrefab = ScenePrefab.of(
                 ops = listOf(
                     PrefabOp.AddNode(name = "Mount"),
                     PrefabOp.SetPose(
-                        listOf(ScenePathSegment("MissingNode")),
+                        listOf("MissingNode"),
                         SceneTreeData.writePose(prefabDoc.root.localTransform)
                     ),
                 ),

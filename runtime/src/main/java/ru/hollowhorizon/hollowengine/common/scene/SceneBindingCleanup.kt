@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.common.scene
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import java.util.EnumMap
@@ -130,7 +129,7 @@ object SceneBindingCleanup {
         for ((id, unknown) in unknowns) {
             val raw = SceneComponentData.unknownRawTag(unknown)
             val key = raw?.getString("type")?.let(ResourceLocation::tryParse)
-            if (raw != null && key != null && ComponentDescriptorRegistry.descriptorOrNull(key) != null &&
+            if (raw != null && key != null && ComponentRegistry.ofOrNull(key) != null &&
                 SceneComponentData.set(owner, id, raw, syncOnly = false, replace = true)
             ) {
                 if (owner is SceneObject && owner.defaultComponentEntry(id)?.value === unknown) {
@@ -202,7 +201,7 @@ object SceneBindingCleanup {
         if (evaluated == null || evaluated.pending) return
     }
 
-    private fun describeOverride(node: SceneObject, path: List<ScenePathSegment>): String {
+    private fun describeOverride(node: SceneObject, path: List<String>): String {
         val ownerLabel = node.sceneSource?.location ?: node.name
         val pathLabel = SceneTreeData.formatOverridePath(path).ifEmpty { "<root>" }
         return "$ownerLabel -> $pathLabel"
@@ -244,7 +243,7 @@ object SceneBindingCleanup {
             )
             if (report.isEmpty) return SceneBindingCleanupReport()
             if (mutated && scene.context.side == LogicalSide.SERVER) {
-                scene.context.capability(Entity::class)?.let(EntityStateSync::markDirty)
+                scene.extensionOrNull<Entity>()?.let(EntityStateSync::markDirty)
             }
             if (log) {
                 HollowEngine.LOGGER.warn("{}", report.formatSummary(scene.context.side))

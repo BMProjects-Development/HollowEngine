@@ -5,9 +5,7 @@ import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.*
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
@@ -30,10 +28,8 @@ class ColliderBoxTest {
 
     @BeforeTest
     fun setUp() {
-        if (ComponentDescriptorRegistry.descriptorOrNull(ModelArmature::class) == null) {
-            ComponentDescriptorRegistry.register(
-                ComponentDescriptor(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-            )
+        if (ComponentRegistry.ofOrNull(ModelArmature::class) == null) {
+            ComponentRegistry.register(ModelArmature.TYPE_ID, ModelArmature::class, synced = true)
             registeredArmature = true
         }
     }
@@ -41,7 +37,7 @@ class ColliderBoxTest {
     @AfterTest
     fun tearDown() {
         ModelPrefabImporter.invalidate()
-        if (registeredArmature) ComponentDescriptorRegistry.unregisterDescriptor(ModelArmature.TYPE_ID)
+        if (registeredArmature) ComponentRegistry.unregister(ModelArmature.TYPE_ID)
     }
 
     /** A unit cube turned 45 degrees about Y: its corner, not its face, faces the ray. */

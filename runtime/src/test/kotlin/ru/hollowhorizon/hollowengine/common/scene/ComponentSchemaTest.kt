@@ -9,8 +9,6 @@ import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.api.schema.*
 import ru.hollowhorizon.hollowengine.common.animation.*
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.UUID
@@ -53,18 +51,14 @@ class ComponentSchemaTest {
         var pose = Pose()
     }
 
-    private val key = "test:schema_behavior".rl
-
     @BeforeTest
     fun register() {
-        ComponentDescriptorRegistry.registerAnnotated(LiveBehavior::class.java)
-        ComponentDescriptorRegistry.register(ComponentDescriptor(key, Behavior::class, Behavior.serializer()))
+        ComponentRegistry.registerAnnotated(LiveBehavior::class.java)
     }
 
     @AfterTest
     fun unregister() {
-        ComponentDescriptorRegistry.unregisterDescriptor("test:live_behavior".rl)
-        ComponentDescriptorRegistry.unregisterDescriptor(key)
+        ComponentRegistry.unregister("test:live_behavior".rl)
     }
 
     @Test
@@ -165,24 +159,20 @@ class ComponentSchemaTest {
 
     @Test
     fun publishedCollectionsAreIsolatedFromTheirSource() {
-        Scene(SceneContext.SERVER_DATA).use { scene ->
-            val node = scene.create("inventory")
-            val original = Inventory(
-                mutableListOf(Pose(1f), Pose(2f), Pose(3f)),
-                mutableMapOf("first" to null),
-                mutableSetOf(1, 2),
-            )
-            val id = node.attach(original, persistent = false)
-            val snapshot = assertIs<Inventory>(node.component(id))
-            original.poses.first().amount = 99f
-            original.names.clear()
-            original.tags.clear()
-            assertEquals(1f, snapshot.poses.first().amount)
-            assertTrue(snapshot.names.containsKey("first"))
-            assertEquals(setOf(1, 2), snapshot.tags)
-            assertFailsWith<IllegalStateException> { snapshot.poses.first().amount = 90f }
-            assertFailsWith<UnsupportedOperationException> { snapshot.poses.clear() }
-        }
+        val original = Inventory(
+            mutableListOf(Pose(1f), Pose(2f), Pose(3f)),
+            mutableMapOf("first" to null),
+            mutableSetOf(1, 2),
+        )
+        val snapshot = assertIs<Inventory>(published(original))
+        original.poses.first().amount = 99f
+        original.names.clear()
+        original.tags.clear()
+        assertEquals(1f, snapshot.poses.first().amount)
+        assertTrue(snapshot.names.containsKey("first"))
+        assertEquals(setOf(1, 2), snapshot.tags)
+        assertFailsWith<IllegalStateException> { snapshot.poses.first().amount = 90f }
+        assertFailsWith<UnsupportedOperationException> { snapshot.poses.clear() }
     }
 
     @Test

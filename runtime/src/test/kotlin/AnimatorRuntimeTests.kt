@@ -9,9 +9,11 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.Animation
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.interpolations.Interpolator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.definition
+import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
-import ru.hollowhorizon.hollowengine.common.attachments.components.*
+import ru.hollowhorizon.hollowengine.common.attachments.components.HideVanillaEntityModelComponent
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -23,6 +25,7 @@ import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.math.floor
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class AnimatorRuntimeTests {
@@ -31,8 +34,8 @@ class AnimatorRuntimeTests {
 
     @AfterEach
     fun cleanup() {
-        ComponentDescriptorRegistry.unregisterDescriptor(animatorId)
-        ComponentDescriptorRegistry.unregisterDescriptor(hideVanillaModelId)
+        ComponentRegistry.unregister(animatorId)
+        ComponentRegistry.unregister(hideVanillaModelId)
     }
 
     @Test
@@ -227,8 +230,11 @@ class AnimatorRuntimeTests {
         Scene(SceneContext.CLIENT_DATA).use { scene ->
             val restored = scene.create("root")
             SceneTreeData.apply(restored, saved, syncOnly = false)
-            assertEquals(expectedAnimator, restored.componentOfType<AnimatorComponent>())
-            assertEquals(expectedHide, restored.componentOfType<HideVanillaEntityModelComponent>())
+            val actualAnimator = assertNotNull(restored.componentOfType<AnimatorComponent>())
+            assertEquals(expectedAnimator.animator, actualAnimator.animator)
+            assertEquals(expectedAnimator.layers, actualAnimator.layers)
+            val actualHide = assertNotNull(restored.componentOfType<HideVanillaEntityModelComponent>())
+            assertEquals(expectedHide.enabled, actualHide.enabled)
         }
     }
 
@@ -556,7 +562,7 @@ class AnimatorRuntimeTests {
         val restored = AnimatorNbt.read(AnimatorNbt.write(original))
         assertEquals(original, restored)
 
-        val descriptor = AnimatorComponent.serializer().descriptor
+        val descriptor = ComponentCodec(AnimatorComponent::class.java).descriptor
         val layersIndex = (0 until descriptor.elementsCount).first { descriptor.getElementName(it) == "layers" }
         assertTrue(ComponentLabels.isHidden(descriptor, layersIndex))
     }
@@ -624,25 +630,13 @@ class AnimatorRuntimeTests {
         )
 
     private fun registerAnimatorDescriptor() {
-        if (ComponentDescriptorRegistry.descriptorOrNull(animatorId) != null) return
-        ComponentDescriptorRegistry.register(
-            ComponentDescriptor(
-                id = animatorId,
-                value = AnimatorComponent::class,
-                serializer = AnimatorComponent.serializer(),
-            )
-        )
+        if (ComponentRegistry.ofOrNull(animatorId) != null) return
+        ComponentRegistry.register(animatorId, AnimatorComponent::class)
     }
 
     private fun registerHideVanillaModelDescriptor() {
-        if (ComponentDescriptorRegistry.descriptorOrNull(hideVanillaModelId) != null) return
-        ComponentDescriptorRegistry.register(
-            ComponentDescriptor(
-                id = hideVanillaModelId,
-                value = HideVanillaEntityModelComponent::class,
-                serializer = HideVanillaEntityModelComponent.serializer(),
-            )
-        )
+        if (ComponentRegistry.ofOrNull(hideVanillaModelId) != null) return
+        ComponentRegistry.register(hideVanillaModelId, HideVanillaEntityModelComponent::class)
     }
 }
 

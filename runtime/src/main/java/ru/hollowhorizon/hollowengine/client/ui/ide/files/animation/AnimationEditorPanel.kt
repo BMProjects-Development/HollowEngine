@@ -441,7 +441,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
     val gizmo = GizmoSession(GizmoProjector(), GizmoSnapping.MODEL)
     private var framedModel: String? = null
 
-    var selectedPath by mutableStateOf<List<ScenePathSegment>>(emptyList())
+    var selectedPath by mutableStateOf<List<String>>(emptyList())
         private set
 
     var selectedComponent by mutableStateOf<AnimationComponentKey?>(null)
@@ -452,7 +452,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
     var showSkeleton by mutableStateOf(true)
     var showColliders by mutableStateOf(true)
 
-    val selectedBoneName: String? get() = selectedPath.lastOrNull()?.name
+    val selectedBoneName: String? get() = selectedPath.lastOrNull()
 
     val session = AnimationTimelineSession(
         document,
@@ -488,7 +488,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
     /** Ticks every frame, so what is drawn over the preview follows the playhead. */
     var frame by mutableStateOf(0L)
 
-    fun select(path: List<ScenePathSegment>, component: AnimationComponentKey? = null) {
+    fun select(path: List<String>, component: AnimationComponentKey? = null) {
         gizmo.settle()
         selectedPath = path
         selectedComponent = component
@@ -497,7 +497,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
     }
 
     /** Expands the root and all parent nodes leading to [path] so the selection is visible in the scene tree. */
-    fun revealPath(path: List<ScenePathSegment>) {
+    fun revealPath(path: List<String>) {
         rootExpanded = true
         expandScenePathAncestors(path, expanded, NodePrefix)
     }
@@ -512,7 +512,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
         viewer.close()
     }
 
-    fun nodeAt(path: List<ScenePathSegment>): SceneObject? {
+    fun nodeAt(path: List<String>): SceneObject? {
         val root = viewer.mount.sceneRoot
         if (root.isRemoved) return null
         return if (path.isEmpty()) root else root.resolveRelative(path)?.takeUnless { it.isRemoved }
@@ -550,7 +550,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
         viewer.effectClock = { session.timeline.currentTime }
         viewer.playsSounds = true
         viewer.effectEmitting = { owner, bindingId, seconds ->
-            val targetPath = viewer.mount.sceneRoot.selfAddressOf(owner)?.importedPath
+            val targetPath = viewer.mount.sceneRoot.selfAddressOf(owner)?.path
             val sceneOp = document.animation.sceneOps.firstOrNull { entry ->
                 val op = entry.op as? PrefabOp.SetComponent ?: return@firstOrNull false
                 op.id == bindingId && (targetPath == null || op.path == targetPath)
@@ -596,7 +596,7 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String):
     val session = state.session
     val root = state.viewer.mount.sceneRoot
     val entriesByPath = session.componentEntries().groupBy { it.key.path }
-    val nodeById = HashMap<String, Pair<SceneObject, List<ScenePathSegment>>>()
+    val nodeById = HashMap<String, Pair<SceneObject, List<String>>>()
     val compById = HashMap<String, AnimationComponentEntry>()
     val items = ArrayList<UiTreeItem<Any?>>()
 
@@ -610,7 +610,7 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String):
     items += laneItem(EventsItem, animationText("group_events"), EventsIcon)
     items += laneItem(SectionsItem, playbackText("sections"), SectionsIcon)
 
-    fun appendNode(node: SceneObject, path: List<ScenePathSegment>, label: String, depth: Int) {
+    fun appendNode(node: SceneObject, path: List<String>, label: String, depth: Int) {
         if (node.isRemoved) return
         val id = scenePathNodeId(path, NodePrefix)
         nodeById[id] = node to path
@@ -638,7 +638,7 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String):
             )
         }
         children.forEach { child ->
-            val childPath = path + ScenePathSegment(child.name, child.importedOccurrence ?: 1)
+            val childPath = path + child.name
             appendNode(child, childPath, WorldObjectParts.nodeLabel(child), depth + 1)
         }
     }

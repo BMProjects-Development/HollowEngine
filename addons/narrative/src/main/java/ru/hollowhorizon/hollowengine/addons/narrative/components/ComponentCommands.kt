@@ -12,8 +12,8 @@ import ru.hollowhorizon.hollowengine.addons.narrative.graph.*
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryCategory
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryCommand
 import ru.hollowhorizon.hollowengine.addons.narrative.story.ValueOperators
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
+import ru.hollowhorizon.hollowengine.common.scene.ComponentType
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
@@ -44,7 +44,7 @@ object ComponentCommands {
     private val RECEIVER = StoryParam("who", typeOf<Entity>(), receiver = true)
 
     private class Built(
-        val descriptors: List<ComponentDescriptor<*>>,
+        val descriptors: List<ComponentType<*>>,
         val language: Language,
         val signatures: Map<String, StoryFunctionSignature>,
         val readers: Map<String, StoryOperator>,
@@ -69,13 +69,13 @@ object ComponentCommands {
     fun reader(id: String): StoryOperator? = id.takeIf { it.startsWith(READER) }?.let { current().readers[it] }
 
     private fun current(): Built {
-        val descriptors = ComponentDescriptorRegistry.map { it.value }
+        val descriptors = ComponentRegistry.map { it.value }
         val language = Language.getInstance()
         val mappings = StoryKotlinTypes.mappings()
         built?.takeIf { it.language === language && it.mappings === mappings && it.descriptors.size == descriptors.size }
             ?.takeIf { it.descriptors.zip(descriptors).all { (a, b) -> a === b } }?.let { return it }
-        val shown = descriptors.filterNot { hidden(it.serializer.descriptor) }
-            .associateWith { fieldsOf(keyOf(it.id), it.serializer.descriptor, it.value, "", "", false) }
+        val shown = descriptors.filterNot { hidden(it.codec.descriptor) }
+            .associateWith { fieldsOf(keyOf(it.id), it.codec.descriptor, it.type, "", "", false) }
         val signatures =
             shown.entries.associate { (component, fields) -> PREFIX + component.id to signatureOf(component, fields) }
         val readers =
@@ -83,8 +83,8 @@ object ComponentCommands {
         return Built(descriptors, language, signatures, readers, mappings).also { built = it }
     }
 
-    private fun signatureOf(component: ComponentDescriptor<*>, fields: List<Field>): StoryFunctionSignature {
-        val serial = component.serializer.descriptor
+    private fun signatureOf(component: ComponentType<*>, fields: List<Field>): StoryFunctionSignature {
+        val serial = component.codec.descriptor
         return StoryFunctionSignature(
             name = PREFIX + component.id,
             function = FUNCTION,
@@ -98,9 +98,9 @@ object ComponentCommands {
     }
 
     /** The value that reads [component]: whether the entity has it, all of it and each of its [fields]. */
-    private fun readerOf(component: ComponentDescriptor<*>, fields: List<Field>): StoryOperator? {
-        val type = StoryKotlinTypes.className(component.value) ?: return null
-        val serial = component.serializer.descriptor
+    private fun readerOf(component: ComponentType<*>, fields: List<Field>): StoryOperator? {
+        val type = StoryKotlinTypes.className(component.type) ?: return null
+        val serial = component.codec.descriptor
         val id = StoryGraphCompiler.literal(component.id.toString())
         val value = "$COMPONENTS.componentOf<$type>(\$$WHO, $id)"
         val who = StoryOperatorInput(
@@ -113,7 +113,7 @@ object ComponentCommands {
             StoryOperatorOutput(HAS, StoryPinType.BOOL, "$COMPONENTS.hasComponent(\$$WHO, $id)", title = HAS_TITLE),
             StoryOperatorOutput(
                 ValueOperators.VALUE,
-                StoryPinType.of(component.value.starProjectedType),
+                StoryPinType.of(component.type.starProjectedType),
                 value,
                 kotlin = type,
                 title = nameOf(component.id, serial),

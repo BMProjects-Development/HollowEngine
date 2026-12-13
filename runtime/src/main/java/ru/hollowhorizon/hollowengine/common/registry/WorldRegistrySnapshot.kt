@@ -6,7 +6,7 @@ import net.minecraft.nbt.*
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.player.Player
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeTypes
 import ru.hollowhorizon.hollowengine.common.coroutines.ServerRuntimeState
 import ru.hollowhorizon.hollowengine.common.events.ClientEvent
@@ -195,7 +195,7 @@ data class WorldRegistryDiff(
 
 /** Captures the current type IDs from every HollowEngine persisted polymorphic type registry. */
 object WorldRegistrySnapshotSources {
-    val COMPONENT_DESCRIPTORS: String = ComponentDescriptorRegistry.key.toString()
+    val COMPONENT_DESCRIPTORS: String = ComponentRegistry.key.toString()
     val ANIMATOR_LAYER_TYPES: String = AnimatorLayerTypes.point.id.toString()
     val ANIMATOR_STATE_TYPES: String = AnimatorStateTypes.point.id.toString()
     val COLLIDER_SHAPE_TYPES: String = ColliderShapeTypes.point.id.toString()
@@ -213,7 +213,7 @@ object WorldRegistrySnapshotSources {
 
     fun capture(): WorldRegistrySnapshot {
         val registries = TreeMap<String, Set<String>>()
-        putIfNonEmpty(registries, COMPONENT_DESCRIPTORS, ComponentDescriptorRegistry.map { it.key.toString() })
+        putIfNonEmpty(registries, COMPONENT_DESCRIPTORS, ComponentRegistry.map { it.key.toString() })
         putIfNonEmpty(registries, ANIMATOR_LAYER_TYPES, AnimatorLayerTypes.all.map { it.id })
         putIfNonEmpty(registries, ANIMATOR_STATE_TYPES, AnimatorStateTypes.all.map { it.id })
         putIfNonEmpty(registries, COLLIDER_SHAPE_TYPES, ColliderShapeTypes.all.map { it.id })

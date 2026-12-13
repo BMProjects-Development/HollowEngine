@@ -30,8 +30,7 @@ internal class SceneSounds : SceneComponentSystem, WorldSceneSystem {
     override fun shouldRemove(): Boolean = !hasActive
 
     override fun updateWorld(scene: Scene, host: Entity, sceneToWorld: Matrix4dc, cameraPosition: Vec3) {
-        val root = scene.children.firstOrNull()
-        updateSpatial(sceneToWorld, host, (root?.createdId ?: host.uuid).toString(), TickHandler.renderFrame)
+        updateSpatial(sceneToWorld, host, host.uuid.toString(), TickHandler.renderFrame)
     }
 
     override fun onStateChanged(binding: SceneComponentKey, state: ComponentActivity) {

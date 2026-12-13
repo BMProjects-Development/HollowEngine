@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
 import ru.hollowhorizon.hollowengine.common.vfx.VfxSimulationSpace
@@ -190,14 +191,14 @@ private fun VfxNodeEditing.replaceModule(emitter: VfxEmitterSpec, index: Int, mo
     val modules = emitter.modules.toMutableList()
     if (index !in modules.indices) return
     modules[index] = module
-    replace(emitter.copy(modules = modules))
+    replace(emitter.edited { this.modules = modules })
 }
 
 private fun VfxNodeEditing.removeModule(emitter: VfxEmitterSpec, index: Int) {
     val modules = emitter.modules.filterIndexed { at, _ -> at != index }
-    replace(emitter.copy(modules = modules))
+    replace(emitter.edited { this.modules = modules })
 }
 
 private fun VfxNodeEditing.addModule(emitter: VfxEmitterSpec, module: VfxModuleSpec) {
-    replace(emitter.copy(modules = emitter.modules + module))
+    replace(emitter.edited { modules = emitter.modules + module })
 }

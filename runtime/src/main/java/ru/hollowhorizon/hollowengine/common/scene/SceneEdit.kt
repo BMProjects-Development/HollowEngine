@@ -35,7 +35,7 @@ sealed interface SceneEdit {
     @Serializable
     @SerialName("rename")
     data class Rename(override val target: SceneAddress, val before: String, val after: String) : SceneEdit {
-        override fun inverse() = copy(before = after, after = before)
+        override fun inverse() = copy(target = target.withLastSegment(after), before = after, after = before)
     }
 
     @Serializable
@@ -47,14 +47,18 @@ sealed interface SceneEdit {
     @Serializable
     @SerialName("move")
     data class Move(override val target: SceneAddress, val before: SceneAddress, val after: SceneAddress) : SceneEdit {
-        override fun inverse() = copy(before = after, after = before)
+        override fun inverse(): Move {
+            val childName = target.path.lastOrNull()
+            val movedTarget = if (childName != null) after.child(childName) else target
+            return copy(target = movedTarget, before = after, after = before)
+        }
     }
 
-    /** [target] is the parent. A null branch means the child is absent. */
+    /** [target] is the parent and [name] is the child's name. A null branch means the child is absent. */
     @Serializable
     @SerialName("branch")
     data class Branch(
-        override val target: SceneAddress, val id: UUID, val before: CompoundTag?, val after: CompoundTag?,
+        override val target: SceneAddress, val name: String, val before: CompoundTag?, val after: CompoundTag?,
     ) : SceneEdit {
         override fun inverse() = copy(before = after, after = before)
     }
@@ -78,7 +82,7 @@ fun SceneEdit.applyTo(root: SceneObject, syncOnly: Boolean = false): Boolean {
     return when (this) {
         is SceneEdit.Component -> applyComponent(node, syncOnly)
         is SceneEdit.Pose -> applyPose(node)
-        is SceneEdit.Rename -> if (node.createdId == null || node.name != before) false else {
+        is SceneEdit.Rename -> if (node.isImported || node.name != before) false else {
             node.rename(after)
             true
         }
@@ -103,7 +107,8 @@ fun SceneEdit.applyTo(root: SceneObject, syncOnly: Boolean = false): Boolean {
 }
 
 internal fun SceneObject.resolveEditTarget(target: SceneAddress): SceneObject? {
-    val node = scene.resolve(target) ?: return null
+    val node = if (target.relative) resolveRelative(target.path) else scene.resolve(target)
+    if (node == null) return null
     for (ancestor in generateSequence(node) { it.parent }) {
         if (ancestor === this) return node
     }
@@ -111,7 +116,7 @@ internal fun SceneObject.resolveEditTarget(target: SceneAddress): SceneObject? {
 }
 
 internal fun SceneObject.editComponentData(id: UUID, syncOnly: Boolean): CompoundTag? =
-    persistedComponent(id)?.let { SceneComponentData.encode(it, persistedComponentEnabled(id), syncOnly) }
+    persistentComponents()[id]?.let { SceneComponentData.encode(it, componentEnabled(id), syncOnly) }
 
 internal fun SceneObject.editPoseData(): CompoundTag? =
     poseOverride()?.let(SceneTreeData::writePose)
@@ -123,7 +128,7 @@ internal fun SceneObject.editBranchData(syncOnly: Boolean): CompoundTag =
 internal fun SceneEdit.withResult(root: SceneObject, syncOnly: Boolean): SceneEdit = when (this) {
     is SceneEdit.Component -> copy(after = root.resolveEditTarget(target)?.editComponentData(id, syncOnly))
     is SceneEdit.Pose -> copy(after = root.resolveEditTarget(target)?.editPoseData())
-    is SceneEdit.Branch -> copy(after = root.resolveEditTarget(SceneAddress(id))?.editBranchData(syncOnly))
+    is SceneEdit.Branch -> copy(after = root.resolveEditTarget(target)?.child(name)?.editBranchData(syncOnly))
     else -> this
 }
 
@@ -140,7 +145,7 @@ private fun SceneEdit.Component.applyComponent(node: SceneObject, syncOnly: Bool
     if (current is Component || syncOnly || node.scene.context.enforcesCapabilities) {
         return SceneComponentData.set(node, id, data, syncOnly = syncOnly)
     }
-    val value = SceneComponentData.readPrefab(data)
+    val value = SceneComponentData.readPrefab(data, side = node.scene.context.side)
     SceneComponentData.validatePrefab(node, id, value)
     SceneComponentData.put(node, id, value)
     return true
@@ -155,14 +160,13 @@ private fun SceneEdit.Pose.applyPose(node: SceneObject): Boolean {
 }
 
 private fun SceneEdit.Branch.applyBranch(parent: SceneObject, syncOnly: Boolean): Boolean {
-    val child = parent.scene.resolve(SceneAddress(id))
-    if (child != null && child.parent !== parent) return false
+    val child = parent.child(name)?.takeUnless { it.isImported }
     if (child?.editBranchData(syncOnly) != before) return false
     if (after == null) {
         child?.remove()
         return true
     }
     if (child != null) return false
-    ScenePrefab.insert(parent, id, after, syncOnly)
+    ScenePrefab.insert(parent, name, after, syncOnly)
     return true
 }

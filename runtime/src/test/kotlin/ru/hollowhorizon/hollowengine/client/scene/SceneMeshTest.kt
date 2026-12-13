@@ -12,19 +12,19 @@ import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.collectDraws
 import ru.hollowhorizon.hollowengine.client.vfx.render.SceneMeshDraw
 import ru.hollowhorizon.hollowengine.client.vfx.render.meshesOrNull
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
 import ru.hollowhorizon.hollowengine.common.models.ProceduralMeshRegistry
-import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.applyTo
+import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
+import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.scene.editComponentData
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
@@ -44,9 +44,7 @@ class SceneMeshTest {
     @Test
     fun `mesh draws on a plain node and an imported bone directly via Renderable`() {
         val type = "test:scene_mesh".rl
-        ComponentDescriptorRegistry.register(
-            ComponentDescriptor(type, Mesh::class, Mesh.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        )
+        ComponentRegistry.register(type, Mesh::class, synced = true)
         try {
             val context = ClientSceneContext()
             Scene(context).use { scene ->
@@ -61,7 +59,7 @@ class SceneMeshTest {
                     val bone = model.sceneRoot.children.single()
                     val modelScene = model.sceneRoot.scene
                     prefab.applyTo(bone)
-                    assertEquals(mesh, bone.component(binding))
+                    assertEquals(mesh.source, (bone.component(binding) as Mesh).source)
 
                     val first = collect(modelScene).single()
                     assertEquals(3f, first.matrix.m30())
@@ -69,7 +67,7 @@ class SceneMeshTest {
 
                     val tint = Color(1f, 0f, 0f, 0.5f)
                     val next = SceneComponentData.encode(
-                        mesh.copy(material = MaterialRef.Inline(color = tint)),
+                        mesh.edited { material = MaterialRef.Inline(color = tint) },
                         true,
                         syncOnly = true,
                     )
@@ -88,7 +86,7 @@ class SceneMeshTest {
                 }
             }
         } finally {
-            ComponentDescriptorRegistry.unregisterDescriptor(type)
+            ComponentRegistry.unregister(type)
         }
     }
 
@@ -125,9 +123,7 @@ class SceneMeshTest {
     fun `procedural mesh resolves texture, color, blend and lighting from PbrMaterials`() {
         val type = "test:scene_mesh_mat".rl
         val matId = "test:gold".rl
-        ComponentDescriptorRegistry.register(
-            ComponentDescriptor(type, Mesh::class, Mesh.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        )
+        ComponentRegistry.register(type, Mesh::class, synced = true)
         PbrMaterials.register(
             matId,
             PbrMaterial(
@@ -150,7 +146,7 @@ class SceneMeshTest {
             }
         } finally {
             PbrMaterials.unregister(matId)
-            ComponentDescriptorRegistry.unregisterDescriptor(type)
+            ComponentRegistry.unregister(type)
         }
     }
 

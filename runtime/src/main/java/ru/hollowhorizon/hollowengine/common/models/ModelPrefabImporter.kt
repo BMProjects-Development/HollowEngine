@@ -169,7 +169,7 @@ object ModelPrefabImporter {
             ops += PrefabOp.SetComponent(emptyList(), ModelArmature.COMPONENT_ID, tag)
         }
 
-        fun visit(definition: NodeDefinition, parentPath: List<ScenePathSegment>) {
+        fun visit(definition: NodeDefinition, parentPath: List<String>) {
             if (definition.isSynthetic) {
                 for (child in definition.children) visit(child, parentPath)
                 return
@@ -178,7 +178,7 @@ object ModelPrefabImporter {
             val nodePath = parentPath + segment
             ops += PrefabOp.AddNode(
                 parent = parentPath,
-                name = segment.name,
+                name = segment,
                 pose = SceneTreeData.writePose(definition.baseTransform),
                 enabled = definition.visible,
             )
@@ -223,11 +223,11 @@ object ModelPrefabImporter {
                 if (ids.isNotEmpty()) retained[node] = ids
             }
             for (child in node.physicalChildren) {
-                if (child.createdId == null) visit(child)
+                if (child.isImported) visit(child)
             }
         }
         for (child in root.physicalChildren) {
-            if (child.createdId == null) visit(child)
+            if (child.isImported) visit(child)
         }
         cleanStaleDirectComponents(previous, retained)
         return retained

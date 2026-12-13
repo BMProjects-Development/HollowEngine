@@ -269,9 +269,7 @@ private fun SceneObject.ragdollShape(): RagdollShape? {
 }
 
 private fun SceneObject.physicalParent(joint: Joint?, bodies: Set<SceneObject>): SceneObject? {
-    joint?.parent?.let { target ->
-        resolveAddress(target)?.takeIf { it !== this && it in bodies }?.let { return it }
-    }
+    joint?.parent?.takeIf { it !== this && it in bodies }?.let { return it }
 
     var current = poseParent
     while (current != null) {

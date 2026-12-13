@@ -12,7 +12,6 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec2f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.test.*
@@ -36,12 +35,12 @@ class FbxGeometryTest {
         """
         )
         val model = doc.convert(ResourceLocation.fromNamespaceAndPath("test", "model.fbx"), ModelSide.SERVER)
-        val first = listOf(ScenePathSegment("Body"), ScenePathSegment("Hand"))
-        val second = listOf(ScenePathSegment("Body"), ScenePathSegment("Hand", 2))
+        val first = listOf("Body", "Hand")
+        val second = listOf("Body", "Hand#2")
         assertEquals(1, assertNotNull(model.nodePaths.node(first)).index)
         assertEquals(2, assertNotNull(model.nodePaths.node(second)).index)
         assertEquals(first, model.nodePaths.path(model.nodePaths.node(first)!!))
-        assertNull(model.nodePaths.node(listOf(ScenePathSegment("Node_3"))))
+        assertNull(model.nodePaths.node(listOf("Node_3")))
         val instance = mountModelFlow(MutableStateFlow(model))
         val scene = Scene(object : SceneContext {
             override val side = LogicalSide.SERVER
@@ -52,7 +51,7 @@ class FbxGeometryTest {
             instance.sceneInstance.applyAuthoredConstraints()
             assertEquals(-1f, assertNotNull(instance.findNode(first)).worldTransform.getTranslation().x, 0.0001f)
             assertEquals(-1f, assertNotNull(instance.findNode(second)).worldTransform.getTranslation().x, 0.0001f)
-            val body = assertNotNull(sceneModel.node(listOf(ScenePathSegment("Body"))))
+            val body = assertNotNull(sceneModel.node(listOf("Body")))
             val sceneHand = assertNotNull(sceneModel.node(first))
             assertSame(sceneModel.root, body.parent)
             assertSame(body, sceneHand.parent)
@@ -60,7 +59,7 @@ class FbxGeometryTest {
             assertEquals(2, body.children.size)
             assertEquals(-1f, sceneHand.worldTransform.getTranslation().x, 0.0001f)
 
-            val bodyDefinition = assertNotNull(model.nodePaths.node(listOf(ScenePathSegment("Body"))))
+            val bodyDefinition = assertNotNull(model.nodePaths.node(listOf("Body")))
             val translation =
                 generateSequence(bodyDefinition.parent) { it.parent }.first { it.isSynthetic && it.baseTransform.translation.x == 1f }
             val pose = AnimationPose().apply { bone(translation.index).translation = Vec3f(2f, 0f, 0f) }
@@ -139,7 +138,7 @@ class FbxGeometryTest {
         )
         val model = doc.convert(ResourceLocation.fromNamespaceAndPath("test", "model.fbx"), ModelSide.SERVER)
         val primitive = model.nodes.flatMap { it.mesh?.primitives.orEmpty() }.single()
-        assertNull(model.nodePaths.node(listOf(ScenePathSegment("Root"), ScenePathSegment("Mesh"))))
+        assertNull(model.nodePaths.node(listOf("Root", "Mesh")))
         assertNull(primitive.normals)
         assertNull(primitive.texCoords)
         assertNull(primitive.joints)

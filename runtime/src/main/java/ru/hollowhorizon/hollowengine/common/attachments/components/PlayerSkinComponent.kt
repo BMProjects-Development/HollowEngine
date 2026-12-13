@@ -6,6 +6,7 @@ import net.minecraft.world.entity.player.Player
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
+import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 
@@ -21,16 +22,15 @@ enum class PlayerArms { WIDE, SLIM }
 @RootOnly
 @RequiresCapability(Player::class)
 @Syncable
-@Serializable
 @SerialName("hollowengine:player_skin")
-data class PlayerSkinComponent(
+class PlayerSkinComponent(
     @EditorAsset("png")
-    val skin: String = "",
+    var skin: String = "",
     @EditorAsset("png")
-    val cape: String = "",
+    var cape: String = "",
     @EditorAsset("png")
-    val elytra: String = "",
-    val arms: PlayerArms? = null,
-) {
+    var elytra: String = "",
+    var arms: PlayerArms? = null,
+) : Component() {
     val isEmpty: Boolean get() = skin.isBlank() && cape.isBlank() && elytra.isBlank() && arms == null
 }

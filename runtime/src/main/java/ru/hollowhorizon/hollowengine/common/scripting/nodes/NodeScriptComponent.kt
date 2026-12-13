@@ -5,13 +5,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.server.MinecraftServer
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorInfo
@@ -21,7 +22,6 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.CompiledScript
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
-import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import java.util.*
 
 internal const val NODE_SCRIPT_ID = "hollowengine:node_script"
@@ -38,13 +38,13 @@ internal const val NODE_SCRIPT_ID = "hollowengine:node_script"
 @AllowMultiple
 @RequiresCapability(ComponentOwner::class)
 @Runtime(ServerNodeScriptRuntime::class, LogicalSide.SERVER)
-@Serializable
 @SerialName(NODE_SCRIPT_ID)
 @EditorHidden
-data class NodeScriptComponent(
-    val path: String = "",
-    val state: @Serializable(ForCompoundNBT::class) CompoundTag = CompoundTag(),
-)
+open class NodeScriptComponent(
+    var path: String = "",
+    @Transient
+    var state: CompoundTag = CompoundTag(),
+) : Component()
 
 internal interface RunningNodeHandle {
     val component: Component? get() = null
@@ -81,16 +81,16 @@ private object DefaultNodeScriptExecutor : NodeScriptExecutor {
 
     override fun isHostReady(owner: ComponentOwner): Boolean {
         if (owner !is SceneObject) return true
-        val entity = owner.scene.context.capability(Entity::class) ?: return true
+        val entity = owner.scene.extensionOrNull(Entity::class) ?: return true
         if (entity.level().isClientSide) return false
         return entity.level().getEntity(entity.id) === entity || AttachmentRegistry.isPromoted(entity)
     }
 
     override fun server(owner: ComponentOwner): MinecraftServer? =
-        owner.scene.context.capability(MinecraftServer::class) ?: owner.scene.context.capability(Entity::class)?.server
+        owner.scene.extensionOrNull(MinecraftServer::class)
 
     override fun parentScope(owner: ComponentOwner): CoroutineScope? =
-        owner.scene.context.capability(CoroutineScope::class) ?: server(owner)?.runtimeContext?.scope
+        owner.scene.extensionOrNull(CoroutineScope::class) ?: server(owner)?.runtimeContext?.scope
 
     override fun start(
         owner: ComponentOwner,
@@ -182,38 +182,33 @@ internal class DefaultRunningNodeHandle(
     override fun applyEditorValues(values: JsonObject): Boolean = script.editor.apply(values)
 }
 
-/** Server runtime managing one [NodeScriptComponent] attached to [owner]. */
-class ServerNodeScriptRuntime(
-    internal val owner: ComponentOwner,
-    internal val id: UUID,
-    initial: NodeScriptComponent,
-) : ComponentLifecycle {
+/** Server runtime implementation of [NodeScriptComponent]. */
+class ServerNodeScriptRuntime : NodeScriptComponent() {
     private val executor: NodeScriptExecutor
-        get() = owner.scene.context.capability(NodeScriptExecutor::class) ?: DefaultNodeScriptExecutor
+        get() = owner.scene.extensionOrNull(NodeScriptExecutor::class) ?: DefaultNodeScriptExecutor
 
     private val coordinator: SceneScriptCoordinator
         get() = SceneNodeScriptRuntime.coordinator(owner.scene) {
             executor.parentScope(owner) ?: INACTIVE_SCOPE
         }
 
-    internal var canonicalPath: String = normalizePath(initial.path)
+    internal var canonicalPath: String = ""
         private set
 
-    private var savedState: CompoundTag = initial.state.copy()
-    private var lastAppliedState: CompoundTag = initial.state.copy()
+    private var savedState: CompoundTag = CompoundTag()
+    private var lastAppliedState: CompoundTag = CompoundTag()
     private var instance: RunningNodeHandle? = null
     internal val component: Component? get() = instance?.component
     private var fieldBinding: ComponentBinding? = null
     private val store: SceneComponentStore
-        get() = when (owner) {
-            is Scene -> owner.componentSet
-            is SceneObject -> owner.componentSet
+        get() = when (val currentOwner = owner) {
+            is Scene -> currentOwner.componentSet
+            is SceneObject -> currentOwner.componentSet
             else -> error("Unsupported script owner")
         }
     private var pendingEntry: String? = null
     private var pendingCompiled: CompiledScript? = null
     private var discardOnStartFailure = false
-    private var active = false
     private var waitingForLevel = false
     private var dormant = false
 
@@ -233,32 +228,34 @@ class ServerNodeScriptRuntime(
         discardOnStartFailure = discardOnFailure
     }
 
-    override fun attach(owner: ComponentOwner, id: UUID) {
+    override fun onAwake() {
+        canonicalPath = normalizePath(path)
+        if (savedState.isEmpty && !state.isEmpty) {
+            savedState = state.copy()
+            lastAppliedState = state.copy()
+        }
         SceneNodeScriptRuntime.register(this)
     }
 
-    override fun activate() {
-        active = true
+    override fun onEnable() {
         activateCurrent(pendingCompiled)
     }
 
-    override fun change(value: Any) {
-        val spec = value as? NodeScriptComponent ?: return
-        val nextPath = normalizePath(spec.path)
-        if (nextPath == canonicalPath && spec.state == lastAppliedState) return
+    override fun onChanged(paths: Set<SchemaPath>) {
+        val nextPath = normalizePath(path)
+        if (nextPath == canonicalPath && state == lastAppliedState) return
 
         stopRunning()
         pendingCompiled = null
         canonicalPath = nextPath
-        lastAppliedState = spec.state.copy()
-        savedState = spec.state.copy()
+        lastAppliedState = state.copy()
+        savedState = state.copy()
         dormant = false
         coordinator.notifyChanged()
-        if (active) activateCurrent(compiled = null)
+        if (isActive) activateCurrent(compiled = null)
     }
 
-    override fun suspend() {
-        active = false
+    override fun onDisable() {
         waitingForLevel = false
         lifecycleKey()?.let(coordinator.lifecycle::cancelStart)
         val current = instance ?: run {
@@ -269,21 +266,38 @@ class ServerNodeScriptRuntime(
         coordinator.notifyChanged()
     }
 
-    override fun remove() {
+    override fun onDestroy() {
         isDisposed = true
         stopRunning()
         SceneNodeScriptRuntime.unregister(this)
         coordinator.notifyChanged()
     }
 
-    internal fun snapshot(): NodeScriptComponent {
+    override fun onSave(tag: CompoundTag) {
         val latest = instance?.let { persistSafely(it, "saving") } ?: savedState.copy()
         savedState = latest.copy()
-        return NodeScriptComponent(canonicalPath, latest)
+        if (latest.allKeys.any { latest.get(it) !is CompoundTag || !latest.getCompound(it).isEmpty }) {
+            for (key in latest.allKeys) latest.get(key)?.let { tag.put(key, it.copy()) }
+            val scriptPath = canonicalPath.ifBlank { normalizePath(path) }
+            if (scriptPath.isNotBlank()) tag.putString(SCRIPT_PATH_KEY, scriptPath)
+        }
+    }
+
+    override fun onLoad(tag: CompoundTag) {
+        val currentPath = canonicalPath.ifBlank { normalizePath(path) }
+        val savedPath = tag.getString(SCRIPT_PATH_KEY)
+        if (savedPath.isNotBlank() && currentPath.isNotBlank() && savedPath != currentPath) {
+            HollowEngine.LOGGER.warn("Ignoring incompatible node script state for '{}' (saved '{}')", currentPath, savedPath)
+            return
+        }
+        val restored = tag.copy().apply { remove(SCRIPT_PATH_KEY) }
+        savedState = restored
+        lastAppliedState = restored.copy()
+        state = restored.copy()
     }
 
     internal fun activatePending() {
-        if (!active || !waitingForLevel || isDisposed || canonicalPath.isBlank()) return
+        if (!isActive || !waitingForLevel || isDisposed || canonicalPath.isBlank()) return
         if (!executor.isHostReady(owner)) return
         waitingForLevel = false
         val compiled = pendingCompiled
@@ -300,7 +314,7 @@ class ServerNodeScriptRuntime(
             plan.replacement(canonicalPath, current?.fingerprint ?: pendingCompiled?.fingerprint, expectedReceivers)
                 ?: return
         if (current != null) {
-            if (active && !waitingForLevel && current.job.isActive) {
+            if (isActive && !waitingForLevel && current.job.isActive) {
                 restartHandle(current, compiled)
                 return
             }
@@ -308,7 +322,7 @@ class ServerNodeScriptRuntime(
             stopRunning()
         }
         pendingCompiled = compiled
-        if (active) activateCurrent(compiled)
+        if (isActive) activateCurrent(compiled)
     }
 
     internal fun suspendNamespace(namespace: String) {
@@ -321,14 +335,14 @@ class ServerNodeScriptRuntime(
             persistSafely(current, "saving")?.let { savedState = it }
             dormant = true
             stopHandle(key, current)
-        } else if (active) {
+        } else if (isActive) {
             dormant = true
         }
         coordinator.notifyChanged()
     }
 
     internal fun resumeNamespace(namespace: String) {
-        if (!dormant || !active || waitingForLevel || isDisposed || canonicalPath.isBlank()) return
+        if (!dormant || !isActive || waitingForLevel || isDisposed || canonicalPath.isBlank()) return
         if (ScriptRegistry.parse(canonicalPath).namespace != namespace) return
         dormant = false
         startIfPossible(compiled = null)
@@ -363,7 +377,7 @@ class ServerNodeScriptRuntime(
     }
 
     private fun startIfPossible(compiled: CompiledScript?): Boolean {
-        if (canonicalPath.isBlank() || !active || isDisposed) return false
+        if (canonicalPath.isBlank() || !isActive || isDisposed) return false
         if (compiled == null && !executor.isAvailable(canonicalPath)) {
             dormant = true
             discardOnStartFailure = false
@@ -389,7 +403,7 @@ class ServerNodeScriptRuntime(
     }
 
     private fun resumeNow(current: RunningNodeHandle): Boolean {
-        if (!active || isDisposed || owner.isRemoved || owner.scene.isClosed) return false
+        if (!isActive || isDisposed || owner.isRemoved || owner.scene.isClosed) return false
         val parent = executor.parentScope(owner) ?: return false
         return try {
             current.resume(parent)
@@ -428,9 +442,9 @@ class ServerNodeScriptRuntime(
         compiled: CompiledScript?,
         discardOnFailure: Boolean,
     ): Boolean {
-        if (!active || isDisposed || owner.isRemoved || owner.scene.isClosed) return false
+        if (!isActive || isDisposed || owner.isRemoved || owner.scene.isClosed) return false
         val handle = runCatching {
-            executor.start(owner, id, canonicalPath, saved.copy(), entry, compiled)
+            executor.start(owner, componentId, canonicalPath, saved.copy(), entry, compiled)
         }.onFailure {
             HollowEngine.LOGGER.error("Error while starting node '$canonicalPath' on '${owner.describeOwner()}'", it)
         }.getOrNull()
@@ -441,8 +455,8 @@ class ServerNodeScriptRuntime(
                     canonicalPath,
                     owner.describeOwner(),
                 )
-                if (!owner.isRemoved && !owner.scene.isClosed && owner.component(id) != null) {
-                    runCatching { owner.detach(id) }
+                if (!owner.isRemoved && !owner.scene.isClosed && owner.component(componentId) != null) {
+                    runCatching { owner.detach(componentId) }
                 }
             }
             coordinator.notifyChanged()
@@ -452,12 +466,12 @@ class ServerNodeScriptRuntime(
         instance = handle
         handle.component?.let { component ->
             try {
-                fieldBinding = store.bindRuntime(id, component)
+                fieldBinding = store.bindRuntime(componentId, component)
             } catch (failure: Exception) {
                 stopHandle(lifecycleKey(), handle)
                 throw failure
             }
-            store.runtimeChanged(id)
+            store.runtimeChanged(componentId)
         }
         coordinator.notifyChanged()
         return true
@@ -483,7 +497,7 @@ class ServerNodeScriptRuntime(
                     previous?.release()
                 }
             }
-            if (previous != null) store.runtimeChanged(id)
+            if (previous != null) store.runtimeChanged(componentId)
         }
         try {
             current.pause()
@@ -521,6 +535,7 @@ class ServerNodeScriptRuntime(
         path.takeIf(String::isNotBlank)?.let(::canonicalNodePath).orEmpty()
 
     private companion object {
+        const val SCRIPT_PATH_KEY = "__script"
         val INACTIVE_SCOPE: CoroutineScope = CoroutineScope(Job().apply { cancel() })
     }
 }

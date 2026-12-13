@@ -1,11 +1,11 @@
 package ru.hollowhorizon.hollowengine.client.vfx.render
 
 import org.joml.Matrix4f
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.client.vfx.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.resolveRelative
 import ru.hollowhorizon.hollowengine.common.utils.MutableColor
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -106,28 +106,31 @@ abstract class VfxRibbonNode<S : VfxSurfaceSpec>(
     protected val color = MutableColor(1f, 1f, 1f, 1f)
     internal val builder = VfxRibbonBuilder()
 
+    private var boundLighting: VfxLighting = spec.material.lighting
+    private var boundShader: String? = spec.material.shader
+
     protected open fun bindRibbon() = Unit
 
-    protected open fun onRibbonParametersChanged(previous: S, next: S) = bindRibbon()
+    protected open fun onRibbonParametersChanged() = bindRibbon()
 
-    override fun requiresFullRebind(previous: S, next: S): Boolean =
-        super.requiresFullRebind(previous, next) ||
-            previous.material.lighting != next.material.lighting ||
-            previous.material.shader != next.material.shader
+    override fun requiresFullRebind(paths: Set<SchemaPath>?): Boolean =
+        boundLighting != spec.material.lighting || boundShader != spec.material.shader
 
-    override fun onParametersChanged(previous: S, next: S) {
-        uniforms = next.material.shader?.let { shader ->
-            VfxUniformBinding(shader, next.material.uniforms, next.material.samplers, this)
+    override fun onParametersChanged() {
+        uniforms = spec.material.shader?.let { shader ->
+            VfxUniformBinding(shader, spec.material.uniforms, spec.material.samplers, this)
         }
         tint = VfxSamplers.color(
-            next.tint,
+            spec.tint,
             expressions,
             salt = "tint".hashCode(),
         )
-        onRibbonParametersChanged(previous, next)
+        onRibbonParametersChanged()
     }
 
     final override fun onBind() {
+        boundLighting = spec.material.lighting
+        boundShader = spec.material.shader
         uniforms = spec.material.shader?.let { shader ->
             VfxUniformBinding(shader, spec.material.uniforms, spec.material.samplers, this)
         }
@@ -176,14 +179,14 @@ class VfxTrailRenderer(
 
     override val isIdle: Boolean get() = source != null || ownCount == 0
 
-    override fun requiresFullRebind(previous: VfxTrailSpec, next: VfxTrailSpec): Boolean =
-        super.requiresFullRebind(previous, next) || previous.maxPoints != next.maxPoints
+    override fun requiresFullRebind(paths: Set<SchemaPath>?): Boolean =
+        super.requiresFullRebind(paths) || maxPoints != spec.maxPoints.coerceIn(2, MAX_POINTS)
 
-    override fun onRibbonParametersChanged(previous: VfxTrailSpec, next: VfxTrailSpec) {
-        lifetime = next.lifetime.coerceAtLeast(MIN_LIFETIME)
-        minDistanceSquared = next.minDistance * next.minDistance
-        width = scalar("width", next.width, 0.2f)
-        registeredLook?.updateSpec(next.particle, this)
+    override fun onRibbonParametersChanged() {
+        lifetime = spec.lifetime.coerceAtLeast(MIN_LIFETIME)
+        minDistanceSquared = spec.minDistance * spec.minDistance
+        width = scalar("width", spec.width, 0.2f)
+        registeredLook?.updateSpec(spec.particle, this)
     }
 
     override fun bindRibbon() {
@@ -417,11 +420,11 @@ class VfxBeamRenderer(
     }
 
     private fun resolveTarget(): SceneObject? {
-        val address = spec.target ?: return null
-        if (address.instanceId == SceneAddress.SELF) {
+        val address = spec.targetAddress ?: return null
+        if (address.relative && !address.isExternal) {
             var root: SceneObject = owner
             while (root.parent != null) root = root.parent!!
-            return root.resolveRelative(address.importedPath) ?: owner.resolveAddress(address)
+            return root.resolveRelative(address.path) ?: owner.resolveAddress(address)
         }
         return owner.resolveAddress(address)
     }

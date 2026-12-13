@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import ru.hollowhorizon.hollowengine.client.ui.widgets.IconButton
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 
 internal const val SceneEyeOpenIcon = "hollowengine:textures/gui/icons/timeline/eye.svg"
 internal const val SceneEyeClosedIcon = "hollowengine:textures/gui/icons/timeline/eye_off.svg"
@@ -26,13 +25,13 @@ internal fun SceneNodeEyeButton(
     )
 }
 
-/** Deterministic tree row id for a [ScenePathSegment] path relative to an open asset root. */
-internal fun scenePathNodeId(path: List<ScenePathSegment>, prefix: String = "node:"): String =
-    if (path.isEmpty()) "${prefix}root" else "$prefix${path.joinToString("/") { "${it.name}#${it.occurrence}" }}"
+/** Deterministic tree row id for a path relative to an open asset root. */
+internal fun scenePathNodeId(path: List<String>, prefix: String = "node:"): String =
+    if (path.isEmpty()) "${prefix}root" else "$prefix${path.joinToString("/")}"
 
 /** Expands every ancestor along [path] so the node at [path] is visible in its tree. */
 internal fun expandScenePathAncestors(
-    path: List<ScenePathSegment>,
+    path: List<String>,
     expanded: MutableSet<String>,
     prefix: String = "node:",
 ) {

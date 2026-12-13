@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEmitter
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
 import ru.hollowhorizon.hollowengine.common.utils.ColorGradientStop
@@ -228,10 +229,10 @@ class ComponentFieldsVfxTest {
 
             emitterNode.setComponent(
                 binding,
-                initialSpec.copy(
-                    emission = initialSpec.emission.copy(rate = VfxValue.Const(20f)),
-                    motion = VfxMotion(gravity = VfxValue.Const(9.8f)),
-                ),
+                initialSpec.edited {
+                    emission = emission.copy(rate = VfxValue.Const(20f))
+                    motion = VfxMotion(gravity = VfxValue.Const(9.8f))
+                },
                 persist = false,
             )
             assertEquals(4, emitter.particles.count)
@@ -243,7 +244,7 @@ class ComponentFieldsVfxTest {
 
             emitterNode.setComponent(
                 binding,
-                initialSpec.copy(emission = initialSpec.emission.copy(maxParticles = 64)),
+                initialSpec.edited { emission = emission.copy(maxParticles = 64) },
                 persist = false,
             )
             runtime.update(0.05f)

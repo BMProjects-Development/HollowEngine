@@ -17,33 +17,31 @@ internal class ComponentEntry(
         private set
     var binding: ComponentBinding? = null
         private set
-    private var component: Component? = null
-    var lifecycle = prepare(initial)
+    var component: Component? = null
         private set
 
-    private fun prepare(value: Any): ComponentLifecycle? {
+    init {
+        prepare(initial)
+    }
+
+    private fun prepare(value: Any) {
         component = value as? Component
         component?.bindOwner(owner, id)
         if (!owner.scene.context.runsLifecycles) component = null
-        return ComponentRuntimeRegistry.create(owner, id, value)
     }
 
     var waitingForLoad = false
 
     fun attach() {
-        lifecycle?.attach(owner, id)
         component?.awake()
     }
 
     fun replaceUnbound(value: Any) {
         replaceInput(value)
-        lifecycle = prepare(value)
+        prepare(value)
     }
 
-    var persistedData: Any? = null
-    var persistedEnabled: Boolean? = null
-
-    override val type = initial::class
+    override val type = ComponentRegistry.canonicalType(initial::class)
 
     fun validate() {
         check(store.contains(this) && !owner.isRemoved && !owner.scene.isClosed) { "Stale component reference $id" }
@@ -53,8 +51,6 @@ internal class ComponentEntry(
         validate()
         return data
     }
-
-    val saved get() = persistedData ?: data
 
     fun bind(value: GeneratedAccess) {
         binding = ComponentBinding(this, value)
@@ -78,7 +74,6 @@ internal class ComponentEntry(
             owner.scene.trackActiveComponent(type, owner, id)
             if (!failures.capture {
                 component?.enableComponent()
-                lifecycle?.activate()
                 context.onComponentStateChanged(owner, id, data, ComponentActivity.ACTIVE)
             }) {
                 active = false
@@ -90,7 +85,6 @@ internal class ComponentEntry(
 
     private fun suspend(context: SceneContext, failures: SceneFailures) {
         owner.scene.untrackActiveComponent(type, owner, id)
-        failures.capture { lifecycle?.suspend() }
         failures.capture { component?.disableComponent() }
         failures.capture { context.onComponentStateChanged(owner, id, data, ComponentActivity.SUSPENDED) }
     }
@@ -98,7 +92,6 @@ internal class ComponentEntry(
     fun finish(failures: SceneFailures) {
         owner.scene.extensionOrNull<SceneWorldState>()?.untrack(this)
         refresh(false, failures)
-        failures.capture { lifecycle?.remove() }
         failures.capture { component?.destroyComponent() }
         failures.capture { owner.scene.context.onComponentStateChanged(owner, id, data, ComponentActivity.REMOVED) }
     }

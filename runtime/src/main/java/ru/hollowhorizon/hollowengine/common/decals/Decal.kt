@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Bounded
+import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
@@ -33,76 +34,26 @@ enum class DecalBlend { NORMAL, ADDITIVE, MULTIPLY }
 
 private const val LANG = "hollowengine.gui.decal"
 
-/**
- * A picture projected onto the surfaces in front of it, along its own down axis: the box or the cone of a
- * projector says what it reaches, and everything in there wears the picture, whatever it is.
- */
-@Serializable
-@SerialName(Decal.TYPE_ID)
-@Registerable
-@AllowMultiple
-@Syncable
-@Runtime(ClientDecal::class, LogicalSide.CLIENT)
-@EditorName("hollowengine.gui.rig_editor.kind_decal")
-@EditorIcon("hollowengine:textures/gui/icons/vfx/node_decal.svg")
-data class Decal(
-    /** A texture, or a video when the Media addon can play one. */
-    @EditorName("$LANG.texture")
-    @EditorDescription("$LANG.texture.hint")
-    @EditorAsset(".png", ".mp4", ".webm", ".mkv", ".mov", ".avi")
-    val texture: String = "",
-    @EditorName("$LANG.projection")
-    @EditorDescription("$LANG.projection.hint")
-    val projection: DecalProjection = DecalProjection.BOX,
-    /** Across the picture, in blocks; a projector reads width over length as the shape of its picture. */
-    @EditorName("$LANG.width")
-    @EditorRange(min = 0.01)
-    val width: Float = 1f,
-    /** Along the picture, in blocks; null keeps the proportions of the picture. */
-    @EditorName("$LANG.length")
-    @EditorDescription("$LANG.length.hint")
-    @EditorDefault("1.0")
-    @EditorRange(min = 0.01)
-    val length: Float? = null,
-    /** How far down from its place the decal reaches, in blocks, a projector included; null reaches the surface below. */
-    @EditorName("$LANG.reach")
-    @EditorDescription("$LANG.reach.hint")
-    @EditorDefault("1.0")
-    @EditorRange(min = 0.01)
-    val reach: Float? = null,
-    /** How wide a projector opens along the length of the picture, in degrees. */
-    @EditorName("$LANG.field_of_view")
-    @EditorRange(1.0, 170.0)
-    val fieldOfView: Float = 45f,
-    @EditorName("$LANG.color")
-    @EditorDescription("$LANG.color.hint")
-    val color: Vec3f = Vec3f.ONES,
-    @EditorName("$LANG.opacity")
-    @EditorRange(0.0, 1.0, slider = true)
-    val opacity: Float = 1f,
-    /** How far a surface may turn from facing the decal, in degrees, before the picture fades off it. */
-    @EditorName("$LANG.angle_fade")
-    @EditorDescription("$LANG.angle_fade.hint")
-    @EditorRange(0.0, 90.0)
-    val angleFade: Float = 70f,
-    @EditorName("$LANG.blend")
-    val blend: DecalBlend = DecalBlend.NORMAL,
-    /** Whether the picture shines on its own rather than being lit by the world where it lies. */
-    @EditorName("$LANG.emissive")
-    val emissive: Boolean = false,
-) : Bounded {
-    val isVideo: Boolean get() = VideoExtensions.any { texture.endsWith(it, ignoreCase = true) }
+/** Shared read-only contract for both standalone [Decal] components and embedded [DecalData] values. */
+interface DecalSurface: Bounded {
+    val texture: String
+    val projection: DecalProjection
+    val width: Float
+    val length: Float?
+    val reach: Float?
+    val fieldOfView: Float
+    val color: Vec3f
+    val opacity: Float
+    val angleFade: Float
+    val blend: DecalBlend
+    val emissive: Boolean
 
-    override fun includeBounds(owner: SceneObject, builder: BoundsBuilder) {
-        if (!owner.isVisible) return
-        val local = localBounds() ?: return
-        builder.include(local, owner.worldTransform)
-    }
+    val isVideo: Boolean get() = Decal.VideoExtensions.any { texture.endsWith(it, ignoreCase = true) }
 
     override fun localBounds(): Bounds3f? {
         if (width <= 0f) return null
         val resolvedLength = (length ?: width).takeIf { it > 0f } ?: return null
-        val depth = (reach ?: DEFAULT_BOUNDS_REACH).coerceAtLeast(SURFACE_BOUNDS_TOP * 2f)
+        val depth = (reach ?: Decal.DEFAULT_BOUNDS_REACH).coerceAtLeast(Decal.SURFACE_BOUNDS_TOP * 2f)
         val (halfW, halfL) = when (projection) {
             DecalProjection.BOX -> width * 0.5f to resolvedLength * 0.5f
             DecalProjection.PROJECTOR -> {
@@ -111,16 +62,113 @@ data class Decal(
                 halfW to halfL
             }
         }
-        return Bounds3f(Vec3f(-halfW, -depth, -halfL), Vec3f(halfW, SURFACE_BOUNDS_TOP, halfL))
+        return Bounds3f(Vec3f(-halfW, -depth, -halfL), Vec3f(halfW, Decal.SURFACE_BOUNDS_TOP, halfL))
+    }
+}
+
+/** Serializable value payload used when embedding decal settings inside another component such as VFX. */
+@Serializable
+data class DecalData(
+    @EditorName("$LANG.texture")
+    @EditorDescription("$LANG.texture.hint")
+    @EditorAsset(".png", ".mp4", ".webm", ".mkv", ".mov", ".avi")
+    override val texture: String = "",
+    @EditorName("$LANG.projection")
+    @EditorDescription("$LANG.projection.hint")
+    override val projection: DecalProjection = DecalProjection.BOX,
+    @EditorName("$LANG.width")
+    @EditorRange(min = 0.01)
+    override val width: Float = 1f,
+    @EditorName("$LANG.length")
+    @EditorDescription("$LANG.length.hint")
+    @EditorDefault("1.0")
+    @EditorRange(min = 0.01)
+    override val length: Float? = null,
+    @EditorName("$LANG.reach")
+    @EditorDescription("$LANG.reach.hint")
+    @EditorDefault("1.0")
+    @EditorRange(min = 0.01)
+    override val reach: Float? = null,
+    @EditorName("$LANG.field_of_view")
+    @EditorRange(1.0, 170.0)
+    override val fieldOfView: Float = 45f,
+    @EditorName("$LANG.color")
+    @EditorDescription("$LANG.color.hint")
+    override val color: Vec3f = Vec3f.ONES,
+    @EditorName("$LANG.opacity")
+    @EditorRange(0.0, 1.0, slider = true)
+    override val opacity: Float = 1f,
+    @EditorName("$LANG.angle_fade")
+    @EditorDescription("$LANG.angle_fade.hint")
+    @EditorRange(0.0, 90.0)
+    override val angleFade: Float = 70f,
+    @EditorName("$LANG.blend")
+    override val blend: DecalBlend = DecalBlend.NORMAL,
+    @EditorName("$LANG.emissive")
+    override val emissive: Boolean = false,
+) : DecalSurface
+
+/**
+ * A picture projected onto the surfaces in front of it, along its own down axis: the box or the cone of a
+ * projector says what it reaches, and everything in there wears the picture, whatever it is.
+ */
+@SerialName(Decal.TYPE_ID)
+@Registerable
+@AllowMultiple
+@Syncable
+@Runtime(ClientDecal::class, LogicalSide.CLIENT)
+@EditorName("hollowengine.gui.rig_editor.kind_decal")
+@EditorIcon("hollowengine:textures/gui/icons/vfx/node_decal.svg")
+open class Decal(
+    @EditorName("$LANG.texture")
+    @EditorDescription("$LANG.texture.hint")
+    @EditorAsset(".png", ".mp4", ".webm", ".mkv", ".mov", ".avi")
+    override var texture: String = "",
+    @EditorName("$LANG.projection")
+    @EditorDescription("$LANG.projection.hint")
+    override var projection: DecalProjection = DecalProjection.BOX,
+    @EditorName("$LANG.width")
+    @EditorRange(min = 0.01)
+    override var width: Float = 1f,
+    @EditorName("$LANG.length")
+    @EditorDescription("$LANG.length.hint")
+    @EditorDefault("1.0")
+    @EditorRange(min = 0.01)
+    override var length: Float? = null,
+    @EditorName("$LANG.reach")
+    @EditorDescription("$LANG.reach.hint")
+    @EditorDefault("1.0")
+    @EditorRange(min = 0.01)
+    override var reach: Float? = null,
+    @EditorName("$LANG.field_of_view")
+    @EditorRange(1.0, 170.0)
+    override var fieldOfView: Float = 45f,
+    @EditorName("$LANG.color")
+    @EditorDescription("$LANG.color.hint")
+    override var color: Vec3f = Vec3f.ONES,
+    @EditorName("$LANG.opacity")
+    @EditorRange(0.0, 1.0, slider = true)
+    override var opacity: Float = 1f,
+    @EditorName("$LANG.angle_fade")
+    @EditorDescription("$LANG.angle_fade.hint")
+    @EditorRange(0.0, 90.0)
+    override var angleFade: Float = 70f,
+    @EditorName("$LANG.blend")
+    override var blend: DecalBlend = DecalBlend.NORMAL,
+    @EditorName("$LANG.emissive")
+    override var emissive: Boolean = false,
+) : Component(), DecalSurface {
+
+    override fun includeBounds(owner: SceneObject, builder: BoundsBuilder) {
+        if (!owner.isVisible) return
+        val local = localBounds() ?: return
+        builder.include(local, owner.worldTransform)
     }
 
     companion object {
         const val TYPE_ID = "hollowengine:rig/decal"
-        private const val DEFAULT_BOUNDS_REACH = 32f
-        private const val SURFACE_BOUNDS_TOP = 0.05f
+        internal const val DEFAULT_BOUNDS_REACH = 32f
+        internal const val SURFACE_BOUNDS_TOP = 0.05f
         val VideoExtensions = listOf(".mp4", ".webm", ".mkv", ".mov", ".avi")
     }
 }
-
-@Deprecated("Use Decal")
-typealias DecalSpec = Decal

@@ -9,7 +9,6 @@ import ru.hollowhorizon.hollowengine.api.Persistent
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentJson
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
 import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneSyncUpdate
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
@@ -29,10 +28,10 @@ class SceneFieldSyncTest {
     }
 
     @BeforeTest
-    fun register() { ComponentDescriptorRegistry.registerAnnotated(Profile::class.java) }
+    fun register() { ComponentRegistry.registerAnnotated(Profile::class.java) }
 
     @AfterTest
-    fun unregister() { ComponentDescriptorRegistry.unregisterDescriptor("test:profile".rl) }
+    fun unregister() { ComponentRegistry.unregister("test:profile".rl) }
 
     @Test
     fun inspectorWorldAndTrackingUseIndependentSelections() = TestScenePrefab(Profile()).use { fixture ->
@@ -70,7 +69,7 @@ class SceneFieldSyncTest {
             }
             val save = assertNotNull(SceneWorldData.write(owner))
             Scene(SceneContext.SERVER).use { loaded ->
-                val restored = loaded.create("copy", owner.address.instanceId)
+                val restored = loaded.create("copy")
                 SceneWorldData.apply(restored, save)
                 val saved = restored.componentsOfType<Profile>().single()
                 assertEquals(30, saved.points)
@@ -81,7 +80,7 @@ class SceneFieldSyncTest {
             }
 
             Scene(SceneContext.CLIENT_DATA).use { client ->
-                val mirror = client.create("seller", owner.address.instanceId)
+                val mirror = client.create("seller")
                 val baseline = assertNotNull(queue.drain(owner))
                 SceneTreeData.apply(mirror, assertNotNull(baseline.tree), true)
                 val replica = mirror.componentsOfType<Profile>().single()

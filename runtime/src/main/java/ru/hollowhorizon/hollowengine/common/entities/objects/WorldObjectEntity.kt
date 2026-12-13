@@ -123,11 +123,11 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     private fun lastActiveExternalChildOfOwner(root: SceneObject): UUID? {
         var last: ChildOf? = null
         for ((id, component) in root.components) {
-            if (component is ChildOf && root.componentEnabled(id) && component.target != null) {
+            if (component is ChildOf && root.componentEnabled(id) && component.targetAddress != null) {
                 last = component
             }
         }
-        return last?.target?.owner
+        return last?.targetAddress?.owner
     }
 
     /**

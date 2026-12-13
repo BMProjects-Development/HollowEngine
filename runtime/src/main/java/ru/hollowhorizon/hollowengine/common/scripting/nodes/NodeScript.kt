@@ -26,8 +26,7 @@ class NodeBinding(
     val owner: ComponentOwner,
     val componentId: UUID,
     scope: CoroutineScope,
-    internal val server: MinecraftServer? = owner.scene.context.capability(MinecraftServer::class)
-        ?: owner.scene.context.capability(Entity::class)?.server,
+    internal val server: MinecraftServer? = owner.scene.extensionOrNull(MinecraftServer::class),
     internal val initialTag: CompoundTag? = null,
 ) {
     internal var fingerprint: ScriptFingerprint.Fingerprint? = null
@@ -91,10 +90,9 @@ abstract class NodeScript(
     /** Shared server scene, held in memory until the server runtime is stopped. */
     val serverScene: Scene get() = server.runtimeContext.scene
 
-    val sceneObject: SceneObject? get() = owner as? SceneObject
-    val entity: Entity? get() = owner.scene.context.capability(Entity::class)
+    val entity: Entity? get() = owner.scene.extensionOrNull(Entity::class)
     val level: ServerLevel?
-        get() = (entity?.level() as? ServerLevel) ?: owner.scene.context.capability(ServerLevel::class)
+        get() = (entity?.level() as? ServerLevel) ?: owner.scene.extensionOrNull(ServerLevel::class)
 
     internal val onSaveHandlers = mutableListOf<(SerializationContext) -> Unit>()
     internal val onLoadHandlers = mutableListOf<(SerializationContext) -> Unit>()

@@ -11,8 +11,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiInlineStyle
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextDiagnostic
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextDiagnosticSeverity
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextHighlight
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.BlockCost
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.NavigationComponent
 import ru.hollowhorizon.hollowengine.common.scripting.ide.TokenType
@@ -37,16 +36,12 @@ class StoryGenericCheckTest {
     @BeforeAll
     fun setUp() {
         compiler = StageCompiler()
-        ComponentDescriptorRegistry.register(
-            ComponentDescriptor(
-                component, NavigationComponent::class, NavigationComponent.serializer()
-            )
-        )
+        ComponentRegistry.register(component, NavigationComponent::class)
     }
 
     @AfterAll
     fun close() {
-        ComponentDescriptorRegistry.unregisterDescriptor(component)
+        ComponentRegistry.unregister(component)
         compiler.close()
     }
 

@@ -131,14 +131,14 @@ private fun solveChain(
     }
 
     val joints = links.map { it.modelMatrix().getTranslation() }
-    val target = resolveIkNodeMatrix(chain.target, end)
+    val target = resolveIkNodeMatrix(chain.targetAddress, end)
     val reached = goal ?: target?.getTranslation() ?: joints.last()
     if (reached.distance(joints.last()) < UNMOVED && (chain.end != IkEndRotation.TARGET || target == null)) {
         if (chain.stretch > 1f) stretchGeometry(links, 1f)
         return
     }
 
-    val pole = resolveIkNodeMatrix(chain.pole, end)?.getTranslation()
+    val pole = resolveIkNodeMatrix(chain.poleAddress, end)?.getTranslation()
     val bendAxis = IkSolver.rotate(Vec3f.X_AXIS, links.first().modelRotation())
     val reach = restReach(links)
     var solution = IkSolver.solve(joints, reached, pole, bendAxis, chain.stretch, reach)

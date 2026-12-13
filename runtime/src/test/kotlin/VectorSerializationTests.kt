@@ -3,6 +3,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.modules.EmptySerializersModule
 import net.minecraft.network.FriendlyByteBuf
 import org.junit.jupiter.api.Test
+import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ObjectPlacement
 import ru.hollowhorizon.hollowengine.common.utils.bytebuf.FriendlyByteBufDecoder
 import ru.hollowhorizon.hollowengine.common.utils.bytebuf.FriendlyByteBufEncoder
@@ -25,7 +26,8 @@ class VectorSerializationTests {
         assertEquals(placement, throughBuffer(ObjectPlacement.serializer(), placement))
 
         val emitter = VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.Const(15f), duration = 3f, loop = false))
-        assertEquals(emitter, throughBuffer(VfxEmitterSpec.serializer(), emitter))
+        val decodedEmitter = throughBuffer(ComponentCodec(VfxEmitterSpec::class.java), emitter)
+        assertEquals(emitter.emission, decodedEmitter.emission)
 
         val beam = VfxBeamSpec(
             end = Vec3f(1f, 2f, 3f),
@@ -33,7 +35,11 @@ class VectorSerializationTests {
             noise = VfxValue.Const(0.5f),
             segments = 12,
         )
-        assertEquals(beam, throughBuffer(VfxBeamSpec.serializer(), beam))
+        val decodedBeam = throughBuffer(ComponentCodec(VfxBeamSpec::class.java), beam)
+        assertEquals(beam.end, decodedBeam.end)
+        assertEquals(beam.width, decodedBeam.width)
+        assertEquals(beam.noise, decodedBeam.noise)
+        assertEquals(beam.segments, decodedBeam.segments)
     }
 
     private fun <T> throughBuffer(serializer: KSerializer<T>, value: T): T {

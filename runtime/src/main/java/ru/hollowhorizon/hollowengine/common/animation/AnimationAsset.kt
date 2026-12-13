@@ -29,8 +29,8 @@ interface AnimationTarget {
     fun resolveTargetNode(root: SceneObject): SceneObject? = target?.let(root::resolveAddress)
 }
 
-/** Builds a local `SELF` [SceneAddress] for non-empty [path], or `null` for the root itself. */
-fun sceneTargetOf(path: List<ScenePathSegment>): SceneAddress? =
+/** Builds a local relative [SceneAddress] for non-empty [path], or `null` for the root itself. */
+fun sceneTargetOf(path: List<String>): SceneAddress? =
     if (path.isEmpty()) null else SceneAddress.self(path)
 
 /** One authored `.anim` clip playing this frame: where in it, how much it counts, and which subtree it targets. */
@@ -38,7 +38,7 @@ class AnimationMoment(
     val animation: AnimationAsset,
     val time: Float,
     val weight: Float,
-    val scopePath: List<ScenePathSegment> = emptyList(),
+    val scopePath: List<String> = emptyList(),
 )
 
 /**

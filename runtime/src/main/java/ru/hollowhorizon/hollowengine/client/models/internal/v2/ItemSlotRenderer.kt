@@ -16,49 +16,31 @@ import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.common.models.ItemSlot
 import ru.hollowhorizon.hollowengine.common.models.RigItemSlot
-import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 import java.util.UUID
 
-/** Client-side lifecycle and [Renderable] for an [ItemSlot] component on a [SceneObject]. */
-internal class ClientItemSlot(
-    val owner: SceneObject,
-    val id: UUID,
-    private var spec: ItemSlot,
-) : ComponentLifecycle, Renderable {
-    private var active = false
-
+/** Client-side [Renderable] implementation of [ItemSlot]. */
+internal class ClientItemSlot : ItemSlot(), Renderable {
     override val hasDraws: Boolean
-        get() = active && owner.scene.context.capability(LivingEntity::class) != null
+        get() = isActive && scene.extensionOrNull<LivingEntity>() != null
 
-    override fun activate() {
-        active = true
-        SceneRenderables.register(owner, id, this)
+    override fun onEnable() {
+        SceneRenderables.register(owner as SceneObject, componentId, this)
     }
 
-    override fun change(value: Any) {
-        val next = value as? ItemSlot ?: return
-        spec = next
-    }
-
-    override fun suspend() {
-        active = false
-        SceneRenderables.unregister(owner, id)
-    }
-
-    override fun remove() {
-        active = false
-        SceneRenderables.unregister(owner, id)
+    override fun onDisable() {
+        SceneRenderables.unregister(owner as SceneObject, componentId)
     }
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
-        if (!active || !owner.isActive || !owner.isVisible) return
-        val holder = owner.scene.context.capability(LivingEntity::class) ?: return
-        val stack = holder.getItemBySlot(spec.slot.vanilla())
+        if (!isActive || !owner.isActive || !owner.isVisible) return
+        val holder = owner.scene.extensionOrNull<LivingEntity>() ?: return
+        val vanillaSlot = slot.vanilla()
+        val stack = holder.getItemBySlot(vanillaSlot)
         if (stack.isEmpty) return
 
-        val slot = spec.slot.vanilla()
         val placement = Matrix4f(sceneToView).mul(owner.worldTransform.asMatrix4f())
         frame.viewToPreview?.let { placement.mulLocal(it) }
         frame.submit(RenderPasses.SURFACE) {
@@ -69,13 +51,13 @@ internal class ClientItemSlot(
             Minecraft.getInstance().itemRenderer.renderStatic(
                 holder,
                 stack,
-                when (slot) {
+                when (vanillaSlot) {
                     EquipmentSlot.MAINHAND -> ItemDisplayContext.THIRD_PERSON_RIGHT_HAND
                     EquipmentSlot.OFFHAND -> ItemDisplayContext.THIRD_PERSON_RIGHT_HAND
                     EquipmentSlot.HEAD -> ItemDisplayContext.HEAD
                     else -> ItemDisplayContext.FIXED
                 },
-                slot == EquipmentSlot.OFFHAND,
+                vanillaSlot == EquipmentSlot.OFFHAND,
                 pose,
                 buffers,
                 holder.level(),

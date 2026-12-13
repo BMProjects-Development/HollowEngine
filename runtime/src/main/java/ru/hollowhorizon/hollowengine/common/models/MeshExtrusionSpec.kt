@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.models
 
 import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.ClientMeshExtrusion
@@ -10,6 +9,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.Requires
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 
@@ -20,17 +20,16 @@ private const val MAX_THICKNESS = 1.0
 @Registerable
 @Syncable
 @Requires(Mesh::class)
-@Serializable
 @SerialName(MeshExtrusionSpec.TYPE_ID)
 @EditorName("hollowengine.gui.rig_editor.kind_mesh_extrusion")
 @Runtime(ClientMeshExtrusion::class, LogicalSide.CLIENT)
-data class MeshExtrusionSpec(
+open class MeshExtrusionSpec(
     @EditorName("hollowengine.gui.rig_editor.extrusion_thickness")
     @EditorDescription("hollowengine.gui.rig_editor.extrusion_thickness_hint")
     @EditorRange(-MAX_THICKNESS, MAX_THICKNESS)
     @EditorNotAnimated
-    val thickness: Float = DEFAULT_THICKNESS,
-) {
+    var thickness: Float = DEFAULT_THICKNESS,
+) : Component() {
     init {
         require(thickness in -MAX_THICKNESS.toFloat()..MAX_THICKNESS.toFloat()) {
             "Invalid mesh extrusion thickness: $thickness"

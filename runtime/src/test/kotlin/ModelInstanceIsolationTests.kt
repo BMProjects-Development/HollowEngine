@@ -10,11 +10,8 @@ import ru.hollowhorizon.hollowengine.client.models.renderModelNode
 import ru.hollowhorizon.hollowengine.client.scene.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ModelViewerState
 import ru.hollowhorizon.hollowengine.common.animation.*
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.models.*
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.scene.pose.NodePoseDriver
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
@@ -27,38 +24,26 @@ import ru.hollowhorizon.hollowengine.common.models.Mesh as MeshComponent
 import ru.hollowhorizon.hollowengine.common.scene.Scene as ObjectScene
 
 class ModelInstanceIsolationTests {
-    private val meshDescriptor = ComponentDescriptor(
-        "test:isolation_mesh".rl,
-        MeshComponent::class,
-        MeshComponent.serializer(),
-        syncPolicy = ComponentSyncPolicy.SYNC,
-    )
+    private val meshId = "test:isolation_mesh".rl
     private var registeredMesh = false
     private var registeredArmature = false
 
     @BeforeTest
     fun setUp() {
-        if (ComponentDescriptorRegistry.descriptorOrNull(MeshComponent::class) == null) {
-            ComponentDescriptorRegistry.register(meshDescriptor)
+        if (ComponentRegistry.ofOrNull(MeshComponent::class) == null) {
+            ComponentRegistry.register(meshId, MeshComponent::class, synced = true)
             registeredMesh = true
         }
-        if (ComponentDescriptorRegistry.descriptorOrNull(ModelArmature::class) == null) {
-            ComponentDescriptorRegistry.register(
-                ComponentDescriptor(
-                    ModelArmature.TYPE_ID,
-                    ModelArmature::class,
-                    ModelArmature.serializer(),
-                    syncPolicy = ComponentSyncPolicy.SYNC
-                ),
-            )
+        if (ComponentRegistry.ofOrNull(ModelArmature::class) == null) {
+            ComponentRegistry.register(ModelArmature.TYPE_ID, ModelArmature::class, synced = true)
             registeredArmature = true
         }
     }
 
     @AfterTest
     fun tearDown() {
-        if (registeredArmature) ComponentDescriptorRegistry.unregisterDescriptor(ModelArmature.TYPE_ID)
-        if (registeredMesh) ComponentDescriptorRegistry.unregisterDescriptor(meshDescriptor.id)
+        if (registeredArmature) ComponentRegistry.unregister(ModelArmature.TYPE_ID)
+        if (registeredMesh) ComponentRegistry.unregister(meshId)
     }
 
     @Test
@@ -310,7 +295,7 @@ class ModelInstanceIsolationTests {
         val mount = mountModelFlow(flow)
         val driver = NodePoseDriver()
         val root = mount.sceneRoot
-        val hand = root.scene.resolve(root.address.copy(importedPath = listOf(ScenePathSegment("hand"))))!!
+        val hand = root.scene.resolve(root.address.child("hand"))!!
         val sword = hand.create("sword")
         val node = mount.findNode("hand")!!
         assertSame(hand, node)

@@ -25,16 +25,18 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.sceneAnimatorComponent
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.client.ui.panels.uiPanels
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
+import ru.hollowhorizon.hollowengine.common.scene.addComponent
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
+import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.test.*
@@ -43,50 +45,27 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 
 class ModelSceneComponentsTest {
-    private val descriptors = listOf(
-        ComponentDescriptor(
-            "test:model_mesh".rl,
-            Mesh::class,
-            Mesh.serializer(),
-            syncPolicy = ComponentSyncPolicy.SYNC
-        ),
-        ComponentDescriptor(
-            "test:item_slot".rl,
-            ItemSlot::class,
-            ItemSlot.serializer(),
-            syncPolicy = ComponentSyncPolicy.SYNC
-        ),
-        ComponentDescriptor(
-            "test:ui_panel".rl,
-            UiPanel::class,
-            UiPanel.serializer(),
-            syncPolicy = ComponentSyncPolicy.SYNC
-        ),
-        ComponentDescriptor(
-            "test:mesh_extrusion".rl,
-            MeshExtrusionSpec::class,
-            MeshExtrusionSpec.serializer(),
-            syncPolicy = ComponentSyncPolicy.SYNC
-        ),
-        ComponentDescriptor(
-            "test:animator".rl,
-            AnimatorComponent::class,
-            AnimatorComponent.serializer(),
-            syncPolicy = ComponentSyncPolicy.SYNC
-        ),
-        ComponentDescriptor(
-            "test:ik_chain".rl,
-            IkChain::class,
-            IkChain.serializer(),
-            syncPolicy = ComponentSyncPolicy.SYNC
-        ),
+    private val types = listOf(
+        "test:model_mesh".rl to Mesh::class,
+        "test:animator".rl to AnimatorComponent::class,
+        "test:ik_chain".rl to IkChain::class,
     )
 
+    private val annotatedTypes = listOf(ItemSlot::class.java, UiPanel::class.java, MeshExtrusionSpec::class.java)
+    private val annotatedHandles = mutableListOf<ExtensionHandle>()
+
     @BeforeTest
-    fun register() = descriptors.forEach(ComponentDescriptorRegistry::register)
+    fun register() {
+        annotatedTypes.forEach { annotatedHandles += ComponentRegistry.registerAnnotated(it) }
+        types.forEach { (id, type) -> ComponentRegistry.register(id, type, synced = true) }
+    }
 
     @AfterTest
-    fun unregister() = descriptors.forEach { ComponentDescriptorRegistry.unregisterDescriptor(it.id) }
+    fun unregister() {
+        types.forEach { (id, _) -> ComponentRegistry.unregister(id) }
+        annotatedHandles.forEach { it.close() }
+        annotatedHandles.clear()
+    }
 
     @Test
     fun `asset mesh components bind per primitive, resolve typed MaterialRef without collisions, and isolate visibility`() {
@@ -119,7 +98,7 @@ class ModelSceneComponentsTest {
                 assertEquals(MaterialRef.Model("body"), mesh0.material)
                 assertEquals(MaterialRef.Model("eyes"), mesh1.material)
                 assertTrue(model.sceneRoot.scene.hasDraws)
-                assertIs<Renderable>(bone.componentLifecycle(id0))
+                assertIs<Renderable>(bone.component(id0))
 
                 val versionBefore = model.appearanceVersion
                 bone.setComponentEnabled(id0, false)
@@ -131,12 +110,12 @@ class ModelSceneComponentsTest {
                 assertTrue(surfaces[0].isVisible)
 
                 // Model-local slot "stone" must never accidentally match PbrMaterials["minecraft:stone"].
-                bone.setComponent(id1, mesh1.copy(material = MaterialRef.Model("stone")))
+                bone.setComponent(id1, mesh1.edited { material = MaterialRef.Model("stone") })
                 assertEquals("stone", surfaces[1].material.name)
                 assertFalse(surfaces[1].material.emissive)
 
                 // Explicit PBR asset ref resolves from PbrMaterials and refreshes when registry updates.
-                bone.setComponent(id1, mesh1.copy(material = MaterialRef.Pbr(matId.toString())))
+                bone.setComponent(id1, mesh1.edited { material = MaterialRef.Pbr(matId.toString()) })
                 assertEquals("body", surfaces[0].material.name)
                 assertEquals(matId.toString(), surfaces[1].material.name)
                 assertTrue(surfaces[1].material.emissive)
@@ -149,15 +128,15 @@ class ModelSceneComponentsTest {
                 // Inline material applies directly without creating a .pbr asset file.
                 bone.setComponent(
                     id1,
-                    mesh1.copy(
+                    mesh1.edited {
                         material = MaterialRef.Inline(
                             texture = "test:textures/custom.png",
                             color = Color(0.25f, 0.5f, 0.75f, 1f),
                             blend = MaterialBlend.ADDITIVE,
                             doubleSided = true,
                             emissive = true,
-                        ),
-                    ),
+                        )
+                    },
                 )
                 assertEquals(ModelTexture.of("test:textures/custom.png".rl), surfaces[1].material.texture)
                 assertEquals(PbrMaterial.Blend.ADDITIVE, surfaces[1].material.blend)
@@ -180,7 +159,7 @@ class ModelSceneComponentsTest {
 
                 val empty = model.sceneRoot.create("empty")
                 val extra = empty.attach(Mesh(source = MeshSource.Asset()))
-                val extraRuntime = assertIs<ClientMesh>(empty.componentLifecycle(extra))
+                val extraRuntime = assertIs<ClientMesh>(empty.component(extra))
                 assertFalse(extraRuntime.hasDraws)
                 empty.setComponent(extra, Mesh(BuiltInMeshIds.CUBE))
                 assertTrue(extraRuntime.hasDraws)
@@ -203,7 +182,7 @@ class ModelSceneComponentsTest {
             val leftNode = checkNotNull(model.findNode("LeftHandItem"))
             val (rightId, rightSlot) = rightNode.components.entries.single { it.value is ItemSlot }
             assertEquals(RigItemSlot.MAINHAND, (rightSlot as ItemSlot).slot)
-            assertIs<Renderable>(rightNode.componentLifecycle(rightId))
+            assertIs<Renderable>(rightSlot)
             assertEquals(RigItemSlot.OFFHAND, leftNode.components.values.filterIsInstance<ItemSlot>().single().slot)
 
             rightNode.detach(rightId)
@@ -216,7 +195,8 @@ class ModelSceneComponentsTest {
     fun `Runtime annotated components bind client lifecycles on client only and update in place`() {
         Scene(ClientSceneContext()).use { scene ->
             val node = scene.create("holder")
-            val panelId = node.attach(UiPanel(width = 1f, reach = 5f))
+            val panel = node.addComponent<UiPanel> { width = 1f; reach = 5f }
+            val panelId = panel.componentId
             val panelLifecycle = node.uiPanels().single()
             assertIs<Renderable>(panelLifecycle)
 
@@ -224,7 +204,8 @@ class ModelSceneComponentsTest {
             assertSame(panelLifecycle, node.uiPanels().single())
             assertEquals(2f, (node.component(panelId) as UiPanel).width)
 
-            val extrusionId = node.attach(MeshExtrusionSpec(thickness = 0.05f))
+            val extrusion = node.addComponent<MeshExtrusionSpec> { thickness = 0.05f }
+            val extrusionId = extrusion.componentId
             val extrusionLifecycle = node.meshExtrusions().single()
             assertIs<Renderable>(extrusionLifecycle)
             node.setComponent(extrusionId, MeshExtrusionSpec(thickness = 0.1f))
@@ -234,12 +215,12 @@ class ModelSceneComponentsTest {
 
         Scene(SceneContext.SERVER).use { serverScene ->
             val node = serverScene.create("server_holder")
-            val panelId = node.attach(UiPanel())
-            assertNull(node.componentLifecycle(panelId))
-            val extrusionId = node.attach(MeshExtrusionSpec())
-            assertNull(node.componentLifecycle(extrusionId))
+            val panel = node.addComponent<UiPanel>()
+            assertFalse(panel is Renderable)
+            val extrusion = node.addComponent<MeshExtrusionSpec>()
+            assertFalse(extrusion is Renderable)
             val animId = node.attach(AnimatorComponent())
-            assertIs<ServerSceneAnimator>(node.componentLifecycle(animId))
+            assertIs<ServerSceneAnimator>(node.component(animId))
         }
     }
 

@@ -1,7 +1,5 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import java.util.UUID
 import kotlin.reflect.KClass
 
@@ -28,10 +26,10 @@ inline fun <reified T : Component> ComponentOwner.addComponent(
     enabled: Boolean = true,
     configure: T.() -> Unit = {},
 ): T {
-    val descriptor = requireNotNull(ComponentDescriptorRegistry.descriptorOrNull(T::class)) {
+    val type = requireNotNull(ComponentRegistry.ofOrNull(T::class)) {
         "Unregistered component ${T::class}"
     }
-    val instance = descriptor.create() as T
+    val instance = type.create(scene.context.side) as T
     instance.configure()
     attach(instance, id, enabled)
     return instance
@@ -73,36 +71,18 @@ inline fun <reified T : Any> ComponentOwner.removeComponentOfType(): Boolean = r
 /** Used by the editor, loading, and direct attachment to validate the same owner constraint. */
 fun ComponentOwner.accepts(value: Any, persistent: Boolean = true): Boolean =
     ComponentRules.of(value.javaClass).acceptsOwner(this) &&
-        (!persistent || ComponentDescriptorRegistry.descriptorOrNull(value::class) != null)
+        (!persistent || ComponentRegistry.ofOrNull(value::class) != null)
 
-/** Whether the editor's "Add component" menu may offer [descriptor] on this owner. */
-fun ComponentOwner.canOfferInEditor(descriptor: ComponentDescriptor<*>): Boolean {
-    val rules = descriptor.rules
+/** Whether the editor's "Add component" menu may offer [type] on this owner. */
+fun ComponentOwner.canOfferInEditor(type: ComponentType<*>): Boolean {
+    val rules = type.rules
     if (!rules.acceptsOwner(this)) return false
-    if (rules.isUnique && components.values.any { it::class == descriptor.value }) return false
+    if (rules.isUnique && components.values.any { ComponentRegistry.canonicalType(it::class) == type.type }) return false
     return rules.requires.all { required -> components.values.any { required.java.isInstance(it) } }
 }
 
-internal fun ComponentOwner.persistedComponent(id: UUID): Any? = when (this) {
-    is Scene -> persistedComponent(id)
-    is SceneObject -> persistedComponent(id)
-    else -> component(id)
-}
-
-internal fun ComponentOwner.persistedComponentEnabled(id: UUID): Boolean = when (this) {
-    is Scene -> persistedComponentEnabled(id)
-    is SceneObject -> persistedComponentEnabled(id)
-    else -> componentEnabled(id)
-}
-
-internal fun ComponentOwner.persistedComponents(): Map<UUID, Any> = when (this) {
-    is Scene -> persistedComponents()
-    is SceneObject -> persistedComponents()
+internal fun ComponentOwner.persistentComponents(): Map<UUID, Any> = when (this) {
+    is Scene -> persistentComponents()
+    is SceneObject -> persistentComponents()
     else -> components
-}
-
-internal fun ComponentOwner.componentLifecycle(id: UUID): ComponentLifecycle? = when (this) {
-    is Scene -> componentLifecycle(id)
-    is SceneObject -> componentLifecycle(id)
-    else -> null
 }

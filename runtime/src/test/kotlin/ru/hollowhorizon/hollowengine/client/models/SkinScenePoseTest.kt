@@ -10,18 +10,16 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 import ru.hollowhorizon.hollowengine.client.models.internal.Skin
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.Mesh as MeshComponent
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -32,25 +30,20 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SkinScenePoseTest {
-    private val meshDescriptor = ComponentDescriptor(
-        "test:skin_scene_mesh".rl,
-        MeshComponent::class,
-        MeshComponent.serializer(),
-        syncPolicy = ComponentSyncPolicy.SYNC,
-    )
+    private val meshId = "test:skin_scene_mesh".rl
     private var registeredMesh = false
 
     @BeforeTest
     fun setUp() {
-        if (ComponentDescriptorRegistry.descriptorOrNull(MeshComponent::class) == null) {
-            ComponentDescriptorRegistry.register(meshDescriptor)
+        if (ComponentRegistry.ofOrNull(MeshComponent::class) == null) {
+            ComponentRegistry.register(meshId, MeshComponent::class, synced = true)
             registeredMesh = true
         }
     }
 
     @AfterTest
     fun tearDown() {
-        if (registeredMesh) ComponentDescriptorRegistry.unregisterDescriptor(meshDescriptor.id)
+        if (registeredMesh) ComponentRegistry.unregister(meshId)
     }
     @Test
     fun `mesh attachment follows scene matrix visibility and skin without copying the pose`() {
@@ -111,8 +104,8 @@ class SkinScenePoseTest {
         val first = ModelSceneInstance.create(owner, "first", model)
         val second = ModelSceneInstance.create(owner, "second", model)
         second.root.localTransform.translate(7f, 0f, 0f)
-        val meshPath = listOf(ScenePathSegment("root"), ScenePathSegment("mesh"))
-        val jointPath = listOf(ScenePathSegment("root"), ScenePathSegment("joint"))
+        val meshPath = listOf("root", "mesh")
+        val jointPath = listOf("root", "joint")
         val firstMesh = first.node(meshPath)!!
         val secondMesh = second.node(meshPath)!!
         val firstSkin = skin.pose()

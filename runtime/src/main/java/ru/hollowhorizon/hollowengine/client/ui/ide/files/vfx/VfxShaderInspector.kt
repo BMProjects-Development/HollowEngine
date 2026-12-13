@@ -7,20 +7,21 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaderDeclarations
+import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 @Composable
 internal fun PostEffectFields(document: VfxNodeEditing, state: VfxInspectorState, post: VfxPostEffectSpec) {
     Folding(state, "post", vfxText("section_post"), VfxIcons.POST) {
         VfxShaderRow(post.shader, vfxText("shader_post_hint"), "vfx-post-shader", graphs = ShaderTarget.POST) { shader ->
-            document.replace(post.copy(shader = shader.orEmpty(), uniforms = alignUniforms(shader, post.uniforms)))
+            document.replace(post.edited { this.shader = shader.orEmpty(); uniforms = alignUniforms(shader, post.uniforms) })
         }
         VfxShaderFields(
             post.shader,
             post.uniforms,
             post.samplers,
-            onUniforms = { document.replace(post.copy(uniforms = it)) },
-            onSamplers = { document.replace(post.copy(samplers = it)) },
+            onUniforms = { document.replace(post.edited { uniforms = it }) },
+            onSamplers = { document.replace(post.edited { samplers = it }) },
         )
     }
 }
@@ -29,14 +30,14 @@ internal fun PostEffectFields(document: VfxNodeEditing, state: VfxInspectorState
 internal fun SkyFields(document: VfxNodeEditing, state: VfxInspectorState, sky: VfxSkySpec) {
     Folding(state, "sky", vfxText("section_sky"), VfxIcons.SKY) {
         VfxShaderRow(sky.shader, vfxText("shader_sky_hint"), "vfx-sky-shader") { shader ->
-            document.replace(sky.copy(shader = shader.orEmpty(), uniforms = alignUniforms(shader, sky.uniforms)))
+            document.replace(sky.edited { this.shader = shader.orEmpty(); uniforms = alignUniforms(shader, sky.uniforms) })
         }
         VfxShaderFields(
             sky.shader,
             sky.uniforms,
             sky.samplers,
-            onUniforms = { document.replace(sky.copy(uniforms = it)) },
-            onSamplers = { document.replace(sky.copy(samplers = it)) },
+            onUniforms = { document.replace(sky.edited { uniforms = it }) },
+            onSamplers = { document.replace(sky.edited { samplers = it }) },
         )
     }
 }
@@ -45,13 +46,13 @@ internal fun SkyFields(document: VfxNodeEditing, state: VfxInspectorState, sky: 
 internal fun CameraShakeFields(document: VfxNodeEditing, state: VfxInspectorState, shake: VfxCameraShakeSpec) {
     Folding(state, "shake", vfxText("section_shake"), VfxIcons.SHAKE) {
         VfxValueRow(vfxText("shake_strength"), shake.strength, "strength", vfxText("shake_strength_hint")) {
-            document.replace(shake.copy(strength = it))
+            document.replace(shake.edited { strength = it })
         }
         VfxValueRow(vfxText("shake_frequency"), shake.frequency, "frequency", vfxText("shake_frequency_hint")) {
-            document.replace(shake.copy(frequency = it))
+            document.replace(shake.edited { frequency = it })
         }
         VfxFloat3Row(vfxText("shake_amplitude"), shake.amplitude, hint = vfxText("shake_amplitude_hint")) {
-            document.replace(shake.copy(amplitude = it))
+            document.replace(shake.edited { amplitude = it })
         }
     }
 }

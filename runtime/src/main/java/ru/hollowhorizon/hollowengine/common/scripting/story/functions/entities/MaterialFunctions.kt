@@ -23,7 +23,7 @@ fun SceneObject.setMaterial(material: MaterialRef, slot: String? = null) {
     for ((id, component) in components) {
         if (component !is Mesh) continue
         if (slot != null && (component.material as? MaterialRef.Model)?.name != slot) continue
-        if (component.material != material) setComponent(id, component.copy(material = material))
+        if (component.material != material) component.material = material
     }
     for (child in physicalChildren) child.setMaterial(material, slot)
 }
@@ -43,7 +43,7 @@ fun SceneObject.resetMaterials(slot: String? = null) {
         if (slot != null && (defaultMesh?.material as? MaterialRef.Model)?.name != slot &&
             (component.material as? MaterialRef.Model)?.name != slot
         ) continue
-        if (component.material != targetMaterial) setComponent(id, component.copy(material = targetMaterial))
+        if (component.material != targetMaterial) component.material = targetMaterial
     }
     for (child in physicalChildren) child.resetMaterials(slot)
 }

@@ -10,8 +10,7 @@ import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryOption
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryPinType
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryPins
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryVariable
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.NavigationComponent
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.test.Test
@@ -114,7 +113,7 @@ class StageGraphTest : StageTest() {
     @Test
     fun `a component is read whole and by its fields`() = runTest {
         val id = "test:navigation".rl
-        ComponentDescriptorRegistry.register(ComponentDescriptor(id, NavigationComponent::class, NavigationComponent.serializer()))
+        ComponentRegistry.register(id, NavigationComponent::class)
         try {
             val reader = "read-component/$id"
             val graph = StoryGraph(
@@ -128,7 +127,7 @@ class StageGraphTest : StageTest() {
             )
             world("component-read", StoryGraphCompiler.compile(graph, TestCommands()).code)
         } finally {
-            ComponentDescriptorRegistry.unregisterDescriptor(id)
+            ComponentRegistry.unregister(id)
         }
     }
 

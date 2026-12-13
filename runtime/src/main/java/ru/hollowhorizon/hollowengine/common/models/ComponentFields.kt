@@ -4,8 +4,8 @@ import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedData
 import ru.hollowhorizon.hollowengine.api.schema.detached
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
 import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
 import ru.hollowhorizon.hollowengine.common.animation.PropertyAnimationTrack
 import ru.hollowhorizon.hollowengine.common.decals.Decal
@@ -136,15 +136,7 @@ object ComponentFields {
         }
     }
 
-    private fun preview(spec: Any): Any {
-        if (spec !is Component) return spec
-        val source = spec as GeneratedAccess
-        val result = checkNotNull(ComponentDescriptorRegistry.descriptorOrNull(spec::class)).create() as GeneratedAccess
-        for (field in checkNotNull(ComponentSchema.of(source)).configuration) {
-            result.heWrite(field.index, detached(source.heRead(field.index)))
-        }
-        return result
-    }
+    private fun preview(spec: Any): Any = if (spec is Component) spec.cloneConfig() else spec
 
     fun drive(spec: Any, property: String, time: Float, track: PropertyAnimationTrack, weight: Float): Any? =
         applyTrack(preview(spec), property, time, track, weight)

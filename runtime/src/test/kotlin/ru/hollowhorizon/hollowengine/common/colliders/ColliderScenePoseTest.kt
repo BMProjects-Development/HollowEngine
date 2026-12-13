@@ -16,9 +16,6 @@ import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
 import ru.hollowhorizon.hollowengine.common.animation.AnimationSceneOp
 import ru.hollowhorizon.hollowengine.common.animation.AnimationWindow
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -27,6 +24,7 @@ import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
 import ru.hollowhorizon.hollowengine.common.utils.math.deg
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.*
@@ -36,24 +34,21 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 import ru.hollowhorizon.hollowengine.common.models.Mesh as MeshComponent
 
 class ColliderScenePoseTest {
-    private val descriptors = listOf(
-        ComponentDescriptor("test:col_pose_collider".rl, Collider::class, Collider.serializer()),
-        ComponentDescriptor("test:col_pose_ik".rl, IkChain::class, IkChain.serializer()),
-        ComponentDescriptor("test:col_pose_mesh".rl, MeshComponent::class, MeshComponent.serializer()),
-        ComponentDescriptor(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor("test:col_pose_animator".rl, AnimatorComponent::class, AnimatorComponent.serializer()),
+    private val types = listOf(
+        "test:col_pose_collider".rl to Collider::class,
+        "test:col_pose_ik".rl to IkChain::class,
+        "test:col_pose_mesh".rl to MeshComponent::class,
+        ModelArmature.TYPE_ID to ModelArmature::class,
+        "test:col_pose_animator".rl to AnimatorComponent::class,
     )
     private val registered = ArrayList<ResourceLocation>()
 
     @BeforeTest
     fun setUp() {
-        for (descriptor in descriptors) {
-            if (ComponentDescriptorRegistry.descriptorOrNull(descriptor.id) == null && ComponentDescriptorRegistry.descriptorOrNull(
-                    descriptor.value
-                ) == null
-            ) {
-                ComponentDescriptorRegistry.register(descriptor)
-                registered += descriptor.id
+        for ((id, type) in types) {
+            if (ComponentRegistry.ofOrNull(id) == null && ComponentRegistry.ofOrNull(type) == null) {
+                ComponentRegistry.register(id, type, synced = true)
+                registered += id
             }
         }
     }
@@ -61,7 +56,7 @@ class ColliderScenePoseTest {
     @AfterTest
     fun tearDown() {
         ModelPrefabImporter.invalidate()
-        registered.forEach(ComponentDescriptorRegistry::unregisterDescriptor)
+        registered.forEach(ComponentRegistry::unregister)
         registered.clear()
     }
 
@@ -127,7 +122,7 @@ class ColliderScenePoseTest {
                 val footNode = entity.resolveAddress(SceneAddress.self("hip", "knee", "foot"))!!
                 footNode.attach(IkChain(target = step.address, stretch = 2f))
 
-                val armature = entity.componentLifecycle(ModelArmature.COMPONENT_ID) as ServerModelArmature
+                val armature = entity.component(ModelArmature.COMPONENT_ID) as ServerModelArmature
                 val instance = armature.ensureMounted()!!
                 scene.evaluatePoses(scopeRoot = entity) {
                     AnimatorEvaluationContext().also { fillAnimationVariables(it, null, 1f, 0L) }
@@ -278,7 +273,7 @@ class ColliderScenePoseTest {
                     sceneOps = listOf(
                         AnimationSceneOp(
                             op = PrefabOp.SetComponent(
-                                path = listOf(ScenePathSegment("hand")),
+                                path = listOf("hand"),
                                 id = UUID.randomUUID(),
                                 component = strikeTag,
                             ),

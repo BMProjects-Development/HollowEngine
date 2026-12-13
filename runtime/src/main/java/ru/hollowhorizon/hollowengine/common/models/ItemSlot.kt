@@ -8,19 +8,17 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientItemSlot
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
+import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 
 /** Draws whatever the entity wears in [slot] at this node. */
 @Registerable
 @AllowMultiple
 @Syncable
-@Serializable
 @SerialName("hollowengine:rig/item")
 @EditorName("hollowengine.gui.rig_editor.kind_item")
 @Runtime(ClientItemSlot::class, LogicalSide.CLIENT)
-data class ItemSlot(
-    val slot: RigItemSlot = RigItemSlot.MAINHAND,
-)
+open class ItemSlot(var slot: RigItemSlot = RigItemSlot.MAINHAND) : Component()
 
 @Serializable
 enum class RigItemSlot {

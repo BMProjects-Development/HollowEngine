@@ -6,6 +6,7 @@ import net.minecraft.world.entity.Entity
 import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.vfx.ClientVfxBridge
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -31,7 +32,7 @@ interface SceneDrawSystem : SceneComponentSystem {
 }
 
 class ClientSceneContext(
-    internal var hostEntity: Entity? = null,
+    override var hostEntity: Entity? = null,
     override val preserveUnresolvedBindings: Boolean = false,
 ) : SceneContext {
     override val side = LogicalSide.CLIENT
@@ -42,6 +43,7 @@ class ClientSceneContext(
 
     init {
         ClientModelMount.ensureClientImporterProvider()
+        ClientVfxBridge.install()
     }
 
     val hasDrawSystems: Boolean
@@ -58,13 +60,6 @@ class ClientSceneContext(
             if (entity.isRemoved || entity.uuid != ownerId) continue
             return AttachmentRegistry.attachments(entity).sceneObject.takeUnless { it.isRemoved || it.scene.isClosed }
         }
-        return null
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    override fun <T : Any> capability(type: KClass<T>): T? {
-        val entity = hostEntity
-        if (entity != null && type.java.isInstance(entity)) return entity as T
         return null
     }
 

@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
@@ -24,24 +23,27 @@ private const val LANG = "hollowengine.component.hollowengine.constraint.child_o
 @Registerable
 @AllowMultiple
 @Syncable
-@Serializable
 @SerialName(ChildOf.TYPE_ID)
 @EditorName(LANG)
 @EditorDescription("$LANG.hint")
-data class ChildOf(
-    @EditorName("$LANG.target")
-    @EditorDescription("$LANG.target.hint")
-    val target: SceneAddress? = null,
+class ChildOf(
+    target: SceneAddress? = null,
     @EditorName("$LANG.positionOffset")
     @EditorDescription("$LANG.positionOffset.hint")
-    val positionOffset: Vec3f = Vec3f.ZERO,
+    var positionOffset: Vec3f = Vec3f.ZERO,
     @EditorName("$LANG.rotationOffset")
     @EditorDescription("$LANG.rotationOffset.hint")
-    val rotationOffset: Vec3f = Vec3f.ZERO,
+    var rotationOffset: Vec3f = Vec3f.ZERO,
     @EditorName("$LANG.scaleOffset")
     @EditorDescription("$LANG.scaleOffset.hint")
-    val scaleOffset: Vec3f = Vec3f.ONES,
-) {
+    var scaleOffset: Vec3f = Vec3f.ONES,
+) : Component() {
+    @EditorName("$LANG.target")
+    @EditorDescription("$LANG.target.hint")
+    var target: SceneObject? by nodeRef(target)
+
+    val targetAddress: SceneAddress? get() = refAddress("target")
+
     /** Local offset rotation as a normalized quaternion (Euler X -> Y -> Z). */
     fun offsetOrientation(): QuatF = eulerRotationXyz(sanitizeVector(rotationOffset, Vec3f.ZERO)).normed()
 

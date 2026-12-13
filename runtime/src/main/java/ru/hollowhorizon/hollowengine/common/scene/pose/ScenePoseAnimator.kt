@@ -7,7 +7,7 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneObject
  * [ScenePoseEngine] for the lifetime of its component activation.
  */
 internal interface ScenePoseAnimator {
-    val owner: SceneObject
+    val ownerNode: SceneObject
 
     fun resolveTargetNode(): SceneObject?
     fun prepareForPose(): SceneObject?

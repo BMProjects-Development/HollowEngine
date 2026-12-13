@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
 import org.jetbrains.kotlin.descriptors.ClassKind
+import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.IrStatement
 import org.jetbrains.kotlin.ir.builders.*
@@ -33,7 +34,9 @@ internal class SchemaIrGeneration : IrGenerationExtension {
         val finder = pluginContext.finderForBuiltins()
         val access = finder.findClass(ClassId.topLevel(FqName("$API.schema.GeneratedAccess"))) ?: return
         val dataAccess = finder.findClass(ClassId.topLevel(FqName("$API.schema.GeneratedData")))!!
-        val generator = AccessGenerator(pluginContext, access.owner, dataAccess.owner)
+        val sceneAddressType = finder.findClass(ClassId.topLevel(FqName("ru.hollowhorizon.hollowengine.common.scene.SceneAddress")))
+            ?.owner?.defaultType?.makeNullable()
+        val generator = AccessGenerator(pluginContext, access.owner, dataAccess.owner, sceneAddressType)
         val classes = mutableListOf<ComponentClass>()
         moduleFragment.acceptChildrenVoid(object : IrVisitorVoid() {
             override fun visitElement(element: IrElement) = element.acceptChildrenVoid(this)
@@ -42,31 +45,55 @@ internal class SchemaIrGeneration : IrGenerationExtension {
                 val marked = markers.any { declaration.hasAnnotation(it) }
                 if (declaration.kind == ClassKind.CLASS && (declaration.isNodeScript() ||
                         marked && (declaration.isData || declaration.isComponent()))) {
-                    ComponentClass.inspect(declaration)?.let(classes::add)
+                    ComponentClass.inspect(declaration, sceneAddressType)?.let(classes::add)
                 }
                 declaration.acceptChildrenVoid(this)
             }
         })
-        val fields = classes.flatMap { it.fields }.associateBy { it.field.symbol }
+        val fields = classes.flatMap { it.fields }.filterNot { it.isRef }.associateBy { it.field.symbol }
         generator.lowerFields(moduleFragment, fields)
         classes.forEach(generator::generate)
     }
 }
 
+private const val COMPONENT_FQ = "ru.hollowhorizon.hollowengine.common.scene.Component"
+private const val NODE_SCRIPT_FQ = "ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript"
+private val refDelegateFqs = setOf(
+    "ru.hollowhorizon.hollowengine.common.scene.NodeRef",
+    "ru.hollowhorizon.hollowengine.common.scene.ComponentRef",
+)
+
 @OptIn(UnsafeDuringIrConstructionAPI::class)
-private fun IrClass.isComponent(): Boolean = superTypes.any {
-    it.classFqName?.asString() == "ru.hollowhorizon.hollowengine.common.scene.Component"
+private fun IrClass.isComponent(): Boolean {
+    var current: IrClass? = this
+    while (current != null) {
+        val next = current.superTypes.firstNotNullOfOrNull { type ->
+            val cls = type.getClass()
+            if (cls != null && cls.kind == ClassKind.CLASS) cls else null
+        } ?: return false
+        val fq = next.fqNameWhenAvailable?.asString()
+        if (fq == COMPONENT_FQ) return true
+        if (fq == "kotlin.Any") return false
+        current = next
+    }
+    return false
 }
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 private fun IrClass.isNodeScript() = superTypes.any {
-    it.classFqName?.asString() == "ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript"
+    it.classFqName?.asString() == NODE_SCRIPT_FQ
 }
 
 private val local = FqName("$API.Local")
 private val persistent = FqName("$API.Persistent")
 
-private data class SchemaProperty(val property: IrProperty, val field: IrField, val index: Int, val valueType: IrType)
+private data class SchemaProperty(
+    val property: IrProperty,
+    val field: IrField,
+    val index: Int,
+    val valueType: IrType,
+    val isRef: Boolean = false,
+)
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 private data class ComponentClass(
@@ -76,17 +103,41 @@ private data class ComponentClass(
     val fields: List<SchemaProperty>,
 ) {
     companion object {
-        fun inspect(type: IrClass): ComponentClass? {
+        fun inspect(type: IrClass, sceneAddressNullable: IrType?): ComponentClass? {
             val constructor = type.primaryConstructor ?: type.constructors.singleOrNull() ?: return null
             val parameters = constructor.parameters.filter { it.kind == IrParameterKind.Regular }
             if (!type.isData) {
-                val fields = type.properties.filter {
-                    it.backingField != null && !it.isFakeOverride && !it.isDelegated && !it.hasAnnotation(local) &&
-                        !it.name.isSpecial && it.backingField?.origin == IrDeclarationOrigin.PROPERTY_BACKING_FIELD
-                }.mapIndexed { index, property ->
+                val chain = mutableListOf<IrClass>()
+                var cursor: IrClass? = type
+                while (cursor != null) {
+                    val fq = cursor.fqNameWhenAvailable?.asString()
+                    if (fq == COMPONENT_FQ || fq == NODE_SCRIPT_FQ || fq == "kotlin.Any") break
+                    chain.add(cursor)
+                    cursor = cursor.superTypes.firstNotNullOfOrNull { superType ->
+                        superType.getClass()?.takeIf { it.kind == ClassKind.CLASS }
+                    }
+                }
+                val byName = linkedMapOf<Name, Pair<IrProperty, Boolean>>()
+                for (cls in chain.asReversed()) {
+                    for (prop in cls.properties) {
+                        val field = prop.backingField ?: continue
+                        if (prop.isFakeOverride || prop.hasAnnotation(local) || prop.name.isSpecial) continue
+                        if (prop.isDelegated) {
+                            if (sceneAddressNullable != null && field.type.classFqName?.asString() in refDelegateFqs) {
+                                byName[prop.name] = prop to true
+                            }
+                            continue
+                        }
+                        if (field.origin == IrDeclarationOrigin.PROPERTY_BACKING_FIELD) {
+                            byName[prop.name] = prop to false
+                        }
+                    }
+                }
+                val fields = byName.values.mapIndexed { index, (property, isRef) ->
                     val field = checkNotNull(property.backingField)
-                    SchemaProperty(property, field, index, field.type)
-                }.toList()
+                    val valueType = if (isRef) checkNotNull(sceneAddressNullable) else field.type
+                    SchemaProperty(property, field, index, valueType, isRef)
+                }
                 return ComponentClass(type, constructor, parameters, fields)
             }
             val byName = type.properties.associateBy { it.name }
@@ -108,7 +159,12 @@ private val transient = FqName("kotlinx.serialization.Transient")
 
 /** One indexed switch per operation. The serial key, not the switch index, is the stable identity. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
-private class AccessGenerator(private val context: IrPluginContext, private val access: IrClass, private val dataAccess: IrClass) {
+private class AccessGenerator(
+    private val context: IrPluginContext,
+    private val access: IrClass,
+    private val dataAccess: IrClass,
+    private val sceneAddressNullable: IrType?,
+) {
     private val bindingType = access.functions.single { it.name.asString() == "heBinding" }.returnType
     private val write = access.functions.single { it.name.asString() == "heAssign" }.symbol
     private val invalidIndex = context.finderForBuiltins()
@@ -137,10 +193,19 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
                 val storage = fields[expression.symbol] ?: return expression
                 if (constructor?.parent === storage.field.parent) return expression
                 return DeclarationIrBuilder(context, storage.field.symbol, expression.startOffset, expression.endOffset).run {
-                    irCall(write).apply {
-                        arguments[0] = expression.receiver
-                        arguments[1] = irInt(storage.index)
-                        arguments[2] = expression.value
+                    val receiver = expression.receiver
+                    if (receiver != null && receiver.type.getClass()?.superTypes?.none { it == access.defaultType } == true) {
+                        irCall(write).apply {
+                            arguments[0] = irAs(receiver, access.defaultType)
+                            arguments[1] = irInt(storage.index)
+                            arguments[2] = expression.value
+                        }
+                    } else {
+                        irCall(write).apply {
+                            arguments[0] = receiver
+                            arguments[1] = irInt(storage.index)
+                            arguments[2] = expression.value
+                        }
                     }
                 }
             }
@@ -149,6 +214,11 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
 
     fun generate(component: ComponentClass) {
         val (type, constructor, parameters, fields) = component
+        for (schemaProp in fields) {
+            if (schemaProp.field.parent !== type) {
+                schemaProp.field.visibility = DescriptorVisibilities.PROTECTED
+            }
+        }
         val slot = type.addField("heSchemaBinding", bindingType)
         type.superTypes += if (type.isData) dataAccess.defaultType else access.defaultType
 
@@ -157,6 +227,15 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
         }
         type.implement("heBind") { fn ->
             +irSetField(fn.receiver(), slot, irGet(fn.parameters[1]))
+            for (schemaProp in fields) {
+                if (!schemaProp.isRef) continue
+                val refClass = schemaProp.field.type.getClass() ?: continue
+                val bindIndex = refClass.functions.single { it.name.asString() == "bindIndex" }.symbol
+                +irCall(bindIndex).apply {
+                    arguments[0] = irGetField(fn.receiver(), schemaProp.field)
+                    arguments[1] = irInt(schemaProp.index)
+                }
+            }
         }
         val describe = access.functions.single { it.name.asString() == "heDescribe" }
         val fieldsMethod = type.addFunction("heFields", context.irBuiltIns.unitType)
@@ -192,14 +271,34 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
         }
         type.implement("heRead") { fn ->
             +irReturn(switch(fn, fields.indices, fn.returnType) { index ->
-                irImplicitCast(irGetField(fn.receiver(), fields[index].field), fn.returnType)
+                val schemaProp = fields[index]
+                if (schemaProp.isRef) {
+                    val refClass = schemaProp.field.type.getClass()!!
+                    val addressGetter = refClass.properties.single { it.name.asString() == "address" }.getter!!.symbol
+                    irImplicitCast(
+                        irCall(addressGetter).apply { arguments[0] = irGetField(fn.receiver(), schemaProp.field) },
+                        fn.returnType,
+                    )
+                } else {
+                    irImplicitCast(irGetField(fn.receiver(), schemaProp.field), fn.returnType)
+                }
             })
         }
         type.implement("heWrite") { fn ->
             +switch(fn, fields.indices, fn.returnType) { index ->
-                val field = fields[index].field
-                field.isFinal = false
-                irSetField(fn.receiver(), field, irAs(irGet(fn.parameters[2]), field.type))
+                val schemaProp = fields[index]
+                if (schemaProp.isRef) {
+                    val refClass = schemaProp.field.type.getClass()!!
+                    val applyAddress = refClass.functions.single { it.name.asString() == "applyAddress" }.symbol
+                    irCall(applyAddress).apply {
+                        arguments[0] = irGetField(fn.receiver(), schemaProp.field)
+                        arguments[1] = irAs(irGet(fn.parameters[2]), checkNotNull(sceneAddressNullable))
+                    }
+                } else {
+                    val field = schemaProp.field
+                    field.isFinal = false
+                    irSetField(fn.receiver(), field, irAs(irGet(fn.parameters[2]), field.type))
+                }
             }
         }
         if (type.isData) {
@@ -223,7 +322,9 @@ private class AccessGenerator(private val context: IrPluginContext, private val 
                 +irReturn(irCall(constructor.symbol))
             }
         }
-        for ((property, field) in fields) {
+        for (schemaProp in fields) {
+            if (schemaProp.isRef) continue
+            val (property, field) = schemaProp
             property.setter?.origin = IrDeclarationOrigin.DEFINED
             val getter = property.getter ?: continue
             if (field.type.snapshotKind() != "dynamic") continue

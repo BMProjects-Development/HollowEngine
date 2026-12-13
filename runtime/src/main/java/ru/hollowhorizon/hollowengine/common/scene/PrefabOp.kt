@@ -2,15 +2,12 @@
 
 package ru.hollowhorizon.hollowengine.common.scene
 
-import kotlinx.serialization.EncodeDefault
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import kotlinx.serialization.builtins.ListSerializer
 import net.minecraft.nbt.CompoundTag
-import net.minecraft.nbt.ListTag
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import java.util.*
 
@@ -19,34 +16,32 @@ import java.util.*
 sealed interface PrefabOp {
     @Serializable
     @SerialName("add_node")
-    @OptIn(ExperimentalSerializationApi::class)
     data class AddNode(
-        val parent: List<ScenePathSegment> = emptyList(),
+        val parent: List<String> = emptyList(),
         val name: String,
         val pose: CompoundTag? = null,
         val enabled: Boolean = true,
-        @EncodeDefault val id: UUID = UUID.randomUUID(),
         val source: String? = null,
     ) : PrefabOp
 
     @Serializable
     @SerialName("set_pose")
     data class SetPose(
-        val path: List<ScenePathSegment> = emptyList(),
+        val path: List<String> = emptyList(),
         val pose: CompoundTag,
     ) : PrefabOp
 
     @Serializable
     @SerialName("set_enabled")
     data class SetEnabled(
-        val path: List<ScenePathSegment> = emptyList(),
+        val path: List<String> = emptyList(),
         val enabled: Boolean,
     ) : PrefabOp
 
     @Serializable
     @SerialName("set_component")
     data class SetComponent(
-        val path: List<ScenePathSegment> = emptyList(),
+        val path: List<String> = emptyList(),
         val id: UUID,
         val component: CompoundTag,
     ) : PrefabOp
@@ -54,14 +49,14 @@ sealed interface PrefabOp {
     @Serializable
     @SerialName("remove_component")
     data class RemoveComponent(
-        val path: List<ScenePathSegment> = emptyList(),
+        val path: List<String> = emptyList(),
         val id: UUID,
     ) : PrefabOp
 
     @Serializable
     @SerialName("set_source")
     data class SetSource(
-        val path: List<ScenePathSegment> = emptyList(),
+        val path: List<String> = emptyList(),
         val source: String? = null,
     ) : PrefabOp
 }
@@ -82,7 +77,7 @@ internal val prefabOpListSerializer: KSerializer<List<PrefabOp>> by lazy {
     ListSerializer(PrefabOp.serializer())
 }
 
-internal val PrefabOp.targetPath: List<ScenePathSegment>
+internal val PrefabOp.targetPath: List<String>
     get() = when (this) {
         is PrefabOp.AddNode -> parent
         is PrefabOp.SetPose -> path
@@ -92,7 +87,7 @@ internal val PrefabOp.targetPath: List<ScenePathSegment>
         is PrefabOp.SetSource -> path
     }
 
-internal fun PrefabOp.reroot(path: List<ScenePathSegment>): PrefabOp = when (this) {
+internal fun PrefabOp.reroot(path: List<String>): PrefabOp = when (this) {
     is PrefabOp.AddNode -> copy(parent = path)
     is PrefabOp.SetPose -> copy(path = path)
     is PrefabOp.SetEnabled -> copy(path = path)
@@ -101,14 +96,14 @@ internal fun PrefabOp.reroot(path: List<ScenePathSegment>): PrefabOp = when (thi
     is PrefabOp.SetSource -> copy(path = path)
 }
 
-internal fun PrefabOp.affectsSubtree(prefix: List<ScenePathSegment>): Boolean {
+internal fun PrefabOp.affectsSubtree(prefix: List<String>): Boolean {
     val path = targetPath
     return path.size >= prefix.size && path.subList(0, prefix.size) == prefix
 }
 
 internal fun PrefabOp.replacePathPrefix(
-    oldPrefix: List<ScenePathSegment>,
-    newPrefix: List<ScenePathSegment>,
+    oldPrefix: List<String>,
+    newPrefix: List<String>,
 ): PrefabOp {
     val path = targetPath
     if (path.size < oldPrefix.size || path.subList(0, oldPrefix.size) != oldPrefix) return this

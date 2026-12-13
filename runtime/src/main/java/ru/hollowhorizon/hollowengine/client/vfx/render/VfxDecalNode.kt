@@ -4,6 +4,7 @@ import net.minecraft.client.renderer.LightTexture
 import net.minecraft.util.Mth
 import org.joml.Matrix4f
 import org.joml.Quaternionf
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
 import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
 import ru.hollowhorizon.hollowengine.client.vfx.VfxRangeMode
@@ -20,13 +21,16 @@ class VfxDecalNode(
 ) : VfxRendererNode<VfxDecalSpec>(owner, componentId, spec, spec.tint, spec.particle) {
     private var opacity = VfxSamplers.scalar(spec.opacity, expressions, 1f, VfxRangeMode.PER_PARTICLE)
 
+    private var boundEmissive: Boolean = spec.decal.emissive
+
     override val readsLight: Boolean get() = !spec.decal.emissive
 
-    override fun requiresFullRebind(previous: VfxDecalSpec, next: VfxDecalSpec): Boolean =
-        super.requiresFullRebind(previous, next) || previous.decal.emissive != next.decal.emissive
+    override fun requiresFullRebind(paths: Set<SchemaPath>?): Boolean =
+        boundEmissive != spec.decal.emissive
 
     override fun bindRenderer() {
         super.bindRenderer()
+        boundEmissive = spec.decal.emissive
         opacity = VfxSamplers.scalar(spec.opacity, expressions, 1f, VfxRangeMode.PER_PARTICLE)
     }
 

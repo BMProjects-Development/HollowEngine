@@ -2,23 +2,17 @@ package ru.hollowhorizon.hollowengine.common.models
 
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
 import ru.hollowhorizon.hollowengine.common.colliders.ServerColliderAssets
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
-import ru.hollowhorizon.hollowengine.common.scene.pose.NodePoseDriver
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseAnimator
-import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseModel
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.scene.hasMountedModel
-import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriver
-import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
-import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngine
-import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
+import ru.hollowhorizon.hollowengine.common.scene.pose.*
 import java.nio.charset.StandardCharsets
 import java.util.*
 
@@ -32,64 +26,52 @@ internal fun defaultItemSlotsFor(boneName: String): List<ItemSlot> = when (boneN
 }
 
 /**
- * Server-side lifecycle for [ModelArmature]: binds prefab-imported bone nodes to the shared binary [Model] asset and
+ * Server-side [ModelArmature] implementation: binds prefab-imported bone nodes to the shared binary [Model] asset and
  * registers this model directly into the scene's [ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseEngine].
  */
-internal class ServerModelArmature(
-    private val owner: SceneObject,
-    @Suppress("unused")
-    private val id: UUID,
-    private var spec: ModelArmature,
-) : ComponentLifecycle, ScenePoseModel {
-    private var active = false
+internal class ServerModelArmature : ModelArmature(), ScenePoseModel {
     private var removed = false
     private var instance: ModelSceneInstance? = null
 
-    override val root: SceneObject get() = owner
+    override val root: SceneObject get() = owner as SceneObject
 
-    override val isMounted: Boolean get() = active && !removed && !owner.isRemoved && !owner.scene.isClosed
+    override val isMounted: Boolean get() = isActive && !removed && !root.isRemoved && !scene.isClosed
 
-    internal val modelLocation: String get() = spec.model
+    internal val modelLocation: String get() = model
 
     internal val sceneInstance: ModelSceneInstance?
         get() = instance?.takeUnless { it.root.isRemoved }
 
-    override fun activate() {
-        active = true
+    override fun onEnable() {
         track(this)
-        if (!removed && !owner.isRemoved && !owner.scene.isClosed) {
-            owner.scene.poseEngine.registerModel(this)
-            owner.scene.defer(::mount)
+        if (!removed && !root.isRemoved && !scene.isClosed) {
+            scene.poseEngine.registerModel(this)
+            scene.defer(::mount)
         }
     }
 
-    override fun change(value: Any) {
-        val next = value as? ModelArmature ?: return
-        if (next.model == spec.model) return
-        spec = next
-        if (active && !removed && !owner.isRemoved && !owner.scene.isClosed) {
-            owner.scene.defer(::mount)
+    override fun onChanged(paths: Set<SchemaPath>) {
+        if (isActive && !removed && !root.isRemoved && !scene.isClosed) {
+            scene.defer(::mount)
         }
     }
 
-    override fun suspend() {
-        active = false
-        owner.scene.poseEngineOrNull?.unregisterModel(this)
+    override fun onDisable() {
+        scene.poseEngineOrNull?.unregisterModel(this)
     }
 
-    override fun remove() {
-        active = false
+    override fun onDestroy() {
         removed = true
-        owner.scene.poseEngineOrNull?.unregisterModel(this)
+        scene.poseEngineOrNull?.unregisterModel(this)
         untrack(this)
         instance = null
-        owner.hasMountedModel = false
+        root.hasMountedModel = false
     }
 
     override fun prepareInstance(): ModelSceneInstance? = ensureMounted()
 
     override fun prepareDefaultAnimator(driver: NodePoseDriver) {
-        driver.animator.configure(ServerColliderAssets.animatorOf(spec.model))
+        driver.animator.configure(ServerColliderAssets.animatorOf(model))
     }
 
     override fun onSettledTransformChanged() {
@@ -106,23 +88,23 @@ internal class ServerModelArmature(
     }
 
     private fun mount() {
-        if (!active || removed || owner.isRemoved || owner.scene.isClosed) return
-        if (spec.model.isNotBlank() && owner.physicalParent?.hasSourceCycle(SceneSource(spec.model)) == true) {
-            HollowEngine.LOGGER.warn("Skipping recursive model armature '{}' under '{}'", spec.model, owner.name)
+        if (!isActive || removed || root.isRemoved || scene.isClosed) return
+        if (model.isNotBlank() && root.physicalParent?.hasSourceCycle(SceneSource(model)) == true) {
+            HollowEngine.LOGGER.warn("Skipping recursive model armature '{}' under '{}'", model, root.name)
             return
         }
-        val asset = ServerSceneModels.resolveModel(spec.model)
+        val asset = ServerSceneModels.resolveModel(model)
         if (asset == null) {
-            HollowEngine.LOGGER.warn("Could not load model '{}' for server scene node '{}'", spec.model, owner.name)
+            HollowEngine.LOGGER.warn("Could not load model '{}' for server scene node '{}'", model, root.name)
             return
         }
         val existing = instance?.takeUnless { it.root.isRemoved }
         if (existing != null) {
             existing.reload(asset)
         } else {
-            instance = ModelSceneInstance.mount(owner, asset)
+            instance = ModelSceneInstance.mount(root, asset)
         }
-        owner.hasMountedModel = true
+        root.hasMountedModel = true
     }
 
     companion object {
@@ -132,14 +114,14 @@ internal class ServerModelArmature(
         private fun track(armature: ServerModelArmature) {
             synchronized(live) {
                 live[armature] = true
-                byRoot[armature.owner] = armature
+                byRoot[armature.root] = armature
             }
         }
 
         private fun untrack(armature: ServerModelArmature) {
             synchronized(live) {
                 live.remove(armature)
-                if (byRoot[armature.owner] === armature) byRoot.remove(armature.owner)
+                if (byRoot[armature.root] === armature) byRoot.remove(armature.root)
             }
         }
 
@@ -148,56 +130,42 @@ internal class ServerModelArmature(
         internal fun syncAll() {
             val entries = synchronized(live) { live.keys.toList() }
             for (armature in entries) {
-                if (armature.active && !armature.removed) armature.mount()
+                if (armature.isActive && !armature.removed) armature.mount()
             }
         }
     }
 }
 
 /**
- * Server-side lifecycle for [AnimatorComponent]: registers itself in [ScenePoseEngine] and binds its base/extra
+ * Server-side [AnimatorComponent] implementation: registers itself in [ScenePoseEngine] and binds its base/extra
  * animation layers directly onto the resolved target node's [NodePoseDriver].
  */
-internal class ServerSceneAnimator(
-    override val owner: SceneObject,
-    @Suppress("unused")
-    private val id: UUID,
-    private var spec: AnimatorComponent,
-) : ComponentLifecycle, ScenePoseAnimator {
+internal class ServerSceneAnimator : AnimatorComponent(), ScenePoseAnimator {
     private val baseAnimator = ModelAnimator()
     private val extraLayersAnimator = ModelAnimator()
     private var boundTarget: SceneObject? = null
-    private var active = false
 
-    override fun activate() {
-        active = true
-        owner.scene.poseEngine.registerAnimator(this)
+    override val ownerNode: SceneObject get() = owner as SceneObject
+
+    override fun onEnable() {
+        scene.poseEngine.registerAnimator(this)
         bindAndConfigure(resolveTargetNode())
     }
 
-    override fun change(value: Any) {
-        val next = value as? AnimatorComponent ?: return
-        spec = next
-        if (!active) return
+    override fun onChanged(paths: Set<SchemaPath>) {
+        if (!isActive) return
         bindAndConfigure(resolveTargetNode())
     }
 
-    override fun suspend() {
-        active = false
-        owner.scene.poseEngineOrNull?.unregisterAnimator(this)
+    override fun onDisable() {
+        scene.poseEngineOrNull?.unregisterAnimator(this)
         bindAndConfigure(null)
     }
 
-    override fun remove() {
-        active = false
-        owner.scene.poseEngineOrNull?.unregisterAnimator(this)
-        bindAndConfigure(null)
-    }
-
-    override fun resolveTargetNode(): SceneObject? = spec.resolveTarget(owner)
+    override fun resolveTargetNode(): SceneObject? = resolveTarget(ownerNode)
 
     override fun prepareForPose(): SceneObject? {
-        if (!active) return null
+        if (!isActive) return null
         val target = resolveTargetNode()
         bindAndConfigure(target)
         return target
@@ -209,7 +177,7 @@ internal class ServerSceneAnimator(
             unbind(previous)
         }
         boundTarget = target
-        if (!active || target == null || target.isRemoved || target.scene.isClosed) {
+        if (!isActive || target == null || target.isRemoved || target.scene.isClosed) {
             baseAnimator.configure(null)
             extraLayersAnimator.configureLayers(emptyList())
             return
@@ -224,11 +192,11 @@ internal class ServerSceneAnimator(
                 extraLayersAnimator.asContributor(PosePriorities.EXTRA_LAYERS)
             )
         }
-        val explicit = spec.animator.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)
+        val explicit = animator.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)
             ?.let(ServerColliderAssets::animatorById)
         val fallback = ServerModelArmature.ofRoot(target)?.let { ServerColliderAssets.animatorOf(it.modelLocation) }
         baseAnimator.configure(explicit ?: fallback)
-        extraLayersAnimator.configureLayers(spec.layers)
+        extraLayersAnimator.configureLayers(layers)
         driver.pipeline.markDirty()
     }
 

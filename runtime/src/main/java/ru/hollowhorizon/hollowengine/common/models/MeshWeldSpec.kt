@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.weld.ClientMeshWeld
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
+import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.Requires
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 
@@ -21,36 +22,35 @@ private const val LANG = "hollowengine.gui.rig_editor.weld"
 @AllowMultiple
 @Syncable
 @Requires(Mesh::class)
-@Serializable
 @SerialName("hollowengine:rig/mesh_weld")
 @EditorName("hollowengine.gui.rig_editor.kind_mesh_weld")
 @Runtime(ClientMeshWeld::class, LogicalSide.CLIENT)
-data class MeshWeldSpec(
+open class MeshWeldSpec(
     @EditorName("$LANG.bone")
     @EditorDescription("$LANG.bone.hint")
     @EditorBone
     @EditorNotAnimated
-    val bone: String = "",
+    var bone: String = "",
     @EditorName("$LANG.mode")
     @EditorDescription("$LANG.mode.hint")
     @EditorNotAnimated
-    val mode: MeshWeldMode = MeshWeldMode.SHARP,
+    var mode: MeshWeldMode = MeshWeldMode.SHARP,
     @EditorName("$LANG.smoothness")
     @EditorDescription("$LANG.smoothness.hint")
     @EditorRange(MIN_SMOOTHNESS, MAX_SMOOTHNESS)
     @EditorNotAnimated
-    val smoothness: Float = 0.5f,
+    var smoothness: Float = 0.5f,
     @EditorName("$LANG.segments")
     @EditorDescription("$LANG.segments.hint")
     @EditorRange(1.0, MAX_SEGMENTS.toDouble())
     @EditorNotAnimated
-    val segments: Int = 4,
+    var segments: Int = 4,
     @EditorName("$LANG.miter_limit")
     @EditorDescription("$LANG.miter_limit.hint")
     @EditorRange(1.0, MAX_MITER_LIMIT)
     @EditorNotAnimated
-    val miterLimit: Float = 2.0f,
-) {
+    var miterLimit: Float = 2.0f,
+) : Component() {
     init {
         require(smoothness in MIN_SMOOTHNESS.toFloat()..MAX_SMOOTHNESS.toFloat()) {
             "Invalid mesh weld smoothness: $smoothness"

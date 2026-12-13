@@ -140,7 +140,7 @@ internal fun plantFeet(
         val links = chain.links(end)
         if (links.size < 2 || links.any { !it.acceptsPose }) return@forEach
 
-        val goal = resolveIkNodeMatrix(chain.target, end)?.getTranslation() ?: end.modelMatrix().getTranslation()
+        val goal = resolveIkNodeMatrix(chain.targetAddress, end)?.getTranslation() ?: end.modelMatrix().getTranslation()
         val reach = links.map { it.modelMatrix().getTranslation() }.zipWithNext { a, b -> a.distance(b) }.sum()
         val rest = end.restModelMatrix().getTranslation().y
         val footing =

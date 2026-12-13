@@ -123,7 +123,7 @@ internal class SceneAnimationHost(
             }
         }
 
-        val rootAnimators = prefabDocument.root.persistedComponents().values.filterIsInstance<AnimatorComponent>()
+        val rootAnimators = prefabDocument.root.persistentComponents().values.filterIsInstance<AnimatorComponent>()
         for (component in rootAnimators) {
             val referenced =
                 component.animator.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let(AnimatorAssets::get)
@@ -216,7 +216,7 @@ internal class SceneAnimationHost(
         AnimationAssets.put(animId, initial)
 
         val existingEntry =
-            prefabDocument.root.persistedComponents().entries.firstOrNull { it.value is AnimatorComponent }
+            prefabDocument.root.persistentComponents().entries.firstOrNull { it.value is AnimatorComponent }
         val compId = existingEntry?.key ?: UUID.randomUUID()
         val existingAnimator = existingEntry?.value as? AnimatorComponent
         val animatorPath = existingAnimator?.animator?.takeIf(String::isNotBlank)
@@ -240,7 +240,11 @@ internal class SceneAnimationHost(
             }
 
             if (existingAnimator == null || existingAnimator.animator != animatorId) {
-                val nextAnimator = (existingAnimator ?: AnimatorComponent()).copy(animator = animatorId)
+                val nextAnimator = AnimatorComponent(
+                    animator = animatorId,
+                    target = existingAnimator?.targetAddress,
+                    layers = existingAnimator?.layers.orEmpty(),
+                )
                 val encoded = SceneComponentData.encode(nextAnimator, enabled = true)
                 if (encoded != null) {
                     val beforeTag = existingEntry?.let { prefabDocument.root.editComponentData(compId, false) }
@@ -292,11 +296,11 @@ internal class SceneAnimationHost(
     private fun resolveSelection(
         selectedAddress: SceneAddress?,
         selectedComponent: UUID?,
-    ): Triple<List<ScenePathSegment>, List<AnimationComponentKey>, AnimationComponentKey?> {
+    ): Triple<List<String>, List<AnimationComponentKey>, AnimationComponentKey?> {
         val node = selectedAddress?.let(prefabDocument.root.scene::resolve)
         val path = if (node == null || node === prefabDocument.root) emptyList()
         else PrefabOpEditor.relativePath(prefabDocument.root, node)
-        val componentIds = node?.persistedComponents()?.keys.orEmpty()
+        val componentIds = node?.persistentComponents()?.keys.orEmpty()
         val entries = componentIds.map { AnimationComponentKey(path, it) }
         val activeId = selectedComponent ?: node?.let(VfxBranch::settingsBinding)
         val pickedKey =
@@ -330,7 +334,7 @@ internal class SceneAnimationHost(
 
     fun drivenValue(node: SceneObject, componentId: UUID, fieldPath: String): VfxDrivenValue? {
         val activeSession = session ?: return null
-        val baseSpec = node.persistedComponent(componentId) ?: node.component(componentId) ?: return null
+        val baseSpec = node.component(componentId) ?: return null
         val path = PrefabOpEditor.relativePath(prefabDocument.root, node)
         return activeSession.drivenValue(AnimationComponentKey(path, componentId), fieldPath, baseSpec)
     }
@@ -349,7 +353,7 @@ internal class SceneAnimationHost(
     fun recordSpecEditIfRecording(node: SceneObject, componentId: UUID, afterSpec: Any): SpecRecordResult {
         val activeSession = session ?: return SpecRecordResult.ApplyToPrefab(afterSpec)
         if (!activeSession.isRecording) return SpecRecordResult.ApplyToPrefab(afterSpec)
-        val beforeSpec = node.persistedComponent(componentId) ?: node.component(componentId)
+        val beforeSpec = node.component(componentId)
         ?: return SpecRecordResult.ApplyToPrefab(afterSpec)
         val changed = ComponentFields.changed(beforeSpec, afterSpec)
         if (changed.isEmpty()) return SpecRecordResult.HandledByAnimation

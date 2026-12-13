@@ -16,7 +16,6 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.test.*
@@ -42,7 +41,7 @@ class ModelSceneInstanceTest {
         val owner = scene.create("owner")
         val first = ModelSceneInstance.create(owner, "first", model)
         val second = ModelSceneInstance.create(owner, "second", model)
-        val path = listOf(ScenePathSegment("hand", 2))
+        val path = listOf("hand#2")
         val firstHand = first.node(path)!!
         val secondHand = second.node(path)!!
         assertSame(first.root, firstHand.parent)
@@ -99,14 +98,14 @@ class ModelSceneInstanceTest {
 
         val scene = scene()
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model(2f, true))
-        val hand = instance.node(listOf(ScenePathSegment("hand")))!!
+        val hand = instance.node(listOf("hand"))!!
         val sword = hand.create("sword")
-        val removedLeg = instance.node(listOf(ScenePathSegment("leg")))!!.address
+        val removedLeg = instance.node(listOf("leg"))!!.address
 
         val removed = instance.reload(model(5f, false))
 
         assertEquals(listOf(removedLeg), removed)
-        assertSame(hand, instance.node(listOf(ScenePathSegment("hand"))))
+        assertSame(hand, instance.node(listOf("hand")))
         assertSame(sword, hand.children.single())
         assertEquals(5f, hand.worldTransform.getTranslation().x)
         assertNull(scene.resolve(removedLeg))
@@ -119,7 +118,7 @@ class ModelSceneInstanceTest {
         val original = Model(0, listOf(ModelScene(listOf(first))), emptySet())
         val scene = scene()
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", original)
-        val hand = instance.node(listOf(ScenePathSegment("hand")))!!
+        val hand = instance.node(listOf("hand"))!!
         val added = instance.root.create("sword")
         val replacement = Model(
             0, listOf(
@@ -135,7 +134,7 @@ class ModelSceneInstanceTest {
         assertFailsWith<IllegalArgumentException> { instance.reload(replacement) }
 
         assertSame(original, instance.model)
-        assertSame(hand, instance.node(listOf(ScenePathSegment("hand"))))
+        assertSame(hand, instance.node(listOf("hand")))
         assertSame(added, instance.root.children.single { it.name == "sword" })
         scene.close()
     }
@@ -155,7 +154,7 @@ class ModelSceneInstanceTest {
         val model = Model(0, listOf(ModelScene(listOf(sharedTransform))), emptySet())
         val scene = scene()
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
-        val boneObject = instance.node(listOf(ScenePathSegment("bone")))!!
+        val boneObject = instance.node(listOf("bone"))!!
         boneObject.enabled = false
 
         instance.applyPose(
@@ -212,9 +211,9 @@ class ModelSceneInstanceTest {
 
         first.resetPose()
         animator.applyTo(target, AnimatorEvaluationContext())
-        assertEquals(5f, first.node(listOf(ScenePathSegment("hand")))!!.localTransform.translation.x)
-        assertEquals(0f, first.node(listOf(ScenePathSegment("leg")))!!.localTransform.translation.x)
-        assertEquals(0f, second.node(listOf(ScenePathSegment("hand")))!!.localTransform.translation.x)
+        assertEquals(5f, first.node(listOf("hand"))!!.localTransform.translation.x)
+        assertEquals(0f, first.node(listOf("leg"))!!.localTransform.translation.x)
+        assertEquals(0f, second.node(listOf("hand"))!!.localTransform.translation.x)
 
         val authored = AnimationAsset(
             duration = 1f, nodes = listOf(
@@ -229,9 +228,9 @@ class ModelSceneInstanceTest {
             AuthoredAnimationClip("authored", authored).samplePose(target, 0f, target.mask(BoneMask.full()))
         assertEquals(4f, authoredPose[0]!!.translation!!.x)
 
-        first.node(listOf(ScenePathSegment("hand")))!!.enabled = false
+        first.node(listOf("hand"))!!.enabled = false
         animator.applyTo(target, AnimatorEvaluationContext())
-        assertEquals(5f, first.node(listOf(ScenePathSegment("hand")))!!.localTransform.translation.x)
+        assertEquals(5f, first.node(listOf("hand"))!!.localTransform.translation.x)
         scene.close()
     }
 
@@ -256,7 +255,7 @@ class ModelSceneInstanceTest {
         val model = Model(0, listOf(ModelScene(listOf(definition))), emptySet())
         val scene = scene()
         val instance = ModelSceneInstance.create(scene.create("owner"), "model", model)
-        val hand = instance.node(listOf(ScenePathSegment("hand")))!!
+        val hand = instance.node(listOf("hand"))!!
 
         val target = instance.poseTarget()
         assertSame(target, instance.poseTarget())
@@ -284,7 +283,7 @@ class ModelSceneInstanceTest {
         val goal = Vec3f(0.3f, -1.5f, 0.4f)
         val step = instance.root.create("step").apply { localTransform.translate(goal.x, goal.y, goal.z) }
         val footObject =
-            instance.node(listOf(ScenePathSegment("hip"), ScenePathSegment("knee"), ScenePathSegment("foot")))!!
+            instance.node(listOf("hip", "knee", "foot"))!!
         footObject.attach(IkChain(target = step.address), persistent = false)
 
         applyRigConstraintsToPose(instance.poseNodes, AnimatorEvaluationContext())
@@ -295,7 +294,7 @@ class ModelSceneInstanceTest {
         applyRigConstraintsToPose(instance.poseNodes, AnimatorEvaluationContext())
         assertEquals(
             Vec3f(0f, -1f, 0.01f),
-            instance.node(listOf(ScenePathSegment("hip"), ScenePathSegment("knee")))!!.localTransform.translation
+            instance.node(listOf("hip", "knee"))!!.localTransform.translation
         )
         scene.close()
     }

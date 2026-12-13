@@ -63,12 +63,12 @@ internal object SceneDebugOverlays {
                 if (component !is IkChain || !node.componentEnabled(id)) continue
                 val joints = component.links(node).map { it.worldTransform.getTranslation() }
                 joints.zipWithNext { start, next -> lines.line(start, next, IK_CHAIN_COLOR) }
-                resolveIkNodeMatrix(component.target, node)?.getTranslation()?.let { position ->
+                resolveIkNodeMatrix(component.targetAddress, node)?.getTranslation()?.let { position ->
                     lines.line(joints.last(), position, IK_REACH_COLOR)
                     cross(lines, position, if (node === selected) SELECTED_COLOR else IK_TARGET_COLOR)
                 }
                 if (joints.size > 2) {
-                    resolveIkNodeMatrix(component.pole, node)?.getTranslation()?.let { position ->
+                    resolveIkNodeMatrix(component.poleAddress, node)?.getTranslation()?.let { position ->
                         lines.line(joints[1], position, IK_POLE_COLOR)
                         cross(lines, position, IK_POLE_COLOR)
                     }

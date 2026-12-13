@@ -8,8 +8,6 @@ import ru.hollowhorizon.hollowengine.common.animation.TrackCurve
 import ru.hollowhorizon.hollowengine.common.animation.sceneTargetOf
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
-import ru.hollowhorizon.hollowengine.common.scene.resolveRelative
 import java.util.*
 
 /**
@@ -21,7 +19,7 @@ internal class AnimationClipLanes(
     private val timeline: TimelineController,
     private val sceneRoot: () -> SceneObject?,
     private val selfIdProvider: () -> String?,
-    private val onTouchTarget: (List<ScenePathSegment>) -> Unit,
+    private val onTouchTarget: (List<String>) -> Unit,
     private val onSyncRequested: () -> Unit,
     private val onPickClip: (String?) -> Unit,
 ) {
@@ -32,7 +30,7 @@ internal class AnimationClipLanes(
         exclusive = false,
     )
 
-    private val objectLanes = LinkedHashMap<List<ScenePathSegment>, SegmentLane>()
+    private val objectLanes = LinkedHashMap<List<String>, SegmentLane>()
     private var clipboard: List<AnimationClipPlacement> = emptyList()
 
     private val animation get() = document.animation
@@ -53,7 +51,7 @@ internal class AnimationClipLanes(
 
     fun isObjectClipLane(lane: SegmentLane): Boolean = lane in objectLanes.values
 
-    fun laneFor(path: List<ScenePathSegment>): SegmentLane =
+    fun laneFor(path: List<String>): SegmentLane =
         if (path.isEmpty()) rootLane else objectLanes[path] ?: rootLane
 
     fun clipById(id: String): AnimationClipPlacement? = animation.clips.firstOrNull { it.id == id }
@@ -71,7 +69,7 @@ internal class AnimationClipLanes(
     fun addClip(
         clipRef: String,
         time: Float,
-        targetPath: List<ScenePathSegment> = emptyList(),
+        targetPath: List<String> = emptyList(),
     ): AnimationClipPlacement {
         val start = time.coerceAtLeast(0f)
         val scopeRoot =
@@ -253,13 +251,13 @@ internal class AnimationClipLanes(
     }
 
     fun addObjectLanes(
-        ensureActorGroup: (List<ScenePathSegment>) -> TrackGroup,
+        ensureActorGroup: (List<String>) -> TrackGroup,
     ) {
         val discovered = AnimationClipCatalog.collectAnimatableActorPaths(currentSceneRoot())
         val paths = (discovered + animation.clips.mapNotNull { it.target?.selfPathOrEmpty()?.takeIf(List<*>::isNotEmpty) }).distinct()
         for (path in paths) {
             val group = ensureActorGroup(path)
-            val pathId = SceneAddress(SceneAddress.SELF, path).storageKey()
+            val pathId = SceneAddress.self(path).storageKey()
             val lane = SegmentLane(
                 id = "nla-clips-$pathId",
                 name = animationText("lane_clips"),

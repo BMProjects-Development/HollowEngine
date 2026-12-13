@@ -72,14 +72,14 @@ class VfxNativeAuthoringTest {
             override fun read(id: ResourceLocation): ScenePrefab? = base.takeIf { id == prefabId }
         })
         try {
-            val missing = PrefabOp.SetEnabled(listOf(ScenePathSegment("missing_bone")), false)
+            val missing = PrefabOp.SetEnabled(listOf("missing_bone"), false)
             val prefab = ScenePrefab.of(base = prefabId.toString(), ops = listOf(missing))
             val bytes = ByteArrayOutputStream().also(prefab::write).toByteArray()
             var saved: ByteArray
             HollowIdeVfxDocument(bytes).use { document ->
                 assertNull(document.error)
                 val plane = assertNotNull(document.root.findNamed("plane"))
-                assertNull(plane.createdId)
+                assertTrue(plane.isImported)
                 val address = plane.address
                 assertTrue(document.setNodeEnabled(address, false))
                 assertEquals(address, document.root.findNamed("plane")?.address)
@@ -146,17 +146,17 @@ class VfxNativeAuthoringTest {
                 val root = scene.create("world")
                 val edit = assertNotNull(SceneAssetDrop.mountInsertion(file, root))
                 assertTrue(edit.applyTo(root, syncOnly = true))
-                val linked = assertNotNull(scene.resolve(SceneAddress(edit.id)))
+                val linked = assertNotNull(scene.resolve(edit.target.child(edit.name)))
                 assertEquals(location.toString(), linked.sceneSource?.location)
                 val copied = assertNotNull(SceneAssetDrop.copyInsertion(file, root))
                 assertTrue(copied.applyTo(root, syncOnly = true))
-                val independent = assertNotNull(scene.resolve(SceneAddress(copied.id)))
+                val independent = assertNotNull(scene.resolve(copied.target.child(copied.name)))
                 assertNull(independent.sceneSource)
-                val nested = ScenePathSegment("nested", 1)
-                val emitter = ScenePathSegment(linked.children.single().name, 1)
+                val nested = "nested"
+                val emitter = linked.children.single().name
                 val variantPrefab = ScenePrefab.of(
                     base = location.toString(), ops = listOf(
-                        PrefabOp.AddNode(name = nested.name, source = nestedId.toString()),
+                        PrefabOp.AddNode(name = nested, source = nestedId.toString()),
                         PrefabOp.SetEnabled(listOf(nested, emitter), false),
                     )
                 )
@@ -164,7 +164,7 @@ class VfxNativeAuthoringTest {
                 val variantEdit =
                     assertNotNull(SceneAssetDrop.copyInsertion(HollowIdeFileDrag(variant.toReadablePath()), root))
                 assertTrue(variantEdit.applyTo(root, syncOnly = true))
-                val variantCopy = assertNotNull(scene.resolve(SceneAddress(variantEdit.id)))
+                val variantCopy = assertNotNull(scene.resolve(variantEdit.target.child(variantEdit.name)))
                 assertNull(variantCopy.sceneSource)
                 assertFalse(assertNotNull(variantCopy.resolveRelative(listOf(nested, emitter))).enabled)
                 val saved = PrefabOpEditor.applySceneEdit(ScenePrefab.empty(), root, variantEdit)
@@ -204,10 +204,10 @@ class VfxNativeAuthoringTest {
             val plane = assertNotNull(document.root.findNamed("plane"))
             val mesh = plane.components.entries.single { it.value is Mesh }
             val before = plane.editComponentData(mesh.key, syncOnly = true)
-            val replacement = assertIs<Mesh>(mesh.value).copy(
-                source = MeshSource.Procedural(BuiltInMeshIds.CUBE.toString()),
-                material = MaterialRef.Inline(color = Color(0.5f, 1f, 1f)),
-            )
+            val replacement = assertIs<Mesh>(mesh.value).edited {
+                source = MeshSource.Procedural(BuiltInMeshIds.CUBE.toString())
+                material = MaterialRef.Inline(color = Color(0.5f, 1f, 1f))
+            }
             val edit = SceneEdit.Component(
                 plane.address, mesh.key, before, SceneComponentData.encode(replacement, enabled = true),
             )
@@ -220,7 +220,9 @@ class VfxNativeAuthoringTest {
                 assertNull(reopened.error)
                 val target = assertNotNull(reopened.root.findNamed("plane"))
                 assertEquals(plane.address, target.address)
-                assertEquals(replacement, target.component(mesh.key))
+                val actualMesh = assertIs<Mesh>(target.component(mesh.key))
+                assertEquals(replacement.source, actualMesh.source)
+                assertEquals(replacement.material, actualMesh.material)
                 val animator =
                     assertNotNull(reopened.root.components.values.filterIsInstance<AnimatorComponent>().singleOrNull())
                 val clip = assertNotNull(
@@ -251,7 +253,7 @@ class VfxNativeAuthoringTest {
             prefab.applyTo(plain)
             val insertion = prefab.insertion(bone, "effect")
             assertTrue(insertion.applyTo(root, syncOnly = true))
-            val address = SceneAddress(insertion.id)
+            val address = insertion.target.child(insertion.name)
             assertNotNull(scene.resolve(address))
             assertTrue(insertion.inverse().applyTo(root, syncOnly = true))
             assertNull(scene.resolve(address))
@@ -268,17 +270,17 @@ class VfxNativeAuthoringTest {
 
             val replicaContext = ClientSceneContext()
             Scene(replicaContext).use { replicaScene ->
-                val replica = replicaScene.create("world", assertNotNull(root.createdId))
+                val replica = replicaScene.create("world")
                 replica.importChild("bone")
                 SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
                 val actual = assertNotNull(replicaScene.resolve(placed.address))
                 assertEquals(
-                    VfxBranch.surfaceSpec(assertNotNull(placed.findNamed("plane"))),
-                    VfxBranch.surfaceSpec(assertNotNull(actual.findNamed("plane"))),
+                    SceneComponentData.encode(assertNotNull(VfxBranch.surfaceSpec(assertNotNull(placed.findNamed("plane")))), true),
+                    SceneComponentData.encode(assertNotNull(VfxBranch.surfaceSpec(assertNotNull(actual.findNamed("plane")))), true),
                 )
                 assertEquals(
-                    VfxBranch.surfaceSpec(assertNotNull(placed.findNamed("emitter"))),
-                    VfxBranch.surfaceSpec(assertNotNull(actual.findNamed("emitter"))),
+                    SceneComponentData.encode(assertNotNull(VfxBranch.surfaceSpec(assertNotNull(placed.findNamed("emitter")))), true),
+                    SceneComponentData.encode(assertNotNull(VfxBranch.surfaceSpec(assertNotNull(actual.findNamed("emitter")))), true),
                 )
             }
         }
@@ -339,11 +341,11 @@ class VfxNativeAuthoringTest {
                 node.name,
                 node.enabled,
                 VfxBranch.nodeTransform(node),
-                VfxBranch.surfaceSpec(node),
+                VfxBranch.surfaceSpec(node)?.let { SceneComponentData.encode(it, enabled = true) },
                 VfxBranch.children(node).map(::describe),
             )
             listOf(
-                root.components.values.filterIsInstance<AnimatorComponent>(),
+                root.components.values.filterIsInstance<AnimatorComponent>().map { SceneComponentData.encode(it, enabled = true) },
                 VfxBranch.children(root).map(::describe),
             )
         }
@@ -655,9 +657,9 @@ class VfxNativeAuthoringTest {
             val prefab = ScenePrefab.of(
                 base = modelId.toString(),
                 ops = listOf(
-                    PrefabOp.SetEnabled(listOf(ScenePathSegment("BoneA")), false),
-                    PrefabOp.SetEnabled(listOf(ScenePathSegment("BoneB")), false),
-                    PrefabOp.SetEnabled(listOf(ScenePathSegment("BoneC")), false),
+                    PrefabOp.SetEnabled(listOf("BoneA"), false),
+                    PrefabOp.SetEnabled(listOf("BoneB"), false),
+                    PrefabOp.SetEnabled(listOf("BoneC"), false),
                 ),
             )
             Scene(SceneContext.CLIENT_DATA).use { scene ->
@@ -665,7 +667,7 @@ class VfxNativeAuthoringTest {
                 prefab.applyTo(owner)
                 assertEquals(1, pendingCalls)
 
-                assertNull(owner.resolveRelative(listOf(ScenePathSegment("BoneA"))))
+                assertNull(owner.resolveRelative(listOf("BoneA")))
                 assertEquals(1, pendingCalls)
             }
         }

@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
+import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 import kotlin.math.floor
@@ -25,17 +26,16 @@ private const val LANG = "hollowengine.component.hollowengine.entity.navigation"
 @Registerable
 @RootOnly
 @RequiresCapability(Entity::class)
-@Serializable
 @SerialName("hollowengine:entity/navigation")
 @EditorIcon("hollowengine:textures/gui/icons/curve.svg")
 @EditorDescription("$LANG.hint")
-data class NavigationComponent(
-    val path: PathSettings = PathSettings(),
-    val jumps: JumpSettings = JumpSettings(),
-    val movement: MovementSettings = MovementSettings(),
-    val avoid: AvoidSettings = AvoidSettings(),
-    val flight: FlightSettings = FlightSettings(),
-)
+class NavigationComponent(
+    var path: PathSettings = PathSettings(),
+    var jumps: JumpSettings = JumpSettings(),
+    var movement: MovementSettings = MovementSettings(),
+    var avoid: AvoidSettings = AvoidSettings(),
+    var flight: FlightSettings = FlightSettings(),
+) : Component()
 
 /** What the NPC keeps off on its way: water, and blocks it walks around or never steps on. */
 @Serializable

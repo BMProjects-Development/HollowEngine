@@ -1,16 +1,15 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import net.minecraft.nbt.CompoundTag
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.UUID
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -19,30 +18,39 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SceneComponentDataTest {
-    @Serializable
+    @SchemaType
+    @Syncable
     @SerialName("test:scene_data")
-    data class Label(val text: String = "")
+    class Label(var text: String = "") : Component()
 
-    @Serializable
+    @SchemaType
     @SerialName("test:server_data")
-    data class PrivateValue(val value: Int = 1)
+    class PrivateValue(var value: Int = 1) : Component()
+
+    @SchemaType
+    class Unregistered : Component()
+
+    @AfterTest
+    fun tearDown() {
+        ComponentRegistry.unregister("test:scene_data".rl)
+        ComponentRegistry.unregister("test:server_data".rl)
+    }
 
     @Test
     fun `registered components persist and only tracked data is applied from network snapshots`() {
-        ComponentDescriptorRegistry.register(ComponentDescriptor(
-            "test:scene_data".rl, Label::class, Label.serializer(), syncPolicy = ComponentSyncPolicy.SYNC,
-        ))
-        ComponentDescriptorRegistry.register(ComponentDescriptor("test:server_data".rl, PrivateValue::class, PrivateValue.serializer()))
+        ComponentRegistry.register("test:scene_data".rl, Label::class)
+        ComponentRegistry.register("test:server_data".rl, PrivateValue::class)
         val context = object : SceneContext { override val side = LogicalSide.SERVER }
         Scene(context).use { from ->
             Scene(context).use { to ->
                 val original = from.create("original")
-                assertFailsWith<IllegalArgumentException> { original.attach("unregistered") }
+                assertFailsWith<IllegalArgumentException> { original.attach(Unregistered()) }
                 val loaded = to.create("loaded")
                 val id = original.attach(Label("before"), enabled = false)
                 val privateId = original.attach(PrivateValue())
                 SceneComponentData.apply(loaded, SceneComponentData.write(original), syncOnly = false)
-                assertEquals(original.components, loaded.components)
+                assertEquals("before", (loaded.components[id] as? Label)?.text)
+                assertEquals(1, (loaded.components[privateId] as? PrivateValue)?.value)
                 assertFalse(loaded.componentEnabled(id))
 
                 original.setComponent(id, Label("after"))
@@ -50,10 +58,11 @@ class SceneComponentDataTest {
                 val update = SceneComponentData.write(original, syncOnly = true)
                 assertFalse(update.contains(privateId.toString()))
                 SceneComponentData.apply(loaded, update, syncOnly = true)
-                assertEquals(Label("after"), loaded.components[id])
+                assertEquals("after", (loaded.components[id] as? Label)?.text)
                 assertTrue(loaded.componentEnabled(id))
                 SceneComponentData.apply(loaded, CompoundTag(), syncOnly = true)
-                assertEquals(mapOf(privateId to PrivateValue()), loaded.components)
+                assertEquals(setOf(privateId), loaded.components.keys)
+                assertEquals(1, (loaded.components[privateId] as? PrivateValue)?.value)
             }
         }
     }
@@ -66,14 +75,15 @@ class SceneComponentDataTest {
             Scene(context).use { second ->
                 val from = first.create("from")
                 val to = second.create("to")
-                val owner = from.create("effect", id)
+                val owner = from.create("effect")
                 owner.setSceneSource(SceneSource("hollowengine:vfx/soul.vfx"))
                 owner.localTransform.set(TrsTransformF().translate(0f, 2f, 0f))
                 assertEquals(SceneSource("hollowengine:vfx/soul.vfx"), owner.sceneSource)
 
                 SceneTreeData.apply(to, SceneTreeData.write(from, syncOnly = false), syncOnly = false)
                 val copy = to.children.single()
-                assertEquals(owner.createdId, copy.createdId)
+                assertEquals(owner.name, copy.name)
+                assertFalse(copy.isImported)
                 assertEquals(owner.sceneSource, copy.sceneSource)
                 owner.localTransform.set(TrsTransformF().set(owner.localTransform).translate(4f, 0f, 0f))
                 SceneTreeData.apply(to, SceneTreeData.write(from, syncOnly = true), syncOnly = true)

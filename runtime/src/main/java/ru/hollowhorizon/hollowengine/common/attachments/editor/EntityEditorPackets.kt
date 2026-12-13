@@ -44,7 +44,6 @@ import java.util.UUID
 data class EntityEditorSnapshot(
     val entityId: Int,
     val entityUuid: UUID = UUID(0L, 0L),
-    val sceneRootId: UUID = UUID(0L, 0L),
     val title: String = "",
     val typeId: String = "",
     val isPlayer: Boolean = false,
@@ -62,13 +61,11 @@ object EntityEditorService {
     fun snapshot(entity: Entity): EntityEditorSnapshot {
         val files = ScriptRegistry.list()
         val root = entity.sceneObject
-        val rootId = checkNotNull(root.createdId)
         val sceneData = SceneTreeData.writeNode(root, ComponentProjection.CONFIGURATION)
 
         return EntityEditorSnapshot(
             entityId = entity.id,
             entityUuid = entity.uuid,
-            sceneRootId = rootId,
             title = entity.displayName?.string ?: entity.name.string,
             typeId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.type).toString(),
             isPlayer = entity is Player,

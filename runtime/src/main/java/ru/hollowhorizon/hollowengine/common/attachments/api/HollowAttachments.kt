@@ -57,11 +57,7 @@ class HollowAttachments internal constructor(entity: Entity) {
                 hostEntity = entity,
                 hostScope = scope,
             )
-            val created = if (entity is WorldObjectEntity) {
-                Scene(context).create("object", id = entity.uuid)
-            } else {
-                Scene(context).create("model", ENTITY_SCENE_ROOT_ID)
-            }
+            val created = Scene(context).create(if (entity is WorldObjectEntity) "object" else "model")
             if (context.side == LogicalSide.SERVER) {
                 val sync = created.scene.extension(SceneFieldSync::class, ::SceneFieldSync)
                 created.scene.onChanged.register { event ->
@@ -110,7 +106,7 @@ class HollowAttachments internal constructor(entity: Entity) {
             root.enabled = root.defaultEnabled
             root.rename(if (entity is WorldObjectEntity) "object" else "model")
         }
-        root.scene.extension(::SceneWorldState).load(requireNotNull(root.createdId), transfer?.unresolved ?: CompoundTag())
+        root.scene.extension(::SceneWorldState).load(root, transfer?.unresolved ?: CompoundTag())
         SceneTreeData.apply(root, transfer?.tree ?: CompoundTag(), syncOnly = false)
     }
 

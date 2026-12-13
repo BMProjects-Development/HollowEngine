@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.vfx.render
 
 import net.minecraft.resources.ResourceLocation
 import org.joml.Matrix4f
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
@@ -13,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
+import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.models.TexturePresets
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -53,18 +55,18 @@ abstract class VfxRendererNode<S : VfxNodeSpec>(
 
     protected open fun bindRenderer() = Unit
 
-    protected open fun onRendererParametersChanged(previous: S, next: S) = bindRenderer()
+    protected open fun onRendererParametersChanged() = bindRenderer()
 
-    override fun onParametersChanged(previous: S, next: S) {
-        val nextAppearance = (next as? VfxParticleRendererSpec)?.particle ?: appearance
-        val nextTint = (next as? VfxSurfaceSpec)?.tint ?: tintValue
+    override fun onParametersChanged() {
+        val nextAppearance = (spec as? VfxParticleRendererSpec)?.particle ?: appearance
+        val nextTint = (spec as? VfxSurfaceSpec)?.tint ?: tintValue
         registeredLook?.updateSpec(nextAppearance, this)
         tintSampler = VfxSamplers.color(
             nextTint,
             expressions,
             salt = "tint".hashCode(),
         )
-        onRendererParametersChanged(previous, next)
+        onRendererParametersChanged()
     }
 
     final override fun onBind() {
@@ -169,18 +171,22 @@ class VfxPrimitiveNode(
     private var alignToVelocity = (spec as? VfxMeshSpec)?.alignToVelocity == true
     private var uniforms: VfxUniformBinding? = null
     private var mesh: Mesh? = null
+    private var meshSource: MeshSource? = null
+    private var meshMaterial: MaterialRef? = null
     private var tint: Color = Color.WHITE
     private var registryRevision = -1
+    private var boundLighting: VfxLighting = spec.material.lighting
+    private var boundShader: String? = spec.material.shader
 
     override val readsLight: Boolean get() = material.lighting == VfxLighting.WORLD
 
-    override fun requiresFullRebind(previous: VfxSurfaceSpec, next: VfxSurfaceSpec): Boolean =
-        super.requiresFullRebind(previous, next) ||
-            previous.material.lighting != next.material.lighting ||
-            previous.material.shader != next.material.shader
+    override fun requiresFullRebind(paths: Set<SchemaPath>?): Boolean =
+        boundLighting != spec.material.lighting || boundShader != spec.material.shader
 
     override fun bindRenderer() {
         material = spec.material
+        boundLighting = spec.material.lighting
+        boundShader = spec.material.shader
         geometry = when (val currentSpec = spec) {
             is VfxMeshSpec -> currentSpec.geometry
             is VfxPlaneSpec -> MeshGeometry.of(BuiltInMeshIds.PLANE)
@@ -191,6 +197,8 @@ class VfxPrimitiveNode(
             VfxUniformBinding(shader, spec.material.uniforms, spec.material.samplers, this)
         }
         mesh = null
+        meshSource = null
+        meshMaterial = null
         registryRevision = -1
     }
 
@@ -204,8 +212,10 @@ class VfxPrimitiveNode(
             val attached = owner.component(meshId) as? Mesh ?: return
             val nextGeometry = attached.geometry ?: return
             val currentRegistry = PbrMaterials.revision
-            if (attached != mesh || registryRevision != currentRegistry) {
+            if (attached !== mesh || attached.source != meshSource || attached.material != meshMaterial || registryRevision != currentRegistry) {
                 mesh = attached
+                meshSource = attached.source
+                meshMaterial = attached.material
                 geometry = nextGeometry
                 registryRevision = currentRegistry
                 resolveMaterial(attached.material)
@@ -273,16 +283,17 @@ class VfxModelNode(
     private var model: ClientModelMount? = null
     private var loadedFor: String = ""
 
+    private var boundEmissive: Boolean = spec.emissive
+
     override val readsLight: Boolean get() = !spec.emissive
 
-    override fun requiresFullRebind(previous: VfxModelSpec, next: VfxModelSpec): Boolean =
-        super.requiresFullRebind(previous, next) ||
-            previous.emissive != next.emissive ||
-            previous.model != next.model
+    override fun requiresFullRebind(paths: Set<SchemaPath>?): Boolean =
+        boundEmissive != spec.emissive || loadedFor != spec.model
 
-    override fun onRendererParametersChanged(previous: VfxModelSpec, next: VfxModelSpec) = Unit
+    override fun onRendererParametersChanged() = Unit
 
     override fun bindRenderer() {
+        boundEmissive = spec.emissive
         if (loadedFor != spec.model) {
             model?.close()
             model = null

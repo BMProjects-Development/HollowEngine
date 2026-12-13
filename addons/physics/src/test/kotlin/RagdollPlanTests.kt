@@ -149,8 +149,7 @@ class RagdollPlanTests {
         val arm = NodeDefinition(index = 1, name = "arm", children = mutableListOf(hand), transform = up(0.4f))
         hand.parent = arm
 
-        val bare = listOf(RigidBody())
-        val target = rigged(arm, "arm" to bare, "hand" to bare)
+        val target = rigged(arm, "arm" to listOf(RigidBody()), "hand" to listOf(RigidBody()))
 
         assertNull(RagdollPlan.build(target, RagdollStateSpec(), target.everyBone()), "The rig says what the bodies are, even when it says too little")
     }

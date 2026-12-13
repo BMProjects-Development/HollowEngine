@@ -121,8 +121,8 @@ class PoseTarget(
 
     fun morphWeights(nodeIndex: Int): FloatArray {
         val node = poseNodesByIndex[nodeIndex] ?: return EMPTY_MORPH_WEIGHTS
-        for (id in node.components.keys) {
-            val surface = (node.componentLifecycle(id) as? ClientMesh)?.surface() ?: continue
+        for (value in node.components.values) {
+            val surface = (value as? ClientMesh)?.surface() ?: continue
             return surface.morphWeights
         }
         return fallbackMorphState(nodeIndex, node)?.current ?: EMPTY_MORPH_WEIGHTS
@@ -137,8 +137,8 @@ class PoseTarget(
     ) {
         val node = poseNodesByIndex[nodeIndex] ?: return
         var appliedToSurface = false
-        for (id in node.components.keys) {
-            val surface = (node.componentLifecycle(id) as? ClientMesh)?.surface() ?: continue
+        for (value in node.components.values) {
+            val surface = (value as? ClientMesh)?.surface() ?: continue
             blendWeights(
                 current = surface.morphWeights,
                 sampled = sampled,
@@ -213,19 +213,17 @@ class PoseTarget(
 
     fun nodeIndex(name: String): Int? = nodesByName[name]
 
-    fun nodeIndex(path: List<ScenePathSegment>): Int? {
+    fun nodeIndex(path: List<String>): Int? {
         val resolved = if (path.isEmpty()) root else root?.resolveRelative(path)
         return resolved?.let(indicesByNode::get)
     }
 
     fun nodeIndex(address: SceneAddress): Int? {
-        val resolved = when (address.instanceId) {
-            SceneAddress.SELF -> {
-                val base = root ?: return null
-                if (address.importedPath.isEmpty()) base else base.resolveRelative(address.importedPath)
-            }
-
-            else -> (root ?: poseNodesByIndex.values.firstOrNull())?.scene?.resolve(address)
+        val resolved = if (address.relative && !address.isExternal) {
+            val base = root ?: return null
+            if (address.path.isEmpty()) base else base.resolveRelative(address.path)
+        } else {
+            (root ?: poseNodesByIndex.values.firstOrNull())?.scene?.resolve(address)
         } ?: return null
         return indicesByNode[resolved]
     }

@@ -16,7 +16,6 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineLang
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.common.animation.*
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
@@ -47,12 +46,12 @@ internal data class BonePoseOffset(
 }
 
 internal data class AnimationComponentKey(
-    val path: List<ScenePathSegment>,
+    val path: List<String>,
     val id: UUID,
 ) {
-    fun boneName(): String? = path.lastOrNull()?.name
+    fun boneName(): String? = path.lastOrNull()
 
-    fun pathKey(): String = path.joinToString("/") { "${it.name}#${it.occurrence}" }
+    fun pathKey(): String = path.joinToString("/")
 
     fun storageKey(): String = "${pathKey()}|$id"
 }
@@ -71,11 +70,15 @@ internal sealed interface AnimationPick {
     data class Clip(val id: String) : AnimationPick
 }
 
-internal fun SceneAddress.displayName(): String = importedPath.lastOrNull()?.name.orEmpty()
+internal fun SceneAddress.displayName(): String = path.lastOrNull().orEmpty()
 
 internal fun SceneAddress.storageKey(): String {
-    val pathPart = importedPath.joinToString("/") { "${it.name}#${it.occurrence}" }
-    return if (instanceId == SceneAddress.SELF) pathPart else "$instanceId/$pathPart"
+    val pathPart = path.joinToString("/")
+    return when {
+        owner != null -> "$owner/$pathPart"
+        relative -> pathPart
+        else -> "abs:$pathPart"
+    }
 }
 
 internal fun NodeAnimationTrack.targetAddress(): SceneAddress = target ?: when {
@@ -85,17 +88,15 @@ internal fun NodeAnimationTrack.targetAddress(): SceneAddress = target ?: when {
 
 internal fun parseSceneAddressKey(storage: String): SceneAddress {
     if (storage.isEmpty()) return SceneAddress.self()
-    val parts = storage.split('/')
-    val firstUuid = runCatching { UUID.fromString(parts.first()) }.getOrNull()
-    val instanceId = firstUuid ?: SceneAddress.SELF
-    val segParts = if (firstUuid != null) parts.drop(1) else parts
-    val segments = segParts.mapNotNull { part ->
-        if (part.isEmpty()) return@mapNotNull null
-        val hash = part.lastIndexOf('#')
-        if (hash <= 0) ScenePathSegment(part, 1)
-        else ScenePathSegment(part.substring(0, hash), part.substring(hash + 1).toIntOrNull() ?: 1)
+    if (storage.startsWith("abs:")) {
+        return SceneAddress(storage.removePrefix("abs:").split('/').filter { it.isNotEmpty() }, relative = false)
     }
-    return SceneAddress(instanceId, segments)
+    val parts = storage.split('/')
+    val ownerUuid = runCatching { UUID.fromString(parts.first()) }.getOrNull()
+    if (ownerUuid != null) {
+        return SceneAddress(parts.drop(1).filter { it.isNotEmpty() }, owner = ownerUuid, relative = false)
+    }
+    return SceneAddress.self(parts.filter { it.isNotEmpty() })
 }
 
 internal class AnimationTimelineSession(
@@ -313,7 +314,7 @@ internal class AnimationTimelineSession(
             val key = boneKey(actorAddress)
             val existing = groupKeys.entries.firstOrNull { it.value == key }?.key
             if (existing != null) existing else {
-                val label = if (path.size == 1) path.last().name else AnimationClipCatalog.pathDisplayLabel(path)
+                val label = if (path.size == 1) path.last() else AnimationClipCatalog.pathDisplayLabel(path)
                 timeline.group(listOf(label)).also { groupKeys[it] = key }
             }
         }
@@ -346,27 +347,27 @@ internal class AnimationTimelineSession(
             if (!ownedKeys.add(key)) continue
             val value = root?.let { PrefabEvaluator.readComponentResolvingSelf(op.component, it) }
                 ?: runCatching { SceneComponentData.readPrefab(op.component) }.getOrNull() ?: continue
-            if (ComponentDescriptorRegistry.descriptorOrNull(value.data::class) == null) continue
+            if (ComponentRegistry.ofOrNull(value.data::class) == null) continue
             entries += AnimationComponentEntry(key, value.data, value.enabled, owned = true)
         }
 
         if (root != null) {
-            fun walk(node: SceneObject, path: List<ScenePathSegment>) {
+            fun walk(node: SceneObject, path: List<String>) {
                 if (node.isRemoved) return
-                for ((id, spec) in node.persistedComponents()) {
+                for ((id, spec) in node.persistentComponents()) {
                     if (isHiddenComponent(spec)) continue
                     val key = AnimationComponentKey(path, id)
                     if (key in ownedKeys) continue
                     entries += AnimationComponentEntry(
                         key = key,
                         spec = spec,
-                        enabled = node.persistedComponentEnabled(id),
+                        enabled = node.componentEnabled(id),
                         owned = false,
                     )
                 }
                 for (child in node.physicalChildren) {
                     if (child.isRemoved || child.isSynthetic) continue
-                    walk(child, path + ScenePathSegment(child.name, child.importedOccurrence ?: 1))
+                    walk(child, path + child.name)
                 }
             }
             walk(root, emptyList())
@@ -395,7 +396,7 @@ internal class AnimationTimelineSession(
         (it.op as? PrefabOp.SetComponent)?.let { op -> op.path == key.path && op.id == key.id } == true
     }
 
-    fun addComponent(path: List<ScenePathSegment>, spec: Any): AnimationComponentKey? {
+    fun addComponent(path: List<String>, spec: Any): AnimationComponentKey? {
         val data = SceneComponentData.encode(spec, enabled = true) ?: return null
         val id = UUID.randomUUID()
         val key = AnimationComponentKey(path, id)
@@ -517,8 +518,8 @@ internal class AnimationTimelineSession(
         val t = timeline.currentTime
         document.beginGesture()
         try {
-            if (baseSpec.target != targetAddress) {
-                val updatedBase = baseSpec.copy(target = targetAddress)
+            if (baseSpec.targetAddress != targetAddress) {
+                val updatedBase = baseSpec.edited { setRefAddress("target", targetAddress) }
                 val encoded = SceneComponentData.encode(updatedBase, entry.enabled)
                 if (encoded != null) {
                     document.edit(label = UndoLabel(animationKey("child_of_attach_keep_pose"))) { anim ->
@@ -705,14 +706,14 @@ internal class AnimationTimelineSession(
         }
     }
 
-    fun addressFor(path: List<ScenePathSegment>, fallbackName: String = ""): SceneAddress {
-        val name = path.lastOrNull()?.name ?: fallbackName
+    fun addressFor(path: List<String>, fallbackName: String = ""): SceneAddress {
+        val name = path.lastOrNull() ?: fallbackName
         if (path.isEmpty()) return if (name.isNotBlank()) SceneAddress.self(name) else SceneAddress.self()
         val insideNestedModel = enclosingNestedActorName(path) != null
         if (!insideNestedModel && animation.nodes.any { it.target == null && it.node == name }) {
             return SceneAddress.self(name)
         }
-        return SceneAddress(SceneAddress.SELF, path)
+        return SceneAddress.self(path)
     }
 
     fun addressFor(node: SceneObject, rootOverride: SceneObject? = currentSceneRoot()): SceneAddress {
@@ -784,7 +785,7 @@ internal class AnimationTimelineSession(
 
     /** Opens the rows of what is selected in the scene: [path], or the root, and [components] on it. */
     fun select(
-        path: List<ScenePathSegment>,
+        path: List<String>,
         components: Collection<AnimationComponentKey>,
         selectedComponent: AnimationComponentKey? = null,
     ) {
@@ -802,10 +803,9 @@ internal class AnimationTimelineSession(
     override fun showAll() {
         val root = sceneRoot()?.takeUnless { it.isRemoved || it.scene.isClosed }
         if (root != null) {
-            fun collectBones(node: SceneObject, path: List<ScenePathSegment>) {
+            fun collectBones(node: SceneObject, path: List<String>) {
                 if (node.isRemoved || node.isSynthetic) return
-                val childPath =
-                    if (node === root) emptyList() else path + ScenePathSegment(node.name, node.importedOccurrence ?: 1)
+                val childPath = if (node === root) emptyList() else path + node.name
                 if (node !== root) {
                     val address = addressFor(childPath, if (node.modelSource != null) node.poseName else node.name)
                     if (address.displayName().isNotBlank()) addBone(address)
@@ -1186,7 +1186,7 @@ internal class AnimationTimelineSession(
     /**
      * Puts a key at the playhead on [parts] of what is picked, holding what it shows there, held edits included.
      */
-    fun keyPicked(path: List<ScenePathSegment>, picked: AnimationComponentKey?, parts: KeyParts = KeyParts.ALL) {
+    fun keyPicked(path: List<String>, picked: AnimationComponentKey?, parts: KeyParts = KeyParts.ALL) {
         val entry = picked?.let { componentEntry(it) }
         val nodeAddress = if (entry == null && path.isNotEmpty()) addressFor(path) else null
         val keys: List<Pair<AnimProperty<*>, FloatArray?>> = when {
@@ -1509,7 +1509,7 @@ internal class AnimationTimelineSession(
     }
 
     /** Returns the enclosing nested actor/model name when [path] addresses a bone strictly inside a child model. */
-    private fun enclosingNestedActorName(path: List<ScenePathSegment>): String? {
+    private fun enclosingNestedActorName(path: List<String>): String? {
         if (path.size <= 1) return null
         val root = currentSceneRoot() ?: return null
         val engine = root.scene.poseEngineOrNull
@@ -1524,7 +1524,7 @@ internal class AnimationTimelineSession(
     }
 
     private fun nodeGroupPath(address: SceneAddress): List<String> {
-        val path = address.importedPath
+        val path = address.path
         val name = address.displayName()
         val parentActor = enclosingNestedActorName(path)
         if (parentActor != null) {
@@ -1539,10 +1539,10 @@ internal class AnimationTimelineSession(
     }
 
     private fun isSceneActorNode(address: SceneAddress): Boolean {
-        val path = address.importedPath
+        val path = address.path
         if (path.isNotEmpty() && animation.clips.any { it.target == address }) return true
         val root = currentSceneRoot() ?: return false
-        val node = if (address.instanceId == SceneAddress.SELF) {
+        val node = if (address.relative) {
             if (path.isEmpty()) null else root.resolveRelative(path)
         } else {
             root.resolveAddress(address)
@@ -1551,7 +1551,7 @@ internal class AnimationTimelineSession(
     }
 
     private fun isSceneActorName(name: String): Boolean {
-        if (animation.clips.any { it.target?.importedPath?.lastOrNull()?.name == name }) return true
+        if (animation.clips.any { it.target?.path?.lastOrNull() == name }) return true
         val root = currentSceneRoot() ?: return false
         fun search(node: SceneObject): Boolean {
             for (child in node.physicalChildren) {
@@ -1588,7 +1588,7 @@ internal class AnimationTimelineSession(
 
     companion object {
         internal fun isHiddenComponent(value: Any): Boolean =
-            ComponentDescriptorRegistry.descriptorOrNull(value::class)?.serializer?.descriptor?.let(ComponentLabels::isHidden) == true
+            ComponentRegistry.ofOrNull(value::class)?.codec?.descriptor?.let(ComponentLabels::isHidden) == true
 
         private const val INDEXED = "at-"
         private const val FIELD = "field|"

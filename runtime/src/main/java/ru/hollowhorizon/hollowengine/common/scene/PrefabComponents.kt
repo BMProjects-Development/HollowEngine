@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
-import ru.hollowhorizon.hollowengine.api.schema.published
 import ru.hollowhorizon.hollowengine.api.schema.schema
 import java.util.UUID
 
@@ -19,48 +18,73 @@ internal fun SceneObject.defaultComponentEntry(id: UUID): DefaultComponent? = de
 
 internal fun SceneObject.isUnchangedDefault(id: UUID, value: Any): Boolean {
     val default = defaultComponents?.get(id) ?: return false
-    return default.value == value && persistedComponentEnabled(id) == default.enabled
+    return sameComponentConfig(default.value, value) && componentEnabled(id) == default.enabled
+}
+
+internal fun sameComponentConfig(a: Any, b: Any): Boolean {
+    if (a === b) return true
+    if (a is Component && b is Component) {
+        if (ComponentRegistry.canonicalType(a::class) != ComponentRegistry.canonicalType(b::class)) {
+            return false
+        }
+        val accessA = a as? GeneratedAccess ?: return false
+        val accessB = b as? GeneratedAccess ?: return false
+        val schema = a.schema()
+        for (field in schema.configuration) {
+            if (accessA.heRead(field.index) != accessB.heRead(field.index)) return false
+        }
+        return true
+    }
+    return a == b
 }
 
 internal fun SceneObject.setDefaultComponent(id: UUID, value: Any, enabled: Boolean = true) {
     val map = defaultComponents ?: LinkedHashMap<UUID, DefaultComponent>().also { componentSet.defaults = it }
     val attached = component(id)
-    if (value is Component && attached is Component && attached::class == value::class && map[id]?.value === attached) {
-        val previous = map.put(id, DefaultComponent(attached, enabled))
-        val current = attached as GeneratedAccess
-        val incoming = value as GeneratedAccess
-        for (field in attached.schema().persistent) incoming.heWrite(field.index, current.heRead(field.index))
-        setComponent(id, value)
-        if (componentEnabled(id) == previous?.enabled && previous.enabled != enabled) {
-            setComponentEnabled(id, enabled)
-        }
-        return
-    }
-    val baseline = if (value is Updatable<*>) value.trySnapshot() else published(value)
-    val nextDefault = DefaultComponent(baseline, enabled)
-    val previousDefault = map.put(id, nextDefault)
-    if (removedDefaults?.contains(id) == true) return
-    val current = persistedComponent(id)
-    val currentEnabled = current != null && persistedComponentEnabled(id)
+    val previousDefault = map[id]
     if (SceneComponentData.isUnknown(value)) {
-        if (current == null) restoreUnknown(value, id)
+        map[id] = DefaultComponent(value, enabled)
+        if (removedDefaults?.contains(id) != true && attached == null) restoreUnknown(value, id)
         return
     }
-    if (current == null) {
-        if (previousDefault == null && component(id) == null) {
-            attach(if (value is Updatable<*>) value.trySnapshot() else value, id, enabled)
-        }
-    } else if (previousDefault != null && current == previousDefault.value && currentEnabled == previousDefault.enabled) {
-        if (current != value || currentEnabled != enabled) {
-            val fresh = if (value is Updatable<*>) value.trySnapshot() else value
-            if (current::class == value::class) {
-                if (current != fresh) setComponent(id, fresh)
-                if (currentEnabled != enabled) setComponentEnabled(id, enabled)
-            } else {
-                detachInternal(id, recordDefaultRemoval = false)
-                attach(fresh, id, enabled)
+    val component = value as Component
+    map[id] = DefaultComponent(component.cloneConfig(), enabled)
+    if (removedDefaults?.contains(id) == true) return
+    if (attached == null) {
+        if (previousDefault == null) attach(component, id, enabled)
+        return
+    }
+    if (previousDefault == null) return
+    if (attached is Component &&
+        ComponentRegistry.canonicalType(attached::class) == ComponentRegistry.canonicalType(component::class)
+    ) {
+        val prev = previousDefault.value as? GeneratedAccess
+        val current = attached as? GeneratedAccess
+        val incoming = component as? GeneratedAccess
+        if (prev != null && current != null && incoming != null) {
+            var anyUpdated = false
+            for (field in attached.schema().configuration) {
+                val curVal = current.heRead(field.index)
+                val prevVal = prev.heRead(field.index)
+                val incVal = incoming.heRead(field.index)
+                if (field.persistent || curVal != prevVal) {
+                    incoming.heWrite(field.index, curVal)
+                } else if (curVal != incVal) {
+                    anyUpdated = true
+                }
             }
+            if (anyUpdated) setComponent(id, component)
+            if (componentEnabled(id) == previousDefault.enabled && previousDefault.enabled != enabled) {
+                setComponentEnabled(id, enabled)
+            }
+            return
         }
+    }
+    val wasDefault = sameComponentConfig(attached, previousDefault.value) &&
+        componentEnabled(id) == previousDefault.enabled
+    if (wasDefault) {
+        detachInternal(id, recordDefaultRemoval = false)
+        attach(component, id, enabled)
     }
 }
 
@@ -70,9 +94,9 @@ internal fun SceneObject.removeDefaultComponent(id: UUID, failures: SceneFailure
     removedDefaults?.let { removed ->
         if (removed.remove(id) && removed.isEmpty()) removedDefaults = null
     }
-    val current = persistedComponent(id)
-    val currentEnabled = persistedComponentEnabled(id)
-    if (previousDefault != null && current == previousDefault.value && currentEnabled == previousDefault.enabled) {
+    val current = component(id)
+    val currentEnabled = componentEnabled(id)
+    if (previousDefault != null && sameComponentConfig(current ?: return, previousDefault.value) && currentEnabled == previousDefault.enabled) {
         if (failures != null) removeComponentInMutation(id, failures)
         else detachInternal(id, recordDefaultRemoval = false)
     }

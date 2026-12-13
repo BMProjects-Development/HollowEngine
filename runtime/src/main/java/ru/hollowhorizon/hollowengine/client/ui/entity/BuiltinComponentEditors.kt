@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.colliders.fitEntityBox
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
+import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -54,7 +55,7 @@ private fun BodyExtras(scope: ComponentEditorScope) {
         label = "${EntityEditorComponentLang.fitBody}  ${formatSize(fit.first)} × ${formatSize(fit.second)}",
         modifier = Modifier.size(100.percent, 24.px).tooltipOnHover(EntityEditorComponentLang.fitBodyHint),
     ) {
-        ComponentJson.encode(body.copy(width = fit.first, height = fit.second))?.let(scope::replace)
+        ComponentJson.encode(body.edited { width = fit.first; height = fit.second })?.let(scope::replace)
     }
 }
 

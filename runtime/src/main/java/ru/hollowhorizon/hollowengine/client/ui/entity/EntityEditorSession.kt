@@ -19,8 +19,6 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
 import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetSources
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorAssetRequest
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorHost
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -106,17 +104,17 @@ internal class EntityEditorSession(
         get() {
             sceneRevision
             val node = selectedNode
-            val sceneEntries = node.persistedComponents().entries.mapNotNull { (instanceId, value) ->
+            val sceneEntries = node.persistentComponents().entries.mapNotNull { (instanceId, value) ->
                 if (value is NodeScriptComponent || value is VfxNodeSpec || SceneComponentData.isUnknown(value)) {
                     return@mapNotNull null
                 }
-                val descriptor = ComponentDescriptorRegistry.descriptorOrNull(value::class) ?: return@mapNotNull null
-                if (ComponentLabels.isHidden(descriptor.serializer.descriptor)) return@mapNotNull null
+                val descriptor = ComponentRegistry.ofOrNull(value::class) ?: return@mapNotNull null
+                if (ComponentLabels.isHidden(descriptor.codec.descriptor)) return@mapNotNull null
                 entryOf(
                     component = value,
                     virtual = false,
                     instanceId = instanceId,
-                    enabled = node.persistedComponentEnabled(instanceId),
+                    enabled = node.componentEnabled(instanceId),
                 )
             }
             return if (node === sceneRoot) {
@@ -126,24 +124,24 @@ internal class EntityEditorSession(
             }
         }
 
-    /** Component descriptors that may be attached to [selectedNode]. */
-    val addable: List<ComponentDescriptor<*>>
+    /** Component types that may be attached to [selectedNode]. */
+    val addable: List<ComponentType<*>>
         get() {
             sceneRevision
             val node = selectedNode
             val isRoot = node === sceneRoot
-            val presentTypes = node.persistedComponents().values.mapTo(HashSet()) { it::class }
+            val presentTypes = node.persistentComponents().values.mapTo(HashSet()) { ComponentRegistry.canonicalType(it::class) }
             val ownerType = entity?.javaClass ?: Entity::class.java
-            return ComponentDescriptorRegistry.map { it.value }.filter { descriptor ->
-                if (descriptor.value == NodeScriptComponent::class ||
-                    VfxNodeSpec::class.java.isAssignableFrom(descriptor.value.java)
+            return ComponentRegistry.map { it.value }.filter { descriptor ->
+                if (descriptor.type == NodeScriptComponent::class ||
+                    VfxNodeSpec::class.java.isAssignableFrom(descriptor.type.java)
                 ) {
                     return@filter false
                 }
-                if (ComponentLabels.isHidden(descriptor.serializer.descriptor)) return@filter false
+                if (ComponentLabels.isHidden(descriptor.codec.descriptor)) return@filter false
                 if (descriptor.rules.rootOnly && !isRoot) return@filter false
                 if (!descriptor.rules.matchesHostType(ownerType)) return@filter false
-                if (descriptor.rules.isUnique && descriptor.value in presentTypes) return@filter false
+                if (descriptor.rules.isUnique && descriptor.type in presentTypes) return@filter false
                 descriptor.rules.requires.all { req -> presentTypes.any { req.java.isAssignableFrom(it.java) } }
             }.sortedBy { it.id.toString() }
         }
@@ -168,18 +166,8 @@ internal class EntityEditorSession(
     fun accept(next: EntityEditorSnapshot) {
         if (next.entityId != entityId) return
         snapshot = next
-        val incomingRootId = next.sceneRootId.takeUnless { it == ZERO_UUID }
-        if (incomingRootId != null && incomingRootId != sceneRoot.createdId) {
-            val previous = sceneRoot
-            sceneRoot = createRoot(next)
-            previous.remove()
-            selectedAddress = sceneRoot.address
-            expandedNodes.clear()
-            expandedNodes += sceneRoot.address
-        } else {
-            SceneTreeData.apply(sceneRoot, next.sceneData, syncOnly = false)
-            if (resolveNode(selectedAddress) == null) selectedAddress = sceneRoot.address
-        }
+        SceneTreeData.apply(sceneRoot, next.sceneData, syncOnly = false)
+        if (resolveNode(selectedAddress) == null) selectedAddress = sceneRoot.address
         sceneRevision++
         pending = 0
     }
@@ -228,16 +216,15 @@ internal class EntityEditorSession(
         if (entry.virtual) return
         val instanceId = entry.instanceId ?: return
         val node = selectedNode
-        val current = node.persistedComponent(instanceId) ?: return
+        val current = node.component(instanceId) ?: return
         val before = node.editComponentData(instanceId, syncOnly = false) ?: return
         val after = SceneComponentData.encode(current, enabled, syncOnly = false) ?: return
         if (before == after) return
         applySceneEdit(SceneEdit.Component(node.address, instanceId, before, after))
     }
 
-    fun add(descriptor: ComponentDescriptor<*>) {
-        @Suppress("UNCHECKED_CAST") val serializer = descriptor.serializer as KSerializer<Any>
-        val value = ComponentJson.defaultOf(serializer) ?: return
+    fun add(descriptor: ComponentType<*>) {
+        val value = descriptor.create()
         val node = selectedNode
         val instanceId = UUID.randomUUID()
         val after = SceneComponentData.encode(value, enabled = true, syncOnly = false) ?: return
@@ -253,23 +240,21 @@ internal class EntityEditorSession(
     }
 
     fun addChildNode(parent: SceneObject = selectedNode, baseName: String = "Node"): Boolean {
-        val id = UUID.randomUUID()
         val name = nextChildName(parent, baseName)
         val branch = SceneTreeData.branchTag(name)
-        val edit = SceneEdit.Branch(parent.address, id, before = null, after = branch)
+        val edit = SceneEdit.Branch(parent.address, name, before = null, after = branch)
         if (!applySceneEdit(edit)) return false
         expandedNodes += parent.address
-        selectedAddress = SceneAddress(id)
+        selectedAddress = parent.address.child(name)
         return true
     }
 
     fun removeNode(node: SceneObject): Boolean {
-        if (node === sceneRoot || node.isRemoved) return false
-        val id = node.createdId ?: return false
+        if (node === sceneRoot || node.isRemoved || node.isImported) return false
         val parent = node.parent ?: return false
         val currentSelected = resolveNode(selectedAddress)
         val deletingSelection = currentSelected != null && isInSubtree(currentSelected, node)
-        val edit = SceneEdit.Branch(parent.address, id, node.editBranchData(syncOnly = false), after = null)
+        val edit = SceneEdit.Branch(parent.address, node.name, node.editBranchData(syncOnly = false), after = null)
         if (!applySceneEdit(edit)) return false
         if (deletingSelection) selectedAddress = parent.address
         return true
@@ -277,8 +262,11 @@ internal class EntityEditorSession(
 
     fun renameNode(node: SceneObject, nextName: String): Boolean {
         val trimmed = nextName.trim()
-        if (trimmed.isEmpty() || node === sceneRoot || node.createdId == null || trimmed == node.name) return false
-        return applySceneEdit(SceneEdit.Rename(node.address, node.name, trimmed))
+        if (trimmed.isEmpty() || node === sceneRoot || node.isImported || trimmed == node.name) return false
+        val oldAddress = node.address
+        if (!applySceneEdit(SceneEdit.Rename(oldAddress, node.name, trimmed))) return false
+        if (selectedAddress == oldAddress) selectedAddress = node.address
+        return true
     }
 
     fun setNodeEnabled(node: SceneObject, enabled: Boolean): Boolean {
@@ -355,12 +343,10 @@ internal class EntityEditorSession(
         return true
     }
 
-    private fun createRoot(state: EntityEditorSnapshot): SceneObject {
-        val rootId = state.sceneRootId.takeUnless { it == ZERO_UUID } ?: UUID.randomUUID()
-        return mirrorScene.create(ROOT_NAME, rootId).also { root ->
+    private fun createRoot(state: EntityEditorSnapshot): SceneObject =
+        mirrorScene.create(ROOT_NAME).also { root ->
             SceneTreeData.apply(root, state.sceneData, syncOnly = false)
         }
-    }
 
     private fun resolveNode(address: SceneAddress): SceneObject? =
         mirrorScene.resolve(address)?.takeUnless { it.isRemoved }?.takeIf { isInSubtree(it, sceneRoot) }

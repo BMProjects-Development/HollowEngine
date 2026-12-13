@@ -14,8 +14,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.poseContrib
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.common.animation.*
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -28,20 +26,18 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 
 class SceneModelsTest {
-    private val meshDescriptor = ComponentDescriptor("test:scene_models_mesh".rl, Mesh::class, Mesh.serializer())
+    private val meshTypeId = "test:scene_models_mesh".rl
     private var registeredMesh = false
     private var registeredArmature = false
 
     @BeforeTest
     fun setUp() {
-        if (ComponentDescriptorRegistry.descriptorOrNull(Mesh::class) == null) {
-            ComponentDescriptorRegistry.register(meshDescriptor)
+        if (ComponentRegistry.ofOrNull(Mesh::class) == null) {
+            ComponentRegistry.register(meshTypeId, Mesh::class)
             registeredMesh = true
         }
-        if (ComponentDescriptorRegistry.descriptorOrNull(ModelArmature::class) == null) {
-            ComponentDescriptorRegistry.register(
-                ComponentDescriptor(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer()),
-            )
+        if (ComponentRegistry.ofOrNull(ModelArmature::class) == null) {
+            ComponentRegistry.register(ModelArmature.TYPE_ID, ModelArmature::class)
             registeredArmature = true
         }
     }
@@ -50,8 +46,8 @@ class SceneModelsTest {
     fun tearDown() {
         testModelFlowResolver = null
         ModelPrefabImporter.invalidate()
-        if (registeredArmature) ComponentDescriptorRegistry.unregisterDescriptor(ModelArmature.TYPE_ID)
-        if (registeredMesh) ComponentDescriptorRegistry.unregisterDescriptor(meshDescriptor.id)
+        if (registeredArmature) ComponentRegistry.unregister(ModelArmature.TYPE_ID)
+        if (registeredMesh) ComponentRegistry.unregister(meshTypeId)
     }
 
     @Test
@@ -94,7 +90,7 @@ class SceneModelsTest {
             node.setSceneSource(SceneSource("test:models/prop_b.gltf"))
             val remounted = assertNotNull(ClientModelMount.ofRoot(node))
             assertTrue(remounted.isMounted)
-            assertNull(node.importedChild(ScenePathSegment("arm")))
+            assertNull(node.child("arm"))
             assertNotNull(remounted.findNode("leg"))
             assertTrue(child in node.children)
 
@@ -142,11 +138,9 @@ class SceneModelsTest {
 
     @Test
     fun `SceneAnimator drives one targeted model anywhere in hierarchy and resets cleanly when retargeted`() {
-        val animDesc = ComponentDescriptor(
-            "test:scene_models_animator".rl, AnimatorComponent::class, AnimatorComponent.serializer()
-        )
-        val regAnim = ComponentDescriptorRegistry.descriptorOrNull(AnimatorComponent::class) == null
-        if (regAnim) ComponentDescriptorRegistry.register(animDesc)
+        val animId = "test:scene_models_animator".rl
+        val regAnim = ComponentRegistry.ofOrNull(AnimatorComponent::class) == null
+        if (regAnim) ComponentRegistry.register(animId, AnimatorComponent::class)
         val animatorAssetId = "test:scene_models_multi_anim".rl
         AnimatorAssets.register(
             animatorAssetId,
@@ -242,22 +236,18 @@ class SceneModelsTest {
             }
         } finally {
             AnimatorAssets.unregister(animatorAssetId)
-            if (regAnim) ComponentDescriptorRegistry.unregisterDescriptor(animDesc.id)
+            if (regAnim) ComponentRegistry.unregister(animId)
         }
     }
 
     @Test
     fun `AnimatorComponent composes baked clips and anim assets on models and plain SceneObject hierarchies`() {
-        val animDesc = ComponentDescriptor(
-            "test:scene_models_animator_layers".rl, AnimatorComponent::class, AnimatorComponent.serializer()
-        )
-        val colliderDesc = ComponentDescriptor(
-            "test:scene_models_collider".rl, Collider::class, Collider.serializer()
-        )
-        val regAnim = ComponentDescriptorRegistry.descriptorOrNull(AnimatorComponent::class) == null
-        val regCollider = ComponentDescriptorRegistry.descriptorOrNull(Collider::class) == null
-        if (regAnim) ComponentDescriptorRegistry.register(animDesc)
-        if (regCollider) ComponentDescriptorRegistry.register(colliderDesc)
+        val animId = "test:scene_models_animator_layers".rl
+        val colliderId = "test:scene_models_collider".rl
+        val regAnim = ComponentRegistry.ofOrNull(AnimatorComponent::class) == null
+        val regCollider = ComponentRegistry.ofOrNull(Collider::class) == null
+        if (regAnim) ComponentRegistry.register(animId, AnimatorComponent::class)
+        if (regCollider) ComponentRegistry.register(colliderId, Collider::class)
         try {
             val translation = object : Interpolator<Vec3f> {
                 override val duration: Float = 1f
@@ -286,7 +276,7 @@ class SceneModelsTest {
                     duration = 2f,
                     sceneOps = listOf(
                         AnimationSceneOp(
-                            PrefabOp.SetComponent(listOf(ScenePathSegment("bone")), spawnedColliderId, colliderTag),
+                            PrefabOp.SetComponent(listOf("bone"), spawnedColliderId, colliderTag),
                         ),
                     ),
                 ),
@@ -368,8 +358,8 @@ class SceneModelsTest {
                 assertEquals(5f, panel.localTransform.translation.x, 1e-4f)
             }
         } finally {
-            if (regCollider) ComponentDescriptorRegistry.unregisterDescriptor(colliderDesc.id)
-            if (regAnim) ComponentDescriptorRegistry.unregisterDescriptor(animDesc.id)
+            if (regCollider) ComponentRegistry.unregister(colliderId)
+            if (regAnim) ComponentRegistry.unregister(animId)
         }
     }
 
@@ -394,7 +384,7 @@ class SceneModelsTest {
                 assertEquals(1, root.sceneModels().size)
                 assertEquals(modelLoc, root.sceneModels().single().model)
                 assertSame(mount, root.sceneModels().single().resolveClientMount())
-                assertNotNull(root.importedChild(ScenePathSegment("spine")))
+                assertNotNull(root.child("spine"))
 
                 root.setSceneSource(null)
                 assertNull(ClientModelMount.ofRoot(root))
@@ -407,7 +397,7 @@ class SceneModelsTest {
                 root.unpackSceneSource()
                 assertNull(root.sceneSource)
                 assertTrue(root.hasModelArmature())
-                assertNotNull(root.children.single { it.name == "spine" }.createdId)
+                assertFalse(root.children.single { it.name == "spine" }.isImported)
                 assertSame(second, ClientModelMount.ofRoot(root))
 
                 root.detach(ModelArmature.COMPONENT_ID)
@@ -436,13 +426,9 @@ class SceneModelsTest {
             emptySet(),
             animations = listOf(clip),
         )
-        val animDesc = ComponentDescriptor(
-            "test:pipeline_animator".rl,
-            AnimatorComponent::class,
-            AnimatorComponent.serializer(),
-        )
-        val regAnim = ComponentDescriptorRegistry.descriptorOrNull(AnimatorComponent::class) == null
-        if (regAnim) ComponentDescriptorRegistry.register(animDesc)
+        val animId = "test:pipeline_animator".rl
+        val regAnim = ComponentRegistry.ofOrNull(AnimatorComponent::class) == null
+        if (regAnim) ComponentRegistry.register(animId, AnimatorComponent::class)
         try {
             Scene(ClientSceneContext()).use { scene ->
                 val node = scene.create("actor")
@@ -490,7 +476,7 @@ class SceneModelsTest {
                 }
             }
         } finally {
-            if (regAnim) ComponentDescriptorRegistry.unregisterDescriptor(animDesc.id)
+            if (regAnim) ComponentRegistry.unregister(animId)
         }
     }
 
@@ -524,8 +510,8 @@ class SceneModelsTest {
                 }
                 assertFalse(direct.sourceReady)
                 assertFalse(variant.sourceReady)
-                assertNull(direct.importedChild(ScenePathSegment("head")))
-                assertNull(variant.importedChild(ScenePathSegment("head")))
+                assertNull(direct.child("head"))
+                assertNull(variant.child("head"))
 
                 flow.value = AssetModel(
                     0,
@@ -536,8 +522,8 @@ class SceneModelsTest {
 
                 assertTrue(direct.sourceReady)
                 assertTrue(variant.sourceReady)
-                assertNotNull(direct.importedChild(ScenePathSegment("head")))
-                assertNotNull(variant.importedChild(ScenePathSegment("head")))
+                assertNotNull(direct.child("head"))
+                assertNotNull(variant.child("head"))
                 assertNotNull(variant.children.singleOrNull { it.name == "Badge" })
                 assertNotNull(ClientModelMount.ofRoot(direct)?.findNode("head"))
                 assertNotNull(ClientModelMount.ofRoot(variant)?.findNode("head"))

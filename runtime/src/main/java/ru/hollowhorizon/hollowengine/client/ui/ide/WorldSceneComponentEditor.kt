@@ -37,8 +37,7 @@ internal object WorldSceneComponentEditor {
                 var index = 1
                 var name = "node_$index"
                 while (root.children.any { it.name == name }) name = "node_${++index}"
-                val id = UUID.randomUUID()
-                if (editNode(entity, root, id, CompoundTag().apply {
+                if (editNode(entity, root, name, CompoundTag().apply {
                         putString("name", name)
                         putBoolean("enabled", true)
                     })) {
@@ -46,7 +45,7 @@ internal object WorldSceneComponentEditor {
                     ownerAddress?.let {
                         WorldObjectScene.expand(WorldObjectParts.rowId(entity.uuid, it))
                     }
-                    WorldObjectParts.select(WorldSceneSelection(entity.id, entity.uuid, SceneAddress(id)))
+                    WorldObjectParts.select(WorldSceneSelection(entity.id, entity.uuid, root.address.child(name)))
                 }
             },
         )
@@ -55,8 +54,8 @@ internal object WorldSceneComponentEditor {
                 "hollowengine.gui.rig_editor.attach_effect_part".lang,
                 mark = UiMenuParts.icon(PartIcons.EFFECT),
                 children = vfxNodeDescriptors().map { descriptor ->
-                    val label = ComponentLabels.componentName(descriptor.id, descriptor.serializer.descriptor)
-                    val icon = ComponentLabels.componentIcon(descriptor.serializer.descriptor) ?: VfxIcons.GROUP
+                    val label = ComponentLabels.componentName(descriptor.id, descriptor.codec.descriptor)
+                    val icon = ComponentLabels.componentIcon(descriptor.codec.descriptor) ?: VfxIcons.GROUP
                     UiDropdownItem(label, mark = UiMenuParts.icon(icon)) {
                         val spec = runCatching { descriptor.create() as? VfxNodeSpec }.getOrNull() ?: return@UiDropdownItem
                         val prefab = VfxBranch.singleNodePrefab(spec)
@@ -108,7 +107,7 @@ internal object WorldSceneComponentEditor {
         if (owner !== entity.sceneObject) {
             WorldObjectScene.expand(WorldObjectParts.rowId(entity.uuid, owner.address))
         }
-        WorldObjectParts.select(WorldSceneSelection(entity.id, entity.uuid, SceneAddress(edit.id)))
+        WorldObjectParts.select(WorldSceneSelection(entity.id, entity.uuid, edit.target.child(edit.name)))
         return true
     }
 
@@ -176,7 +175,7 @@ internal object WorldSceneComponentEditor {
                     ) { extractBranch(selection) },
                 )
             }
-            if (node.createdId != null) {
+            if (!node.isImported && node.parent != null) {
                 add(
                     UiDropdownItem(
                         "${WorldObjectEditing.LANG}.remove_node".lang,
@@ -192,7 +191,8 @@ internal object WorldSceneComponentEditor {
     fun removeNode(selection: WorldSceneSelection): Boolean {
         val entity = entity(selection) ?: return false
         val node = owner(entity, selection.address) ?: return false
-        return editNode(entity, node.parent ?: return false, node.createdId ?: return false, null)
+        if (node.isImported) return false
+        return editNode(entity, node.parent ?: return false, node.name, null)
     }
 
     fun canMove(selection: WorldSceneSelection, destination: WorldSceneSelection?): Boolean =
@@ -209,17 +209,14 @@ internal object WorldSceneComponentEditor {
         targetSelection: WorldSceneSelection?,
     ): Boolean {
         if (!source.isNode || source.uuid == targetEntity.uuid) return false
-        val sourceAddress = source.address.takeIf { it.importedPath.isEmpty() } ?: return false
         val sourceEntity = entity(source) ?: return false
         val sourceRoot = sourceEntity.sceneObjectOrNull ?: return false
-        if (!SceneBranchTransfer.isTransferableBranch(sourceRoot, sourceAddress)) return false
-        val branch = sourceRoot.resolveEditTarget(sourceAddress) ?: return false
+        if (!SceneBranchTransfer.isTransferableBranch(sourceRoot, source.address)) return false
 
         val targetRoot = targetEntity.sceneObjectOrNull ?: return false
         if (targetSelection != null && (!targetSelection.isNode || targetSelection.uuid != targetEntity.uuid)) return false
         val destination = targetSelection?.address ?: targetRoot.address
-        if (!SceneBranchTransfer.isValidDestination(targetRoot, destination)) return false
-        return !SceneBranchTransfer.hasAnyCreatedIdConflict(branch, targetRoot.scene)
+        return SceneBranchTransfer.isValidDestination(targetRoot, destination)
     }
 
     fun transferBranch(
@@ -229,14 +226,13 @@ internal object WorldSceneComponentEditor {
     ): Boolean {
         if (!canTransferBranch(source, targetEntity, targetSelection)) return false
         val sourceEntity = entity(source) ?: return false
-        val branchId = source.address.takeIf { it.importedPath.isEmpty() }?.instanceId ?: return false
         val targetRoot = targetEntity.sceneObjectOrNull ?: return false
         val destination = targetSelection?.address ?: targetRoot.address
         TransferWorldSceneBranchPacket(
             operationId = UUID.randomUUID(),
             sourceEntityId = sourceEntity.id,
             sourceEntityUuid = sourceEntity.uuid,
-            branchId = branchId,
+            branchAddress = source.address,
             targetEntityId = targetEntity.id,
             targetEntityUuid = targetEntity.uuid,
             targetParent = destination,
@@ -246,21 +242,19 @@ internal object WorldSceneComponentEditor {
 
     fun canExtractBranch(source: WorldSceneSelection): Boolean {
         if (!source.isNode) return false
-        val address = source.address.takeIf { it.importedPath.isEmpty() } ?: return false
         val entity = entity(source) ?: return false
         val root = entity.sceneObjectOrNull ?: return false
-        return SceneBranchTransfer.isTransferableBranch(root, address)
+        return SceneBranchTransfer.isTransferableBranch(root, source.address)
     }
 
     fun extractBranch(source: WorldSceneSelection): Boolean {
         if (!canExtractBranch(source)) return false
         val sourceEntity = entity(source) ?: return false
-        val branchId = source.address.takeIf { it.importedPath.isEmpty() }?.instanceId ?: return false
         ExtractWorldSceneBranchPacket(
             operationId = UUID.randomUUID(),
             sourceEntityId = sourceEntity.id,
             sourceEntityUuid = sourceEntity.uuid,
-            branchId = branchId,
+            branchAddress = source.address,
         ).send()
         return true
     }
@@ -268,7 +262,7 @@ internal object WorldSceneComponentEditor {
     private fun canExtractBranch(entity: WorldObjectEntity, node: SceneObject): Boolean {
         val root = entity.sceneObjectOrNull ?: return false
         if (node === root || node.isRemoved) return false
-        return node.createdId != null && node.parent != null && !node.isSynthetic
+        return !node.isImported && node.parent != null && !node.isSynthetic
     }
 
     private fun moveNodes(
@@ -279,7 +273,7 @@ internal object WorldSceneComponentEditor {
         val entity = entity(selection) ?: return null
         if (destination != null && (destination.uuid != selection.uuid || !destination.isNode)) return null
         val node = owner(entity, selection.address) ?: return null
-        if (node === entity.sceneObject || node.createdId == null) return null
+        if (node === entity.sceneObject || node.isImported) return null
         val parent = if (destination == null) entity.sceneObject else owner(entity, destination.address) ?: return null
         if (generateSequence(parent) { it.parent }.any { it === node } || parent.children.any { it.name == node.name }) return null
         return Triple(entity, node, parent)
@@ -343,10 +337,10 @@ internal object WorldSceneComponentEditor {
         return apply(entity, edit, mergeKey?.let { "$id/$it" }, label, recorded)
     }
 
-    private fun editNode(entity: WorldObjectEntity, parent: SceneObject, id: UUID, next: CompoundTag?): Boolean {
+    private fun editNode(entity: WorldObjectEntity, parent: SceneObject, name: String, next: CompoundTag?): Boolean {
         if (parent.isRemoved) return false
-        val before = parent.scene.resolve(SceneAddress(id))?.editBranchData(syncOnly = true)
-        return apply(entity, SceneEdit.Branch(parent.address, id, before, next))
+        val before = parent.child(name)?.editBranchData(syncOnly = true)
+        return apply(entity, SceneEdit.Branch(parent.address, name, before, next))
     }
 
     private fun apply(
