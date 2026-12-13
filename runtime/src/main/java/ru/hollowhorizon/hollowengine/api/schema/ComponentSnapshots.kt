@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.api.schema
 
-import ru.hollowhorizon.hollowengine.common.scene.ComponentValue
 import java.util.*
 
 internal fun detached(value: Any?): Any? = SnapshotMode.DETACHED.dynamic(value)
@@ -82,12 +81,6 @@ private val dynamicSet = setSnapshot(dynamicSnapshot())
 private val dynamicMap = mapSnapshot(dynamicSnapshot(), dynamicSnapshot())
 
 private object PublishedBinding : SchemaBinding {
-    override fun read(value: ComponentValue<*>): Any? {
-        val exact = value.exact
-        return if (exact != null && exact.javaClass.isArray) detached(exact) else exact
-    }
-
-    override fun write(index: Int, value: Any?, immediate: Boolean, persist: Boolean) = readOnly()
-    override fun edit(block: (Any) -> Unit, immediate: Boolean) = readOnly()
+    override fun write(index: Int, value: Any?) = readOnly()
     private fun readOnly(): Nothing = error("Published component is read-only. Use componentRef().live or edit.")
 }

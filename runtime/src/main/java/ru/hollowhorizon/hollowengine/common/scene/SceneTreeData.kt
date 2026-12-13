@@ -4,6 +4,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import java.util.*
@@ -137,8 +138,8 @@ internal object SceneTreeData {
             }
             for ((compId, value) in node.persistedComponents()) {
                 if (projection == ComponentProjection.RELOAD && value is Component && node.defaultComponentEntry(compId) != null) continue
-                val persisted = if (projection == ComponentProjection.TRANSFER) {
-                    node.componentLifecycle(compId)?.onSerialize(value) ?: value
+                val persisted = if (projection == ComponentProjection.TRANSFER && value is NodeScriptComponent) {
+                    SceneComponentData.scriptSnapshot(node, compId, value)
                 } else value
                 if (persisted !is Component && node.isUnchangedDefault(compId, persisted)) continue
                 SceneComponentData.encode(persisted, node.persistedComponentEnabled(compId), projection)?.let { encoded ->

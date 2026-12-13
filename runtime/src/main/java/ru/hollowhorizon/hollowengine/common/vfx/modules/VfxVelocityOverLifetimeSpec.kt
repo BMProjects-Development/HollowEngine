@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.vfx.modules
 
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.common.vfx.*
@@ -9,6 +10,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
  */
 @Serializable
 @SerialName("hollowengine:vfx/velocity_over_lifetime")
+@SchemaType
 data class VfxVelocityOverLifetimeSpec(
     override val id: String = "velocity_over_lifetime",
     override val enabled: Boolean = true,

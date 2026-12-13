@@ -39,6 +39,18 @@ class SceneObject internal constructor(
         private set
     internal var observer: SceneObjectObserver? = null
         private set
+    private var removalListeners: MutableSet<() -> Unit>? = null
+
+    internal fun onRemoval(listener: () -> Unit): AutoCloseable {
+        check(!isRemoved)
+        val listeners = removalListeners ?: linkedSetOf<() -> Unit>().also { removalListeners = it }
+        listeners.add(listener)
+        return AutoCloseable {
+            listeners.remove(listener)
+            if (listeners.isEmpty()) removalListeners = null
+        }
+    }
+
     internal val componentSet: SceneComponentStore
         get() = componentState ?: SceneComponentStore(this).also { componentState = it }
 
@@ -477,6 +489,9 @@ class SceneObject internal constructor(
         clearBaselines()
         isRemoved = true
         scene.forget(this)
+        val listeners = removalListeners
+        removalListeners = null
+        listeners?.toList()?.forEach { listener -> failures.capture { listener() } }
     }
 
     internal fun refreshActivity(failures: SceneFailures) {

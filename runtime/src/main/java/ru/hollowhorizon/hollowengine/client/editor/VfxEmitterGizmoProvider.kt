@@ -81,7 +81,9 @@ internal object VfxEmitterGizmoProvider : ComponentGizmoProvider<VfxEmitterSpec>
                     host.editComponent(node, componentId, next, mergeKey = "vfx-shape:$componentId:$handleId")
                 },
                 onCancel = {
-                    host.editComponent(node, componentId, component, mergeKey = "vfx-shape:$componentId:$handleId")
+                    host.restoreEdit {
+                        host.editComponent(node, componentId, component, mergeKey = "vfx-shape:$componentId:$handleId")
+                    }
                 },
                 onEnd = host::endEdit,
                 readout = { delta -> formatGizmoNumber(readout(delta).toDouble()) },

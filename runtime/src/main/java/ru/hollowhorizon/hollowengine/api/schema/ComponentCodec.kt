@@ -38,7 +38,7 @@ internal class ComponentCodec<T : Any>(
 
     override fun deserialize(decoder: Decoder): T = createInstance().also { decode(decoder, it) }
 
-    private fun decode(decoder: Decoder, target: Any, immediate: Boolean = true) {
+    private fun decode(decoder: Decoder, target: Any) {
         val access = target as GeneratedAccess
         val changes = linkedMapOf<Int, Any?>()
         decoder.decodeStructure(descriptor) {
@@ -49,18 +49,13 @@ internal class ComponentCodec<T : Any>(
                 changes[field.index] = decodeSerializableElement(descriptor, index, checkNotNull(field.codec))
             }
         }
-        val binding = access.heBinding()
-        if (binding == null) {
-            for ((index, value) in changes) access.heValue(index).assignExact(value)
-        } else {
-            for ((index, value) in changes) binding.write(index, value, immediate, persist = false)
-        }
+        for ((index, value) in changes) access.heAssign(index, value)
     }
 
-    fun restore(target: Any, tag: CompoundTag, immediate: Boolean = true) {
+    fun restore(target: Any, tag: CompoundTag) {
         NBTFormat.deserialize(object : DeserializationStrategy<Unit> {
             override val descriptor = this@ComponentCodec.descriptor
-            override fun deserialize(decoder: Decoder) = decode(decoder, target, immediate)
+            override fun deserialize(decoder: Decoder) = decode(decoder, target)
         }, tag)
     }
 

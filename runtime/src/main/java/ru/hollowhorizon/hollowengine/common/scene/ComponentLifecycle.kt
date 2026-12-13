@@ -36,11 +36,6 @@ internal fun interface SceneObjectRuntimeFactory {
     fun create(owner: SceneObject, id: UUID, spec: Any): ComponentLifecycle
 }
 
-/** A component that supplies a separate runtime for a particular binding. */
-interface ComponentBehavior {
-    fun bind(owner: ComponentOwner, id: UUID): ComponentLifecycle?
-}
-
 /**
  * Marks a component (such as a particle emitter) whose owning [SceneObject]'s child branch acts as an
  * authored template rather than live world instances.
@@ -59,8 +54,6 @@ interface ComponentLifecycle {
     fun change(value: Any) = Unit
     fun suspend() = Unit
     fun remove() = Unit
-    fun onSerialize(current: Any): Any = current
-    fun onDeserialize(value: Any) = Unit
 }
 
 /**
@@ -95,6 +88,8 @@ object ComponentRuntimeRegistry {
     }
 
     internal fun create(owner: ComponentOwner, id: UUID, value: Any): ComponentLifecycle? {
+        if (!owner.scene.context.runsLifecycles) return null
+        if (value is ComponentLifecycle) return value
         val type = value.javaClass
         val side = owner.scene.context.side
         val factory = entries[type]?.get(side) ?: resolveFallback(type, side) ?: return null

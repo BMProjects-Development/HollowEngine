@@ -948,6 +948,12 @@ internal class AnimationTimelineSession(
 
     fun endEditGesture() = document.endGesture()
 
+    /** Axis changes restart from the gesture's original keys and unrecorded preview values. */
+    fun restartEditGesture() {
+        document.cancelGesture()
+        document.beginGesture()
+    }
+
     /** Keys [value] for [field] at the playhead, in the channels it changes; [shown] is what it held before. */
     fun keyField(key: AnimationComponentKey, field: String, value: FloatArray, shown: FloatArray) {
         if (!timeline.isRecording) return

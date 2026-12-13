@@ -9,7 +9,6 @@ import kotlinx.serialization.modules.SerializersModule
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtIo
 import net.minecraft.resources.ResourceLocation
-import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.common.animation.migration.LegacyAnimationMigration
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeTypes
@@ -170,11 +169,7 @@ data class PropertyAnimationTrack(
     val componentId: @Serializable(ForUuid::class) UUID? = null,
     val property: String,
     val curves: List<TrackCurve> = emptyList(),
-) : AnimationTarget {
-    @Transient
-    @Volatile
-    internal var resolvedProperty: Pair<String, SchemaPath>? = null
-}
+) : AnimationTarget
 
 /**
  * Compact binary NBT serialization for `.anim` assets (matching `.prefab` binary NBT and `.animator`).

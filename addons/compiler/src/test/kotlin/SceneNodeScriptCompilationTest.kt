@@ -50,9 +50,9 @@ class SceneNodeScriptCompilationTest {
                 val schema = assertNotNull(ComponentSchema.of(first))
                 assertEquals(listOf("balance"), schema.synced.map { it.key })
                 assertEquals(schema.synced, schema.persistent)
-                val cell = first.heValue(schema.property("money").index)
-                assertEquals(3, cell.current)
-                cell.current = 12
+                val index = schema.property("money").index
+                assertEquals(3, first.heRead(index))
+                first.heAssign(index, 12)
                 assertEquals(12, first.heRead(schema.property("money").index))
                 assertEquals(3, second.heRead(schema.property("money").index))
             }

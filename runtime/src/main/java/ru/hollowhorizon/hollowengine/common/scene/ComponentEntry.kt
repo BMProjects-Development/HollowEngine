@@ -5,7 +5,7 @@ import ru.hollowhorizon.hollowengine.api.schema.SnapshotMode
 import ru.hollowhorizon.hollowengine.api.schema.published
 import java.util.UUID
 
-/** One attachment owns the input, optional persisted override and lazily published view. */
+/** Owns one component instance and publishes immutable data for legacy specifications. */
 internal class ComponentEntry(
     override val owner: ComponentOwner,
     override val id: UUID,
@@ -27,7 +27,7 @@ internal class ComponentEntry(
         component = value as? Component
         component?.bindOwner(owner, id)
         if (!owner.scene.context.runsLifecycles) component = null
-        return owner.scene.context.createLifecycle(owner, id, value)
+        return ComponentRuntimeRegistry.create(owner, id, value)
     }
 
     var waitingForLoad = false
@@ -44,8 +44,6 @@ internal class ComponentEntry(
 
     var persistedData: Any? = null
     var persistedEnabled: Boolean? = null
-    var drivenData: EvaluatedComponent<Any>? = null
-    var drivenEnabled: EvaluatedComponent<Boolean>? = null
 
     override val type = initial::class
 
@@ -58,12 +56,9 @@ internal class ComponentEntry(
         return data
     }
 
-    val view get() = drivenData?.output ?: stored
-    private val unboundInput get() = if (binding == null) drivenData?.input else null
-    val input get() = unboundInput ?: stored
-    val inputEnabled get() = drivenEnabled?.input ?: enabled
-    val saved get() = persistedData ?: unboundInput ?: publishInput()
-    val data get() = if (binding == null) stored else drivenData?.output ?: publishInput()
+    val input get() = stored
+    val saved get() = persistedData ?: publishInput()
+    val data get() = publishInput()
 
     private fun publishInput(): Any {
         if (binding == null || stored is Component) return stored

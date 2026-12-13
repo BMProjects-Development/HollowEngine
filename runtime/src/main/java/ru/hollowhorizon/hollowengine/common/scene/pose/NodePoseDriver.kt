@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.common.events.factory.EventSubscription
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
+import ru.hollowhorizon.hollowengine.common.scene.SceneFailures
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 
 /**
@@ -185,9 +186,11 @@ internal class NodePoseDriver(
     }
 
     fun reset() {
-        scenePlayer.clear()
+        val failures = SceneFailures()
+        val plainTarget = cachedPlainTarget
+        failures.capture { scenePlayer.clear() }
         pipeline.resetTiming()
-        cachedPlainTarget?.resetPose()
+        failures.capture { activeInstance?.resetPose() ?: plainTarget?.resetPose() }
         cachedPlainTarget = null
         unwatchHierarchy()
         activeRoot = null
@@ -197,6 +200,7 @@ internal class NodePoseDriver(
         posedFrame = Long.MIN_VALUE
         posedTick = Long.MIN_VALUE
         posePeriod = Long.MIN_VALUE
+        failures.throwIfAny()
     }
 
     private fun plainTargetFor(root: SceneObject): PoseTarget {

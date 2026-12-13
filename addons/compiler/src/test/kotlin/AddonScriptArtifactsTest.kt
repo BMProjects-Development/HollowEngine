@@ -48,9 +48,9 @@ class AddonScriptArtifactsTest {
                 import ru.hollowhorizon.hollowengine.api.schema.*
 
                 val level = Level(0f)
-                level.set { factor = 1f }
+                level.factor = 1f
                 check(level.schema().synced.single().key == "factor")
-                check(level.readExact(Level::factor) == 1f)
+                check(level.factor == 1f)
                 register("shipped")
                 output += titles()
             """.trimIndent(),

@@ -56,12 +56,7 @@ internal class AnimationBoneGizmoTarget(
         }
     }
 
-    override fun restore() {
-        if (SceneConstraintSolver.hasEffectiveConstraint(boneNode)) return
-        session.editBone(nodeAddress, NodeTrackProperty.POSITION, startPose.position)
-        session.editBone(nodeAddress, NodeTrackProperty.ROTATION, startPose.rotation.eulerDegreesXyz())
-        session.editBone(nodeAddress, NodeTrackProperty.SCALE, startPose.scale)
-    }
+    override fun restore() = session.restartEditGesture()
 
     override val canReset: Boolean get() = !SceneConstraintSolver.hasEffectiveConstraint(boneNode)
 
@@ -105,6 +100,8 @@ internal class AnimationSceneGizmoHost(
     override fun beginEdit() = state.session.beginEditGesture()
 
     override fun endEdit() = state.session.endEditGesture()
+
+    override fun restoreEdit(restore: () -> Unit) = state.session.restartEditGesture()
 
     override fun <T : Any> editComponent(node: SceneObject, componentId: UUID, next: T, mergeKey: String?) {
         if (node.isRemoved) return

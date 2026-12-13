@@ -276,11 +276,10 @@ class ServerNodeScriptRuntime(
         coordinator.notifyChanged()
     }
 
-    override fun onSerialize(current: Any): Any {
-        val currentComponent = current as? NodeScriptComponent ?: NodeScriptComponent(canonicalPath)
+    internal fun snapshot(): NodeScriptComponent {
         val latest = instance?.let { persistSafely(it, "saving") } ?: savedState.copy()
         savedState = latest.copy()
-        return currentComponent.copy(path = canonicalPath, state = latest)
+        return NodeScriptComponent(canonicalPath, latest)
     }
 
     internal fun activatePending() {

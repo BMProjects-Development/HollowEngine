@@ -10,8 +10,11 @@ import ru.hollowhorizon.hollowengine.api.Local
 import ru.hollowhorizon.hollowengine.api.Persistent
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.io.File
 import java.util.UUID
@@ -23,13 +26,18 @@ class SceneWorldDataTest {
     @SerialName("placement:counter")
     class Counter : Component() {
         @Persistent var count = 0
+        @Persistent var opening = 0f
         @Syncable var color = 0
         @Transient @Syncable var progress = 0f
         var label = "initial"
         @Local var manual = 0
         @Local var observed = -1
+        @Local var capturePose = false
         override fun onAwake() { observed = count + manual }
-        override fun onSave(tag: CompoundTag) { if (manual != 0) tag.putInt("manual", manual) }
+        override fun onSave(tag: CompoundTag) {
+            if (capturePose) tag.putFloat("opening", (owner as SceneObject).localTransform.translation.x)
+            if (manual != 0) tag.putInt("manual", manual)
+        }
         override fun onLoad(tag: CompoundTag) { manual = tag.getInt("manual") }
     }
 
@@ -220,6 +228,71 @@ class SceneWorldDataTest {
             ComponentDescriptorRegistry.registerAnnotated(Counter::class.java)
             SceneBindingCleanup.cleanup(scene)
             assertEquals(4, root.counter().observed)
+        }
+    }
+
+    @Test
+    fun explicitTrackWritesThePersistentFieldReadByWorldSave() {
+        source.files[door] = door("leaf", "wood")
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("door", placement)
+            root.setSceneSource(SceneSource(door.toString()))
+            val node = root.children.single()
+            val counter = root.counter()
+            counter.opening = 2f
+            val track = PropertyAnimationTrack(
+                target = node.address, componentId = component, property = "opening",
+                curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 10f, CurveInterpolation.LINEAR)))),
+            )
+            val moment = AnimationMoment(AnimationAsset(properties = listOf(track)), 0f, 0.5f)
+            val player = AnimationScenePlayer()
+            player.apply(root, null, listOf(moment))
+            assertSame(counter, root.counter())
+            assertEquals(6f, counter.opening)
+            counter.opening = 4f
+            player.apply(root, null, listOf(moment))
+            assertEquals(7f, counter.opening)
+            val state = assertNotNull(SceneWorldData.write(root)).getCompound("state")
+            assertEquals(7f, state.getCompound(state.allKeys.single()).getCompound("fields").getFloat("opening"))
+            player.clear()
+            assertEquals(7f, counter.opening)
+        }
+    }
+
+    @Test
+    fun manualSaveReadsTheActualPoseAfterTheLastWriter() {
+        source.files[door] = door("leaf", "wood")
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("door", placement)
+            root.setSceneSource(SceneSource(door.toString()))
+            val leaf = root.children.single()
+            val counter = root.counter()
+            counter.capturePose = true
+            val first = AnimationScenePlayer()
+            val second = AnimationScenePlayer()
+            fun show(player: AnimationScenePlayer, x: Float, enabled: Boolean) {
+                val path = listOf(ScenePathSegment("leaf"))
+                val pose = SceneTreeData.writePose(TrsTransformF().translate(x, 0f, 0f))
+                val asset = AnimationAsset(sceneOps = listOf(
+                    AnimationSceneOp(PrefabOp.SetPose(path, pose)),
+                    AnimationSceneOp(PrefabOp.SetEnabled(path, enabled)),
+                ))
+                player.apply(root, null, listOf(AnimationMoment(asset, 0f, 1f)))
+            }
+            show(first, 4f, false)
+            show(second, 9f, true)
+            leaf.localTransform.translation.x = 2f
+            leaf.localTransform.markDirty()
+            leaf.enabled = false
+            assertEquals(2f, leaf.worldTransform.m03)
+            assertFalse(leaf.enabled)
+            val state = assertNotNull(SceneWorldData.write(root)).getCompound("state")
+            val section = state.getCompound(state.allKeys.single()).getCompound("section")
+            assertEquals(2f, section.getFloat("opening"))
+            second.clear()
+            first.clear()
+            assertNull(leaf.persistedTransformOrNull)
+            assertTrue(leaf.persistedEnabled)
         }
     }
 

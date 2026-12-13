@@ -28,8 +28,7 @@ internal class CollectionOwner(
             val owner = child()
             copy.heBind(ElementBinding(owner, copy))
             for (field in checkNotNull(ComponentSchema.of(copy)).fields) {
-                val cell = copy.heValue(field.index)
-                cell.assignExact(owner.own(cell.exact))
+                copy.heWrite(field.index, owner.own(copy.heRead(field.index)))
             }
             copy
         }
@@ -54,31 +53,13 @@ internal class CollectionOwner(
         override val scope: CollectionOwner,
         val value: GeneratedData,
     ) : SchemaBinding, Container {
-        override fun read(value: ComponentValue<*>) = value.exact
-
-        override fun write(index: Int, value: Any?, immediate: Boolean, persist: Boolean) {
-            check(!persist) { "World state is selected by the collection field" }
+        override fun write(index: Int, value: Any?) {
             scope.checkWrite()
-            val cell = this.value.heValue(index)
-            if (cell.exact == value) return
+            val old = this.value.heRead(index)
+            if (old == value) return
             val next = scope.own(value)
-            scope.release(cell.exact)
-            cell.assignExact(next)
-            scope.changed()
-        }
-
-        override fun edit(block: (Any) -> Unit, immediate: Boolean) {
-            scope.checkWrite()
-            val copy = detached(value) as GeneratedData
-            block(copy)
-            if (copy == value) return
-            for (field in checkNotNull(ComponentSchema.of(copy)).fields) {
-                val cell = value.heValue(field.index)
-                val next = copy.heRead(field.index)
-                if (cell.exact == next) continue
-                scope.release(cell.exact)
-                cell.assignExact(scope.own(next))
-            }
+            scope.release(old)
+            this.value.heWrite(index, next)
             scope.changed()
         }
     }

@@ -81,6 +81,39 @@ class AnimationNlaClipsTest {
     }
 
     @Test
+    fun cancelledGestureRestoresRecordedKeysAndHeldPreview() {
+        Scene(SceneContext.SERVER_DATA).use { scene ->
+            val root = scene.create("root")
+            val bone = root.create("arm")
+            val doc = HollowIdeAnimationDocument(AnimationFormat.write(AnimationAsset(duration = 2f)))
+            val session = AnimationTimelineSession(doc) { root }
+            session.sync(Unit)
+            val target = session.addressFor(bone, root)
+            val original = doc.animation
+            session.timeline.isRecording = true
+            session.beginEditGesture()
+            session.editBone(target, NodeTrackProperty.POSITION, Vec3f(2f, 0f, 0f))
+            assertTrue(doc.animation.nodes.isNotEmpty())
+            session.restartEditGesture()
+            session.endEditGesture()
+            assertEquals(original, doc.animation)
+            assertFalse(doc.isModified)
+            assertFalse(doc.history.canUndo)
+
+            session.timeline.isRecording = false
+            session.editBone(target, NodeTrackProperty.POSITION, Vec3f(1f, 0f, 0f))
+            val position = doc.history.position
+            session.beginEditGesture()
+            session.editBone(target, NodeTrackProperty.POSITION, Vec3f(3f, 0f, 0f))
+            session.restartEditGesture()
+            session.endEditGesture()
+            assertEquals(1f, session.bonePose(target).position.x)
+            assertEquals(position, doc.history.position)
+            assertEquals(original, doc.animation)
+        }
+    }
+
+    @Test
     fun `localTimeAt supports loop, clamp hold, once, ping-pong, trimIn, and speed stretch`() {
         val looped = AnimationClipPlacement(
             clip = "walk",
