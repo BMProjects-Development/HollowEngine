@@ -11,9 +11,6 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -22,21 +19,21 @@ import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 internal fun componentLabel(value: Any): String {
-    val type = ComponentDescriptorRegistry.descriptorOrNull(value::class)
-    return type?.let { ComponentLabels.componentName(it.id, it.serializer.descriptor) }
+    val type = ComponentRegistry.ofOrNull(value::class)
+    return type?.let { ComponentLabels.componentName(it.id, it.codec.descriptor) }
         ?: value::class.simpleName.orEmpty()
 }
 
 internal fun componentIcon(value: Any): String {
-    val serializer = ComponentDescriptorRegistry.descriptorOrNull(value::class)?.serializer
-    return serializer?.descriptor?.let(ComponentLabels::componentIcon) ?: PartIcons.ATTACHMENT
+    val codec = ComponentRegistry.ofOrNull(value::class)?.codec
+    return codec?.descriptor?.let(ComponentLabels::componentIcon) ?: PartIcons.ATTACHMENT
 }
 
 internal fun sceneComponentChoices(owner: SceneObject, syncOnly: Boolean): List<Any> =
-    ComponentDescriptorRegistry.mapNotNull { holder ->
+    ComponentRegistry.mapNotNull { holder ->
         val type = holder.value
-        if (syncOnly && type.syncPolicy != ComponentSyncPolicy.SYNC || ComponentLabels.isHidden(type.serializer.descriptor) || VfxNodeSpec::class.java.isAssignableFrom(
-                type.value.java
+        if (syncOnly && !type.synced || ComponentLabels.isHidden(type.codec.descriptor) || VfxNodeSpec::class.java.isAssignableFrom(
+                type.type.java
             ) || !owner.canOfferInEditor(type)
         ) {
             return@mapNotNull null
@@ -56,7 +53,7 @@ internal fun sceneComponentInspector(
     change: (Any) -> Unit,
 ): InspectorTarget? {
     val value = read() ?: return null
-    val descriptor = ComponentDescriptorRegistry.descriptorOrNull(value::class) ?: return null
+    val descriptor = ComponentRegistry.ofOrNull(value::class) ?: return null
     val serializer = ComponentJson.serializerOf(value, syncOnly) ?: return null
     return InspectorTarget(key, componentLabel(value), componentIcon(value), history = history) {
         val current = read() ?: return@InspectorTarget
@@ -187,7 +184,7 @@ internal fun sceneNodeInspector(
         NodeHead(
             name = node.name,
             enabled = node.enabled,
-            canRename = node.createdId != null,
+            canRename = !node.isImported,
             rendererBadge = false,
             underEmitter = false,
             fieldKey = key,
@@ -310,17 +307,17 @@ internal fun hasPrefabOrModel(path: String): Boolean =
     ScenePrefabs.parse(path)?.let { ScenePrefabs.get(it, LogicalSide.CLIENT) != null } == true
 
 @OptIn(ExperimentalSerializationApi::class)
-internal fun vfxNodeDescriptors(): List<ComponentDescriptor<*>> = ComponentDescriptorRegistry.mapNotNull { holder ->
+internal fun vfxNodeDescriptors(): List<ComponentType<*>> = ComponentRegistry.mapNotNull { holder ->
     val type = holder.value
-    if (ComponentLabels.isHidden(type.serializer.descriptor) || !VfxNodeSpec::class.java.isAssignableFrom(type.value.java)) {
+    if (ComponentLabels.isHidden(type.codec.descriptor) || !VfxNodeSpec::class.java.isAssignableFrom(type.type.java)) {
         return@mapNotNull null
     }
     type
 }.sortedWith(
-    compareBy<ComponentDescriptor<*>> { it.value != VfxEmitterSpec::class }.thenBy {
+    compareBy<ComponentType<*>> { it.type != VfxEmitterSpec::class }.thenBy {
         ComponentLabels.componentName(
             it.id,
-            it.serializer.descriptor,
+            it.codec.descriptor,
         )
     },
 )

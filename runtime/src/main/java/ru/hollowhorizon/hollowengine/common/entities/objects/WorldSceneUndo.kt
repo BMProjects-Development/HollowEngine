@@ -21,7 +21,7 @@ internal class WorldSceneUndo {
     private data class RemovedBranch(
         val worldObject: UUID,
         val parent: SceneAddress,
-        val child: UUID,
+        val childName: String,
         val visible: CompoundTag,
         val full: CompoundTag,
         val authored: ScenePrefab?,
@@ -30,21 +30,19 @@ internal class WorldSceneUndo {
     private data class TransferredBranch(
         val sourceEntityUuid: UUID,
         val targetEntityUuid: UUID,
-        val branchId: UUID,
         val sourceParent: SceneAddress,
-        val sourceName: String,
+        var sourceName: String,
         val sourceLocalPose: TrsTransformF,
         val targetParent: SceneAddress,
-        val targetName: String,
+        var targetName: String,
         val targetLocalPose: TrsTransformF,
     ) : UndoRecord
 
     private data class ExtractedBranch(
         val sourceEntityUuid: UUID,
         var extractedEntityUuid: UUID,
-        val branchId: UUID,
         val sourceParent: SceneAddress,
-        val sourceName: String,
+        var sourceName: String,
         val sourceLocalPose: TrsTransformF,
         val extractedName: String?,
         val extractedPlacement: SceneBranchTransfer.ExtractedPlacement,
@@ -55,7 +53,7 @@ internal class WorldSceneUndo {
         val sourceEntityId: Int,
         val targetEntityId: Int,
         val targetEntityUuid: UUID,
-        val selectedBranchId: UUID?,
+        val selectedBranch: SceneAddress?,
     )
 
     private val records = LinkedHashMap<UUID, UndoRecord>()
@@ -71,7 +69,7 @@ internal class WorldSceneUndo {
     ): Boolean {
         if (restore) {
             val saved = records[operation] as? RemovedBranch ?: return false
-            if (saved.worldObject != entityUuid || saved.parent != edit.target || saved.child != edit.id || saved.visible != edit.after || edit.before != null) return false
+            if (saved.worldObject != entityUuid || saved.parent != edit.target || saved.childName != edit.name || saved.visible != edit.after || edit.before != null) return false
             val restored = saved.authored?.let { prefab ->
                 val data = SceneTreeData.readPayload(saved.full)
                 val tag = SceneTreeData.branchTag(data.name.orEmpty(), prefab.base, data.enabled ?: true, data.pose, prefab.ops)
@@ -87,7 +85,7 @@ internal class WorldSceneUndo {
         if (edit.after != null) return edit.applyTo(root, syncOnly = true)
         val visible = edit.before ?: return false
         val parent = root.resolveEditTarget(edit.target) ?: return false
-        val child = parent.scene.resolve(SceneAddress(edit.id))?.takeIf { it.parent === parent } ?: return false
+        val child = parent.child(edit.name)?.takeUnless { it.isImported } ?: return false
         if (child.editBranchData(syncOnly = true) != visible) return false
         val full = SceneTreeData.writeNode(child, ComponentProjection.TRANSFER)
         val authored = SceneWorldVariant.branch(root, child)
@@ -95,24 +93,24 @@ internal class WorldSceneUndo {
             child.remove()
         } catch (failure: Exception) {
             if (!child.isRemoved) throw failure
-            HollowEngine.LOGGER.error("Scene branch {} was removed with lifecycle errors", edit.id, failure)
+            HollowEngine.LOGGER.error("Scene branch {} was removed with lifecycle errors", edit.name, failure)
         }
 
-        record(operation, RemovedBranch(entityUuid, edit.target, edit.id, visible, full, authored))
+        record(operation, RemovedBranch(entityUuid, edit.target, edit.name, visible, full, authored))
         return true
     }
 
     private fun transfer(
         operation: UUID,
         source: WorldObjectEntity,
-        branchId: UUID,
+        branchAddress: SceneAddress,
         target: WorldObjectEntity,
         targetParent: SceneAddress,
     ): BranchOpOutcome? {
         val result = SceneBranchTransfer.transferBranch(
             sourceRoot = source.sceneObject,
             sourcePosition = source.positionAt(1f),
-            branchId = branchId,
+            branchAddress = branchAddress,
             targetRoot = target.sceneObject,
             targetPosition = target.positionAt(1f),
             targetParentAddress = targetParent,
@@ -124,7 +122,6 @@ internal class WorldSceneUndo {
             TransferredBranch(
                 sourceEntityUuid = source.uuid,
                 targetEntityUuid = target.uuid,
-                branchId = result.branchId,
                 sourceParent = result.sourceParent,
                 sourceName = result.sourceName,
                 sourceLocalPose = result.sourceLocalPose,
@@ -133,22 +130,21 @@ internal class WorldSceneUndo {
                 targetLocalPose = result.targetLocalPose,
             ),
         )
-        return BranchOpOutcome(WorldBranchOpKind.TRANSFER, source.id, target.id, target.uuid, branchId)
+        return BranchOpOutcome(WorldBranchOpKind.TRANSFER, source.id, target.id, target.uuid, result.targetAddress)
     }
 
     private fun extract(
         operation: UUID,
         source: WorldObjectEntity,
-        branchId: UUID,
+        branchAddress: SceneAddress,
     ): BranchOpOutcome? {
         val level = source.level() as? ServerLevel ?: return null
         val created = WorldObjectEntity(level)
         val result = SceneBranchTransfer.extractBranch(
             sourceRoot = source.sceneObject,
             sourcePosition = source.positionAt(1f),
-            branchId = branchId,
+            branchAddress = branchAddress,
             extractedRoot = created.sceneObject,
-            extractedUuid = created.uuid,
         ) ?: run {
             created.closeScene()
             return null
@@ -160,10 +156,8 @@ internal class WorldSceneUndo {
         if (!level.addFreshEntity(created)) {
             SceneBranchTransfer.restoreExtractedBranch(
                 extractedRoot = created.sceneObject,
-                extractedUuid = created.uuid,
                 sourceRoot = source.sceneObject,
                 sourceParentAddress = result.sourceParent,
-                branchId = branchId,
                 originalName = result.sourceName,
                 originalLocalPose = result.sourceLocalPose,
             )
@@ -177,7 +171,6 @@ internal class WorldSceneUndo {
             ExtractedBranch(
                 sourceEntityUuid = source.uuid,
                 extractedEntityUuid = created.uuid,
-                branchId = result.branchId,
                 sourceParent = result.sourceParent,
                 sourceName = result.sourceName,
                 sourceLocalPose = result.sourceLocalPose,
@@ -188,7 +181,7 @@ internal class WorldSceneUndo {
                 ),
             ),
         )
-        return BranchOpOutcome(WorldBranchOpKind.EXTRACT, source.id, created.id, created.uuid, branchId)
+        return BranchOpOutcome(WorldBranchOpKind.EXTRACT, source.id, created.id, created.uuid, created.sceneObject.address)
     }
 
     private fun applyBranchOp(level: ServerLevel, operation: UUID, redo: Boolean): BranchOpOutcome? {
@@ -203,33 +196,35 @@ internal class WorldSceneUndo {
         val source = WorldObjects.find(level, saved.sourceEntityUuid)?.takeUnless { it.isRemoved } ?: return null
         val target = WorldObjects.find(level, saved.targetEntityUuid)?.takeUnless { it.isRemoved } ?: return null
         if (redo) {
-            SceneBranchTransfer.transferBranch(
+            val res = SceneBranchTransfer.transferBranch(
                 sourceRoot = source.sceneObject,
                 sourcePosition = source.positionAt(1f),
-                branchId = saved.branchId,
+                branchAddress = saved.sourceParent.child(saved.sourceName),
                 targetRoot = target.sceneObject,
                 targetPosition = target.positionAt(1f),
                 targetParentAddress = saved.targetParent,
                 preferredName = saved.targetName,
                 explicitLocalPose = saved.targetLocalPose,
             ) ?: return null
+            saved.targetName = res.targetName
             markUpdated(source)
             markUpdated(target)
-            return BranchOpOutcome(WorldBranchOpKind.TRANSFER, source.id, target.id, target.uuid, saved.branchId)
+            return BranchOpOutcome(WorldBranchOpKind.TRANSFER, source.id, target.id, target.uuid, res.targetAddress)
         }
-        SceneBranchTransfer.transferBranch(
+        val res = SceneBranchTransfer.transferBranch(
             sourceRoot = target.sceneObject,
             sourcePosition = target.positionAt(1f),
-            branchId = saved.branchId,
+            branchAddress = saved.targetParent.child(saved.targetName),
             targetRoot = source.sceneObject,
             targetPosition = source.positionAt(1f),
             targetParentAddress = saved.sourceParent,
             preferredName = saved.sourceName,
             explicitLocalPose = saved.sourceLocalPose,
         ) ?: return null
+        saved.sourceName = res.targetName
         markUpdated(target)
         markUpdated(source)
-        return BranchOpOutcome(WorldBranchOpKind.TRANSFER, target.id, source.id, source.uuid, saved.branchId)
+        return BranchOpOutcome(WorldBranchOpKind.TRANSFER, target.id, source.id, source.uuid, res.targetAddress)
     }
 
     private fun applyExtracted(level: ServerLevel, saved: ExtractedBranch, redo: Boolean): BranchOpOutcome? {
@@ -237,20 +232,18 @@ internal class WorldSceneUndo {
         if (!redo) {
             val extracted =
                 WorldObjects.find(level, saved.extractedEntityUuid)?.takeUnless { it.isRemoved } ?: return null
-            val restored = SceneBranchTransfer.restoreExtractedBranch(
+            val restoredName = SceneBranchTransfer.restoreExtractedBranch(
                 extractedRoot = extracted.sceneObject,
-                extractedUuid = saved.extractedEntityUuid,
                 sourceRoot = source.sceneObject,
                 sourceParentAddress = saved.sourceParent,
-                branchId = saved.branchId,
                 originalName = saved.sourceName,
                 originalLocalPose = saved.sourceLocalPose,
-            )
-            if (!restored) return null
+            ) ?: return null
+            saved.sourceName = restoredName
             val extractedId = extracted.id
             extracted.remove(Entity.RemovalReason.DISCARDED)
             markUpdated(source)
-            return BranchOpOutcome(WorldBranchOpKind.EXTRACT, extractedId, source.id, source.uuid, saved.branchId)
+            return BranchOpOutcome(WorldBranchOpKind.EXTRACT, extractedId, source.id, source.uuid, saved.sourceParent.child(restoredName))
         }
 
         val recreated = WorldObjectEntity(level)
@@ -264,9 +257,8 @@ internal class WorldSceneUndo {
         val result = SceneBranchTransfer.extractBranch(
             sourceRoot = source.sceneObject,
             sourcePosition = source.positionAt(1f),
-            branchId = saved.branchId,
+            branchAddress = saved.sourceParent.child(saved.sourceName),
             extractedRoot = recreated.sceneObject,
-            extractedUuid = recreated.uuid,
         ) ?: run {
             recreated.closeScene()
             return null
@@ -278,10 +270,8 @@ internal class WorldSceneUndo {
         if (!level.addFreshEntity(recreated)) {
             SceneBranchTransfer.restoreExtractedBranch(
                 extractedRoot = recreated.sceneObject,
-                extractedUuid = recreated.uuid,
                 sourceRoot = source.sceneObject,
                 sourceParentAddress = result.sourceParent,
-                branchId = saved.branchId,
                 originalName = result.sourceName,
                 originalLocalPose = result.sourceLocalPose,
             )
@@ -290,7 +280,7 @@ internal class WorldSceneUndo {
         }
         markUpdated(source)
         markUpdated(recreated)
-        return BranchOpOutcome(WorldBranchOpKind.EXTRACT, source.id, recreated.id, recreated.uuid, saved.branchId)
+        return BranchOpOutcome(WorldBranchOpKind.EXTRACT, source.id, recreated.id, recreated.uuid, recreated.sceneObject.address)
     }
 
     private fun markUpdated(entity: WorldObjectEntity) {
@@ -327,17 +317,17 @@ internal class WorldSceneUndo {
             player: ServerPlayer,
             operation: UUID,
             source: WorldObjectEntity,
-            branchId: UUID,
+            branchAddress: SceneAddress,
             target: WorldObjectEntity,
             targetParent: SceneAddress,
-        ): BranchOpOutcome? = historyOf(player).transfer(operation, source, branchId, target, targetParent)
+        ): BranchOpOutcome? = historyOf(player).transfer(operation, source, branchAddress, target, targetParent)
 
         fun extract(
             player: ServerPlayer,
             operation: UUID,
             source: WorldObjectEntity,
-            branchId: UUID,
-        ): BranchOpOutcome? = historyOf(player).extract(operation, source, branchId)
+            branchAddress: SceneAddress,
+        ): BranchOpOutcome? = historyOf(player).extract(operation, source, branchAddress)
 
         fun applyBranchOp(
             player: ServerPlayer,

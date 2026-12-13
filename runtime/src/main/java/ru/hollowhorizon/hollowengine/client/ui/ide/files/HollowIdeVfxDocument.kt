@@ -68,20 +68,22 @@ class HollowIdeVfxDocument private constructor(
         val before = target?.let(::snapshotNode)
         if (!prefabDocument.edit(edit, mergeKey, recorded)) return false
         if (listener != null && before != null) {
-            val after = node(edit.target)?.let(::snapshotNode) ?: return true
-            if (after != before) listener(edit.target, before, after)
+            val afterAddress = if (edit is SceneEdit.Rename) edit.target.withLastSegment(edit.after) else edit.target
+            val after = node(afterAddress)?.let(::snapshotNode) ?: return true
+            if (after != before) listener(afterAddress, before, after)
         }
         return true
     }
 
     internal fun node(address: SceneAddress): SceneObject? = root.scene.resolve(address)
 
-    internal fun canEditStructure(address: SceneAddress): Boolean = node(address)?.createdId != null
+    internal fun canEditStructure(address: SceneAddress): Boolean =
+        node(address)?.let { it !== root && !it.isImported } == true
 
     internal fun renameNode(address: SceneAddress, name: String, recorded: Boolean = true): Boolean {
         if (readOnly) return false
         val trimmed = name.trim()
-        val target = node(address)?.takeIf { it.createdId != null } ?: return false
+        val target = node(address)?.takeIf { it !== root && !it.isImported } ?: return false
         if (trimmed.isEmpty() || trimmed == target.name) return false
         val owner = target.parent ?: return false
         if (owner.children.any { it !== target && it.name == trimmed }) return false
@@ -196,7 +198,7 @@ class HollowIdeVfxDocument private constructor(
             return null
         }
         val copyAddress = copyNode.address
-        val authored = VfxBranch.children(owner).filter { it.createdId != null }
+        val authored = VfxBranch.children(owner).filter { !it.isImported }
         if (copyNode in authored) {
             val anchorIndex = authored.indexOf(source)
             val reordered = authored.filter { it !== copyNode }.toMutableList()
@@ -211,9 +213,9 @@ class HollowIdeVfxDocument private constructor(
 
     internal fun shiftNode(address: SceneAddress, offset: Int): Boolean {
         if (readOnly || offset == 0) return false
-        val target = node(address)?.takeIf { it.createdId != null } ?: return false
+        val target = node(address)?.takeIf { it !== root && !it.isImported } ?: return false
         val owner = target.parent ?: return false
-        val authored = VfxBranch.children(owner).filter { it.createdId != null }
+        val authored = VfxBranch.children(owner).filter { !it.isImported }
         val from = authored.indexOf(target)
         val to = (from + offset).coerceIn(0, authored.lastIndex)
         if (from < 0 || to == from) return false
@@ -230,7 +232,7 @@ class HollowIdeVfxDocument private constructor(
 
     internal fun moveNode(address: SceneAddress, targetParent: SceneAddress?, index: Int? = null): Boolean {
         if (readOnly) return false
-        val target = node(address)?.takeIf { it.createdId != null } ?: return false
+        val target = node(address)?.takeIf { it !== root && !it.isImported } ?: return false
         val oldParent = target.parent ?: return false
         val nextParent = targetParent?.let(::node) ?: root
         var ancestor: SceneObject? = nextParent
@@ -256,7 +258,7 @@ class HollowIdeVfxDocument private constructor(
                 true
             } || return false
             if (index != null) {
-                val authored = VfxBranch.children(nextParent).filter { it.createdId != null }.toMutableList()
+                val authored = VfxBranch.children(nextParent).filter { !it.isImported }.toMutableList()
                 val from = authored.indexOf(target)
                 val clamped = index.coerceIn(0, (authored.size - if (from >= 0) 1 else 0).coerceAtLeast(0))
                 if (from >= 0 && from != clamped) {
@@ -280,7 +282,7 @@ class HollowIdeVfxDocument private constructor(
 
     internal fun removeNode(address: SceneAddress): Boolean {
         if (readOnly) return false
-        val target = node(address)?.takeIf { it.createdId != null } ?: return false
+        val target = node(address)?.takeIf { it !== root && !it.isImported } ?: return false
         val beforePrefab = prefabDocument.prefab
         if (!prefabDocument.removeNode(target)) return false
         recordSnapshot(beforePrefab)

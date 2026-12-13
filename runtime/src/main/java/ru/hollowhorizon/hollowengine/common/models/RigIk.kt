@@ -5,53 +5,59 @@ import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
-import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.*
 
 private const val LANG = "hollowengine.gui.rig_editor.ik"
 
 @Registerable
 @AllowMultiple
 @Syncable
-@Serializable
 @SerialName(IkChain.TYPE_ID)
-data class IkChain(
+class IkChain(
     @EditorName("$LANG.bones")
     @EditorDescription("$LANG.bones.hint")
     @EditorRange(min = 1.0, max = MAX_BONES.toDouble())
     @EditorNotAnimated
-    val bones: Int = 2,
-    @EditorName("$LANG.target")
-    @EditorDescription("$LANG.target.hint")
-    val target: SceneAddress? = null,
-    @EditorName("$LANG.pole")
-    @EditorDescription("$LANG.pole.hint")
-    val pole: SceneAddress? = null,
+    var bones: Int = 2,
+    target: SceneAddress? = null,
+    pole: SceneAddress? = null,
     @EditorName("$LANG.ground")
     @EditorDescription("$LANG.ground.hint")
     @EditorNotAnimated
-    val ground: Boolean = false,
+    var ground: Boolean = false,
     @EditorName("$LANG.pelvis")
     @EditorDescription("$LANG.pelvis.hint")
     @EditorBone
-    val pelvis: String = "",
+    var pelvis: String = "",
     @EditorName("$LANG.blend")
     @EditorDescription("$LANG.blend.hint")
     @EditorRange(min = 0.0, max = 2.0)
     @EditorNotAnimated
-    val blend: Float = 0.3f,
+    var blend: Float = 0.3f,
     @EditorName("$LANG.weight")
     @EditorDescription("$LANG.weight.hint")
     @EditorWidget(EditorWidgets.ANIMATION_EXPRESSION)
-    val weight: AnimationExpression = AnimationExpression.ONE,
+    var weight: AnimationExpression = AnimationExpression.ONE,
     @EditorName("$LANG.stretch")
     @EditorDescription("$LANG.stretch.hint")
     @EditorRange(min = 1.0, max = 4.0)
-    val stretch: Float = 1f,
+    var stretch: Float = 1f,
     @EditorName("$LANG.end")
     @EditorDescription("$LANG.end.hint")
-    val end: IkEndRotation = IkEndRotation.KEEP,
-) {
+    var end: IkEndRotation = IkEndRotation.KEEP,
+) : Component() {
+    @EditorName("$LANG.target")
+    @EditorDescription("$LANG.target.hint")
+    var target: SceneObject? by nodeRef(target)
+
+    val targetAddress: SceneAddress? get() = refAddress("target")
+
+    @EditorName("$LANG.pole")
+    @EditorDescription("$LANG.pole.hint")
+    var pole: SceneObject? by nodeRef(pole)
+
+    val poleAddress: SceneAddress? get() = refAddress("pole")
+
     companion object {
         const val TYPE_ID = "hollowengine:rig/ik_chain"
 

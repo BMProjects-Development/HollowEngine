@@ -12,10 +12,8 @@ import ru.hollowhorizon.hollowengine.common.models.BoneMask
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseModel
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
-import ru.hollowhorizon.hollowengine.common.scene.resolveRelative
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import java.util.*
 import kotlin.math.min
@@ -330,7 +328,7 @@ object AnimationNla {
         target: PoseTarget?,
         client: Boolean,
         out: MutableList<AnimationMoment>,
-        scopePath: List<ScenePathSegment> = emptyList(),
+        scopePath: List<String> = emptyList(),
     ) {
         if (weight <= WEIGHT_EPSILON) return
         val visited = Collections.newSetFromMap(IdentityHashMap<AnimationAsset, Boolean>())
@@ -344,7 +342,7 @@ object AnimationNla {
         target: PoseTarget?,
         client: Boolean,
         out: MutableList<AnimationMoment>,
-        scopePath: List<ScenePathSegment>,
+        scopePath: List<String>,
         visited: MutableSet<AnimationAsset>,
         depth: Int,
     ) {

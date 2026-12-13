@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.models.internal.weld
 
 import com.mojang.blaze3d.systems.RenderSystem
 import org.joml.Matrix4fc
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.meshExtrusions
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshes
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
@@ -10,58 +11,48 @@ import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.scene.findEnclosingModelMount
+import ru.hollowhorizon.hollowengine.common.models.MeshWeldMode
 import ru.hollowhorizon.hollowengine.common.models.MeshWeldSpec
-import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.componentsOfType
 import java.util.*
 
 /**
- * Client-side lifecycle and [Renderable] for [MeshWeldSpec] components on a [SceneObject].
+ * Client-side [Renderable] implementation of [MeshWeldSpec].
  *
  * Stacks cleanly on top of [MeshExtrusionSpec] when both are present on the same node: consumes
  * the extruded [MeshSurface] if active, otherwise the base [ClientMesh] surface, suppresses that
  * source surface, and submits a GPU-skinned welded [MeshSurface] into [ModelMeshBucket].
  */
-internal class ClientMeshWeld(
-    val owner: SceneObject,
-    val id: UUID,
-    private var spec: MeshWeldSpec,
-) : ComponentLifecycle, Renderable {
-    private var active = false
+internal class ClientMeshWeld : MeshWeldSpec(), Renderable {
     private var layers: List<Layer> = emptyList()
 
-    override val hasDraws: Boolean get() = active && isPrimary()
+    private val node: SceneObject get() = owner as SceneObject
 
-    override fun activate() {
-        active = true
-        SceneRenderables.register(owner, id, this)
+    override val hasDraws: Boolean get() = isActive && isPrimary()
+
+    override fun onEnable() {
+        SceneRenderables.register(node, componentId, this)
         notifyMountAppearance()
     }
 
-    override fun change(value: Any) {
-        val next = value as? MeshWeldSpec ?: return
-        spec = next
+    override fun onChanged(paths: Set<SchemaPath>) {
         notifyMountAppearance()
     }
 
-    override fun suspend() {
-        active = false
-        SceneRenderables.unregister(owner, id)
+    override fun onDisable() {
+        SceneRenderables.unregister(node, componentId)
         releaseAll()
         notifyMountAppearance()
     }
 
-    override fun remove() {
-        active = false
-        SceneRenderables.unregister(owner, id)
-        releaseAll()
+    override fun onDestroy() {
         layers = emptyList()
-        notifyMountAppearance()
     }
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
-        if (!active || !owner.isActive || !owner.isVisible) return
+        if (!isActive || !owner.isActive || !owner.isVisible) return
         if (!isPrimary()) {
             if (layers.isNotEmpty()) releaseAll()
             return
@@ -76,14 +67,14 @@ internal class ClientMeshWeld(
 
         val bucket = frame.modelMeshes()
         bucket.addPreparation {
-            if (active && owner.isVisible && isPrimary()) {
+            if (isActive && owner.isVisible && isPrimary()) {
                 prepareAll(mount, specs)
             }
         }
         val expectedSlots = owner.meshSurfaces().size
         for (slot in 0 until expectedSlots) {
             bucket.submitLazyStandalone(sceneToView, light) {
-                if (active && owner.isVisible && isPrimary()) layers.getOrNull(slot)?.mesh else null
+                if (isActive && owner.isVisible && isPrimary()) layers.getOrNull(slot)?.mesh else null
             }
         }
     }
@@ -101,11 +92,11 @@ internal class ClientMeshWeld(
     }
 
     private fun resolveInputSurfaces(): List<MeshSurface> {
-        val base = owner.meshSurfaces()
+        val base = node.meshSurfaces()
         if (base.isEmpty()) return emptyList()
 
         val extrudedByBase = IdentityHashMap<MeshSurface, MeshSurface>()
-        for (extrusion in owner.meshExtrusions()) {
+        for (extrusion in node.meshExtrusions()) {
             for ((source, extruded) in extrusion.prepareAndSurfaces()) {
                 if (extruded != null) extrudedByBase[source] = extruded
             }
@@ -113,7 +104,7 @@ internal class ClientMeshWeld(
         return base.map { extrudedByBase[it] ?: it }
     }
 
-    private fun isPrimary(): Boolean = owner.meshWelds().firstOrNull() === this
+    private fun isPrimary(): Boolean = node.meshWelds().firstOrNull() === this
 
     private fun releaseAll() {
         val current = layers
@@ -124,7 +115,7 @@ internal class ClientMeshWeld(
     }
 
     private fun notifyMountAppearance() {
-        findEnclosingModelMount(owner)?.appearanceChanged()
+        findEnclosingModelMount(node)?.appearanceChanged()
     }
 
     private inner class Layer(
@@ -139,7 +130,11 @@ internal class ClientMeshWeld(
             val targets = specs.map { spec ->
                 spec.bone.takeIf(String::isNotBlank)?.let(mount::findNode)
             }
-            val key = Key(mount.buildVersion, specs, targets)
+            val key = Key(
+                mount.buildVersion,
+                specs.map { SpecKey(it.bone, it.mode, it.smoothness, it.segments, it.miterLimit) },
+                targets,
+            )
             if (preparedKey == key) return
 
             val surface = source.primitive.texturedSurface
@@ -154,7 +149,7 @@ internal class ClientMeshWeld(
             for (i in specs.indices) {
                 val target = targets[i] ?: continue
                 val spec = specs[i]
-                val resolved = WeldJointResolver.resolve(owner, target, surface.positions, spec) ?: continue
+                val resolved = WeldJointResolver.resolve(node, target, surface.positions, spec) ?: continue
                 val binding = WeldBinding(spec, resolved, nextJointIndex)
                 bindings += binding
                 nextJointIndex += binding.jointCount
@@ -171,7 +166,7 @@ internal class ClientMeshWeld(
             val next = primitive?.takeIf { it.positionsCount > 0 }?.let {
                 MeshSurface(
                     primitive = it,
-                    owner = owner,
+                    owner = node,
                     defaultMaterial = source.material,
                     poseNodes = poseNodes,
                     meshId = source.meshId,
@@ -201,16 +196,23 @@ internal class ClientMeshWeld(
         }
     }
 
+    private data class SpecKey(
+        val bone: String,
+        val mode: MeshWeldMode,
+        val smoothness: Float,
+        val segments: Int,
+        val miterLimit: Float,
+    )
+
     private data class Key(
         val buildVersion: Int,
-        val specs: List<MeshWeldSpec>,
+        val specs: List<SpecKey>,
         val targets: List<SceneObject?>,
     )
 }
 
 internal fun SceneObject.meshWelds(): List<ClientMeshWeld> =
-    components.keys.mapNotNull { id -> if (componentEnabled(id)) componentLifecycle(id) as? ClientMeshWeld else null }
+    componentsOfType<ClientMeshWeld>().filter { it.isActive }
 
-private fun SceneObject.activeWeldSpecs(): List<MeshWeldSpec> = components.entries.mapNotNull { (id, component) ->
-    if (component is MeshWeldSpec && componentEnabled(id)) component else null
-}
+private fun SceneObject.activeWeldSpecs(): List<MeshWeldSpec> =
+    componentsOfType<MeshWeldSpec>().filter { it.isActive }

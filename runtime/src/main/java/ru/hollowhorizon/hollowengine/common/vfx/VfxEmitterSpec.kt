@@ -5,11 +5,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.client.vfx.VfxEmitter
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
-import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.TemplateChildrenOwner
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.modules.VfxModuleSpec
@@ -146,25 +143,23 @@ data class VfxSubEmission(
  * Makes particles and moves them. It draws nothing itself: the renderers directly under it do, one
  * each per particle.
  */
-@Serializable
 @Registerable
 @Syncable
-@Runtime(VfxEmitter::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_emitter")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_emitter.svg")
 @SerialName("hollowengine:vfx/emitter")
-data class VfxEmitterSpec(
-    val emission: VfxEmission = VfxEmission(),
-    val space: VfxSimulationSpace = VfxSimulationSpace.WORLD,
-    val inheritRotation: Boolean = true,
-    val inheritScale: Boolean = false,
-    val shape: VfxShape = VfxShape(),
-    val spawn: VfxSpawn = VfxSpawn(),
-    val motion: VfxMotion = VfxMotion(),
-    val modules: List<VfxModuleSpec> = emptyList(),
-    val subEmission: VfxSubEmission? = null,
+class VfxEmitterSpec(
+    var emission: VfxEmission = VfxEmission(),
+    var space: VfxSimulationSpace = VfxSimulationSpace.WORLD,
+    var inheritRotation: Boolean = true,
+    var inheritScale: Boolean = false,
+    var shape: VfxShape = VfxShape(),
+    var spawn: VfxSpawn = VfxSpawn(),
+    var motion: VfxMotion = VfxMotion(),
+    var modules: List<VfxModuleSpec> = emptyList(),
+    var subEmission: VfxSubEmission? = null,
     /** The longest step the simulation may take for this emitter, in seconds. */
-    val maxStep: Float = DEFAULT_MAX_STEP,
+    var maxStep: Float = DEFAULT_MAX_STEP,
 ) : VfxNodeSpec(), TemplateChildrenOwner {
     fun module(id: String): VfxModuleSpec? = modules.firstOrNull { it.id == id }
 

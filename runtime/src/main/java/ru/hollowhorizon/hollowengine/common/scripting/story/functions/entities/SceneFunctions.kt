@@ -83,7 +83,7 @@ fun Entity.nodeAddress(pathOrName: String = ""): SceneAddress {
     if (resolved != null) {
         return sceneObject.targetAddressOf(resolved).withOwner(uuid)
     }
-    return SceneAddress(SceneAddress.SELF, parseScenePathSegments(trimmed), uuid)
+    return SceneAddress(parseScenePathSegments(trimmed), owner = uuid, relative = true)
 }
 
 /**
@@ -179,9 +179,7 @@ fun Entity.detachConstraint(
     val existing = holder.component(id) as? ChildOf ?: return false
     if (keepPose) {
         val scenes = LinkedHashSet<Scene>(2)
-        existing.target?.let { addr ->
-            holder.resolveAddress(addr)?.scene?.let { scenes += it }
-        }
+        existing.target?.scene?.let { scenes += it }
         scenes += holder.scene
         ScenePoseEngine.evaluateAll(scenes, force = true)
         if (this is WorldObjectEntity && holder === sceneObject) {
@@ -300,11 +298,8 @@ fun Entity.setIkWeight(
 ): Boolean {
     val holder = node(bone) ?: return false
     val existing = holder.component(id) as? IkChain ?: return false
-    val next = existing.copy(
-        weight = weightExpression(weight),
-        blend = blend?.coerceIn(0f, 2f) ?: existing.blend,
-    )
-    holder.setComponent(id, next, persist = true)
+    existing.weight = weightExpression(weight)
+    if (blend != null) existing.blend = blend.coerceIn(0f, 2f)
     return true
 }
 
@@ -348,13 +343,8 @@ private fun weightExpression(weight: Float): AnimationExpression {
     }
 }
 
-private fun parseScenePathSegments(path: String): List<ScenePathSegment> = path.split('/').mapNotNull { raw ->
-    val part = raw.trim()
-    if (part.isEmpty()) return@mapNotNull null
-    val hash = part.lastIndexOf('#')
-    if (hash <= 0) ScenePathSegment(part, 1)
-    else ScenePathSegment(part.substring(0, hash), part.substring(hash + 1).toIntOrNull() ?: 1)
-}
+private fun parseScenePathSegments(path: String): List<String> =
+    path.split('/').mapNotNull { it.trim().takeIf(String::isNotEmpty) }
 
 private fun findNodeByName(root: SceneObject, name: String): SceneObject? {
     fun search(current: SceneObject): SceneObject? {
@@ -370,7 +360,7 @@ private fun findNodeByName(root: SceneObject, name: String): SceneObject? {
     return search(root)
 }
 
-private fun findNodeByPathSuffix(root: SceneObject, suffix: List<ScenePathSegment>): SceneObject? {
+private fun findNodeByPathSuffix(root: SceneObject, suffix: List<String>): SceneObject? {
     if (suffix.isEmpty()) return root
     val leaf = suffix.last()
     fun matchesSuffix(candidate: SceneObject): Boolean {
@@ -380,8 +370,7 @@ private fun findNodeByPathSuffix(root: SceneObject, suffix: List<ScenePathSegmen
             if (node === root) return false
             val expected = suffix[index]
             val nodeName = if (node.modelSource != null) node.poseName else node.name
-            val occ = node.importedOccurrence ?: 1
-            if (nodeName != expected.name || occ != expected.occurrence) return false
+            if (node.name != expected && nodeName != expected) return false
             cursor = node.physicalParent
         }
         return true
@@ -390,7 +379,7 @@ private fun findNodeByPathSuffix(root: SceneObject, suffix: List<ScenePathSegmen
     fun search(current: SceneObject): SceneObject? {
         if (current.isRemoved) return null
         val currentName = if (current.modelSource != null) current.poseName else current.name
-        if (current !== root && currentName == leaf.name && matchesSuffix(current)) return current
+        if (current !== root && (current.name == leaf || currentName == leaf) && matchesSuffix(current)) return current
         for (child in current.children) {
             search(child)?.let { return it }
         }

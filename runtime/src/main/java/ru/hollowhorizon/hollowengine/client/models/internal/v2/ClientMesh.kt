@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
 import net.minecraft.resources.ResourceLocation
 import org.joml.Matrix4fc
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
@@ -22,10 +23,9 @@ import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.models.TexturePresets
 import ru.hollowhorizon.hollowengine.common.models.modelSource
-import ru.hollowhorizon.hollowengine.common.scene.Bounded
-import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.componentsOfType
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.BoundsBuilder
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -37,64 +37,53 @@ import java.util.*
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 
 /**
- * Unified client-side `@Runtime` for [Mesh] components on [SceneObject]s.
+ * Unified client-side [Renderable] implementation of [Mesh].
  *
  * Handles both procedural meshes (submitted to [MeshRenderBucket]) and imported/referenced model
  * primitives (submitted to [ModelMeshBucket], preserving [StaticGeometry] instancing and GPU skinning).
  */
-internal class ClientMesh(
-    val owner: SceneObject,
-    val id: UUID,
-    private var spec: Mesh,
-) : ComponentLifecycle, Renderable, Bounded {
-    private var active = false
+internal class ClientMesh : Mesh(), Renderable {
     private var cachedMount: ClientModelMount? = null
     private var cachedBuildVersion = -1
     private var cachedExternalModel: AssetModel? = null
     private var cachedSurface: MeshSurface? = null
 
+    private val node: SceneObject get() = owner as SceneObject
+
     override val hasDraws: Boolean
         get() {
-            if (!active) return false
-            return when (spec.source) {
-                is MeshSource.Procedural -> spec.geometry != null
+            if (!isActive) return false
+            return when (source) {
+                is MeshSource.Procedural -> geometry != null
                 is MeshSource.Asset -> surface() != null
             }
         }
 
-    override fun activate() {
-        active = true
-        SceneRenderables.register(owner, id, this)
+    override fun onEnable() {
+        SceneRenderables.register(node, componentId, this)
         notifyMountAppearance()
     }
 
-    override fun change(value: Any) {
-        val next = value as? Mesh ?: return
-        val sourceChanged = spec.source != next.source
-        spec = next
-        if (sourceChanged) invalidateSurface()
+    override fun onChanged(paths: Set<SchemaPath>) {
+        if (paths.any { it.rootField?.name == "source" }) invalidateSurface()
         notifyMountAppearance()
     }
 
-    override fun suspend() {
-        active = false
-        SceneRenderables.unregister(owner, id)
+    override fun onDisable() {
+        SceneRenderables.unregister(node, componentId)
         notifyMountAppearance()
     }
 
-    override fun remove() {
-        active = false
-        SceneRenderables.unregister(owner, id)
-        notifyMountAppearance()
+    override fun onDestroy() {
         invalidateSurface()
     }
 
     /** Resolves and caches the runtime [MeshSurface] for an asset-backed [Mesh], or null for procedural/missing meshes. */
     fun surface(): MeshSurface? {
-        val src = spec.source as? MeshSource.Asset ?: return null
+        val src = source as? MeshSource.Asset ?: return null
 
-        val mount = findEnclosingModelMount(owner)
-        val nodeDefinition = owner.modelSource as? NodeDefinition
+        val mount = findEnclosingModelMount(node)
+        val nodeDefinition = node.modelSource as? NodeDefinition
         if (mount != null && nodeDefinition != null) {
             val buildVersion = mount.buildVersion
             if (cachedMount === mount && cachedBuildVersion == buildVersion && cachedSurface != null) {
@@ -107,10 +96,10 @@ internal class ClientMesh(
             val defaultMaterial = mount.materials.resolve(primitive.material)
             val surface = MeshSurface(
                 primitive = primitive,
-                owner = owner,
+                owner = node,
                 defaultMaterial = defaultMaterial,
                 poseNodes = mount::scenePoseNodes,
-                meshId = id,
+                meshId = componentId,
                 resolveMaterial = mount.materials::resolveRef,
             )
             cachedMount = mount
@@ -133,10 +122,10 @@ internal class ClientMesh(
         val primitive = definition.mesh?.primitives?.getOrNull(src.primitive) ?: return null
         val surface = MeshSurface(
             primitive = primitive,
-            owner = owner,
+            owner = node,
             defaultMaterial = primitive.material.copyForInstance(),
             poseNodes = ::emptyMap,
-            meshId = id,
+            meshId = componentId,
             resolveMaterial = ::resolveStandaloneMaterialRef,
         )
         cachedMount = null
@@ -147,15 +136,18 @@ internal class ClientMesh(
     }
 
     override fun includeBounds(owner: SceneObject, builder: BoundsBuilder) {
-        if (!active || !owner.isVisible) return
-        if (spec.source !is MeshSource.Asset) return
+        if (!isActive || !owner.isVisible) return
+        if (source is MeshSource.Procedural) {
+            super.includeBounds(owner, builder)
+            return
+        }
         val local = surface()?.primitive?.localBounds ?: return
         builder.include(local, owner.worldTransform, owner.meshExtrusionBoundsMargin())
     }
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
-        if (!active || !owner.isActive || !owner.isVisible) return
-        when (spec.source) {
+        if (!isActive || !owner.isActive || !owner.isVisible) return
+        when (source) {
             is MeshSource.Procedural -> collectProcedural(owner, id, frame, sceneToView, light)
             is MeshSource.Asset -> collectAsset(owner, id, frame, sceneToView, light)
         }
@@ -169,9 +161,9 @@ internal class ClientMesh(
         light: Int,
     ) {
         if (VfxBranch.drawsMesh(owner, id)) return
-        val geometry = spec.geometry ?: return
-        val (materialSpec, drawColor) = resolveProceduralMaterial(spec.material)
-        val draw = frame.meshes().submit(frame, SceneMeshDraw(materialSpec, geometry, drawColor))
+        val geom = geometry ?: return
+        val (materialSpec, drawColor) = resolveProceduralMaterial(material)
+        val draw = frame.meshes().submit(frame, SceneMeshDraw(materialSpec, geom, drawColor))
         owner.worldTransform.copyTo(draw.matrix).mulLocal(sceneToView)
         draw.light = light
         frame.viewToPreview?.let { draw.matrix.mulLocal(it) }
@@ -202,7 +194,7 @@ internal class ClientMesh(
     }
 
     private fun notifyMountAppearance() {
-        (cachedMount ?: findEnclosingModelMount(owner))?.appearanceChanged()
+        (cachedMount ?: findEnclosingModelMount(node))?.appearanceChanged()
     }
 
     private fun resolveProceduralMaterial(ref: MaterialRef): Pair<VfxMaterialSpec, Color> = when (ref) {
@@ -256,20 +248,20 @@ internal class ClientMesh(
 }
 
 internal fun SceneObject.clientMeshes(): List<ClientMesh> =
-    components.keys.mapNotNull { id -> if (componentEnabled(id)) componentLifecycle(id) as? ClientMesh else null }
+    componentsOfType<ClientMesh>().filter { it.isActive }
 
 internal fun SceneObject.meshSurfaces(): List<MeshSurface> =
-    components.keys.mapNotNull { id -> (componentLifecycle(id) as? ClientMesh)?.surface() }
+    componentsOfType<ClientMesh>().mapNotNull(ClientMesh::surface)
 
 internal fun SceneObject.setMeshStretchScale(scale: Vec3f?) {
-    for (id in components.keys) {
-        val surface = (componentLifecycle(id) as? ClientMesh)?.surface() ?: continue
+    for (mesh in componentsOfType<ClientMesh>()) {
+        val surface = mesh.surface() ?: continue
         if (!surface.primitive.hasSkinning) surface.setStretchScale(scale)
     }
 }
 
 internal fun SceneObject.resetMeshMorphWeights() {
-    for (id in components.keys) {
-        (componentLifecycle(id) as? ClientMesh)?.surface()?.resetMorphWeights()
+    for (mesh in componentsOfType<ClientMesh>()) {
+        mesh.surface()?.resetMorphWeights()
     }
 }

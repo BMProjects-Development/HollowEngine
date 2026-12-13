@@ -115,7 +115,7 @@ internal object SceneAssetDrop {
             name = "$preferred (${suffix++})"
         }
         val tag = SceneTreeData.branchTag(name = name, base = reference)
-        return SceneEdit.Branch(owner.address, UUID.randomUUID(), null, tag)
+        return SceneEdit.Branch(owner.address, name, null, tag)
     }
 
     private fun baseName(path: String): String =

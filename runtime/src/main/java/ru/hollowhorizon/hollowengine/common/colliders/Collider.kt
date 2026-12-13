@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
+import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 private const val LANG = "hollowengine.gui.rig_editor.collider"
@@ -74,36 +75,45 @@ enum class ColliderContact {
 @Registerable
 @AllowMultiple
 @Syncable
-@Serializable
 @SerialName(Collider.TYPE_ID)
 @EditorName("hollowengine.gui.rig_editor.kind_collider")
 @EditorIcon("hollowengine:textures/gui/icons/rig/colliders.svg")
-data class Collider(
+class Collider(
     @EditorName("$LANG.name")
     @EditorDescription("$LANG.name.hint")
-    val id: String = "collider",
+    var id: String = "collider",
     @EditorName("$LANG.alignment")
     @EditorDescription("$LANG.alignment.hint")
-    val alignment: ColliderAlignment = ColliderAlignment.ORIENTED,
+    var alignment: ColliderAlignment = ColliderAlignment.ORIENTED,
     @EditorName("$LANG.offset")
-    val offset: Vec3f = Vec3f.ZERO,
+    var offset: Vec3f = Vec3f.ZERO,
     /** Euler degrees, applied X, then Y, then Z. */
     @EditorName("$LANG.rotation")
     @EditorDescription("$LANG.rotation.hint")
-    val rotation: Vec3f = Vec3f.ZERO,
+    var rotation: Vec3f = Vec3f.ZERO,
     @EditorName("$LANG.size")
-    val size: Vec3f = Vec3f(DEFAULT_SIZE, DEFAULT_SIZE, DEFAULT_SIZE),
+    var size: Vec3f = Vec3f(DEFAULT_SIZE, DEFAULT_SIZE, DEFAULT_SIZE),
     @EditorName("$LANG.shape")
     @EditorDescription("$LANG.shape.hint")
-    val shape: ColliderShapeSpec = BoxShapeSpec,
+    var shape: ColliderShapeSpec = BoxShapeSpec,
     @EditorName("$LANG.modes")
-    val modes: ColliderModes = ColliderModes(),
-) {
+    var modes: ColliderModes = ColliderModes(),
+) : Component() {
     /** A collider builds nothing on the drawn model, so moving or resizing one never rebuilds it. */
     val orientation: QuatF get() = eulerRotation(rotation)
 
     /** The unit cube placed in the space of what the collider hangs on. */
     fun localMatrix(): Mat4f = MutableMat4f().translate(offset).rotate(orientation).scale(size)
+
+    fun withModes(modes: ColliderModes): Collider = Collider(
+        id = id,
+        alignment = alignment,
+        offset = offset,
+        rotation = rotation,
+        size = size,
+        shape = shape,
+        modes = modes,
+    )
 
     companion object {
         const val TYPE_ID = "hollowengine:rig/collider"

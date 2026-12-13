@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
 import kotlinx.serialization.SerialName
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -42,7 +41,7 @@ internal object VfxBranch {
     }
 
     internal fun defaultNodeName(spec: VfxNodeSpec): String {
-        val idPath = ComponentDescriptorRegistry.idFor(spec::class)?.path?.substringAfterLast('/')
+        val idPath = ComponentRegistry.idFor(spec::class)?.path?.substringAfterLast('/')
             ?: spec::class.findAnnotation<SerialName>()?.value?.substringAfterLast('/')
         val raw = idPath?.replace('_', ' ')
             ?: spec::class.simpleName.orEmpty().removePrefix("Vfx").removeSuffix("Spec")
@@ -95,8 +94,13 @@ internal object VfxBranch {
         val appearance = (source as? VfxParticleRendererSpec)?.particle ?: VfxAppearance()
         val align = (source as? VfxMeshSpec)?.alignToVelocity == true
         return when (mesh.meshId) {
-            BuiltInMeshIds.PLANE -> ((source as? VfxPlaneSpec)
-                ?: VfxPlaneSpec(facing = VfxFacing.NONE)).copy(material = material, tint = tint, particle = appearance)
+            BuiltInMeshIds.PLANE -> VfxPlaneSpec(
+                material = material,
+                tint = tint,
+                facing = (source as? VfxPlaneSpec)?.facing ?: VfxFacing.NONE,
+                facingAxis = (source as? VfxPlaneSpec)?.facingAxis ?: Vec3f.Y_AXIS,
+                particle = appearance,
+            )
 
             BuiltInMeshIds.SPHERE -> VfxSphereSpec(
                 material = material,
@@ -128,8 +132,9 @@ internal object VfxBranch {
 }
 
 internal fun SceneAddress.keyString(): String = buildString {
-    append(instanceId)
-    for ((name, occurrence) in importedPath) {
-        append('/').append(name.length).append(':').append(name).append(':').append(occurrence)
+    if (owner != null) append(owner).append('@')
+    if (relative) append("~")
+    for (segment in path) {
+        append('/').append(segment.length).append(':').append(segment)
     }
 }

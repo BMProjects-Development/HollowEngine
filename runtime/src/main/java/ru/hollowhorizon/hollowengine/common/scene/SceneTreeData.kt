@@ -1,10 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import kotlinx.serialization.builtins.ListSerializer
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import java.util.*
@@ -20,7 +18,7 @@ internal data class SceneTreePayload(
 
 private sealed interface TargetResolution {
     data class Found(val node: SceneObject) : TargetResolution
-    data class Deferred(val mount: SceneObject, val mountPath: List<ScenePathSegment>) : TargetResolution
+    data class Deferred(val mount: SceneObject, val mountPath: List<String>) : TargetResolution
     data object Missing : TargetResolution
 }
 
@@ -37,7 +35,6 @@ private class NodePatch {
 /** Tree snapshots for editing, transfer and replication. World saves use [SceneWorldData]. */
 internal object SceneTreeData {
     private val payloadKeys = setOf("base", "ops", "name", "enabled", "pose")
-    val importedPathSerializer = ListSerializer(ScenePathSegment.serializer())
 
     fun write(root: SceneObject, syncOnly: Boolean): CompoundTag = write(root, ComponentProjection.snapshot(syncOnly))
 
@@ -106,7 +103,7 @@ internal object SceneTreeData {
 
     private fun captureNode(
         node: SceneObject,
-        path: List<ScenePathSegment>,
+        path: List<String>,
         isRoot: Boolean,
         projection: ComponentProjection,
         includeSelfComponents: Boolean,
@@ -115,11 +112,10 @@ internal object SceneTreeData {
         ops: MutableList<PrefabOp>,
     ) {
         val syncOnly = projection == ComponentProjection.NETWORK
-        val id = node.createdId
-        if (id != null) {
+        if (!node.isImported) {
             if (!isRoot) {
                 val poseTag = node.poseOverride()?.let(::writePose)
-                ops += PrefabOp.AddNode(path.dropLast(1), node.name, poseTag, node.enabled, id, node.sceneSource?.location)
+                ops += PrefabOp.AddNode(path.dropLast(1), node.name, poseTag, node.enabled, node.sceneSource?.location)
             }
         } else {
             node.poseOverride()?.let {
@@ -135,13 +131,10 @@ internal object SceneTreeData {
                     ops += PrefabOp.RemoveComponent(path, removedId)
                 }
             }
-            for ((compId, value) in node.persistedComponents()) {
+            for ((compId, value) in node.persistentComponents()) {
                 if (projection == ComponentProjection.RELOAD && value is Component && node.defaultComponentEntry(compId) != null) continue
-                val persisted = if (projection == ComponentProjection.TRANSFER && value is NodeScriptComponent) {
-                    SceneComponentData.scriptSnapshot(node, compId, value)
-                } else value
-                if (persisted !is Component && node.isUnchangedDefault(compId, persisted)) continue
-                SceneComponentData.encode(persisted, node.persistedComponentEnabled(compId), projection)?.let { encoded ->
+                if (node.isUnchangedDefault(compId, value)) continue
+                SceneComponentData.encode(value, node.componentEnabled(compId), projection)?.let { encoded ->
                     ops += PrefabOp.SetComponent(path, compId, encoded)
                 }
             }
@@ -150,26 +143,15 @@ internal object SceneTreeData {
         node.unresolvedOps?.forEach { deferred ->
             filterOpForSync(deferred, syncOnly)?.let { ops += it.replacePathPrefix(emptyList(), path) }
         }
-        if (includePendingSourceOps && id != null && node.sceneSource != null && !node.sourceReady) {
+        if (includePendingSourceOps && !node.isImported && node.sceneSource != null && !node.sourceReady) {
             node.pendingSourceOps?.forEach { pending ->
                 filterOpForSync(pending, syncOnly)?.let { ops += it.replacePathPrefix(emptyList(), path) }
             }
         }
 
-        val usedByName = HashMap<String, MutableSet<Int>>()
         for (child in node.children) {
-            if (child.createdId == null) {
-                child.importedOccurrence?.let { occ -> usedByName.getOrPut(child.name) { HashSet() }.add(occ) }
-            }
-        }
-        for (child in node.children) {
-            val segment = if (child.createdId != null) {
-                if (isRoot && !includeDirectAuthoredChildren) continue
-                allocateAuthoredSegment(child.name, usedByName)
-            } else {
-                ScenePathSegment(child.name, checkNotNull(child.importedOccurrence))
-            }
-            captureNode(child, path + segment, false, projection, true, true, includePendingSourceOps, ops)
+            if (!child.isImported && isRoot && !includeDirectAuthoredChildren) continue
+            captureNode(child, path + child.name, false, projection, true, true, includePendingSourceOps, ops)
         }
     }
 
@@ -185,10 +167,10 @@ internal object SceneTreeData {
         var rootPose: PrefabOp.SetPose? = null
         var rootEnabled: PrefabOp.SetEnabled? = null
         var rootSource: PrefabOp.SetSource? = null
-        val incomingAuthoredIds = HashSet<UUID>()
+        val incomingPaths = HashSet<List<String>>()
         for (op in payload.ops) {
             when (op) {
-                is PrefabOp.AddNode -> incomingAuthoredIds += op.id
+                is PrefabOp.AddNode -> incomingPaths += op.parent + op.name
                 is PrefabOp.SetPose -> if (op.path.isEmpty()) rootPose = op
                 is PrefabOp.SetEnabled -> if (op.path.isEmpty()) rootEnabled = op
                 is PrefabOp.SetSource -> if (op.path.isEmpty()) rootSource = op
@@ -203,7 +185,7 @@ internal object SceneTreeData {
         } else {
             payload.base
         }
-        if (root.createdId != null) {
+        if (!root.isImported) {
             payload.name?.takeIf(String::isNotBlank)?.let { targetName ->
                 if (root.name != targetName) root.rename(targetName)
             }
@@ -211,53 +193,45 @@ internal object SceneTreeData {
         applyNodePlacement(
             node = root,
             pose = effectivePose,
-            enabled = enabled ?: if (root.createdId == null) root.defaultEnabled else null,
-            clearPoseIfMissing = root.createdId == null || payload.hasPlacementHeader,
+            enabled = enabled ?: if (root.isImported) root.defaultEnabled else null,
+            clearPoseIfMissing = root.isImported || payload.hasPlacementHeader,
         )
         if (!root.isSynthetic && root.sceneSource != effectiveBase) root.setSceneSource(effectiveBase)
 
-        val unlinkedNodes = LinkedHashSet<SceneObject>()
-        val movedNodes = LinkedHashSet<SceneObject>()
         root.scene.mutate {
-            unlinkSurvivorsUnderPrunedAncestors(root, incomingAuthoredIds, unlinkedNodes, ancestorPruned = false)
             val failures = SceneFailures()
-            prune(root, incomingAuthoredIds, failures)
-            for (unlinked in unlinkedNodes) prune(unlinked, incomingAuthoredIds, failures)
+            prune(root, emptyList(), incomingPaths, failures)
             failures.throwIfAny()
         }
 
-        val authoredByPath = HashMap<List<ScenePathSegment>, SceneObject>().apply { put(emptyList(), root) }
-        val usedOccByParent = IdentityHashMap<SceneObject, MutableMap<String, MutableSet<Int>>>()
+        val authoredByPath = HashMap<List<String>, SceneObject>().apply { put(emptyList(), root) }
         val keptAuthoredByParent = IdentityHashMap<SceneObject, MutableList<SceneObject>>()
-        val deferredOcc = HashMap<List<ScenePathSegment>, MutableMap<String, MutableSet<Int>>>()
-        val deferredAuthored = HashSet<List<ScenePathSegment>>()
+        val deferredAuthored = HashSet<List<String>>()
         val deferredByMount = IdentityHashMap<SceneObject, MutableList<PrefabOp>>()
         val patches = IdentityHashMap<SceneObject, NodePatch>()
         val droppedPaths = ArrayList<String>()
-        val seenCreatedIds = HashSet<UUID>()
 
         for (op in payload.ops) {
             if (op is PrefabOp.AddNode) {
-                if (op.name.isBlank() || !seenCreatedIds.add(op.id)) continue
-                val existing = root.scene.resolve(SceneAddress(op.id))
-                if (existing === root || (existing != null && existing !in unlinkedNodes &&
-                        root.resolveEditTarget(SceneAddress(op.id)) == null)
-                ) {
-                    continue
-                }
+                if (op.name.isBlank()) continue
+                val fullPath = op.parent + op.name
                 when (val walk = resolveTarget(root, op.parent, authoredByPath, deferredAuthored)) {
                     is TargetResolution.Deferred -> {
                         deferredByMount.getOrPut(walk.mount) { ArrayList() } += op.replacePathPrefix(walk.mountPath, emptyList())
-                        recordDeferredAuthored(op.parent, op.name, deferredAuthored, deferredOcc)
+                        deferredAuthored += fullPath
                     }
                     TargetResolution.Missing -> if (op.parent.isNotEmpty()) droppedPaths += formatOverridePath(op.parent)
                     is TargetResolution.Found -> {
                         val parentNode = walk.node
-                        val seg = allocateSegmentForParent(parentNode, op.name, usedOccByParent)
-                        val child = reconcileAuthoredChild(root, parentNode, existing, op, unlinkedNodes, movedNodes)
+                        val existing = parentNode.child(op.name)
+                        val child = when {
+                            existing != null && !existing.isImported -> existing
+                            existing != null -> throw IllegalStateException("Sibling conflict on '${parentNode.name}' for '${op.name}'")
+                            else -> parentNode.create(op.name)
+                        }
                         applyAuthoredPlacement(child, op)
                         keptAuthoredByParent.getOrPut(parentNode) { ArrayList() } += child
-                        authoredByPath[op.parent + seg] = child
+                        authoredByPath[fullPath] = child
                     }
                 }
                 continue
@@ -300,13 +274,10 @@ internal object SceneTreeData {
             }
         }
 
-        if (unlinkedNodes.isNotEmpty() || keptAuthoredByParent.isNotEmpty()) {
-            val failures = SceneFailures()
+        if (keptAuthoredByParent.isNotEmpty()) {
             root.scene.mutate {
-                for (orphan in unlinkedNodes) if (!orphan.isRemoved) orphan.removeInternal(failures)
                 for ((parent, ordered) in keptAuthoredByParent) parent.orderReconciledChildren(ordered)
             }
-            failures.throwIfAny()
         }
 
         reconcileSubtree(root, isRoot = true, patches = patches, deferredByMount = deferredByMount, syncOnly = syncOnly)
@@ -325,7 +296,7 @@ internal object SceneTreeData {
     ) {
         if (node.isRemoved) return
         val patch = patches[node]
-        if (!isRoot && node.createdId == null) {
+        if (!isRoot && node.isImported) {
             applyNodePlacement(
                 node = node,
                 pose = if (patch?.hasPose == true) patch.pose else null,
@@ -365,9 +336,8 @@ internal object SceneTreeData {
         val pending = owner.unresolvedOps ?: return emptyList()
         val remaining = ArrayList<PrefabOp>()
         val droppedPaths = ArrayList<String>()
-        val authoredByPath = HashMap<List<ScenePathSegment>, SceneObject>().apply { put(emptyList(), owner) }
-        val deferredAuthored = HashSet<List<ScenePathSegment>>()
-        val deferredOcc = HashMap<List<ScenePathSegment>, MutableMap<String, MutableSet<Int>>>()
+        val authoredByPath = HashMap<List<String>, SceneObject>().apply { put(emptyList(), owner) }
+        val deferredAuthored = HashSet<List<String>>()
         var nextIndex = 0
         try {
             while (nextIndex < pending.size) {
@@ -377,7 +347,7 @@ internal object SceneTreeData {
                     is TargetResolution.Deferred -> {
                         if (walk.mount === owner) remaining += op
                         else walk.mount.unresolvedOps = walk.mount.unresolvedOps.orEmpty() + op.replacePathPrefix(walk.mountPath, emptyList())
-                        if (op is PrefabOp.AddNode) recordDeferredAuthored(targetPath, op.name, deferredAuthored, deferredOcc)
+                        if (op is PrefabOp.AddNode) deferredAuthored += targetPath + op.name
                     }
                     TargetResolution.Missing -> {
                         if (owner.sourceReady) droppedPaths += formatOverridePath(targetPath) else remaining += op
@@ -398,15 +368,15 @@ internal object SceneTreeData {
         target: SceneObject,
         op: PrefabOp,
         syncOnly: Boolean,
-        authoredByPath: MutableMap<List<ScenePathSegment>, SceneObject>,
+        authoredByPath: MutableMap<List<String>, SceneObject>,
     ) {
         when (op) {
             is PrefabOp.AddNode -> {
                 if (op.name.isBlank()) return
-                val child = target.scene.resolve(SceneAddress(op.id))?.takeIf { it.parent === target }
-                    ?: target.create(PrefabOpApplier.uniqueChildName(target, op.name), op.id)
+                val child = target.child(op.name)?.takeUnless { it.isImported }
+                    ?: target.create(PrefabOpApplier.uniqueChildName(target, op.name))
                 applyAuthoredPlacement(child, op)
-                authoredByPath[op.parent + ScenePathSegment(child.name)] = child
+                authoredByPath[op.parent + child.name] = child
             }
             is PrefabOp.SetPose -> readPose(op.pose)?.let { applyNodePlacement(target, it, enabled = null, clearPoseIfMissing = false) }
             is PrefabOp.SetEnabled -> target.enabled = op.enabled
@@ -425,47 +395,6 @@ internal object SceneTreeData {
         }
     }
 
-    private fun reconcileAuthoredChild(
-        root: SceneObject,
-        parentNode: SceneObject,
-        existing: SceneObject?,
-        spec: PrefabOp.AddNode,
-        unlinkedNodes: MutableSet<SceneObject>,
-        movedNodes: MutableSet<SceneObject>,
-    ): SceneObject {
-        lateinit var child: SceneObject
-        root.scene.mutate {
-            val conflict = parentNode.children.firstOrNull { it !== existing && it.name == spec.name }
-            if (conflict != null) {
-                if (conflict.createdId != null) {
-                    conflict.unlinkForReconciliation()
-                    unlinkedNodes += conflict
-                } else {
-                    throw IllegalStateException("Sibling conflict on '${parentNode.name}' for '${spec.name}'")
-                }
-            }
-            child = if (existing == null) {
-                root.scene.createObject(parentNode, spec.name, spec.id).also { it.linkReconciled(parentNode, spec.name) }
-            } else {
-                if (existing.parent !== parentNode || existing.name != spec.name || existing in unlinkedNodes) {
-                    if (existing !in unlinkedNodes) existing.unlinkForReconciliation()
-                    unlinkedNodes.remove(existing)
-                    existing.linkReconciled(parentNode, spec.name)
-                    movedNodes += existing
-                }
-                existing
-            }
-        }
-        if (child in movedNodes) {
-            root.scene.mutate {
-                val failures = SceneFailures()
-                child.refreshActivity(failures)
-                failures.throwIfAny()
-            }
-        }
-        return child
-    }
-
     private fun applyAuthoredPlacement(node: SceneObject, op: PrefabOp.AddNode) {
         applyNodePlacement(node, op.pose?.let(::readPose), op.enabled, clearPoseIfMissing = true)
         val source = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
@@ -479,16 +408,16 @@ internal object SceneTreeData {
 
     private fun resolveTarget(
         root: SceneObject,
-        path: List<ScenePathSegment>,
-        authoredByPath: Map<List<ScenePathSegment>, SceneObject>,
-        deferredAuthoredPaths: Set<List<ScenePathSegment>>,
+        path: List<String>,
+        authoredByPath: Map<List<String>, SceneObject>,
+        deferredAuthoredPaths: Set<List<String>>,
     ): TargetResolution {
         var current = root
         var lastMount: SceneObject? = if (root.sceneSource != null && !root.sourceReady) root else null
         var lastMountLen = 0
         for (i in path.indices) {
             val prefix = path.subList(0, i + 1)
-            val next = authoredByPath[prefix] ?: current.resolveChild(path[i])
+            val next = authoredByPath[prefix] ?: current.child(path[i])
             if (next == null) {
                 return when {
                     prefix in deferredAuthoredPaths && lastMount != null -> TargetResolution.Deferred(lastMount, path.subList(0, lastMountLen))
@@ -506,67 +435,16 @@ internal object SceneTreeData {
         return TargetResolution.Found(current)
     }
 
-    private fun allocateSegmentForParent(
-        parent: SceneObject,
-        name: String,
-        cache: IdentityHashMap<SceneObject, MutableMap<String, MutableSet<Int>>>,
-    ): ScenePathSegment {
-        val usedByName = cache.getOrPut(parent) {
-            HashMap<String, MutableSet<Int>>().also { map ->
-                for (child in parent.children) {
-                    if (child.createdId == null) {
-                        child.importedOccurrence?.let { occ -> map.getOrPut(child.name) { HashSet() }.add(occ) }
-                    }
-                }
-            }
-        }
-        return allocateAuthoredSegment(name, usedByName)
-    }
-
-    private fun allocateAuthoredSegment(name: String, usedByName: MutableMap<String, MutableSet<Int>>): ScenePathSegment {
-        val used = usedByName.getOrPut(name) { HashSet() }
-        var occ = 1
-        while (!used.add(occ)) occ++
-        return ScenePathSegment(name, occ)
-    }
-
-    private fun recordDeferredAuthored(
-        parentPath: List<ScenePathSegment>,
-        name: String,
-        deferredAuthoredPaths: MutableSet<List<ScenePathSegment>>,
-        deferredOcc: MutableMap<List<ScenePathSegment>, MutableMap<String, MutableSet<Int>>>,
-    ) {
-        deferredAuthoredPaths += parentPath + allocateAuthoredSegment(name, deferredOcc.getOrPut(parentPath) { HashMap() })
-    }
-
     private fun filterOpForSync(op: PrefabOp, syncOnly: Boolean): PrefabOp? =
         if (syncOnly && op is PrefabOp.SetComponent) {
             SceneComponentData.forNetwork(op.component)?.let { op.copy(component = it) }
         } else op
 
-    private fun unlinkSurvivorsUnderPrunedAncestors(
-        node: SceneObject,
-        incomingIds: Set<UUID>,
-        unlinkedNodes: MutableSet<SceneObject>,
-        ancestorPruned: Boolean,
-    ) {
+    private fun prune(node: SceneObject, prefix: List<String>, incomingPaths: Set<List<String>>, failures: SceneFailures) {
         for (child in node.children.toList()) {
-            val id = child.createdId
-            val childPruned = ancestorPruned || (id != null && id !in incomingIds)
-            if (ancestorPruned && id != null && id in incomingIds) {
-                child.unlinkForReconciliation()
-                unlinkedNodes += child
-                unlinkSurvivorsUnderPrunedAncestors(child, incomingIds, unlinkedNodes, ancestorPruned = false)
-            } else {
-                unlinkSurvivorsUnderPrunedAncestors(child, incomingIds, unlinkedNodes, childPruned)
-            }
-        }
-    }
-
-    private fun prune(node: SceneObject, incomingIds: Set<UUID>, failures: SceneFailures) {
-        for (child in node.children.toList()) {
-            if (child.createdId != null && child.createdId !in incomingIds) child.removeInternal(failures)
-            else prune(child, incomingIds, failures)
+            val childPath = prefix + child.name
+            if (!child.isImported && childPath !in incomingPaths) child.removeInternal(failures)
+            else prune(child, childPath, incomingPaths, failures)
         }
     }
 
@@ -578,8 +456,7 @@ internal object SceneTreeData {
         )
     }
 
-    internal fun formatOverridePath(path: List<ScenePathSegment>): String =
-        path.joinToString("/") { seg -> if (seg.occurrence == 1) seg.name else "${seg.name}#${seg.occurrence}" }
+    internal fun formatOverridePath(path: List<String>): String = path.joinToString("/")
 
     fun writePose(transform: TrsTransformF): CompoundTag =
         NBTFormat.omittingDefaults.serialize(SceneTransformSerializer, transform) as CompoundTag

@@ -229,7 +229,7 @@ class TransferWorldSceneBranchPacket(
     val operationId: @Serializable(ForUuid::class) UUID,
     val sourceEntityId: Int,
     val sourceEntityUuid: @Serializable(ForUuid::class) UUID,
-    val branchId: @Serializable(ForUuid::class) UUID,
+    val branchAddress: SceneAddress,
     val targetEntityId: Int,
     val targetEntityUuid: @Serializable(ForUuid::class) UUID,
     val targetParent: SceneAddress,
@@ -242,14 +242,14 @@ class TransferWorldSceneBranchPacket(
         val target =
             level.worldObject(targetEntityId)?.takeIf { !it.isRemoved && it.uuid == targetEntityUuid } ?: return
         if (source === target) return
-        val outcome = WorldSceneUndo.transfer(player, operationId, source, branchId, target, targetParent) ?: return
+        val outcome = WorldSceneUndo.transfer(player, operationId, source, branchAddress, target, targetParent) ?: return
         WorldBranchOpResultPacket(
             operationId = operationId,
             kind = outcome.kind,
             sourceEntityId = outcome.sourceEntityId,
             targetEntityId = outcome.targetEntityId,
             targetEntityUuid = outcome.targetEntityUuid,
-            selectedBranchId = outcome.selectedBranchId,
+            selectedBranch = outcome.selectedBranch,
             recordHistory = true,
         ).send(player)
     }
@@ -262,20 +262,20 @@ class ExtractWorldSceneBranchPacket(
     val operationId: @Serializable(ForUuid::class) UUID,
     val sourceEntityId: Int,
     val sourceEntityUuid: @Serializable(ForUuid::class) UUID,
-    val branchId: @Serializable(ForUuid::class) UUID,
+    val branchAddress: SceneAddress,
 ) : HollowPacket {
     override fun handle(player: Player) {
         if (player !is ServerPlayer || !player.canEditEntities()) return
         val source = player.level().worldObject(sourceEntityId)?.takeIf { !it.isRemoved && it.uuid == sourceEntityUuid }
             ?: return
-        val outcome = WorldSceneUndo.extract(player, operationId, source, branchId) ?: return
+        val outcome = WorldSceneUndo.extract(player, operationId, source, branchAddress) ?: return
         WorldBranchOpResultPacket(
             operationId = operationId,
             kind = outcome.kind,
             sourceEntityId = outcome.sourceEntityId,
             targetEntityId = outcome.targetEntityId,
             targetEntityUuid = outcome.targetEntityUuid,
-            selectedBranchId = outcome.selectedBranchId,
+            selectedBranch = outcome.selectedBranch,
             selectExtractedEntity = true,
             recordHistory = true,
         ).send(player)
@@ -298,7 +298,7 @@ class UndoWorldBranchOpPacket(
             sourceEntityId = outcome.sourceEntityId,
             targetEntityId = outcome.targetEntityId,
             targetEntityUuid = outcome.targetEntityUuid,
-            selectedBranchId = outcome.selectedBranchId,
+            selectedBranch = outcome.selectedBranch,
             selectExtractedEntity = outcome.kind == WorldBranchOpKind.EXTRACT && redo,
             recordHistory = false,
         ).send(player)
@@ -313,7 +313,7 @@ class WorldBranchOpResultPacket(
     val sourceEntityId: Int,
     val targetEntityId: Int,
     val targetEntityUuid: @Serializable(ForUuid::class) UUID,
-    val selectedBranchId: @Serializable(ForUuid::class) UUID? = null,
+    val selectedBranch: SceneAddress? = null,
     val selectExtractedEntity: Boolean = false,
     val recordHistory: Boolean = true,
 ) : HollowPacket {
@@ -354,7 +354,7 @@ class DuplicateWorldObjectPacket(val entityId: Int) : HollowPacket {
         if (tag.contains("HollowEngine", Tag.TAG_COMPOUND.toInt())) {
             val engineTag = tag.getCompound("HollowEngine")
             if (engineTag.contains("scene", Tag.TAG_COMPOUND.toInt())) {
-                SceneWorldData.duplicate(engineTag.getCompound("scene"), copyUuid)
+                SceneWorldData.duplicate(engineTag.getCompound("scene"))
             }
         }
         val copy = EntityType.create(tag, level).orElse(null) as? WorldObjectEntity ?: return null

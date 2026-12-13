@@ -3,19 +3,17 @@ package ru.hollowhorizon.hollowengine.client.vfx
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
-import ru.hollowhorizon.hollowengine.common.scene.ComponentLifecycle
+import ru.hollowhorizon.hollowengine.client.vfx.render.*
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.extension
 import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.*
-import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
-import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
-import ru.hollowhorizon.hollowengine.common.vfx.keyString
-import java.util.UUID
+import ru.hollowhorizon.hollowengine.common.vfx.*
+import java.util.*
 import kotlin.math.sqrt
 
 /**
@@ -72,14 +70,12 @@ internal object VfxSpace {
     }
 }
 
-/** Standalone runtime [ComponentLifecycle] for any [VfxNodeSpec] attached directly to any [SceneObject].*/
+/** Client runtime behavior driven by a [VfxNodeSpec] component on a [SceneObject]. */
 abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
     val owner: SceneObject,
     val componentId: UUID,
-    initialSpec: S,
-) : ComponentLifecycle, Renderable {
-    var spec: S = initialSpec
-        protected set
+    val spec: S,
+) : Renderable {
 
     val key: String = owner.address.keyString()
 
@@ -112,7 +108,10 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
 
     val isNodeActive: Boolean
         get() {
-            if (!active || owner.isRemoved || owner.scene.isClosed || !owner.isVisible || !owner.componentEnabled(componentId)) {
+            if (!active || owner.isRemoved || owner.scene.isClosed || !owner.isVisible || !owner.componentEnabled(
+                    componentId
+                )
+            ) {
                 return false
             }
             val parent = parentEmitter ?: return owner.isActive
@@ -124,7 +123,7 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
     open val isIdle: Boolean get() = true
     open val readsLight: Boolean get() = false
 
-    override fun activate() {
+    open fun activate() {
         active = true
         val host = owner.scene.extension(::SceneVfxEffects)
         runtime = host
@@ -134,41 +133,37 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
         ensureBound()
     }
 
-    @Suppress("UNCHECKED_CAST")
-    override fun change(value: Any) {
-        val next = value as? S ?: return
-        if (next == spec) return
-        val previous = spec
-        spec = next
+    internal fun onSpecChanged(paths: Set<SchemaPath>?) {
         if (!active) return
-        if (!requiresFullRebind(previous, next)) {
-            onParametersChanged(previous, next)
+        val nextSources = spec.expressions().filter { it.isNotBlank() }.distinct()
+        val expressionsChanged = nextSources != compiledSources
+        if (!expressionsChanged && !requiresFullRebind(paths)) {
+            onParametersChanged()
             return
         }
-        compileExpressions(next)
+        compileExpressions(spec)
         bound = false
         ensureBound()
         runtime?.markTopologyDirty()
     }
 
     /**
-     * Whether transitioning from [previous] to [next] requires a full [onBind],
+     * Whether a schema edit touching [paths] (or null when refreshed from a blueprint) requires a full [onBind],
      * or can refresh samplers in-place via [onParametersChanged] without resetting runtime state.
      */
-    protected open fun requiresFullRebind(previous: S, next: S): Boolean =
-        previous.expressions() != next.expressions()
+    protected open fun requiresFullRebind(paths: Set<SchemaPath>?): Boolean = false
 
     /** Refreshes samplers/parameters in-place when [requiresFullRebind] returns false. */
-    protected open fun onParametersChanged(previous: S, next: S) = onBind()
+    protected open fun onParametersChanged() = onBind()
 
-    override fun suspend() {
+    open fun suspend() {
         active = false
         pause()
         if (rendersDraws) SceneRenderables.unregister(owner, componentId)
         owner.scene.extensionOrNull<SceneVfxEffects>()?.onBehaviorSuspended(this)
     }
 
-    override fun remove() {
+    open fun remove() {
         active = false
         if (rendersDraws) SceneRenderables.unregister(owner, componentId)
         owner.scene.extensionOrNull<SceneVfxEffects>()?.unregister(this)
@@ -325,17 +320,59 @@ internal fun isEnabledUpTo(node: SceneObject, ancestor: SceneObject): Boolean {
     return false
 }
 
+internal object ClientVfxBridge : VfxClientBridge {
+    fun install() {
+        if (VfxNodeSpec.clientBridge == null) VfxNodeSpec.clientBridge = this
+    }
+
+    fun createBehavior(owner: SceneObject, id: UUID, spec: VfxNodeSpec): VfxBehaviorComponent<*>? = when (spec) {
+        is VfxEmitterSpec -> VfxEmitter(owner, id, spec)
+        is VfxPlaneSpec -> VfxPrimitiveNode(owner, id, spec)
+        is VfxMeshSpec -> VfxPrimitiveNode(owner, id, spec)
+        is VfxModelSpec -> VfxModelNode(owner, id, spec)
+        is VfxTrailSpec -> VfxTrailRenderer(owner, id, spec)
+        is VfxBeamSpec -> VfxBeamRenderer(owner, id, spec)
+        is VfxDecalSpec -> VfxDecalNode(owner, id, spec)
+        is VfxSoundSpec -> VfxSoundNode(owner, id, spec)
+        is VfxPostEffectSpec -> VfxPostEffectNode(owner, id, spec)
+        is VfxCameraShakeSpec -> VfxCameraShake(owner, id, spec)
+        is VfxSkySpec -> VfxSkyNode(owner, id, spec)
+        else -> null
+    }
+
+    override fun onEnable(spec: VfxNodeSpec) {
+        val node = spec.owner as? SceneObject ?: return
+        val existing = spec.clientRuntime as? VfxBehaviorComponent<*>
+        val behavior =
+            existing ?: createBehavior(node, spec.componentId, spec)?.also { spec.clientRuntime = it } ?: return
+        behavior.activate()
+    }
+
+    override fun onChanged(spec: VfxNodeSpec, paths: Set<SchemaPath>) {
+        (spec.clientRuntime as? VfxBehaviorComponent<*>)?.onSpecChanged(paths)
+    }
+
+    override fun onDisable(spec: VfxNodeSpec) {
+        (spec.clientRuntime as? VfxBehaviorComponent<*>)?.suspend()
+    }
+
+    override fun onDestroy(spec: VfxNodeSpec) {
+        val behavior = spec.clientRuntime as? VfxBehaviorComponent<*> ?: return
+        spec.clientRuntime = null
+        behavior.remove()
+    }
+}
+
 internal fun SceneObject.vfxBehavior(): VfxBehaviorComponent<*>? {
     if (isRemoved) return null
     if (isTemplate) {
         var cursor = physicalParent
         while (cursor != null && cursor.isTemplate) cursor = cursor.physicalParent
-        val binding = cursor?.let(VfxBranch::settingsBinding) ?: return null
-        val emitter = cursor.componentLifecycle(binding) as? VfxEmitter ?: return null
+        val emitterSpec = cursor?.let(VfxBranch::settings) as? VfxEmitterSpec ?: return null
+        val emitter = emitterSpec.clientRuntime as? VfxEmitter ?: return null
         return emitter.findBlueprint(this)
     }
-    val binding = VfxBranch.settingsBinding(this) ?: return null
-    return componentLifecycle(binding) as? VfxBehaviorComponent<*>
+    return VfxBranch.settings(this)?.clientRuntime as? VfxBehaviorComponent<*>
 }
 
 internal fun SceneObject.vfxEmitter(): VfxEmitter? = vfxBehavior() as? VfxEmitter

@@ -1,7 +1,11 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
-import ru.hollowhorizon.hollowengine.api.SchemaType
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.Local
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
+import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
 /** A fresh id for repeatable modules such as forces; readable because it appears in curve property ids. */
@@ -20,16 +24,43 @@ data class VfxTransform(
     }
 }
 
+/** Client-side hook installed once on the physical client so common VFX components stay server-safe. */
+internal interface VfxClientBridge {
+    fun onEnable(spec: VfxNodeSpec)
+    fun onChanged(spec: VfxNodeSpec, paths: Set<SchemaPath>)
+    fun onDisable(spec: VfxNodeSpec)
+    fun onDestroy(spec: VfxNodeSpec)
+}
+
 /**
- * One effect component attached to a [ru.hollowhorizon.hollowengine.common.scene.SceneObject].
- *
- * Concrete specs are registered as regular `@Registerable` / `@Syncable` components in
- * [ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry].
+ * Base [Component] for all VFX nodes attached to a [ru.hollowhorizon.hollowengine.common.scene.SceneObject].
  */
-@Serializable
-abstract class VfxNodeSpec {
+abstract class VfxNodeSpec : Component() {
+    @Local
+    internal var clientRuntime: Any? = null
+
+    override fun onEnable() {
+        clientBridge?.onEnable(this)
+    }
+
+    override fun onChanged(paths: Set<SchemaPath>) {
+        clientBridge?.onChanged(this, paths)
+    }
+
+    override fun onDisable() {
+        clientBridge?.onDisable(this)
+    }
+
+    override fun onDestroy() {
+        clientBridge?.onDestroy(this)
+    }
+
     /** Every expression this node evaluates. */
     open fun expressions(): List<String> = emptyList()
+
+    companion object {
+        internal var clientBridge: VfxClientBridge? = null
+    }
 }
 
 /**
@@ -38,9 +69,10 @@ abstract class VfxNodeSpec {
  */
 interface VfxParticleRendererSpec {
     /** What the node gives each particle it draws; a node drawing itself does not read it. */
-    val particle: VfxAppearance
+    var particle: VfxAppearance
 
-    fun withParticle(particle: VfxAppearance): VfxNodeSpec
+    fun withParticle(particle: VfxAppearance): VfxNodeSpec =
+        (this as VfxNodeSpec).edited { (this as VfxParticleRendererSpec).particle = particle }
 }
 
 /**

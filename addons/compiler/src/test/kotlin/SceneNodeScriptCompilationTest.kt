@@ -82,7 +82,7 @@ class SceneNodeScriptCompilationTest {
                     @Local val root = serverScene.create("example")
                     @Local val sound = Sound()
                     @Local val id = root.attach(sound)
-                    root.setComponent(id, sound.copy(autoPlay = false))
+                    sound.autoPlay = false
                     @Local val copy = serverScene.create("copy")
                     ScenePrefab.capture(root).applyTo(copy)
                     onStop {

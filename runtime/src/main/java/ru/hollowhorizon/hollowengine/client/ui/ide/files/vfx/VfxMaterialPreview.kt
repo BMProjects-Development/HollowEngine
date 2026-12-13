@@ -7,6 +7,8 @@ import ru.hollowhorizon.hollowengine.client.ui.Box
 import ru.hollowhorizon.hollowengine.client.ui.Modifier
 import ru.hollowhorizon.hollowengine.client.ui.drawBehind
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
+import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 /**
@@ -71,8 +73,8 @@ internal fun VfxMaterialPreview(state: VfxInspectorState, surface: VfxSurfaceSpe
 
 /** The node the preview draws: [surface] alone, facing the camera where needed. */
 private fun previewSpec(surface: VfxSurfaceSpec): VfxNodeSpec = when (surface) {
-    is VfxMeshSpec -> surface
-    is VfxPlaneSpec -> surface.copy(facing = VfxFacing.CAMERA)
+    is VfxMeshSpec -> surface.cloneConfig()
+    is VfxPlaneSpec -> surface.edited { facing = VfxFacing.CAMERA }
     else -> VfxPlaneSpec(material = surface.material, tint = surface.tint)
 }
 

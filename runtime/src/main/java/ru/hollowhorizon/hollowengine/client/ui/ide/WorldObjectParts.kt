@@ -14,7 +14,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
@@ -92,7 +92,7 @@ internal object WorldObjectParts {
 
     fun visibleComponents(node: SceneObject): List<Map.Entry<UUID, Any>> =
         node.components.entries.filterNot { (_, value) ->
-            value is ModelArmature || ComponentDescriptorRegistry.descriptorOrNull(value::class)?.serializer?.descriptor?.let(
+            value is ModelArmature || ComponentRegistry.ofOrNull(value::class)?.codec?.descriptor?.let(
                 ComponentLabels::isHidden
             ) == true
         }

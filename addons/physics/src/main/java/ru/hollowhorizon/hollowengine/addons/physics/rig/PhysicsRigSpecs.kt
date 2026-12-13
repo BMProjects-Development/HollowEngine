@@ -4,15 +4,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorBone
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidgets
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
-import ru.hollowhorizon.hollowengine.common.scene.Requires
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.math.abs
 
@@ -55,34 +49,33 @@ data class BodyCollision(
  */
 @Registerable
 @Syncable
-@Serializable
 @SerialName(RigidBody.TYPE_ID)
-data class RigidBody(
+class RigidBody(
     @EditorWidget(EditorWidgets.COLLIDERS)
     @EditorName("$LANG.body.colliders")
     @EditorDescription("$LANG.body.colliders.hint")
-    val colliders: List<String> = emptyList(),
+    var colliders: List<String> = emptyList(),
     @EditorName("$LANG.body.density")
     @EditorDescription("$LANG.body.density.hint")
-    val density: Float = 1050f,
+    var density: Float = 1050f,
     @EditorName("$LANG.body.linear_damping")
     @EditorDescription("$LANG.body.linear_damping.hint")
-    val linearDamping: Float = 0.05f,
+    var linearDamping: Float = 0.05f,
     @EditorName("$LANG.body.angular_damping")
     @EditorDescription("$LANG.body.angular_damping.hint")
-    val angularDamping: Float = 0.15f,
+    var angularDamping: Float = 0.15f,
     @EditorName("$LANG.body.gravity")
     @EditorDescription("$LANG.body.gravity.hint")
-    val gravityFactor: Float = 1f,
+    var gravityFactor: Float = 1f,
     @EditorName("$LANG.body.friction")
     @EditorDescription("$LANG.body.friction.hint")
-    val friction: Float = 0.6f,
+    var friction: Float = 0.6f,
     @EditorName("$LANG.body.restitution")
     @EditorDescription("$LANG.body.restitution.hint")
-    val restitution: Float = 0f,
+    var restitution: Float = 0f,
     @EditorName("$LANG.body.collision")
-    val collision: BodyCollision = BodyCollision(),
-) {
+    var collision: BodyCollision = BodyCollision(),
+) : Component() {
     /** The colliders of [bone] this body is made of: those it names, or every one when it names none. */
     fun partsOn(bone: List<Any>): List<Collider> =
         bone.filterIsInstance<Collider>().filter { colliders.isEmpty() || it.id in colliders }
@@ -151,18 +144,21 @@ data class JointLimits(
 @Registerable
 @Syncable
 @Requires(RigidBody::class)
-@Serializable
 @SerialName(Joint.TYPE_ID)
-data class Joint(
-    @EditorName("$LANG.joint.parent")
-    @EditorDescription("$LANG.joint.parent.hint")
-    val parent: SceneAddress? = null,
+class Joint(
+    parent: SceneAddress? = null,
     @EditorName("$LANG.joint.limits")
-    val limits: JointLimits = JointLimits(),
+    var limits: JointLimits = JointLimits(),
     @EditorName("$LANG.joint.pivot")
     @EditorDescription("$LANG.joint.pivot.hint")
-    val pivot: RigVector = RigVector.ZERO,
-) {
+    var pivot: RigVector = RigVector.ZERO,
+) : Component() {
+    @EditorName("$LANG.joint.parent")
+    @EditorDescription("$LANG.joint.parent.hint")
+    var parent: SceneObject? by nodeRef(parent)
+
+    val parentAddress: SceneAddress? get() = refAddress("parent")
+
     companion object {
         const val TYPE_ID = "hollowengine:physics/joint"
     }

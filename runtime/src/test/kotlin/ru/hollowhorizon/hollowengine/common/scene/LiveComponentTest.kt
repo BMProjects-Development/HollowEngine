@@ -8,11 +8,12 @@ import ru.hollowhorizon.hollowengine.api.Persistent
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.api.schema.schema
 import ru.hollowhorizon.hollowengine.common.animation.*
-import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.models.ComponentFields
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.test.*
 
@@ -42,11 +43,41 @@ class LiveComponentTest {
         }
     }
 
+    abstract class BaseProps : Component() {
+        @Syncable var offset: Vec3f = Vec3f.ZERO
+    }
+
+    @Registerable
+    @SerialName("test:sided_beacon")
+    @Runtime(ClientBeacon::class, LogicalSide.CLIENT)
+    open class Beacon : BaseProps() {
+        @Syncable var radius: Float = 1f
+        @Syncable var target: SceneObject? by nodeRef()
+        @Syncable var merchant: Merchant? by componentRef()
+        @Persistent var extra: CompoundTag = CompoundTag()
+        @Local val changedKeys = mutableListOf<String>()
+
+        override fun onChanged(paths: Set<SchemaPath>) {
+            changedKeys += paths.mapNotNull { it.rootField?.key }
+        }
+    }
+
+    class ClientBeacon : Beacon() {
+        var clientFlag = true
+    }
+
     @BeforeTest
-    fun register() { ComponentDescriptorRegistry.registerAnnotated(Merchant::class.java) }
+    fun register() {
+        ComponentRegistry.registerAnnotated(Merchant::class.java)
+        ComponentRegistry.registerAnnotated(Beacon::class.java)
+    }
 
     @AfterTest
-    fun unregister() { ComponentDescriptorRegistry.unregisterDescriptor("test:merchant".rl) }
+    fun unregister() {
+        ComponentRegistry.unregister("test:merchant".rl)
+        ComponentRegistry.unregister("test:sided_beacon".rl)
+        ComponentRegistry.unregisterRuntime(Beacon::class.java)
+    }
 
     @Test
     fun createsOwnedInstanceAndSelectsFields() {
@@ -113,7 +144,7 @@ class LiveComponentTest {
             assertEquals(30, (restored.component(b.componentId) as Merchant).money)
             val deferred = SceneComponentData.forNetwork(SceneComponentData.write(owner).getCompound(a.componentId.toString()))
             assertFalse(assertNotNull(deferred).contains("state"))
-            assertTrue(deferred.getCompound("data").isEmpty)
+            assertEquals(setOf("visible"), deferred.getCompound("data").allKeys)
             val sync = SceneComponentData.write(owner, true)
             assertEquals(setOf("visible"), sync.getCompound(a.componentId.toString()).getCompound("data").allKeys)
             result.money = 42
@@ -223,6 +254,54 @@ class LiveComponentTest {
             assertEquals(5, reloaded.stock.getValue("food").single().count)
             owner.detach(merchant.componentId)
             assertFailsWith<IllegalStateException> { merchant.items.add("third") }
+        }
+    }
+
+    @Test
+    fun runtimeSubclassInheritanceRefsAndSerializableFieldsWork() {
+        Scene(object : SceneContext { override val side = LogicalSide.CLIENT }).use { clientScene ->
+            val root = clientScene.create("root")
+            val other = root.create("other")
+            val merchant = other.addComponent<Merchant>()
+            val beacon = root.addComponent<Beacon>()
+
+            assertIs<ClientBeacon>(beacon)
+            assertTrue(beacon.clientFlag)
+            assertSame(beacon, root.componentOfType<Beacon>())
+
+            beacon.offset = Vec3f(1f, 2f, 3f)
+            beacon.radius = 5f
+            beacon.target = other
+            beacon.merchant = merchant
+            assertSame(other, beacon.target)
+            assertSame(merchant, beacon.merchant)
+            assertEquals(listOf("offset", "radius", "target", "merchant"), beacon.changedKeys)
+
+            val savedSync = beacon.schema().syncCodec.save(beacon)
+            val restored = Beacon()
+            restored.schema().syncCodec.restore(restored, savedSync)
+            assertEquals(Vec3f(1f, 2f, 3f), restored.offset)
+            assertEquals(5f, restored.radius)
+
+            val mirror = root.create("mirror")
+            val attachedId = mirror.attach(restored)
+            val liveMirror = assertIs<ClientBeacon>(mirror.component(attachedId))
+            assertSame(other, liveMirror.target)
+            assertSame(merchant, liveMirror.merchant)
+
+            other.remove()
+            assertNull(beacon.target)
+            assertNull(beacon.merchant)
+        }
+
+        Scene(SceneContext.SERVER).use { serverScene ->
+            val beacon = serverScene.create("root").addComponent<Beacon>()
+            assertEquals(Beacon::class, beacon::class)
+            beacon.extra = CompoundTag().apply { putInt("k", 7) }
+            val stateTag = beacon.schema().stateCodec.save(beacon)
+            val restored = Beacon()
+            restored.schema().stateCodec.restore(restored, stateTag)
+            assertEquals(7, restored.extra.getInt("k"))
         }
     }
 }

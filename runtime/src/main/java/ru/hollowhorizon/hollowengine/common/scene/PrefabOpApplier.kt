@@ -44,10 +44,12 @@ internal object PrefabOpApplier {
     fun readComponentResolvingSelf(rawTag: CompoundTag, selfRoot: SceneObject): SceneComponentData.Value? {
         val tag = (rawTag.get("data") as? CompoundTag)?.let {
             rawTag.copy().also { copy ->
-                SceneAddressRewriter.remapSelfAddresses(copy.getCompound("data"), selfRoot.address, emptyMap())
+                SceneAddressRewriter.remapSelfAddresses(copy.getCompound("data"), selfRoot.address)
             }
         } ?: rawTag
-        return runCatching { SceneComponentData.readPrefab(tag, copyPayload = tag === rawTag) }.getOrNull()
+        return runCatching {
+            SceneComponentData.readPrefab(tag, copyPayload = tag === rawTag, side = selfRoot.scene.context.side)
+        }.getOrNull()
     }
 
     /** Mounts a [ScenePrefab] for IDE authoring: `base` as inherited defaults, [prefab.ops] as authored edits. */
@@ -83,45 +85,44 @@ internal object PrefabOpApplier {
         deferMissing: Boolean = false,
     ): List<PrefabDiagnostic> {
         val diagnostics = ArrayList<PrefabDiagnostic>()
-        val createdByPath = HashMap<List<ScenePathSegment>, SceneObject>()
         for ((index, op) in prefab.ops.withIndex()) {
             when (op) {
                 is PrefabOp.AddNode -> {
-                    val parent = resolveOrReport(owner, op.parent, op, index, createdByPath, deferMissing, diagnostics, "Missing parent ${op.parent}")
+                    val parent = resolveOrReport(owner, op.parent, op, index, deferMissing, diagnostics, "Missing parent ${op.parent}")
                         ?: continue
-                    val child = parent.children.firstOrNull { it.createdId == op.id }
-                        ?: parent.create(uniqueChildName(parent, op.name), op.id)
+                    val child = parent.child(op.name)?.takeUnless { it.isImported }
+                        ?: parent.create(uniqueChildName(parent, op.name))
                     op.pose?.let { SceneTreeData.readPose(it)?.let(child.localTransform::set) }
                     child.enabled = op.enabled
                     op.source?.let { child.setSceneSource(SceneSource(it)) }
-                    createdByPath[op.parent + ScenePathSegment(child.name, 1)] = child
                 }
 
                 is PrefabOp.SetPose -> {
-                    val target = resolveOrReport(owner, op.path, op, index, createdByPath, deferMissing, diagnostics) ?: continue
+                    val target = resolveOrReport(owner, op.path, op, index, deferMissing, diagnostics) ?: continue
                     val pose = SceneTreeData.readPose(op.pose) ?: continue
                     target.localTransform.set(pose)
                 }
 
                 is PrefabOp.SetEnabled -> {
-                    val target = resolveOrReport(owner, op.path, op, index, createdByPath, deferMissing, diagnostics) ?: continue
+                    val target = resolveOrReport(owner, op.path, op, index, deferMissing, diagnostics) ?: continue
                     target.enabled = op.enabled
                 }
 
                 is PrefabOp.SetComponent -> {
-                    val target = resolveOrReport(owner, op.path, op, index, createdByPath, deferMissing, diagnostics) ?: continue
+                    val target = resolveOrReport(owner, op.path, op, index, deferMissing, diagnostics) ?: continue
                     val remapped = op.component.copy()
                     (remapped.get("data") as? CompoundTag)?.let { data ->
-                        val childIds = createdByPath.mapNotNull { (p, node) -> node.createdId?.let { p to it } }.toMap()
-                        SceneAddressRewriter.remapSelfAddresses(data, owner.address, childIds)
+                        SceneAddressRewriter.remapSelfAddresses(data, owner.address)
                     }
-                    val value = runCatching { SceneComponentData.readPrefab(remapped, copyPayload = false) }.getOrNull() ?: continue
+                    val value = runCatching {
+                        SceneComponentData.readPrefab(remapped, copyPayload = false, side = target.scene.context.side)
+                    }.getOrNull() ?: continue
                     if (target.accepts(value.data)) SceneComponentData.put(target, op.id, value)
                 }
 
                 is PrefabOp.RemoveComponent -> {
-                    val target = resolveOrReport(owner, op.path, op, index, createdByPath, deferMissing, diagnostics) ?: continue
-                    if (!target.detach(op.id) && !isAwaitingPendingSource(owner, op.path, createdByPath, deferMissing)) {
+                    val target = resolveOrReport(owner, op.path, op, index, deferMissing, diagnostics) ?: continue
+                    if (!target.detach(op.id) && !isAwaitingPendingSource(owner, op.path, deferMissing)) {
                         diagnostics += PrefabDiagnostic(
                             "<editor>",
                             index,
@@ -133,7 +134,7 @@ internal object PrefabOpApplier {
                 }
 
                 is PrefabOp.SetSource -> {
-                    val target = resolveOrReport(owner, op.path, op, index, createdByPath, deferMissing, diagnostics) ?: continue
+                    val target = resolveOrReport(owner, op.path, op, index, deferMissing, diagnostics) ?: continue
                     val nextSource = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
                     if (!target.isSynthetic && (nextSource == null || nextSource == target.sceneSource || !target.hasSourceCycle(nextSource))) {
                         target.setSceneSourceOverride(nextSource)
@@ -154,16 +155,14 @@ internal object PrefabOpApplier {
 
     private fun seedImportedChildren(sceneNode: SceneObject, evalNode: EvaluatedNode) {
         for (child in sceneNode.children) {
-            if (child.createdId != null) continue
-            val occ = child.importedOccurrence ?: continue
-            val seg = ScenePathSegment(child.name, occ)
+            if (!child.isImported) continue
             val next = EvaluatedNode(source = child.defaultSceneSource?.location)
-            for ((cid, comp) in child.persistedComponents()) {
-                SceneComponentData.encode(comp, child.persistedComponentEnabled(cid), syncOnly = false)?.let {
+            for ((cid, comp) in child.persistentComponents()) {
+                SceneComponentData.encode(comp, child.componentEnabled(cid), syncOnly = false)?.let {
                     next.components[cid] = it
                 }
             }
-            evalNode.children[seg] = next
+            evalNode.children[child.name] = next
             if (child.sceneSource == null) seedImportedChildren(child, next)
         }
     }
@@ -175,13 +174,12 @@ internal object PrefabOpApplier {
         for ((id, rawTag) in node.components) {
             val value = readComponentResolvingSelf(rawTag, selfRoot) ?: continue
             if (!SceneComponentData.isUnknown(value.data) && !target.accepts(value.data)) continue
-            if (target.defaultComponentEntry(id)?.let { it.value == value.data && it.enabled == value.enabled } != true) {
+            if (target.defaultComponentEntry(id)?.let { sameComponentConfig(it.value, value.data) && it.enabled == value.enabled } != true) {
                 target.setDefaultComponent(id, value.data, value.enabled)
             }
         }
-        for ((segment, childEval) in node.children) {
-            val child = target.importedChild(segment) ?: target.importModelChild(segment)
-            childEval.authoredId?.let { child.authoredId = it }
+        for ((name, childEval) in node.children) {
+            val child = target.child(name)?.takeIf { it.isImported } ?: target.importChild(name)
             childEval.pose?.let { SceneTreeData.readPose(it)?.let(child.localTransform::set) }
             childEval.enabled?.let { child.enabled = it }
             val nextSource = childEval.source?.let(::SceneSource)
@@ -200,7 +198,6 @@ internal object PrefabOpApplier {
         if (target !== selfRoot) {
             staleNodes.remove(target)
             mount.imported.add(target)
-            target.authoredId = node.authoredId
             val pose = node.pose?.let(SceneTreeData::readPose)
             if (pose != null) target.localTransform.set(pose) else target.localTransform.setIdentity()
             target.enabled = node.enabled ?: true
@@ -208,8 +205,8 @@ internal object PrefabOpApplier {
             target.setDefaultSceneSource(node.source?.let(::SceneSource), node.mountedOps.takeIf { it.isNotEmpty() }?.toList())
         }
 
-        for ((segment, childEval) in node.children) {
-            val child = target.importedChild(segment) ?: target.importModelChild(segment)
+        for ((name, childEval) in node.children) {
+            val child = target.child(name)?.takeIf { it.isImported } ?: target.importChild(name)
             mountNode(child, childEval, selfRoot, mount, staleNodes, staleComponents)
         }
 
@@ -225,16 +222,15 @@ internal object PrefabOpApplier {
 
     private fun resolveOrReport(
         owner: SceneObject,
-        path: List<ScenePathSegment>,
+        path: List<String>,
         op: PrefabOp,
         index: Int,
-        createdByPath: Map<List<ScenePathSegment>, SceneObject>,
         deferMissing: Boolean,
         diagnostics: MutableList<PrefabDiagnostic>,
         message: String = "Missing node $path",
     ): SceneObject? {
-        val node = resolveNode(owner, path, createdByPath)
-        if (node == null && !isAwaitingPendingSource(owner, path, createdByPath, deferMissing)) {
+        val node = owner.resolveRelative(path)
+        if (node == null && !isAwaitingPendingSource(owner, path, deferMissing)) {
             diagnostics += PrefabDiagnostic("<editor>", index, op, PrefabDiagnosticKind.MISSING_TARGET_NODE, message)
         }
         return node
@@ -242,27 +238,16 @@ internal object PrefabOpApplier {
 
     private fun isAwaitingPendingSource(
         owner: SceneObject,
-        path: List<ScenePathSegment>,
-        createdByPath: Map<List<ScenePathSegment>, SceneObject>,
+        path: List<String>,
         deferMissing: Boolean,
     ): Boolean {
         if (deferMissing) return true
         var current: SceneObject = owner
-        for (len in 1..path.size) {
-            val prefix = path.subList(0, len)
-            val next = createdByPath[prefix] ?: current.resolveRelative(listOf(path[len - 1])) ?: return false
+        for (segment in path) {
+            val next = current.child(segment) ?: return false
             if (next.sceneSource != null && !next.sourceReady) return true
             current = next
         }
         return false
-    }
-
-    private fun resolveNode(
-        owner: SceneObject,
-        path: List<ScenePathSegment>,
-        createdByPath: Map<List<ScenePathSegment>, SceneObject>,
-    ): SceneObject? {
-        if (path.isEmpty()) return owner
-        return createdByPath[path] ?: owner.resolveRelative(path)
     }
 }

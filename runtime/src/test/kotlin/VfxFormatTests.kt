@@ -218,7 +218,7 @@ class VfxFormatTests {
 
             val beam = assertNotNull(root.findNamed("Beam"))
             val beamSpec = assertNotNull(VfxBranch.settings(beam) as? VfxBeamSpec)
-            val resolvedTarget = assertNotNull(beamSpec.target?.let { beam.resolveAddress(it) })
+            val resolvedTarget = assertNotNull(beamSpec.target)
             assertEquals("Field", resolvedTarget.name)
 
             val animator = assertNotNull(root.components.values.filterIsInstance<AnimatorComponent>().singleOrNull())
@@ -242,7 +242,7 @@ class VfxFormatTests {
     fun `the seven binary built-in effects load through the resource manager and resolve animation bindings`() {
         val folder = javaClass.classLoader.getResource(EXAMPLES_PATH)?.toURI()?.let(::File)
             ?: error("The example effects are missing from the resources: $EXAMPLES_PATH")
-        val files = folder.listFiles().orEmpty()
+        val files = folder.listFiles { file -> file.isFile && file.name.endsWith(".vfx") }.orEmpty()
         assertEquals(
             setOf(
                 "example.vfx",
@@ -290,9 +290,9 @@ class VfxFormatTests {
                 val id = assertNotNull(AnimationAssets.locationOf(layer.animation))
                 val clip = manager.open(id).use { AnimationFormat.read(it.readBytes()) }
                 assertTrue(clip.nodes.isNotEmpty() || clip.properties.isNotEmpty(), file.name)
-                for (track in clip.nodes) assertNotNull(root.resolveRelative(assertNotNull(track.target).importedPath))
+                for (track in clip.nodes) assertNotNull(root.resolveRelative(assertNotNull(track.target).path))
                 for (track in clip.properties) {
-                    val node = assertNotNull(root.resolveRelative(assertNotNull(track.target).importedPath))
+                    val node = assertNotNull(root.resolveRelative(assertNotNull(track.target).path))
                     val component = assertNotNull(node.component(assertNotNull(track.componentId)))
                     assertNotNull(ComponentFields.read(component, track.property), "$id: ${track.property}")
                 }
@@ -307,12 +307,12 @@ class VfxFormatTests {
             scene.vfxEffects?.update(0.1f)
             if (file.nameWithoutExtension in setOf("lightning", "magic_shield")) {
                 val beams = root.collectAll { VfxBranch.settings(it) as? VfxBeamSpec }
-                val targeted = beams.filter { (_, spec) -> spec.target != null }
+                val targeted = beams.filter { (_, spec) -> spec.targetAddress != null }
                 assertTrue(targeted.isNotEmpty(), "${file.name} expected targeted beam nodes")
                 for ((node, spec) in targeted) {
-                    val targetAddress = checkNotNull(spec.target)
+                    val targetAddress = checkNotNull(spec.targetAddress)
                     assertNotNull(
-                        root.resolveRelative(targetAddress.importedPath) ?: node.resolveAddress(targetAddress),
+                        root.resolveRelative(targetAddress.path) ?: node.resolveAddress(targetAddress),
                         "${file.name} beam ${node.name} could not resolve $targetAddress",
                     )
                 }

@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.set
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
+import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 
@@ -27,12 +28,11 @@ private const val RIG_LANG = "hollowengine.gui.rig_editor.collider"
 @RootOnly
 @RequiresCapability(Entity::class)
 @Syncable
-@Serializable
 @SerialName("hollowengine:entity/colliders")
-data class CollidersComponent(
+class CollidersComponent(
     @EditorDescription("$LANG.overrides.hint")
-    val overrides: Map<String, ColliderOverride> = emptyMap(),
-)
+    var overrides: Map<String, ColliderOverride> = emptyMap(),
+) : Component()
 
 /** One collider's changes; what is left null stays as the rig has it. */
 @Serializable
@@ -69,7 +69,7 @@ internal fun applyOverrides(entity: Entity, placed: List<EntityCollider>): List<
     return placed.mapNotNull { collider ->
         val override = overrides[collider.name] ?: return@mapNotNull collider
         if (override.enabled == false) return@mapNotNull null
-        EntityCollider(collider.name, collider.bone, collider.spec.copy(modes = override.applyTo(collider.spec.modes)), collider.volume)
+        EntityCollider(collider.name, collider.bone, collider.spec.withModes(override.applyTo(collider.spec.modes)), collider.volume)
     }
 }
 
@@ -78,7 +78,7 @@ internal fun effectiveSpecs(entity: Entity, specs: List<Pair<String?, Collider>>
     val overrides = entity.collidersComponent?.overrides.orEmpty()
     return specs.mapNotNull { (_, spec) ->
         val override = overrides[spec.id] ?: return@mapNotNull spec
-        if (override.enabled == false) null else spec.copy(modes = override.applyTo(spec.modes))
+        if (override.enabled == false) null else spec.withModes(override.applyTo(spec.modes))
     }
 }
 

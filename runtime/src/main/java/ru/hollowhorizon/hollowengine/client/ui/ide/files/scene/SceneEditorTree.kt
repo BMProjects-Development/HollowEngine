@@ -14,7 +14,6 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.vfx.*
@@ -123,10 +122,10 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
 private fun visibleTreeComponents(node: SceneObject, isRoot: Boolean): List<Map.Entry<UUID, Any>> {
     val hasVfxSettings = !isRoot && VfxBranch.settingsBinding(node) != null
     val vfxMeshId = if (hasVfxSettings) VfxBranch.meshBinding(node) else null
-    return node.persistedComponents().entries.filterNot { (id, value) ->
-        value is ModelArmature || (hasVfxSettings && (value is VfxNodeSpec || id == vfxMeshId)) || ComponentDescriptorRegistry.descriptorOrNull(
+    return node.persistentComponents().entries.filterNot { (id, value) ->
+        value is ModelArmature || (hasVfxSettings && (value is VfxNodeSpec || id == vfxMeshId)) || ComponentRegistry.ofOrNull(
             value::class
-        )?.serializer?.descriptor?.let(ComponentLabels::isHidden) == true
+        )?.codec?.descriptor?.let(ComponentLabels::isHidden) == true
     }
 }
 
@@ -229,9 +228,8 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
         ) {
             val name = generateSequence(1) { it + 1 }.map { "node_$it" }
                 .first { candidate -> node.children.none { it.name == candidate } }
-            val id = UUID.randomUUID()
             val data = CompoundTag().apply { putString("name", name); putBoolean("enabled", true) }
-            insertBranch(state, node, SceneEdit.Branch(node.address, id, null, data))
+            insertBranch(state, node, SceneEdit.Branch(node.address, name, null, data))
         },
     )
 
@@ -240,8 +238,8 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
             "hollowengine.gui.rig_editor.attach_effect_part".lang,
             mark = UiMenuParts.icon(PartIcons.EFFECT),
             children = vfxNodeDescriptors().map { descriptor ->
-                val label = ComponentLabels.componentName(descriptor.id, descriptor.serializer.descriptor)
-                val icon = ComponentLabels.componentIcon(descriptor.serializer.descriptor) ?: VfxIcons.GROUP
+                val label = ComponentLabels.componentName(descriptor.id, descriptor.codec.descriptor)
+                val icon = ComponentLabels.componentIcon(descriptor.codec.descriptor) ?: VfxIcons.GROUP
                 UiDropdownItem(label, mark = UiMenuParts.icon(icon)) {
                     val spec = runCatching { descriptor.create() as? VfxNodeSpec }.getOrNull() ?: return@UiDropdownItem
                     state.vfxDocument.addChildNode(address, spec)?.let { created ->
@@ -288,12 +286,12 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
     }
 
     if (!isRoot && address != null) {
-        val canEdit = node.createdId != null
+        val canEdit = !node.isImported
         val parent = node.parent?.takeIf { it !== document.root }
         val grand = parent?.parent?.takeIf { it !== document.root }
         val grandSiblings = (grand ?: document.root).children
         val siblings = (parent ?: document.root).children
-        val authoredSiblings = siblings.filter { it.createdId != null }
+        val authoredSiblings = siblings.filter { !it.isImported }
         val authoredIndex = authoredSiblings.indexOf(node)
 
         if (canEdit) {
@@ -335,7 +333,7 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
                     enabled = parent != null && grandSiblings.none { it.name == node.name },
                 ) {
                     val targetParent = parent ?: return@UiDropdownItem
-                    val grandAuthored = grandSiblings.filter { it.createdId != null }
+                    val grandAuthored = grandSiblings.filter { !it.isImported }
                     val at = grandAuthored.indexOf(targetParent).let { if (it >= 0) it + 1 else grandAuthored.size }
                     state.vfxDocument.moveNode(address, grand?.address, at)
                 },
@@ -355,7 +353,7 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
 private fun insertBranch(state: SceneEditorState, owner: SceneObject, edit: SceneEdit.Branch): Boolean {
     if (!state.prefabDocument.edit(edit)) return false
     state.revealNode(if (owner === state.root) null else owner.address)
-    state.selectNode(SceneAddress(edit.id))
+    state.selectNode(edit.target.child(edit.name))
     return true
 }
 
@@ -373,15 +371,15 @@ private fun removeComponent(state: SceneEditorState, owner: SceneObject, compone
 
 private fun removeNode(state: SceneEditorState, node: SceneObject): Boolean {
     val parent = node.parent ?: return false
-    val id = node.createdId ?: return false
-    val edit = SceneEdit.Branch(parent.address, id, node.editBranchData(false), null)
+    if (node.isImported) return false
+    val edit = SceneEdit.Branch(parent.address, node.name, node.editBranchData(false), null)
     if (!state.prefabDocument.edit(edit)) return false
     state.selectNode(if (parent === state.root) null else parent.address)
     return true
 }
 
 private fun canMoveNode(node: SceneObject, targetParent: SceneObject): Boolean {
-    if (node.createdId == null || node.parent == null || node.parent === targetParent) return false
+    if (node.isImported || node.parent == null || node.parent === targetParent) return false
     if (generateSequence(targetParent) { it.parent }.any { it === node }) return false
     return targetParent.children.none { it.name == node.name }
 }
@@ -390,9 +388,10 @@ private fun moveNode(state: SceneEditorState, node: SceneObject, targetParent: S
     if (!canMoveNode(node, targetParent)) return false
     val parentAddress = node.parent?.address ?: return false
     val address = node.address
+    val nextAddress = targetParent.address.child(node.name)
     if (!state.prefabDocument.edit(SceneEdit.Move(address, parentAddress, targetParent.address))) return false
     state.revealNode(if (targetParent === state.root) null else targetParent.address)
-    state.selectNode(address)
+    state.selectNode(nextAddress)
     return true
 }
 
@@ -404,7 +403,7 @@ private fun handleKey(state: SceneEditorState, key: Int, modifiers: Int, repeat:
     if (componentId != null) {
         return !repeat && HollowKeys.DELETE.matches(key, modifiers) && removeComponent(state, node, componentId)
     }
-    val canEdit = node.createdId != null
+    val canEdit = node !== state.root && !node.isImported
     return when {
         !repeat && HollowKeys.DELETE.matches(key, modifiers) && canEdit -> removeNode(state, node)
         HollowKeys.RENAME.matches(key, modifiers) && canEdit -> focusRename(state, selectedAddress).let { true }

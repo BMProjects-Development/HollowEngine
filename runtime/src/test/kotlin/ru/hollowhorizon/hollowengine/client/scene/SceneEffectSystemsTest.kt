@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.scene
 
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
+import ru.hollowhorizon.hollowengine.common.scene.edited
 import org.joml.Matrix4f
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
@@ -13,11 +15,10 @@ import ru.hollowhorizon.hollowengine.client.render.collectDraws
 import ru.hollowhorizon.hollowengine.client.sounds.*
 import ru.hollowhorizon.hollowengine.client.vfx.ActiveSceneVfx
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.scene.addComponent
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
 import ru.hollowhorizon.hollowengine.common.sounds.SoundSource
@@ -32,8 +33,8 @@ class SceneEffectSystemsTest {
         val standalone = ClientSceneContext()
         Scene(standalone).use { scene ->
             val empty = scene.create("empty")
-            val value = Decal(width = 2f)
-            val id = empty.attach(value)
+            val decal = empty.addComponent<Decal> { width = 2f }
+            val id = decal.componentId
             val prefab = ScenePrefab.capture(empty)
             assertEquals(2f, collect(scene, 0f).single().spec.width)
 
@@ -44,10 +45,10 @@ class SceneEffectSystemsTest {
             ).use { model ->
                 val bone = model.sceneRoot.children.single()
                 val modelScene = model.sceneRoot.scene
-                val defaultDecalId = bone.attach(Decal(texture = "hollowengine:textures/default_decal.png"))
+                val defaultDecalId = bone.addComponent<Decal> { texture = "hollowengine:textures/default_decal.png" }.componentId
                 assertTrue(bone.components.values.any { it is Decal })
                 prefab.applyTo(bone)
-                bone.setComponent(id, value.copy(width = 4f))
+                (bone.component(id) as Decal).width = 4f
 
                 val first = collect(modelScene, 0f).single { it.key == "hand/$id" }
                 val second = collect(modelScene, 5f).single { it.key == "hand/$id" }
@@ -82,7 +83,7 @@ class SceneEffectSystemsTest {
                 val system = checkNotNull(context.sounds)
                 assertTrue(system.hasActive)
                 assertEquals(before + 1, ActiveSceneSounds.activeCount)
-                node.setComponent(id, value.copy(playback = value.playback.copy(volume = 0.25f)))
+                node.setComponent(id, value.edited { playback = playback.copy(volume = 0.25f) })
                 assertSame(system, context.sounds)
                 assertTrue(system.hasActive)
                 assertEquals(before + 1, ActiveSceneSounds.activeCount)
@@ -147,18 +148,22 @@ class SceneEffectSystemsTest {
     }
 
     companion object {
-        private val descriptors = listOf(
-            ComponentDescriptor("test:scene_decal".rl, Decal::class, Decal.serializer()),
-            ComponentDescriptor("test:audio_system".rl, Sound::class, Sound.serializer()),
-            ComponentDescriptor("test:vfx_system".rl, VfxPlaneSpec::class, VfxPlaneSpec.serializer()),
+        private val types = listOf(
+            "test:audio_system".rl to Sound::class,
+            "test:vfx_system".rl to VfxPlaneSpec::class,
         )
 
         @JvmStatic
         @BeforeAll
-        fun register() = descriptors.forEach(ComponentDescriptorRegistry::register)
+        fun register() {
+            if (ComponentRegistry.ofOrNull(Decal::class) == null) {
+                ComponentRegistry.registerAnnotated(Decal::class.java)
+            }
+            types.forEach { (id, type) -> ComponentRegistry.register(id, type) }
+        }
 
         @JvmStatic
         @AfterAll
-        fun unregister() = descriptors.forEach { ComponentDescriptorRegistry.unregisterDescriptor(it.id) }
+        fun unregister() = types.forEach { (id, _) -> ComponentRegistry.unregister(id) }
     }
 }

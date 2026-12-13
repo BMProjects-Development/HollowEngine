@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
@@ -87,7 +88,7 @@ internal object DecalGizmoProvider : ComponentGizmoProvider<Decal> {
             color = GizmoColors.AXIS_X,
             readout = { (component.width + it * 2f).coerceAtLeast(MIN_EXTENT) },
         ) { delta ->
-            component.copy(width = (component.width + delta * 2f).coerceAtLeast(MIN_EXTENT))
+            component.edited { width = (component.width + delta * 2f).coerceAtLeast(MIN_EXTENT) }
         }
 
         decalHandle(
@@ -97,7 +98,7 @@ internal object DecalGizmoProvider : ComponentGizmoProvider<Decal> {
             color = GizmoColors.AXIS_Z,
             readout = { (extent.length + it * 2f).coerceAtLeast(MIN_EXTENT) },
         ) { delta ->
-            component.copy(length = (extent.length + delta * 2f).coerceAtLeast(MIN_EXTENT))
+            component.edited { length = (extent.length + delta * 2f).coerceAtLeast(MIN_EXTENT) }
         }
 
         val reachValue = component.reach ?: extent.reach
@@ -108,7 +109,7 @@ internal object DecalGizmoProvider : ComponentGizmoProvider<Decal> {
             color = GizmoColors.AXIS_Y,
             readout = { (reachValue + it).coerceAtLeast(MIN_EXTENT) },
         ) { delta ->
-            component.copy(reach = (reachValue + delta).coerceAtLeast(MIN_EXTENT))
+            component.edited { reach = (reachValue + delta).coerceAtLeast(MIN_EXTENT) }
         }
     }
 

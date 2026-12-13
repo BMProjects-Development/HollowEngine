@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.scene
 
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
@@ -17,83 +18,66 @@ import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriver
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngine
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
-import java.util.*
 
 /**
- * Unified client-side runtime lifecycle for [AnimatorComponent] on any [SceneObject].
+ * Unified client-side implementation of [AnimatorComponent] on any [SceneObject].
  *
  * Registers itself directly in [ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseEngine] and drives [PosePipeline] on the resolved target
- * [SceneObject] (`spec.target ?: owner`), whether that target hosts a mounted 3D model or is a plain hierarchy.
+ * [SceneObject] (`target ?: ownerNode`), whether that target hosts a mounted 3D model or is a plain hierarchy.
  */
-internal class SceneAnimator(
-    override val owner: SceneObject,
-    val id: UUID,
-    private var spec: AnimatorComponent,
-) : ComponentLifecycle, ScenePoseAnimator {
+internal class SceneAnimator : AnimatorComponent(), ScenePoseAnimator {
     private val baseAnimator = ModelAnimator()
     private val extraLayersAnimator = ModelAnimator()
 
     private var boundTarget: SceneObject? = null
     private var boundMount: ClientModelMount? = null
-    private var active = false
     private var fallbackController: Animator? = null
     private val mountBinder = ModelMountBinder { mount ->
-        if (!owner.isRemoved && owner.isActive && mount.sceneRoot === resolveTargetNode()) {
+        if (!ownerNode.isRemoved && ownerNode.isActive && mount.sceneRoot === resolveTargetNode()) {
             sync(mount)
         }
     }
 
-    val driver: NodePoseDriver get() = (boundTarget ?: owner).poseDriver()
+    override val ownerNode: SceneObject get() = owner as SceneObject
 
-    override fun activate() {
-        active = true
-        owner.scene.poseEngine.registerAnimator(this)
-        ClientModelMount.registerBinder(owner.scene, mountBinder)
+    val driver: NodePoseDriver get() = (boundTarget ?: ownerNode).poseDriver()
+
+    override fun onEnable() {
+        scene.poseEngine.registerAnimator(this)
+        ClientModelMount.registerBinder(scene, mountBinder)
         bindTarget(resolveTargetNode())
     }
 
-    override fun change(value: Any) {
-        val next = value as? AnimatorComponent ?: return
-        val targetChanged = spec.target != next.target
-        spec = next
-        if (!active) return
-        if (targetChanged) fallbackController = null
+    override fun onChanged(paths: Set<SchemaPath>) {
+        if (!isActive) return
+        if (paths.any { it.rootField?.name == "target" }) fallbackController = null
         bindTarget(resolveTargetNode())
         configurePipeline(
             boundTarget, fallbackController ?: boundMount?.let { HollowModelManager.animatorOf(it.location) })
     }
 
-    override fun suspend() {
-        active = false
+    override fun onDisable() {
         fallbackController = null
-        owner.scene.poseEngineOrNull?.unregisterAnimator(this)
-        ClientModelMount.unregisterBinder(owner.scene, mountBinder)
-        bindTarget(null)
-    }
-
-    override fun remove() {
-        active = false
-        fallbackController = null
-        owner.scene.poseEngineOrNull?.unregisterAnimator(this)
-        ClientModelMount.unregisterBinder(owner.scene, mountBinder)
+        scene.poseEngineOrNull?.unregisterAnimator(this)
+        ClientModelMount.unregisterBinder(scene, mountBinder)
         bindTarget(null)
     }
 
     /** Configures animation stages when [mount] attaches to or reloads on our target node. */
     fun sync(mount: ClientModelMount, fallback: Animator? = HollowModelManager.animatorOf(mount.location)) {
         fallbackController = fallback
-        if (!active) return
+        if (!isActive) return
         bindTarget(mount.sceneRoot)
         configurePipeline(mount.sceneRoot, fallback)
     }
 
-    override fun resolveTargetNode(): SceneObject? = spec.resolveTarget(owner)
+    override fun resolveTargetNode(): SceneObject? = resolveTarget(ownerNode)
 
     override fun prepareForPose(): SceneObject? = preparePipeline()
 
-    internal fun isDriving(target: SceneObject): Boolean = active && boundTarget === target && !target.isRemoved
+    internal fun isDriving(target: SceneObject): Boolean = isActive && boundTarget === target && !target.isRemoved
 
-    internal fun isDriving(mount: ClientModelMount): Boolean = active && boundMount === mount && mount.isMounted
+    internal fun isDriving(mount: ClientModelMount): Boolean = isActive && boundMount === mount && mount.isMounted
 
     internal fun detachFromMount(mount: ClientModelMount) {
         if (boundMount !== mount) return
@@ -134,7 +118,7 @@ internal class SceneAnimator(
         boundTarget = target
         boundMount = nextMount
 
-        if (active && target != null && !target.isRemoved && !target.scene.isClosed) {
+        if (isActive && target != null && !target.isRemoved && !target.scene.isClosed) {
             if (nextMount != null && nextMount !== previousMount) {
                 nextMount.attachAnimator(this)
             }
@@ -166,9 +150,9 @@ internal class SceneAnimator(
 
     private fun configurePipeline(target: SceneObject?, fallback: Animator?) {
         val explicit =
-            spec.animator.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let(AnimatorAssets::get)
+            animator.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let(AnimatorAssets::get)
         baseAnimator.configure(explicit ?: fallback)
-        extraLayersAnimator.configureLayers(spec.layers)
+        extraLayersAnimator.configureLayers(layers)
         target?.poseDriverOrNull()?.pipeline?.markDirty()
     }
 
@@ -177,17 +161,11 @@ internal class SceneAnimator(
         context: AnimatorEvaluationContext,
         frame: Long = TickHandler.renderFrame,
     ) {
-        if (!active || owner.isRemoved || !owner.isActive) return
+        if (!isActive || ownerNode.isRemoved || !ownerNode.isActive) return
         val target = preparePipeline() ?: return
         target.poseDriver().update(target, context, frame)
     }
 }
 
-internal fun SceneObject.sceneAnimatorComponent(): SceneAnimator? {
-    for (id in components.keys) {
-        if (!componentEnabled(id)) continue
-        val lifecycle = componentLifecycle(id) as? SceneAnimator
-        if (lifecycle != null) return lifecycle
-    }
-    return null
-}
+internal fun SceneObject.sceneAnimatorComponent(): SceneAnimator? =
+    componentsOfType<SceneAnimator>().firstOrNull { it.isActive }

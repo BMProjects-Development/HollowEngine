@@ -15,7 +15,7 @@ internal data class SceneModelRef(
     val isEmpty: Boolean get() = model.isBlank()
 
     val id: UUID
-        get() = owner.createdId ?: UUID.nameUUIDFromBytes(owner.address.toString().encodeToByteArray())
+        get() = UUID.nameUUIDFromBytes(owner.address.toString().encodeToByteArray())
 }
 
 /** Collects every [ModelArmature] reference in this [SceneObject] subtree. */

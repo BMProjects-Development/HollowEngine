@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.vfx
 
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.sounds.SoundEmitter
 import ru.hollowhorizon.hollowengine.client.sounds.SoundEmitterState
@@ -30,16 +31,19 @@ class VfxSoundNode(
     private var lastFrame = Long.MIN_VALUE
     private var lastSeen = 0L
 
-    override fun requiresFullRebind(previous: VfxSoundSpec, next: VfxSoundSpec): Boolean =
-        super.requiresFullRebind(previous, next) || previous.source != next.source
+    private var boundSource: String = ""
 
-    override fun onParametersChanged(previous: VfxSoundSpec, next: VfxSoundSpec) {
-        volume = VfxSamplers.scalar(next.volume, expressions, 1f, VfxRangeMode.PER_PARTICLE)
-        pitch = VfxSamplers.scalar(next.pitch, expressions, 1f, VfxRangeMode.PER_PARTICLE)
+    override fun requiresFullRebind(paths: Set<SchemaPath>?): Boolean =
+        boundSource != spec.source
+
+    override fun onParametersChanged() {
+        volume = VfxSamplers.scalar(spec.volume, expressions, 1f, VfxRangeMode.PER_PARTICLE)
+        pitch = VfxSamplers.scalar(spec.pitch, expressions, 1f, VfxRangeMode.PER_PARTICLE)
     }
 
     override fun onBind() {
         val host = runtime ?: return
+        boundSource = spec.source
         volume = VfxSamplers.scalar(spec.volume, expressions, 1f, VfxRangeMode.PER_PARTICLE)
         pitch = VfxSamplers.scalar(spec.pitch, expressions, 1f, VfxRangeMode.PER_PARTICLE)
         source = spec.source.takeIf(String::isNotBlank)?.let { text ->

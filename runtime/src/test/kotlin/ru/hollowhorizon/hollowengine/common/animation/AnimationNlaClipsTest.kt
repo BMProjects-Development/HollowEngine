@@ -29,7 +29,6 @@ import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseModel
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngine
@@ -314,13 +313,13 @@ class AnimationNlaClipsTest {
             assertEquals(listOf("NPC_Guard", "RightArm"), names)
 
             val targets = AnimationClipCatalog.collectTargetOptions(root)
-            assertEquals(listOf(emptyList(), listOf(ScenePathSegment("NPC_Guard", 1))), targets.map { it.path })
+            assertEquals(listOf(emptyList(), listOf("NPC_Guard")), targets.map { it.path })
         }
     }
 
     @Test
     fun `object-scoped NLA clips live inside their object TrackGroup alongside keyframes`() {
-        val npcPath = listOf(ScenePathSegment("NPC_Guard", 1))
+        val npcPath = listOf("NPC_Guard")
         val asset = AnimationAsset(
             duration = 3f,
             clips = listOf(
@@ -680,7 +679,7 @@ class AnimationNlaClipsTest {
             val head1Node = inst1.poseNodesByIndex[0]!!
             val head2Address = session.addressFor(head2Node, root)
             assertEquals(
-                SceneAddress(SceneAddress.SELF, listOf(ScenePathSegment("Character_2", 1), ScenePathSegment("Head", 1))),
+                SceneAddress.self(listOf("Character_2", "Head")),
                 head2Address,
             )
 

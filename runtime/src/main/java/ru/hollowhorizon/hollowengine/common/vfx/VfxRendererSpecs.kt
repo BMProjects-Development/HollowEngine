@@ -1,42 +1,41 @@
+
 package ru.hollowhorizon.hollowengine.common.vfx
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxBeamRenderer
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxModelNode
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxPrimitiveNode
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxTrailRenderer
 import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
-import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
-import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
+import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
-import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.edited
+import ru.hollowhorizon.hollowengine.common.scene.nodeRef
+import ru.hollowhorizon.hollowengine.common.scene.refAddress
+import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
-/**
- * A node drawn with a material.
- */
-@Serializable
+/** A node drawn with a material. */
 abstract class VfxSurfaceSpec : VfxNodeSpec() {
-    abstract val material: VfxMaterialSpec
+    abstract var material: VfxMaterialSpec
 
     /**
      * Multiplied into the color the surface already has, a particle's own included. A trail and a
      * beam read it along their length, so a gradient on the lifetime fades them from head to tail.
      */
-    abstract val tint: VfxColorValue
+    abstract var tint: VfxColorValue
 
-    abstract fun withSurface(
+    fun withSurface(
         material: VfxMaterialSpec = this.material,
         tint: VfxColorValue = this.tint,
-    ): VfxSurfaceSpec
+    ): VfxSurfaceSpec = edited {
+        this.material = material
+        this.tint = tint
+    }
 
     override fun expressions(): List<String> = tint.sources() + material.expressions()
 }
@@ -58,124 +57,91 @@ enum class VfxFacing {
 }
 
 /** One textured quad, a unit square before its size or scale. */
-@Serializable
 @Registerable
 @Syncable
-@Runtime(VfxPrimitiveNode::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_plane")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_plane.svg")
 @SerialName("hollowengine:vfx/plane")
-data class VfxPlaneSpec(
-    override val material: VfxMaterialSpec = VfxMaterialSpec(),
-    override val tint: VfxColorValue = VfxColorValue.WHITE,
-    val facing: VfxFacing = VfxFacing.CAMERA,
-    val facingAxis: Vec3f = Vec3f.Y_AXIS,
-    override val particle: VfxAppearance = VfxAppearance(),
+class VfxPlaneSpec(
+    override var material: VfxMaterialSpec = VfxMaterialSpec(),
+    override var tint: VfxColorValue = VfxColorValue.WHITE,
+    var facing: VfxFacing = VfxFacing.CAMERA,
+    var facingAxis: Vec3f = Vec3f.Y_AXIS,
+    override var particle: VfxAppearance = VfxAppearance(),
 ) : VfxSurfaceSpec(), VfxParticleRendererSpec {
-    override fun withParticle(particle: VfxAppearance) = copy(particle = particle)
-
-    override fun withSurface(material: VfxMaterialSpec, tint: VfxColorValue) = copy(material = material, tint = tint)
-
     override fun expressions() = super.expressions() + particle.expressions()
 }
 
-/**
- * A built-in mesh, one block across before its size or scale, with normals and texture coordinates.
- */
-@Serializable
+/** A built-in mesh, one block across before its size or scale, with normals and texture coordinates. */
 abstract class VfxMeshSpec : VfxSurfaceSpec(), VfxParticleRendererSpec {
     /** Turns the mesh along the way the particle travels, on top of its own rotation. */
-    abstract val alignToVelocity: Boolean
+    abstract var alignToVelocity: Boolean
 
     abstract val geometry: MeshGeometry
 
     override fun expressions() = super.expressions() + particle.expressions()
 }
 
-@Serializable
 @Registerable
 @Syncable
-@Runtime(VfxPrimitiveNode::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_cube")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_cube.svg")
 @SerialName("hollowengine:vfx/cube")
-data class VfxCubeSpec(
-    override val material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE),
-    override val tint: VfxColorValue = VfxColorValue.WHITE,
-    override val alignToVelocity: Boolean = false,
-    override val particle: VfxAppearance = VfxAppearance(),
+class VfxCubeSpec(
+    override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE),
+    override var tint: VfxColorValue = VfxColorValue.WHITE,
+    override var alignToVelocity: Boolean = false,
+    override var particle: VfxAppearance = VfxAppearance(),
 ) : VfxMeshSpec() {
     override val geometry get() = MeshGeometry.of(BuiltInMeshIds.CUBE)
-
-    override fun withParticle(particle: VfxAppearance) = copy(particle = particle)
-
-    override fun withSurface(material: VfxMaterialSpec, tint: VfxColorValue) = copy(material = material, tint = tint)
 }
 
-@Serializable
 @Registerable
 @Syncable
-@Runtime(VfxPrimitiveNode::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_sphere")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_sphere.svg")
 @SerialName("hollowengine:vfx/sphere")
-data class VfxSphereSpec(
-    override val material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE),
-    override val tint: VfxColorValue = VfxColorValue.WHITE,
-    override val alignToVelocity: Boolean = false,
+class VfxSphereSpec(
+    override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE),
+    override var tint: VfxColorValue = VfxColorValue.WHITE,
+    override var alignToVelocity: Boolean = false,
     /** Slices around the vertical axis; half as many rings go from pole to pole. */
-    val segments: Int = 24,
-    override val particle: VfxAppearance = VfxAppearance(),
+    var segments: Int = 24,
+    override var particle: VfxAppearance = VfxAppearance(),
 ) : VfxMeshSpec() {
     override val geometry get() = MeshGeometry.of(BuiltInMeshIds.SPHERE, segments)
-
-    override fun withParticle(particle: VfxAppearance) = copy(particle = particle)
-
-    override fun withSurface(material: VfxMaterialSpec, tint: VfxColorValue) = copy(material = material, tint = tint)
 }
 
-@Serializable
 @Registerable
 @Syncable
-@Runtime(VfxPrimitiveNode::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_cylinder")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_cylinder.svg")
 @SerialName("hollowengine:vfx/cylinder")
-data class VfxCylinderSpec(
-    override val material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE),
-    override val tint: VfxColorValue = VfxColorValue.WHITE,
-    override val alignToVelocity: Boolean = false,
-    val segments: Int = 24,
+class VfxCylinderSpec(
+    override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE),
+    override var tint: VfxColorValue = VfxColorValue.WHITE,
+    override var alignToVelocity: Boolean = false,
+    var segments: Int = 24,
     /** Whether the ends are closed; an open tube is what shockwaves and portals are made of. */
-    val caps: Boolean = true,
-    override val particle: VfxAppearance = VfxAppearance(),
+    var caps: Boolean = true,
+    override var particle: VfxAppearance = VfxAppearance(),
 ) : VfxMeshSpec() {
     override val geometry get() = MeshGeometry.of(BuiltInMeshIds.CYLINDER, segments, caps)
-
-    override fun withParticle(particle: VfxAppearance) = copy(particle = particle)
-
-    override fun withSurface(material: VfxMaterialSpec, tint: VfxColorValue) = copy(material = material, tint = tint)
 }
 
-/**
- * A model in its bind pose, drawn through the model renderer with its own materials.
- */
-@Serializable
+/** A model in its bind pose, drawn through the model renderer with its own materials. */
 @Registerable
 @Syncable
-@Runtime(VfxModelNode::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_model")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_model.svg")
 @SerialName("hollowengine:vfx/model")
-data class VfxModelSpec(
-    val model: String = "",
+class VfxModelSpec(
+    var model: String = "",
     /** Turns the model along the way the particle travels, on top of its own rotation. */
-    val alignToVelocity: Boolean = false,
-    val emissive: Boolean = false,
-    override val particle: VfxAppearance = VfxAppearance(),
+    var alignToVelocity: Boolean = false,
+    var emissive: Boolean = false,
+    override var particle: VfxAppearance = VfxAppearance(),
 ) : VfxNodeSpec(), VfxParticleRendererSpec {
-    override fun withParticle(particle: VfxAppearance) = copy(particle = particle)
-
     override fun expressions() = particle.expressions()
 }
 
@@ -193,35 +159,29 @@ enum class VfxRibbonUv {
  * A ribbon through the places its head has been: the node itself, or every particle when it sits
  * under an emitter.
  */
-@Serializable
 @Registerable
 @Syncable
-@Runtime(VfxTrailRenderer::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_trail")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_trail.svg")
 @SerialName("hollowengine:vfx/trail")
-data class VfxTrailSpec(
-    override val material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE, blend = VfxBlend.ADDITIVE),
-    override val tint: VfxColorValue = VfxColorValue.Gradient(ColorGradient.fade()),
+class VfxTrailSpec(
+    override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE, blend = VfxBlend.ADDITIVE),
+    override var tint: VfxColorValue = VfxColorValue.Gradient(ColorGradient.fade()),
     /**
      * Blocks across, read from head (`p.progress` 0) to tail (1). Under an emitter the other
      * particle inputs are the particle's own, and its color multiplies the tint.
      */
-    val width: VfxValue = VfxValue.OverTime(AnimCurve.ramp(0.2f, 0f)),
+    var width: VfxValue = VfxValue.OverTime(AnimCurve.ramp(0.2f, 0f)),
     /** Seconds a point of the trail stays. */
-    val lifetime: Float = 0.5f,
+    var lifetime: Float = 0.5f,
     /** How far the head moves before the trail takes a new point. */
-    val minDistance: Float = 0.05f,
-    val maxPoints: Int = 32,
-    val uvMode: VfxRibbonUv = VfxRibbonUv.STRETCH,
-    val tileLength: Float = 1f,
+    var minDistance: Float = 0.05f,
+    var maxPoints: Int = 32,
+    var uvMode: VfxRibbonUv = VfxRibbonUv.STRETCH,
+    var tileLength: Float = 1f,
     /** Only the color is read: a trail has a width of its own and no turn. */
-    override val particle: VfxAppearance = VfxAppearance(),
+    override var particle: VfxAppearance = VfxAppearance(),
 ) : VfxSurfaceSpec(), VfxParticleRendererSpec {
-    override fun withParticle(particle: VfxAppearance) = copy(particle = particle)
-
-    override fun withSurface(material: VfxMaterialSpec, tint: VfxColorValue) = copy(material = material, tint = tint)
-
     override fun expressions() = super.expressions() + width.sources() + particle.color.sources()
 }
 
@@ -229,35 +189,35 @@ data class VfxTrailSpec(
  * A ribbon from the node to another node, or to a point of its own, bent by noise: lasers,
  * lightning, tethers.
  */
-@Serializable
 @Registerable
 @Syncable
-@Runtime(VfxBeamRenderer::class, LogicalSide.CLIENT)
 @EditorName("hollowengine.gui.vfx.node_beam")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_beam.svg")
 @SerialName("hollowengine:vfx/beam")
-data class VfxBeamSpec(
-    override val material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE, blend = VfxBlend.ADDITIVE),
-    override val tint: VfxColorValue = VfxColorValue.WHITE,
+class VfxBeamSpec(
+    override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE, blend = VfxBlend.ADDITIVE),
+    override var tint: VfxColorValue = VfxColorValue.WHITE,
     /** The node the beam ends at; null ends it at [end]. */
-    val target: SceneAddress? = null,
+    target: SceneAddress? = null,
     /** The end point in the space of this node, when there is no [target]. */
-    val end: Vec3f = Vec3f(0f, 2f, 0f),
+    var end: Vec3f = Vec3f(0f, 2f, 0f),
     /** Blocks across, read from start (`p.progress` 0) to end (1). */
-    val width: VfxValue = VfxValue.Const(0.15f),
-    val segments: Int = 24,
+    var width: VfxValue = VfxValue.Const(0.15f),
+    var segments: Int = 24,
     /** How far, in blocks, noise pushes the middle of the beam aside; the ends stay put. */
-    val noise: VfxValue = VfxValue.ZERO,
+    var noise: VfxValue = VfxValue.ZERO,
     /** Noise waves per block of beam. */
-    val noiseFrequency: Float = 1.5f,
+    var noiseFrequency: Float = 1.5f,
     /** How fast the noise changes, in cycles per second. */
-    val noiseSpeed: Float = 4f,
+    var noiseSpeed: Float = 4f,
     /** Texture lengths per second the texture slides from start to end. */
-    val uvScroll: Float = 0f,
-    val uvMode: VfxRibbonUv = VfxRibbonUv.STRETCH,
-    val tileLength: Float = 1f,
+    var uvScroll: Float = 0f,
+    var uvMode: VfxRibbonUv = VfxRibbonUv.STRETCH,
+    var tileLength: Float = 1f,
 ) : VfxSurfaceSpec() {
-    override fun withSurface(material: VfxMaterialSpec, tint: VfxColorValue) = copy(material = material, tint = tint)
+    var target: SceneObject? by nodeRef(target)
+
+    val targetAddress: SceneAddress? get() = refAddress("target")
 
     override fun expressions() = super.expressions() + width.sources() + noise.sources()
 }

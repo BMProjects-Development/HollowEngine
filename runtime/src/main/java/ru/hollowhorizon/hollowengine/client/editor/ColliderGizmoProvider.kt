@@ -4,6 +4,7 @@ import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -74,7 +75,7 @@ internal object ColliderGizmoProvider : ComponentGizmoProvider<Collider> {
             readout = { (component.size.x + it * 2f).coerceAtLeast(MIN_SIZE) },
         ) { delta ->
             val next = (component.size.x + delta * 2f).coerceAtLeast(MIN_SIZE)
-            component.copy(size = Vec3f(next, component.size.y, component.size.z))
+            component.edited { size = Vec3f(next, size.y, size.z) }
         }
 
         sizeHandle(
@@ -85,7 +86,7 @@ internal object ColliderGizmoProvider : ComponentGizmoProvider<Collider> {
             readout = { (component.size.y + it * 2f).coerceAtLeast(MIN_SIZE) },
         ) { delta ->
             val next = (component.size.y + delta * 2f).coerceAtLeast(MIN_SIZE)
-            component.copy(size = Vec3f(component.size.x, next, component.size.z))
+            component.edited { size = Vec3f(size.x, next, size.z) }
         }
 
         sizeHandle(
@@ -96,7 +97,7 @@ internal object ColliderGizmoProvider : ComponentGizmoProvider<Collider> {
             readout = { (component.size.z + it * 2f).coerceAtLeast(MIN_SIZE) },
         ) { delta ->
             val next = (component.size.z + delta * 2f).coerceAtLeast(MIN_SIZE)
-            component.copy(size = Vec3f(component.size.x, component.size.y, next))
+            component.edited { size = Vec3f(size.x, size.y, next) }
         }
     }
 

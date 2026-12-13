@@ -16,9 +16,8 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.scene.testModelFlowResolver
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ItemSlot
@@ -46,18 +45,27 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PrefabInheritanceTest {
+    @SchemaType
     @Serializable
     private data class ColorCfg(val r: Int = 0, val g: Int = 0, val b: Int = 0)
 
-    @Serializable
-    private data class StyledNote(
-        val label: String = "",
-        val color: ColorCfg = ColorCfg(),
-        val tags: Map<String, String> = emptyMap(),
-    )
+    @SchemaType
+    @Syncable
+    private class StyledNote(
+        var label: String = "",
+        var color: ColorCfg = ColorCfg(),
+        var tags: Map<String, String> = emptyMap(),
+    ) : Component()
 
-    @Serializable
-    private data class TargetLink(val target: SceneAddress? = null)
+    @SchemaType
+    @Syncable
+    private class TargetLink(var target: SceneAddress? = null) : Component()
+
+    private fun assertNote(expectedLabel: String, expectedColor: ColorCfg = ColorCfg(), actual: Any?) {
+        val note = assertNotNull(actual as? StyledNote)
+        assertEquals(expectedLabel, note.label)
+        assertEquals(expectedColor, note.color)
+    }
 
     private val namespace = "test_inherit"
     private val stored = LinkedHashMap<net.minecraft.resources.ResourceLocation, ScenePrefab>()
@@ -66,25 +74,26 @@ class PrefabInheritanceTest {
         override fun list() = stored.keys.toList()
         override fun read(id: net.minecraft.resources.ResourceLocation): ScenePrefab? = stored[id]
     }
-    private val descriptors = listOf(
-        ComponentDescriptor("test:inherit_note".rl, StyledNote::class, StyledNote.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor("test:inherit_link".rl, TargetLink::class, TargetLink.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor("test:inherit_mesh".rl, Mesh::class, Mesh.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor("test:inherit_sound".rl, Sound::class, Sound.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor("test:inherit_collider".rl, Collider::class, Collider.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor("test:inherit_item_slot".rl, ItemSlot::class, ItemSlot.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
+    private val types = listOf(
+        "test:inherit_note".rl to StyledNote::class,
+        "test:inherit_link".rl to TargetLink::class,
+        "test:inherit_mesh".rl to Mesh::class,
+        "test:inherit_sound".rl to Sound::class,
+        "test:inherit_collider".rl to Collider::class,
+        ModelArmature.TYPE_ID to ModelArmature::class,
     )
     private val registered = ArrayList<net.minecraft.resources.ResourceLocation>()
 
     @BeforeTest
     fun setUp() {
-        for (descriptor in descriptors) {
-            if (ComponentDescriptorRegistry.descriptorOrNull(descriptor.id) == null &&
-                ComponentDescriptorRegistry.descriptorOrNull(descriptor.value) == null
-            ) {
-                ComponentDescriptorRegistry.register(descriptor)
-                registered += descriptor.id
+        if (ComponentRegistry.ofOrNull(ItemSlot::class) == null) {
+            ComponentRegistry.registerAnnotated(ItemSlot::class.java)
+            registered += "hollowengine:rig/item".rl
+        }
+        for ((id, type) in types) {
+            if (ComponentRegistry.ofOrNull(id) == null && ComponentRegistry.ofOrNull(type) == null) {
+                ComponentRegistry.register(id, type, synced = true)
+                registered += id
             }
         }
         ScenePrefabs.register(prefabSource)
@@ -96,7 +105,7 @@ class PrefabInheritanceTest {
         ModelPrefabImporter.invalidate()
         ScenePrefabs.unregister(namespace)
         stored.clear()
-        registered.forEach(ComponentDescriptorRegistry::unregisterDescriptor)
+        registered.forEach(ComponentRegistry::unregister)
         registered.clear()
     }
 
@@ -143,17 +152,17 @@ class PrefabInheritanceTest {
         stored[swordId] = ScenePrefab.of(
             ops = listOf(
                 PrefabOp.AddNode(name = "Blade"),
-                PrefabOp.SetComponent(listOf(ScenePathSegment("Blade")), soundId, encodeComponent(Sound(source = "sheath"))),
+                PrefabOp.SetComponent(listOf("Blade"), soundId, encodeComponent(Sound(source = "sheath"))),
             ),
         )
         stored[riggedId] = ScenePrefab.of(
             base = heroLoc,
             ops = listOf(
                 PrefabOp.SetComponent(emptyList(), colliderId, encodeComponent(Collider())),
-                PrefabOp.SetComponent(listOf(ScenePathSegment("Arm_R")), noteId, encodeComponent(StyledNote("arm"))),
-                PrefabOp.SetPose(listOf(ScenePathSegment("Arm_R")), SceneTreeData.writePose(TrsTransformF().translate(1f, 0f, 0f))),
-                PrefabOp.SetEnabled(listOf(ScenePathSegment("Cape")), false),
-                PrefabOp.RemoveComponent(listOf(ScenePathSegment("Cape")), mesh0Id),
+                PrefabOp.SetComponent(listOf("Arm_R"), noteId, encodeComponent(StyledNote("arm"))),
+                PrefabOp.SetPose(listOf("Arm_R"), SceneTreeData.writePose(TrsTransformF().translate(1f, 0f, 0f))),
+                PrefabOp.SetEnabled(listOf("Cape"), false),
+                PrefabOp.RemoveComponent(listOf("Cape"), mesh0Id),
                 PrefabOp.AddNode(
                     name = "ArmSocket",
                     source = roboArmLoc,
@@ -166,17 +175,17 @@ class PrefabInheritanceTest {
             base = riggedId.toString(),
             ops = listOf(
                 PrefabOp.SetComponent(
-                    listOf(ScenePathSegment("Arm_R")),
+                    listOf("Arm_R"),
                     noteId,
                     encodeComponent(StyledNote("cyborg-arm", ColorCfg(255, 64, 0))),
                 ),
-                PrefabOp.SetEnabled(listOf(ScenePathSegment("Cape")), true),
+                PrefabOp.SetEnabled(listOf("Cape"), true),
                 PrefabOp.AddNode(
-                    parent = listOf(ScenePathSegment("ArmSocket"), ScenePathSegment("Shoulder"), ScenePathSegment("Wrist")),
+                    parent = listOf("ArmSocket", "Shoulder", "Wrist"),
                     name = "LaserEmitter",
                 ),
                 PrefabOp.SetComponent(
-                    listOf(ScenePathSegment("HandSocket_R"), ScenePathSegment("Blade")),
+                    listOf("HandSocket_R", "Blade"),
                     soundId,
                     encodeComponent(Sound(source = "hum")),
                 ),
@@ -197,35 +206,34 @@ class PrefabInheritanceTest {
                 root.setSceneSource(SceneSource(cyborgId.toString()))
 
                 assertNotNull(root.component(colliderId) as? Collider)
-                assertEquals(ModelArmature(heroLoc), root.component(ModelArmature.COMPONENT_ID))
+                assertEquals(heroLoc, (root.component(ModelArmature.COMPONENT_ID) as ModelArmature).model)
                 assertTrue(root.hasMountedModel)
 
-                val armR = assertNotNull(root.importedChild(ScenePathSegment("Arm_R")))
-                assertEquals(StyledNote("cyborg-arm", ColorCfg(255, 64, 0)), armR.component(noteId))
+                val armR = assertNotNull(root.importedChild("Arm_R"))
+                assertNote("cyborg-arm", ColorCfg(255, 64, 0), armR.component(noteId))
                 assertEquals(1f, armR.localTransform.translation.x)
 
-                val cape = assertNotNull(root.importedChild(ScenePathSegment("Cape")))
+                val cape = assertNotNull(root.importedChild("Cape"))
                 assertTrue(cape.enabled)
                 assertNull(cape.component(mesh0Id))
 
-                val armSocket = assertNotNull(root.importedChild(ScenePathSegment("ArmSocket")))
+                val armSocket = assertNotNull(root.importedChild("ArmSocket"))
                 assertEquals(0.5f, armSocket.localTransform.translation.x)
-                val shoulder = assertNotNull(armSocket.importedChild(ScenePathSegment("Shoulder")))
-                val wrist = assertNotNull(shoulder.importedChild(ScenePathSegment("Wrist")))
-                assertEquals(
-                    Mesh(MeshSource.Asset(roboArmLoc, "Wrist", 0), MaterialRef.Model("steel")),
-                    wrist.component(mesh0Id),
-                )
-                assertNotNull(wrist.importedChild(ScenePathSegment("LaserEmitter")))
+                val shoulder = assertNotNull(armSocket.importedChild("Shoulder"))
+                val wrist = assertNotNull(shoulder.importedChild("Wrist"))
+                val wristMesh = wrist.component(mesh0Id) as Mesh
+                assertEquals(MeshSource.Asset(roboArmLoc, "Wrist", 0), wristMesh.source)
+                assertEquals(MaterialRef.Model("steel"), wristMesh.material)
+                assertNotNull(wrist.importedChild("LaserEmitter"))
 
-                val handSocket = assertNotNull(root.importedChild(ScenePathSegment("HandSocket_R")))
-                val blade = assertNotNull(handSocket.importedChild(ScenePathSegment("Blade")))
-                assertEquals(Sound(source = "hum"), blade.component(soundId))
+                val handSocket = assertNotNull(root.importedChild("HandSocket_R"))
+                val blade = assertNotNull(handSocket.importedChild("Blade"))
+                assertEquals("hum", (blade.component(soundId) as Sound).source)
 
                 // Updating base layer updates untouched inherited pose on live instance while preserving cyborg ops.
                 stored[riggedId] = stored.getValue(riggedId).withOps(
                     stored.getValue(riggedId).ops.map { op ->
-                        if (op is PrefabOp.SetPose && op.path == listOf(ScenePathSegment("Arm_R"))) {
+                        if (op is PrefabOp.SetPose && op.path == listOf("Arm_R")) {
                             op.copy(pose = SceneTreeData.writePose(TrsTransformF().translate(2.5f, 0f, 0f)))
                         } else op
                     },
@@ -233,8 +241,8 @@ class PrefabInheritanceTest {
                 Scene.reloadAll(LogicalSide.SERVER)
 
                 assertEquals(2.5f, armR.localTransform.translation.x)
-                assertEquals(StyledNote("cyborg-arm", ColorCfg(255, 64, 0)), armR.component(noteId))
-                assertEquals(Sound(source = "hum"), blade.component(soundId))
+                assertNote("cyborg-arm", ColorCfg(255, 64, 0), armR.component(noteId))
+                assertEquals("hum", (blade.component(soundId) as Sound).source)
             }
         }
     }
@@ -244,7 +252,7 @@ class PrefabInheritanceTest {
         val baseId = "$namespace:base_explicit".rl
         val derivedId = "$namespace:derived_explicit".rl
         val noteId = UUID.nameUUIDFromBytes("explicit-note".toByteArray())
-        val headPath = listOf(ScenePathSegment("Head"))
+        val headPath = listOf("Head")
 
         val initialNote = StyledNote("shared", ColorCfg(1, 2, 3))
         val initialPose = SceneTreeData.writePose(TrsTransformF().translate(1f, 0f, 0f))
@@ -280,8 +288,8 @@ class PrefabInheritanceTest {
             )
             Scene.reloadAll(LogicalSide.SERVER)
 
-            assertEquals(initialNote, root.component(noteId))
-            assertEquals(1f, root.importedChild(ScenePathSegment("Head"))!!.localTransform.translation.x)
+            assertNote("shared", ColorCfg(1, 2, 3), root.component(noteId))
+            assertEquals(1f, root.importedChild("Head")!!.localTransform.translation.x)
 
             // Reset removes the explicit ops and restores live base inheritance on reload.
             derivedPrefab = PrefabOpEditor.resetComponent(derivedPrefab, emptyList(), noteId)
@@ -290,8 +298,8 @@ class PrefabInheritanceTest {
             stored[derivedId] = derivedPrefab
             Scene.reloadAll(LogicalSide.SERVER)
 
-            assertEquals(updatedNote, root.component(noteId))
-            assertEquals(5f, root.importedChild(ScenePathSegment("Head"))!!.localTransform.translation.x)
+            assertNote("updated-base", ColorCfg(9, 9, 9), root.component(noteId))
+            assertEquals(5f, root.importedChild("Head")!!.localTransform.translation.x)
         }
     }
 
@@ -308,9 +316,9 @@ class PrefabInheritanceTest {
         var brokenChild = ScenePrefab.of(
             base = baseId.toString(),
             ops = listOf(
-                PrefabOp.SetPose(listOf(ScenePathSegment("OldBone")), SceneTreeData.writePose(TrsTransformF().translate(3f, 0f, 0f))),
-                PrefabOp.SetComponent(listOf(ScenePathSegment("OldBone")), noteId, encodeComponent(StyledNote("preserved"))),
-                PrefabOp.RemoveComponent(listOf(ScenePathSegment("NewBone")), missingCompId),
+                PrefabOp.SetPose(listOf("OldBone"), SceneTreeData.writePose(TrsTransformF().translate(3f, 0f, 0f))),
+                PrefabOp.SetComponent(listOf("OldBone"), noteId, encodeComponent(StyledNote("preserved"))),
+                PrefabOp.RemoveComponent(listOf("NewBone"), missingCompId),
             ),
         )
         stored[childId] = brokenChild
@@ -329,12 +337,12 @@ class PrefabInheritanceTest {
         Scene(SceneContext.SERVER).use { scene ->
             val node = scene.create("actor")
             node.setSceneSource(SceneSource(childId.toString()))
-            assertNull(node.importedChild(ScenePathSegment("OldBone")))
-            assertNotNull(node.importedChild(ScenePathSegment("NewBone")))
+            assertNull(node.importedChild("OldBone"))
+            assertNotNull(node.importedChild("NewBone"))
         }
 
         // Rebind broken bone paths to NewBone and drop the bad component removal.
-        val newBonePath = listOf(ScenePathSegment("NewBone"))
+        val newBonePath = listOf("NewBone")
         brokenChild = PrefabOpEditor.rebindOp(brokenChild, 0, newBonePath)
         brokenChild = PrefabOpEditor.rebindOp(brokenChild, 1, newBonePath)
         brokenChild = PrefabOpEditor.removeOp(brokenChild, 2)
@@ -347,9 +355,9 @@ class PrefabInheritanceTest {
         Scene(SceneContext.SERVER).use { scene ->
             val node = scene.create("repaired")
             node.setSceneSource(SceneSource(childId.toString()))
-            val newBone = assertNotNull(node.importedChild(ScenePathSegment("NewBone")))
+            val newBone = assertNotNull(node.importedChild("NewBone"))
             assertEquals(3f, newBone.localTransform.translation.x)
-            assertEquals(StyledNote("preserved"), newBone.component(noteId))
+            assertNote("preserved", actual = newBone.component(noteId))
         }
 
         // Cyclic base detection.
@@ -377,25 +385,25 @@ class PrefabInheritanceTest {
 
         HollowIdePrefabDocument(initialBytes).use { doc ->
             // Inherited child -> SceneEdit.Source records PrefabOp.SetSource, supports undo/redo and survives encode/read.
-            val inherited = assertNotNull(doc.root.importedChild(ScenePathSegment("InheritedSlot")))
+            val inherited = assertNotNull(doc.root.importedChild("InheritedSlot"))
             val srcA = SceneSource(srcAId.toString())
             val srcB = SceneSource(srcBId.toString())
             assertTrue(doc.edit(SceneEdit.Source(inherited.address, null, srcA)))
             assertEquals(srcA, inherited.sceneSource)
-            assertNotNull(inherited.importedChild(ScenePathSegment("PartA")))
+            assertNotNull(inherited.importedChild("PartA"))
             assertTrue(doc.prefab.ops.any {
-                it is PrefabOp.SetSource && it.path == listOf(ScenePathSegment("InheritedSlot")) && it.source == srcA.location
+                it is PrefabOp.SetSource && it.path == listOf("InheritedSlot") && it.source == srcA.location
             })
 
             // Changing source replaces imported subtree cleanly, and clearing restores empty node.
             assertTrue(doc.edit(SceneEdit.Source(inherited.address, srcA, srcB)))
             assertEquals(srcB, inherited.sceneSource)
-            assertNull(inherited.importedChild(ScenePathSegment("PartA")))
-            assertNotNull(inherited.importedChild(ScenePathSegment("PartB")))
+            assertNull(inherited.importedChild("PartA"))
+            assertNotNull(inherited.importedChild("PartB"))
 
             assertTrue(doc.history.undo())
             assertEquals(srcA, inherited.sceneSource)
-            assertNotNull(inherited.importedChild(ScenePathSegment("PartA")))
+            assertNotNull(inherited.importedChild("PartA"))
 
             assertTrue(doc.history.redo())
             assertEquals(srcB, inherited.sceneSource)
@@ -408,7 +416,7 @@ class PrefabInheritanceTest {
             Scene(SceneContext.SERVER).use { scene ->
                 val instance = scene.create("actor")
                 instance.setSceneSource(SceneSource(docId.toString()))
-                assertNotNull(instance.importedChild(ScenePathSegment("InheritedSlot"))?.importedChild(ScenePathSegment("PartB")))
+                assertNotNull(instance.importedChild("InheritedSlot")?.importedChild("PartB"))
             }
         }
     }
@@ -428,10 +436,10 @@ class PrefabInheritanceTest {
             val socket = assertNotNull(doc.root.scene.resolve(SceneAddress(socketId)))
             val destination = doc.root.children.single { it.name == "Destination" }
             assertEquals(sourceA, socket.sceneSource)
-            assertFalse(assertNotNull(socket.importedChild(ScenePathSegment("Part"))).enabled)
+            assertFalse(assertNotNull(socket.importedChild("Part")).enabled)
 
             assertTrue(doc.edit(SceneEdit.Source(socket.address, sourceA, sourceB)))
-            assertNotNull(socket.importedChild(ScenePathSegment("Replacement")))
+            assertNotNull(socket.importedChild("Replacement"))
             assertTrue(doc.edit(SceneEdit.Rename(socket.address, "Socket", "renamed")))
             assertTrue(doc.edit(SceneEdit.Move(socket.address, doc.root.address, destination.address)))
             doc.encode()
@@ -444,8 +452,8 @@ class PrefabInheritanceTest {
             assertEquals("renamed", socket.name)
             assertEquals("Destination", socket.parent?.name)
             assertEquals(sourceB, socket.sceneSource)
-            assertNotNull(socket.importedChild(ScenePathSegment("Replacement")))
-            assertFalse(assertNotNull(socket.importedChild(ScenePathSegment("Part"))).enabled)
+            assertNotNull(socket.importedChild("Replacement"))
+            assertFalse(assertNotNull(socket.importedChild("Part")).enabled)
             assertFalse(socket.children.single { it.name == "OwnChild" }.enabled)
 
             assertTrue(doc.edit(SceneEdit.Source(socket.address, sourceB, null)))
@@ -455,7 +463,7 @@ class PrefabInheritanceTest {
             assertNull(doc.error)
             val socket = assertNotNull(doc.root.scene.resolve(SceneAddress(socketId)))
             assertNull(socket.sceneSource)
-            assertNull(socket.importedChild(ScenePathSegment("Part")))
+            assertNull(socket.importedChild("Part"))
             assertFalse(socket.children.single { it.name == "OwnChild" }.enabled)
         }
     }
@@ -464,7 +472,7 @@ class PrefabInheritanceTest {
     fun `live capture retains explicit inherited source clear and absent override restores the default`() {
         val nested = SceneSource("$namespace:nested")
         val base = SceneSource("$namespace:baseline")
-        val socketPath = listOf(ScenePathSegment("Socket"))
+        val socketPath = listOf("Socket")
         stored[nested.location.rl] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Part")))
         stored[base.location.rl] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Socket", source = nested.location)))
 
@@ -472,7 +480,7 @@ class PrefabInheritanceTest {
             val root = scene.create("original")
             root.setSceneSource(base)
             val socket = assertNotNull(root.resolveRelative(socketPath))
-            assertNotNull(socket.importedChild(ScenePathSegment("Part")))
+            assertNotNull(socket.importedChild("Part"))
             socket.setSceneSource(null)
             assertNull(socket.sceneSource)
             ScenePrefab.capture(root)
@@ -492,7 +500,7 @@ class PrefabInheritanceTest {
             assertNull(socket.sceneSource)
             SceneTreeData.apply(root, CompoundTag().apply { putString("base", base.location) }, syncOnly = false)
             assertEquals(nested, socket.sceneSource)
-            assertNotNull(socket.importedChild(ScenePathSegment("Part")))
+            assertNotNull(socket.importedChild("Part"))
         }
     }
 
@@ -502,9 +510,9 @@ class PrefabInheritanceTest {
         val replacement = "$namespace:second_source".rl
         val base = "$namespace:socket_base".rl
         val variant = "$namespace:socket_variant".rl
-        val socket = listOf(ScenePathSegment("Socket"))
-        val firstPart = socket + ScenePathSegment("First")
-        val secondPart = socket + ScenePathSegment("Second")
+        val socket = listOf("Socket")
+        val firstPart = socket + "First"
+        val secondPart = socket + "Second"
         stored[first] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "First")))
         stored[replacement] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Second")))
         stored[base] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Socket", source = first.toString())))
@@ -554,8 +562,8 @@ class PrefabInheritanceTest {
             assertEquals(first, second)
             assertTrue(first.ops.any { it is PrefabOp.SetComponent && it.id == ModelArmature.COMPONENT_ID })
             assertTrue(first.ops.any {
-                it is PrefabOp.SetComponent && it.path == listOf(ScenePathSegment("RightHandItem")) &&
-                    SceneComponentData.readPrefab(it.component).data == ItemSlot(slot = RigItemSlot.MAINHAND)
+                it is PrefabOp.SetComponent && it.path == listOf("RightHandItem") &&
+                    (SceneComponentData.readPrefab(it.component).data as? ItemSlot)?.slot == RigItemSlot.MAINHAND
             })
 
             ModelPrefabImporter.invalidate(modelLoc)
@@ -579,10 +587,10 @@ class PrefabInheritanceTest {
             HollowModelManager.notifyModelPublished(modelLoc)
 
             assertTrue(root.sourceReady)
-            assertNotNull(root.importedChild(ScenePathSegment("Root")))
-            val hand = assertNotNull(root.importedChild(ScenePathSegment("RightHandItem")))
+            assertNotNull(root.importedChild("Root"))
+            val hand = assertNotNull(root.importedChild("RightHandItem"))
             assertNotNull(hand.component(assetMeshComponentId(0)) as? Mesh)
-            assertEquals(ItemSlot(slot = RigItemSlot.MAINHAND), hand.components.values.filterIsInstance<ItemSlot>().single())
+            assertEquals(RigItemSlot.MAINHAND, hand.components.values.filterIsInstance<ItemSlot>().single().slot)
             assertEquals(initialModel, mount.model)
 
             // Unpack promotes bones while keeping ModelArmature active across asset reloads.
@@ -602,7 +610,7 @@ class PrefabInheritanceTest {
     @Test
     fun `recovery only changes an operation belonging to the open layer`() {
         val baseId = "$namespace:invalid_base".rl
-        val missing = listOf(ScenePathSegment("missing"))
+        val missing = listOf("missing")
         val op = PrefabOp.SetComponent(missing, UUID.randomUUID(), encodeComponent(StyledNote("old")))
         stored[baseId] = ScenePrefab.of(ops = listOf(op))
         val child = ScenePrefab.of(baseId.toString(), listOf(op))
@@ -649,7 +657,7 @@ class PrefabInheritanceTest {
         stored[baseId] = ScenePrefab.of(
             ops = listOf(
                 PrefabOp.AddNode(name = "BaseBone"),
-                PrefabOp.SetComponent(listOf(ScenePathSegment("BaseBone")), noteId, encodeComponent(StyledNote("from-base"))),
+                PrefabOp.SetComponent(listOf("BaseBone"), noteId, encodeComponent(StyledNote("from-base"))),
             ),
         )
 
@@ -657,7 +665,7 @@ class PrefabInheritanceTest {
             ScenePrefab.of(
                 base = baseId.toString(),
                 ops = listOf(
-                    PrefabOp.SetComponent(listOf(ScenePathSegment("MissingBone")), noteId, encodeComponent(StyledNote("broken"))),
+                    PrefabOp.SetComponent(listOf("MissingBone"), noteId, encodeComponent(StyledNote("broken"))),
                 ),
             ).write(out)
         }.toByteArray()
@@ -667,18 +675,18 @@ class PrefabInheritanceTest {
             assertEquals(PrefabDiagnosticKind.MISSING_TARGET_NODE, doc.diagnostics.single().kind)
 
             // Rebind broken op to BaseBone and test undo/redo.
-            assertTrue(doc.rebindBrokenOp(doc.diagnostics.single(), listOf(ScenePathSegment("BaseBone"))))
+            assertTrue(doc.rebindBrokenOp(doc.diagnostics.single(), listOf("BaseBone")))
             assertTrue(doc.diagnostics.isEmpty())
-            assertEquals(StyledNote("broken"), doc.root.importedChild(ScenePathSegment("BaseBone"))!!.component(noteId))
+            assertNote("broken", actual = doc.root.importedChild("BaseBone")!!.component(noteId))
 
             assertTrue(doc.history.undo())
             assertEquals(1, doc.diagnostics.size)
-            assertEquals(StyledNote("from-base"), doc.root.importedChild(ScenePathSegment("BaseBone"))!!.component(noteId))
+            assertNote("from-base", actual = doc.root.importedChild("BaseBone")!!.component(noteId))
 
             assertTrue(doc.history.redo())
             assertTrue(doc.diagnostics.isEmpty())
-            val baseBone = assertNotNull(doc.root.importedChild(ScenePathSegment("BaseBone")))
-            assertEquals(StyledNote("broken"), baseBone.component(noteId))
+            val baseBone = assertNotNull(doc.root.importedChild("BaseBone"))
+            assertNote("broken", actual = baseBone.component(noteId))
 
             // Add an authored child and attach a TargetLink pointing at it -> encode normalizes to SceneAddress.SELF.
             val targetId = UUID.randomUUID()
@@ -706,14 +714,14 @@ class PrefabInheritanceTest {
 
             // Reset component override on BaseBone removes explicit SetComponent and restores inherited base value.
             assertTrue(doc.resetComponentToBase(baseBone, noteId))
-            assertEquals(StyledNote("from-base"), doc.root.importedChild(ScenePathSegment("BaseBone"))!!.component(noteId))
+            assertNote("from-base", actual = doc.root.importedChild("BaseBone")!!.component(noteId))
 
             val savedBytes = doc.encode()
             val savedPrefab = ScenePrefab.read(savedBytes.inputStream())
             assertEquals(baseId.toString(), savedPrefab.base)
             val savedLinkOp = savedPrefab.ops.filterIsInstance<PrefabOp.SetComponent>().single { it.id == linkId }
             val linkValue = SceneComponentData.readPrefab(savedLinkOp.component).data as TargetLink
-            assertEquals(SceneAddress(SceneAddress.SELF, listOf(ScenePathSegment("Sensor"))), linkValue.target)
+            assertEquals(SceneAddress.self(listOf("Sensor")), linkValue.target)
 
             // Instantiate saved prefab into a live scene and confirm SELF resolves to that scene's own Sensor child.
             val liveId = "$namespace:doc_saved".rl
@@ -721,7 +729,7 @@ class PrefabInheritanceTest {
             Scene(SceneContext.SERVER).use { scene ->
                 val instance = scene.create("instance")
                 instance.setSceneSource(SceneSource(liveId.toString()))
-                val instSensor = assertNotNull(instance.importedChild(ScenePathSegment("Sensor")))
+                val instSensor = assertNotNull(instance.importedChild("Sensor"))
                 val resolvedLink = instance.component(linkId) as TargetLink
                 assertEquals(instSensor.address, resolvedLink.target)
                 assertSame(instSensor, resolvedLink.target?.let(instance::resolveAddress))
@@ -743,7 +751,7 @@ class PrefabInheritanceTest {
             val edit = SceneEdit.Source(node.address, null, sourceA)
             assertTrue(edit.applyTo(root))
             assertEquals(sourceA, node.sceneSource)
-            assertNotNull(node.importedChild(ScenePathSegment("PartA")))
+            assertNotNull(node.importedChild("PartA"))
 
             assertTrue(edit.inverse().applyTo(root))
             assertNull(node.sceneSource)
@@ -758,7 +766,7 @@ class PrefabInheritanceTest {
             SceneTreeData.apply(replica, editTag, syncOnly = false)
             val prop = replica.children.single()
             assertEquals(SceneSource(aId.toString()), prop.sceneSource)
-            assertNotNull(prop.importedChild(ScenePathSegment("PartA")))
+            assertNotNull(prop.importedChild("PartA"))
         }
     }
 }

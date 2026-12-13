@@ -83,8 +83,9 @@ class SceneSyncGuardTest {
     fun deferredDeltasKeepTheirOrderWithoutRevivingAStaleTree() {
         val guard = SceneSyncGuard()
         val seq = guard.nextSequence()
-        val target = SceneAddress(UUID.randomUUID())
-        fun delta(value: Int) = SceneFieldDelta(target, target.instanceId, "test:profile",
+        val target = SceneAddress(listOf("root"))
+        val componentId = UUID.randomUUID()
+        fun delta(value: Int) = SceneFieldDelta(target, componentId, "test:profile",
             CompoundTag().apply { putInt("score", value) })
         val first = delta(1)
         val second = delta(2)

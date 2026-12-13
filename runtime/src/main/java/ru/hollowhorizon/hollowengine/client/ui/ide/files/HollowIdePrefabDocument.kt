@@ -115,19 +115,18 @@ internal class HollowIdePrefabDocument(
         name: String,
         pose: TrsTransformF? = null,
         enabled: Boolean = true,
-        id: UUID = UUID.randomUUID(),
     ): SceneObject {
         check(!readOnly && belongsToRoot(parent)) { "Invalid prefab parent" }
         val parentPath = PrefabOpEditor.relativePath(root, parent)
-        val created = parent.create(name, id)
+        val created = parent.create(name)
         pose?.let(created.localTransform::set)
         if (!enabled) created.enabled = false
-        commitDirectOp(PrefabOpEditor.addNode(prefab, parentPath, id, name, pose, enabled))
+        commitDirectOp(PrefabOpEditor.addNode(prefab, parentPath, name, pose, enabled))
         return created
     }
 
     fun moveNode(node: SceneObject, newParent: SceneObject): Boolean {
-        if (readOnly || !belongsToRoot(node) || !belongsToRoot(newParent) || node === root || node.createdId == null) {
+        if (readOnly || !belongsToRoot(node) || !belongsToRoot(newParent) || node === root || node.isImported) {
             return false
         }
         if (node.parent === newParent) return false
@@ -137,19 +136,17 @@ internal class HollowIdePrefabDocument(
             ancestor = ancestor.parent
         }
         if (newParent.children.any { it !== node && it.name == node.name }) return false
-        val id = checkNotNull(node.createdId)
         val oldPath = PrefabOpEditor.relativePath(root, node)
         val newParentPath = PrefabOpEditor.relativePath(root, newParent)
         node.reparent(newParent)
-        commitDirectOp(PrefabOpEditor.moveNode(prefab, oldPath, newParentPath, id, node.name))
+        commitDirectOp(PrefabOpEditor.moveNode(prefab, oldPath, newParentPath, node.name))
         return true
     }
 
     fun removeNode(node: SceneObject): Boolean {
-        if (readOnly || !belongsToRoot(node) || node === root) return false
-        val id = node.createdId ?: return false
+        if (readOnly || !belongsToRoot(node) || node === root || node.isImported) return false
         val path = PrefabOpEditor.relativePath(root, node)
-        val nextPrefab = PrefabOpEditor.removeNode(prefab, id, path)
+        val nextPrefab = PrefabOpEditor.removeNode(prefab, path)
         node.remove()
         commitDirectOp(nextPrefab)
         return true
@@ -212,7 +209,7 @@ internal class HollowIdePrefabDocument(
         }
     }
 
-    fun rebindBrokenOp(issue: PrefabDiagnostic, newPath: List<ScenePathSegment>): Boolean =
+    fun rebindBrokenOp(issue: PrefabDiagnostic, newPath: List<String>): Boolean =
         ownsBrokenOp(issue) && applyPrefabTransform { PrefabOpEditor.rebindOp(it, issue.opIndex, newPath) }
 
     fun removeBrokenOp(issue: PrefabDiagnostic): Boolean =
@@ -275,7 +272,7 @@ internal class HollowIdePrefabDocument(
 
     private fun clearAuthoredOverrides(node: SceneObject, isRoot: Boolean) {
         for (child in node.children.toList()) {
-            if (child.createdId != null) {
+            if (!child.isImported) {
                 if (!child.isRemoved) child.remove()
             } else {
                 clearAuthoredOverrides(child, isRoot = false)
@@ -286,10 +283,10 @@ internal class HollowIdePrefabDocument(
             val baseline = node.defaultComponentEntry(id)
             if (baseline == null) {
                 node.detachInternal(id, recordDefaultRemoval = false)
-            } else if (current != baseline.value || node.componentEnabled(id) != baseline.enabled) {
-                val restored = if (baseline.value is Updatable<*>) baseline.value.trySnapshot() else baseline.value
-                if (current::class == restored::class) {
-                    if (current != restored) node.setComponent(id, restored)
+            } else if (!sameComponentConfig(current, baseline.value) || node.componentEnabled(id) != baseline.enabled) {
+                val restored = if (baseline.value is Component) baseline.value.cloneConfig() else baseline.value
+                if (ComponentRegistry.canonicalType(current::class) == ComponentRegistry.canonicalType(restored::class)) {
+                    if (!sameComponentConfig(current, restored)) node.setComponent(id, restored)
                     if (node.componentEnabled(id) != baseline.enabled) node.setComponentEnabled(id, baseline.enabled)
                 } else {
                     node.detachInternal(id, recordDefaultRemoval = false)
@@ -299,7 +296,7 @@ internal class HollowIdePrefabDocument(
         }
         for ((id, baseline) in node.defaultComponents.orEmpty().toMap()) {
             if (node.component(id) == null) {
-                val restored = if (baseline.value is Updatable<*>) baseline.value.trySnapshot() else baseline.value
+                val restored = if (baseline.value is Component) baseline.value.cloneConfig() else baseline.value
                 node.attach(restored, id, baseline.enabled)
             }
         }

@@ -8,10 +8,10 @@ import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.json.*
 import kotlinx.serialization.modules.SerializersModule
 import net.minecraft.resources.ResourceLocation
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.VirtualComponentRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeTypes
 import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerTypes
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
 import ru.hollowhorizon.hollowengine.common.utils.math.VectorDescriptors
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
@@ -43,7 +43,7 @@ internal object ComponentJson {
                 serializersModule = SerializersModule {
                     ColliderShapeTypes.registerInto(this)
                     AnimatorLayerTypes.registerInto(this)
-                    ComponentDescriptorRegistry.registerVfxNodesInto(this)
+                    ComponentRegistry.registerVfxNodesInto(this)
                     VfxModuleTypes.registerInto(this)
                     SoundFilterTypes.registerInto(this)
                 }
@@ -55,18 +55,18 @@ internal object ComponentJson {
 
     @Suppress("UNCHECKED_CAST")
     fun serializerOf(type: KClass<*>): KSerializer<Any>? =
-        (ComponentDescriptorRegistry.descriptorOrNull(type)?.serializer
+        (ComponentRegistry.ofOrNull(type)?.codec
             ?: VirtualComponentRegistry.descriptor(type)?.serializer) as KSerializer<Any>?
 
     @Suppress("UNCHECKED_CAST")
     fun serializerOf(component: Any, syncOnly: Boolean = false): KSerializer<Any>? {
         if (!syncOnly) return serializerOf(component::class)
-        val type = ComponentDescriptorRegistry.descriptorOrNull(component::class) ?: return null
-        return type.networkSerializer as KSerializer<Any>
+        val type = ComponentRegistry.ofOrNull(component::class) ?: return null
+        return type.syncCodec as KSerializer<Any>
     }
 
     fun idOf(component: Any): ResourceLocation? =
-        ComponentDescriptorRegistry.idFor(component::class)
+        ComponentRegistry.idFor(component::class)
             ?: VirtualComponentRegistry.descriptor(component::class)?.id
 
     fun encode(component: Any, serializer: KSerializer<Any>? = serializerOf(component)): JsonObject? {

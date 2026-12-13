@@ -1,15 +1,13 @@
 package ru.hollowhorizon.hollowengine.common.entities.objects
 
 import kotlinx.coroutines.*
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.MinecraftServer
 import org.joml.Vector3d
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorInfo
 import ru.hollowhorizon.hollowengine.common.coroutines.SingleThreadDispatcher
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -28,14 +26,16 @@ import kotlin.reflect.KClass
 import kotlin.test.*
 
 class SceneBranchTransferTest {
-    @Serializable
-    private data class SyncedTag(val tag: String)
+    @SchemaType
+    @Syncable
+    private class SyncedTag(var tag: String = "") : Component()
 
-    @Serializable
-    private data class PrivateData(val secret: Int)
+    @SchemaType
+    private class PrivateData(var secret: Int = 0) : Component()
 
-    @Serializable
-    private data class TargetLink(val target: SceneAddress? = null)
+    @SchemaType
+    @Syncable
+    private class TargetLink(var target: SceneAddress? = null) : Component()
 
     private class FakeScriptHandle(
         parentScope: CoroutineScope,
@@ -77,36 +77,25 @@ class SceneBranchTransferTest {
 
     private lateinit var dispatcher: SingleThreadDispatcher
     private lateinit var scope: CoroutineScope
-    private lateinit var context: SceneContext
+    private lateinit var executor: NodeScriptExecutor
     private val spawnedHandles = mutableListOf<FakeScriptHandle>()
+
+    private fun newScene(): Scene = Scene(SceneContext.SERVER).apply {
+        setExtension(NodeScriptExecutor::class, executor)
+        setExtension(CoroutineScope::class, scope)
+    }
 
     @BeforeTest
     fun setUp() {
-        ComponentDescriptorRegistry.register(
-            ComponentDescriptor(
-                syncedId,
-                SyncedTag::class,
-                SyncedTag.serializer(),
-                syncPolicy = ComponentSyncPolicy.SYNC
-            ),
-        )
-        ComponentDescriptorRegistry.register(
-            ComponentDescriptor(privateId, PrivateData::class, PrivateData.serializer()),
-        )
-        ComponentDescriptorRegistry.register(
-            ComponentDescriptor(
-                linkId,
-                TargetLink::class,
-                TargetLink.serializer(),
-                syncPolicy = ComponentSyncPolicy.SYNC
-            ),
-        )
-        ComponentDescriptorRegistry.registerAnnotated(NodeScriptComponent::class.java)
+        ComponentRegistry.register(syncedId, SyncedTag::class)
+        ComponentRegistry.register(privateId, PrivateData::class)
+        ComponentRegistry.register(linkId, TargetLink::class)
+        ComponentRegistry.registerAnnotated(NodeScriptComponent::class.java)
         ScenePrefabs.register(prefabSource)
 
         dispatcher = SingleThreadDispatcher("transfer-test", Thread.currentThread())
         scope = CoroutineScope(SupervisorJob() + dispatcher)
-        val executor = object : NodeScriptExecutor {
+        executor = object : NodeScriptExecutor {
             override fun isAvailable(canonicalPath: String) = true
             override fun isHostReady(owner: ComponentOwner) = true
             override fun parentScope(owner: ComponentOwner) = scope
@@ -120,16 +109,6 @@ class SceneBranchTransferTest {
                 compiled: CompiledScript?,
             ): RunningNodeHandle = FakeScriptHandle(scope, dispatcher, saved).also { spawnedHandles += it }
         }
-        context = object : SceneContext {
-            override val side = LogicalSide.SERVER
-
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : Any> capability(type: KClass<T>): T? = when (type) {
-                NodeScriptExecutor::class -> executor as T
-                CoroutineScope::class -> scope as T
-                else -> null
-            }
-        }
     }
 
     @AfterTest
@@ -138,10 +117,10 @@ class SceneBranchTransferTest {
         dispatcher.shutdown()
         ScenePrefabs.unregister(namespace)
         stored.clear()
-        ComponentDescriptorRegistry.unregisterDescriptor(nodeScriptId)
-        ComponentDescriptorRegistry.unregisterDescriptor(linkId)
-        ComponentDescriptorRegistry.unregisterDescriptor(privateId)
-        ComponentDescriptorRegistry.unregisterDescriptor(syncedId)
+        ComponentRegistry.unregister(nodeScriptId)
+        ComponentRegistry.unregister(linkId)
+        ComponentRegistry.unregister(privateId)
+        ComponentRegistry.unregister(syncedId)
     }
 
     @Test
@@ -153,21 +132,16 @@ class SceneBranchTransferTest {
             ),
         )
 
-        val sourceEntityUuid = UUID.randomUUID()
-        val targetEntityUuid = UUID.randomUUID()
-        val sourcePosition = Vector3d(100_010.5, 64.0, -50_020.25)
-        val targetPosition = Vector3d(100_004.0, 62.5, -50_015.0)
-
-        Scene(context).use { sourceScene ->
-            Scene(context).use { targetScene ->
-                val sourceRoot = sourceScene.create("object", id = sourceEntityUuid).apply {
+        newScene().use { sourceScene ->
+            newScene().use { targetScene ->
+                val sourceRoot = sourceScene.create("object").apply {
                     localTransform.setCompositionOf(
                         Vec3f.ZERO,
                         QuatF(35f.deg, Vec3f.Y_AXIS),
                         Vec3f(1.5f, 1.5f, 1.5f),
                     )
                 }
-                val targetRoot = targetScene.create("object", id = targetEntityUuid).apply {
+                val targetRoot = targetScene.create("object").apply {
                     localTransform.setCompositionOf(
                         Vec3f.ZERO,
                         QuatF((-50f).deg, Vec3f.Y_AXIS),
@@ -182,18 +156,17 @@ class SceneBranchTransferTest {
                 )
 
                 val branch = sourceRoot.create("arm")
-                val branchId = checkNotNull(branch.createdId)
+                val branchAddress = branch.address
                 branch.localTransform.setCompositionOf(
                     Vec3f(2.0f, 1.5f, -1.0f),
                     QuatF(45f.deg, Vec3f.X_AXIS),
                     Vec3f(1.1f, 0.9f, 1.2f),
                 )
                 branch.setSceneSource(SceneSource(weaponId.toString()))
-                val blade = checkNotNull(branch.importedChild(ScenePathSegment("blade", 1)))
+                val blade = checkNotNull(branch.child("blade"))
                 val bladeCompId = blade.attach(SyncedTag("glow"))
 
                 val sub = branch.create("charm")
-                val subId = checkNotNull(sub.createdId)
                 val syncedCompId = sub.attach(SyncedTag("enchanted"))
                 val privateCompId = sub.attach(PrivateData(99))
                 val scriptCompId = sub.attach(NodeScriptComponent("pack:charm.node.kts"))
@@ -208,7 +181,7 @@ class SceneBranchTransferTest {
                     SceneBranchTransfer.transferBranch(
                         sourceRoot = sourceRoot,
                         sourcePosition = sourcePosition,
-                        branchId = branchId,
+                        branchAddress = branchAddress,
                         targetRoot = targetRoot,
                         targetPosition = targetPosition,
                         targetParentAddress = mountParent.address,
@@ -217,19 +190,19 @@ class SceneBranchTransferTest {
                 dispatcher.runTasks()
 
                 assertEquals("arm (2)", result.targetName)
-                assertNull(sourceScene.resolve(SceneAddress(branchId)))
+                assertNull(sourceScene.resolve(branchAddress))
 
-                val moved = assertNotNull(targetScene.resolve(SceneAddress(branchId)))
+                val moved = assertNotNull(targetScene.resolve(result.targetAddress))
                 assertEquals(mountParent, moved.parent)
                 assertEquals("arm (2)", moved.name)
                 assertEquals(SceneSource(weaponId.toString()), moved.sceneSource)
                 assertEquals(
-                    SyncedTag("glow"),
-                    moved.importedChild(ScenePathSegment("blade", 1))?.component(bladeCompId),
+                    "glow",
+                    (moved.child("blade")?.component(bladeCompId) as? SyncedTag)?.tag,
                 )
-                val movedSub = assertNotNull(targetScene.resolve(SceneAddress(subId)))
-                assertEquals(SyncedTag("enchanted"), movedSub.component(syncedCompId))
-                assertEquals(PrivateData(99), movedSub.component(privateCompId))
+                val movedSub = assertNotNull(moved.child("charm"))
+                assertEquals("enchanted", (movedSub.component(syncedCompId) as? SyncedTag)?.tag)
+                assertEquals(99, (movedSub.component(privateCompId) as? PrivateData)?.secret)
                 assertTrue(movedSub.component(scriptCompId) is NodeScriptComponent)
                 assertEquals(42, spawnedHandles.last().value)
 
@@ -241,7 +214,7 @@ class SceneBranchTransferTest {
                     SceneBranchTransfer.transferBranch(
                         sourceRoot = targetRoot,
                         sourcePosition = targetPosition,
-                        branchId = branchId,
+                        branchAddress = result.targetAddress,
                         targetRoot = sourceRoot,
                         targetPosition = sourcePosition,
                         targetParentAddress = result.sourceParent,
@@ -251,7 +224,7 @@ class SceneBranchTransferTest {
                 )
                 dispatcher.runTasks()
                 assertEquals("arm", undone.targetName)
-                val restored = assertNotNull(sourceScene.resolve(SceneAddress(branchId)))
+                val restored = assertNotNull(sourceScene.resolve(undone.targetAddress))
                 assertPlacementNear(
                     expectedWorld,
                     SceneBranchTransfer.computeExtractedPlacement(sourcePosition, restored.worldTransform),
@@ -262,12 +235,10 @@ class SceneBranchTransferTest {
 
     @Test
     fun `extract and restore preserve world pose and remap self-instance references`() {
-        val sourceUuid = UUID.randomUUID()
-        val extractedUuid = UUID.randomUUID()
         val sourcePosition = Vector3d(1000.0, 70.0, -250.0)
 
-        Scene(context).use { sourceScene ->
-            val sourceRoot = sourceScene.create("object", id = sourceUuid).apply {
+        newScene().use { sourceScene ->
+            val sourceRoot = sourceScene.create("object").apply {
                 localTransform.setCompositionOf(
                     Vec3f.ZERO,
                     QuatF(23f.deg, Vec3f.Z_AXIS),
@@ -275,27 +246,26 @@ class SceneBranchTransferTest {
                 )
             }
             val turret = sourceRoot.create("turret")
-            val turretId = checkNotNull(turret.createdId)
+            val turretAddress = turret.address
             turret.localTransform.setCompositionOf(
                 Vec3f(2f, 3f, -1f),
                 QuatF(30f.deg, Vec3f.Y_AXIS),
                 Vec3f(1.5f, 0.75f, 1.5f),
             )
             val barrel = turret.create("barrel")
-            val barrelId = checkNotNull(barrel.createdId)
-            val linkCompId = barrel.attach(TargetLink(SceneAddress(turretId)))
+            val barrelAddress = barrel.address
+            val linkCompId = barrel.attach(TargetLink(turretAddress))
 
             val expectedWorld = SceneBranchTransfer.computeExtractedPlacement(sourcePosition, turret.worldTransform)
 
-            Scene(context).use { extractedScene ->
-                val extractedRoot = extractedScene.create("object", id = extractedUuid)
+            newScene().use { extractedScene ->
+                val extractedRoot = extractedScene.create("object")
                 val extracted = assertNotNull(
                     SceneBranchTransfer.extractBranch(
                         sourceRoot = sourceRoot,
                         sourcePosition = sourcePosition,
-                        branchId = turretId,
+                        branchAddress = turretAddress,
                         extractedRoot = extractedRoot,
-                        extractedUuid = extractedUuid,
                     )
                 )
 
@@ -307,60 +277,40 @@ class SceneBranchTransferTest {
                         extractedRoot.localTransform,
                     ),
                 )
-                assertNull(sourceScene.resolve(SceneAddress(turretId)))
-                assertNull(sourceScene.resolve(SceneAddress(barrelId)))
+                assertNull(sourceScene.resolve(turretAddress))
+                assertNull(sourceScene.resolve(barrelAddress))
 
-                val extractedBarrel = assertNotNull(extractedScene.resolve(SceneAddress(barrelId)))
-                assertEquals(TargetLink(SceneAddress(extractedUuid)), extractedBarrel.component(linkCompId))
+                val extractedBarrel = assertNotNull(extractedRoot.child("barrel"))
+                assertEquals(extractedRoot.address, (extractedBarrel.component(linkCompId) as? TargetLink)?.target)
 
-                assertTrue(
+                assertNotNull(
                     SceneBranchTransfer.restoreExtractedBranch(
                         extractedRoot = extractedRoot,
-                        extractedUuid = extractedUuid,
                         sourceRoot = sourceRoot,
                         sourceParentAddress = extracted.sourceParent,
-                        branchId = turretId,
                         originalName = extracted.sourceName,
                         originalLocalPose = extracted.sourceLocalPose,
                     )
                 )
-                val restoredBarrel = assertNotNull(sourceScene.resolve(SceneAddress(barrelId)))
-                assertEquals(TargetLink(SceneAddress(turretId)), restoredBarrel.component(linkCompId))
+                val restoredBarrel = assertNotNull(sourceScene.resolve(barrelAddress))
+                assertEquals(turretAddress, (restoredBarrel.component(linkCompId) as? TargetLink)?.target)
             }
         }
     }
 
     @Test
-    fun `rejects virtual imported nodes, roots, and createdId conflicts`() {
+    fun `rejects virtual imported nodes and roots`() {
         val propId = "$namespace:prop".rl
         stored[propId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "part")))
 
-        Scene(context).use { sourceScene ->
-            Scene(context).use { targetScene ->
-                val sourceRoot = sourceScene.create("object")
-                val targetRoot = targetScene.create("object")
-                val prop = sourceRoot.create("prop")
-                prop.setSceneSource(SceneSource(propId.toString()))
-                val virtualPart = checkNotNull(prop.importedChild(ScenePathSegment("part", 1)))
+        newScene().use { sourceScene ->
+            val sourceRoot = sourceScene.create("object")
+            val prop = sourceRoot.create("prop")
+            prop.setSceneSource(SceneSource(propId.toString()))
+            val virtualPart = checkNotNull(prop.child("part"))
 
-                assertFalse(SceneBranchTransfer.isTransferableBranch(sourceRoot, sourceRoot.address))
-                assertFalse(SceneBranchTransfer.isTransferableBranch(sourceRoot, virtualPart.address))
-
-                // Reject when a conflicting createdId already exists in targetScene.
-                val collidingId = UUID.randomUUID()
-                sourceRoot.create("item", id = collidingId)
-                targetRoot.create("existing", id = collidingId)
-                assertNull(
-                    SceneBranchTransfer.transferBranch(
-                        sourceRoot = sourceRoot,
-                        sourcePosition = Vector3d(),
-                        branchId = collidingId,
-                        targetRoot = targetRoot,
-                        targetPosition = Vector3d(),
-                        targetParentAddress = targetRoot.address,
-                    )
-                )
-            }
+            assertFalse(SceneBranchTransfer.isTransferableBranch(sourceRoot, sourceRoot.address))
+            assertFalse(SceneBranchTransfer.isTransferableBranch(sourceRoot, virtualPart.address))
         }
     }
 

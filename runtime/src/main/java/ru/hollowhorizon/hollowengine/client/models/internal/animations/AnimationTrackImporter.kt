@@ -39,7 +39,7 @@ object AnimationTrackImporter {
             track.property in properties && (
                 normalizedFilter == null ||
                     track.node in normalizedFilter ||
-                    track.target?.importedPath?.lastOrNull()?.name in normalizedFilter
+                    track.target?.path?.lastOrNull() in normalizedFilter
                 )
         }
         if (imported.isEmpty()) return target
@@ -92,8 +92,8 @@ object AnimationTrackImporter {
 
     private fun trackKey(track: NodeAnimationTrack): Pair<String, NodeTrackProperty> {
         val identity = track.target?.let { addr ->
-            val pathPart = addr.importedPath.joinToString("/") { "${it.name}#${it.occurrence}" }
-            if (addr.instanceId == SceneAddress.SELF) pathPart else "${addr.instanceId}/$pathPart"
+            val pathPart = addr.path.joinToString("/")
+            if (addr.relative) pathPart else "abs:$pathPart"
         }?.takeIf { it.isNotEmpty() } ?: track.node
         return identity to track.property
     }

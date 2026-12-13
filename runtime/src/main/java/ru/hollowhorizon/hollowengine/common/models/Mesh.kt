@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Bounded
+import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
@@ -106,16 +107,15 @@ sealed interface MeshSource {
 @Registerable
 @AllowMultiple
 @Syncable
-@Serializable
 @SerialName("hollowengine:mesh")
 @EditorName("hollowengine.gui.scene_mesh.name")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_cube.svg")
 @Runtime(ClientMesh::class, LogicalSide.CLIENT)
-data class Mesh(
-    val source: MeshSource = MeshSource.Procedural(),
+open class Mesh(
+    var source: MeshSource = MeshSource.Procedural(),
     @EditorName("hollowengine.gui.scene_mesh.material")
-    val material: MaterialRef = MaterialRef.Default,
-) : Bounded {
+    var material: MaterialRef = MaterialRef.Default,
+) : Component(), Bounded {
     constructor(
         meshId: ResourceLocation,
         segments: Int = 24,

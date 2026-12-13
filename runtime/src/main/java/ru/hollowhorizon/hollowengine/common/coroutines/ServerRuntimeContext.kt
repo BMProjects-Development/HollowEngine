@@ -22,7 +22,6 @@ import ru.hollowhorizon.hollowengine.common.scripting.execution.ScriptRunService
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeStopRegistry
 import java.nio.file.Path
-import kotlin.reflect.KClass
 
 class ServerRuntimeContext(
     private val server: MinecraftServer,
@@ -31,17 +30,10 @@ class ServerRuntimeContext(
     val scope: CoroutineScope =
         CoroutineScope(server.dispatcher + SupervisorJob(server.coroutineScope.coroutineContext[Job]))
     internal val nodeStops = NodeStopRegistry()
-    private val sceneState: Scene = Scene(object : SceneContext {
-        override val side = LogicalSide.SERVER
-        override val enforcesCapabilities: Boolean get() = true
-
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : Any> capability(type: KClass<T>): T? = when {
-            type == CoroutineScope::class -> scope as T
-            type.java.isInstance(server) -> type.java.cast(server)
-            else -> null
-        }
-    })
+    private val sceneState: Scene = Scene(SceneContext.SERVER_ENFORCED).apply {
+        setExtension(CoroutineScope::class, scope)
+        setExtension(MinecraftServer::class, server)
+    }
     internal val remoteProject by lazy { RemoteProjectService() }
     val scriptRuns = ScriptRunService(server, scope, sceneState)
     val npcs = ServerNpcs(server, levelRoot.resolve("hollowengine").resolve("npcs.dat"))

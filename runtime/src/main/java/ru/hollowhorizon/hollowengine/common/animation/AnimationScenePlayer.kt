@@ -15,7 +15,7 @@ internal class AnimationScenePlayer {
 
     private data class ComponentKey(val node: SceneObject, val id: UUID)
 
-    private val spawnedNodes = LinkedHashMap<UUID, SpawnedNode>()
+    private val spawnedNodes = LinkedHashMap<List<String>, SpawnedNode>()
     private val attachedComponents = LinkedHashMap<ComponentKey, ComponentEntry>()
     private var activeRoot: SceneObject? = null
     private var removal: AutoCloseable? = null
@@ -25,11 +25,14 @@ internal class AnimationScenePlayer {
     private val switches = Windows<SceneObject, Boolean>({ it.enabled }) { node, initial ->
         if (!node.isRemoved && !node.scene.isClosed) node.enabled = initial
     }
-    private val components = Windows<ComponentEntry, Unit>({}) { entry, _ ->
-        if (entry.attached()) entry.store.set(entry.id, entry.saved, persist = false)
+    private val components = Windows<ComponentEntry, Any>({
+        val current = it.data
+        if (current is Component) current.cloneConfig() else current
+    }) { entry, saved ->
+        if (entry.attached()) entry.store.set(entry.id, saved, persist = false)
     }
-    private val enabled = Windows<ComponentEntry, Unit>({}) { entry, _ ->
-        if (entry.attached()) entry.store.setEnabled(entry.id, entry.store.persistedComponentEnabled(entry.id), persist = false)
+    private val enabled = Windows<ComponentEntry, Boolean>({ it.enabled }) { entry, saved ->
+        if (entry.attached()) entry.store.setEnabled(entry.id, saved, persist = false)
     }
     private val windows = listOf(poses, switches, components, enabled)
 
@@ -45,11 +48,11 @@ internal class AnimationScenePlayer {
             return
         }
         try {
-            val spawned = linkedSetOf<UUID>()
+            val spawned = linkedSetOf<List<String>>()
             val attached = linkedSetOf<ComponentKey>()
             val failures = SceneFailures()
 
-            val paths = HashMap<List<ScenePathSegment>, SceneObject>()
+            val paths = HashMap<List<String>, SceneObject>()
             applySceneOps(root, moments, paths, spawned, attached)
             poses.endFrame(failures)
             components.endFrame(failures)
@@ -117,8 +120,8 @@ internal class AnimationScenePlayer {
     private fun applySceneOps(
         root: SceneObject,
         moments: List<AnimationMoment>,
-        createdByPath: MutableMap<List<ScenePathSegment>, SceneObject>,
-        frameSpawned: MutableSet<UUID>,
+        createdByPath: MutableMap<List<String>, SceneObject>,
+        frameSpawned: MutableSet<List<String>>,
         frameAttached: MutableSet<ComponentKey>,
     ) {
         for (moment in moments) {
@@ -129,20 +132,21 @@ internal class AnimationScenePlayer {
                 when (val op = sceneOp.op) {
                     is PrefabOp.AddNode -> {
                         val fullParent = scope + op.parent
+                        val fullPath = fullParent + op.name
                         val parent = resolveOpNode(root, fullParent, createdByPath) ?: continue
                         val source = op.source?.let(::SceneSource)
                         if (source != null && parent.hasSourceCycle(source)) continue
                         val pose = op.pose?.let(SceneTreeData::readPose)
                         val node = ensureSpawnedNode(
                             parent = parent,
-                            id = op.id,
+                            key = fullPath,
                             preferredName = op.name,
                             source = source,
                             pose = pose,
                             enabled = op.enabled,
                             frameSpawned = frameSpawned,
                         ) ?: continue
-                        createdByPath[fullParent + ScenePathSegment(op.name, 1)] = node
+                        createdByPath[fullPath] = node
                     }
 
                     is PrefabOp.SetPose -> {
@@ -169,12 +173,12 @@ internal class AnimationScenePlayer {
                             entry = node.componentSet.entry(op.id) ?: continue
                             attachedComponents[key] = entry
                         }
-                        if (entry.type != value.data::class) continue
+                        if (entry.type != ComponentRegistry.canonicalType(value.data::class)) continue
                         if (!entry.persistent) {
                             if (attachedComponents[key] !== entry) continue
                             frameAttached += key
                         }
-                        if (entry.persistent && entry.data !is Component) components += entry
+                        if (entry.persistent) components += entry
                         if (entry.data !== value.data) node.setComponent(op.id, value.data, persist = false)
                         setEnabled(entry, value.enabled)
                     }
@@ -196,7 +200,7 @@ internal class AnimationScenePlayer {
         root: SceneObject,
         target: PoseTarget?,
         moments: List<AnimationMoment>,
-        createdByPath: Map<List<ScenePathSegment>, SceneObject>,
+        createdByPath: Map<List<String>, SceneObject>,
         frameAttached: Set<ComponentKey>,
     ) {
         if (moments.none { it.animation.properties.isNotEmpty() }) return
@@ -219,7 +223,8 @@ internal class AnimationScenePlayer {
             }
             for ((entry, tracks) in grouped) {
                 val input = entry.data
-                val result = ComponentFields.applyTracks(input, tracks, moment.time, moment.weight)
+                val working = if (input is Component) input.cloneConfig() else input
+                val result = ComponentFields.applyTracks(working, tracks, moment.time, moment.weight)
                 if (result !== input) {
                     entry.store.set(entry.id, result, persist = false)
                 }
@@ -231,7 +236,7 @@ internal class AnimationScenePlayer {
         root: SceneObject,
         target: PoseTarget?,
         moments: List<AnimationMoment>,
-        createdByPath: Map<List<ScenePathSegment>, SceneObject>,
+        createdByPath: Map<List<String>, SceneObject>,
     ) {
         for (moment in moments) {
             val scope = moment.scopePath
@@ -249,15 +254,15 @@ internal class AnimationScenePlayer {
 
     private fun ensureSpawnedNode(
         parent: SceneObject,
-        id: UUID,
+        key: List<String>,
         preferredName: String,
         source: SceneSource?,
         pose: TrsTransformF?,
         enabled: Boolean?,
-        frameSpawned: MutableSet<UUID>,
+        frameSpawned: MutableSet<List<String>>,
     ): SceneObject? {
         if (parent.isRemoved || parent.scene.isClosed) return null
-        val existing = spawnedNodes[id]
+        val existing = spawnedNodes[key]
         val node = if (existing != null && !existing.node.isRemoved && existing.parent === parent) {
             existing.node
         } else {
@@ -266,10 +271,10 @@ internal class AnimationScenePlayer {
             }
             val uniqueName = PrefabOpApplier.uniqueChildName(parent, preferredName)
             parent.importChild(uniqueName).also {
-                spawnedNodes[id] = SpawnedNode(it, parent)
+                spawnedNodes[key] = SpawnedNode(it, parent)
             }
         }
-        frameSpawned += id
+        frameSpawned += key
         if (pose != null && !node.localTransform.hasSamePoseAs(pose)) {
             node.localTransform.set(pose)
         }
@@ -282,8 +287,8 @@ internal class AnimationScenePlayer {
 
     private fun resolveOpNode(
         root: SceneObject,
-        path: List<ScenePathSegment>,
-        createdByPath: Map<List<ScenePathSegment>, SceneObject>,
+        path: List<String>,
+        createdByPath: Map<List<String>, SceneObject>,
     ): SceneObject? {
         if (path.isEmpty()) return root
         if (createdByPath.isEmpty()) return root.resolveRelative(path)?.takeUnless { it.isRemoved }
@@ -304,9 +309,9 @@ internal class AnimationScenePlayer {
         }
     }
 
-    private fun removeStaleNodes(keep: Set<UUID>, failures: SceneFailures) {
-        for (id in spawnedNodes.keys.filter { it !in keep }.asReversed()) {
-            val entry = spawnedNodes.remove(id) ?: continue
+    private fun removeStaleNodes(keep: Set<List<String>>, failures: SceneFailures) {
+        for (key in spawnedNodes.keys.filter { it !in keep }.asReversed()) {
+            val entry = spawnedNodes.remove(key) ?: continue
             if (!entry.node.isRemoved && !entry.node.scene.isClosed) failures.capture { entry.node.remove() }
         }
     }
@@ -315,42 +320,36 @@ internal class AnimationScenePlayer {
         root: SceneObject,
         scopedRoot: SceneObject,
         target: PoseTarget?,
-        scope: List<ScenePathSegment>,
+        scope: List<String>,
         track: PropertyAnimationTrack,
-        createdByPath: Map<List<ScenePathSegment>, SceneObject>,
+        createdByPath: Map<List<String>, SceneObject>,
     ): SceneObject? {
         val address = track.target ?: return resolveOpNode(root, scope, createdByPath)
-        if (address.instanceId == SceneAddress.SELF && !address.isExternal) {
-            return resolveOpNode(root, scope + address.importedPath, createdByPath)
+        if (address.relative && !address.isExternal) {
+            return resolveOpNode(root, scope + address.path, createdByPath)
         }
-        return resolveAddressNode(scopedRoot, address)
+        return scopedRoot.resolveAddress(address)?.takeUnless { it.isRemoved }
     }
 
     private fun resolveNodeTrack(
         root: SceneObject,
         scopedRoot: SceneObject,
         target: PoseTarget?,
-        scope: List<ScenePathSegment>,
+        scope: List<String>,
         track: NodeAnimationTrack,
-        createdByPath: Map<List<ScenePathSegment>, SceneObject>,
+        createdByPath: Map<List<String>, SceneObject>,
     ): SceneObject? {
         val address = track.target
         if (address != null) {
-            return if (address.instanceId == SceneAddress.SELF && !address.isExternal) {
-                resolveOpNode(root, scope + address.importedPath, createdByPath)
+            return if (address.relative && !address.isExternal) {
+                resolveOpNode(root, scope + address.path, createdByPath)
             } else {
-                resolveAddressNode(scopedRoot, address)
+                scopedRoot.resolveAddress(address)?.takeUnless { it.isRemoved }
             }
         }
         if (track.node.isBlank()) return scopedRoot
         target?.node(track.node)?.takeUnless { it.isRemoved }?.let { return it }
         return findDescendantByName(scopedRoot, track.node)
-    }
-
-    private fun resolveAddressNode(root: SceneObject, address: SceneAddress): SceneObject? {
-        val local = if (address.isExternal) null else spawnedNodes[address.instanceId]?.node
-        if (local != null) return local.resolveRelative(address.importedPath)?.takeUnless { it.isRemoved }
-        return root.resolveAddress(address)?.takeUnless { it.isRemoved }
     }
 
     private fun findDescendantByName(node: SceneObject, name: String): SceneObject? {

@@ -1,13 +1,12 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import kotlinx.serialization.Serializable
 import net.minecraft.nbt.NbtIo
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ModelNodeSource
 import ru.hollowhorizon.hollowengine.common.models.setModelSource
@@ -26,22 +25,37 @@ import kotlin.test.assertTrue
 
 class ScenePrefabTest {
     @AllowMultiple
-    @Serializable
-    private data class Label(val text: String)
+    @SchemaType
+    private class Label(var text: String = "") : Component()
 
-    @Serializable
-    private data class Behavior(val text: String)
+    private fun assertLabel(expected: String, actual: Any?) {
+        assertEquals(expected, (actual as? Label)?.text)
+    }
 
-    private class BehaviorRuntime(owner: ComponentOwner) : ComponentLifecycle {
-        private val context = owner.scene.context as Context
-        override fun attach(owner: ComponentOwner, id: UUID) {
+    @SchemaType
+    private class Behavior(var text: String = "") : Component() {
+        private val context: Context get() = owner.scene.context as Context
+
+        override fun onAwake() {
             check(!context.rejectBehavior) { "Rejected behavior" }
             context.events.add("attach")
         }
-        override fun activate() { context.events.add("activate") }
-        override fun suspend() { context.events.add("suspend") }
-        override fun change(value: Any) { context.events.add((value as Behavior).text) }
-        override fun remove() { context.events.add("remove") }
+
+        override fun onEnable() {
+            context.events.add("activate")
+        }
+
+        override fun onDisable() {
+            context.events.add("suspend")
+        }
+
+        override fun onChanged(paths: Set<SchemaPath>) {
+            context.events.add(text)
+        }
+
+        override fun onDestroy() {
+            context.events.add("remove")
+        }
     }
 
     private class Context(val rejectBehavior: Boolean = false) : SceneContext {
@@ -50,23 +64,21 @@ class ScenePrefabTest {
     }
 
     companion object {
-        private val descriptors = listOf(
-            ComponentDescriptor("test:prefab_label".rl, Label::class, Label.serializer()),
-            ComponentDescriptor("test:prefab_behavior".rl, Behavior::class, Behavior.serializer()),
+        private val types = listOf(
+            "test:prefab_label".rl to Label::class,
+            "test:prefab_behavior".rl to Behavior::class,
         )
 
         @BeforeAll
         @JvmStatic
         fun register() {
-            descriptors.forEach(ComponentDescriptorRegistry::register)
-            ComponentRuntimeRegistry.register(Behavior::class.java, LogicalSide.SERVER) { owner, _, _ -> BehaviorRuntime(owner) }
+            types.forEach { (id, type) -> ComponentRegistry.register(id, type) }
         }
 
         @AfterAll
         @JvmStatic
         fun unregister() {
-            ComponentRuntimeRegistry.unregister(Behavior::class.java)
-            descriptors.forEach { ComponentDescriptorRegistry.unregisterDescriptor(it.id) }
+            types.forEach { (id, _) -> ComponentRegistry.unregister(id) }
         }
     }
 
@@ -91,15 +103,15 @@ class ScenePrefabTest {
                 val other = target.attach(Label("keep"))
                 initial.applyTo(target)
                 val appliedMarker = target.children.single()
-                assertNotEquals(marker.createdId, appliedMarker.createdId)
+                assertNotSame(marker, appliedMarker)
                 assertEquals(9f, appliedMarker.worldTransform.getTranslation().x)
 
                 edited.applyTo(target)
                 assertSame(appliedMarker, target.children.single())
-                assertEquals(Label("edited"), target.component(first))
-                assertEquals(Label("second"), target.component(second))
-                assertEquals(Label("keep"), target.component(other))
-                assertEquals(Behavior("changed"), target.component(behavior))
+                assertLabel("edited", target.component(first))
+                assertLabel("second", target.component(second))
+                assertLabel("keep", target.component(other))
+                assertEquals("changed", (target.component(behavior) as Behavior).text)
                 target.enabled = false
                 target.enabled = true
                 target.detach(behavior)
@@ -107,8 +119,8 @@ class ScenePrefabTest {
 
                 val empty = scene.create("empty")
                 initial.applyTo(empty)
-                assertEquals(Label("first"), empty.component(first))
-                assertNotEquals(appliedMarker.createdId, empty.children.single().createdId)
+                assertLabel("first", empty.component(first))
+                assertNotSame(appliedMarker, empty.children.single())
             }
         }
     }
@@ -139,7 +151,7 @@ class ScenePrefabTest {
 
 
             assertTrue(first.components.isEmpty())
-            assertEquals(Label("held object"), second.component(label))
+            assertLabel("held object", second.component(label))
             assertEquals(3f, second.localTransform.translation.x)
             PoseTarget(mapOf(0 to second), emptyMap()).resetPose()
             assertEquals(0f, second.localTransform.translation.x)
@@ -165,7 +177,8 @@ class ScenePrefabTest {
                 val unaffected = target.attach(Label("keep"), enabled = false)
                 assertFailsWith<IllegalStateException> { prefab.applyTo(target) }
                 assertTrue(target.children.isEmpty())
-                assertEquals(mapOf(unaffected to Label("keep")), target.components)
+                assertEquals(setOf(unaffected), target.components.keys)
+                assertLabel("keep", target.component(unaffected))
                 assertFalse(target.componentEnabled(unaffected))
             }
         }
@@ -194,12 +207,12 @@ class ScenePrefabTest {
             Scene(Context()).use { targetScene ->
                 val fromSnbt = targetScene.create("from_snbt")
                 ScenePrefab.read(snbtBytes.inputStream()).applyTo(fromSnbt)
-                assertEquals(Label("hello"), fromSnbt.component(binding))
+                assertLabel("hello", fromSnbt.component(binding))
                 assertEquals(listOf("child"), fromSnbt.children.map { it.name })
 
                 val fromBinary = targetScene.create("from_binary")
                 ScenePrefab.read(binaryBytes.inputStream()).applyTo(fromBinary)
-                assertEquals(Label("hello"), fromBinary.component(binding))
+                assertLabel("hello", fromBinary.component(binding))
                 assertEquals(listOf("child"), fromBinary.children.map { it.name })
             }
         }

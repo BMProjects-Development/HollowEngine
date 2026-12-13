@@ -141,7 +141,7 @@ internal fun SceneObject.setSceneSourceState(source: SceneSource?, overridden: B
         clearPrefabSourceContents(failures)
         failures.throwIfAny()
     }
-    val authoredOverride = createdId == null && (overridden ?: (source != defaultSceneSource))
+    val authoredOverride = isImported && (overridden ?: (source != defaultSceneSource))
     if (isSceneSourceOverridden != authoredOverride) {
         mount().sourceOverridden = authoredOverride
         pruneMount()
@@ -149,10 +149,10 @@ internal fun SceneObject.setSceneSourceState(source: SceneSource?, overridden: B
     }
     if (!changed) return@mutate
     setMountSource(source)
-    if (createdId != null) pendingSourceOps = null
+    if (!isImported) pendingSourceOps = null
     resolvedDependencies = emptySet()
     sourceReady = false
-    hierarchyChanged(createdId != null || overridden != false)
+    hierarchyChanged(!isImported || overridden != false)
     if (source != null && scene.context.runsLifecycles) {
         scene.defer {
             if (!isRemoved && !scene.isClosed && sceneSource == source) {
@@ -240,9 +240,7 @@ private fun SceneObject.clearPrefabSourceContents(failures: SceneFailures) {
 private fun SceneObject.promoteImportedDescendants() {
     for (child in physicalChildren.toList()) {
         if (child.isSynthetic) continue
-        if (child.createdId == null) {
-            val id = UUID.randomUUID()
-            val targetName = uniqueAuthoredChildName(child.name)
+        if (child.isImported) {
             child.unpackDefaults()
             if (child.sceneSource == null) child.sourceMount = null
             else {
@@ -253,7 +251,7 @@ private fun SceneObject.promoteImportedDescendants() {
                 child.sourceMount?.sourceOverridden = false
                 child.unresolvedOps = null
             }
-            child.promoteImportedToAuthored(id, targetName)
+            child.isImported = false
         }
         child.promoteImportedDescendants()
     }
@@ -261,51 +259,45 @@ private fun SceneObject.promoteImportedDescendants() {
 
 /** Indexed once per asset. Nested mounts use the outermost matching override. */
 internal class PrefabPlacementIndex(ops: List<PrefabOp>) {
-    val poses = HashMap<UUID, TrsTransformF>()
-    val disabled = HashSet<UUID>()
-    val poseOverrides = HashMap<List<ScenePathSegment>, TrsTransformF>()
-    val switchOverrides = HashMap<List<ScenePathSegment>, Boolean>()
+    val poses = HashMap<List<String>, TrsTransformF>()
+    val switches = HashMap<List<String>, Boolean>()
 
     init {
         for (op in ops) when (op) {
             is PrefabOp.AddNode -> {
-                op.pose?.let(SceneTreeData::readPose)?.let { poses[op.id] = it }
-                if (!op.enabled) disabled += op.id
+                val path = op.parent + op.name
+                op.pose?.let(SceneTreeData::readPose)?.let { poses[path] = it }
+                if (!op.enabled) switches[path] = false
             }
-            is PrefabOp.SetPose -> SceneTreeData.readPose(op.pose)?.let { poseOverrides[op.path] = it }
-            is PrefabOp.SetEnabled -> switchOverrides[op.path] = op.enabled
+            is PrefabOp.SetPose -> SceneTreeData.readPose(op.pose)?.let { poses[op.path] = it }
+            is PrefabOp.SetEnabled -> switches[op.path] = op.enabled
             else -> Unit
         }
     }
 }
 
 private inline fun <T : Any> SceneObject.inherited(
-    overrides: (PrefabPlacementIndex) -> Map<List<ScenePathSegment>, T>,
-    initial: (PrefabPlacementIndex, UUID) -> T?,
+    values: (PrefabPlacementIndex) -> Map<List<String>, T>,
 ): T? {
-    if (createdId != null || isSynthetic) return null
+    if (!isImported || isSynthetic) return null
     var node = this
     var result: T? = null
-    var id = authoredId
-    while (node.createdId == null) {
+    while (node.isImported) {
         node = node.parent ?: break
         val mount = node.sourceMount ?: continue
-        var path: List<ScenePathSegment>? = null
+        var path: List<String>? = null
         for (layer in mount.definitions) {
-            val index = layer.placements
-            val changes = overrides(index)
-            if (changes.isNotEmpty()) {
+            val map = values(layer.placements)
+            if (map.isNotEmpty()) {
                 if (path == null) path = SceneAddressRewriter.relativePath(node, this)
-                val change = changes[path]
-                if (change != null) {
-                    result = change
+                val value = map[path]
+                if (value != null) {
+                    result = value
                     break
                 }
             }
-            if (id != null && result == null) result = initial(index, id)
         }
         if (mount.sourceOverridden) break
-        if (mount.definitions.isNotEmpty()) id = null
     }
     return result
 }
@@ -313,10 +305,10 @@ private inline fun <T : Any> SceneObject.inherited(
 private val IDENTITY_TRANSFORM = TrsTransformF()
 
 internal val SceneObject.defaultEnabled: Boolean
-    get() = inherited({ it.switchOverrides }) { index, id -> if (id in index.disabled) false else null } ?: true
+    get() = inherited { it.switches } ?: true
 
 internal fun SceneObject.baseTransformOrNull(): TrsTransformF? =
-    inherited({ it.poseOverrides }) { index, id -> index.poses[id] } ?: modelSource?.restTransform
+    inherited { it.poses } ?: modelSource?.restTransform
 
 internal fun SceneObject.baseTransform(): TrsTransformF = baseTransformOrNull() ?: IDENTITY_TRANSFORM
 

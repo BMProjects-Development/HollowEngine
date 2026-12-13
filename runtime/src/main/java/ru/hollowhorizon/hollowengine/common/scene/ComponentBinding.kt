@@ -21,12 +21,12 @@ internal class ComponentBinding(
     private fun isolate(value: Any?): Any? =
         if (value is Collection<*> || value is Map<*, *>) value else owned(value)
 
-    fun replace(next: GeneratedAccess) {
+    fun replace(next: GeneratedAccess, persist: Boolean = true) {
         val writes = mutableListOf<FieldWrite>()
         collect(bindingOf(instance), next, writes)
         if (writes.isEmpty()) return
         writes.forEach(::apply)
-        store.publishFields(entry, ComponentChange.Properties(writes.mapTo(linkedSetOf(), FieldWrite::path)))
+        store.publishFields(entry, ComponentChange.Properties(writes.mapTo(linkedSetOf(), FieldWrite::path)), persist && entry.persistent)
     }
 
     private fun SchemaPath.change() = ComponentChange.Properties(setOf(this))

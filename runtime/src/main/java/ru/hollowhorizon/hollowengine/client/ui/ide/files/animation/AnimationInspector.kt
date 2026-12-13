@@ -16,11 +16,10 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.playbackIns
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.ChildOf
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.ChildOfKeepPose
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import java.util.*
 
 private const val AnimationIcon = PartIcons.MODEL
@@ -80,7 +79,7 @@ internal fun animationInspectorTarget(
     }
 
     val path = state.selectedPath
-    val bone = path.lastOrNull()?.name
+    val bone = path.lastOrNull()
     return InspectorTarget(
         id = "anim-node-${path.joinToString("/")}",
         title = bone ?: state.title,
@@ -149,7 +148,7 @@ private fun AnimationFields(document: HollowIdeAnimationDocument, preview: Playb
  * a part of the node with a key holding what it is now, or takes its keys away.
  */
 @Composable
-private fun BoneFields(state: AnimationEditorState, path: List<ScenePathSegment>) {
+private fun BoneFields(state: AnimationEditorState, path: List<String>) {
     val session = state.session
     val nodeAddress = session.addressFor(path)
     Column(tags = listOf("insp-body")) {
@@ -193,7 +192,7 @@ private fun BoneFields(state: AnimationEditorState, path: List<ScenePathSegment>
 }
 
 @Composable
-private fun NodeComponentsSection(state: AnimationEditorState, path: List<ScenePathSegment>) {
+private fun NodeComponentsSection(state: AnimationEditorState, path: List<String>) {
     val session = state.session
     val entries = session.componentEntries().filter { it.key.path == path }
     val node = state.nodeAt(path)
@@ -238,7 +237,7 @@ private fun ComponentEditorBody(state: AnimationEditorState, entry: AnimationCom
     val session = state.session
     val key = entry.key
     val shown = session.shownSpec(key, entry.spec)
-    val descriptor = ComponentDescriptorRegistry.descriptorOrNull(shown::class) ?: return
+    val descriptor = ComponentRegistry.ofOrNull(shown::class) ?: return
     val serializer = ComponentJson.serializerOf(shown) ?: return
     val json = ComponentJson.encode(shown) ?: return
 
@@ -276,7 +275,7 @@ private fun ComponentEditorBody(state: AnimationEditorState, entry: AnimationCom
     }
     if (shown is ChildOf) {
         val node = state.nodeAt(key.path)
-        val targetAddress = shown.target
+        val targetAddress = shown.targetAddress
         val canAttach = node != null && targetAddress != null && node.resolveAddress(targetAddress) != null
         val canDetach = node != null && session.shownComponentEnabled(key, entry.enabled)
         ChildOfKeepPoseActions(

@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.MinecraftServer
@@ -34,18 +36,19 @@ interface SceneContext {
     val runsLifecycles: Boolean get() = true
     val enforcesCapabilities: Boolean get() = false
     val preserveUnresolvedBindings: Boolean get() = !runsLifecycles
-    fun <T : Any> capability(type: KClass<T>): T? = null
+    val hostEntity: Entity? get() = null
+    val hostScope: CoroutineScope? get() = null
     fun worldSpace(): SceneWorldSpace = SceneWorldSpace.IDENTITY
     fun resolveExternalScene(ownerId: UUID): SceneObject? = null
     fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) = Unit
     fun onComponentChanged(component: ComponentHandle, change: ComponentChange) = Unit
 
     private open class ServerSceneContext(
-        private val hostEntity: Entity? = null,
-        private val hostScope: CoroutineScope? = null,
+        override val hostEntity: Entity? = null,
+        override val hostScope: CoroutineScope? = null,
+        override val enforcesCapabilities: Boolean = hostEntity != null,
     ) : SceneContext {
         override val side = LogicalSide.SERVER
-        override val enforcesCapabilities: Boolean get() = hostEntity != null
 
         override fun worldSpace(): SceneWorldSpace {
             val entity = hostEntity?.takeUnless { it.isRemoved } ?: return SceneWorldSpace.IDENTITY
@@ -56,20 +59,6 @@ interface SceneContext {
             val level = hostEntity?.level() as? ServerLevel ?: return null
             val entity = level.getEntity(ownerId)?.takeUnless { it.isRemoved } ?: return null
             return AttachmentRegistry.attachments(entity).sceneObject.takeUnless { it.isRemoved || it.scene.isClosed }
-        }
-
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : Any> capability(type: KClass<T>): T? {
-            val entity = hostEntity
-            if (entity != null && type.java.isInstance(entity)) return entity as T
-            return when (type) {
-                MinecraftServer::class -> entity?.server as T?
-                ServerLevel::class -> (entity?.level() as? ServerLevel) as T?
-                CoroutineScope::class -> (hostScope
-                    ?: entity?.let { AttachmentRegistry.attachmentsOrNull(it)?.scope }) as T?
-
-                else -> null
-            }
         }
 
         override fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) {
@@ -84,6 +73,9 @@ interface SceneContext {
     companion object {
         /** Live server context with component behavior lifecycles enabled. */
         val SERVER: SceneContext = ServerSceneContext()
+
+        /** Live server context that enforces `@RequiresCapability` against registered scene extensions. */
+        val SERVER_ENFORCED: SceneContext = ServerSceneContext(enforcesCapabilities = true)
 
         /** Offline/data-only contexts that never bind component behaviors or runtime systems. */
         val CLIENT_DATA: SceneContext = DataSceneContext(LogicalSide.CLIENT)
@@ -121,47 +113,47 @@ interface SceneTransformParent {
     val version: Int
 }
 
-/** One imported child, numbered among siblings with the same name in source order. */
-@Serializable
-data class ScenePathSegment(val name: String, val occurrence: Int = 1) {
-    init {
-        require(name.isNotBlank()) { "Scene path segment cannot be blank" }
-        require(occurrence > 0) { "Scene path occurrence must be positive" }
-    }
-}
-
 /**
- * Addresses a [SceneObject] either inside the caller's own [Scene] (`owner == null`) or inside another entity's
- * scene identified by its entity UUID (`owner != null`). An imported path starts at a created instance.
+ * Addresses a [SceneObject] by its unique-name [path] inside the caller's [Scene] (`owner == null`) or inside
+ * another entity's scene (`owner != null`).
+ *
+ * When [relative] is true, [path] is resolved from the caller's enclosing source/prefab root (used in reusable
+ * assets such as prefabs and animations); otherwise [path] starts at the owning [Scene]'s root node name.
  */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class SceneAddress(
-    val instanceId: @Serializable(ForUuid::class) UUID,
-    val importedPath: List<ScenePathSegment> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS)
+    val path: List<String> = emptyList(),
     val owner: @Serializable(ForUuid::class) UUID? = null,
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS)
+    val relative: Boolean = false,
 ) {
     val isExternal: Boolean get() = owner != null
 
-    val isSelfRoot: Boolean get() = instanceId == SELF && importedPath.isEmpty() && owner == null
+    val isSelfRoot: Boolean get() = relative && path.isEmpty() && owner == null
 
-    /** Relative path segments when this is a local `SELF` address, or empty otherwise. */
-    fun selfPathOrEmpty(): List<ScenePathSegment> =
-        if (instanceId == SELF && owner == null) importedPath else emptyList()
+    /** Relative path segments when this is a local relative address, or empty otherwise. */
+    fun selfPathOrEmpty(): List<String> = if (relative && owner == null) path else emptyList()
 
     fun local(): SceneAddress = if (owner == null) this else copy(owner = null)
 
     fun withOwner(owner: UUID?): SceneAddress = if (this.owner == owner) this else copy(owner = owner)
 
+    fun child(name: String): SceneAddress = copy(path = path + name)
+
+    fun parentOrNull(): SceneAddress? = if (path.isEmpty()) null else copy(path = path.dropLast(1))
+
+    fun withLastSegment(name: String): SceneAddress =
+        if (path.isEmpty()) this else copy(path = path.dropLast(1) + name)
+
     companion object {
-        /** Sentinel [instanceId] for an address relative to the owning model/scene root (used in reusable assets). */
-        val SELF: UUID = UUID(0L, 0L)
+        fun self(vararg path: String): SceneAddress = SceneAddress(path.toList(), relative = true)
 
-        fun self(vararg path: String): SceneAddress = SceneAddress(SELF, path.map(::ScenePathSegment))
-
-        fun self(path: List<ScenePathSegment>): SceneAddress = SceneAddress(SELF, path)
+        fun self(path: List<String>): SceneAddress = SceneAddress(path.toList(), relative = true)
 
         fun external(owner: UUID, vararg path: String): SceneAddress =
-            SceneAddress(SELF, path.map(::ScenePathSegment), owner)
+            SceneAddress(path.toList(), owner = owner, relative = true)
 
         fun external(owner: UUID, address: SceneAddress): SceneAddress = address.withOwner(owner)
     }
@@ -175,10 +167,10 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     AutoCloseable {
     private val roots = mutableListOf<SceneObject>()
     private var rootSnapshot: List<SceneObject>? = null
-    private val created = mutableMapOf<UUID, SceneObject>()
     internal val componentSet = SceneComponentStore(this)
     private val activeComponents = HashMap<KClass<*>, LinkedHashSet<SceneComponentRef<ComponentOwner>>>()
     private var extensions: HashMap<KClass<*>, Any>? = null
+    private var closeables: MutableList<AutoCloseable>? = null
     private var mutating = false
     private var flushingDeferred = false
     private var deferred: ArrayDeque<() -> Unit>? = null
@@ -221,10 +213,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
 
     internal fun restoreUnknown(value: Any, id: UUID) = componentSet.restoreUnknown(value, id)
     internal fun unknownComponents(): Map<UUID, Any> = componentSet.unknownComponents()
-    internal fun persistedComponent(id: UUID): Any? = componentSet.persistedComponent(id)
-    internal fun persistedComponentEnabled(id: UUID): Boolean = componentSet.persistedComponentEnabled(id)
-    internal fun persistedComponents(): Map<UUID, Any> = componentSet.persistedComponents()
-    internal fun componentLifecycle(id: UUID): ComponentLifecycle? = componentSet.lifecycle(id)
+    internal fun persistentComponents(): Map<UUID, Any> = componentSet.persistentComponents()
     override fun setComponent(id: UUID, value: Any, persist: Boolean) = componentSet.set(id, value, persist)
     override fun componentEnabled(id: UUID): Boolean = componentSet.enabled(id)
     override fun setComponentEnabled(id: UUID, enabled: Boolean, persist: Boolean) =
@@ -232,10 +221,10 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
 
     override fun detach(id: UUID): Boolean = componentSet.remove(id)
 
-    fun create(name: String, id: UUID = UUID.randomUUID()): SceneObject = mutate {
+    fun create(name: String): SceneObject = mutate {
         checkOpen()
         requireUniqueName(roots, name)
-        createObject(null, name, id).also {
+        createObject(null, name).also {
             roots.add(it)
             rootSnapshot = null
             it.hierarchyChanged(true)
@@ -243,22 +232,56 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     }
 
     fun resolve(address: SceneAddress): SceneObject? {
-        var current = created[address.instanceId] ?: return null
-        for (segment in address.importedPath) {
-            current = current.importedChild(segment) ?: return null
+        if (address.owner != null || address.relative || address.path.isEmpty()) return null
+        var current = roots.firstOrNull { it.name == address.path[0] } ?: return null
+        for (i in 1 until address.path.size) {
+            current = current.child(address.path[i]) ?: return null
         }
         return current
     }
 
     @Suppress("UNCHECKED_CAST")
-    fun <T : Any> extensionOrNull(type: KClass<T>): T? = extensions?.get(type) as T?
+    fun <T : Any> extensionOrNull(type: KClass<T>): T? {
+        extensions?.let { map ->
+            map[type]?.let { return it as T }
+            for (value in map.values) {
+                if (type.java.isInstance(value)) return value as T
+            }
+        }
+        val entity = context.hostEntity
+        if (entity != null) {
+            if (type.java.isInstance(entity)) return entity as T
+            when (type) {
+                MinecraftServer::class -> return entity.server as T?
+                ServerLevel::class -> return (entity.level() as? ServerLevel) as T?
+                CoroutineScope::class -> return (context.hostScope ?: AttachmentRegistry.attachmentsOrNull(entity)?.scope) as T?
+            }
+        }
+        if (type == CoroutineScope::class) return context.hostScope as T?
+        return null
+    }
 
     private fun extensionMap() = extensions ?: HashMap<KClass<*>, Any>().also { extensions = it }
+
+    fun <T : Any> setExtension(type: KClass<T>, value: T) {
+        extensionMap()[type] = value
+    }
+
+    fun <T : Any> setExtension(value: T) {
+        extensionMap()[value::class] = value
+    }
 
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> extension(type: KClass<T>, create: () -> T): T {
         val map = extensionMap()
-        return map.getOrPut(type, create) as T
+        val existing = map[type]
+        if (existing != null) return existing as T
+        val created = create()
+        map[type] = created
+        if (created is AutoCloseable) {
+            (closeables ?: ArrayList<AutoCloseable>().also { closeables = it }).add(created)
+        }
+        return created
     }
 
     internal fun <R> withExtension(value: Any, block: () -> R): R {
@@ -284,9 +307,8 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
             rootSnapshot = null
             componentSet.finish(failures)
             activeComponents.clear()
-            extensions?.values?.toList()?.forEach { ext ->
-                if (ext is AutoCloseable) failures.capture { ext.close() }
-            }
+            closeables?.asReversed()?.forEach { ext -> failures.capture { ext.close() } }
+            closeables = null
             extensions = null
             onChanged.clear()
             failures.throwIfAny()
@@ -306,21 +328,12 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     internal fun activeBindings(type: KClass<*>): Set<SceneComponentRef<ComponentOwner>> = activeComponents[type] ?: emptySet()
 
     internal fun createObject(
-        parent: SceneObject?, name: String, id: UUID?, occurrence: Int = 1, synthetic: Boolean = false,
+        parent: SceneObject?, name: String, imported: Boolean = false, synthetic: Boolean = false,
     ): SceneObject {
         require(name.isNotBlank()) { "Scene object name cannot be blank" }
-        require(id != null || parent != null) { "An imported node must belong to a created instance" }
-        require(!synthetic || id == null) { "A synthetic node cannot have a created object ID" }
-        require(occurrence > 0) { "Scene path occurrence must be positive" }
-        if (id != null) require(id !in created) { "Duplicate scene object ID: $id" }
-        return SceneObject(this, parent, name, id, occurrence, synthetic).also {
-            if (id != null) created[id] = it
-        }
-    }
-
-    internal fun registerAuthored(node: SceneObject, id: UUID) {
-        require(id !in created) { "Duplicate scene object ID: $id" }
-        created[id] = node
+        require(!imported || parent != null) { "An imported node must belong to a parent object" }
+        require(!synthetic || imported) { "A synthetic node must be imported" }
+        return SceneObject(this, parent, name, imported, synthetic)
     }
 
     /** Reloads every [SceneSource] mounted in this scene (for example after `F3+T` or saving a prefab). */
@@ -376,10 +389,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     }
 
     internal fun forget(node: SceneObject) {
-        node.createdId?.let { id ->
-            created.remove(id)
-            extensionOrNull<SceneWorldState>()?.forget(id)
-        }
+        extensionOrNull<SceneWorldState>()?.forget(node)
         val parent = node.physicalParent
         if (parent == null) {
             if (roots.remove(node)) {

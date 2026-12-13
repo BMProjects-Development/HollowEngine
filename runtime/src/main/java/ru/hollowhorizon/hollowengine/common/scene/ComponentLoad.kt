@@ -44,7 +44,11 @@ internal class ComponentLoad {
             for (entry in pending) {
                 if (!entry.store.contains(entry)) continue
                 entry.waitingForLoad = false
+                val wasIsolated = entry.store.isolatesChildren
                 entry.refresh(entry.owner.isActive, failures)
+                if (entry.owner is SceneObject && wasIsolated != entry.store.isolatesChildren) {
+                    entry.owner.refreshChildrenActivity(failures)
+                }
             }
             failures.throwIfAny()
         }

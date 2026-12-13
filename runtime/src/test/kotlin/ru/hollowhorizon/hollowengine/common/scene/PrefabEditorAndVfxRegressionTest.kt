@@ -11,10 +11,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelM
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.testModelFlowResolver
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
+import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.attachments.components.Model
 import ru.hollowhorizon.hollowengine.common.models.ItemSlot
 import ru.hollowhorizon.hollowengine.common.models.Mesh
@@ -48,25 +46,24 @@ class PrefabEditorAndVfxRegressionTest {
         override fun list() = stored.keys.toList()
         override fun read(id: ResourceLocation): ScenePrefab? = stored[id]
     }
-    private val descriptors = listOf(
-        ComponentDescriptor("test:vfx_reg_mesh".rl, Mesh::class, Mesh.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor("test:vfx_reg_item_slot".rl, ItemSlot::class, ItemSlot.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
+    private val types = listOf(
+        "test:vfx_reg_mesh".rl to Mesh::class,
+        ModelArmature.TYPE_ID to ModelArmature::class,
     )
     private val registered = ArrayList<ResourceLocation>()
-    private val annotatedHandles = ArrayList<ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle>()
+    private val annotatedHandles = ArrayList<ExtensionHandle>()
 
     @BeforeTest
     fun setUp() {
-        if (ComponentDescriptorRegistry.descriptorOrNull(VfxEmitterSpec::class) == null) {
-            annotatedHandles += ComponentDescriptorRegistry.registerAnnotated(VfxEmitterSpec::class.java)
+        for (type in listOf(VfxEmitterSpec::class.java, ItemSlot::class.java)) {
+            if (ComponentRegistry.ofOrNull(type.kotlin) == null) {
+                annotatedHandles += ComponentRegistry.registerAnnotated(type)
+            }
         }
-        for (descriptor in descriptors) {
-            if (ComponentDescriptorRegistry.descriptorOrNull(descriptor.id) == null &&
-                ComponentDescriptorRegistry.descriptorOrNull(descriptor.value) == null
-            ) {
-                ComponentDescriptorRegistry.register(descriptor)
-                registered += descriptor.id
+        for ((id, type) in types) {
+            if (ComponentRegistry.ofOrNull(id) == null && ComponentRegistry.ofOrNull(type) == null) {
+                ComponentRegistry.register(id, type, synced = true)
+                registered += id
             }
         }
         ScenePrefabs.register(prefabSource)
@@ -80,7 +77,7 @@ class PrefabEditorAndVfxRegressionTest {
         stored.clear()
         annotatedHandles.forEach { it.close() }
         annotatedHandles.clear()
-        registered.forEach(ComponentDescriptorRegistry::unregisterDescriptor)
+        registered.forEach(ComponentRegistry::unregister)
         registered.clear()
     }
 
@@ -123,8 +120,8 @@ class PrefabEditorAndVfxRegressionTest {
 
         val rightId = UUID.nameUUIDFromBytes("vfx-right".toByteArray())
         val leftId = UUID.nameUUIDFromBytes("vfx-left".toByteArray())
-        val rightPath = listOf(ScenePathSegment("Body"), ScenePathSegment("RightHandItem"))
-        val leftPath = listOf(ScenePathSegment("Body"), ScenePathSegment("LeftHandItem"))
+        val rightPath = listOf("Body", "RightHandItem")
+        val leftPath = listOf("Body", "LeftHandItem")
 
         val rightSpec = VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.Const(10f), duration = 2f))
         val leftSpec = VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.Const(20f), duration = 3f))
@@ -154,8 +151,8 @@ class PrefabEditorAndVfxRegressionTest {
             val leftNode = assertNotNull(doc.root.resolveRelative(leftPath))
             assertTrue(rightNode.isVisible)
             assertTrue(leftNode.isVisible)
-            assertEquals(rightSpec, rightNode.component(rightId))
-            assertEquals(leftSpec, leftNode.component(leftId))
+            assertEquals(rightSpec.emission, (rightNode.component(rightId) as VfxEmitterSpec).emission)
+            assertEquals(leftSpec.emission, (leftNode.component(leftId) as VfxEmitterSpec).emission)
 
             val encoded = doc.encode()
             val savedText = encoded.decodeToString()
@@ -172,8 +169,8 @@ class PrefabEditorAndVfxRegressionTest {
         val prefabId = "$namespace:dual_hands_vfx".rl
         val rightId = UUID.nameUUIDFromBytes("hand-vfx-r".toByteArray())
         val leftId = UUID.nameUUIDFromBytes("hand-vfx-l".toByteArray())
-        val rightPath = listOf(ScenePathSegment("Body"), ScenePathSegment("RightHandItem"))
-        val leftPath = listOf(ScenePathSegment("Body"), ScenePathSegment("LeftHandItem"))
+        val rightPath = listOf("Body", "RightHandItem")
+        val leftPath = listOf("Body", "LeftHandItem")
         val rightSpec = VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.Const(10f), duration = 2f))
         val leftSpec = VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.Const(25f), duration = 4f))
 
@@ -192,12 +189,12 @@ class PrefabEditorAndVfxRegressionTest {
                 entityRoot.setSceneSource(SceneSource(prefabId.toString()))
                 assertTrue(entityRoot.sourceReady)
                 assertEquals(
-                    rightSpec,
-                    entityRoot.resolveRelative(rightPath)?.component(rightId),
+                    rightSpec.emission,
+                    (entityRoot.resolveRelative(rightPath)?.component(rightId) as VfxEmitterSpec).emission,
                 )
                 assertEquals(
-                    leftSpec,
-                    entityRoot.resolveRelative(leftPath)?.component(leftId),
+                    leftSpec.emission,
+                    (entityRoot.resolveRelative(leftPath)?.component(leftId) as VfxEmitterSpec).emission,
                 )
             }
         }
@@ -222,8 +219,8 @@ class PrefabEditorAndVfxRegressionTest {
             assertTrue(leftNode.isVisible)
             assertTrue(rightNode.enabled)
             assertTrue(leftNode.enabled)
-            assertEquals(rightSpec, rightNode.component(rightId))
-            assertEquals(leftSpec, leftNode.component(leftId))
+            assertEquals(rightSpec.emission, (rightNode.component(rightId) as VfxEmitterSpec).emission)
+            assertEquals(leftSpec.emission, (leftNode.component(leftId) as VfxEmitterSpec).emission)
         }
     }
 

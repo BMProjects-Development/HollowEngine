@@ -1,13 +1,13 @@
 package ru.hollowhorizon.hollowengine.common.ui.panels
 
 import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.ui.panels.ClientUiPanel
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
+import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 
 private const val LANG = "hollowengine.gui.ui_panel"
@@ -19,27 +19,26 @@ private const val LANG = "hollowengine.gui.ui_panel"
 @Registerable
 @AllowMultiple
 @Syncable
-@Serializable
 @SerialName(UiPanel.TYPE_ID)
 @EditorName("hollowengine.gui.rig_editor.kind_ui_panel")
 @Runtime(ClientUiPanel::class, LogicalSide.CLIENT)
-data class UiPanel(
+open class UiPanel(
     @EditorName("$LANG.panel")
     @EditorDescription("$LANG.panel.hint")
     @EditorNotAnimated
-    val panel: String = "",
+    var panel: String = "",
     @EditorName("$LANG.width")
     @EditorRange(min = 0.05)
-    val width: Float = 1f,
+    var width: Float = 1f,
     @EditorName("$LANG.interactive")
     @EditorNotAnimated
-    val interactive: Boolean = true,
+    var interactive: Boolean = true,
     @EditorName("$LANG.reach")
     @EditorRange(min = 0.5)
-    val reach: Float = 5f,
+    var reach: Float = 5f,
     @EditorName("$LANG.emissive")
-    val emissive: Boolean = true,
-) {
+    var emissive: Boolean = true,
+) : Component() {
     companion object {
         const val TYPE_ID = "hollowengine:rig/ui_panel"
     }

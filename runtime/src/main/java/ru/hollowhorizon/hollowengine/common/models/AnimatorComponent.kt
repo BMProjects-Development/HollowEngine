@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.models
 
 import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
@@ -13,10 +12,12 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
+import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.resolveRelative
+import ru.hollowhorizon.hollowengine.common.scene.nodeRef
+import ru.hollowhorizon.hollowengine.common.scene.refAddress
 import java.util.Collections
 import java.util.IdentityHashMap
 
@@ -27,30 +28,36 @@ import java.util.IdentityHashMap
 @Registerable
 @AllowMultiple
 @Syncable
-@Serializable
 @SerialName("hollowengine:animator")
 @EditorIcon("hollowengine:textures/gui/icons/files/animator.svg")
 @Runtime(SceneAnimator::class, LogicalSide.CLIENT)
 @Runtime(ServerSceneAnimator::class, LogicalSide.SERVER)
-data class AnimatorComponent(
+open class AnimatorComponent(
     @EditorAsset("animator")
     @EditorNotAnimated
-    val animator: String = "",
-    @EditorDescription("hollowengine.component.hollowengine.animator.target.hint")
-    @EditorNotAnimated
-    val target: SceneAddress? = null,
+    var animator: String = "",
+    target: SceneAddress? = null,
     @EditorHidden
     @EditorNotAnimated
-    val layers: List<AnimatorLayerSpec> = emptyList(),
-) {
+    var layers: List<AnimatorLayerSpec> = emptyList(),
+) : Component() {
+    @EditorDescription("hollowengine.component.hollowengine.animator.target.hint")
+    @EditorNotAnimated
+    var target: SceneObject? by nodeRef(target)
+
+    val targetAddress: SceneAddress? get() = refAddress("target")
+
+    fun withLayers(next: List<AnimatorLayerSpec>): AnimatorComponent =
+        if (next == layers) this else AnimatorComponent(animator, targetAddress, next)
+
     fun withLayer(layer: AnimatorLayerSpec): AnimatorComponent =
-        copy(layers = layers.filterNot { it.id == layer.id } + layer)
+        withLayers(layers.filterNot { it.id == layer.id } + layer)
 
     fun withoutLayer(layerId: String): AnimatorComponent =
-        copy(layers = layers.filterNot { it.id == layerId })
+        withLayers(layers.filterNot { it.id == layerId })
 
     fun withoutClip(animation: String): AnimatorComponent =
-        copy(layers = layers.filterNot { it is ClipAnimationLayerSpec && it.animation == animation })
+        withLayers(layers.filterNot { it is ClipAnimationLayerSpec && it.animation == animation })
 }
 
 /** Collects extra [AnimatorLayerSpec]s from active [AnimatorComponent]s in this branch targeting [target]. */
@@ -92,11 +99,11 @@ internal fun SceneObject.activeAnimatorAssetFor(target: SceneObject): ResourceLo
  */
 internal fun AnimatorComponent.resolveTarget(owner: SceneObject): SceneObject? {
     if (owner.isRemoved || owner.scene.isClosed) return null
-    val address = target ?: return owner
-    val resolved = if (address.instanceId == SceneAddress.SELF) {
-        if (address.importedPath.isEmpty()) owner else owner.resolveRelative(address.importedPath)
+    val address = targetAddress ?: return owner
+    val resolved = if (address.relative && !address.isExternal) {
+        if (address.path.isEmpty()) owner else owner.resolveRelative(address.path)
     } else {
-        owner.scene.resolve(address)
+        owner.resolveAddress(address)
     }
     return resolved?.takeUnless { it.isRemoved }
 }

@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
+import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 
@@ -35,20 +36,19 @@ enum class BodyMode {
 @RootOnly
 @RequiresCapability(Entity::class)
 @Syncable
-@Serializable
 @SerialName("hollowengine:entity/body")
-data class BodyComponent(
+class BodyComponent(
     @EditorDescription("$LANG.mode.hint")
-    val mode: BodyMode = BodyMode.PUSHING,
+    var mode: BodyMode = BodyMode.PUSHING,
     @EditorDescription("$LANG.pushable.hint")
-    val pushable: Boolean = true,
+    var pushable: Boolean = true,
     @EditorDescription("$LANG.width.hint")
     @EditorRange(min = 0.0)
-    val width: Float = 0f,
+    var width: Float = 0f,
     @EditorDescription("$LANG.height.hint")
     @EditorRange(min = 0.0)
-    val height: Float = 0f,
-) {
+    var height: Float = 0f,
+) : Component() {
     val hasSize: Boolean get() = width > 0f && height > 0f
 
     /** Whether others move it: walking into a blocking body pushes it along, an empty one is never met. */

@@ -1,10 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import kotlinx.serialization.Serializable
 import org.junit.jupiter.api.Test
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
@@ -14,76 +10,13 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.BoundsBuilder
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNotSame
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 
 class UpdatableAndBoundsTest {
-    @Serializable
-    private data class MutableSlot(val key: String, var value: Int) : Updatable<MutableSlot> {
-        var updateCalls = 0
-            private set
-
-        override fun canUpdate(new: MutableSlot): Boolean = key == new.key
-
-        override fun update(new: MutableSlot): Boolean {
-            updateCalls++
-            if (value == new.value) return false
-            value = new.value
-            return true
-        }
-    }
-
-    private class RecordingContext : SceneContext {
+    private class ClientContext : SceneContext {
         override val side = LogicalSide.CLIENT
-        val valueChanges = ArrayList<Pair<UUID, Any>>()
-
-        override fun onComponentChanged(component: ComponentHandle, change: ComponentChange) {
-            valueChanges += component.id to component.snapshot()
-        }
-    }
-
-    @Test
-    fun `Updatable component updates in place and bumps revision only when update returns true`() {
-        val type = "test:updatable_slot".rl
-        ComponentDescriptorRegistry.register(
-            ComponentDescriptor(type, MutableSlot::class, MutableSlot.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        )
-        try {
-            val context = RecordingContext()
-            Scene(context).use { scene ->
-                val node = scene.create("node")
-                val initial = MutableSlot("a", 1)
-                val id = node.attach(initial)
-                var saveEvents = 0
-                scene.onChanged.register { if (it.persistent) saveEvents++ }
-
-                node.setComponent(id, MutableSlot("a", 1))
-                assertSame(initial, node.components[id])
-                assertEquals(1, initial.updateCalls)
-                assertEquals(0, saveEvents)
-                assertEquals(0, context.valueChanges.size)
-
-                node.setComponent(id, MutableSlot("a", 2))
-                assertSame(initial, node.components[id])
-                assertEquals(2, initial.value)
-                assertEquals(2, initial.updateCalls)
-                assertEquals(1, saveEvents)
-                assertEquals(1, context.valueChanges.size)
-                assertSame(initial, context.valueChanges.single().second)
-
-                val replacement = MutableSlot("b", 3)
-                node.setComponent(id, replacement)
-                assertNotSame(initial, node.components[id])
-                assertSame(replacement, node.components[id])
-                assertEquals(2, saveEvents)
-            }
-        } finally {
-            ComponentDescriptorRegistry.unregister(type)
-        }
     }
 
     @Test
@@ -110,14 +43,12 @@ class UpdatableAndBoundsTest {
     @Test
     fun `SceneObject calculateBounds aggregates active visible Bounded components`() {
         val type = "test:bounded_mesh".rl
-        val registered = ComponentDescriptorRegistry.descriptorOrNull(Mesh::class) == null
+        val registered = ComponentRegistry.ofOrNull(Mesh::class) == null
         if (registered) {
-            ComponentDescriptorRegistry.register(
-                ComponentDescriptor(type, Mesh::class, Mesh.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-            )
+            ComponentRegistry.register(type, Mesh::class, synced = true)
         }
         try {
-            Scene(RecordingContext()).use { scene ->
+            Scene(ClientContext()).use { scene ->
                 val root = scene.create("root")
                 val boxA = root.create("a")
                 boxA.localTransform.translate(2f, 1f, 0f).scale(2f)
@@ -141,7 +72,7 @@ class UpdatableAndBoundsTest {
                 assertNull(root.calculateBounds())
             }
         } finally {
-            if (registered) ComponentDescriptorRegistry.unregister(type)
+            if (registered) ComponentRegistry.unregister(type)
         }
     }
 

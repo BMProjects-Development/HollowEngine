@@ -4,14 +4,12 @@ import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.*
-import java.util.*
 import kotlin.math.abs
 
 /**
  * Transfers and extracts real authored [SceneObject] branches between independent [WorldObjectEntity] scenes,
- * rejecting virtual/imported nodes (`createdId == null`) and preserving world placement, `createdId`s,
- * components (including server-only ones such as [ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent]),
- * and mounted source overrides.
+ * rejecting virtual/imported nodes (`isImported`) and preserving world placement, components (including server-only
+ * ones such as [ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent]), and mounted source overrides.
  */
 internal object SceneBranchTransfer {
     const val MIN_SCALE = 0.001f
@@ -22,40 +20,36 @@ internal object SceneBranchTransfer {
     )
 
     data class TransferResult(
-        val branchId: UUID,
         val sourceParent: SceneAddress,
         val sourceName: String,
         val sourceLocalPose: TrsTransformF,
         val targetParent: SceneAddress,
         val targetName: String,
         val targetLocalPose: TrsTransformF,
-    )
+    ) {
+        val sourceAddress: SceneAddress get() = sourceParent.child(sourceName)
+        val targetAddress: SceneAddress get() = targetParent.child(targetName)
+    }
 
     data class ExtractResult(
-        val branchId: UUID,
         val sourceParent: SceneAddress,
         val sourceName: String,
         val sourceLocalPose: TrsTransformF,
         val extractedPlacement: ExtractedPlacement,
-    )
+    ) {
+        val sourceAddress: SceneAddress get() = sourceParent.child(sourceName)
+    }
 
     /** True only when [address] resolves to a real authored persistent branch (never root, synthetic, or imported). */
     fun isTransferableBranch(root: SceneObject, address: SceneAddress): Boolean {
         val node = root.resolveEditTarget(address) ?: return false
-        return node !== root && node.createdId != null && node.parent != null && !node.isSynthetic
+        return node !== root && !node.isImported && node.parent != null && !node.isSynthetic
     }
 
     /** True when [destination] can accept an authored branch as a child. */
     fun isValidDestination(targetRoot: SceneObject, destination: SceneAddress): Boolean {
         val parent = targetRoot.resolveEditTarget(destination) ?: return false
         return !parent.isSynthetic
-    }
-
-    fun hasAnyCreatedIdConflict(branch: SceneObject, targetScene: Scene): Boolean {
-        branch.createdId?.let { id ->
-            if (targetScene.resolve(SceneAddress(id)) != null) return true
-        }
-        return branch.children.any { hasAnyCreatedIdConflict(it, targetScene) }
     }
 
     fun uniqueSiblingName(parent: SceneObject, preferred: String): String {
@@ -111,11 +105,11 @@ internal object SceneBranchTransfer {
         )
     }
 
-    /** Moves authored branch [branchId] from [sourceRoot] under [targetParentAddress] of [targetRoot]. */
+    /** Moves authored branch [branchAddress] from [sourceRoot] under [targetParentAddress] of [targetRoot]. */
     fun transferBranch(
         sourceRoot: SceneObject,
         sourcePosition: Vector3d,
-        branchId: UUID,
+        branchAddress: SceneAddress,
         targetRoot: SceneObject,
         targetPosition: Vector3d,
         targetParentAddress: SceneAddress,
@@ -123,16 +117,15 @@ internal object SceneBranchTransfer {
         explicitLocalPose: TrsTransformF? = null,
     ): TransferResult? {
         if (sourceRoot.scene === targetRoot.scene) return null
-        val branchAddress = SceneAddress(branchId)
         if (!isTransferableBranch(sourceRoot, branchAddress)) return null
         val branch = sourceRoot.resolveEditTarget(branchAddress) ?: return null
         val sourceParent = branch.parent ?: return null
         val targetParent = targetRoot.resolveEditTarget(targetParentAddress) ?: return null
         if (targetParent.isSynthetic) return null
-        if (hasAnyCreatedIdConflict(branch, targetRoot.scene)) return null
 
         val sourceParentAddress = sourceParent.address
         val sourceName = branch.name
+        val sourcePath = branch.address.path
         val sourceLocalPose = TrsTransformF().set(branch.localTransform)
         val targetLocalPose = explicitLocalPose?.let { TrsTransformF().set(it) } ?: computeLocalPoseInTarget(
             sourcePosition,
@@ -141,23 +134,24 @@ internal object SceneBranchTransfer {
             targetParent.worldTransform,
         )
         val targetName = uniqueSiblingName(targetParent, preferredName ?: sourceName)
+        val targetPath = targetParent.address.path + targetName
         val full = SceneTreeData.writeNode(branch, ComponentProjection.TRANSFER).apply {
             putString("name", targetName)
             put("pose", SceneTreeData.writePose(targetLocalPose))
         }
+        SceneAddressRewriter.remapAddressPrefix(full, sourcePath, targetPath)
 
         val authored = SceneWorldVariant.branch(sourceRoot, branch)
         val sourceVersion = if (authored != null) SceneWorldVariant.without(sourceRoot, branch) else sourceRoot.worldVariant
         val targetVersion = if (authored == null) targetRoot.worldVariant else {
-            insertion(targetRoot, targetParent, branchId, targetName, targetLocalPose, branch.enabled, authored)
+            insertion(targetRoot, targetParent, targetName, targetLocalPose, branch.enabled, authored.remap(sourcePath, targetPath))
         }
-        if (!removeBranch(branch, branchId)) return null
+        if (!removeBranch(branch, branchAddress)) return null
         return runCatching {
-            ScenePrefab.insert(targetParent, branchId, full, syncOnly = false)
+            ScenePrefab.insert(targetParent, targetName, full, syncOnly = false)
             sourceRoot.worldVariant = sourceVersion
             targetRoot.worldVariant = targetVersion
             TransferResult(
-                branchId = branchId,
                 sourceParent = sourceParentAddress,
                 sourceName = sourceName,
                 sourceLocalPose = sourceLocalPose,
@@ -166,31 +160,33 @@ internal object SceneBranchTransfer {
                 targetLocalPose = targetLocalPose,
             )
         }.getOrElse { error ->
-            HollowEngine.LOGGER.error("Failed to insert transferred branch {}", branchId, error)
+            HollowEngine.LOGGER.error("Failed to insert transferred branch {}", branchAddress, error)
+            val rollbackName = uniqueSiblingName(sourceParent, sourceName)
             val rollbackPayload = full.copy().apply {
-                putString("name", uniqueSiblingName(sourceParent, sourceName))
+                putString("name", rollbackName)
                 put("pose", SceneTreeData.writePose(sourceLocalPose))
             }
-            runCatching { ScenePrefab.insert(sourceParent, branchId, rollbackPayload, syncOnly = false) }
+            SceneAddressRewriter.remapAddressPrefix(rollbackPayload, targetPath, sourceParentAddress.path + rollbackName)
+            runCatching { ScenePrefab.insert(sourceParent, rollbackName, rollbackPayload, syncOnly = false) }
             null
         }
     }
 
-    /** Copies authored branch [branchId] into [extractedRoot] and removes it from [sourceRoot]. */
+    /** Copies authored branch [branchAddress] into [extractedRoot] and removes it from [sourceRoot]. */
     fun extractBranch(
         sourceRoot: SceneObject,
         sourcePosition: Vector3d,
-        branchId: UUID,
+        branchAddress: SceneAddress,
         extractedRoot: SceneObject,
-        extractedUuid: UUID,
     ): ExtractResult? {
         if (sourceRoot.scene === extractedRoot.scene) return null
-        val branchAddress = SceneAddress(branchId)
         if (!isTransferableBranch(sourceRoot, branchAddress)) return null
         val branch = sourceRoot.resolveEditTarget(branchAddress) ?: return null
         val sourceParent = branch.parent ?: return null
         val sourceParentAddress = sourceParent.address
         val sourceName = branch.name
+        val sourcePath = branch.address.path
+        val extractedPath = extractedRoot.address.path
         val sourceLocalPose = TrsTransformF().set(branch.localTransform)
         val extractedPlacement = computeExtractedPlacement(sourcePosition, branch.worldTransform)
         val full = SceneTreeData.writeNode(branch, ComponentProjection.TRANSFER)
@@ -199,89 +195,85 @@ internal object SceneBranchTransfer {
             putString("name", extractedRoot.name)
             put("pose", SceneTreeData.writePose(extractedPlacement.localTransform))
         }
-        SceneAddressRewriter.remapAddressInstance(rootPayload, branchId, extractedUuid)
+        SceneAddressRewriter.remapAddressPrefix(rootPayload, sourcePath, extractedPath)
 
         val authored = SceneWorldVariant.branch(sourceRoot, branch)
         val sourceVersion = if (authored != null) SceneWorldVariant.without(sourceRoot, branch) else sourceRoot.worldVariant
-        val extractedVersion = authored?.let { SceneWorldVariant.publish(it.remap(branchId, extractedUuid)) }
-        if (!removeBranch(branch, branchId)) return null
+        val extractedVersion = authored?.let { SceneWorldVariant.publish(it.remap(sourcePath, extractedPath)) }
+        if (!removeBranch(branch, branchAddress)) return null
         return runCatching {
             SceneTreeData.apply(extractedRoot, rootPayload, syncOnly = false)
             sourceRoot.worldVariant = sourceVersion
             extractedRoot.worldVariant = extractedVersion
             ExtractResult(
-                branchId = branchId,
                 sourceParent = sourceParentAddress,
                 sourceName = sourceName,
                 sourceLocalPose = sourceLocalPose,
                 extractedPlacement = extractedPlacement,
             )
         }.getOrElse { error ->
-            HollowEngine.LOGGER.error("Failed to apply extracted branch {}", branchId, error)
+            HollowEngine.LOGGER.error("Failed to apply extracted branch {}", branchAddress, error)
+            val rollbackName = uniqueSiblingName(sourceParent, sourceName)
             val rollbackPayload = full.copy().apply {
-                putString("name", uniqueSiblingName(sourceParent, sourceName))
+                putString("name", rollbackName)
                 put("pose", SceneTreeData.writePose(sourceLocalPose))
             }
-            runCatching { ScenePrefab.insert(sourceParent, branchId, rollbackPayload, syncOnly = false) }
+            runCatching { ScenePrefab.insert(sourceParent, rollbackName, rollbackPayload, syncOnly = false) }
             null
         }
     }
 
-    /** Re-attaches an extracted [WorldObjectEntity]'s root scene back under [sourceParentAddress] as [branchId]. */
+    /** Re-attaches an extracted [WorldObjectEntity]'s root scene back under [sourceParentAddress]. */
     fun restoreExtractedBranch(
         extractedRoot: SceneObject,
-        extractedUuid: UUID,
         sourceRoot: SceneObject,
         sourceParentAddress: SceneAddress,
-        branchId: UUID,
         originalName: String,
         originalLocalPose: TrsTransformF,
-    ): Boolean {
-        if (sourceRoot.scene === extractedRoot.scene) return false
-        val parent = sourceRoot.resolveEditTarget(sourceParentAddress) ?: return false
-        if (parent.isSynthetic) return false
-        if (sourceRoot.scene.resolve(SceneAddress(branchId)) != null) return false
-        if (extractedRoot.children.any { hasAnyCreatedIdConflict(it, sourceRoot.scene) }) {
-            return false
-        }
+    ): String? {
+        if (sourceRoot.scene === extractedRoot.scene) return null
+        val parent = sourceRoot.resolveEditTarget(sourceParentAddress) ?: return null
+        if (parent.isSynthetic) return null
 
         val restoredName = uniqueSiblingName(parent, originalName)
+        val fromPath = extractedRoot.address.path
+        val toPath = parent.address.path + restoredName
         val payload = SceneTreeData.writeNode(extractedRoot, ComponentProjection.TRANSFER).apply {
             putString("name", restoredName)
             put("pose", SceneTreeData.writePose(originalLocalPose))
         }
-        SceneAddressRewriter.remapAddressInstance(payload, extractedUuid, branchId)
+        SceneAddressRewriter.remapAddressPrefix(payload, fromPath, toPath)
         val version = if (extractedRoot.worldVariant == null && sourceRoot.worldVariant == null && sourceRoot.sceneSource == null) {
             null
         } else {
-            val prefab = SceneWorldVariant.authored(extractedRoot).remap(extractedUuid, branchId)
-            insertion(sourceRoot, parent, branchId, restoredName, originalLocalPose, extractedRoot.enabled, prefab)
+            val prefab = SceneWorldVariant.authored(extractedRoot).remap(fromPath, toPath)
+            insertion(sourceRoot, parent, restoredName, originalLocalPose, extractedRoot.enabled, prefab)
         }
-        ScenePrefab.insert(parent, branchId, payload, syncOnly = false)
+        ScenePrefab.insert(parent, restoredName, payload, syncOnly = false)
         sourceRoot.worldVariant = version
-        return true
+        return restoredName
     }
 
-    private fun ScenePrefab.remap(from: UUID, to: UUID): ScenePrefab = withOps(ops.map { op ->
+    private fun ScenePrefab.remap(fromPrefix: List<String>, toPrefix: List<String>): ScenePrefab = withOps(ops.map { op ->
         if (op !is PrefabOp.SetComponent) op
-        else op.copy(component = op.component.copy().also { SceneAddressRewriter.remapAddressInstance(it, from, to) })
+        else op.copy(component = op.component.copy().also { SceneAddressRewriter.remapAddressPrefix(it, fromPrefix, toPrefix) })
     })
 
     private fun insertion(
-        root: SceneObject, parent: SceneObject, id: UUID, name: String, pose: TrsTransformF, enabled: Boolean, prefab: ScenePrefab,
+        root: SceneObject, parent: SceneObject, name: String, pose: TrsTransformF, enabled: Boolean, prefab: ScenePrefab,
     ): SceneWorldVariant? {
         val payload = SceneTreeData.branchTag(name, prefab.base, enabled, pose, prefab.ops)
-        val edit = SceneEdit.Branch(parent.address, id, null, payload)
+        val edit = SceneEdit.Branch(parent.address, name, null, payload)
         return SceneWorldVariant.publish(PrefabOpEditor.applySceneEdit(SceneWorldVariant.authored(root), root, edit))
     }
 
-    private fun removeBranch(branch: SceneObject, branchId: UUID): Boolean {
+    private fun removeBranch(branch: SceneObject, address: SceneAddress): Boolean {
         try {
             branch.remove()
             return true
         } catch (failure: Exception) {
             if (!branch.isRemoved) throw failure
-            HollowEngine.LOGGER.error("Scene branch {} was removed with lifecycle errors", branchId, failure)
+            HollowEngine.LOGGER.error("Scene branch {} was removed with lifecycle errors", address, failure)
             return true
         }
     }

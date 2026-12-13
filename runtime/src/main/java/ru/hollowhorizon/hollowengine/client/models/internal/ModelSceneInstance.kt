@@ -46,8 +46,7 @@ class ModelSceneInstance private constructor(
         ).also { target = it }
     }
 
-    fun node(path: List<ScenePathSegment>): SceneObject? =
-        root.scene.resolve(SceneAddress(checkNotNull(root.createdId), path))
+    fun node(path: List<String>): SceneObject? = root.resolveRelative(path)
 
     /** Reconcile imported nodes by authored path, retaining additions on nodes that still exist. */
     fun reload(replacement: Model): List<SceneAddress> {
@@ -55,13 +54,11 @@ class ModelSceneInstance private constructor(
         if (replacement === model) return emptyList()
         val paths = replacement.nodePaths
         val definitions = replacement.scenes.getOrNull(replacement.scene)?.nodes.orEmpty()
-        fun relativePathOf(node: SceneObject): List<ScenePathSegment> {
-            val segments = ArrayList<ScenePathSegment>()
+        fun relativePathOf(node: SceneObject): List<String> {
+            val segments = ArrayList<String>()
             var current: SceneObject? = node
             while (current != null && current !== root) {
-                if (!current.isSynthetic) {
-                    segments += ScenePathSegment(current.name, current.importedOccurrence ?: 1)
-                }
+                if (!current.isSynthetic) segments += current.name
                 current = current.physicalParent
             }
             return segments.asReversed()
@@ -70,15 +67,15 @@ class ModelSceneInstance private constructor(
         val existing = imported.values.filterNot { it.isSynthetic || it.isRemoved }.associateBy(::relativePathOf)
         val indices = HashSet<Int>()
 
-        fun validate(definition: NodeDefinition, logicalPath: List<ScenePathSegment>) {
+        fun validate(definition: NodeDefinition, logicalPath: List<String>) {
             require(indices.add(definition.index)) { "Duplicate model node index: ${definition.index}" }
             val path = if (definition.isSynthetic) logicalPath else {
                 val segment = checkNotNull(paths.segment(definition))
                 val nextPath = logicalPath + segment
                 val holder = if (logicalPath.isEmpty()) root else existing[logicalPath]
                 val expectedExisting = existing[nextPath]
-                require(holder?.children?.none { it !== expectedExisting && it.createdId != null && it.name == segment.name } != false) {
-                    "Imported node conflicts with created child: ${segment.name}"
+                require(holder?.children?.none { it !== expectedExisting && !it.isImported && it.name == segment } != false) {
+                    "Imported node conflicts with created child: $segment"
                 }
                 nextPath
             }
@@ -90,7 +87,7 @@ class ModelSceneInstance private constructor(
         val remaining = existing.toMutableMap()
         val next = LinkedHashMap<Int, SceneObject>()
         val failures = SceneFailures()
-        fun visit(definition: NodeDefinition, holder: SceneObject, logicalPath: List<ScenePathSegment>): Boolean {
+        fun visit(definition: NodeDefinition, holder: SceneObject, logicalPath: List<String>): Boolean {
             val path =
                 if (definition.isSynthetic) logicalPath else logicalPath + checkNotNull(paths.segment(definition))
             val node = if (definition.isSynthetic) {
@@ -100,14 +97,14 @@ class ModelSceneInstance private constructor(
                 if (retained == null) {
                     val segment = checkNotNull(paths.segment(definition))
                     val logicalParent = if (holder.isSynthetic) checkNotNull(holder.parent) else holder
-                    val existingNode = holder.importedChild(segment) ?: logicalParent.importedChild(segment)
-                    existingNode?.takeIf { it.createdId == null && it !in next.values && it.modelSource == null }
+                    val existingNode = holder.child(segment) ?: logicalParent.child(segment)
+                    existingNode?.takeIf { it.isImported && it !in next.values && it.modelSource == null }
                         ?.also {
                             if (it.physicalParent !== holder) {
                                 failures.capture { it.moveWithinLogicalParent(holder) }
                             }
-                        } ?: holder.importModelChild(segment)
-                } else if (retained.createdId == null) {
+                        } ?: holder.importChild(segment)
+                } else if (retained.isImported) {
                     retained.also { failures.capture { it.moveWithinLogicalParent(holder) } }
                 } else {
                     retained
@@ -224,8 +221,8 @@ class ModelSceneInstance private constructor(
 
     companion object {
         /** Constructs an independent instance below [parent], rolling back if the asset is invalid. */
-        fun create(parent: SceneObject, name: String, model: Model, id: UUID = UUID.randomUUID()): ModelSceneInstance =
-            mount(parent.create(name, id), model)
+        fun create(parent: SceneObject, name: String, model: Model): ModelSceneInstance =
+            mount(parent.create(name), model)
 
         internal fun mount(root: SceneObject, model: Model): ModelSceneInstance {
             try {

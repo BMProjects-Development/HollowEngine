@@ -4,7 +4,6 @@ import net.minecraft.server.packs.resources.ResourceManagerReloadListener
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.*
 import ru.hollowhorizon.hollowengine.api.utils.Polymorphic
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.config.Config
 import ru.hollowhorizon.hollowengine.common.config.ConfigName
 import ru.hollowhorizon.hollowengine.common.events.*
@@ -13,7 +12,7 @@ import ru.hollowhorizon.hollowengine.common.events.registry.RegisterReloadListen
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
 import ru.hollowhorizon.hollowengine.common.registry.system.RegistryManager
-import ru.hollowhorizon.hollowengine.common.scene.ComponentRuntimeRegistry
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.Runtimes
 import ru.hollowhorizon.hollowengine.common.utils.Side
@@ -38,20 +37,20 @@ object HollowModProcessor {
         }
 
         registerClassHandler<Registerable> { type, _ ->
-            ComponentDescriptorRegistry.registerAnnotated(type)
+            ComponentRegistry.registerAnnotated(type)
         }
 
         registerClassHandler<Runtime> { type, annotation ->
             if (annotation.side == LogicalSide.CLIENT && !isPhysicalClient) return@registerClassHandler
-            if (!ComponentRuntimeRegistry.hasFactory(type, annotation.side)) {
-                ComponentRuntimeRegistry.registerAnnotated(type, annotation, handles)
+            if (!ComponentRegistry.hasRuntimeFactory(type, annotation.side)) {
+                ComponentRegistry.registerRuntime(type, annotation, handles)
             }
         }
         registerClassHandler<Runtimes> { type, container ->
             for (annotation in container.value) {
                 if (annotation.side == LogicalSide.CLIENT && !isPhysicalClient) continue
-                if (!ComponentRuntimeRegistry.hasFactory(type, annotation.side)) {
-                    ComponentRuntimeRegistry.registerAnnotated(type, annotation, handles)
+                if (!ComponentRegistry.hasRuntimeFactory(type, annotation.side)) {
+                    ComponentRegistry.registerRuntime(type, annotation, handles)
                 }
             }
         }

@@ -9,10 +9,9 @@ internal class EvaluatedNode(
     var pose: CompoundTag? = null,
     var enabled: Boolean? = null,
     var source: String? = null,
-    var authoredId: UUID? = null,
     val components: LinkedHashMap<UUID, CompoundTag> = LinkedHashMap(),
     val removedComponents: LinkedHashSet<UUID> = LinkedHashSet(),
-    val children: LinkedHashMap<ScenePathSegment, EvaluatedNode> = LinkedHashMap(),
+    val children: LinkedHashMap<String, EvaluatedNode> = LinkedHashMap(),
     val mountedOps: MutableList<PrefabOp> = ArrayList(),
 )
 
@@ -30,7 +29,7 @@ internal object PrefabEvaluator {
 
     private sealed interface WalkResult {
         data class Found(val node: EvaluatedNode) : WalkResult
-        data class EnteredMount(val mountNode: EvaluatedNode, val remainingPath: List<ScenePathSegment>) : WalkResult
+        data class EnteredMount(val mountNode: EvaluatedNode, val remainingPath: List<String>) : WalkResult
         data object Missing : WalkResult
     }
 
@@ -230,19 +229,17 @@ internal object PrefabEvaluator {
         layerId: String,
         opIndex: Int,
         allowDeferOnPending: Boolean,
-        targetPath: List<ScenePathSegment>,
+        targetPath: List<String>,
         mountedScratch: MutableMap<EvaluatedNode, EvaluatedPrefab>,
         diagnostics: MutableList<PrefabDiagnostic>,
     ) {
         when (op) {
             is PrefabOp.AddNode -> {
                 if (op.name.isBlank()) return
-                val segment = ScenePathSegment(op.name, nextOccurrence(target, op.name))
-                target.children[segment] = EvaluatedNode(
+                target.children[op.name] = EvaluatedNode(
                     pose = op.pose?.copy(),
                     enabled = op.enabled,
                     source = op.source,
-                    authoredId = op.id,
                 )
             }
 
@@ -277,7 +274,7 @@ internal object PrefabEvaluator {
         }
     }
 
-    private fun resolveInEvaluated(root: EvaluatedNode, path: List<ScenePathSegment>): WalkResult {
+    private fun resolveInEvaluated(root: EvaluatedNode, path: List<String>): WalkResult {
         var current = root
         for (i in path.indices) {
             val child = current.children[path[i]]
@@ -291,7 +288,4 @@ internal object PrefabEvaluator {
         }
         return WalkResult.Found(current)
     }
-
-    private fun nextOccurrence(parent: EvaluatedNode, name: String): Int =
-        (parent.children.keys.asSequence().filter { it.name == name }.maxOfOrNull { it.occurrence } ?: 0) + 1
 }

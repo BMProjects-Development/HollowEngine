@@ -11,7 +11,6 @@ import net.minecraft.server.MinecraftServer
 import ru.hollowhorizon.hollowengine.api.Local
 import ru.hollowhorizon.hollowengine.api.Persistent
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorInfo
 import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
 import ru.hollowhorizon.hollowengine.common.attachments.sync.syncedScriptFields
@@ -216,35 +215,29 @@ class SceneNodeScriptTest {
 
     private lateinit var dispatcher: SingleThreadDispatcher
     private lateinit var executor: TestExecutor
-    private lateinit var context: SceneContext
+
+    private fun newScene(): Scene = Scene(SceneContext.SERVER).apply {
+        setExtension(NodeScriptExecutor::class, executor)
+        setExtension(CoroutineScope::class, executor.scope)
+    }
 
     @BeforeTest
     fun setUp() {
-        ComponentDescriptorRegistry.registerAnnotated(NodeScriptComponent::class.java)
+        ComponentRegistry.registerAnnotated(NodeScriptComponent::class.java)
         dispatcher = SingleThreadDispatcher("node-script-test", Thread.currentThread())
         executor = TestExecutor(dispatcher)
-        context = object : SceneContext {
-            override val side = LogicalSide.SERVER
-
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : Any> capability(type: KClass<T>): T? = when (type) {
-                NodeScriptExecutor::class -> executor as T
-                CoroutineScope::class -> executor.scope as T
-                else -> null
-            }
-        }
     }
 
     @AfterTest
     fun tearDown() {
         executor.close()
         dispatcher.shutdown()
-        ComponentDescriptorRegistry.unregisterDescriptor(nodeScriptTypeId)
+        ComponentRegistry.unregister(nodeScriptTypeId)
     }
 
     @Test
     fun `attach on root and child pauses on branch disable and resumes with saved state`() {
-        Scene(context).use { scene ->
+        newScene().use { scene ->
             val root = scene.create("root")
             val branch = root.create("arm")
             val leaf = branch.create("hand")
@@ -278,7 +271,7 @@ class SceneNodeScriptTest {
     @Test
     fun `component disable resumes with state and rejected attach rolls back cleanly`() {
         executor.rejectedPaths += "pack:bad/script.node.kts"
-        Scene(context).use { scene ->
+        newScene().use { scene ->
             val root = scene.create("root")
             assertFalse(NodeScriptRuntime.attach(root, "pack:bad/script.node.kts"))
             assertTrue(root.components.isEmpty())
@@ -303,7 +296,7 @@ class SceneNodeScriptTest {
     fun `tree persistence captures live state while syncOnly omits and preserves server scripts`() {
         val fullSaved: CompoundTag
         val syncOnlyData: CompoundTag
-        Scene(context).use { scene ->
+        newScene().use { scene ->
             val root = scene.create("root")
             val child = root.create("turret")
             val scriptId = child.attach(NodeScriptComponent("pack:turret.node.kts"))
@@ -321,7 +314,7 @@ class SceneNodeScriptTest {
         }
 
         // Restoring from full save resumes persisted state on a new scene.
-        Scene(context).use { reloadedScene ->
+        newScene().use { reloadedScene ->
             val reloadedRoot = reloadedScene.create("root")
             SceneTreeData.apply(reloadedRoot, fullSaved, syncOnly = false)
             assertTrue(executor.events.any { it == "start:pack:turret.node.kts:11:default" })
@@ -336,9 +329,8 @@ class SceneNodeScriptTest {
             Wallet(path, NodeBinding(owner, id, scope)).also { wallet = it }
         }
         TestScenePrefab(NodeScriptComponent("pack:wallet.node.kts")).use { fixture ->
-            val id = UUID.randomUUID()
-            val save = Scene(context).use { scene ->
-                val owner = scene.create("seller", id)
+            val save = newScene().use { scene ->
+                val owner = scene.create("seller")
                 owner.setSceneSource(fixture.source)
                 wallet.money = 13
                 wallet.reputation = 7
@@ -346,8 +338,8 @@ class SceneNodeScriptTest {
                 assertNotNull(SceneWorldData.write(owner))
             }
             val previous = wallet
-            Scene(context).use { scene ->
-                SceneWorldData.apply(scene.create("seller", id), save)
+            newScene().use { scene ->
+                SceneWorldData.apply(scene.create("seller"), save)
                 assertNotSame(previous, wallet)
                 assertEquals(13, wallet.money)
                 assertEquals(7, wallet.reputation)
@@ -363,7 +355,7 @@ class SceneNodeScriptTest {
             val scope = CoroutineScope(dispatcher + SupervisorJob(executor.scope.coroutineContext.job))
             Wallet(path, NodeBinding(owner, id, scope)).also { wallet = it }
         }
-        Scene(context).use { server ->
+        newScene().use { server ->
             val owner = server.create("seller")
             val queue = SceneFieldSync()
             server.onChanged.register { queue.record(it) }
@@ -380,7 +372,7 @@ class SceneNodeScriptTest {
             wallet.greeting = "Hello"
             val saved = SceneTreeData.write(owner, false)
             Scene(SceneContext.CLIENT_DATA).use { client ->
-                val mirror = client.create("seller", owner.address.instanceId)
+                val mirror = client.create("seller")
                 val baseline = assertNotNull(queue.drain(owner))
                 assertEquals(setOf("balance", "visible"), baseline.fields.single().fields.allKeys)
                 SceneTreeData.apply(mirror, assertNotNull(baseline.tree), true)
@@ -410,7 +402,7 @@ class SceneNodeScriptTest {
             assertTrue(script.state.isEmpty)
             val previous = wallet
             val fingerprint = Fingerprint("v2", "wallet", "test")
-            val runtime = owner.componentLifecycle(id) as ServerNodeScriptRuntime
+            val runtime = owner.component(id) as ServerNodeScriptRuntime
             runtime.reloadChanged(NodeReloadPlan({ fingerprint }, { Result.success(FakeProgram(fingerprint)) }))
             dispatcher.runTasks()
             assertNotSame(previous, wallet)
@@ -421,7 +413,7 @@ class SceneNodeScriptTest {
 
     @Test
     fun `two owners restore independent state for the same script in reverse order`() {
-        val saves = Scene(context).use { scene ->
+        val saves = newScene().use { scene ->
             val owners = listOf("left", "right").map { name ->
                 scene.create(name).apply { attach(NodeScriptComponent("pack:turret.node.kts")) }
             }
@@ -430,7 +422,7 @@ class SceneNodeScriptTest {
             owners.map { SceneTreeData.writeNode(it, syncOnly = false) }
         }
         executor.events.clear()
-        Scene(context).use { scene ->
+        newScene().use { scene ->
             saves.reversed().forEachIndexed { index, tag ->
                 SceneTreeData.apply(scene.create("root$index"), tag, syncOnly = false)
             }
@@ -443,10 +435,10 @@ class SceneNodeScriptTest {
 
     @Test
     fun `reload during pause replaces the script only when enabled again`() {
-        Scene(context).use { scene ->
+        newScene().use { scene ->
             val root = scene.create("root")
             val id = root.attach(NodeScriptComponent("pack:reload.node.kts"))
-            val runtime = root.componentLifecycle(id) as ServerNodeScriptRuntime
+            val runtime = root.component(id) as ServerNodeScriptRuntime
             executor.handles.single().increment(5)
             root.setComponentEnabled(id, false)
             dispatcher.runTasks()
@@ -476,10 +468,10 @@ class SceneNodeScriptTest {
             compile = { Result.success(FakeProgram(updated)) },
         )
 
-        Scene(context).use { scene ->
+        newScene().use { scene ->
             val root = scene.create("root")
             val id = root.attach(NodeScriptComponent("pack:reload.node.kts"))
-            val runtime = root.componentLifecycle(id) as ServerNodeScriptRuntime
+            val runtime = root.component(id) as ServerNodeScriptRuntime
             val first = executor.handles.single()
             first.increment(5)
 
@@ -504,7 +496,7 @@ class SceneNodeScriptTest {
     @Test
     fun `namespace suspend keeps state dormant and deferred host activation starts on level join`() {
         executor.hostReady = false
-        Scene(context).use { scene ->
+        newScene().use { scene ->
             val root = scene.create("root")
             assertTrue(NodeScriptRuntime.attach(root, "pack:deferred.node.kts"))
             assertEquals(0, executor.handles.size)
@@ -526,7 +518,7 @@ class SceneNodeScriptTest {
 
     @Test
     fun `editor apply values restarts running script when requested and keeps node alive`() {
-        Scene(context).use { scene ->
+        newScene().use { scene ->
             val root = scene.create("root")
             assertTrue(NodeScriptRuntime.attach(root, "pack:editable.node.kts"))
             val info = NodeScriptRuntime.editors(root).single()
@@ -550,7 +542,7 @@ class SceneNodeScriptTest {
     fun `scene owner scripts start persist restart and report execution transitions`() {
         val hold = CountDownLatch(1)
         val savedSceneComponents: CompoundTag
-        Scene(context).use { scene ->
+        newScene().use { scene ->
             var notifications = 0
             NodeScriptRuntime.onExecutionChanged(scene) { notifications++ }
 
@@ -583,7 +575,7 @@ class SceneNodeScriptTest {
             assertFalse(NodeScriptRuntime.isStarting(scene, "pack:server.node.kts"))
         }
 
-        Scene(context).use { reloaded ->
+        newScene().use { reloaded ->
             SceneComponentData.apply(reloaded, savedSceneComponents, syncOnly = false)
             assertTrue("start:pack:server.node.kts:9:default" in executor.events)
         }
@@ -597,13 +589,13 @@ class SceneNodeScriptTest {
             compile = { Result.success(FakeProgram(updated, implicitReceiverCount = 1)) },
         )
 
-        Scene(context).use { scene ->
+        newScene().use { scene ->
             val sceneId = scene.attach(NodeScriptComponent("pack:scene_script.node.kts"))
             val root = scene.create("root")
             val objId = root.attach(NodeScriptComponent("pack:obj_script.node.kts"))
 
-            val sceneRuntime = scene.componentLifecycle(sceneId) as ServerNodeScriptRuntime
-            val objRuntime = root.componentLifecycle(objId) as ServerNodeScriptRuntime
+            val sceneRuntime = scene.component(sceneId) as ServerNodeScriptRuntime
+            val objRuntime = root.component(objId) as ServerNodeScriptRuntime
 
             sceneRuntime.reloadChanged(mismatchedPlan)
             objRuntime.reloadChanged(mismatchedPlan)

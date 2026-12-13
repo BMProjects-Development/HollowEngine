@@ -215,7 +215,7 @@ object AnimationPlayback {
         val root = if (createIfMissing) entity.sceneObject else entity.sceneObjectOrNull ?: return
         val rootAddress = root.address
         val existing = root.components.entries.firstOrNull { (_, value) ->
-            value is AnimatorComponent && (value.target == null || value.target == rootAddress)
+            value is AnimatorComponent && (value.targetAddress == null || value.targetAddress == rootAddress)
         }
         if (existing != null) {
             val current = existing.value as AnimatorComponent

@@ -1,11 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.npcs
 
-import kotlinx.serialization.Serializable
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
-import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.Entity
-import net.minecraft.world.entity.player.Player
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
@@ -16,32 +13,10 @@ import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.ServerModelAnimationMetadata
-import ru.hollowhorizon.hollowengine.common.network.HollowPacket
-import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.firstModelLocation
 import java.util.*
 import kotlin.math.ceil
-
-@HollowPacketHandler(HollowPacketHandler.Direction.TO_SERVER)
-@Serializable
-class NpcAnimationTransitionPacket(
-    val entityId: Int,
-    val from: String? = null,
-    val to: String? = null,
-    val duration: Float = 0.33f,
-    val playMode: AnimationPlayMode = AnimationPlayMode.Once,
-    val fadeIn: Float = 0.33f,
-    val fadeOut: Float = 0.33f,
-) : HollowPacket {
-    override fun handle(player: Player) {
-        if (player !is ServerPlayer) return
-        val level = player.level()
-        val entity = level.getEntity(entityId) ?: return
-
-        NpcAnimationRuntime.apply(entity, from, to, playMode, duration, fadeIn, fadeOut)
-    }
-}
 
 @SubscribeEvent
 fun onNpcAnimationServerTick(event: TickEvent.Server) {
@@ -117,7 +92,7 @@ object NpcAnimationRuntime {
     fun clear(entity: Entity) {
         editAnimator(entity, createIfMissing = false) { current ->
             val kept = current.layers.filterNot { it is ClipAnimationLayerSpec }
-            if (kept.size == current.layers.size) current else current.copy(layers = kept)
+            if (kept.size == current.layers.size) current else current.withLayers(kept)
         }
     }
 
@@ -140,7 +115,7 @@ object NpcAnimationRuntime {
                     layer is ClipAnimationLayerSpec && layer.removeAtGameTime?.let { it <= now } == true
                 }
                 if (remaining.size != component.layers.size) {
-                    node.setComponent(id, component.copy(layers = remaining))
+                    component.layers = remaining
                 }
             }
         }
@@ -155,7 +130,7 @@ object NpcAnimationRuntime {
         val root = if (createIfMissing) entity.sceneObject else entity.sceneObjectOrNull ?: return
         val rootAddress = root.address
         val existing = root.components.entries.firstOrNull { (_, value) ->
-            value is AnimatorComponent && (value.target == null || value.target == rootAddress)
+            value is AnimatorComponent && (value.targetAddress == null || value.targetAddress == rootAddress)
         }
         if (existing != null) {
             val current = existing.value as AnimatorComponent
@@ -200,7 +175,7 @@ object NpcAnimationRuntime {
                 removeAtGameTime = removeAt,
             )
         }
-        return if (changed) copy(layers = updatedLayers) else this
+        return if (changed) withLayers(updatedLayers) else this
     }
 
     private fun completionGameTime(

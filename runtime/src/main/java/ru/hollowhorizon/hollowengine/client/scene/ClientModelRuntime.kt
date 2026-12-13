@@ -17,6 +17,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstanceMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.meshSurfaces
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.factory.EventSubscription
 import ru.hollowhorizon.hollowengine.common.models.*
@@ -162,7 +163,7 @@ class ClientModelMount : AutoCloseable {
         return allNodes.firstOrNull { it.poseName == name }
     }
 
-    fun findNode(path: List<ScenePathSegment>): SceneObject? {
+    fun findNode(path: List<String>): SceneObject? {
         ensureReady()
         return instance?.node(path)
     }
@@ -385,67 +386,58 @@ class ClientModelMount : AutoCloseable {
 }
 
 /**
- * Client-side `@Runtime` lifecycle bound to [ModelArmature]: drives animation, skinning, materials,
+ * Client-side [ModelArmature] implementation: drives animation, skinning, materials,
  * and async client model reload sync without owning the prefab's node tree or default components.
  */
-class ClientModelArmature(
-    private val owner: SceneObject,
-    @Suppress("unused") private val id: UUID,
-    private var spec: ModelArmature,
-) : ComponentLifecycle {
+class ClientModelArmature : ModelArmature() {
     internal var mount: ClientModelMount? = null
         private set
-    private var active = false
     private var removed = false
 
-    override fun activate() {
-        active = true
+    private val node: SceneObject get() = owner as SceneObject
+
+    override fun onEnable() {
         val existing = mount
-        if (existing != null && existing.isMounted && !owner.scene.isClosed) {
-            owner.scene.poseEngine.registerModel(existing.poseModel)
-        } else if (!removed && existing == null && !owner.isRemoved && !owner.scene.isClosed) {
-            owner.scene.defer(::mountArmature)
+        if (existing != null && existing.isMounted && !scene.isClosed) {
+            scene.poseEngine.registerModel(existing.poseModel)
+        } else if (!removed && existing == null && !node.isRemoved && !scene.isClosed) {
+            scene.defer(::mountArmature)
         }
     }
 
-    override fun change(value: Any) {
-        val next = value as? ModelArmature ?: return
-        if (next.model == spec.model) return
-        spec = next
-        if (!owner.isRemoved && !owner.scene.isClosed) {
-            owner.scene.defer(::remountArmature)
+    override fun onChanged(paths: Set<SchemaPath>) {
+        if (!node.isRemoved && !scene.isClosed) {
+            scene.defer(::remountArmature)
         }
     }
 
-    override fun suspend() {
-        active = false
-        mount?.let { owner.scene.poseEngineOrNull?.unregisterModel(owner, it.poseModel) }
+    override fun onDisable() {
+        mount?.let { scene.poseEngineOrNull?.unregisterModel(node, it.poseModel) }
     }
 
-    override fun remove() {
-        active = false
+    override fun onDestroy() {
         removed = true
         val current = mount
         mount = null
         if (current != null) {
-            if (owner.scene.isClosed) {
+            if (scene.isClosed) {
                 current.close()
             } else {
-                owner.scene.defer { current.close() }
+                scene.defer { current.close() }
             }
-        } else if (!owner.isRemoved) {
-            owner.hasMountedModel = false
+        } else if (!node.isRemoved) {
+            node.hasMountedModel = false
         }
     }
 
     private fun mountArmature() {
-        if (!active || removed || owner.isRemoved || owner.scene.isClosed || mount != null) return
-        if (spec.model.isNotBlank() && owner.physicalParent?.hasSourceCycle(SceneSource(spec.model)) == true) {
-            HollowEngine.LOGGER.warn("Skipping recursive model armature '{}' under '{}'", spec.model, owner.name)
+        if (!isActive || removed || node.isRemoved || scene.isClosed || mount != null) return
+        if (model.isNotBlank() && node.physicalParent?.hasSourceCycle(SceneSource(model)) == true) {
+            HollowEngine.LOGGER.warn("Skipping recursive model armature '{}' under '{}'", model, node.name)
             return
         }
         ClientModelMount.ensureClientImporterProvider()
-        mount = ClientModelMount.mountArmature(owner, spec.model)
+        mount = ClientModelMount.mountArmature(node, model)
     }
 
     private fun remountArmature() {
@@ -553,7 +545,7 @@ internal fun findEnclosingModelMount(node: SceneObject): ClientModelMount? {
 }
 
 internal fun SceneObject.modelMountOf(id: UUID): ClientModelMount? =
-    (componentLifecycle(id) as? ClientModelArmature)?.mount?.takeIf { it.isMounted }
+    (component(id) as? ClientModelArmature)?.mount?.takeIf { it.isMounted }
 
 internal fun SceneObject.firstActiveModelMount(): ClientModelMount? {
     for (id in components.keys) {

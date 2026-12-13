@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.vfx
 
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
@@ -175,27 +176,28 @@ class VfxEmitter(
 
     internal fun findBlueprint(node: SceneObject): VfxBehaviorComponent<*>? = children.find(node)
 
-    override fun requiresFullRebind(previous: VfxEmitterSpec, next: VfxEmitterSpec): Boolean {
-        if (super.requiresFullRebind(previous, next)) return true
-        if (previous.emission.maxParticles != next.emission.maxParticles) return true
-        if (previous.subEmission != next.subEmission) return true
-        if (previous.shape.model != next.shape.model) return true
-        if (previous.modules.size != next.modules.size) return true
-        for (i in previous.modules.indices) {
-            val prevMod = previous.modules[i]
-            val nextMod = next.modules[i]
-            if (prevMod.id != nextMod.id || prevMod::class != nextMod::class || prevMod.enabled != nextMod.enabled) {
-                return true
-            }
-        }
-        return false
+    private var boundMaxParticles: Int = -1
+    private var boundSubEmission: VfxSubEmission? = null
+    private var boundShapeModel: String = ""
+    private var boundModuleShape: List<Triple<String, Class<*>, Boolean>> = emptyList()
+
+    override fun requiresFullRebind(paths: Set<SchemaPath>?): Boolean {
+        if (boundMaxParticles != spec.emission.maxParticles) return true
+        if (boundSubEmission != spec.subEmission) return true
+        if (boundShapeModel != spec.shape.model) return true
+        val nextShape = spec.modules.map { Triple(it.id, it.javaClass, it.enabled) }
+        return boundModuleShape != nextShape
     }
 
-    override fun onParametersChanged(previous: VfxEmitterSpec, next: VfxEmitterSpec) {
+    override fun onParametersChanged() {
         rebuildSamplersAndModules()
     }
 
     private fun rebuildSamplersAndModules() {
+        boundMaxParticles = spec.emission.maxParticles
+        boundSubEmission = spec.subEmission
+        boundShapeModel = spec.shape.model
+        boundModuleShape = spec.modules.map { Triple(it.id, it.javaClass, it.enabled) }
         rate = scalar("emission.rate", spec.emission.rate, 0f)
         shape = VfxEmitterShape(spec.shape, this)
         lifetime = scalar("spawn.lifetime", spec.spawn.lifetime, 1f)

@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AutoFields
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentJson
 import ru.hollowhorizon.hollowengine.client.ui.inspector.SoundSourceField
+import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
 import ru.hollowhorizon.hollowengine.common.vfx.VfxSoundSpec
 
@@ -19,13 +20,13 @@ internal fun SoundFields(document: VfxNodeEditing, state: VfxInspectorState, sou
             "vfx-sound-${document.fieldKey}",
             sound.playback
         ) {
-            document.replace(sound.copy(source = it))
+            document.replace(sound.edited { source = it })
         }
         VfxValueRow(vfxText("sound_volume"), sound.volume, "volume", vfxText("sound_volume_hint")) {
-            document.replace(sound.copy(volume = it))
+            document.replace(sound.edited { volume = it })
         }
         VfxValueRow(vfxText("sound_pitch"), sound.pitch, "pitch", vfxText("sound_pitch_hint")) {
-            document.replace(sound.copy(pitch = it))
+            document.replace(sound.edited { pitch = it })
         }
     }
     Folding(state, "sound_playback", vfxText("section_sound_playback"), VfxIcons.SOUND) {
@@ -33,7 +34,7 @@ internal fun SoundFields(document: VfxNodeEditing, state: VfxInspectorState, sou
         val json = format.encodeToJsonElement(SoundPlayback.serializer(), sound.playback) as JsonObject
         AutoFields(null, SoundPlayback.serializer().descriptor, json, "/vfx-sound-${document.fieldKey}") { edited ->
             runCatching { format.decodeFromJsonElement(SoundPlayback.serializer(), edited) }.getOrNull()
-                ?.let { document.replace(sound.copy(playback = it)) }
+                ?.let { document.replace(sound.edited { playback = it }) }
         }
     }
 }

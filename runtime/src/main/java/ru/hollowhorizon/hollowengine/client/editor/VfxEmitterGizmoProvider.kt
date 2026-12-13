@@ -4,6 +4,7 @@ import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxDrivenValue
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -77,7 +78,7 @@ internal object VfxEmitterGizmoProvider : ComponentGizmoProvider<VfxEmitterSpec>
                 color = color,
                 onBegin = host::beginEdit,
                 onDrag = { delta ->
-                    val next = component.copy(shape = mutate(component, delta))
+                    val next = component.edited { shape = mutate(component, delta) }
                     host.editComponent(node, componentId, next, mergeKey = "vfx-shape:$componentId:$handleId")
                 },
                 onCancel = {

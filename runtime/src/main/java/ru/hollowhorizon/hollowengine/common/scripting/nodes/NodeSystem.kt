@@ -147,7 +147,7 @@ private fun receiverMismatch(expected: Int, owner: ComponentOwner, receivers: Li
 private fun ComponentOwner.describe(): String = when (this) {
     is Scene -> "a server scene node"
     is SceneObject -> {
-        val host = scene.context.capability(Entity::class)?.type?.description?.string ?: "scene object '$name'"
+        val host = scene.extensionOrNull(Entity::class)?.type?.description?.string ?: "scene object '$name'"
         "a node attached to $host"
     }
 

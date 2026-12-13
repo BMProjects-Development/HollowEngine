@@ -65,7 +65,7 @@ object WorldObjectEditing {
 
     private data class PendingBranchSelection(
         val entityUuid: UUID,
-        val branchId: UUID?,
+        val branchAddress: SceneAddress?,
         val selectEntity: Boolean,
     )
 
@@ -151,7 +151,7 @@ object WorldObjectEditing {
         val selectEntity = result.kind == WorldBranchOpKind.EXTRACT && result.selectExtractedEntity
         pendingSelection = PendingBranchSelection(
             entityUuid = result.targetEntityUuid,
-            branchId = result.selectedBranchId,
+            branchAddress = result.selectedBranch,
             selectEntity = selectEntity,
         )
         flushPendingSelection()
@@ -180,15 +180,15 @@ object WorldObjectEditing {
             select(entity.id)
             return
         }
-        val branchId = pending.branchId ?: run {
+        val branchAddress = pending.branchAddress ?: run {
             pendingSelection = null
             return
         }
         val root = entity.sceneObjectOrNull ?: return
-        if (root.scene.resolve(SceneAddress(branchId)) == null) return
+        if (root.scene.resolve(branchAddress) == null) return
         pendingSelection = null
         WorldObjectScene.expand(entity.uuid.toString())
-        WorldObjectParts.select(WorldSceneSelection(entity.id, entity.uuid, SceneAddress(branchId)))
+        WorldObjectParts.select(WorldSceneSelection(entity.id, entity.uuid, branchAddress))
     }
 
     /** Lowers the object straight down until its origin rests on the first solid thing below it. */

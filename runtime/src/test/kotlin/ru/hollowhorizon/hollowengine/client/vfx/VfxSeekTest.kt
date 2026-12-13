@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.vfx
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -40,7 +41,7 @@ class VfxSeekTest {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("effect")
             val emitter = root.create("emitter")
-            emitter.attach(spec, id = VfxBranch.settingsId)
+            emitter.attach(spec.cloneConfig(), id = VfxBranch.settingsId)
             val runtime = checkNotNull(scene.vfxEffects)
             runtime.useSeed(seed)
             block(runtime)

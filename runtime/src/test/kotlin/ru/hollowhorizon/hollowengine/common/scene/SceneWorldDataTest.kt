@@ -11,7 +11,6 @@ import ru.hollowhorizon.hollowengine.api.Persistent
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.animation.*
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -55,19 +54,19 @@ class SceneWorldDataTest {
 
     @BeforeTest
     fun setup() {
-        ComponentDescriptorRegistry.registerAnnotated(Counter::class.java)
+        ComponentRegistry.registerAnnotated(Counter::class.java)
         ScenePrefabs.register(source)
     }
 
     @AfterTest
     fun teardown() {
         ScenePrefabs.unregister(source.namespace)
-        ComponentDescriptorRegistry.unregisterDescriptor("placement:counter".rl)
+        ComponentRegistry.unregister("placement:counter".rl)
     }
 
     private fun door(name: String, label: String) = ScenePrefab.of(ops = listOf(
-        PrefabOp.AddNode(name = name, id = leaf),
-        PrefabOp.SetComponent(listOf(ScenePathSegment(name)), component,
+        PrefabOp.AddNode(name = name),
+        PrefabOp.SetComponent(listOf(name), component,
             assertNotNull(SceneComponentData.encode(Counter().also { it.label = label }, false))),
     ))
 
@@ -81,7 +80,7 @@ class SceneWorldDataTest {
         ))
         source.files[door] = door("leaf", "old")
         val saved = Scene(SceneContext.SERVER).use { scene ->
-            val root = scene.create("room", placement)
+            val root = scene.create("room")
             root.setSceneSource(SceneSource(room.toString()))
             root.children[0].counter().count = 5
             root.children[0].counter().manual = 8
@@ -92,10 +91,10 @@ class SceneWorldDataTest {
         source.files.remove(door)
         ScenePrefabs.invalidate(LogicalSide.SERVER, door)
         Scene(SceneContext.SERVER).use { scene ->
-            val root = scene.create("room", placement)
+            val root = scene.create("room")
             SceneWorldData.apply(root, saved)
             assertEquals(saved, SceneWorldData.write(root))
-            source.files[door] = door("renamed", "new")
+            source.files[door] = door("leaf", "new")
             Scene.reloadDependentSources(LogicalSide.SERVER, door)
             val left = root.children[0].counter()
             assertEquals(13, left.observed)
@@ -103,9 +102,8 @@ class SceneWorldDataTest {
             assertEquals("new", left.label)
             assertEquals(9, root.children[1].counter().observed)
             val duplicate = saved.copy()
-            val id = UUID.randomUUID()
-            SceneWorldData.duplicate(duplicate, id)
-            val copy = scene.create("copy", id)
+            SceneWorldData.duplicate(duplicate)
+            val copy = scene.create("copy")
             SceneWorldData.apply(copy, duplicate)
             assertEquals(0, copy.children.first().counter().observed)
         }
@@ -118,7 +116,7 @@ class SceneWorldDataTest {
         try {
             source.files[door] = door("leaf", "old")
             val saved = Scene(SceneContext.SERVER).use { scene ->
-                val root = scene.create("door", placement)
+                val root = scene.create("door")
                 root.setSceneSource(SceneSource(door.toString()))
                 val node = root.children.single()
                 root.counter().count = 7
@@ -145,20 +143,20 @@ class SceneWorldDataTest {
                 assertEquals(door.toString(), SceneWorldData.write(root)?.getString("prefab"))
                 record
             }
-            source.files[door] = door("changed", "new")
+            source.files[door] = door("leaf", "new")
             ScenePrefabs.invalidate(LogicalSide.SERVER, door)
             Scene(SceneContext.SERVER).use { scene ->
-                val root = scene.create("door", placement)
+                val root = scene.create("door")
                 SceneWorldData.apply(root, saved)
                 assertEquals(9, root.counter().color)
                 assertEquals(7, root.counter().observed)
                 assertEquals("new", root.counter().label)
-                source.files[door] = door("changed", "reloaded")
+                source.files[door] = door("leaf", "reloaded")
                 Scene.reloadDependentSources(LogicalSide.SERVER, door)
                 assertEquals("reloaded", root.counter().label)
                 assertEquals(9, root.counter().color)
                 assertEquals(7, root.counter().count)
-                source.files[door] = door("changed", "again")
+                source.files[door] = door("leaf", "again")
                 root.reloadSceneSource()
                 assertEquals("again", root.counter().label)
                 assertEquals(7, root.counter().count)
@@ -177,20 +175,18 @@ class SceneWorldDataTest {
         ScenePrefabs.reloadSandbox(SandboxPrefabSource(project, "worldtest"))
         try {
             source.files[door] = door("leaf", "original")
-            val branch = UUID.randomUUID()
-            val destination = UUID.randomUUID()
             val saved = Scene(SceneContext.SERVER).use { from ->
                 Scene(SceneContext.SERVER).use { to ->
-                    val root = from.create("room", placement)
-                    val target = to.create("hall", destination)
+                    val root = from.create("room")
+                    val target = to.create("hall")
                     SceneWorldVariant.spawn(root, ScenePrefab.of(ops = listOf(
-                        PrefabOp.AddNode(name = "door", id = branch, source = door.toString())
+                        PrefabOp.AddNode(name = "door", source = door.toString())
                     )))
                     val counter = root.children.single().counter()
                     counter.count = 8
                     counter.manual = 3
                     counter.label = "runtime"
-                    assertNotNull(SceneBranchTransfer.transferBranch(root, Vector3d(), branch, target, Vector3d(), target.address))
+                    assertNotNull(SceneBranchTransfer.transferBranch(root, Vector3d(), root.children.single().address, target, Vector3d(), target.address))
                     val moved = target.children.single().counter()
                     assertEquals(11, moved.observed)
                     assertEquals("runtime", moved.label)
@@ -199,7 +195,7 @@ class SceneWorldDataTest {
                 }
             }
             Scene(SceneContext.SERVER).use { scene ->
-                val root = scene.create("hall", destination)
+                val root = scene.create("hall")
                 SceneWorldData.apply(root, saved)
                 val restored = root.children.single().counter()
                 assertEquals(11, restored.observed)
@@ -214,17 +210,17 @@ class SceneWorldDataTest {
     fun missingComponentKeepsItsSectionUntilTheAddonReturns() {
         source.files[door] = door("leaf", "original")
         val saved = Scene(SceneContext.SERVER).use { scene ->
-            val root = scene.create("door", placement)
+            val root = scene.create("door")
             root.setSceneSource(SceneSource(door.toString()))
             root.counter().count = 4
             assertNotNull(SceneWorldData.write(root))
         }
-        ComponentDescriptorRegistry.unregisterDescriptor("placement:counter".rl)
+        ComponentRegistry.unregister("placement:counter".rl)
         Scene(SceneContext.SERVER).use { scene ->
-            val root = scene.create("door", placement)
+            val root = scene.create("door")
             SceneWorldData.apply(root, saved)
             assertEquals(saved, SceneWorldData.write(root))
-            ComponentDescriptorRegistry.registerAnnotated(Counter::class.java)
+            ComponentRegistry.registerAnnotated(Counter::class.java)
             SceneBindingCleanup.cleanup(scene)
             assertEquals(4, root.counter().observed)
         }
@@ -234,7 +230,7 @@ class SceneWorldDataTest {
     fun explicitTrackWritesThePersistentFieldReadByWorldSave() {
         source.files[door] = door("leaf", "wood")
         Scene(SceneContext.SERVER).use { scene ->
-            val root = scene.create("door", placement)
+            val root = scene.create("door")
             root.setSceneSource(SceneSource(door.toString()))
             val node = root.children.single()
             val counter = root.counter()
@@ -262,7 +258,7 @@ class SceneWorldDataTest {
     fun manualSaveReadsTheActualPoseAfterTheLastWriter() {
         source.files[door] = door("leaf", "wood")
         Scene(SceneContext.SERVER).use { scene ->
-            val root = scene.create("door", placement)
+            val root = scene.create("door")
             root.setSceneSource(SceneSource(door.toString()))
             val leaf = root.children.single()
             val counter = root.counter()
@@ -270,7 +266,7 @@ class SceneWorldDataTest {
             val first = AnimationScenePlayer()
             val second = AnimationScenePlayer()
             fun show(player: AnimationScenePlayer, x: Float, enabled: Boolean) {
-                val path = listOf(ScenePathSegment("leaf"))
+                val path = listOf("leaf")
                 val pose = SceneTreeData.writePose(TrsTransformF().translate(x, 0f, 0f))
                 val asset = AnimationAsset(sceneOps = listOf(
                     AnimationSceneOp(PrefabOp.SetPose(path, pose)),
@@ -300,7 +296,7 @@ class SceneWorldDataTest {
         source.files[room] = ScenePrefab.of(ops = emptyList())
         source.files[door] = door("leaf", "wood")
         Scene(SceneContext.SERVER).use { scene ->
-            val root = scene.create("room", placement)
+            val root = scene.create("room")
             root.setSceneSource(SceneSource(room.toString()))
             val before = assertNotNull(SceneWorldData.write(root))
             val child = root.create("script-created")
@@ -314,12 +310,12 @@ class SceneWorldDataTest {
     fun placementOmitsRigAndRejectsLegacyInputBeforeMutation() {
         source.files[room] = ScenePrefab.of(ops = List(200) { PrefabOp.AddNode(name = "bone$it") })
         Scene(SceneContext.SERVER).use { scene ->
-            val root = scene.create("room", placement)
+            val root = scene.create("room")
             assertNull(SceneWorldData.write(root))
             root.setSceneSource(SceneSource(room.toString()))
             root.children.first().localTransform.set(TrsTransformF().translate(9f, 0f, 0f))
             val saved = assertNotNull(SceneWorldData.write(root))
-            assertEquals(setOf("id", "prefab"), saved.allKeys)
+            assertEquals(setOf("prefab"), saved.allKeys)
             assertFailsWith<IllegalArgumentException> {
                 SceneWorldData.apply(root, CompoundTag().apply { putString("base", "placement:other") })
             }

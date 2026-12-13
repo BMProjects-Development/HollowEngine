@@ -226,7 +226,7 @@ private fun AddComponentFooter(session: EntityEditorSession) {
             val candidates = session.addable.filter { descriptor ->
                 filter.isBlank() || descriptor.id.toString()
                     .contains(filter, ignoreCase = true) || ComponentLabels.componentName(
-                    descriptor.id, descriptor.serializer.descriptor
+                    descriptor.id, descriptor.codec.descriptor
                 ).contains(filter, ignoreCase = true)
             }
 
@@ -246,7 +246,7 @@ private fun AddComponentFooter(session: EntityEditorSession) {
                 ) {
                     candidates.forEach { descriptor ->
                         key(descriptor.id.toString()) {
-                            val label = ComponentLabels.componentName(descriptor.id, descriptor.serializer.descriptor)
+                            val label = ComponentLabels.componentName(descriptor.id, descriptor.codec.descriptor)
                             Row(
                                 tags = listOf("ee-add-row"),
                                 modifier = Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
@@ -257,7 +257,7 @@ private fun AddComponentFooter(session: EntityEditorSession) {
                                     },
                             ) {
                                 Image(
-                                    ComponentLabels.componentIcon(descriptor.serializer.descriptor)
+                                    ComponentLabels.componentIcon(descriptor.codec.descriptor)
                                         ?: EntityEditorIcons.COMPONENT,
                                     tags = listOf("ee-add-icon"),
                                 )

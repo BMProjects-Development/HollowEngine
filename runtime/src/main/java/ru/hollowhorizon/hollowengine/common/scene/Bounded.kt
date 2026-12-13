@@ -23,8 +23,6 @@ fun SceneObject.calculateBounds(): Bounds3f? {
         for ((id, component) in node.components) {
             if (!node.componentEnabled(id)) continue
             if (component is Bounded) component.includeBounds(node, builder)
-            val lifecycle = node.componentLifecycle(id)
-            if (lifecycle !== component && lifecycle is Bounded) lifecycle.includeBounds(node, builder)
         }
         for (child in node.physicalChildren) visit(child)
     }

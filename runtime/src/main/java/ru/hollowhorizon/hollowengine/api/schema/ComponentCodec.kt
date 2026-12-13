@@ -13,13 +13,15 @@ import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 
 /** A projection of the same cells. Decode all fields before modifying a live instance. */
-internal class ComponentCodec<T : Any>(
+class ComponentCodec<T : Any>(
     serialName: String,
     val fields: List<SchemaField>,
     private val create: (() -> T)? = null,
 ) : KSerializer<T> {
     override val descriptor = buildClassSerialDescriptor(serialName) {
-        for (field in fields) element(field.key, checkNotNull(field.codec).descriptor, isOptional = true)
+        for (field in fields) {
+            element(field.key, checkNotNull(field.codec).descriptor, annotations = field.annotations, isOptional = true)
+        }
     }
 
     override fun serialize(encoder: Encoder, value: T) = encode(encoder, value, null)
@@ -66,4 +68,12 @@ internal class ComponentCodec<T : Any>(
         }, value) as CompoundTag
 
     fun save(value: T): CompoundTag = NBTFormat.serialize(this, value) as CompoundTag
+
+    companion object {
+        operator fun <T : Any> invoke(type: Class<T>): ComponentCodec<T> {
+            val schema = ComponentSchema.forClass(type)
+            val ctor = type.getDeclaredConstructor().apply { isAccessible = true }
+            return ComponentCodec(type.name, schema.configuration) { ctor.newInstance() }
+        }
+    }
 }

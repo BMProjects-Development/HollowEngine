@@ -1,12 +1,11 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.api.Local
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
@@ -37,63 +36,59 @@ class SceneTest {
         override val side = side
     })
 
+    @SchemaType
     @AllowMultiple
-    @Serializable
-    private data class TestComponent(
-        val value: String,
-        @Transient val makeLifecycle: (ComponentOwner) -> ComponentLifecycle? = { null },
-    )
+    private open class TestComponent(
+        var value: String = "",
+        @Local val onAwakeHook: (TestComponent.() -> Unit)? = null,
+        @Local val onEnableHook: (TestComponent.() -> Unit)? = null,
+        @Local val onChangedHook: (TestComponent.() -> Unit)? = null,
+        @Local val onDisableHook: (TestComponent.() -> Unit)? = null,
+        @Local val onDestroyHook: (TestComponent.() -> Unit)? = null,
+    ) : Component() {
+        override fun onAwake() { onAwakeHook?.invoke(this) }
+        override fun onEnable() { onEnableHook?.invoke(this) }
+        override fun onChanged(paths: Set<SchemaPath>) { onChangedHook?.invoke(this) }
+        override fun onDisable() { onDisableHook?.invoke(this) }
+        override fun onDestroy() { onDestroyHook?.invoke(this) }
+    }
 
+    @SchemaType
     @RequiresCapability(Scene::class)
-    @Serializable
-    private class RootComponent
+    private class RootComponent : Component()
 
+    @SchemaType
     @Runtime(ObjectOnlyRuntime::class, LogicalSide.SERVER)
-    @Serializable
-    private data class ObjectOnlySpec(val label: String = "obj")
+    private open class ObjectOnlySpec(var label: String = "obj") : Component()
 
-    private class ObjectOnlyRuntime(
-        val owner: SceneObject,
-        val id: UUID,
-        val spec: ObjectOnlySpec,
-    ) : ComponentLifecycle
+    private class ObjectOnlyRuntime : ObjectOnlySpec()
 
+    @SchemaType
     @RequiresCapability(ComponentOwner::class)
     @Runtime(OwnerRuntime::class, LogicalSide.SERVER)
-    @Serializable
-    private data class OwnerSpec(val label: String = "owner")
+    private open class OwnerSpec(var label: String = "owner") : Component()
 
-    private class OwnerRuntime(
-        val owner: ComponentOwner,
-        val id: UUID,
-        val spec: OwnerSpec,
-    ) : ComponentLifecycle
+    private class OwnerRuntime : OwnerSpec()
 
     companion object {
         @JvmStatic
         @BeforeAll
         fun registerComponents() {
-            ComponentDescriptorRegistry.register(ComponentDescriptor("test:scene_fixture".rl, TestComponent::class, TestComponent.serializer()))
-            ComponentDescriptorRegistry.register(ComponentDescriptor("test:scene_root_only".rl, RootComponent::class, RootComponent.serializer()))
-            ComponentDescriptorRegistry.register(ComponentDescriptor("test:object_only_runtime".rl, ObjectOnlySpec::class, ObjectOnlySpec.serializer()))
-            ComponentDescriptorRegistry.register(ComponentDescriptor("test:owner_runtime".rl, OwnerSpec::class, OwnerSpec.serializer()))
-            for (side in LogicalSide.entries) {
-                ComponentRuntimeRegistry.register(TestComponent::class.java, side) { owner, _, value ->
-                    (value as TestComponent).makeLifecycle(owner)
-                }
-            }
+            ComponentRegistry.register("test:scene_fixture".rl, TestComponent::class)
+            ComponentRegistry.register("test:scene_root_only".rl, RootComponent::class)
+            ComponentRegistry.register("test:object_only_runtime".rl, ObjectOnlySpec::class)
+            ComponentRegistry.register("test:owner_runtime".rl, OwnerSpec::class)
         }
 
         @JvmStatic
         @AfterAll
         fun unregisterComponents() {
-            ComponentDescriptorRegistry.unregisterDescriptor("test:scene_fixture".rl)
-            ComponentDescriptorRegistry.unregisterDescriptor("test:scene_root_only".rl)
-            ComponentDescriptorRegistry.unregisterDescriptor("test:object_only_runtime".rl)
-            ComponentDescriptorRegistry.unregisterDescriptor("test:owner_runtime".rl)
-            ComponentRuntimeRegistry.unregister(TestComponent::class.java)
-            ComponentRuntimeRegistry.unregister(ObjectOnlySpec::class.java)
-            ComponentRuntimeRegistry.unregister(OwnerSpec::class.java)
+            ComponentRegistry.unregister("test:scene_fixture".rl)
+            ComponentRegistry.unregister("test:scene_root_only".rl)
+            ComponentRegistry.unregister("test:object_only_runtime".rl)
+            ComponentRegistry.unregister("test:owner_runtime".rl)
+            ComponentRegistry.unregisterRuntime(ObjectOnlySpec::class.java)
+            ComponentRegistry.unregisterRuntime(OwnerSpec::class.java)
         }
     }
 
@@ -113,7 +108,7 @@ class SceneTest {
     }
 
     @Test
-    fun `created IDs and imported paths address nested instances without ambiguity`() {
+    fun `path addresses resolve nested instances without ambiguity`() {
         val scene = scene()
         val character = scene.create("character")
         val left = character.importChild("left").importChild("hand")
@@ -122,17 +117,15 @@ class SceneTest {
         val swordBone = sword.importChild("hand")
         val second = scene.create("second").importChild("right").importChild("hand")
 
-        assertEquals(listOf(ScenePathSegment("left"), ScenePathSegment("hand")), left.address.importedPath)
+        assertEquals(listOf("character", "left", "hand"), left.address.path)
         assertNotEquals(left.address, right.address)
         assertNotEquals(right.address, second.address)
-        assertEquals(sword.createdId, swordBone.address.instanceId)
+        assertEquals(listOf("character", "right", "hand", "sword", "hand"), swordBone.address.path)
         listOf(character, left, right, sword, swordBone, second).forEach { assertSame(it, scene.resolve(it.address)) }
-        assertNull(scene.resolve(SceneAddress(character.createdId!!, listOf("right", "sword", "hand").map { ScenePathSegment(it) })))
-        val duplicate = character.importChild("right")
-        assertEquals(ScenePathSegment("right", 2), duplicate.address.importedPath.single())
-        assertSame(duplicate, scene.resolve(duplicate.address))
+        assertNull(scene.resolve(SceneAddress(listOf("character", "right", "sword", "hand"))))
+        assertFailsWith<IllegalArgumentException> { character.importChild("right") }
         assertFailsWith<IllegalArgumentException> { left.rename("  ") }
-        assertFailsWith<IllegalArgumentException> { scene.create("other", checkNotNull(character.createdId)) }
+        assertFailsWith<IllegalArgumentException> { scene.create("character") }
         val oldAddress = left.address
         left.rename("renamed/hand")
         assertNull(scene.resolve(oldAddress))
@@ -143,35 +136,35 @@ class SceneTest {
     }
 
     @Test
-    fun `numbered imported siblings keep distinct addresses even when names contain numbers`() {
+    fun `unique sibling names keep distinct addresses even when names contain numbers`() {
         val scene = scene()
         val root = scene.create("model")
         val first = root.importChild("hand")
-        val second = root.importChild("hand")
+        val second = root.importChild("hand#2")
         val named = root.importChild("hand (2)")
         val other = root.importChild("other").importChild("hand")
-        assertEquals(ScenePathSegment("hand", 1), first.address.importedPath.single())
-        assertEquals(ScenePathSegment("hand", 2), second.address.importedPath.single())
+        assertEquals(listOf("model", "hand"), first.address.path)
+        assertEquals(listOf("model", "hand#2"), second.address.path)
         assertNotEquals(second.address, named.address)
         assertNotEquals(second.address, other.address)
         listOf(first, second, named, other).forEach { assertSame(it, scene.resolve(it.address)) }
         assertFailsWith<IllegalArgumentException> { root.create("hand") }
-        assertFailsWith<IllegalArgumentException> { ScenePathSegment("hand", 0) }
+        assertFailsWith<IllegalArgumentException> { root.importChild("hand") }
     }
 
     @Test
-    fun `numbered paths resolve after rebuilding an instance with the same source order`() {
+    fun `paths resolve after rebuilding an instance with the same structure`() {
         val firstScene = scene()
         val original = firstScene.create("model")
         original.importChild("hand")
-        val originalSecond = original.importChild("hand").importChild("finger")
+        val originalSecond = original.importChild("hand#2").importChild("finger")
         val address = originalSecond.address
         firstScene.close()
 
         val secondScene = scene()
-        val reloaded = secondScene.create("model", address.instanceId)
+        val reloaded = secondScene.create("model")
         reloaded.importChild("hand")
-        val reloadedSecond = reloaded.importChild("hand").importChild("finger")
+        val reloadedSecond = reloaded.importChild("hand#2").importChild("finger")
         assertSame(reloadedSecond, secondScene.resolve(address))
     }
 
@@ -185,7 +178,7 @@ class SceneTest {
         assertSame(initial, root.children)
         val firstHidden = root.importSynthetic("correction")
         val secondHidden = firstHidden.importSynthetic("pivot")
-        val first = secondHidden.importModelChild(ScenePathSegment("hand"))
+        val first = secondHidden.importChild("hand")
         val snapshot = root.children
         assertSame(snapshot, root.children)
         assertEquals(listOf(first), snapshot)
@@ -193,12 +186,12 @@ class SceneTest {
         assertSame(root, first.parent)
         assertSame(first, scene.resolve(first.address))
 
-        val second = secondHidden.importModelChild(ScenePathSegment("hand", 2))
+        val second = secondHidden.importChild("hand#2")
         assertNotEquals(snapshot.size, root.children.size)
         assertSame(second, scene.resolve(second.address))
         first.rename("renamed")
         assertSame(first, scene.resolve(first.address))
-        assertNull(scene.resolve(SceneAddress(root.createdId!!, listOf(ScenePathSegment("hand")))))
+        assertNull(scene.resolve(SceneAddress(listOf("root", "hand"))))
         second.remove()
         assertEquals(listOf(first), root.children)
         firstHidden.remove()
@@ -214,7 +207,7 @@ class SceneTest {
         val root = scene.create("model")
         val oldPivot = root.importSynthetic("old")
         oldPivot.localTransform.translate(2f, 0f, 0f)
-        val hand = oldPivot.importModelChild(ScenePathSegment("hand"))
+        val hand = oldPivot.importChild("hand")
         val sword = hand.create("sword")
         val value = TestComponent("sound")
         val id = hand.attach(value)
@@ -243,14 +236,15 @@ class SceneTest {
         val active = root.importSynthetic("active")
         val disabled = root.importSynthetic("disabled")
         disabled.enabled = false
-        val node = active.importModelChild(ScenePathSegment("bone"))
+        val node = active.importChild("bone")
         val events = mutableListOf<String>()
-        node.attach(TestComponent("value") {
-            object : ComponentLifecycle {
-                override fun activate() { events += "activate" }
-                override fun suspend() { events += "suspend" }
-            }
-        })
+        node.attach(
+            TestComponent(
+                value = "value",
+                onEnableHook = { events += "activate" },
+                onDisableHook = { events += "suspend" },
+            ),
+        )
 
         node.moveWithinLogicalParent(disabled)
         assertFalse(node.isActive)
@@ -277,14 +271,13 @@ class SceneTest {
         node.detach(id)
         assertEquals(mapOf(secondId to second), node.components)
 
-        val failing = TestComponent("bad") { owner ->
-            object : ComponentLifecycle {
-                override fun attach(owner: ComponentOwner, id: UUID) {
-                    assertEquals(2, owner.components.size)
-                    error("failed")
-                }
-            }
-        }
+        val failing = TestComponent(
+            value = "bad",
+            onAwakeHook = {
+                assertEquals(2, owner.components.size)
+                error("failed")
+            },
+        )
         assertFailsWith<IllegalStateException> { node.attach(failing) }
         assertEquals(mapOf(secondId to second), node.components)
     }
@@ -345,9 +338,9 @@ class SceneTest {
         val second = TestComponent("second")
         node.attach(second)
         assertEquals(listOf(sound, second), node.componentsOfType<TestComponent>())
-        node.setComponent(id, sound.copy(value = "updated"))
+        node.setComponent(id, TestComponent("updated"))
         assertEquals("updated", (node.components[id] as TestComponent).value)
-        assertFailsWith<IllegalArgumentException> { node.attach(sound, id) }
+        assertFailsWith<IllegalArgumentException> { node.attach(TestComponent("duplicate"), id) }
 
         val rootOnly = RootComponent()
         assertFailsWith<IllegalArgumentException> { node.attach(rootOnly) }
@@ -359,14 +352,13 @@ class SceneTest {
     @Test
     fun `disabling branch preserves own states and invokes ordered lifecycle exactly once`() {
         val events = mutableListOf<String>()
-        fun component(value: String) = TestComponent(value) {
-            object : ComponentLifecycle {
-                override fun attach(owner: ComponentOwner, id: UUID) { events += "attach $value" }
-                override fun activate() { events += "activate $value" }
-                override fun suspend() { events += "suspend $value" }
-                override fun remove() { events += "remove $value" }
-            }
-        }
+        fun component(value: String) = TestComponent(
+            value = value,
+            onAwakeHook = { events += "attach $value" },
+            onEnableHook = { events += "activate $value" },
+            onDisableHook = { events += "suspend $value" },
+            onDestroyHook = { events += "remove $value" },
+        )
         val scene = scene()
         val root = scene.create("root")
         val child = root.create("child")
@@ -400,15 +392,14 @@ class SceneTest {
         val first = root.create("first")
         val second = root.create("second")
         val observations = mutableListOf<List<Boolean>>()
-        val component = TestComponent("observe") {
-            object : ComponentLifecycle {
-                override fun activate() { observations += listOf(root.isActive, first.isActive, second.isActive) }
-                override fun suspend() { observations += listOf(root.isActive, first.isActive, second.isActive) }
-            }
-        }
-        root.attach(component)
-        first.attach(component)
-        second.attach(component)
+        fun component() = TestComponent(
+            value = "observe",
+            onEnableHook = { observations += listOf(root.isActive, first.isActive, second.isActive) },
+            onDisableHook = { observations += listOf(root.isActive, first.isActive, second.isActive) },
+        )
+        root.attach(component())
+        first.attach(component())
+        second.attach(component())
         observations.clear()
 
         root.enabled = false
@@ -421,17 +412,16 @@ class SceneTest {
     @Test
     fun `cleanup continues after callback failures and cannot be reentered`() {
         val events = mutableListOf<String>()
-        fun component(value: String) = TestComponent(value) { owner ->
-            object : ComponentLifecycle {
-                override fun remove() {
-                    events += value
-                    if (value == "bad") {
-                        assertFailsWith<IllegalStateException> { owner.scene.create("reentrant") }
-                        error("cleanup failed")
-                    }
+        fun component(value: String) = TestComponent(
+            value = value,
+            onDestroyHook = {
+                events += value
+                if (value == "bad") {
+                    assertFailsWith<IllegalStateException> { owner.scene.create("reentrant") }
+                    error("cleanup failed")
                 }
-            }
-        }
+            },
+        )
         val scene = scene()
         val root = scene.create("root")
         root.attach(component("good"))
@@ -447,12 +437,11 @@ class SceneTest {
     @Test
     fun `failed activation rolls back addition and leaves its owner usable`() {
         var removed = 0
-        val failed = TestComponent("bad") {
-            object : ComponentLifecycle {
-                override fun activate() { error("failed") }
-                override fun remove() { removed++ }
-            }
-        }
+        val failed = TestComponent(
+            value = "bad",
+            onEnableHook = { error("failed") },
+            onDestroyHook = { removed++ },
+        )
         val node = scene().create("root")
         assertFailsWith<IllegalStateException> { node.attach(failed) }
         assertTrue(node.components.isEmpty())
@@ -464,16 +453,14 @@ class SceneTest {
     fun `activation failure disables component cleans partial runtime and allows retry`() {
         val events = mutableListOf<String>()
         var fail = false
-        val component = TestComponent("data") {
-            object : ComponentLifecycle {
-                override fun activate() {
-                    events += "activate"
-                    if (fail) error("failed")
-                }
-
-                override fun suspend() { events += "suspend" }
-            }
-        }
+        val component = TestComponent(
+            value = "data",
+            onEnableHook = {
+                events += "activate"
+                if (fail) error("failed")
+            },
+            onDisableHook = { events += "suspend" },
+        )
         val root = scene().create("root")
         val id = root.attach(component)
         root.enabled = false
@@ -489,36 +476,34 @@ class SceneTest {
     @Test
     fun `failed data change keeps updated data and suspends the component`() {
         var suspensions = 0
-        val component = TestComponent("old") {
-            object : ComponentLifecycle {
-                override fun change(value: Any) { error("failed") }
-                override fun suspend() { suspensions++ }
-            }
-        }
+        val component = TestComponent(
+            value = "old",
+            onChangedHook = { error("failed") },
+            onDisableHook = { suspensions++ },
+        )
         val owner = scene().create("root")
         val id = owner.attach(component)
-        val edited = component.copy(value = "new")
-        assertFailsWith<IllegalStateException> { owner.setComponent(id, edited) }
-        assertSame(edited, owner.components[id])
+        assertFailsWith<IllegalStateException> { owner.setComponent(id, TestComponent("new")) }
+        assertEquals("new", (owner.components[id] as TestComponent).value)
         assertFalse(owner.componentEnabled(id))
         assertEquals(1, suspensions)
     }
 
     @Test
-    fun `runtime annotation supports both SceneObject and ComponentOwner constructors`() {
+    fun `runtime annotation promotes base components to sided subclasses on valid owners`() {
         Scene(object : SceneContext { override val side = LogicalSide.SERVER }).use { scene ->
             val obj = scene.create("obj")
 
-            assertNull(ComponentRuntimeRegistry.create(scene, UUID.randomUUID(), ObjectOnlySpec("on-scene")))
+            assertFailsWith<IllegalArgumentException> { scene.attach(ObjectOnlySpec("on-scene")) }
 
             val objOnlyId = obj.attach(ObjectOnlySpec("on-obj"))
-            assertTrue(obj.componentLifecycle(objOnlyId) is ObjectOnlyRuntime)
+            assertTrue(obj.component(objOnlyId) is ObjectOnlyRuntime)
 
             val sceneOwnerId = scene.attach(OwnerSpec("scene-owner"))
-            assertTrue(scene.componentLifecycle(sceneOwnerId) is OwnerRuntime)
+            assertTrue(scene.component(sceneOwnerId) is OwnerRuntime)
 
             val objOwnerId = obj.attach(OwnerSpec("obj-owner"))
-            assertTrue(obj.componentLifecycle(objOwnerId) is OwnerRuntime)
+            assertTrue(obj.component(objOwnerId) is OwnerRuntime)
         }
     }
 

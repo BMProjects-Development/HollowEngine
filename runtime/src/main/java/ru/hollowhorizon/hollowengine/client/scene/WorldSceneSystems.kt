@@ -61,7 +61,7 @@ internal object WorldSceneSystems {
                 continue
             }
             if (system.mainPassOnly && auxiliaryPass) continue
-            val host = scene.context.capability(Entity::class) ?: continue
+            val host = scene.extensionOrNull(Entity::class) ?: continue
             if (host.level() !== level) continue
             val position = hostPosition(host, event.partialTick)
             val hostRot = hostRotation(host, event.partialTick)

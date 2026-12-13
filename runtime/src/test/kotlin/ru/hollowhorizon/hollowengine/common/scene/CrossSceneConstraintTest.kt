@@ -15,13 +15,11 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationComp
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationTimelineSession
 import ru.hollowhorizon.hollowengine.client.ui.inspector.SceneAddressPicker
 import ru.hollowhorizon.hollowengine.common.animation.*
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.*
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
+import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.*
 import kotlin.math.abs
@@ -34,30 +32,24 @@ class CrossSceneConstraintTest {
 
     @BeforeTest
     fun setUp() {
-        registerIfMissing(ChildOf.TYPE_ID.rl, ChildOf::class, ChildOf.serializer())
-        registerIfMissing(ModelArmature.TYPE_ID, ModelArmature::class, ModelArmature.serializer())
-        registerIfMissing("hollowengine:ik_chain".rl, IkChain::class, IkChain.serializer())
+        registerIfMissing(ChildOf.TYPE_ID.rl, ChildOf::class)
+        registerIfMissing(ModelArmature.TYPE_ID, ModelArmature::class)
+        registerIfMissing("hollowengine:ik_chain".rl, IkChain::class)
     }
 
     @AfterTest
     fun tearDown() {
-        registeredIds.forEach(ComponentDescriptorRegistry::unregisterDescriptor)
+        registeredIds.forEach(ComponentRegistry::unregister)
         registeredIds.clear()
         ModelPrefabImporter.invalidate()
     }
 
-    private fun <T : Any> registerIfMissing(
+    private fun <T : Component> registerIfMissing(
         id: ResourceLocation,
         type: KClass<T>,
-        serializer: KSerializer<T>,
     ) {
-        if (ComponentDescriptorRegistry.descriptorOrNull(id) == null && ComponentDescriptorRegistry.descriptorOrNull(
-                type
-            ) == null
-        ) {
-            ComponentDescriptorRegistry.register(
-                ComponentDescriptor(id, type, serializer, syncPolicy = ComponentSyncPolicy.SYNC),
-            )
+        if (ComponentRegistry.ofOrNull(id) == null && ComponentRegistry.ofOrNull(type) == null) {
+            ComponentRegistry.register(id, type, synced = true)
             registeredIds += id
         }
     }
@@ -297,7 +289,7 @@ class CrossSceneConstraintTest {
                     },
                 )
                 actorScene.poseEngine.registerAnimator(object : ScenePoseAnimator {
-                    override val owner: SceneObject = actorRoot
+                    override val ownerNode: SceneObject = actorRoot
                     override fun resolveTargetNode(): SceneObject = actorRoot
                     override fun prepareForPose(): SceneObject = actorRoot
                 })
@@ -444,7 +436,6 @@ class CrossSceneConstraintTest {
 
             player.apply(root, poseTarget, listOf(AnimationMoment(anim, 1.5f, 1f)))
             assertTrue(prop.componentEnabled(childOfId))
-            assertFalse(prop.persistedComponentEnabled(childOfId))
 
             player.apply(root, poseTarget, listOf(AnimationMoment(anim, 2.5f, 1f)))
             assertFalse(prop.componentEnabled(childOfId))
@@ -493,7 +484,7 @@ class CrossSceneConstraintTest {
             session.sync(root)
             session.timeline.isRecording = true
 
-            val propKey = AnimationComponentKey(listOf(ScenePathSegment("Prop", 1)), childOfId)
+            val propKey = AnimationComponentKey(listOf("Prop"), childOfId)
             val poseTarget = PoseTarget.forHierarchy(root)
             val player = AnimationScenePlayer()
 
@@ -610,7 +601,7 @@ class CrossSceneConstraintTest {
                         missingSuffix = "missing",
                     ),
                 )
-                assertSame(handB, rootB.resolveRelative(listOf(ScenePathSegment("RightHand", 1))))
+                assertSame(handB, rootB.resolveRelative(listOf("RightHand")))
             }
         }
     }

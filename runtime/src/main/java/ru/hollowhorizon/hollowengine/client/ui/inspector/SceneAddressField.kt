@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
+import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import java.util.UUID
 
@@ -49,7 +50,7 @@ internal object SceneAddressPicker {
         collectOptionsForRoot(sceneRootOf(owner), ownerId = null, selfNode = owner)
 
     fun collectExternalOptions(owner: SceneObject): List<ExternalGroup> {
-        val hostEntity = owner.scene.context.capability(Entity::class) ?: return emptyList()
+        val hostEntity = owner.scene.extensionOrNull<Entity>() ?: return emptyList()
         val level = hostEntity.level() as? ClientLevel ?: return emptyList()
         return buildList {
             for (entity in level.entitiesForRendering()) {
@@ -97,7 +98,7 @@ internal object SceneAddressPicker {
 
     fun formatOwnerId(owner: SceneObject?, ownerId: UUID): String {
         val externalRoot = owner?.scene?.context?.resolveExternalScene(ownerId)
-        val externalEntity = externalRoot?.scene?.context?.capability(Entity::class)
+        val externalEntity = externalRoot?.scene?.extensionOrNull<Entity>()
         externalEntity?.displayName?.string?.takeIf { it.isNotBlank() }?.let { return it }
         externalRoot?.name?.takeIf { it.isNotBlank() }?.let { return it }
         return ownerId.toString().take(8)
@@ -121,12 +122,9 @@ internal object SceneAddressPicker {
             }
         }
         val raw = when {
-            address.importedPath.isNotEmpty() -> address.importedPath.joinToString("/") {
-                if (it.occurrence == 1) it.name else "${it.name}#${it.occurrence}"
-            }
-
-            address.instanceId == SceneAddress.SELF -> selfSuffix
-            else -> address.instanceId.toString().take(8)
+            address.path.isNotEmpty() -> address.path.joinToString("/")
+            address.relative -> selfSuffix
+            else -> noneText
         }
         return if (owner != null) "$ownerPrefix$raw ($missingSuffix)" else "$ownerPrefix$raw"
     }
@@ -206,7 +204,7 @@ private fun SceneAddressPopup(
     onDismiss: () -> Unit,
     onPick: (SceneAddress?) -> Unit,
 ) {
-    val canPickExternal = owner?.scene?.context?.capability(Entity::class) != null || selected?.isExternal == true
+    val canPickExternal = owner?.scene?.extensionOrNull<Entity>() != null || selected?.isExternal == true
     var scope by remember(id) {
         mutableStateOf(
             if (selected?.isExternal == true && canPickExternal) AddressPickScope.EXTERNAL else AddressPickScope.LOCAL,

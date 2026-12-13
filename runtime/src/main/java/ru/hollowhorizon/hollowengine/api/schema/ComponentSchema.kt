@@ -2,8 +2,10 @@ package ru.hollowhorizon.hollowengine.api.schema
 
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.serializer
-import java.lang.invoke.MethodHandles
-import java.lang.invoke.MethodType
+import ru.hollowhorizon.hollowengine.common.utils.nbt.ContextualTagModule
+import java.lang.reflect.Method
+import kotlin.reflect.full.memberProperties
+import kotlin.reflect.typeOf
 
 /** Marker added to data classes by the FIR plugin, also available in the scripting IDE. */
 interface ComponentSpec
@@ -51,6 +53,7 @@ data class SchemaField(
     val persistent: Boolean,
     val codec: KSerializer<Any?>?,
     val animatable: Boolean,
+    val annotations: List<Annotation> = emptyList(),
 )
 
 class SchemaBuilder internal constructor() {
@@ -64,8 +67,9 @@ class SchemaBuilder internal constructor() {
     }
 }
 
-@Suppress("UNCHECKED_CAST", "unused")
-inline fun <reified T> fieldCodec(): KSerializer<Any?> = serializer<T>() as KSerializer<Any?>
+@Suppress("unused")
+inline fun <reified T> fieldCodec(): KSerializer<Any?> =
+    ContextualTagModule.serializer(typeOf<T>())
 
 /** Per-class metadata. No global class-keyed registry keeps unloaded addon classes alive. */
 class ComponentSchema private constructor(val fields: List<SchemaField>) {
@@ -100,14 +104,35 @@ class ComponentSchema private constructor(val fields: List<SchemaField>) {
         }
 
         fun forClass(type: Class<*>): ComponentSchema = of(type) { builder ->
-            val signature = MethodType.methodType(Void.TYPE, SchemaBuilder::class.java)
-            MethodHandles.publicLookup().findStatic(type, "heFields", signature).invoke(builder)
+            findFieldsMethod(type).invoke(null, builder)
+        }
+
+        private fun findFieldsMethod(type: Class<*>): Method {
+            var current: Class<*>? = type
+            while (current != null && current != Any::class.java) {
+                val method = runCatching {
+                    current.getDeclaredMethod("heFields", SchemaBuilder::class.java).apply { isAccessible = true }
+                }.getOrNull()
+                if (method != null) return method
+                current = current.superclass
+            }
+            throw NoSuchMethodException("heFields not found in hierarchy of ${type.name}")
         }
 
         private fun of(type: Class<*>, describe: (SchemaBuilder) -> Unit): ComponentSchema {
             val slot = schemas.get(type)
             return slot.schema ?: synchronized(slot) {
-                slot.schema ?: ComponentSchema(SchemaBuilder().also(describe).fields.toList()).also {
+                slot.schema ?: run {
+                    val raw = SchemaBuilder().also(describe).fields
+                    val propAnnotations = runCatching {
+                        type.kotlin.memberProperties.associate { it.name to it.annotations }
+                    }.getOrDefault(emptyMap())
+                    val enriched = raw.map { field ->
+                        val anns = propAnnotations[field.name].orEmpty()
+                        if (anns.isEmpty()) field else field.copy(annotations = anns)
+                    }
+                    ComponentSchema(enriched)
+                }.also {
                     slot.schema = it
                 }
             }

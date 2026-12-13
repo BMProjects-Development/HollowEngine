@@ -10,6 +10,7 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForResourceLocation
@@ -40,6 +41,7 @@ data class EntityReference(
     }
 }
 
+@Serializable
 enum class LookTargetMode {
     ENTITY,
     POSITION,
@@ -48,92 +50,87 @@ enum class LookTargetMode {
 @Registerable
 @RootOnly
 @RequiresCapability(Entity::class)
-@Serializable
 @SerialName("hollowengine:look_at_target")
-data class LookAtTargetComponent(
+class LookAtTargetComponent(
 
-    val enabled: Boolean = true,
+    var enabled: Boolean = true,
 
-    val targetMode: LookTargetMode = LookTargetMode.ENTITY,
+    var targetMode: LookTargetMode = LookTargetMode.ENTITY,
 
-    val targetEntity: EntityReference = EntityReference(),
+    var targetEntity: EntityReference = EntityReference(),
 
-    val targetPosition: @Serializable(ForVec3::class) Vec3 = Vec3.ZERO,
+    var targetPosition: Vec3 = Vec3.ZERO,
 
-    val yawSpeed: Float = 10f,
+    var yawSpeed: Float = 10f,
 
-    val pitchSpeed: Float = 10f,
-)
+    var pitchSpeed: Float = 10f,
+) : Component()
 
 @Registerable
 @RootOnly
 @RequiresCapability(Entity::class)
-@Serializable
 @SerialName("hollowengine:follow_target")
-data class FollowTargetComponent(
+class FollowTargetComponent(
 
-    val enabled: Boolean = true,
+    var enabled: Boolean = true,
 
-    val targetEntity: EntityReference = EntityReference(),
+    var targetEntity: EntityReference = EntityReference(),
 
-    val speed: Float = 1f,
+    var speed: Float = 1f,
 
-    val preferredDistance: Float = 2f,
+    var preferredDistance: Float = 2f,
 
-    val maxDistance: Float = 24f,
-)
+    var maxDistance: Float = 24f,
+) : Component()
 
 @Registerable
 @RootOnly
 @RequiresCapability(Entity::class)
-@Serializable
 @SerialName("hollowengine:move_to_position")
-data class MoveToPositionComponent(
+class MoveToPositionComponent(
 
-    val enabled: Boolean = true,
+    var enabled: Boolean = true,
 
-    val target: @Serializable(ForVec3::class) Vec3 = Vec3.ZERO,
+    var target: Vec3 = Vec3.ZERO,
 
-    val speed: Float = 1f,
+    var speed: Float = 1f,
 
-    val arrivalRadius: Float = 1.5f,
+    var arrivalRadius: Float = 1.5f,
 
-    val stopOnArrival: Boolean = true,
-)
+    var stopOnArrival: Boolean = true,
+) : Component()
 
 @Registerable
 @RootOnly
 @RequiresCapability(Entity::class)
-@Serializable
 @SerialName("hollowengine:attack_target")
-data class AttackTargetComponent(
+class AttackTargetComponent(
 
-    val enabled: Boolean = true,
+    var enabled: Boolean = true,
 
-    val targetEntity: EntityReference = EntityReference(),
+    var targetEntity: EntityReference = EntityReference(),
 
-    val attackRange: Float = 2f,
+    var attackRange: Float = 2f,
 
-    val chaseRange: Float = 16f,
+    var chaseRange: Float = 16f,
 
-    val forgetDistance: Float = 32f,
+    var forgetDistance: Float = 32f,
 
-    val cooldownTicks: Int = 20,
-)
+    var cooldownTicks: Int = 20,
+) : Component()
 
 @Registerable
 @RootOnly
 @RequiresCapability(Entity::class)
-@Serializable
 @SerialName("hollowengine:pickup_loot")
-data class PickupLootComponent(
+class PickupLootComponent(
 
-    val enabled: Boolean = true,
+    var enabled: Boolean = true,
 
-    val radius: Float = 6f,
+    var radius: Float = 6f,
 
-    val scanIntervalTicks: Int = 10,
-)
+    var scanIntervalTicks: Int = 10,
+) : Component()
 
 @Serializable
 data class PatrolPoint(
@@ -148,17 +145,16 @@ data class PatrolPoint(
 @Registerable
 @RootOnly
 @RequiresCapability(Entity::class)
-@Serializable
 @SerialName("hollowengine:patrol_path")
-data class PatrolPathComponent(
+class PatrolPathComponent(
 
-    val enabled: Boolean = true,
+    var enabled: Boolean = true,
 
-    val points: List<PatrolPoint> = emptyList(),
+    var points: List<PatrolPoint> = emptyList(),
 
-    val loop: Boolean = true,
+    var loop: Boolean = true,
 
-    val speed: Float = 1f,
+    var speed: Float = 1f,
 
-    val arrivalRadius: Float = 1.5f,
-)
+    var arrivalRadius: Float = 1.5f,
+) : Component()

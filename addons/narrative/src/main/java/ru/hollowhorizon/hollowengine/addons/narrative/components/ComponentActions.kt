@@ -12,9 +12,9 @@ import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryException
 import ru.hollowhorizon.hollowengine.addons.narrative.story.action
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
+import ru.hollowhorizon.hollowengine.common.scene.ComponentType
 import ru.hollowhorizon.hollowengine.common.scene.removeComponentOfType
 import ru.hollowhorizon.hollowengine.common.scene.setUniqueComponent
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
@@ -31,15 +31,15 @@ fun <T> componentField(value: T): T = value
 
 /** Whether [who] has the component [component]. */
 fun hasComponent(who: Entity, component: String): Boolean {
-    val type = ComponentPatches.descriptorOf(component).value
-    return who.sceneObjectOrNull?.components?.values?.any { it::class == type } == true
+    val type = ComponentPatches.descriptorOf(component).type
+    return who.sceneObjectOrNull?.components?.values?.any { ComponentRegistry.canonicalType(it::class) == type } == true
 }
 
 /** The component [component] of [who] as it is, or as a new one would be when [who] has none. */
 @Suppress("UNCHECKED_CAST")
 fun <T : Any> componentOf(who: Entity, component: String): T {
     val descriptor = ComponentPatches.descriptorOf(component)
-    val existing = who.sceneObjectOrNull?.components?.values?.firstOrNull { it::class == descriptor.value }
+    val existing = who.sceneObjectOrNull?.components?.values?.firstOrNull { ComponentRegistry.canonicalType(it::class) == descriptor.type }
     return (existing ?: descriptor.create()) as T
 }
 
@@ -50,10 +50,10 @@ suspend fun Entity.configureComponent(component: String, fields: Map<String, Any
 @Action("configure-component")
 suspend fun Entity.patchComponent(component: String, patch: CompoundTag) = action(this, component, patch) {
     val descriptor = ComponentPatches.descriptorOf(component)
-    val type = descriptor.value
+    val type = descriptor.type
     val before = capture {
         CompoundTag().apply {
-            this@patchComponent.sceneObjectOrNull?.components?.values?.firstOrNull { it::class == type }
+            this@patchComponent.sceneObjectOrNull?.components?.values?.firstOrNull { ComponentRegistry.canonicalType(it::class) == type }
                 ?.let { put("value", ComponentPatches.write(descriptor, it)) }
         }
     }
@@ -64,7 +64,7 @@ suspend fun Entity.patchComponent(component: String, patch: CompoundTag) = actio
     }
     perform {
         val root = sceneObject
-        val current = root.components.values.firstOrNull { it::class == type } ?: descriptor.create()
+        val current = root.components.values.firstOrNull { ComponentRegistry.canonicalType(it::class) == type } ?: descriptor.create()
         val written = ComponentPatches.write(descriptor, current) as? CompoundTag
             ?: throw StoryException("Component '$component' is not written as a compound, so its fields cannot be set")
         root.setUniqueComponent(ComponentPatches.read(descriptor, written.copy().merge(patch)))
@@ -72,8 +72,8 @@ suspend fun Entity.patchComponent(component: String, patch: CompoundTag) = actio
 }
 
 internal object ComponentPatches {
-    fun descriptorOf(component: String): ComponentDescriptor<*> =
-        ResourceLocation.tryParse(component)?.let(ComponentDescriptorRegistry::descriptorOrNull)
+    fun descriptorOf(component: String): ComponentType<*> =
+        ResourceLocation.tryParse(component)?.let(ComponentRegistry::ofOrNull)
             ?: throw StoryException("There is no component '$component'")
 
     fun propertiesOf(type: KClass<*>): Map<String, KProperty1<out Any, *>> =
@@ -84,7 +84,7 @@ internal object ComponentPatches {
         fields.forEach { (name, value) ->
             if (value == null) return@forEach
             val path = name.split('.')
-            var owner: KClass<*> = descriptorOf(component).value
+            var owner: KClass<*> = descriptorOf(component).type
             var target = root
             path.dropLast(1).forEach { section ->
                 owner = propertiesOf(owner)[section]?.returnType?.classifier as? KClass<*>
@@ -101,10 +101,10 @@ internal object ComponentPatches {
     }
 
     @Suppress("UNCHECKED_CAST")
-    fun write(descriptor: ComponentDescriptor<*>, component: Any): Tag =
-        NBTFormat.serialize(descriptor.serializer as KSerializer<Any>, component)
+    fun write(descriptor: ComponentType<*>, component: Any): Tag =
+        NBTFormat.serialize(descriptor.codec as KSerializer<Any>, component)
 
-    fun read(descriptor: ComponentDescriptor<*>, tag: Tag): Any = NBTFormat.deserialize(descriptor.serializer, tag)
+    fun read(descriptor: ComponentType<*>, tag: Tag): Any = NBTFormat.deserialize(descriptor.codec, tag)
 
     private fun coerce(value: Any, type: KType): Any {
         val kind = type.classifier as? KClass<*> ?: return value

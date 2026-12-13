@@ -10,7 +10,7 @@ import net.minecraft.nbt.*
 import org.apache.logging.log4j.LogManager
 import org.apache.logging.log4j.Logger
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.VirtualComponentRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeTypes
 import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerTypes
@@ -31,25 +31,43 @@ import kotlin.reflect.KClass
 
 val NBT_TAGS = HashMap<KClass<*>, MutableList<KClass<*>>>()
 
+@PublishedApi
+internal val ContextualTagModule: SerializersModule = SerializersModule {
+    contextual(Tag::class, PolymorphicSerializer(Tag::class))
+    contextual(CompoundTag::class, ForCompoundNBT)
+    contextual(ListTag::class, ForNbtList)
+    contextual(StringTag::class, ForStringNBT)
+    contextual(Number::class, PolymorphicSerializer(Number::class))
+    contextual(String.serializer())
+    contextual(ForBlockPos)
+    contextual(ForResourceLocation)
+    contextual(ForVec3)
+    contextual(ForTextComponent)
+    contextual(ForItemStack)
+    contextual(ForBlockState)
+    contextual(ForEntity)
+    contextual(ForMatrix4f)
+    contextual(ForVector3d)
+    contextual(ForVector3f)
+    contextual(ForUuid)
+}
+
 @OptIn(InternalSerializationApi::class)
 @Suppress("UNCHECKED_CAST")
 internal val TagModule
     get() = SerializersModule {
-        contextual(Tag::class, PolymorphicSerializer(Tag::class))
-        contextual(CompoundTag::class, ForCompoundNBT)
-        contextual(ListTag::class, ForNbtList)
-        contextual(StringTag::class, ForStringNBT)
+        include(ContextualTagModule)
 
         polymorphic(Any::class) {
-            ComponentDescriptorRegistry.map { it.value }.forEach {
-                subclass(it.value, JavaHacks.forceCast(it.serializer))
+            ComponentRegistry.map { it.value }.forEach {
+                subclass(it.type, JavaHacks.forceCast(it.codec))
             }
         }
         VirtualComponentRegistry.registerSerializers(this)
         AnimatorLayerTypes.registerInto(this)
         AnimatorStateTypes.registerInto(this)
         ColliderShapeTypes.registerInto(this)
-        ComponentDescriptorRegistry.registerVfxNodesInto(this)
+        ComponentRegistry.registerVfxNodesInto(this)
         VfxModuleTypes.registerInto(this)
         SoundFilterTypes.registerInto(this)
 
@@ -68,7 +86,6 @@ internal val TagModule
             subclass(ListTag::class, ForNbtList)
             subclass(CompoundTag::class, ForCompoundNBT)
         }
-        contextual(Number::class, PolymorphicSerializer(Number::class))
         polymorphic(Number::class) {
             subclass(Double::class)
             subclass(Float::class)
@@ -77,23 +94,11 @@ internal val TagModule
             subclass(Short::class)
             subclass(Byte::class)
         }
-        contextual(String.serializer())
         NBT_TAGS.forEach { entry ->
             entry.value.forEach { kClass ->
                 polymorphic(entry.key as KClass<Object>, kClass as KClass<Object>, kClass.serializer())
             }
         }
-        contextual(ForBlockPos)
-        contextual(ForResourceLocation)
-        contextual(ForVec3)
-        contextual(ForTextComponent)
-        contextual(ForItemStack)
-        contextual(ForBlockState)
-        contextual(ForEntity)
-        contextual(ForMatrix4f)
-        contextual(ForVector3d)
-        contextual(ForVector3f)
-        contextual(ForUuid)
     }
 
 /**

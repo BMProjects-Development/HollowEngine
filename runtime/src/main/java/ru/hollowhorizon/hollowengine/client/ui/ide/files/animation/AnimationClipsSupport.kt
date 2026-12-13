@@ -24,10 +24,8 @@ import ru.hollowhorizon.hollowengine.common.animation.sceneTargetOf
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.ScenePathSegment
 import ru.hollowhorizon.hollowengine.common.scene.hasMountedModel
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
-import ru.hollowhorizon.hollowengine.common.scene.resolveRelative
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.abs
 
@@ -41,7 +39,7 @@ private val ClipPalette = listOf(
 )
 
 internal data class ClipTargetOption(
-    val path: List<ScenePathSegment>,
+    val path: List<String>,
     val label: String,
 )
 
@@ -71,10 +69,10 @@ internal object AnimationClipCatalog {
         val options = ArrayList<ClipTargetOption>()
         options += ClipTargetOption(emptyList(), animationText("target_root"))
         if (root == null || root.isRemoved || root.scene.isClosed) return options
-        fun walk(node: SceneObject, path: List<ScenePathSegment>, trail: List<String>) {
+        fun walk(node: SceneObject, path: List<String>, trail: List<String>) {
             for (child in node.physicalChildren) {
                 if (child.isRemoved || child.isSynthetic) continue
-                val childPath = path + ScenePathSegment(child.name, child.importedOccurrence ?: 1)
+                val childPath = path + child.name
                 val childLabel = WorldObjectParts.nodeLabel(child)
                 val nextTrail = trail + childLabel
                 if (child.modelSource == null) {
@@ -91,19 +89,19 @@ internal object AnimationClipCatalog {
      * Discovers every persistent non-bone descendant object under [root] that owns a mounted model,
      * a model/prefab [SceneSource], or an [AnimatorComponent], so each nested actor gets its own clip lane.
      */
-    fun collectAnimatableActorPaths(root: SceneObject?): List<List<ScenePathSegment>> {
+    fun collectAnimatableActorPaths(root: SceneObject?): List<List<String>> {
         if (root == null || root.isRemoved || root.scene.isClosed) return emptyList()
         val engine = root.scene.poseEngineOrNull
-        val result = ArrayList<List<ScenePathSegment>>()
-        fun walk(node: SceneObject, path: List<ScenePathSegment>) {
+        val result = ArrayList<List<String>>()
+        fun walk(node: SceneObject, path: List<String>) {
             for (child in node.physicalChildren) {
                 if (child.isRemoved || child.isSynthetic) continue
-                val childPath = path + ScenePathSegment(child.name, child.importedOccurrence ?: 1)
+                val childPath = path + child.name
                 if (child.modelSource == null) {
                     val hasModel =
                         child.hasMountedModel || engine?.modelOf(child) != null || child.sceneSource?.location?.let(
                             ModelPrefabImporter::isModelPath,
-                        ) == true || child.persistedComponents().values.any { it is AnimatorComponent }
+                        ) == true || child.persistentComponents().values.any { it is AnimatorComponent }
                     if (hasModel) result += childPath
                 }
                 walk(child, childPath)
@@ -113,8 +111,8 @@ internal object AnimationClipCatalog {
         return result
     }
 
-    fun pathDisplayLabel(path: List<ScenePathSegment>): String =
-        if (path.isEmpty()) animationText("target_root") else path.joinToString(" / ") { it.name }
+    fun pathDisplayLabel(path: List<String>): String =
+        if (path.isEmpty()) animationText("target_root") else path.joinToString(" / ")
 
     fun embeddedModelClips(root: SceneObject?, previewTarget: String): Map<String, Float> {
         val out = LinkedHashMap<String, Float>()
@@ -276,7 +274,7 @@ internal fun buildClipContextMenu(
     clips: AnimationClipLanes,
     time: Float,
     clipId: String?,
-    targetPath: List<ScenePathSegment> = emptyList(),
+    targetPath: List<String> = emptyList(),
 ): List<UiDropdownItem> {
     val placement = clipId?.let(clips::clipById)
     if (placement == null) {

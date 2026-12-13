@@ -9,9 +9,6 @@ import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.collectDraws
 import ru.hollowhorizon.hollowengine.client.render.hasDraws
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
@@ -27,6 +24,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -39,16 +37,18 @@ class SceneSourceAndTemplateTest {
         override fun list(): List<ResourceLocation> = stored.keys.toList()
         override fun read(id: ResourceLocation): ScenePrefab? = stored[id]
     }
-    private val descriptors = listOf(
-        ComponentDescriptor("test:src_mesh".rl, Mesh::class, Mesh.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor("test:src_sound".rl, Sound::class, Sound.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor("test:src_decal".rl, Decal::class, Decal.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
-        ComponentDescriptor("test:src_emitter".rl, VfxEmitterSpec::class, VfxEmitterSpec.serializer(), syncPolicy = ComponentSyncPolicy.SYNC),
+    private val types = listOf(
+        "test:src_mesh".rl to Mesh::class,
+        "test:src_sound".rl to Sound::class,
+        "test:src_emitter".rl to VfxEmitterSpec::class,
     )
 
     @BeforeTest
     fun setUp() {
-        descriptors.forEach(ComponentDescriptorRegistry::register)
+        if (ComponentRegistry.ofOrNull(Decal::class) == null) {
+            ComponentRegistry.registerAnnotated(Decal::class.java)
+        }
+        types.forEach { (id, type) -> ComponentRegistry.register(id, type, synced = true) }
         ScenePrefabs.register(prefabSource)
     }
 
@@ -56,18 +56,18 @@ class SceneSourceAndTemplateTest {
     fun tearDown() {
         ScenePrefabs.unregister(namespace)
         stored.clear()
-        descriptors.forEach { ComponentDescriptorRegistry.unregisterDescriptor(it.id) }
+        types.forEach { (id, _) -> ComponentRegistry.unregister(id) }
     }
 
     @Test
-    fun repeatedNamesKeepDistinctDefaultsAcrossInheritance() {
+    fun inheritedAndDerivedSiblingsKeepDistinctDefaultsAcrossInheritance() {
         val base = "$namespace:base".rl
         val derived = "$namespace:derived".rl
-        fun part(x: Float) = PrefabOp.AddNode(
-            name = "part", pose = SceneTreeData.writePose(TrsTransformF().translate(x, 0f, 0f)), enabled = x > 1f,
+        fun part(name: String, x: Float) = PrefabOp.AddNode(
+            name = name, pose = SceneTreeData.writePose(TrsTransformF().translate(x, 0f, 0f)), enabled = x > 1f,
         )
-        stored[base] = ScenePrefab.of(ops = listOf(part(1f)))
-        stored[derived] = ScenePrefab.of(base = base.toString(), ops = listOf(part(2f)))
+        stored[base] = ScenePrefab.of(ops = listOf(part("part", 1f)))
+        stored[derived] = ScenePrefab.of(base = base.toString(), ops = listOf(part("part#2", 2f)))
         Scene(SceneContext.SERVER).use { scene ->
             val owner = scene.create("assembly")
             owner.setSceneSource(SceneSource(derived.toString()))
@@ -82,7 +82,7 @@ class SceneSourceAndTemplateTest {
         val inner = "$namespace:inner".rl
         val outer = "$namespace:outer".rl
         stored[inner] = capturePrefab { root -> root.create("leaf").localTransform.translate(1f, 0f, 0f) }
-        val path = listOf(ScenePathSegment("holder"), ScenePathSegment("leaf"))
+        val path = listOf("holder", "leaf")
         stored[outer] = ScenePrefab.of(ops = listOf(
             PrefabOp.AddNode(name = "holder", source = inner.toString()),
             PrefabOp.SetPose(path, SceneTreeData.writePose(TrsTransformF().translate(3f, 0f, 0f))),
@@ -113,13 +113,13 @@ class SceneSourceAndTemplateTest {
         val prefab = "$namespace:painted".rl
         val id = UUID.randomUUID()
         val mesh = Mesh(BuiltInMeshIds.CUBE, material = MaterialRef.Model("paint"))
-        stored[prefab] = capturePrefab { it.attach(mesh, id) }
+        stored[prefab] = capturePrefab { it.attach(mesh.cloneConfig(), id) }
         Scene(SceneContext.SERVER).use { scene ->
             val node = scene.create("box")
             node.setSceneSource(SceneSource(prefab.toString()))
-            node.setComponent(id, mesh.copy(material = MaterialRef.Model("replacement")))
+            node.setComponent(id, mesh.edited { material = MaterialRef.Model("replacement") })
             node.resetMaterials("paint")
-            assertEquals(mesh, node.component(id))
+            assertEquals(mesh.material, (node.component(id) as Mesh).material)
         }
     }
 
@@ -138,8 +138,8 @@ class SceneSourceAndTemplateTest {
             val turret = world.create("turret_1")
             turret.setSceneSource(SceneSource(turretId.toString()))
 
-            val barrel = assertNotNull(turret.importedChild(ScenePathSegment("barrel")))
-            assertNull(barrel.createdId)
+            val barrel = assertNotNull(turret.child("barrel"))
+            assertTrue(barrel.isImported)
             assertEquals(BuiltInMeshIds.CUBE, (barrel.component(barrelMeshId) as Mesh).meshId)
             assertEquals(1f, barrel.localTransform.translation.y)
 
@@ -156,11 +156,11 @@ class SceneSourceAndTemplateTest {
             }
             Scene.reloadAll(LogicalSide.SERVER)
 
-            assertSame(barrel, turret.importedChild(ScenePathSegment("barrel")))
+            assertSame(barrel, turret.child("barrel"))
             assertEquals(BuiltInMeshIds.SPHERE, (barrel.component(barrelMeshId) as Mesh).meshId)
             assertEquals("minecraft:block.beacon.ambient", (barrel.component(soundId) as Sound).source)
             assertSame(laser, barrel.children.single())
-            assertNotNull(turret.importedChild(ScenePathSegment("scope")))
+            assertNotNull(turret.child("scope"))
 
             // Persisted data stores only the base link and ops, not the prefab's own structure.
             val tag = SceneTreeData.writeNode(turret, syncOnly = false)
@@ -178,8 +178,8 @@ class SceneSourceAndTemplateTest {
             SceneTreeData.apply(replica, saved, syncOnly = false)
 
             assertEquals(SceneSource(turretId.toString()), replica.sceneSource)
-            val barrel = assertNotNull(replica.importedChild(ScenePathSegment("barrel")))
-            assertNotNull(replica.importedChild(ScenePathSegment("scope")))
+            val barrel = assertNotNull(replica.child("barrel"))
+            assertNotNull(replica.child("scope"))
             assertEquals(BuiltInMeshIds.SPHERE, (barrel.component(barrelMeshId) as Mesh).meshId)
             assertEquals("minecraft:block.beacon.ambient", barrel.components.values.filterIsInstance<Sound>().single().source)
             assertEquals("laser", barrel.children.single().name)
@@ -187,8 +187,8 @@ class SceneSourceAndTemplateTest {
             // Unpacking breaks the link and promotes imported nodes into independent authored objects.
             replica.unpackSceneSource()
             assertNull(replica.sceneSource)
-            assertNotNull(barrel.createdId)
-            assertSame(barrel, replicaScene.resolve(SceneAddress(assertNotNull(barrel.createdId))))
+            assertFalse(barrel.isImported)
+            assertSame(barrel, replicaScene.resolve(barrel.address))
         }
     }
 
@@ -206,10 +206,10 @@ class SceneSourceAndTemplateTest {
         Scene(SceneContext.SERVER).use { scene ->
             val root = scene.create("root")
             root.setSceneSource(SceneSource(loopA.toString()))
-            val childB = assertNotNull(root.importedChild(ScenePathSegment("child_b")))
-            val childA = assertNotNull(childB.importedChild(ScenePathSegment("child_a")))
+            val childB = assertNotNull(root.child("child_b"))
+            val childA = assertNotNull(childB.child("child_a"))
             // The recursive link back to loop_a is skipped cleanly.
-            assertNull(childA.importedChild(ScenePathSegment("child_b")))
+            assertNull(childA.child("child_b"))
         }
     }
 
