@@ -13,11 +13,13 @@ interface ComponentOwner {
         value: Any,
         id: UUID = UUID.randomUUID(),
         enabled: Boolean = true,
-        persistent: Boolean = true,
     ): UUID
-    fun setComponent(id: UUID, value: Any, persist: Boolean = true)
+    /** Skip network replication for this attachment. Normal persistence and authoring rules still apply. */
+    fun attachLocal(value: Any, id: UUID = UUID.randomUUID(), enabled: Boolean = true): UUID
+    fun isLocal(id: UUID): Boolean
+    fun setComponent(id: UUID, value: Any)
     fun componentEnabled(id: UUID): Boolean
-    fun setComponentEnabled(id: UUID, enabled: Boolean, persist: Boolean = true)
+    fun setComponentEnabled(id: UUID, enabled: Boolean)
     fun detach(id: UUID): Boolean
 }
 
@@ -70,9 +72,9 @@ fun ComponentOwner.removeComponentOfType(type: KClass<*>): Boolean {
 inline fun <reified T : Any> ComponentOwner.removeComponentOfType(): Boolean = removeComponentOfType(T::class)
 
 /** Used by the editor, loading, and direct attachment to validate the same owner constraint. */
-fun ComponentOwner.accepts(value: Any, persistent: Boolean = true): Boolean =
+fun ComponentOwner.accepts(value: Any): Boolean =
     ComponentRules.of(value.javaClass).acceptsOwner(this) &&
-        (!persistent || ComponentRegistry.ofOrNull(value::class) != null)
+        ComponentRegistry.ofOrNull(value::class) != null
 
 /** Whether the editor's "Add component" menu may offer [type] on this owner. */
 fun ComponentOwner.canOfferInEditor(type: ComponentType<*>): Boolean {
@@ -80,10 +82,4 @@ fun ComponentOwner.canOfferInEditor(type: ComponentType<*>): Boolean {
     if (!rules.acceptsOwner(this)) return false
     if (rules.isUnique && components.values.any { ComponentRegistry.canonicalType(it::class) == type.type }) return false
     return rules.requires.all { required -> components.values.any { required.java.isInstance(it) } }
-}
-
-internal fun ComponentOwner.persistentComponents(): Map<UUID, Any> = when (this) {
-    is Scene -> persistentComponents()
-    is SceneObject -> persistentComponents()
-    else -> components
 }

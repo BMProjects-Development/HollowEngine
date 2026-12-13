@@ -17,7 +17,7 @@ import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.componentOfType
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -240,12 +240,12 @@ class AnimatorRuntimeTests {
             val root = scene.create("root")
             root.attach(expectedAnimator)
             root.attach(expectedHide)
-            SceneTreeData.writeNode(root, syncOnly = false)
+            ScenePrefab.branch(root, ComponentProjection.TRANSFER)
         }
 
         Scene(SceneContext.CLIENT_DATA).use { scene ->
             val restored = scene.create("root")
-            SceneTreeData.apply(restored, saved, syncOnly = false)
+            PrefabOverrides.replace(restored, saved)
             val actualAnimator = assertNotNull(restored.componentOfType<AnimatorComponent>())
             assertEquals(expectedAnimator.animator, actualAnimator.animator)
             assertEquals(expectedAnimator.layers, actualAnimator.layers)

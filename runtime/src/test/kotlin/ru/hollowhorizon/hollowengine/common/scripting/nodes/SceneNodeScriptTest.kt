@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scripting.nodes
 
+import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneSyncUpdate
 import kotlinx.coroutines.*
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.Json
@@ -294,29 +295,28 @@ class SceneNodeScriptTest {
 
     @Test
     fun `tree persistence captures live state while syncOnly omits and preserves server scripts`() {
-        val fullSaved: CompoundTag
-        val syncOnlyData: CompoundTag
+        val fullSaved: ScenePrefab
+        val syncOnlyData: SceneSyncUpdate
         newScene().use { scene ->
             val root = scene.create("root")
             val child = root.create("turret")
             val scriptId = child.attach(NodeScriptComponent("pack:turret.node.kts"))
             executor.handles.single().increment(11)
 
-            fullSaved = SceneTreeData.writeNode(root, syncOnly = false)
-            syncOnlyData = SceneTreeData.writeNode(root, syncOnly = true)
+            fullSaved = ScenePrefab.branch(root, ComponentProjection.TRANSFER)
+            syncOnlyData = SceneFieldSync().baseline(root)
 
             // Sync-only payload must never expose NodeScriptComponent to clients or accept overwrites from sync packets.
-            val ops = SceneTreeData.readPayload(syncOnlyData).ops
-            assertFalse(ops.any { it is PrefabOp.SetComponent && it.id == scriptId })
+            assertFalse(syncOnlyData.nodes.orEmpty().any { it.components.contains(scriptId.toString()) })
 
-            SceneTreeData.apply(root, syncOnlyData, syncOnly = true)
+            syncOnlyData.applyTo(root)
             assertNotNull(child.component(scriptId) as? NodeScriptComponent)
         }
 
         // Restoring from full save resumes persisted state on a new scene.
         newScene().use { reloadedScene ->
             val reloadedRoot = reloadedScene.create("root")
-            SceneTreeData.apply(reloadedRoot, fullSaved, syncOnly = false)
+            PrefabOverrides.replace(reloadedRoot, fullSaved)
             assertTrue(executor.events.any { it == "start:pack:turret.node.kts:11:default" })
         }
     }
@@ -370,34 +370,33 @@ class SceneNodeScriptTest {
             wallet.reputation = 7
             wallet.visible = false
             wallet.greeting = "Hello"
-            val saved = SceneTreeData.write(owner, false)
+            val saved = ScenePrefab.branch(owner, ComponentProjection.TRANSFER)
             Scene(SceneContext.CLIENT_DATA).use { client ->
                 val mirror = client.create("seller")
                 val baseline = assertNotNull(queue.drain(owner))
                 assertEquals(setOf("balance", "visible"), baseline.fields.single().fields.allKeys)
-                SceneTreeData.apply(mirror, assertNotNull(baseline.tree), true)
-                baseline.applyFields(mirror)
+                baseline.applyTo(mirror)
                 assertNull(mirror.component(id))
                 assertEquals(15, assertNotNull(mirror.syncedScriptFields(id)).getInt("balance"))
                 wallet.reputation++
                 assertFalse(queue.pending)
                 wallet.money++
                 val delta = assertNotNull(queue.drain(owner))
-                assertNull(delta.tree)
+                assertNull(delta.nodes)
                 assertEquals(setOf("balance"), delta.fields.single().fields.allKeys)
-                delta.applyFields(mirror)
+                delta.applyTo(mirror)
                 assertEquals(16, assertNotNull(mirror.syncedScriptFields(id)).getInt("balance"))
                 owner.detach(id)
-                assertNotNull(queue.drain(owner)).applyFields(mirror)
+                assertNotNull(queue.drain(owner)).applyTo(mirror)
                 assertNull(mirror.syncedScriptFields(id))
             }
-            SceneTreeData.apply(owner, saved, false)
+            PrefabOverrides.replace(owner, saved)
             assertEquals(15, wallet.money)
             assertEquals(7, wallet.reputation)
             assertTrue(wallet.visible)
             assertEquals("Welcome", wallet.greeting)
-            val preview = SceneTreeData.writeNode(owner, ComponentProjection.CONFIGURATION)
-            val operation = SceneTreeData.readPayload(preview).ops.filterIsInstance<PrefabOp.SetComponent>().single()
+            val preview = ScenePrefab.branch(owner)
+            val operation = preview.ops.filterIsInstance<PrefabOp.SetComponent>().single()
             val script = assertIs<NodeScriptComponent>(SceneComponentData.readPrefab(operation.component).data)
             assertTrue(script.state.isEmpty)
             val previous = wallet
@@ -419,12 +418,12 @@ class SceneNodeScriptTest {
             }
             executor.handles[0].increment(3)
             executor.handles[1].increment(8)
-            owners.map { SceneTreeData.writeNode(it, syncOnly = false) }
+            owners.map { ScenePrefab.branch(it, ComponentProjection.TRANSFER) }
         }
         executor.events.clear()
         newScene().use { scene ->
             saves.reversed().forEachIndexed { index, tag ->
-                SceneTreeData.apply(scene.create("root$index"), tag, syncOnly = false)
+                PrefabOverrides.replace(scene.create("root$index"), tag)
             }
             assertEquals(
                 listOf("start:pack:turret.node.kts:8:default", "start:pack:turret.node.kts:3:default"),

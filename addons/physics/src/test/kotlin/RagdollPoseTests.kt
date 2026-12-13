@@ -166,13 +166,13 @@ class RagdollPoseTests {
         val instance = sceneModel(chest)
         val byName = instance.poseNodes.associateBy { it.name }
         val chestNode = byName.getValue("chest").apply {
-            attach(Collider(id = "collider", size = Vec3f(0.2f, 0.2f, 0.2f)), persistent = false)
-            attach(RigidBody(), persistent = false)
+            attachLocal(Collider(id = "collider", size = Vec3f(0.2f, 0.2f, 0.2f)))
+            attachLocal(RigidBody())
         }
         byName.getValue("head").apply {
-            attach(Collider(id = "collider", size = Vec3f(0.2f, 0.2f, 0.2f)), persistent = false)
-            attach(RigidBody(), persistent = false)
-            attach(Joint(parent = chestNode), persistent = false)
+            attachLocal(Collider(id = "collider", size = Vec3f(0.2f, 0.2f, 0.2f)))
+            attachLocal(RigidBody())
+            attachLocal(Joint(parent = chestNode))
         }
         val target = instance.poseTarget()
 

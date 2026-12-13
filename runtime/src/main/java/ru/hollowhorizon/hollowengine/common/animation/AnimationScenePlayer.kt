@@ -1,5 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.animation
 
+import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
+import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
+import ru.hollowhorizon.hollowengine.api.schema.schema
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -19,22 +22,23 @@ internal class AnimationScenePlayer {
     private val attachedComponents = LinkedHashMap<ComponentKey, ComponentEntry>()
     private var activeRoot: SceneObject? = null
     private var removal: AutoCloseable? = null
-    private val poses = Windows<SceneObject, TrsTransformF>({ TrsTransformF().set(it.localTransform) }) { node, pose ->
-        if (!node.isRemoved && !node.scene.isClosed) node.localTransform.set(pose)
-    }
-    private val switches = Windows<SceneObject, Boolean>({ it.enabled }) { node, initial ->
-        if (!node.isRemoved && !node.scene.isClosed) node.enabled = initial
-    }
-    private val components = Windows<ComponentEntry, Any>({
-        val current = it.data
-        if (current is Component) current.cloneConfig() else current
-    }) { entry, saved ->
-        if (entry.attached()) entry.store.set(entry.id, saved, persist = false)
-    }
-    private val enabled = Windows<ComponentEntry, Boolean>({ it.enabled }) { entry, saved ->
-        if (entry.attached()) entry.store.setEnabled(entry.id, saved, persist = false)
-    }
-    private val windows = listOf(poses, switches, components, enabled)
+    private val poses = Windows<SceneObject>(
+        { it.scene.animationRest.poses.retain(it) },
+        { it.scene.animationRest.poses.release(it) },
+    )
+    private val switches = Windows<SceneObject>(
+        { it.scene.animationRest.switches.retain(it) },
+        { it.scene.animationRest.switches.release(it) },
+    )
+    private val fields = Windows<AnimationRestState.Field>(
+        { it.entry.owner.scene.animationRest.retain(it) },
+        { it.entry.owner.scene.animationRest.release(it) },
+    )
+    private val enabled = Windows<ComponentEntry>(
+        { it.owner.scene.animationRest.components.retain(it) },
+        { it.owner.scene.animationRest.components.release(it) },
+    )
+    private val windows = listOf(poses, switches, fields, enabled)
 
     val isActive get() = activeRoot != null
 
@@ -55,8 +59,8 @@ internal class AnimationScenePlayer {
             val paths = HashMap<List<String>, SceneObject>()
             applySceneOps(root, moments, paths, spawned, attached)
             poses.endFrame(failures)
-            components.endFrame(failures)
             applyTracks(root, target, moments, paths, attached)
+            fields.endFrame(failures)
             applySwitches(root, target, moments, paths)
             switches.endFrame(failures)
             enabled.endFrame(failures)
@@ -84,22 +88,28 @@ internal class AnimationScenePlayer {
         failures.throwIfAny()
     }
 
-    private class Windows<T, V : Any>(private val enter: (T) -> V, private val exit: (T, V) -> Unit) {
-        private val active = linkedMapOf<T, V>()
+    private class Windows<T>(private val enter: (T) -> Unit, private val exit: (T) -> Unit) {
+        private val active = linkedSetOf<T>()
         private val seen = hashSetOf<T>()
 
         operator fun plusAssign(target: T) {
-            active.getOrPut(target) { enter(target) }
-            seen.add(target)
+            visit(target)
         }
+
+        fun visit(target: T): Boolean {
+            if (active.add(target)) enter(target)
+            return seen.add(target)
+        }
+
+        fun seen(target: T) = target in seen
 
         fun endFrame(failures: SceneFailures) {
             val iterator = active.iterator()
             while (iterator.hasNext()) {
-                val (target, value) = iterator.next()
+                val target = iterator.next()
                 if (target in seen) continue
                 iterator.remove()
-                failures.capture { exit(target, value) }
+                failures.capture { exit(target) }
             }
             seen.clear()
         }
@@ -110,11 +120,12 @@ internal class AnimationScenePlayer {
         }
     }
 
-    private fun ComponentEntry.attached() = !owner.isRemoved && !owner.scene.isClosed && store.contains(this)
+    private fun owns(entry: ComponentEntry) =
+        attachedComponents.isNotEmpty() && attachedComponents[ComponentKey(entry.owner as SceneObject, entry.id)] === entry
 
     private fun setEnabled(entry: ComponentEntry, value: Boolean) {
-        if (entry.persistent) enabled += entry
-        entry.store.setEnabled(entry.id, value, persist = false)
+        if (!owns(entry)) enabled += entry
+        entry.store.setEnabled(entry.id, value, replicate = false)
     }
 
     private fun applySceneOps(
@@ -136,7 +147,7 @@ internal class AnimationScenePlayer {
                         val parent = resolveOpNode(root, fullParent, createdByPath) ?: continue
                         val source = op.source?.let(::SceneSource)
                         if (source != null && parent.hasSourceCycle(source)) continue
-                        val pose = op.pose?.let(SceneTreeData::readPose)
+                        val pose = op.pose?.let(SceneTransformSerializer::readPose)
                         val node = ensureSpawnedNode(
                             parent = parent,
                             key = fullPath,
@@ -151,7 +162,7 @@ internal class AnimationScenePlayer {
 
                     is PrefabOp.SetPose -> {
                         val node = resolveOpNode(root, scope + op.path, createdByPath) ?: continue
-                        val pose = SceneTreeData.readPose(op.pose) ?: continue
+                        val pose = SceneTransformSerializer.readPose(op.pose) ?: continue
                         poses += node
                         node.localTransform.set(pose)
                     }
@@ -165,28 +176,29 @@ internal class AnimationScenePlayer {
                     is PrefabOp.SetComponent -> {
                         val node = resolveOpNode(root, scope + op.path, createdByPath) ?: continue
                         val value = PrefabEvaluator.readComponentResolvingSelf(op.component, scopedRoot) ?: continue
-                        if (!node.accepts(value.data, persistent = false)) continue
+                        if (!ComponentRules.of(value.data.javaClass).acceptsOwner(node)) continue
                         val key = ComponentKey(node, op.id)
                         var entry = node.componentSet.entry(op.id)
                         if (entry == null) {
-                            node.attach(value.data, op.id, value.enabled, persistent = false)
+                            node.attachLocal(value.data, op.id, value.enabled)
                             entry = node.componentSet.entry(op.id) ?: continue
                             attachedComponents[key] = entry
                         }
                         if (entry.type != ComponentRegistry.canonicalType(value.data::class)) continue
-                        if (!entry.persistent) {
-                            if (attachedComponents[key] !== entry) continue
-                            frameAttached += key
+                        if (attachedComponents[key] === entry) frameAttached += key
+                        else if (entry.data is Component) {
+                            for (field in (entry.data as Component).schema().configuration) {
+                                fields += AnimationRestState.Field(entry, field.index)
+                            }
                         }
-                        if (entry.persistent) components += entry
-                        if (entry.data !== value.data) node.setComponent(op.id, value.data, persist = false)
+                        if (entry.data !== value.data) entry.store.set(entry.id, value.data, replicate = false)
                         setEnabled(entry, value.enabled)
                     }
 
                     is PrefabOp.RemoveComponent -> {
                         val node = resolveOpNode(root, scope + op.path, createdByPath) ?: continue
                         val entry = node.componentSet.entry(op.id) ?: continue
-                        if (entry.persistent) setEnabled(entry, false)
+                        if (!owns(entry)) setEnabled(entry, false)
                         else frameAttached.remove(ComponentKey(node, op.id))
                     }
 
@@ -214,7 +226,7 @@ internal class AnimationScenePlayer {
                 val targetNode = resolveTrackNode(root, scopedRoot, scopedTarget, scope, track, createdByPath) ?: continue
                 if (targetNode.isRemoved) continue
                 val entry = targetNode.componentSet.entry(componentId) ?: continue
-                if (!entry.persistent && ComponentKey(targetNode, componentId) !in frameAttached) continue
+                if (owns(entry) && ComponentKey(targetNode, componentId) !in frameAttached) continue
                 if (track.property == ComponentFields.ENABLED_PROPERTY) {
                     setEnabled(entry, ComponentFields.evaluateEnabled(track, moment.time, entry.enabled))
                 } else {
@@ -223,10 +235,18 @@ internal class AnimationScenePlayer {
             }
             for ((entry, tracks) in grouped) {
                 val input = entry.data
-                val result = ComponentFields.applyTracks(input, tracks, moment.time, moment.weight, entry.binding)
-                if (result !== input) {
-                    entry.store.set(entry.id, result, persist = false)
+                val schema = if (!owns(entry) && input is GeneratedAccess) ComponentSchema.of(input) else null
+                var result = input
+                for (track in tracks) {
+                    result = ComponentFields.applyTrack(result, track.property, moment.time, track, moment.weight) { name ->
+                        val index = schema?.get(name.substringBefore('.'))?.index ?: return@applyTrack null
+                        val field = AnimationRestState.Field(entry, index, name.substringAfter('.', ""))
+                        if (!fields.visit(field) || moment.weight >= 1f) return@applyTrack null
+                        if (field.path.isNotEmpty() && fields.seen(field.copy(path = ""))) return@applyTrack null
+                        entry.owner.scene.animationRest.initial(field)
+                    } ?: result
                 }
+                if (result !== input) entry.store.set(entry.id, result, replicate = false)
             }
         }
     }
@@ -266,10 +286,12 @@ internal class AnimationScenePlayer {
             existing.node
         } else {
             if (existing != null && !existing.node.isRemoved && !existing.node.scene.isClosed) {
+                existing.node.scene.animationRest.spawned.remove(existing.node)
                 existing.node.remove()
             }
             val uniqueName = PrefabOpApplier.uniqueChildName(parent, preferredName)
             parent.importChild(uniqueName).also {
+                it.scene.animationRest.spawned.add(it)
                 spawnedNodes[key] = SpawnedNode(it, parent)
             }
         }
@@ -311,6 +333,7 @@ internal class AnimationScenePlayer {
     private fun removeStaleNodes(keep: Set<List<String>>, failures: SceneFailures) {
         for (key in spawnedNodes.keys.filter { it !in keep }.asReversed()) {
             val entry = spawnedNodes.remove(key) ?: continue
+            entry.node.scene.animationRest.spawned.remove(entry.node)
             if (!entry.node.isRemoved && !entry.node.scene.isClosed) failures.capture { entry.node.remove() }
         }
     }

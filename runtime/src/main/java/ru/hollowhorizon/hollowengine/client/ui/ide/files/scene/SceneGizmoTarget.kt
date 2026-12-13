@@ -97,7 +97,7 @@ internal class SceneObjectGizmoTarget(
         if (node.isRemoved || isConstrained) return
         val normalized = pose.copyValidatedPoseTo(TrsTransformF()) ?: return
         document.edit(
-            SceneEdit.Pose(node.address, node.editPoseData(), SceneTreeData.writePose(normalized)),
+            SceneEdit.Pose(node.address, node.editPoseData(), SceneTransformSerializer.writePose(normalized)),
             mergeKey = "pose:${node.address}",
         )
     }

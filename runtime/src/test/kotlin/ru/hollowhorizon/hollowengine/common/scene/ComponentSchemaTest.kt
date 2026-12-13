@@ -51,6 +51,22 @@ class ComponentSchemaTest {
         var pose = Pose()
     }
 
+    @Test
+    fun localNestedWritesRetainBindingAndInvalidateReplacedValues() {
+        Scene(SceneContext.SERVER).use { scene ->
+            val live = scene.addComponent<LiveBehavior>()
+            val changes = mutableListOf<Boolean>()
+            scene.onChanged.register { if (it is SceneChangedEvent.Component) changes += it.replicate }
+            val original = live.pose[Pose::amount]
+            original.setLocal(4f)
+            assertEquals(4f, live.pose.amount)
+            live[LiveBehavior::pose].setLocal(Pose(9f))
+            assertFailsWith<IllegalStateException> { original.setLocal(3f) }
+            live.pose.amount = 5f
+            assertEquals(listOf(false, false, true), changes)
+        }
+    }
+
     @BeforeTest
     fun register() {
         ComponentRegistry.registerAnnotated(LiveBehavior::class.java)
@@ -92,7 +108,7 @@ class ComponentSchemaTest {
             assertEquals(ComponentChange.Added, changes.first().change)
             val update = assertIs<ComponentChange.Properties>(changes[1].change)
             assertEquals("weight", update.paths.single().fields.single().key)
-            assertTrue(changes[1].persistent)
+            assertTrue(changes[1].replicate)
             assertEquals(ComponentChange.Enabled(false), changes[2].change)
             assertEquals(ComponentChange.Removed, changes[3].change)
             assertEquals(ComponentChange.Added, changes[4].change)
@@ -112,7 +128,7 @@ class ComponentSchemaTest {
             node.applyRemovedDefaults(setOf(first)) { true }
             node.applyRemovedDefaults(setOf(first)) { true }
             assertEquals(listOf(setOf(first, second), setOf(second)), events.map { it.ids })
-            assertTrue(events.all { it.owner === node && it.persistent })
+            assertTrue(events.all { it.owner === node && it.replicate })
         }
     }
 
@@ -153,7 +169,7 @@ class ComponentSchemaTest {
             live.pose.amount = 4f
             assertEquals(listOf(setOf(listOf("weight")), setOf(listOf("pose", "amount"))),
                 changes.map { assertIs<ComponentChange.Properties>(it.change).paths.mapTo(linkedSetOf()) { path -> path.keys } })
-            assertTrue(changes.all { it.id == id && it.persistent })
+            assertTrue(changes.all { it.id == id && it.replicate })
         }
     }
 

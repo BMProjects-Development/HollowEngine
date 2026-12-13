@@ -58,7 +58,7 @@ sealed interface SceneEdit {
     @Serializable
     @SerialName("branch")
     data class Branch(
-        override val target: SceneAddress, val name: String, val before: CompoundTag?, val after: CompoundTag?,
+        override val target: SceneAddress, val name: String, val before: ScenePrefab?, val after: ScenePrefab?,
     ) : SceneEdit {
         override fun inverse() = copy(before = after, after = before)
     }
@@ -116,13 +116,14 @@ internal fun SceneObject.resolveEditTarget(target: SceneAddress): SceneObject? {
 }
 
 internal fun SceneObject.editComponentData(id: UUID, syncOnly: Boolean): CompoundTag? =
-    persistentComponents()[id]?.let { SceneComponentData.encode(it, componentEnabled(id), syncOnly) }
+    if (syncOnly) SceneComponentData.network(this, id)
+    else component(id)?.let { SceneComponentData.encode(it, componentEnabled(id)) }
 
 internal fun SceneObject.editPoseData(): CompoundTag? =
-    poseOverride()?.let(SceneTreeData::writePose)
+    poseOverride()?.let(SceneTransformSerializer::writePose)
 
-internal fun SceneObject.editBranchData(syncOnly: Boolean): CompoundTag =
-    SceneTreeData.writeNode(this, if (syncOnly) ComponentProjection.NETWORK else ComponentProjection.CONFIGURATION)
+internal fun SceneObject.editBranchData(syncOnly: Boolean): ScenePrefab =
+    ScenePrefab.branch(this, if (syncOnly) ComponentProjection.NETWORK else ComponentProjection.CONFIGURATION)
 
 /** Captures the canonical result after validation, including any defaults filled in on insert. */
 internal fun SceneEdit.withResult(root: SceneObject, syncOnly: Boolean): SceneEdit = when (this) {
@@ -134,7 +135,7 @@ internal fun SceneEdit.withResult(root: SceneObject, syncOnly: Boolean): SceneEd
 
 private fun SceneEdit.Component.applyComponent(node: SceneObject, syncOnly: Boolean): Boolean {
     val current = node.component(id)
-    if (syncOnly && current != null && !SceneComponentData.synced(current)) return false
+    if (syncOnly && current != null && (node.isLocal(id) || !SceneComponentData.synced(current))) return false
     if (node.editComponentData(id, syncOnly) != before) return false
     val data = after
     if (data == null) {
@@ -153,7 +154,7 @@ private fun SceneEdit.Component.applyComponent(node: SceneObject, syncOnly: Bool
 
 private fun SceneEdit.Pose.applyPose(node: SceneObject): Boolean {
     if (node.editPoseData() != before) return false
-    val pose = after?.let { SceneTreeData.readPose(it) ?: return false }
+    val pose = after?.let { SceneTransformSerializer.readPose(it) ?: return false }
     node.localTransform.set(pose ?: node.baseTransform())
     node.transformChanged()
     return true

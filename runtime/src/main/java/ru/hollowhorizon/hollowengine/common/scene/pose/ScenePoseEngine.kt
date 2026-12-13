@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.scene.pose
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePipeline
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.*
 
 /**
@@ -20,6 +21,17 @@ internal class ScenePoseEngine : AutoCloseable {
 
     /** Optional hook (e.g. client VFX) reporting whether active effects keep the scene from settling. */
     var hasLiveEffects: (() -> Boolean)? = null
+
+    /** Gather only nodes written by the current pose, borrowing their rest transforms for encoding. */
+    fun restPoses(): Map<SceneObject, TrsTransformF> {
+        val poses = IdentityHashMap<SceneObject, TrsTransformF>()
+        for (driver in drivers.values) driver.activeTarget?.collectRestPoses(poses)
+        return poses
+    }
+
+    fun resetDrivers() {
+        drivers.values.toList().forEach(NodePoseDriver::reset)
+    }
 
     fun registerModel(model: ScenePoseModel) {
         models[model.root] = model
@@ -222,7 +234,7 @@ internal class ScenePoseEngine : AutoCloseable {
     }
 
     override fun close() {
-        drivers.values.forEach(NodePoseDriver::reset)
+        resetDrivers()
         drivers.clear()
         models.clear()
         animators.clear()

@@ -233,7 +233,6 @@ class ComponentFieldsVfxTest {
                     emission = emission.copy(rate = VfxValue.Const(20f))
                     motion = VfxMotion(gravity = VfxValue.Const(9.8f))
                 },
-                persist = false,
             )
             assertEquals(4, emitter.particles.count)
             assertEquals(beforeAge, emitter.age, 1e-5f)
@@ -245,7 +244,6 @@ class ComponentFieldsVfxTest {
             emitterNode.setComponent(
                 binding,
                 initialSpec.edited { emission = emission.copy(maxParticles = 64) },
-                persist = false,
             )
             runtime.update(0.05f)
             assertEquals(64, emitter.particles.capacity)

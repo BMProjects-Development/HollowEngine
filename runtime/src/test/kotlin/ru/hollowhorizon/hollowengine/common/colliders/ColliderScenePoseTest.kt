@@ -12,10 +12,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.client.models.renderModel
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
-import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
-import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
-import ru.hollowhorizon.hollowengine.common.animation.AnimationSceneOp
-import ru.hollowhorizon.hollowengine.common.animation.AnimationWindow
+import ru.hollowhorizon.hollowengine.common.animation.*
+import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -130,10 +128,8 @@ class ColliderScenePoseTest {
 
                 val drawn = renderModel(hip)
                 val drawnStep = drawn.sceneRoot.create("step").apply { localTransform.translate(0f, -3f, 0f) }
-                drawn.findNode("foot")!!.attach(
-                    IkChain(target = drawnStep.address, stretch = 2f),
-                    persistent = false,
-                )
+                drawn.findNode("foot")!!.attachLocal(
+                    IkChain(target = drawnStep.address, stretch = 2f))
                 applyRigConstraintsToPose(drawn.nodes.flatMap { it.walkPoseNodes() }, AnimatorEvaluationContext())
 
                 val drawnByName = drawn.nodes.flatMap { it.walkPoseNodes() }.associateBy { it.poseName }
@@ -270,6 +266,11 @@ class ColliderScenePoseTest {
                 val animId = "test:strike"
                 val asset = AnimationAsset(
                     duration = 2f,
+                    nodes = listOf(NodeAnimationTrack(
+                        node = "hand",
+                        property = NodeTrackProperty.POSITION,
+                        curves = listOf(TrackCurve(0, keys = listOf(CurveKey(0f, 4f, CurveInterpolation.LINEAR)))),
+                    )),
                     sceneOps = listOf(
                         AnimationSceneOp(
                             op = PrefabOp.SetComponent(
@@ -294,17 +295,21 @@ class ColliderScenePoseTest {
                         )
                     )
                 )
-                val saveBefore = SceneTreeData.write(root, syncOnly = false)
+                val saveBefore = assertNotNull(SceneWorldData.write(root))
                 var saveEvents = 0
-                scene.onChanged.register { if (it.persistent) saveEvents++ }
+                scene.onChanged.register { if (it.replicate) saveEvents++ }
 
                 scene.evaluatePoses(scopeRoot = root) {
                     AnimatorEvaluationContext().also { fillAnimationVariables(it, null, 0f, 20L) }
                 }
                 val active = root.placeSceneColliders(MutableMat4f(), Vec3.ZERO)
                 assertEquals(listOf("sword_arc"), active.map { it.name })
-                assertEquals(Vec3(3.0, 0.0, 0.0), active.single().volume.center)
-                assertEquals(saveBefore, SceneTreeData.write(root, syncOnly = false))
+                assertEquals(Vec3(7.0, 0.0, 0.0), active.single().volume.center)
+                val records = assertNotNull(SceneFieldSync().baseline(root).nodes)
+                val handRecord = records.singleOrNull { it.path.last() == "hand" }
+                assertNull(handRecord?.pose)
+                assertTrue(handRecord == null || handRecord.components.isEmpty)
+                assertEquals(saveBefore, SceneWorldData.write(root))
                 assertEquals(0, saveEvents)
 
                 root.poseDriverOrNull()?.reset()

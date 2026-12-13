@@ -7,7 +7,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import kotlinx.serialization.json.JsonObject
 import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.Entity
@@ -47,7 +46,7 @@ data class EntityEditorSnapshot(
     val title: String = "",
     val typeId: String = "",
     val isPlayer: Boolean = false,
-    val sceneData: CompoundTag = CompoundTag(),
+    val sceneData: ScenePrefab = ScenePrefab.empty(),
     val virtual: List<@Polymorphic Any> = emptyList(),
     val attachedScripts: List<ScriptEditorInfo> = emptyList(),
     val availableScripts: List<String> = emptyList(),
@@ -61,7 +60,7 @@ object EntityEditorService {
     fun snapshot(entity: Entity): EntityEditorSnapshot {
         val files = ScriptRegistry.list()
         val root = entity.sceneObject
-        val sceneData = SceneTreeData.writeNode(root, ComponentProjection.CONFIGURATION)
+        val sceneData = ScenePrefab.branch(root)
 
         return EntityEditorSnapshot(
             entityId = entity.id,

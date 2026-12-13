@@ -45,6 +45,7 @@ internal fun <T : Any> entityExtension(type: KClass<T>, entity: Entity?, scope: 
 interface SceneContext {
     val side: LogicalSide
     val runsLifecycles: Boolean get() = true
+    val mountsSources: Boolean get() = runsLifecycles
     val enforcesCapabilities: Boolean get() = false
     val preserveUnresolvedBindings: Boolean get() = !runsLifecycles
     fun <T : Any> extensionOrNull(type: KClass<T>): T? = null
@@ -213,23 +214,25 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     override fun component(id: UUID): Any? = componentSet.component(id)
 
     init {
-        if (context.runsLifecycles) trackLive(this)
+        if (context.mountsSources) trackLive(this)
     }
 
     override fun attach(
         value: Any,
         id: UUID,
         enabled: Boolean,
-        persistent: Boolean,
-    ): UUID = componentSet.add(value, id, enabled, persistent)
+    ): UUID = componentSet.add(value, id, enabled)
+
+    override fun attachLocal(value: Any, id: UUID, enabled: Boolean): UUID =
+        componentSet.add(value, id, enabled, local = true)
 
     internal fun restoreUnknown(value: Any, id: UUID) = componentSet.restoreUnknown(value, id)
     internal fun unknownComponents(): Map<UUID, Any> = componentSet.unknownComponents()
-    internal fun persistentComponents(): Map<UUID, Any> = componentSet.persistentComponents()
-    override fun setComponent(id: UUID, value: Any, persist: Boolean) = componentSet.set(id, value, persist)
+    override fun isLocal(id: UUID) = componentSet.isLocal(id)
+    override fun setComponent(id: UUID, value: Any) = componentSet.set(id, value)
     override fun componentEnabled(id: UUID): Boolean = componentSet.enabled(id)
-    override fun setComponentEnabled(id: UUID, enabled: Boolean, persist: Boolean) =
-        componentSet.setEnabled(id, enabled, persist)
+    override fun setComponentEnabled(id: UUID, enabled: Boolean) =
+        componentSet.setEnabled(id, enabled)
 
     override fun detach(id: UUID): Boolean = componentSet.remove(id)
 

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
+import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtIo
 import net.minecraft.network.chat.Component
@@ -233,11 +234,18 @@ class VfxNativeAuthoringTest {
                 )
                 assertTrue(clip.nodes.any { it.property == NodeTrackProperty.POSITION })
                 assertEquals(target.address, reopened.root.scene.resolve(target.address)?.address)
-                val runtime = assertNotNull(reopened.root.scene.vfxEffects)
-                runtime.update(0.2f)
-                val draws = VfxDrawList()
-                runtime.collect(draws, Matrix4f())
-                assertEquals(BuiltInMeshIds.CUBE, draws.meshes.single().geometry.id)
+                assertNull(reopened.root.scene.vfxEffects)
+                val preview = VfxPreviewState()
+                try {
+                    preview.sync(reopened, "editor:native")
+                    val runtime = assertNotNull(preview.runtime)
+                    runtime.update(0.2f)
+                    val draws = VfxDrawList()
+                    runtime.collect(draws, Matrix4f())
+                    assertEquals(BuiltInMeshIds.CUBE, draws.meshes.single().geometry.id)
+                } finally {
+                    preview.close()
+                }
             }
         }
     }
@@ -272,7 +280,7 @@ class VfxNativeAuthoringTest {
             Scene(replicaContext).use { replicaScene ->
                 val replica = replicaScene.create("world")
                 replica.importChild("bone")
-                SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
+                SceneFieldSync().baseline(root).applyTo(replica)
                 val actual = assertNotNull(replicaScene.resolve(placed.address))
                 assertEquals(
                     SceneComponentData.encode(assertNotNull(VfxBranch.surfaceSpec(assertNotNull(placed.findNamed("plane")))), true),
@@ -706,7 +714,7 @@ class VfxNativeAuthoringTest {
             val marker = group.children.last()
             val initialChildrenCount = group.children.size
             var saveEvents = 0
-            scene.onChanged.register { if (it.persistent) saveEvents++ }
+            scene.onChanged.register { if (it.replicate) saveEvents++ }
             val system = assertNotNull(scene.vfxEffects)
 
             system.updatePreview(0.2f)
@@ -790,8 +798,13 @@ class VfxNativeAuthoringTest {
             document.root.scene.onChanged.register { documentEvents++ }
             assertTrue(preview.sync(document, "editor:native"))
             val runtime = assertNotNull(preview.runtime)
-            assertNotNull(preview.node(address))
-            assertTrue(preview.node(address) !== plane)
+            val displayed = assertNotNull(preview.node(address))
+            assertNotSame(plane.scene, displayed.scene)
+            val authored = document.encode()
+            val temporary = displayed.create("preview-only").attachLocal(Mesh())
+            assertNull(plane.component(temporary))
+            assertContentEquals(authored, document.encode())
+            assertNull(plane.child("preview-only"))
             preview.advanceBy(0.25f)
             preview.seek(0.5f)
             assertEquals(0, documentEvents)
@@ -799,6 +812,8 @@ class VfxNativeAuthoringTest {
             assertSame(runtime, preview.runtime)
             assertEquals(0.5f, preview.time, 1e-5f)
             preview.close()
+            assertTrue(displayed.scene.isClosed)
+            assertFalse(plane.scene.isClosed)
         }
     }
 

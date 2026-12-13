@@ -77,8 +77,8 @@ class MontageScenePlayerTest {
             val hand = root.create("hand")
             hand.localTransform.translate(1f, 0f, 0f)
             var saveEvents = 0
-            scene.onChanged.register { if (it.persistent) saveEvents++ }
-            val baselineSave = SceneTreeData.write(root, syncOnly = false)
+            scene.onChanged.register { if (it.replicate) saveEvents++ }
+            val baselineSave = ScenePrefab.branch(root)
             val baselinePrefab = ScenePrefab.capture(root)
 
             val pivotId = UUID.randomUUID()
@@ -91,14 +91,14 @@ class MontageScenePlayerTest {
                         PrefabOp.AddNode(
                             parent = handPath,
                             name = "pivot",
-                            pose = SceneTreeData.writePose(TrsTransformF().translate(2f, 0.5f, 0f)),
+                            pose = SceneTransformSerializer.writePose(TrsTransformF().translate(2f, 0.5f, 0f)),
                         ),
                     ),
                     AnimationSceneOp(
                         PrefabOp.AddNode(
                             parent = pivotPath,
                             name = "tip",
-                            pose = SceneTreeData.writePose(TrsTransformF().translate(0f, 1f, 0f)),
+                            pose = SceneTransformSerializer.writePose(TrsTransformF().translate(0f, 1f, 0f)),
                         ),
                     ),
                 ),
@@ -125,7 +125,7 @@ class MontageScenePlayerTest {
             assertNull(root.resolveAddress(SceneAddress.self("hand", "pivot")))
             assertTrue(resolvedPivot.isRemoved)
             assertTrue(resolvedTip.isRemoved)
-            assertEquals(baselineSave, SceneTreeData.write(root, syncOnly = false))
+            assertEquals(baselineSave, ScenePrefab.branch(root))
             assertSamePrefab(baselinePrefab, ScenePrefab.capture(root))
             assertEquals(0, saveEvents)
 
@@ -153,7 +153,7 @@ class MontageScenePlayerTest {
             val root = scene.create("root")
             val hand = root.create("hand")
             var saveEvents = 0
-            scene.onChanged.register { if (it.persistent) saveEvents++ }
+            scene.onChanged.register { if (it.replicate) saveEvents++ }
 
             val handPath = listOf("hand")
             val soundId = UUID.randomUUID()
@@ -226,7 +226,7 @@ class MontageScenePlayerTest {
             val modelHolder = hand.children.single()
             assertEquals(SceneSource("test:models/cup.gltf"), modelHolder.sceneSource)
             assertEquals("test:models/cup.gltf", (modelHolder.component(ModelArmature.COMPONENT_ID) as ModelArmature).model)
-            assertTrue(hand.persistentComponents().isEmpty())
+
 
             player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 3f, weight = 1f)))
             assertTrue(hand.components.isEmpty())
@@ -240,7 +240,7 @@ class MontageScenePlayerTest {
     }
 
     @Test
-    fun `component tracks blend from the current value and leave the last write on stop`() {
+    fun `component tracks blend from rest and restore only the affected fields on stop`() {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("root")
             val hand = root.create("hand")
@@ -253,10 +253,7 @@ class MontageScenePlayerTest {
             hand.attach(savedSound, soundId)
 
             var saveEvents = 0
-            scene.onChanged.register { if (it.persistent) saveEvents++ }
-            val savedBefore = SceneTreeData.write(root, syncOnly = false)
-            val prefabBefore = ScenePrefab.capture(root)
-
+            scene.onChanged.register { if (it.replicate) saveEvents++ }
             val asset = AnimationAsset(
                 duration = 2f,
                 properties = listOf(
@@ -283,31 +280,37 @@ class MontageScenePlayerTest {
             assertEquals(0, saveEvents)
 
             val componentTag = SceneComponentData.write(hand, syncOnly = true)
-            SceneComponentData.apply(hand, componentTag, syncOnly = true)
+            Scene(SceneContext.CLIENT_DATA).use { client ->
+                val mirror = client.create("hand")
+                SceneComponentData.apply(mirror, componentTag, syncOnly = true)
+                assertEquals("0.2", (mirror.component(chainId) as IkChain).weight.source)
+            }
             assertEquals("0.6", (hand.component(chainId) as IkChain).weight.source)
             assertEquals(0, saveEvents)
 
-            val explicitSound = savedSound.edited { playback = SoundPlayback(volume = 0.4f) }
+            val explicitSound = savedSound.edited { playback = SoundPlayback(volume = 0.4f, fadeIn = 1f) }
             hand.setComponent(soundId, explicitSound)
             assertEquals(0.4f, (hand.component(soundId) as Sound).playback.volume, 1e-5f)
             assertEquals(1, saveEvents)
 
             player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 0f, weight = 0.5f)))
-            assertEquals(0.7f, (hand.component(soundId) as Sound).playback.volume, 1e-5f)
+            assertEquals(0.6f, (hand.component(soundId) as Sound).playback.volume, 1e-5f)
 
-            hand.setComponent(chainId, IkChain(bones = 2, weight = AnimationExpression("0.2")), persist = true)
+            hand.setComponent(chainId, IkChain(bones = 2, weight = AnimationExpression("0.2")))
             assertEquals("0.2", (hand.component(chainId) as IkChain).weight.source)
             assertEquals(2, saveEvents)
 
             player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 0f, weight = 0.5f)))
             val liveChain = hand.component(chainId) as IkChain
-            hand.setComponent(chainId, liveChain, persist = true)
+            hand.setComponent(chainId, liveChain)
             assertSame(liveChain, hand.component(chainId))
             assertEquals(2, saveEvents)
 
             player.apply(root, target = null, moments = emptyList())
             assertEquals(liveChain, hand.component(chainId))
-            assertEquals(0.85f, (hand.component(soundId) as Sound).playback.volume, 1e-5f)
+            assertEquals(0.2f, (hand.component(soundId) as Sound).playback.volume, 1e-5f)
+            assertEquals(1f, (hand.component(soundId) as Sound).playback.fadeIn)
+            assertEquals("0.2", liveChain.weight.source)
             assertEquals(2, saveEvents)
         }
     }
@@ -318,8 +321,8 @@ class MontageScenePlayerTest {
             val root = scene.create("root")
             val lamp = root.create("lamp")
             var saveEvents = 0
-            scene.onChanged.register { if (it.persistent) saveEvents++ }
-            val savedBefore = SceneTreeData.write(root, syncOnly = false)
+            scene.onChanged.register { if (it.replicate) saveEvents++ }
+            val savedBefore = ScenePrefab.branch(root)
             val prefabBefore = ScenePrefab.capture(root)
 
             val asset = AnimationAsset(
@@ -358,7 +361,7 @@ class MontageScenePlayerTest {
             assertTrue(lamp.enabled)
             assertFalse(player.isActive)
             assertEquals(0, saveEvents)
-            assertEquals(savedBefore, SceneTreeData.write(root, syncOnly = false))
+            assertEquals(savedBefore, ScenePrefab.branch(root))
             assertSamePrefab(prefabBefore, ScenePrefab.capture(root))
         }
     }
@@ -461,7 +464,7 @@ class MontageScenePlayerTest {
                 val enabledOnly = asset.copy(sceneOps = emptyList(), properties = emptyList())
                 player.apply(mount.sceneRoot, target, listOf(AnimationMoment(enabledOnly, 0f, 1f)))
                 assertFalse(rightNode.enabled)
-                assertEquals(0.9f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
+                assertEquals(0.1f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
                 assertTrue(rightNode.components.values.none { it is Collider })
                 player.clear()
                 assertTrue(rightNode.enabled)
@@ -502,7 +505,7 @@ class MontageScenePlayerTest {
                 driver.update(mount, AnimatorEvaluationContext().apply { time = 0f }, frame = 0L)
 
                 assertEquals(1, hand.components.values.filterIsInstance<Collider>().size)
-                assertTrue(hand.persistentComponents().isEmpty())
+
 
                 driver.animator.remove(layer.id)
                 driver.update(mount, AnimatorEvaluationContext().apply { time = 20f }, frame = 1L)
@@ -539,10 +542,10 @@ class MontageScenePlayerTest {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("target")
             val transitions = mutableListOf<Boolean>()
-            root.attach(object : Component() {
+            root.attachLocal(object : Component() {
                 override fun onEnable() { transitions += true }
                 override fun onDisable() { transitions += false }
-            }, persistent = false)
+            })
             val player = AnimationScenePlayer()
             val clip = AnimationAsset(sceneOps = listOf(AnimationSceneOp(PrefabOp.SetEnabled(emptyList(), false))))
             repeat(3) { player.apply(root, null, listOf(AnimationMoment(clip, 0f, 1f))) }
@@ -580,23 +583,23 @@ class MontageScenePlayerTest {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("root")
             var saveEvents = 0
-            scene.onChanged.register { if (it.persistent) saveEvents++ }
-            val baselineSave = SceneTreeData.write(root, syncOnly = false)
+            scene.onChanged.register { if (it.replicate) saveEvents++ }
+            val baselineSave = ScenePrefab.branch(root)
             val baselinePrefab = ScenePrefab.capture(root)
 
             assertFailsWith<IllegalArgumentException> {
-                root.attach(RuntimeHitbox(1f), persistent = true)
+                root.attach(RuntimeHitbox(1f))
             }
 
-            val id = root.attach(RuntimeHitbox(1.5f), persistent = false)
+            val id = root.attachLocal(RuntimeHitbox(1.5f))
             root.setComponent(id, RuntimeHitbox(2.5f))
             assertEquals(
                 listOf("attach:1.5", "activate:1.5", "suspend:1.5", "remove:1.5", "attach:2.5", "activate:2.5"),
                 events,
             )
             assertEquals(0, saveEvents)
-            assertTrue(root.persistentComponents().isEmpty())
-            assertEquals(baselineSave, SceneTreeData.write(root, syncOnly = false))
+
+            assertEquals(baselineSave, ScenePrefab.branch(root))
             assertSamePrefab(baselinePrefab, ScenePrefab.capture(root))
 
             SceneComponentData.apply(root, SceneComponentData.write(root, syncOnly = true), syncOnly = true)
@@ -629,7 +632,7 @@ class MontageScenePlayerTest {
             ops = listOf(
                 PrefabOp.AddNode(
                     name = "blade_tip",
-                    pose = SceneTreeData.writePose(TrsTransformF().translate(0f, 2f, 0f)),
+                    pose = SceneTransformSerializer.writePose(TrsTransformF().translate(0f, 2f, 0f)),
                 ),
                 PrefabOp.SetComponent(
                     path = listOf("blade_tip"), id = bladeColliderId, component = bladeTag
@@ -655,7 +658,7 @@ class MontageScenePlayerTest {
             val mountId = UUID.randomUUID()
             val modifiedColliderTag =
                 SceneComponentData.encode(originalCollider.edited { offset = Vec3f(2f, 0f, 0f) }, enabled = true)!!
-            val shiftedPropPose = SceneTreeData.writePose(TrsTransformF().translate(5f, 1f, 0f))
+            val shiftedPropPose = SceneTransformSerializer.writePose(TrsTransformF().translate(5f, 1f, 0f))
 
             val asset = AnimationAsset(
                 duration = 3f,
@@ -704,10 +707,10 @@ class MontageScenePlayerTest {
             val reloaded = AnimationFormat.read(AnimationFormat.write(asset))
             assertEquals(asset, reloaded)
 
-            val savedBefore = SceneTreeData.write(root, syncOnly = false)
+            val savedBefore = ScenePrefab.branch(root)
             val prefabBefore = ScenePrefab.capture(root)
             var saveEvents = 0
-            scene.onChanged.register { if (it.persistent) saveEvents++ }
+            scene.onChanged.register { if (it.replicate) saveEvents++ }
 
             val player = AnimationScenePlayer()
 
@@ -738,7 +741,7 @@ class MontageScenePlayerTest {
             assertTrue(hand.componentEnabled(soundId))
             assertTrue(prop.enabled)
             assertEquals(0, saveEvents)
-            assertEquals(savedBefore, SceneTreeData.write(root, syncOnly = false))
+            assertEquals(savedBefore, ScenePrefab.branch(root))
             assertSamePrefab(prefabBefore, ScenePrefab.capture(root))
         }
     }

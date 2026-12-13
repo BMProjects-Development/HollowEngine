@@ -45,7 +45,7 @@ class SceneRigGeneratorTest {
                 val owner = scene.create("owner")
                 val instance = ModelSceneInstance.create(owner, "model", model)
                 val meshNode = instance.poseNodes.single { it.poseName == "mesh" }
-                meshNode.attach(MeshComponent(MeshSource.Asset(assetId, "mesh", 0)), persistent = false)
+                meshNode.attachLocal(MeshComponent(MeshSource.Asset(assetId, "mesh", 0)))
 
                 val generated = ColliderSceneGenerator.generate(owner)
                 val armCollider = generated.single { it.target.poseName == "arm" }.value as Collider
@@ -75,25 +75,25 @@ class SceneRigGeneratorTest {
             Scene(object : SceneContext { override val side = LogicalSide.SERVER }).use { scene ->
                 val root = scene.create("root")
                 val cubeNode = root.create("crate").apply {
-                    attach(MeshComponent(MeshSource.Procedural(BuiltInMeshIds.CUBE.toString())), persistent = false)
+                    attachLocal(MeshComponent(MeshSource.Procedural(BuiltInMeshIds.CUBE.toString())))
                 }
                 val sphereNode = root.create("orb").apply {
-                    attach(MeshComponent(MeshSource.Procedural(BuiltInMeshIds.SPHERE.toString())), persistent = false)
+                    attachLocal(MeshComponent(MeshSource.Procedural(BuiltInMeshIds.SPHERE.toString())))
                 }
                 val disabledMeshNode = root.create("hidden").apply {
-                    val meshId = attach(MeshComponent(MeshSource.Procedural(BuiltInMeshIds.CUBE.toString())), persistent = false)
+                    val meshId = attachLocal(MeshComponent(MeshSource.Procedural(BuiltInMeshIds.CUBE.toString())))
                     setComponentEnabled(meshId, false)
                 }
                 val alreadyCovered = root.create("covered").apply {
-                    attach(MeshComponent(MeshSource.Procedural(BuiltInMeshIds.CUBE.toString())), persistent = false)
-                    attach(Collider(id = "crate"), persistent = false)
+                    attachLocal(MeshComponent(MeshSource.Procedural(BuiltInMeshIds.CUBE.toString())))
+                    attachLocal(Collider(id = "crate"))
                 }
 
                 val modelHolder = root.create("prop")
                 val instance = ModelSceneInstance.create(modelHolder, "arm_prop", assetModel)
                 val armNode = instance.poseNodes.single { it.poseName == "arm" }
                 val childMeshNode = instance.poseNodes.single { it.poseName == "mesh" }
-                childMeshNode.attach(MeshComponent(MeshSource.Asset("test:arm_prop.glb", "mesh", 0)), persistent = false)
+                childMeshNode.attachLocal(MeshComponent(MeshSource.Asset("test:arm_prop.glb", "mesh", 0)))
 
                 val generated = ColliderSceneGenerator.generate(root).associateBy { it.target }
                 assertEquals(setOf(cubeNode, sphereNode, armNode), generated.keys)

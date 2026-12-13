@@ -45,7 +45,7 @@ import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
-import ru.hollowhorizon.hollowengine.common.scene.SceneTreeData
+import ru.hollowhorizon.hollowengine.common.scene.SceneTransformSerializer
 import ru.hollowhorizon.hollowengine.common.scene.applyTo
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
@@ -781,7 +781,7 @@ object TransformGizmoEditor {
         val root = host.sceneObjectOrNull ?: return
         if (SceneConstraintSolver.hasEffectiveConstraint(root)) return
         val normalized = pose.copyValidatedPoseTo(TrsTransformF()) ?: return
-        val edit = SceneEdit.Pose(root.address, root.editPoseData(), SceneTreeData.writePose(normalized))
+        val edit = SceneEdit.Pose(root.address, root.editPoseData(), SceneTransformSerializer.writePose(normalized))
         if (!runCatching { edit.applyTo(root, syncOnly = true) }.getOrDefault(false)) return
         entry.lastAppliedTransform = normalized
         val sequence = AttachmentRegistry.attachments(host).nextSceneEditSequence()

@@ -91,10 +91,8 @@ class IkTests {
 
         val goal = Vec3f(0.3f, -1.5f, 0.4f)
         val step = hip.scene.create("step").apply { localTransform.translate(goal.x, goal.y, goal.z) }
-        nodes.getValue("foot").attach(
-            IkChain(target = step.address, weight = AnimationExpression.ONE),
-            persistent = false,
-        )
+        nodes.getValue("foot").attachLocal(
+            IkChain(target = step.address, weight = AnimationExpression.ONE))
         applyRigConstraintsToPose(hip.walkPoseNodes(), AnimatorEvaluationContext())
 
         assertClose(goal, nodes.getValue("foot").modelMatrix().getTranslation(), tolerance = 1e-3f)
@@ -112,7 +110,7 @@ class IkTests {
                 localTransform.translate(0.5f, -0.5f, 0f)
             }
             val toe = model.findNode("toe")!!
-            toe.attach(IkChain(bones = 2, target = spot.address), persistent = false)
+            toe.attachLocal(IkChain(bones = 2, target = spot.address))
             val nodes = model.nodes.flatMap { it.walkPoseNodes() }
             val names = nodes.map { it.poseName }
             assertEquals(setOf("leg", "foot", "toe"), names.toSet())
@@ -130,10 +128,8 @@ class IkTests {
             return renderModelNode(definition(0, "hip", Vec3f.ZERO, knee)).also { hip ->
                 hip.localTransform.translation.set(Vec3f(0f, -0.3f, 0f))
                 hip.localTransform.markDirty()
-                hip.walkPoseNodes().single { it.poseName == "foot" }.attach(
-                    IkChain(ground = true),
-                    persistent = false,
-                )
+                hip.walkPoseNodes().single { it.poseName == "foot" }.attachLocal(
+                    IkChain(ground = true))
             }
         }
 
@@ -159,7 +155,7 @@ class IkTests {
         }
         val pole = hip.scene.create("front").apply { localTransform.translate(0f, -1f, 3f) }
         val nodes = hip.walkPoseNodes().associateBy { it.poseName }
-        nodes.getValue("foot").attach(IkChain(ground = true, pole = pole.address), persistent = false)
+        nodes.getValue("foot").attachLocal(IkChain(ground = true, pole = pole.address))
         applyRigConstraintsToPose(hip.walkPoseNodes(), AnimatorEvaluationContext(), RigGroundingState())
 
         val placedFoot = nodes.getValue("foot").modelMatrix().getTranslation()

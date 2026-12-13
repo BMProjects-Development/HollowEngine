@@ -224,7 +224,7 @@ class SceneReloadAndCleanupTest {
     }
 
     @Test
-    fun `reloadSceneSource with missing asset does not duplicate unresolved overrides in SceneTreeData`() {
+    fun `reloadSceneSource with missing asset does not duplicate unresolved overrides in captured prefabs`() {
         val baseId = "$namespace:disappearing_base".rl
         stored[baseId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Bone")))
 
@@ -239,8 +239,8 @@ class SceneReloadAndCleanupTest {
             Scene.reloadAll(LogicalSide.SERVER)
 
             assertNull(root.unresolvedOps)
-            val saved = SceneTreeData.write(root, syncOnly = false)
-            assertEquals(1, saved.getList("ops", 10).size)
+            val saved = ScenePrefab.branch(root)
+            assertEquals(1, saved.ops.size)
         }
     }
 
@@ -273,10 +273,10 @@ class SceneReloadAndCleanupTest {
             ),
         )) as CompoundTag
 
-        // Before resources load, cleanup is not auto-run by SceneTreeData.apply, and editor scenes keep unresolved data.
+        // Before resources load, cleanup is not auto-run by prefab restoration, and editor scenes keep unresolved data.
         Scene(ClientSceneContext(preserveUnresolvedBindings = true)).use { editorScene ->
             val editorRoot = editorScene.create("editor")
-            SceneTreeData.apply(editorRoot, snapshotWithInvalid, syncOnly = false)
+            PrefabOverrides.replace(editorRoot, ScenePrefab.readTag(snapshotWithInvalid))
             assertNotNull(editorRoot.component(unknownCompId))
             assertTrue(SceneComponentData.isUnknown(editorRoot.component(unknownCompId)!!))
 
@@ -292,7 +292,7 @@ class SceneReloadAndCleanupTest {
 
         Scene(ClientSceneContext()).use { liveScene ->
             val root = liveScene.create("live")
-            SceneTreeData.apply(root, snapshotWithInvalid, syncOnly = false)
+            PrefabOverrides.replace(root, ScenePrefab.readTag(snapshotWithInvalid))
             // Keep an orphan unresolved override + a pending model override + a missing addon prefab override.
             val orphan = root.create("orphan")
             orphan.unresolvedOps = listOf(
@@ -333,9 +333,9 @@ class SceneReloadAndCleanupTest {
                 assertNotNull(missingAddonPrefabNode.unresolvedOps)
 
                 // Saving and reloading without the addon preserves unknown component payloads and missing-prefab overrides.
-                val resaved = SceneTreeData.write(root, syncOnly = false)
+                val resaved = ScenePrefab.branch(root)
                 val reloaded = liveScene.create("reloaded_after_save")
-                SceneTreeData.apply(reloaded, resaved, syncOnly = false)
+                PrefabOverrides.replace(reloaded, resaved)
                 assertNotNull(reloaded.component(unknownCompId))
                 assertTrue(SceneComponentData.isUnknown(reloaded.component(unknownCompId)!!))
 
@@ -354,7 +354,7 @@ class SceneReloadAndCleanupTest {
 
             // Once resources are loaded, applying entity NBT with missing addon components preserves them while pruning stale defaults.
             val lateSpawn = liveScene.create("late_spawn")
-            SceneTreeData.apply(lateSpawn, snapshotWithInvalid, syncOnly = false)
+            PrefabOverrides.replace(lateSpawn, ScenePrefab.readTag(snapshotWithInvalid))
             assertNotNull(lateSpawn.component(unknownCompId))
             assertTrue(SceneComponentData.isUnknown(lateSpawn.component(unknownCompId)!!))
             assertNull(lateSpawn.removedDefaults)
@@ -492,7 +492,7 @@ class SceneReloadAndCleanupTest {
             )
 
             assertFailsWith<IllegalStateException> {
-                SceneTreeData.applyDeferredOverrides(root, syncOnly = false)
+                PrefabOverrides.applyDeferredOverrides(root, syncOnly = false)
             }
 
             // First was applied and removed from pending; Second and Third must still be preserved.
@@ -503,7 +503,7 @@ class SceneReloadAndCleanupTest {
 
             // Clearing the failure allows retrying cleanup / applyDeferredOverrides to apply Second & Third cleanly.
             shouldThrowOnSecond = false
-            SceneTreeData.applyDeferredOverrides(root, syncOnly = false)
+            PrefabOverrides.applyDeferredOverrides(root, syncOnly = false)
             assertNull(root.unresolvedOps)
             assertFalse(second.enabled)
             assertNote("two", second.component(noteId))

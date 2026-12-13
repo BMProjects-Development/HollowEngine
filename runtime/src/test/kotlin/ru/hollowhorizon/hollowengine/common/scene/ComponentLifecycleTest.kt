@@ -16,19 +16,19 @@ class ComponentLifecycleTest {
         Scene(SceneContext.SERVER).use { scene ->
             val owner = scene.create("entity")
             val probe = Probe()
-            val id = owner.attach(probe, enabled = false, persistent = false)
+            val id = owner.attachLocal(probe, enabled = false)
             assertEquals(listOf("awake"), probe.calls)
             assertSame(owner, probe.owner)
             assertEquals(id, probe.componentId)
             owner.setComponentEnabled(id, true)
-            assertFailsWith<IllegalStateException> { scene.create("other").attach(probe, persistent = false) }
+            assertFailsWith<IllegalStateException> { scene.create("other").attachLocal(probe) }
             assertTrue(probe.isActive)
             owner.enabled = false
             owner.enabled = true
             owner.detach(id)
             assertFalse(probe.isActive)
             assertEquals(listOf("awake", "enable", "disable", "enable", "disable", "destroy"), probe.calls)
-            assertFailsWith<IllegalStateException> { owner.attach(probe, persistent = false) }
+            assertFailsWith<IllegalStateException> { owner.attachLocal(probe) }
         }
     }
 }

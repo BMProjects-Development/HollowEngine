@@ -28,7 +28,8 @@ import java.util.UUID
  * Resetting an override simply deletes its entry from [ops] without diffing snapshots at save time.
  */
 @Serializable
-class ScenePrefab private constructor(
+@ConsistentCopyVisibility
+data class ScenePrefab private constructor(
     val base: String? = null,
     val ops: List<PrefabOp> = emptyList(),
     @Transient
@@ -81,6 +82,22 @@ class ScenePrefab private constructor(
         }
     }
 
+    private fun PrefabOp.isPlacement() =
+        (this is PrefabOp.SetPose || this is PrefabOp.SetEnabled) && targetPath.isEmpty()
+
+    internal fun placed(pose: TrsTransformF?, enabled: Boolean): ScenePrefab = withOps(buildList {
+        pose?.takeUnless { it.hasIdentityPose() }?.let { add(PrefabOp.SetPose(emptyList(), SceneTransformSerializer.writePose(it))) }
+        if (!enabled) add(PrefabOp.SetEnabled(emptyList(), false))
+        ops.filterNotTo(this) { it.isPlacement() }
+    })
+
+    internal fun insertOps(parent: List<String>, name: String): List<PrefabOp> = buildList {
+        val pose = placements.poses[emptyList()]?.let(SceneTransformSerializer::writePose)
+        add(PrefabOp.AddNode(parent, name, pose, placements.switches[emptyList()] ?: true, base))
+        val prefix = parent + name
+        for (op in ops) if (!op.isPlacement()) add(op.replacePathPrefix(emptyList(), prefix))
+    }
+
     internal fun insertion(owner: SceneObject, preferredName: String): SceneEdit.Branch {
         var name = preferredName
         var suffix = 2
@@ -88,7 +105,7 @@ class ScenePrefab private constructor(
         val branch = Scene(SceneContext.data(owner.scene.context.side)).use { scene ->
             val root = scene.create(name)
             applyTo(root)
-            SceneTreeData.writeNode(root, ComponentProjection.CONFIGURATION)
+            branch(root)
         }
         return SceneEdit.Branch(owner.address, name, null, branch)
     }
@@ -162,34 +179,23 @@ class ScenePrefab private constructor(
         fun capture(owner: SceneObject): ScenePrefab {
             check(!owner.isRemoved && !owner.scene.isClosed) { "Cannot capture a removed scene object" }
             val baseLocation = owner.sceneSource?.location
-            val ops = SceneTreeData.captureOps(
-                owner = owner,
-                includePendingSourceOps = true,
-            )
+            val ops = PrefabOverrides.captureOps(owner)
             return ScenePrefab(baseLocation, SceneAddressRewriter.normalizeInternalAddresses(owner, ops))
         }
 
-        internal fun insert(parent: SceneObject, name: String, data: CompoundTag, syncOnly: Boolean) = parent.scene.loadComponents {
-            val payload = SceneTreeData.readPayload(data)
-            val resolvedName = payload.name.orEmpty().ifBlank { name }
-            requireUniqueName(parent.children, resolvedName)
-            val rootSource = payload.base
-            val ops = ArrayList<PrefabOp>(1 + payload.ops.size)
-            val poseTag = payload.pose?.let(SceneTreeData::writePose)
-            val enabled = payload.enabled ?: true
-            ops += PrefabOp.AddNode(
-                name = resolvedName,
-                pose = poseTag,
-                enabled = enabled,
-                source = rootSource?.location,
-            )
-            payload.ops.mapTo(ops) { it.replacePathPrefix(emptyList(), listOf(resolvedName)) }
+        internal fun branch(root: SceneObject, projection: ComponentProjection = ComponentProjection.CONFIGURATION): ScenePrefab =
+            of(root.sceneSource?.location, PrefabOverrides.captureOps(root, projection))
+                .placed(root.localTransform, root.enabled)
+
+        internal fun insert(parent: SceneObject, name: String, prefab: ScenePrefab, syncOnly: Boolean) = parent.scene.loadComponents {
+            requireUniqueName(parent.children, name)
+            val ops = prefab.insertOps(emptyList(), name)
             Application(
-                anchor = parent.address.child(resolvedName),
+                anchor = parent.address.child(name),
                 scene = parent.scene,
                 syncOnly = syncOnly,
-                remapSelf = rootSource == null,
-            ).applyOps(parent, ops, createdRootPath = listOf(resolvedName))
+                remapSelf = prefab.base == null,
+            ).applyOps(parent, ops, createdRootPath = listOf(name))
         }
     }
 
@@ -279,7 +285,7 @@ class ScenePrefab private constructor(
                                     rollback.addFirst(created::remove)
                                 }
                                 op.pose?.let { raw ->
-                                    val pose = requireNotNull(SceneTreeData.readPose(raw)) { "Invalid prefab pose" }
+                                    val pose = requireNotNull(SceneTransformSerializer.readPose(raw)) { "Invalid prefab pose" }
                                     val previousPose = TrsTransformF().set(node.localTransform)
                                     rollback.addFirst {
                                         node.localTransform.set(previousPose)
@@ -300,7 +306,7 @@ class ScenePrefab private constructor(
 
                             is PrefabOp.SetPose -> {
                                 val node = lookupOverrideTarget(op.path, "SetPose") ?: continue
-                                val pose = requireNotNull(SceneTreeData.readPose(op.pose)) { "Invalid prefab pose" }
+                                val pose = requireNotNull(SceneTransformSerializer.readPose(op.pose)) { "Invalid prefab pose" }
                                 val previousPose = TrsTransformF().set(node.localTransform)
                                 rollback.addFirst {
                                     node.localTransform.set(previousPose)

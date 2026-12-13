@@ -43,7 +43,7 @@ class SceneSyncGuardTest {
         assertNull(guard.receiveSync(externalSnapshot, revision = 4))
 
         val applied = assertNotNull(guard.acknowledge(seq1, serverRevision = 2))
-        assertEquals("script_override", applied.tree!!.getString("value"))
+        assertEquals("script_override", applied.nodes!!.single().path.single())
     }
 
     @Test
@@ -75,7 +75,7 @@ class SceneSyncGuardTest {
             assertNull(guard.tick())
         }
         val flushed = assertNotNull(guard.tick())
-        assertEquals("server", flushed.tree!!.getString("value"))
+        assertEquals("server", flushed.nodes!!.single().path.single())
         assertFalse(guard.inFlight)
     }
 
@@ -96,5 +96,5 @@ class SceneSyncGuardTest {
         assertNull(guard.receiveSync(tag("late"), 3))
     }
 
-    private fun tag(value: String): SceneSyncUpdate = SceneSyncUpdate(CompoundTag().apply { putString("value", value) })
+    private fun tag(value: String): SceneSyncUpdate = SceneSyncUpdate(listOf(SceneNodeSync(listOf(value))))
 }

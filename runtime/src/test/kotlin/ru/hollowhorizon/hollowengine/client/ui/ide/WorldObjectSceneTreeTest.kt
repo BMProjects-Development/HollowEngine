@@ -585,7 +585,7 @@ class WorldObjectSceneTreeTest {
                     PrefabOp.AddNode(name = "Mount"),
                     PrefabOp.SetPose(
                         listOf("MissingNode"),
-                        SceneTreeData.writePose(prefabDoc.root.localTransform)
+                        SceneTransformSerializer.writePose(prefabDoc.root.localTransform)
                     ),
                 ),
             )

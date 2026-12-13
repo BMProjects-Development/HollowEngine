@@ -19,7 +19,7 @@ internal object SceneWorldData {
         return CompoundTag().apply {
             if (variant != null) putString("variant", variant.id)
             else putString("prefab", requireNotNull(source).location)
-            root.localTransform.takeUnless { it.hasIdentityPose() }?.let { put("pose", SceneTreeData.writePose(it)) }
+            root.localTransform.takeUnless { it.hasIdentityPose() }?.let { put("pose", SceneTransformSerializer.writePose(it)) }
             if (!root.enabled) putBoolean("enabled", false)
             if (state != null && !state.isEmpty) put("state", state)
         }
@@ -54,7 +54,7 @@ internal object SceneWorldData {
     fun apply(root: SceneObject, tag: CompoundTag) {
         validate(tag)
         val variant = if (tag.contains("variant")) SceneWorldVariant.read(tag.getString("variant")) else null
-        val pose = if (tag.contains("pose")) requireNotNull(SceneTreeData.readPose(tag.getCompound("pose"))) else null
+        val pose = if (tag.contains("pose")) requireNotNull(SceneTransformSerializer.readPose(tag.getCompound("pose"))) else null
         val state = root.scene.extension(::SceneWorldState)
         root.scene.loadComponents {
             state.load(root, tag.getCompound("state"))

@@ -6,7 +6,6 @@ import androidx.compose.runtime.setValue
 import ru.hollowhorizon.hollowengine.client.history.SnapshotStep
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
-import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -27,7 +26,7 @@ class HollowIdeVfxDocument private constructor(
     private val ownsDocument: Boolean,
 ) : HollowIdeFileDocument, UndoOwner {
     constructor(bytes: ByteArray) : this(
-        HollowIdePrefabDocument(byteArrayOf(), ClientSceneContext(preserveUnresolvedBindings = true)),
+        HollowIdePrefabDocument(byteArrayOf()),
         ownsDocument = true,
     ) {
         load(bytes)

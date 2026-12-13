@@ -99,6 +99,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
     val hasLivePreview = state.hasLivePreview
 
     LaunchedEffect(file.path) {
+        state.preview.sync(vfxDocument, file.path)
         state.animations.refreshOptions()
         if (isVfxFile && state.animations.activeOption == null && state.animations.options.isNotEmpty()) {
             state.animations.select(state.animations.options.first())
@@ -139,8 +140,8 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
                 state.frameIfNeeded()
                 val activeSession = state.animations.session
                 val activePlaying = activeSession?.timeline?.isPlaying ?: state.isPlaying
+                state.preview.sync(vfxDocument, file.path)
                 if (state.hasLivePreview) {
-                    state.preview.sync(vfxDocument, file.path)
                     state.playbackPreview.values.let { if (state.preview.data !== it) state.preview.data = it }
                     val delta = state.preview.deltaSinceLastFrame(frameNanos)
                     state.animations.stepPreview(delta)
@@ -410,9 +411,9 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
                     activeSession.isBoneAnimated(nodeAddress) ||
                     activeSession.hasHeldBone(nodeAddress)
                 if (drivenByTimeline) {
-                    val displayRoot = preview.displayRoot(state.root)
-                    val displayNode = displayRoot.resolveRelative(relPath) ?: selectedNode
-                    AnimationBoneGizmoTarget(activeSession, displayNode, nodeAddress)
+                    preview.previewRoot?.resolveRelative(relPath)?.let {
+                        AnimationBoneGizmoTarget(activeSession, it, nodeAddress)
+                    }
                 } else {
                     SceneObjectGizmoTarget(prefabDoc, selectedNode)
                 }
@@ -510,7 +511,7 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
                 val dx = event.localX - pressX
                 val dy = event.localY - pressY
                 if (dx * dx + dy * dy <= BONE_PICK_DRAG_THRESHOLD_SQ) {
-                    val displayRoot = if (hasLivePreview) preview.displayRoot(state.root) else state.root
+                    val displayRoot = preview.previewRoot ?: return@onRelease
                     val hits = preview.viewport.bonesAt(displayRoot, event.localX, event.localY)
                     val picked = if (hits.isEmpty()) {
                         null
@@ -548,8 +549,7 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
             event.consume()
         }
             .drawBehind(key = "${preview.revision}-$sceneChanges-$hasLivePreview-${preview.showSkeleton}-${preview.showColliders}-${state.animations.document?.revision}-${activeSession?.timeline?.currentTime}-${session.drawRevision}") {
-                val displayRoot = if (hasLivePreview) preview.displayRoot(state.root) else state.root
-                preview.drawScene(this, displayRoot, externalVfxUpdate = hasLivePreview)
+                preview.previewRoot?.let { preview.drawScene(this, it, externalVfxUpdate = hasLivePreview) }
             },
     ) {
         Box(

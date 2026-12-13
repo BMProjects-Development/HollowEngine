@@ -22,8 +22,8 @@ internal class WorldSceneUndo {
         val worldObject: UUID,
         val parent: SceneAddress,
         val childName: String,
-        val visible: CompoundTag,
-        val full: CompoundTag,
+        val visible: ScenePrefab,
+        val full: ScenePrefab,
         val authored: ScenePrefab?,
     ) : UndoRecord
 
@@ -71,9 +71,9 @@ internal class WorldSceneUndo {
             val saved = records[operation] as? RemovedBranch ?: return false
             if (saved.worldObject != entityUuid || saved.parent != edit.target || saved.childName != edit.name || saved.visible != edit.after || edit.before != null) return false
             val restored = saved.authored?.let { prefab ->
-                val data = SceneTreeData.readPayload(saved.full)
-                val tag = SceneTreeData.branchTag(data.name.orEmpty(), prefab.base, data.enabled ?: true, data.pose, prefab.ops)
-                val doc = PrefabOpEditor.applySceneEdit(SceneWorldVariant.authored(root), root, edit.copy(after = tag))
+                val placement = saved.full.placements
+                val branch = prefab.placed(placement.poses[emptyList()], placement.switches[emptyList()] ?: true)
+                val doc = PrefabOpEditor.applySceneEdit(SceneWorldVariant.authored(root), root, edit.copy(after = branch))
                 SceneWorldVariant.publish(doc)
             }
             if (!edit.copy(after = saved.full).applyTo(root)) return false
@@ -87,7 +87,7 @@ internal class WorldSceneUndo {
         val parent = root.resolveEditTarget(edit.target) ?: return false
         val child = parent.child(edit.name)?.takeUnless { it.isImported } ?: return false
         if (child.editBranchData(syncOnly = true) != visible) return false
-        val full = SceneTreeData.writeNode(child, ComponentProjection.TRANSFER)
+        val full = ScenePrefab.branch(child, ComponentProjection.TRANSFER)
         val authored = SceneWorldVariant.branch(root, child)
         try {
             child.remove()

@@ -4,8 +4,8 @@ import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedData
 import ru.hollowhorizon.hollowengine.api.schema.detached
+import ru.hollowhorizon.hollowengine.api.schema.setLocal
 import ru.hollowhorizon.hollowengine.common.scene.Component
-import ru.hollowhorizon.hollowengine.common.scene.ComponentBinding
 import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
 import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
 import ru.hollowhorizon.hollowengine.common.animation.PropertyAnimationTrack
@@ -116,7 +116,7 @@ object ComponentFields {
     fun read(spec: Any, property: String): FloatArray? = numbers(at(spec, fieldName(spec, property).split('.')))
 
     /** Immutable configuration rebuilds only the addressed branch. Live fields use the generated setter. */
-    private fun replace(node: Any?, keys: List<String>, depth: Int, value: Any?, binding: ComponentBinding? = null): Any? {
+    private fun replace(node: Any?, keys: List<String>, depth: Int, value: Any?): Any? {
         if (depth == keys.size) return value
         val key = keys[depth]
         return when (node) {
@@ -126,8 +126,7 @@ object ComponentFields {
                 val next = replace(old, keys, depth + 1, value)
                 if (old == next) node
                 else if (node is GeneratedData) node.heCopy { if (it == index) next else node.heRead(it) }
-                else if (binding != null) node.also { binding.writeAnimated(index, next) }
-                else node.also { it.heAssign(index, next) }
+                else node.also { it.setLocal(index, next) }
             }
             is List<*> -> {
                 val index = key.toIntOrNull()?.takeIf { it in node.indices } ?: return node
@@ -138,18 +137,36 @@ object ComponentFields {
         }
     }
 
+    internal fun restoreNested(initial: Any, current: Any, paths: Collection<String>): Any {
+        var result = current
+        for (path in paths) {
+            val keys = path.split('.')
+            val original = at(initial, keys) ?: continue
+            result = replace(result, keys, 0, original) ?: continue
+        }
+        return result
+    }
+
     private fun preview(spec: Any): Any = if (spec is Component) spec.cloneConfig() else spec
 
     fun drive(spec: Any, property: String, time: Float, track: PropertyAnimationTrack, weight: Float): Any? =
         applyTrack(preview(spec), property, time, track, weight)
 
-    private fun applyTrack(
+    internal fun applyTrack(
         spec: Any, property: String, time: Float, track: PropertyAnimationTrack, weight: Float,
-        binding: ComponentBinding? = null,
+        initial: ((String) -> Any?)? = null,
     ): Any? {
         if (weight <= 0f) return spec
-        val keys = fieldName(spec, property).split('.')
-        val source = at(spec, keys)
+        val name = fieldName(spec, property)
+        val keys = name.split('.')
+        val current = at(spec, keys) ?: return null
+        if (track.curves.none { it.visible && it.keys.isNotEmpty() }) return spec
+        val base = initial?.invoke(name)
+        val source = when {
+            base == null || weight >= 1f -> current
+            keys.size == 1 -> base
+            else -> at(base, keys.drop(1)) ?: current
+        }
         val v = numbers(source) ?: return null
         var mask = 0
         for (curve in track.curves) {
@@ -159,17 +176,16 @@ object ComponentFields {
             v[i] = if (weight >= 1f) target else v[i] + (target - v[i]) * weight
             mask = mask or (1 shl i)
         }
-        return if (mask == 0) spec else replace(spec, keys, 0, sampled(source, v, mask), binding)
+        return if (mask == 0) spec else replace(spec, keys, 0, sampled(source, v, mask))
     }
 
     fun driveAll(spec: Any, tracks: List<PropertyAnimationTrack>, time: Float, weight: Float): Any =
         if (tracks.isEmpty()) spec else applyTracks(preview(spec), tracks, time, weight)
 
-    internal fun applyTracks(
+    private fun applyTracks(
         spec: Any, tracks: List<PropertyAnimationTrack>, time: Float, weight: Float,
-        binding: ComponentBinding? = null,
     ): Any = tracks.fold(spec) { current, track ->
-        applyTrack(current, track.property, time, track, weight, binding) ?: current
+        applyTrack(current, track.property, time, track, weight) ?: current
     }
 
     fun changed(before: Any, after: Any): List<String> = buildList { diff(before, after, "", this) }

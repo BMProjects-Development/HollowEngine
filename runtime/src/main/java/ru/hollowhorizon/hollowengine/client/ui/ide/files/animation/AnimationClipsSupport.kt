@@ -101,7 +101,7 @@ internal object AnimationClipCatalog {
                     val hasModel =
                         child.hasMountedModel || engine?.modelOf(child) != null || child.sceneSource?.location?.let(
                             ModelPrefabImporter::isModelPath,
-                        ) == true || child.persistentComponents().values.any { it is AnimatorComponent }
+                        ) == true || child.components.values.any { it is AnimatorComponent }
                     if (hasModel) result += childPath
                 }
                 walk(child, childPath)

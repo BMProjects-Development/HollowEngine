@@ -127,7 +127,7 @@ class ScenePoseAndConstraintTest {
             b.attach(ChildOf(target = c.address, positionOffset = Vec3f(1f, 0f, 0f)))
 
             var saveEvents = 0
-            scene.onChanged.register { if (it.persistent) saveEvents++ }
+            scene.onChanged.register { if (it.replicate) saveEvents++ }
 
             val report = SceneConstraintSolver.evaluateScene(scene)
             assertFalse(report.hasCycles)

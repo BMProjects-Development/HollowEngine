@@ -175,7 +175,11 @@ class CompilerPluginAnalysisTest {
                 check(live.state.secret == 5)
 
                 val behavior = Behavior(0.1f, State(4))
-                behavior.factor = 0.9f
+                val factor = behavior[Behavior::factor]
+                check(factor.descriptor.key == "weight")
+                factor.setLocal(0.9f)
+                check(factor.value == 0.9f)
+                check(behavior[Behavior::state].value === behavior.state)
                 check(behavior.state.schema().fields.single().key == "secret")
                 check(behavior.factor == 0.9f)
                 check(behavior.copy().factor == 0.9f)

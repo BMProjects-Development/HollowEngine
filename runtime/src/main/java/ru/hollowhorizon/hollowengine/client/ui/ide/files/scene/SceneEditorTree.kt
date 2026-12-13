@@ -122,7 +122,7 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
 private fun visibleTreeComponents(node: SceneObject, isRoot: Boolean): List<Map.Entry<UUID, Any>> {
     val hasVfxSettings = !isRoot && VfxBranch.settingsBinding(node) != null
     val vfxMeshId = if (hasVfxSettings) VfxBranch.meshBinding(node) else null
-    return node.persistentComponents().entries.filterNot { (id, value) ->
+    return node.components.entries.filterNot { (id, value) ->
         value is ModelArmature || (hasVfxSettings && (value is VfxNodeSpec || id == vfxMeshId)) || ComponentRegistry.ofOrNull(
             value::class
         )?.codec?.descriptor?.let(ComponentLabels::isHidden) == true
@@ -228,7 +228,7 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
         ) {
             val name = generateSequence(1) { it + 1 }.map { "node_$it" }
                 .first { candidate -> node.children.none { it.name == candidate } }
-            val data = CompoundTag().apply { putString("name", name); putBoolean("enabled", true) }
+            val data = ScenePrefab.empty()
             insertBranch(state, node, SceneEdit.Branch(node.address, name, null, data))
         },
     )

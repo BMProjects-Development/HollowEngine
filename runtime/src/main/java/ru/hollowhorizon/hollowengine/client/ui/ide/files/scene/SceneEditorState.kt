@@ -119,7 +119,7 @@ internal class SceneEditorState(
     }
 
     private fun displayNode(address: SceneAddress): SceneObject? =
-        (if (hasLivePreview) preview.node(address) else null) ?: vfxDocument.node(address)
+        preview.node(address)
 
     fun nodeEnabled(node: SceneObject): Boolean {
         if (node.isRemoved) return false
@@ -143,7 +143,8 @@ internal class SceneEditorState(
 
     fun frameIfNeeded() {
         if (isVfxFile || framedRoot === root) return
-        if (preview.frameBounds(root)) framedRoot = root
+        val display = preview.previewRoot ?: return
+        if (preview.frameBounds(display)) framedRoot = root
     }
 
     private inner class EditorGizmoHost(

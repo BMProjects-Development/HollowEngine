@@ -219,8 +219,11 @@ class SceneObject internal constructor(
             ancestor = ancestor.parent
         }
         requireUniqueName(newParent.children, name)
-        unlinkForReconciliation()
-        linkReconciled(newParent, name)
+        checkNotNull(physicalParent).forgetChild(this)
+        physicalParent = newParent
+        parent = newParent
+        newParent.addChild(this)
+        worldTransformCache.markChanged()
         val failures = SceneFailures()
         refreshActivity(failures)
         failures.throwIfAny()
@@ -281,27 +284,27 @@ class SceneObject internal constructor(
     fun targetAddressOf(target: SceneObject): SceneAddress =
         enclosingSourceRoot().selfAddressOf(target) ?: target.address
 
-    override fun attach(value: Any, id: UUID, enabled: Boolean, persistent: Boolean): UUID =
-        componentSet.add(value, id, enabled, persistent).also {
-            if (persistent) clearRemovedDefaultOnAttach(id)
-        }
+    override fun attach(value: Any, id: UUID, enabled: Boolean): UUID =
+        componentSet.add(value, id, enabled).also { clearRemovedDefaultOnAttach(id) }
 
-    override fun setComponent(id: UUID, value: Any, persist: Boolean) = componentSet.set(id, value, persist)
+    override fun attachLocal(value: Any, id: UUID, enabled: Boolean): UUID =
+        componentSet.add(value, id, enabled, local = true)
+
+    override fun setComponent(id: UUID, value: Any) = componentSet.set(id, value)
     override fun componentEnabled(id: UUID): Boolean = componentState?.enabled(id) == true
-    override fun setComponentEnabled(id: UUID, enabled: Boolean, persist: Boolean) =
-        componentSet.setEnabled(id, enabled, persist)
+    override fun setComponentEnabled(id: UUID, enabled: Boolean) =
+        componentSet.setEnabled(id, enabled)
     override fun detach(id: UUID): Boolean = detachInternal(id, recordDefaultRemoval = true)
 
     internal fun detachInternal(id: UUID, recordDefaultRemoval: Boolean): Boolean {
-        val wasPersistent = componentState?.entry(id)?.persistent == true
         if (componentState?.remove(id) != true) return false
-        if (recordDefaultRemoval && wasPersistent) recordDefaultRemovalOnDetach(id)
+        if (recordDefaultRemoval) recordDefaultRemovalOnDetach(id)
         return true
     }
 
     internal fun restoreUnknown(value: Any, id: UUID) = componentSet.restoreUnknown(value, id)
     internal fun unknownComponents(): Map<UUID, Any> = componentState?.unknownComponents() ?: emptyMap()
-    internal fun persistentComponents(): Map<UUID, Any> = componentState?.persistentComponents().orEmpty()
+    override fun isLocal(id: UUID) = componentState?.isLocal(id) == true
     internal fun removeComponentInMutation(id: UUID, failures: SceneFailures) {
         componentState?.removeInMutation(id, failures)
     }
@@ -328,19 +331,22 @@ class SceneObject internal constructor(
         observer?.onActivityChanged(isActive)
     }
 
-    internal fun unlinkForReconciliation() {
-        checkNotNull(physicalParent).forgetChild(this)
+    /** Preserve imported objects and reuse matching children in the order supplied by the source. */
+    internal fun reconcileChildren(names: Set<String>, visit: (SceneObject) -> Unit) {
+        for (child in children.toList()) {
+            if (child.isImported) visit(child)
+            else if (child.name !in names) child.remove()
+        }
+        val ordered = names.map { name ->
+            val child = child(name) ?: create(name)
+            require(!child.isImported) { "Node '$name' conflicts with an imported child" }
+            visit(child)
+            child
+        }
+        orderReconciledChildren(ordered)
     }
 
-    internal fun linkReconciled(newParent: SceneObject, newName: String) {
-        name = newName
-        physicalParent = newParent
-        parent = newParent
-        newParent.addChild(this)
-        worldTransformCache.markChanged()
-    }
-
-    internal fun orderReconciledChildren(ordered: List<SceneObject>) {
+    private fun orderReconciledChildren(ordered: List<SceneObject>) {
         val children = ownChildren ?: return
         if (ordered.size < 2) return
         var next = 0
@@ -393,7 +399,6 @@ class SceneObject internal constructor(
         }
     }
 
-    internal fun removeChildInMutation(failures: SceneFailures) = removeInternal(failures)
 
     internal fun removeInternal(failures: SceneFailures) {
         if (isRemoved) return

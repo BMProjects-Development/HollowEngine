@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
 import kotlinx.serialization.Transient
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
@@ -85,25 +86,31 @@ class SceneEditTest {
             val privateId = hand.attach(ServerOnly(37))
             val add = SceneEdit.Component(hand.address, audioId, null, SceneComponentData.encode(Visible(5), true))
             assertTrue(add.applyTo(root, syncOnly = true))
-            val saved = SceneTreeData.writeNode(root, syncOnly = false)
+            val saved = ScenePrefab.branch(root)
 
             stored.remove(prefabId)
             ScenePrefabs.invalidate(context.side, prefabId)
             Scene(context).use { loading ->
                 val local = loading.create("root")
-                SceneTreeData.apply(local, saved, syncOnly = false)
+                PrefabOverrides.replace(local, saved)
                 assertNull(loading.resolve(hand.address))
-                val synced = SceneTreeData.writeNode(local, syncOnly = true)
+                val synced = SceneFieldSync().baseline(local)
                 Scene(context).use { remote ->
                     val replica = remote.create("root")
-                    SceneTreeData.apply(replica, synced, syncOnly = true)
+                    synced.applyTo(replica)
+                    val updates = SceneFieldSync()
+                    server.onChanged.register { updates.record(it) }
+                    (hand.component(audioId) as Visible).value = 8
+                    val delta = assertNotNull(updates.drain(root))
+                    assertNull(delta.nodes)
+                    delta.applyTo(replica)
                     stored[prefabId] = loadedPrefab
                     replica.children.single().reloadSceneSource()
                     val first = replica.children.single().child("hand")!!
                     val second = replica.children.single().child("hand#2")!!
                     assertTrue(first.components.isEmpty())
                     assertEquals(hand.address, second.address)
-                    assertVisible(5, second.component(audioId))
+                    assertVisible(8, second.component(audioId))
                     assertNull(second.component(privateId))
                 }
                 stored[prefabId] = loadedPrefab
@@ -127,12 +134,12 @@ class SceneEditTest {
                 val effect = root.create("effect")
                 val binding = effect.attach(Visible(5))
                 val replica = client.create("root")
-                SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
+                SceneFieldSync().baseline(root).applyTo(replica)
                 val replicaMount = replica.children.first { it.name == "geometry" }
                 val replicaHand = replicaMount.child("hand")!!
                 assertNotNull(client.resolve(effect.address))
                 assertTrue(SceneEdit.Move(effect.address, root.address, hand.address).applyTo(root, syncOnly = true))
-                SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
+                SceneFieldSync().baseline(root).applyTo(replica)
                 val moved = checkNotNull(client.resolve(effect.address))
                 assertSame(replicaHand, moved.parent)
                 assertVisible(5, moved.component(binding))
@@ -218,7 +225,9 @@ class SceneEditTest {
             child.attach(Visible(1))
             assertFalse(history.applyBranch(entity, root, edit, token, restore = false))
             assertFalse(branch.isRemoved)
-            val accepted = edit.copy(before = branch.editBranchData(syncOnly = true))
+            val updated = edit.copy(before = branch.editBranchData(syncOnly = true))
+            val encoded = NBTFormat.serialize(SceneEdit.serializer(), updated)
+            val accepted = assertIs<SceneEdit.Branch>(NBTFormat.deserialize(SceneEdit.serializer(), encoded))
             child.setComponent(privateBinding, ServerOnly(43))
             assertTrue(history.applyBranch(entity, root, accepted, token, restore = false))
             assertNull(scene.resolve(branchAddress))
@@ -239,11 +248,11 @@ class SceneEditTest {
                 val source = root.create("source")
                 val node = source.create("child")
                 val id = node.attach(Visible(5))
-                SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
+                SceneFieldSync().baseline(root).applyTo(replica)
                 assertNotNull(client.resolve(node.address))
                 val move = SceneEdit.Move(node.address, source.address, destination.address)
                 assertTrue(move.applyTo(root, syncOnly = true))
-                SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
+                SceneFieldSync().baseline(root).applyTo(replica)
                 val remoteChild = checkNotNull(client.resolve(node.address))
                 assertEquals(destination.address, remoteChild.parent?.address)
                 assertVisible(5, remoteChild.component(id))
@@ -264,7 +273,7 @@ class SceneEditTest {
                 val removed = moved.create("removed")
                 val removedAddress = removed.address
                 val replica = client.create("root")
-                SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
+                SceneFieldSync().baseline(root).applyTo(replica)
                 first.rename("temporary")
                 second.rename("first")
                 first.rename("second")
@@ -272,7 +281,7 @@ class SceneEditTest {
                 removed.remove()
                 obsolete.remove()
 
-                SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
+                SceneFieldSync().baseline(root).applyTo(replica)
 
                 val remoteSecond = checkNotNull(replica.child("second"))
                 assertNotNull(replica.child("first"))
@@ -297,7 +306,7 @@ class SceneEditTest {
                 val first = replica.importChild("joint")
                 val second = replica.importChild("joint#2")
 
-                SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
+                SceneFieldSync().baseline(root).applyTo(replica)
                 assertTrue(first.enabled)
                 assertFalse(second.enabled)
                 assertEquals(joint.editPoseData(), second.editPoseData())
@@ -306,7 +315,7 @@ class SceneEditTest {
                 joint.detach(component)
                 joint.enabled = true
                 joint.localTransform.set(joint.baseTransform())
-                SceneTreeData.apply(replica, SceneTreeData.writeNode(root, syncOnly = true), syncOnly = true)
+                SceneFieldSync().baseline(root).applyTo(replica)
                 assertTrue(second.enabled)
                 assertNull(second.component(component))
                 assertNull(second.editPoseData())
@@ -318,10 +327,10 @@ class SceneEditTest {
     fun `a file edit cannot merge across the saved state`() {
         HollowIdePrefabDocument(ByteArray(0)).use { document ->
             val root = document.root
-            assertTrue(document.edit(SceneEdit.Branch(root.address, "node", null, CompoundTag().apply { putString("name", "node") })))
+            assertTrue(document.edit(SceneEdit.Branch(root.address, "node", null, ScenePrefab.empty())))
             val node = checkNotNull(root.child("node"))
             fun move(x: Float) = document.edit(
-                SceneEdit.Pose(node.address, node.editPoseData(), SceneTreeData.writePose(TrsTransformF().translate(x, 0f, 0f))),
+                SceneEdit.Pose(node.address, node.editPoseData(), SceneTransformSerializer.writePose(TrsTransformF().translate(x, 0f, 0f))),
                 "pose",
             )
             assertTrue(move(1f))
@@ -339,7 +348,7 @@ class SceneEditTest {
         HollowIdePrefabDocument(ScenePrefab.empty().bytes()).use { document ->
             Scene(context).use { server ->
                 val remote = server.create("prefab")
-                val data = CompoundTag().apply { putString("name", "speaker") }
+                val data = ScenePrefab.empty()
                 val branch = SceneEdit.Branch(document.root.address, "speaker", null, data)
                 assertTrue(document.edit(branch))
                 assertTrue(branch.applyTo(remote, syncOnly = true))
@@ -347,8 +356,8 @@ class SceneEditTest {
                 assertTrue(document.edit(component))
                 assertTrue(component.applyTo(remote, syncOnly = true))
                 assertEquals(
-                    SceneTreeData.write(document.root, syncOnly = true),
-                    SceneTreeData.write(remote, syncOnly = true),
+                    SceneFieldSync().baseline(document.root),
+                    SceneFieldSync().baseline(remote),
                 )
                 assertTrue(document.history.undo())
                 assertTrue(document.history.undo())
@@ -392,16 +401,15 @@ class SceneEditTest {
                     val pose = SceneEdit.Pose(
                         tip1.address,
                         tip1.editPoseData(),
-                        SceneTreeData.writePose(TrsTransformF().translate(4f, 0f, 0f)),
+                        SceneTransformSerializer.writePose(TrsTransformF().translate(4f, 0f, 0f)),
                     )
                     assertTrue(pose.applyTo(firstOwner, syncOnly = false))
                     assertEquals(4f, tip1.localTransform.translation.x)
 
-                    val saved = SceneTreeData.write(firstMount, syncOnly = false)
+                    val saved = ScenePrefab.branch(firstMount)
                     firstInstance.resetPose()
                     assertEquals(1f, tip1.localTransform.translation.x)
-                    assertFalse(saved.contains("children"))
-                    SceneTreeData.apply(firstMount, saved, syncOnly = false)
+                    PrefabOverrides.replace(firstMount, saved)
                     assertFalse(tip1.isRemoved)
                     assertVisible(42, tip1.component(componentId))
                     assertEquals(4f, tip1.localTransform.translation.x)
@@ -419,30 +427,30 @@ class SceneEditTest {
             node.setDefaultComponent(defaultId, Visible(1))
             assertVisible(1, node.component(defaultId))
 
-            val clean = SceneTreeData.write(node, syncOnly = false)
-            assertFalse(clean.contains("ops"))
+            val clean = ScenePrefab.branch(node)
+            assertTrue(clean.ops.isEmpty())
 
             node.setComponent(defaultId, Visible(2))
-            val edited = SceneTreeData.write(node, syncOnly = false)
-            val editedOps = SceneTreeData.readPayload(edited).ops
+            val edited = ScenePrefab.branch(node)
+            val editedOps = edited.ops
             assertTrue(editedOps.any { it is PrefabOp.SetComponent && it.id == defaultId })
 
             node.setComponent(defaultId, Visible(1))
-            assertFalse(SceneTreeData.write(node, syncOnly = false).contains("ops"))
+            assertTrue(ScenePrefab.branch(node).ops.isEmpty())
 
             assertTrue(node.detach(defaultId))
             assertNull(node.component(defaultId))
-            val removed = SceneTreeData.write(node, syncOnly = false)
-            assertTrue(SceneTreeData.readPayload(removed).ops.any { it is PrefabOp.RemoveComponent && it.id == defaultId })
+            val removed = ScenePrefab.branch(node)
+            assertTrue(removed.ops.any { it is PrefabOp.RemoveComponent && it.id == defaultId })
 
             val replica = root.create("replica")
             replica.setDefaultComponent(defaultId, Visible(1))
-            SceneTreeData.apply(replica, removed, syncOnly = false)
+            PrefabOverrides.replace(replica, removed)
             assertNull(replica.component(defaultId))
             replica.setDefaultComponent(defaultId, Visible(1))
             assertNull(replica.component(defaultId))
 
-            SceneTreeData.apply(replica, clean, syncOnly = false)
+            PrefabOverrides.replace(replica, clean)
             assertVisible(1, replica.component(defaultId))
         }
     }
@@ -464,7 +472,7 @@ class SceneEditTest {
             val missing = template.child("missing")!!
             hand.attach(Visible(7), id = bindingId)
             missing.attach(Visible(9), id = bindingId)
-            val savedBranch = SceneTreeData.write(template, syncOnly = false)
+            val savedBranch = ScenePrefab.branch(template)
 
             stored.remove(prefabId)
             ScenePrefabs.invalidate(context.side, prefabId)
@@ -472,11 +480,11 @@ class SceneEditTest {
                 setSceneSource(SceneSource(prefabId.toString()))
             }
             assertFalse(unloadedMount.sourceReady)
-            SceneTreeData.apply(unloadedMount, savedBranch, syncOnly = false)
+            PrefabOverrides.replace(unloadedMount, savedBranch)
             assertNotNull(unloadedMount.unresolvedOps)
 
             val holder = scene.create("holder")
-            SceneTreeData.apply(holder, savedBranch.copy(), syncOnly = false)
+            PrefabOverrides.replace(holder, savedBranch)
             assertEquals(SceneSource(prefabId.toString()), holder.sceneSource)
             assertFalse(holder.sourceReady)
             assertNotNull(holder.unresolvedOps)
@@ -507,13 +515,13 @@ class SceneEditTest {
             })
 
             var saveEvents = 0
-            scene.onChanged.register { if (it.persistent) saveEvents++ }
+            scene.onChanged.register { if (it.replicate) saveEvents++ }
 
             bone.localTransform.set(TrsTransformF().translate(2f, 0f, 0f))
             assertEquals(2f, bone.worldTransform.getTranslation().x)
             assertEquals(0, saveEvents)
 
-            val next = SceneTreeData.writePose(TrsTransformF().translate(0f, 5f, 0f))
+            val next = SceneTransformSerializer.writePose(TrsTransformF().translate(0f, 5f, 0f))
             assertTrue(SceneEdit.Pose(bone.address, bone.editPoseData(), next).applyTo(root))
             assertTrue(saveEvents > 0)
         }

@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.api.Persistent
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.animation.*
+import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -246,11 +247,11 @@ class SceneWorldDataTest {
             assertEquals(6f, counter.opening)
             counter.opening = 4f
             player.apply(root, null, listOf(moment))
-            assertEquals(7f, counter.opening)
+            assertEquals(6f, counter.opening)
             val state = assertNotNull(SceneWorldData.write(root)).getCompound("state")
-            assertEquals(7f, state.getCompound(state.allKeys.single()).getCompound("fields").getFloat("opening"))
+            assertEquals(6f, state.getCompound(state.allKeys.single()).getCompound("fields").getFloat("opening"))
             player.clear()
-            assertEquals(7f, counter.opening)
+            assertEquals(2f, counter.opening)
         }
     }
 
@@ -267,7 +268,7 @@ class SceneWorldDataTest {
             val second = AnimationScenePlayer()
             fun show(player: AnimationScenePlayer, x: Float, enabled: Boolean) {
                 val path = listOf("leaf")
-                val pose = SceneTreeData.writePose(TrsTransformF().translate(x, 0f, 0f))
+                val pose = SceneTransformSerializer.writePose(TrsTransformF().translate(x, 0f, 0f))
                 val asset = AnimationAsset(sceneOps = listOf(
                     AnimationSceneOp(PrefabOp.SetPose(path, pose)),
                     AnimationSceneOp(PrefabOp.SetEnabled(path, enabled)),
@@ -275,6 +276,16 @@ class SceneWorldDataTest {
                 player.apply(root, null, listOf(AnimationMoment(asset, 0f, 1f)))
             }
             show(first, 4f, false)
+            val snapshot = SceneFieldSync().baseline(root)
+            Scene(SceneContext.SERVER).use { other ->
+                val mirror = other.create("door")
+                snapshot.applyTo(mirror)
+                val restored = mirror.children.single()
+                assertTrue(restored.enabled)
+                assertTrue(restored.localTransform.hasIdentityPose())
+            }
+            assertFalse(leaf.enabled)
+            assertEquals(4f, leaf.localTransform.translation.x)
             show(second, 9f, true)
             leaf.localTransform.translation.x = 2f
             leaf.localTransform.markDirty()

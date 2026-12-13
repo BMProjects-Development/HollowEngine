@@ -138,7 +138,7 @@ fun Entity.attachTo(
         }
         ScenePoseEngine.evaluateAll(scenes, force = true)
         if (holder.component(id) !is ChildOf) {
-            holder.attach(ChildOf(target = targetAddress), id = id, enabled = false, persistent = true)
+            holder.attach(ChildOf(target = targetAddress), id = id, enabled = false)
         }
         val applied = ChildOfKeepPose.applyAttachKeepingPose(holder, id, targetAddress)
         if (applied != null) return id
@@ -151,10 +151,10 @@ fun Entity.attachTo(
         scaleOffset = scaleOffset,
     )
     if (holder.component(id) is ChildOf) {
-        holder.setComponent(id, constraint, persist = true)
-        holder.setComponentEnabled(id, true, persist = true)
+        holder.setComponent(id, constraint)
+        holder.setComponentEnabled(id, true)
     } else {
-        holder.attach(constraint, id = id, enabled = true, persistent = true)
+        holder.attach(constraint, id = id, enabled = true)
     }
     SceneConstraintSolver.evaluate(holder)
     return id
@@ -201,7 +201,7 @@ fun Entity.detachConstraint(
     if (remove) {
         holder.detach(id)
     } else {
-        holder.setComponentEnabled(id, false, persist = true)
+        holder.setComponentEnabled(id, false)
     }
     SceneConstraintSolver.evaluate(holder)
     return true
@@ -281,10 +281,10 @@ fun Entity.setIk(
         end = end,
     )
     if (holder.component(id) is IkChain) {
-        holder.setComponent(id, chain, persist = true)
-        holder.setComponentEnabled(id, true, persist = true)
+        holder.setComponent(id, chain)
+        holder.setComponentEnabled(id, true)
     } else {
-        holder.attach(chain, id = id, enabled = true, persistent = true)
+        holder.attach(chain, id = id, enabled = true)
     }
     return id
 }
@@ -331,7 +331,7 @@ suspend fun Entity.blendIkWeight(
 fun Entity.clearIk(bone: String, id: UUID = defaultIkId(bone), remove: Boolean = true): Boolean {
     val holder = node(bone) ?: return false
     if (holder.component(id) !is IkChain) return false
-    if (remove) holder.detach(id) else holder.setComponentEnabled(id, false, persist = true)
+    if (remove) holder.detach(id) else holder.setComponentEnabled(id, false)
     return true
 }
 

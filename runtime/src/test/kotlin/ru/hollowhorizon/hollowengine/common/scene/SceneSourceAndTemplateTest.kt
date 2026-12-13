@@ -64,7 +64,7 @@ class SceneSourceAndTemplateTest {
         val base = "$namespace:base".rl
         val derived = "$namespace:derived".rl
         fun part(name: String, x: Float) = PrefabOp.AddNode(
-            name = name, pose = SceneTreeData.writePose(TrsTransformF().translate(x, 0f, 0f)), enabled = x > 1f,
+            name = name, pose = SceneTransformSerializer.writePose(TrsTransformF().translate(x, 0f, 0f)), enabled = x > 1f,
         )
         stored[base] = ScenePrefab.of(ops = listOf(part("part", 1f)))
         stored[derived] = ScenePrefab.of(base = base.toString(), ops = listOf(part("part#2", 2f)))
@@ -85,7 +85,7 @@ class SceneSourceAndTemplateTest {
         val path = listOf("holder", "leaf")
         stored[outer] = ScenePrefab.of(ops = listOf(
             PrefabOp.AddNode(name = "holder", source = inner.toString()),
-            PrefabOp.SetPose(path, SceneTreeData.writePose(TrsTransformF().translate(3f, 0f, 0f))),
+            PrefabOp.SetPose(path, SceneTransformSerializer.writePose(TrsTransformF().translate(3f, 0f, 0f))),
             PrefabOp.SetEnabled(path, false),
         ))
         Scene(SceneContext.SERVER).use { scene ->
@@ -162,20 +162,16 @@ class SceneSourceAndTemplateTest {
             assertSame(laser, barrel.children.single())
             assertNotNull(turret.child("scope"))
 
-            // Persisted data stores only the base link and ops, not the prefab's own structure.
-            val tag = SceneTreeData.writeNode(turret, syncOnly = false)
-            assertEquals(turretId.toString(), tag.getString("base"))
-            assertFalse(tag.contains("children"))
-            assertFalse(tag.contains("overrides"))
-            val ops = tag.getList("ops", 10)
-            assertEquals(2, ops.size) // Sound SetComponent on barrel + AddNode laser under barrel
-            tag
+            val branch = ScenePrefab.branch(turret)
+            assertEquals(turretId.toString(), branch.base)
+            assertEquals(2, branch.ops.size)
+            branch
         }
 
         // Loading into a fresh scene restores the mounted prefab AND the instance overrides.
         Scene(SceneContext.SERVER).use { replicaScene ->
             val replica = replicaScene.create("turret_1")
-            SceneTreeData.apply(replica, saved, syncOnly = false)
+            PrefabOverrides.replace(replica, saved)
 
             assertEquals(SceneSource(turretId.toString()), replica.sceneSource)
             val barrel = assertNotNull(replica.child("barrel"))

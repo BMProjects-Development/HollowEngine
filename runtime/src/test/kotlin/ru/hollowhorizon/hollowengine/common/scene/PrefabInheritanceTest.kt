@@ -160,13 +160,13 @@ class PrefabInheritanceTest {
             ops = listOf(
                 PrefabOp.SetComponent(emptyList(), colliderId, encodeComponent(Collider())),
                 PrefabOp.SetComponent(listOf("Arm_R"), noteId, encodeComponent(StyledNote("arm"))),
-                PrefabOp.SetPose(listOf("Arm_R"), SceneTreeData.writePose(TrsTransformF().translate(1f, 0f, 0f))),
+                PrefabOp.SetPose(listOf("Arm_R"), SceneTransformSerializer.writePose(TrsTransformF().translate(1f, 0f, 0f))),
                 PrefabOp.SetEnabled(listOf("Cape"), false),
                 PrefabOp.RemoveComponent(listOf("Cape"), mesh0Id),
                 PrefabOp.AddNode(
                     name = "ArmSocket",
                     source = roboArmLoc,
-                    pose = SceneTreeData.writePose(TrsTransformF().translate(0.5f, 0f, 0f)),
+                    pose = SceneTransformSerializer.writePose(TrsTransformF().translate(0.5f, 0f, 0f)),
                 ),
                 PrefabOp.AddNode(name = "HandSocket_R", source = swordId.toString()),
             ),
@@ -234,7 +234,7 @@ class PrefabInheritanceTest {
                 stored[riggedId] = stored.getValue(riggedId).withOps(
                     stored.getValue(riggedId).ops.map { op ->
                         if (op is PrefabOp.SetPose && op.path == listOf("Arm_R")) {
-                            op.copy(pose = SceneTreeData.writePose(TrsTransformF().translate(2.5f, 0f, 0f)))
+                            op.copy(pose = SceneTransformSerializer.writePose(TrsTransformF().translate(2.5f, 0f, 0f)))
                         } else op
                     },
                 )
@@ -255,7 +255,7 @@ class PrefabInheritanceTest {
         val headPath = listOf("Head")
 
         val initialNote = StyledNote("shared", ColorCfg(1, 2, 3))
-        val initialPose = SceneTreeData.writePose(TrsTransformF().translate(1f, 0f, 0f))
+        val initialPose = SceneTransformSerializer.writePose(TrsTransformF().translate(1f, 0f, 0f))
 
         stored[baseId] = ScenePrefab.of(
             ops = listOf(
@@ -283,7 +283,7 @@ class PrefabInheritanceTest {
             stored[baseId] = ScenePrefab.of(
                 ops = listOf(
                     PrefabOp.SetComponent(emptyList(), noteId, encodeComponent(updatedNote)),
-                    PrefabOp.AddNode(name = "Head", pose = SceneTreeData.writePose(TrsTransformF().translate(5f, 0f, 0f))),
+                    PrefabOp.AddNode(name = "Head", pose = SceneTransformSerializer.writePose(TrsTransformF().translate(5f, 0f, 0f))),
                 ),
             )
             Scene.reloadAll(LogicalSide.SERVER)
@@ -316,7 +316,7 @@ class PrefabInheritanceTest {
         var brokenChild = ScenePrefab.of(
             base = baseId.toString(),
             ops = listOf(
-                PrefabOp.SetPose(listOf("OldBone"), SceneTreeData.writePose(TrsTransformF().translate(3f, 0f, 0f))),
+                PrefabOp.SetPose(listOf("OldBone"), SceneTransformSerializer.writePose(TrsTransformF().translate(3f, 0f, 0f))),
                 PrefabOp.SetComponent(listOf("OldBone"), noteId, encodeComponent(StyledNote("preserved"))),
                 PrefabOp.RemoveComponent(listOf("NewBone"), missingCompId),
             ),
@@ -497,7 +497,7 @@ class PrefabInheritanceTest {
             assertNull(socket.sceneSource)
             root.reloadSceneSource()
             assertNull(socket.sceneSource)
-            SceneTreeData.apply(root, CompoundTag().apply { putString("base", base.location) }, syncOnly = false)
+            PrefabOverrides.replace(root, ScenePrefab.of(base.location))
             assertEquals(nested, socket.sceneSource)
             assertNotNull(socket.child("Part"))
         }
@@ -694,7 +694,7 @@ class PrefabInheritanceTest {
                         doc.root.address,
                         "Sensor",
                         null,
-                        CompoundTag().apply { putString("name", "Sensor"); putBoolean("enabled", true) },
+                        ScenePrefab.empty(),
                     ),
                 ),
             )
@@ -736,7 +736,7 @@ class PrefabInheritanceTest {
     }
 
     @Test
-    fun `SceneEdit Source and SceneTreeData round-trip single source`() {
+    fun `SceneEdit Source and ScenePrefab round-trip single source`() {
         val aId = "$namespace:src_a".rl
         val bId = "$namespace:src_b".rl
         stored[aId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "PartA")))
@@ -755,13 +755,13 @@ class PrefabInheritanceTest {
             assertNull(node.sceneSource)
             assertTrue(edit.applyTo(root))
 
-            val written = SceneTreeData.write(root, syncOnly = false)
+            val written = ScenePrefab.branch(root)
             written
         }
 
         Scene(SceneContext.SERVER).use { replicaScene ->
             val replica = replicaScene.create("replica")
-            SceneTreeData.apply(replica, editTag, syncOnly = false)
+            PrefabOverrides.replace(replica, editTag)
             val prop = replica.children.single()
             assertEquals(SceneSource(aId.toString()), prop.sceneSource)
             assertNotNull(prop.child("PartA"))

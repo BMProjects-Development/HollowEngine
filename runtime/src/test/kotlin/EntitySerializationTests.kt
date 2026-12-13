@@ -79,12 +79,12 @@ class EntitySerializationTests {
             val child = root.create("child")
             child.attach(BasicComponent("keep_child"))
             child.attach(LooseComponent("drop_child"))
-            SceneTreeData.writeNode(root, syncOnly = false)
+            ScenePrefab.branch(root, ComponentProjection.TRANSFER)
         }
 
         Scene(SceneContext.CLIENT_DATA).use { scene ->
             val root = scene.create("root")
-            SceneTreeData.apply(root, tag, syncOnly = false)
+            PrefabOverrides.replace(root, tag)
 
             assertEquals("keep", root.componentOfType<BasicComponent>()?.value)
             assertEquals("drop_root", root.componentOfType<LooseComponent>()?.value)

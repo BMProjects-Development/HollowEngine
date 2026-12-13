@@ -110,7 +110,7 @@ fun Component.setRefAddress(propertyName: String, address: SceneAddress?) {
     (this as? GeneratedAccess)?.heAssign(schema().property(propertyName).index, address)
 }
 
-private fun resolveAddressFor(component: Component, target: SceneObject): SceneAddress {
+internal fun resolveAddressFor(component: Component, target: SceneObject): SceneAddress {
     val host = component.sceneObject ?: return target.address
     if (target.scene === host.scene) return host.targetAddressOf(target)
     val externalEntity = target.scene.extensionOrNull<Entity>()

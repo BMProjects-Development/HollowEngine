@@ -27,6 +27,7 @@ internal class NodePoseDriver(
     private var activeInstance: ModelSceneInstance? = null
     private var activeModel: ScenePoseModel? = null
     private var cachedPlainTarget: PoseTarget? = null
+    internal val activeTarget get() = activeInstance?.poseTarget() ?: cachedPlainTarget
     private var watchedScene: Scene? = null
     private var hierarchySubscription: EventSubscription? = null
     private var wasPosed: Boolean = false

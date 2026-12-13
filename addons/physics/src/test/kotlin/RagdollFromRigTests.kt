@@ -50,11 +50,11 @@ class RagdollFromRigTests {
             parent: String? = null,
         ) {
             val node = instance.poseNodes.single { it.poseName == nodeName }
-            node.attach(Collider(id = colliderName, offset = center, size = size), persistent = false)
-            node.attach(RigidBody(), persistent = false)
+            node.attachLocal(Collider(id = colliderName, offset = center, size = size))
+            node.attachLocal(RigidBody())
             parent?.let { parentName ->
                 val parentNode = instance.poseNodes.single { it.poseName == parentName }
-                node.attach(Joint(parent = parentNode), persistent = false)
+                node.attachLocal(Joint(parent = parentNode))
             }
         }
         attachPart("body", "body", Vec3f(0.5f, 0.75f, 0.25f))
@@ -123,11 +123,11 @@ class RagdollFromRigTests {
         val modelInstance = sceneModel(thigh)
         val thighNode = modelInstance.poseNodes.single { it.poseName == "thigh" }
         val shinNode = modelInstance.poseNodes.single { it.poseName == "shin" }
-        thighNode.attach(Collider(id = "thigh", size = leg), persistent = false)
-        thighNode.attach(RigidBody(), persistent = false)
-        shinNode.attach(Collider(id = "shin", size = leg), persistent = false)
-        shinNode.attach(RigidBody(), persistent = false)
-        shinNode.attach(Joint(parent = thighNode, limits = JointLimits.hinge(min = -120f, max = 0f)), persistent = false)
+        thighNode.attachLocal(Collider(id = "thigh", size = leg))
+        thighNode.attachLocal(RigidBody())
+        shinNode.attachLocal(Collider(id = "shin", size = leg))
+        shinNode.attachLocal(RigidBody())
+        shinNode.attachLocal(Joint(parent = thighNode, limits = JointLimits.hinge(min = -120f, max = 0f)))
         val target = modelInstance.poseTarget()
 
         val plan = requireNotNull(RagdollPlan.build(target, spec, target.mask(BoneMask.full())))

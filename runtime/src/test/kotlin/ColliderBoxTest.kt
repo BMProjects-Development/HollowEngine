@@ -55,10 +55,8 @@ class ColliderBoxTest {
             EngineScene(SceneContext.SERVER).use { scene ->
                 val root = scene.create("owner")
                 root.setSceneSource(SceneSource("test:box_fit.glb"))
-                root.resolveAddress(SceneAddress.self("bone"))!!.attach(
-                    Collider(size = Vec3f(1f, 1f, 1f)),
-                    persistent = false,
-                )
+                root.resolveAddress(SceneAddress.self("bone"))!!.attachLocal(
+                    Collider(size = Vec3f(1f, 1f, 1f)))
                 val (width, height) = assertNotNull(fitEntityBox(root, MutableMat4f()))
                 assertEquals(sqrt(10f), width, 1e-4f)
                 assertEquals(2.5f, height, 1e-4f)

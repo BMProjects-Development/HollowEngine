@@ -135,11 +135,8 @@ internal object SceneBranchTransfer {
         )
         val targetName = uniqueSiblingName(targetParent, preferredName ?: sourceName)
         val targetPath = targetParent.address.path + targetName
-        val full = SceneTreeData.writeNode(branch, ComponentProjection.TRANSFER).apply {
-            putString("name", targetName)
-            put("pose", SceneTreeData.writePose(targetLocalPose))
-        }
-        SceneAddressRewriter.remapAddressPrefix(full, sourcePath, targetPath)
+        val full = ScenePrefab.branch(branch, ComponentProjection.TRANSFER)
+        val moved = full.placed(targetLocalPose, branch.enabled).remap(sourcePath, targetPath)
 
         val authored = SceneWorldVariant.branch(sourceRoot, branch)
         val sourceVersion = if (authored != null) SceneWorldVariant.without(sourceRoot, branch) else sourceRoot.worldVariant
@@ -148,7 +145,7 @@ internal object SceneBranchTransfer {
         }
         if (!removeBranch(branch, branchAddress)) return null
         return runCatching {
-            ScenePrefab.insert(targetParent, targetName, full, syncOnly = false)
+            ScenePrefab.insert(targetParent, targetName, moved, syncOnly = false)
             sourceRoot.worldVariant = sourceVersion
             targetRoot.worldVariant = targetVersion
             TransferResult(
@@ -162,11 +159,7 @@ internal object SceneBranchTransfer {
         }.getOrElse { error ->
             HollowEngine.LOGGER.error("Failed to insert transferred branch {}", branchAddress, error)
             val rollbackName = uniqueSiblingName(sourceParent, sourceName)
-            val rollbackPayload = full.copy().apply {
-                putString("name", rollbackName)
-                put("pose", SceneTreeData.writePose(sourceLocalPose))
-            }
-            SceneAddressRewriter.remapAddressPrefix(rollbackPayload, targetPath, sourceParentAddress.path + rollbackName)
+            val rollbackPayload = full.remap(sourcePath, sourceParentAddress.path + rollbackName)
             runCatching { ScenePrefab.insert(sourceParent, rollbackName, rollbackPayload, syncOnly = false) }
             null
         }
@@ -189,20 +182,15 @@ internal object SceneBranchTransfer {
         val extractedPath = extractedRoot.address.path
         val sourceLocalPose = TrsTransformF().set(branch.localTransform)
         val extractedPlacement = computeExtractedPlacement(sourcePosition, branch.worldTransform)
-        val full = SceneTreeData.writeNode(branch, ComponentProjection.TRANSFER)
-
-        val rootPayload = full.copy().apply {
-            putString("name", extractedRoot.name)
-            put("pose", SceneTreeData.writePose(extractedPlacement.localTransform))
-        }
-        SceneAddressRewriter.remapAddressPrefix(rootPayload, sourcePath, extractedPath)
+        val full = ScenePrefab.branch(branch, ComponentProjection.TRANSFER)
+        val rootPayload = full.placed(extractedPlacement.localTransform, branch.enabled).remap(sourcePath, extractedPath)
 
         val authored = SceneWorldVariant.branch(sourceRoot, branch)
         val sourceVersion = if (authored != null) SceneWorldVariant.without(sourceRoot, branch) else sourceRoot.worldVariant
         val extractedVersion = authored?.let { SceneWorldVariant.publish(it.remap(sourcePath, extractedPath)) }
         if (!removeBranch(branch, branchAddress)) return null
         return runCatching {
-            SceneTreeData.apply(extractedRoot, rootPayload, syncOnly = false)
+            PrefabOverrides.replace(extractedRoot, rootPayload)
             sourceRoot.worldVariant = sourceVersion
             extractedRoot.worldVariant = extractedVersion
             ExtractResult(
@@ -214,10 +202,7 @@ internal object SceneBranchTransfer {
         }.getOrElse { error ->
             HollowEngine.LOGGER.error("Failed to apply extracted branch {}", branchAddress, error)
             val rollbackName = uniqueSiblingName(sourceParent, sourceName)
-            val rollbackPayload = full.copy().apply {
-                putString("name", rollbackName)
-                put("pose", SceneTreeData.writePose(sourceLocalPose))
-            }
+            val rollbackPayload = full.remap(sourcePath, sourceParentAddress.path + rollbackName)
             runCatching { ScenePrefab.insert(sourceParent, rollbackName, rollbackPayload, syncOnly = false) }
             null
         }
@@ -238,11 +223,8 @@ internal object SceneBranchTransfer {
         val restoredName = uniqueSiblingName(parent, originalName)
         val fromPath = extractedRoot.address.path
         val toPath = parent.address.path + restoredName
-        val payload = SceneTreeData.writeNode(extractedRoot, ComponentProjection.TRANSFER).apply {
-            putString("name", restoredName)
-            put("pose", SceneTreeData.writePose(originalLocalPose))
-        }
-        SceneAddressRewriter.remapAddressPrefix(payload, fromPath, toPath)
+        val payload = ScenePrefab.branch(extractedRoot, ComponentProjection.TRANSFER)
+            .placed(originalLocalPose, extractedRoot.enabled).remap(fromPath, toPath)
         val version = if (extractedRoot.worldVariant == null && sourceRoot.worldVariant == null && sourceRoot.sceneSource == null) {
             null
         } else {
@@ -262,7 +244,7 @@ internal object SceneBranchTransfer {
     private fun insertion(
         root: SceneObject, parent: SceneObject, name: String, pose: TrsTransformF, enabled: Boolean, prefab: ScenePrefab,
     ): SceneWorldVariant? {
-        val payload = SceneTreeData.branchTag(name, prefab.base, enabled, pose, prefab.ops)
+        val payload = prefab.placed(pose, enabled)
         val edit = SceneEdit.Branch(parent.address, name, null, payload)
         return SceneWorldVariant.publish(PrefabOpEditor.applySceneEdit(SceneWorldVariant.authored(root), root, edit))
     }
