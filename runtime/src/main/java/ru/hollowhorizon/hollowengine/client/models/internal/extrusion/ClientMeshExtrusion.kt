@@ -7,7 +7,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshe
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.meshSurfaces
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
-import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.scene.findEnclosingModelMount
 import ru.hollowhorizon.hollowengine.common.models.MeshExtrusionSpec
 import ru.hollowhorizon.hollowengine.common.models.MeshWeldSpec
@@ -34,7 +33,6 @@ internal class ClientMeshExtrusion : MeshExtrusionSpec(), Renderable {
     override val hasDraws: Boolean get() = isActive
 
     override fun onEnable() {
-        SceneRenderables.register(node, componentId, this)
         notifyMountAppearance()
     }
 
@@ -43,7 +41,6 @@ internal class ClientMeshExtrusion : MeshExtrusionSpec(), Renderable {
     }
 
     override fun onDisable() {
-        SceneRenderables.unregister(node, componentId)
         releaseAll()
     }
 

@@ -452,7 +452,6 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
     var showSkeleton by mutableStateOf(true)
     var showColliders by mutableStateOf(true)
 
-    val selectedBoneName: String? get() = selectedPath.lastOrNull()
 
     val session = AnimationTimelineSession(
         document,

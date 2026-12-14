@@ -75,16 +75,14 @@ internal class ScenePoseEngine : AutoCloseable {
         }
     }
 
-    fun driverOf(node: SceneObject): NodePoseDriver = drivers.getOrPut(node) { NodePoseDriver() }
+    fun driverOf(node: SceneObject): NodePoseDriver = drivers.getOrPut(node) {
+        node.onRemoval { drivers.remove(node)?.reset() }
+        NodePoseDriver()
+    }
 
     fun driverOrNull(node: SceneObject): NodePoseDriver? = drivers[node]
 
-    fun removeDriver(node: SceneObject) {
-        drivers.remove(node)?.reset()
-    }
-
     val activeModels: Collection<ScenePoseModel> get() = models.values
-    val activeAnimators: Collection<ScenePoseAnimator> get() = animators
 
     fun hasActiveAnimators(scopeRoot: SceneObject? = null): Boolean = animators.any { animator ->
         val target = animator.resolveTargetNode() ?: return@any false

@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.common.vfx
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.modules.SerializersModule
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
-import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 
 /**
@@ -34,9 +33,7 @@ object VfxFormat {
 
     private fun build(): Json {
         val module = SerializersModule {
-            ComponentRegistry.registerVfxNodesInto(this)
-            VfxModuleTypes.registerInto(this)
-            SoundFilterTypes.registerInto(this)
+            ComponentRegistry.registerVfxTypes(this)
         }
         return Json {
             serializersModule = module

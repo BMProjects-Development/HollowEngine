@@ -2,7 +2,6 @@ package ru.hollowhorizon.hollowengine.common.scene
 
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
-import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.SerializersModuleBuilder
 import kotlinx.serialization.modules.polymorphic
 import net.minecraft.resources.ResourceLocation
@@ -15,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerTypes
 import ru.hollowhorizon.hollowengine.common.models.AnimatorStateTypes
 import ru.hollowhorizon.hollowengine.common.registry.system.MutableRegistry
+import ru.hollowhorizon.hollowengine.common.registry.system.Registry
 import ru.hollowhorizon.hollowengine.common.registry.system.RegistryManager
 import ru.hollowhorizon.hollowengine.common.registry.system.RegistryState
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
@@ -22,6 +22,7 @@ import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
+import java.lang.invoke.MethodHandle
 import java.lang.invoke.MethodHandles
 import java.lang.invoke.MethodType
 import java.util.EnumMap
@@ -86,8 +87,25 @@ private val componentRegistryDelegate: MutableRegistry<ComponentType<*>> =
 /**
  * Unified registry for [Component] types and their sided `@Runtime` subclass factories.
  */
-object ComponentRegistry : MutableRegistry<ComponentType<*>> by componentRegistryDelegate {
-    private val runtimeFactories = HashMap<Class<*>, EnumMap<LogicalSide, () -> Component>>()
+object ComponentRegistry : Registry<ComponentType<*>> by componentRegistryDelegate {
+    @Volatile
+    private var byClass = emptyMap<Class<*>, ComponentType<*>>()
+
+    private val runtimes = object : ClassValue<Map<LogicalSide, Lazy<MethodHandle>>>() {
+        override fun computeValue(type: Class<*>): Map<LogicalSide, Lazy<MethodHandle>> {
+            val factories = EnumMap<LogicalSide, Lazy<MethodHandle>>(LogicalSide::class.java)
+            for (runtime in type.getAnnotationsByType(Runtime::class.java)) {
+                require(runtime.side !in factories) { "Duplicate @Runtime for ${runtime.side} on ${type.name}" }
+                factories[runtime.side] = lazy {
+                    val impl = runtime.implementation.java
+                    require(type.isAssignableFrom(impl)) { "${impl.name} must extend ${type.name}" }
+                    val lookup = MethodHandles.privateLookupIn(impl, MethodHandles.lookup())
+                    lookup.findConstructor(impl, MethodType.methodType(Void.TYPE))
+                }
+            }
+            return factories
+        }
+    }
 
     private fun ensureRegisteringState() {
         when (state) {
@@ -103,12 +121,15 @@ object ComponentRegistry : MutableRegistry<ComponentType<*>> by componentRegistr
         }
     }
 
+    @Synchronized
     fun <T : Component> register(
         id: ResourceLocation,
         type: KClass<T>,
         looseOnDeath: Boolean = type.java.hasAnnotationNamed(LooseOnDeath::class),
         synced: Boolean? = null,
     ): ComponentType<T> {
+        require(!contains(id)) { "Duplicate component ID: $id" }
+        runtimes.get(type.java)
         val schema = ComponentSchema.forClass(type.java)
         val factory = createFactory(type.java)
         val entry = ComponentType(
@@ -121,8 +142,7 @@ object ComponentRegistry : MutableRegistry<ComponentType<*>> by componentRegistr
         )
         ensureRegisteringState()
         componentRegistryDelegate.register(id) { entry }
-        componentRegistryDelegate.bake()
-        TagModuleRevision.invalidate()
+        publishTypes()
         return entry
     }
 
@@ -137,54 +157,35 @@ object ComponentRegistry : MutableRegistry<ComponentType<*>> by componentRegistr
         return ExtensionHandle { unregister(key) }
     }
 
-    override fun unregister(key: ResourceLocation): Boolean {
+    @Synchronized
+    fun unregister(key: ResourceLocation): Boolean {
+        if (!contains(key)) return false
         ensureRegisteringState()
         val removed = componentRegistryDelegate.unregister(key)
-        componentRegistryDelegate.bake()
-        TagModuleRevision.invalidate()
+        publishTypes()
         return removed
     }
 
-    fun hasRuntimeFactory(componentClass: Class<*>, side: LogicalSide): Boolean =
-        runtimeFactories[componentClass]?.containsKey(side) == true
-
-    fun registerRuntime(componentClass: Class<*>, side: LogicalSide, factory: () -> Component) {
-        runtimeFactories.getOrPut(componentClass) { EnumMap(LogicalSide::class.java) }[side] = factory
-    }
-
-    fun registerRuntime(
-        componentClass: Class<*>,
-        annotation: Runtime,
-        lookup: MethodHandles.Lookup = MethodHandles.lookup(),
-    ) {
-        val impl = annotation.implementation.java
-        require(componentClass.isAssignableFrom(impl)) {
-            "@Runtime implementation ${impl.name} must extend ${componentClass.name}"
+    private fun publishTypes() {
+        componentRegistryDelegate.bake()
+        byClass = buildMap {
+            for (holder in componentRegistryDelegate) putIfAbsent(holder.value.type.java, holder.value)
         }
-        val privateLookup = MethodHandles.privateLookupIn(impl, lookup)
-        val ctor = privateLookup.findConstructor(impl, MethodType.methodType(Void.TYPE))
-        registerRuntime(componentClass, annotation.side) { ctor.invoke() as Component }
-    }
-
-    fun unregisterRuntime(componentClass: Class<*>) {
-        runtimeFactories.remove(componentClass)
+        TagModuleRevision.invalidate()
     }
 
     internal fun createRuntime(baseType: Class<*>, side: LogicalSide): Component? {
-        val factory = runtimeFactories[baseType]?.get(side)
-            ?: resolveRuntimeFallback(baseType, side)
-            ?: return null
-        return factory()
+        val constructor = runtimes.get(baseType)[side]?.value ?: return null
+        return constructor.invoke() as Component
     }
 
     fun ofOrNull(id: ResourceLocation): ComponentType<*>? = getOrNull(id)
 
     fun ofOrNull(type: KClass<*>): ComponentType<*>? {
-        firstOrNull { it.value.type == type }?.value?.let { return it }
-        if (!Component::class.java.isAssignableFrom(type.java)) return null
-        var current: Class<*>? = type.java.superclass
-        while (current != null && current != Component::class.java && current != Any::class.java) {
-            firstOrNull { it.value.type.java == current }?.value?.let { return it }
+        val types = byClass
+        var current: Class<*>? = type.java
+        while (current != null && current != Component::class.java) {
+            types[current]?.let { return it }
             current = current.superclass
         }
         return null
@@ -196,23 +197,27 @@ object ComponentRegistry : MutableRegistry<ComponentType<*>> by componentRegistr
 
     fun isLooseOnDeath(component: Any): Boolean = ofOrNull(component::class)?.looseOnDeath == true
 
-    fun serializersModule(): SerializersModule = SerializersModule {
-        polymorphic(Any::class) {
-            ComponentRegistry.map { it.value }.forEach { entry ->
+    internal fun registerSerializers(builder: SerializersModuleBuilder) {
+        builder.polymorphic(Any::class) {
+            for ((_, entry) in byClass) {
                 @Suppress("UNCHECKED_CAST")
                 subclass(entry.type as KClass<Any>, entry.codec as KSerializer<Any>)
             }
         }
-        AnimatorLayerTypes.registerInto(this)
-        AnimatorStateTypes.registerInto(this)
-        ColliderShapeTypes.registerInto(this)
-        registerVfxNodesInto(this)
-        VfxModuleTypes.registerInto(this)
-        SoundFilterTypes.registerInto(this)
+        registerFieldTypes(builder)
     }
 
-    fun registerVfxNodesInto(builder: SerializersModuleBuilder) {
-        val specs = map { it.value }.filter { VfxNodeSpec::class.java.isAssignableFrom(it.type.java) }
+    internal fun registerFieldTypes(builder: SerializersModuleBuilder) {
+        AnimatorLayerTypes.registerInto(builder)
+        AnimatorStateTypes.registerInto(builder)
+        ColliderShapeTypes.registerInto(builder)
+        registerVfxTypes(builder)
+    }
+
+    internal fun registerVfxTypes(builder: SerializersModuleBuilder) {
+        VfxModuleTypes.registerInto(builder)
+        SoundFilterTypes.registerInto(builder)
+        val specs = byClass.values.filter { VfxNodeSpec::class.java.isAssignableFrom(it.type.java) }
         if (specs.isEmpty()) return
         builder.polymorphic(VfxNodeSpec::class) {
             specs.forEach { entry ->
@@ -229,13 +234,6 @@ object ComponentRegistry : MutableRegistry<ComponentType<*>> by componentRegistr
         val lookup = MethodHandles.privateLookupIn(type, MethodHandles.lookup())
         val factory = lookup.findStatic(type, "heCreate", MethodType.methodType(type))
         return { type.cast(factory.invoke()) }
-    }
-
-    /** Lazy fallback for standalone unit tests where `HollowModProcessor` did not run. */
-    private fun resolveRuntimeFallback(type: Class<*>, side: LogicalSide): (() -> Component)? {
-        val matching = type.getAnnotationsByType(Runtime::class.java).firstOrNull { it.side == side } ?: return null
-        registerRuntime(type, matching)
-        return runtimeFactories[type]?.get(side)
     }
 
     private fun Class<*>.hasAnnotationNamed(annotationClass: KClass<out Annotation>): Boolean {

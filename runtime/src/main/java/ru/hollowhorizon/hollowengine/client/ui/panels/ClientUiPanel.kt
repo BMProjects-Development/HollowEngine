@@ -13,7 +13,6 @@ import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
 import ru.hollowhorizon.hollowengine.client.render.RenderPasses
-import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.common.scene.Bounded
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
@@ -32,12 +31,7 @@ internal class ClientUiPanel : UiPanel(), Renderable, Bounded {
 
     override val hasDraws: Boolean get() = isActive && panel.isNotBlank()
 
-    override fun onEnable() {
-        SceneRenderables.register(owner as SceneObject, componentId, this)
-    }
-
     override fun onDisable() {
-        SceneRenderables.unregister(owner as SceneObject, componentId)
         drop()
     }
 

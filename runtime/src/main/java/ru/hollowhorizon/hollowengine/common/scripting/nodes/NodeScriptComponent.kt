@@ -5,7 +5,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import kotlinx.serialization.SerialName
-import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.server.MinecraftServer
@@ -42,8 +41,6 @@ internal const val NODE_SCRIPT_ID = "hollowengine:node_script"
 @EditorHidden
 open class NodeScriptComponent(
     var path: String = "",
-    @Transient
-    var state: CompoundTag = CompoundTag(),
 ) : Component()
 
 internal interface RunningNodeHandle {
@@ -74,6 +71,9 @@ internal interface NodeScriptExecutor {
         compiled: CompiledScript?,
     ): RunningNodeHandle?
 }
+
+internal val Scene.nodeExecutor: NodeScriptExecutor
+    get() = extensionOrNull<NodeScriptExecutor>() ?: DefaultNodeScriptExecutor
 
 private object DefaultNodeScriptExecutor : NodeScriptExecutor {
     override fun isAvailable(canonicalPath: String): Boolean =
@@ -184,19 +184,13 @@ internal class DefaultRunningNodeHandle(
 
 /** Server runtime implementation of [NodeScriptComponent]. */
 class ServerNodeScriptRuntime : NodeScriptComponent() {
-    private val executor: NodeScriptExecutor
-        get() = owner.scene.extensionOrNull(NodeScriptExecutor::class) ?: DefaultNodeScriptExecutor
-
-    private val coordinator: SceneScriptCoordinator
-        get() = SceneNodeScriptRuntime.coordinator(owner.scene) {
-            executor.parentScope(owner) ?: INACTIVE_SCOPE
-        }
+    private val executor get() = scene.nodeExecutor
+    private val coordinator get() = scene.scriptCoordinator
 
     internal var canonicalPath: String = ""
         private set
 
     private var savedState: CompoundTag = CompoundTag()
-    private var lastAppliedState: CompoundTag = CompoundTag()
     private var instance: RunningNodeHandle? = null
     internal val component: Component? get() = instance?.component
     private var fieldBinding: ComponentBinding? = null
@@ -212,17 +206,16 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
     private var waitingForLevel = false
     private var dormant = false
 
-    internal var isDisposed = false
-        private set
-
     internal var lastStartSucceeded = true
         private set
 
     internal fun setInitialLaunch(
+        saved: CompoundTag,
         entry: String?,
         compiled: CompiledScript? = null,
         discardOnFailure: Boolean = false,
     ) {
+        savedState = saved
         pendingEntry = entry
         pendingCompiled = compiled
         discardOnStartFailure = discardOnFailure
@@ -230,11 +223,7 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
 
     override fun onAwake() {
         canonicalPath = normalizePath(path)
-        if (savedState.isEmpty && !state.isEmpty) {
-            savedState = state.copy()
-            lastAppliedState = state.copy()
-        }
-        SceneNodeScriptRuntime.register(this)
+        coordinator.runtimes += this
     }
 
     override fun onEnable() {
@@ -243,13 +232,12 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
 
     override fun onChanged(paths: Set<SchemaPath>) {
         val nextPath = normalizePath(path)
-        if (nextPath == canonicalPath && state == lastAppliedState) return
+        if (nextPath == canonicalPath) return
 
         stopRunning()
         pendingCompiled = null
         canonicalPath = nextPath
-        lastAppliedState = state.copy()
-        savedState = state.copy()
+        savedState = CompoundTag()
         dormant = false
         coordinator.notifyChanged()
         if (isActive) activateCurrent(compiled = null)
@@ -257,25 +245,19 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
 
     override fun onDisable() {
         waitingForLevel = false
-        lifecycleKey()?.let(coordinator.lifecycle::cancelStart)
-        val current = instance ?: run {
-            coordinator.notifyChanged()
-            return
-        }
-        stopHandle(lifecycleKey(), current, retain = true)
+        stopRunning(retain = true)
         coordinator.notifyChanged()
     }
 
     override fun onDestroy() {
-        isDisposed = true
         stopRunning()
-        SceneNodeScriptRuntime.unregister(this)
+        coordinator.runtimes -= this
         coordinator.notifyChanged()
     }
 
     override fun onSave(tag: CompoundTag) {
-        val latest = instance?.let { persistSafely(it, "saving") } ?: savedState.copy()
-        savedState = latest.copy()
+        instance?.let { persistSafely(it, "saving") }?.let { savedState = it }
+        val latest = savedState
         if (latest.allKeys.any { latest.get(it) !is CompoundTag || !latest.getCompound(it).isEmpty }) {
             for (key in latest.allKeys) latest.get(key)?.let { tag.put(key, it.copy()) }
             val scriptPath = canonicalPath.ifBlank { normalizePath(path) }
@@ -290,23 +272,16 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
             HollowEngine.LOGGER.warn("Ignoring incompatible node script state for '{}' (saved '{}')", currentPath, savedPath)
             return
         }
-        val restored = tag.copy().apply { remove(SCRIPT_PATH_KEY) }
-        savedState = restored
-        lastAppliedState = restored.copy()
-        state = restored.copy()
+        savedState = tag.copy().apply { remove(SCRIPT_PATH_KEY) }
     }
 
     internal fun activatePending() {
-        if (!isActive || !waitingForLevel || isDisposed || canonicalPath.isBlank()) return
-        if (!executor.isHostReady(owner)) return
-        waitingForLevel = false
-        val compiled = pendingCompiled
-        pendingCompiled = null
-        startIfPossible(compiled = compiled)
+        if (!isActive || !waitingForLevel || isDestroyed || canonicalPath.isBlank()) return
+        activateCurrent(pendingCompiled)
     }
 
     internal fun reloadChanged(plan: NodeReloadPlan) {
-        if (isDisposed || canonicalPath.isBlank()) return
+        if (isDestroyed || canonicalPath.isBlank()) return
         val current = instance
         if (current == null && pendingCompiled == null && !dormant) return
         val expectedReceivers = current?.receiverCount ?: defaultExpectedReceivers(owner, canonicalPath)
@@ -328,21 +303,19 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
     internal fun suspendNamespace(namespace: String) {
         if (canonicalPath.isBlank() || ScriptRegistry.parse(canonicalPath).namespace != namespace) return
         pendingCompiled = null
-        val key = SceneNodeScriptRuntime.lifecycleKey(owner, canonicalPath)
-        coordinator.lifecycle.cancelStart(key)
         val current = instance
         if (current != null) {
             persistSafely(current, "saving")?.let { savedState = it }
             dormant = true
-            stopHandle(key, current)
         } else if (isActive) {
             dormant = true
         }
+        stopRunning()
         coordinator.notifyChanged()
     }
 
     internal fun resumeNamespace(namespace: String) {
-        if (!dormant || !isActive || waitingForLevel || isDisposed || canonicalPath.isBlank()) return
+        if (!dormant || !isActive || waitingForLevel || isDestroyed || canonicalPath.isBlank()) return
         if (ScriptRegistry.parse(canonicalPath).namespace != namespace) return
         dormant = false
         startIfPossible(compiled = null)
@@ -377,7 +350,7 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
     }
 
     private fun startIfPossible(compiled: CompiledScript?): Boolean {
-        if (canonicalPath.isBlank() || !isActive || isDisposed) return false
+        if (canonicalPath.isBlank() || !isActive || isDestroyed) return false
         if (compiled == null && !executor.isAvailable(canonicalPath)) {
             dormant = true
             discardOnStartFailure = false
@@ -391,19 +364,14 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
         pendingEntry = null
         val discardOnFailure = discardOnStartFailure
         discardOnStartFailure = false
-        var accepted = true
-        coordinator.lifecycle.start(SceneNodeScriptRuntime.lifecycleKey(owner, canonicalPath)) {
+        return scheduleStart(NodeKey(owner, canonicalPath)) {
             val retained = instance
-            accepted = if (retained == null) startNow(savedState, entry, compiled, discardOnFailure)
+            if (retained == null) startNow(savedState, entry, compiled, discardOnFailure)
             else resumeNow(retained)
-            lastStartSucceeded = accepted
         }
-        lastStartSucceeded = accepted
-        return accepted
     }
 
     private fun resumeNow(current: RunningNodeHandle): Boolean {
-        if (!isActive || isDisposed || owner.isRemoved || owner.scene.isClosed) return false
         val parent = executor.parentScope(owner) ?: return false
         return try {
             current.resume(parent)
@@ -419,21 +387,26 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
 
     private fun restartHandle(current: RunningNodeHandle, compiled: CompiledScript?): Boolean {
         val saved = persistSafely(current, "restarting") ?: return false
-        savedState = saved.copy()
-        val key = SceneNodeScriptRuntime.lifecycleKey(owner, canonicalPath)
+        savedState = saved
+        val key = NodeKey(owner, canonicalPath)
         var latest = saved
         stopHandle(key, current) {
             latest = persistSafely(current, "saving stopped node") ?: saved
         }
-        var accepted = true
-        coordinator.lifecycle.start(key) {
-            savedState = latest.copy()
-            accepted = startNow(latest, entry = null, compiled = compiled, discardOnFailure = false)
-            lastStartSucceeded = accepted
+        val accepted = scheduleStart(key) {
+            savedState = latest
+            startNow(latest, entry = null, compiled = compiled, discardOnFailure = false)
         }
-        lastStartSucceeded = accepted
         coordinator.notifyChanged()
         return accepted
+    }
+
+    private fun scheduleStart(key: NodeKey, start: () -> Boolean): Boolean {
+        lastStartSucceeded = true
+        coordinator.lifecycle.start(key) {
+            lastStartSucceeded = isActive && !isDestroyed && !owner.isRemoved && !scene.isClosed && start()
+        }
+        return lastStartSucceeded
     }
 
     private fun startNow(
@@ -442,7 +415,6 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
         compiled: CompiledScript?,
         discardOnFailure: Boolean,
     ): Boolean {
-        if (!isActive || isDisposed || owner.isRemoved || owner.scene.isClosed) return false
         val handle = runCatching {
             executor.start(owner, componentId, canonicalPath, saved.copy(), entry, compiled)
         }.onFailure {
@@ -455,8 +427,10 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
                     canonicalPath,
                     owner.describeOwner(),
                 )
-                if (!owner.isRemoved && !owner.scene.isClosed && owner.component(componentId) != null) {
-                    runCatching { owner.detach(componentId) }
+                scene.defer {
+                    if (!owner.isRemoved && !scene.isClosed && owner.component(componentId) === this) {
+                        owner.detach(componentId)
+                    }
                 }
             }
             coordinator.notifyChanged()
@@ -477,14 +451,15 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
         return true
     }
 
-    private fun stopRunning() {
+    private fun stopRunning(retain: Boolean = false) {
         val key = lifecycleKey()
-        if (key != null) coordinator.lifecycle.cancelStart(key)
-        instance?.let { current -> stopHandle(key, current) }
+        val current = instance
+        if (current != null) stopHandle(key, current, retain)
+        else if (key != null) coordinator.lifecycle.cancelStart(key)
     }
 
     private fun stopHandle(
-        key: String?, current: RunningNodeHandle, retain: Boolean = false, afterStop: (() -> Unit)? = null,
+        key: NodeKey?, current: RunningNodeHandle, retain: Boolean = false, afterStop: (() -> Unit)? = null,
     ) {
         if (!retain) {
             instance = null
@@ -500,7 +475,7 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
             if (previous != null) store.runtimeChanged(componentId)
         }
         try {
-            current.pause()
+            if (current.job.isActive) current.pause()
         } catch (error: Exception) {
             HollowEngine.LOGGER.error("Error while pausing node script '$canonicalPath'", error)
         } finally {
@@ -516,8 +491,7 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
         HollowEngine.LOGGER.error("Error while $phase node script '$canonicalPath'", it)
     }.getOrNull()
 
-    private fun lifecycleKey(): String? =
-        canonicalPath.takeIf(String::isNotBlank)?.let { SceneNodeScriptRuntime.lifecycleKey(owner, it) }
+    private fun lifecycleKey(): NodeKey? = canonicalPath.takeIf(String::isNotBlank)?.let { NodeKey(owner, it) }
 
     private fun defaultExpectedReceivers(owner: ComponentOwner, canonicalPath: String): Int {
         if (owner !is Scene) return 2
@@ -536,6 +510,5 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
 
     private companion object {
         const val SCRIPT_PATH_KEY = "__script"
-        val INACTIVE_SCOPE: CoroutineScope = CoroutineScope(Job().apply { cancel() })
     }
 }

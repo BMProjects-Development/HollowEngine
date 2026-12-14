@@ -3,7 +3,7 @@ package ru.hollowhorizon.hollowengine.common.scene
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import java.util.UUID
 
-/** Owns one component instance and publishes immutable data for legacy specifications. */
+/** Owns one attachment and its lifecycle. Editor scenes bind the owner without running callbacks. */
 internal class ComponentEntry(
     override val owner: ComponentOwner,
     override val id: UUID,
@@ -14,30 +14,24 @@ internal class ComponentEntry(
 ) : ComponentHandle {
     var data = initial
         private set
-    var binding: ComponentBinding? = null
-        private set
-    var component: Component? = null
-        private set
+    val component: Component?
+        get() = if (owner.scene.context.runsLifecycles) data as? Component else null
 
     init {
-        prepare(initial)
+        (initial as? Component)?.bindOwner(owner, id)
     }
 
-    private fun prepare(value: Any) {
-        component = value as? Component
-        component?.bindOwner(owner, id)
-        if (!owner.scene.context.runsLifecycles) component = null
-    }
-
+    val binding = if (initial is Component && initial is GeneratedAccess) ComponentBinding(this, initial) else null
     var waitingForLoad = false
 
     fun attach() {
         component?.awake()
     }
 
-    fun replaceUnbound(value: Any) {
-        replaceInput(value)
-        prepare(value)
+    fun replaceUnbound(value: Component, failures: SceneFailures) {
+        destroy(failures)
+        value.bindOwner(owner, id)
+        data = value
     }
 
     override val type = ComponentRegistry.canonicalType(initial::class)
@@ -49,14 +43,6 @@ internal class ComponentEntry(
     override fun snapshot(): Any {
         validate()
         return data
-    }
-
-    fun bind(value: GeneratedAccess) {
-        binding = ComponentBinding(this, value)
-    }
-
-    fun replaceInput(value: Any) {
-        data = value
     }
 
     var active = false
@@ -90,6 +76,10 @@ internal class ComponentEntry(
 
     fun finish(failures: SceneFailures) {
         owner.scene.extensionOrNull<SceneWorldState>()?.untrack(this)
+        destroy(failures)
+    }
+
+    private fun destroy(failures: SceneFailures) {
         refresh(false, failures)
         failures.capture { component?.destroyComponent() }
         failures.capture { owner.scene.context.onComponentStateChanged(owner, id, data, ComponentActivity.REMOVED) }

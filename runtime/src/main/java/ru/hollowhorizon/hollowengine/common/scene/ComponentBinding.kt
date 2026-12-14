@@ -4,9 +4,10 @@ import ru.hollowhorizon.hollowengine.api.schema.*
 
 internal class ComponentBinding(
     private val entry: ComponentEntry,
-    private val instance: GeneratedAccess,
+    private val component: Component,
     private val runtimeOwned: Boolean = false,
 ) {
+    private val instance = component as GeneratedAccess
     private val store get() = entry.store
 
     init {
@@ -21,12 +22,14 @@ internal class ComponentBinding(
     private fun isolate(value: Any?): Any? =
         if (value is Collection<*> || value is Map<*, *>) value else owned(value)
 
-    fun replace(next: GeneratedAccess): ComponentChange.Properties? {
+    fun replace(next: GeneratedAccess, replicate: Boolean): Boolean {
         val writes = mutableListOf<FieldWrite>()
         collect(bindingOf(instance), next, writes)
-        if (writes.isEmpty()) return null
+        if (writes.isEmpty()) return false
         writes.forEach(::apply)
-        return ComponentChange.Properties(writes.mapTo(linkedSetOf(), FieldWrite::path))
+        val change = ComponentChange.Properties(writes.mapTo(linkedSetOf(), FieldWrite::path))
+        store.publishFields(entry, component, change, replicate)
+        return true
     }
 
     private fun SchemaPath.change() = ComponentChange.Properties(setOf(this))
@@ -111,7 +114,7 @@ internal class ComponentBinding(
                     checkAccess()
                     check(source.heRead(index) === container) { "Replaced collection" }
                 },
-                onChanged = { replicate -> store.publishFields(entry, children[index].change(), replicate) },
+                onChanged = { replicate -> store.publishFields(entry, component, children[index].change(), replicate) },
             )
             container = checkNotNull(owner.own(value))
             return container
@@ -122,7 +125,7 @@ internal class ComponentBinding(
             if (source.heRead(index) == value) return
             val write = FieldWrite(this, index, isolate(value))
             apply(write)
-            store.publishFields(entry, write.path.change(), replicate)
+            store.publishFields(entry, component, write.path.change(), replicate)
         }
     }
 }

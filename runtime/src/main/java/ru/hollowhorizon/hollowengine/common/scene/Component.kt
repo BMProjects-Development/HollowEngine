@@ -15,7 +15,8 @@ abstract class Component : ComponentSpec {
     var isActive = false
         private set
     private var awake = false
-    private var destroyed = false
+    internal var isDestroyed = false
+        private set
 
     internal fun bindOwner(owner: ComponentOwner, id: UUID) {
         requireDetached()
@@ -28,13 +29,13 @@ abstract class Component : ComponentSpec {
     }
 
     internal fun awake() {
-        check(!awake && !destroyed)
+        check(!awake && !isDestroyed)
         awake = true
         onAwake()
     }
 
     internal fun enableComponent() {
-        check(awake && !isActive && !destroyed)
+        check(awake && !isActive && !isDestroyed)
         isActive = true
         onEnable()
     }
@@ -46,8 +47,8 @@ abstract class Component : ComponentSpec {
     }
 
     internal fun destroyComponent() {
-        if (destroyed) return
-        destroyed = true
+        if (isDestroyed) return
+        isDestroyed = true
         try {
             disableComponent()
         } finally {

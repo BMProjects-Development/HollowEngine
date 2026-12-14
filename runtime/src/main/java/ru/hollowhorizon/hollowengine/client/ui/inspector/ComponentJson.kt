@@ -9,13 +9,9 @@ import kotlinx.serialization.json.*
 import kotlinx.serialization.modules.SerializersModule
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.attachments.editor.VirtualComponentRegistry
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeTypes
-import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerTypes
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
-import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
 import ru.hollowhorizon.hollowengine.common.utils.math.VectorDescriptors
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
-import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
 import kotlin.reflect.KClass
 
 /**
@@ -40,13 +36,7 @@ internal object ComponentJson {
                 ignoreUnknownKeys = true
                 explicitNulls = true
                 allowSpecialFloatingPointValues = true
-                serializersModule = SerializersModule {
-                    ColliderShapeTypes.registerInto(this)
-                    AnimatorLayerTypes.registerInto(this)
-                    ComponentRegistry.registerVfxNodesInto(this)
-                    VfxModuleTypes.registerInto(this)
-                    SoundFilterTypes.registerInto(this)
-                }
+                serializersModule = SerializersModule { ComponentRegistry.registerFieldTypes(this) }
             }.also {
                 cached = it
                 cachedRevision = revision

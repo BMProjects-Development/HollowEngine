@@ -11,7 +11,6 @@ import java.util.*
 @PublishedApi
 internal fun detached(value: Any?): Any? = SnapshotMode.DETACHED.dynamic(value)
 internal fun owned(value: Any?): Any? = SnapshotMode.OWNED.dynamic(value)
-internal fun published(value: Any): Any = if (value is GeneratedAccess) SnapshotMode.PUBLISHED.node(value) else value
 
 /** Generated code reads exact cells and invokes only the operations selected for their declared types. */
 enum class SnapshotMode {

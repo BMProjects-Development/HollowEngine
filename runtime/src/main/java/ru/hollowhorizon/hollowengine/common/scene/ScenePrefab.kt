@@ -46,10 +46,6 @@ data class ScenePrefab private constructor(
     fun withOp(op: PrefabOp): ScenePrefab =
         ScenePrefab(base, ops + op, pending)
 
-    fun withoutOp(index: Int): ScenePrefab =
-        if (index !in ops.indices) this
-        else ScenePrefab(base, ops.filterIndexed { i, _ -> i != index }, pending)
-
     fun write(output: OutputStream) {
         val text = SnbtPrinterTagVisitor("  ", 0, ArrayList()).visit(writeTag()) + "\n"
         output.write(text.toByteArray(Charsets.UTF_8))

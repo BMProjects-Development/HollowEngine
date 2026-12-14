@@ -54,17 +54,8 @@ class ModelSceneInstance private constructor(
         if (replacement === model) return emptyList()
         val paths = replacement.nodePaths
         val definitions = replacement.scenes.getOrNull(replacement.scene)?.nodes.orEmpty()
-        fun relativePathOf(node: SceneObject): List<String> {
-            val segments = ArrayList<String>()
-            var current: SceneObject? = node
-            while (current != null && current !== root) {
-                if (!current.isSynthetic) segments += current.name
-                current = current.physicalParent
-            }
-            return segments.asReversed()
-        }
-
-        val existing = imported.values.filterNot { it.isSynthetic || it.isRemoved }.associateBy(::relativePathOf)
+        val existing = imported.values.filterNot { it.isSynthetic || it.isRemoved }
+            .associateBy { SceneAddressRewriter.relativePath(root, it) }
         val indices = HashSet<Int>()
 
         fun validate(definition: NodeDefinition, logicalPath: List<String>) {

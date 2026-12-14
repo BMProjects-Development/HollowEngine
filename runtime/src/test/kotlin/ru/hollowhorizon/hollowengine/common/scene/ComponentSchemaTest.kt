@@ -81,7 +81,7 @@ class ComponentSchemaTest {
     fun snapshotIsolatesNestedNullableCollectionsAndTheirElements() {
         val pose = Pose(3f)
         val original = Groups(mapOf("group" to listOf(null, pose), "empty" to null))
-        val snapshot = published(original) as Groups
+        val snapshot = SnapshotMode.PUBLISHED.dynamic(original) as Groups
         val draft = detached(snapshot) as Groups
         pose.amount = 9f
         draft.groups.getValue("group")!![1]!!.amount = 7f
@@ -180,7 +180,7 @@ class ComponentSchemaTest {
             mutableMapOf("first" to null),
             mutableSetOf(1, 2),
         )
-        val snapshot = assertIs<Inventory>(published(original))
+        val snapshot = assertIs<Inventory>(SnapshotMode.PUBLISHED.dynamic(original))
         original.poses.first().amount = 99f
         original.names.clear()
         original.tags.clear()

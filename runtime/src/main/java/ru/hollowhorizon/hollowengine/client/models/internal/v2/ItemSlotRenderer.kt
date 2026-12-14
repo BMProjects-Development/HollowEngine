@@ -12,7 +12,6 @@ import org.joml.Matrix4fc
 import org.joml.Quaternionf
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.RenderPasses
-import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.common.models.ItemSlot
 import ru.hollowhorizon.hollowengine.common.models.RigItemSlot
@@ -25,14 +24,6 @@ import java.util.UUID
 internal class ClientItemSlot : ItemSlot(), Renderable {
     override val hasDraws: Boolean
         get() = isActive && scene.extensionOrNull<LivingEntity>() != null
-
-    override fun onEnable() {
-        SceneRenderables.register(owner as SceneObject, componentId, this)
-    }
-
-    override fun onDisable() {
-        SceneRenderables.unregister(owner as SceneObject, componentId)
-    }
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
         if (!isActive || !owner.isActive || !owner.isVisible) return

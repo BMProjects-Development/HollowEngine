@@ -143,8 +143,7 @@ internal object SceneBranchTransfer {
         val targetVersion = if (authored == null) targetRoot.worldVariant else {
             insertion(targetRoot, targetParent, targetName, targetLocalPose, branch.enabled, authored.remap(sourcePath, targetPath))
         }
-        if (!removeBranch(branch, branchAddress)) return null
-        return runCatching {
+        return moveBranch(branch, sourceParent, full) {
             ScenePrefab.insert(targetParent, targetName, moved, syncOnly = false)
             sourceRoot.worldVariant = sourceVersion
             targetRoot.worldVariant = targetVersion
@@ -156,12 +155,6 @@ internal object SceneBranchTransfer {
                 targetName = targetName,
                 targetLocalPose = targetLocalPose,
             )
-        }.getOrElse { error ->
-            HollowEngine.LOGGER.error("Failed to insert transferred branch {}", branchAddress, error)
-            val rollbackName = uniqueSiblingName(sourceParent, sourceName)
-            val rollbackPayload = full.remap(sourcePath, sourceParentAddress.path + rollbackName)
-            runCatching { ScenePrefab.insert(sourceParent, rollbackName, rollbackPayload, syncOnly = false) }
-            null
         }
     }
 
@@ -188,8 +181,7 @@ internal object SceneBranchTransfer {
         val authored = SceneWorldVariant.branch(sourceRoot, branch)
         val sourceVersion = if (authored != null) SceneWorldVariant.without(sourceRoot, branch) else sourceRoot.worldVariant
         val extractedVersion = authored?.let { SceneWorldVariant.publish(it.remap(sourcePath, extractedPath)) }
-        if (!removeBranch(branch, branchAddress)) return null
-        return runCatching {
+        return moveBranch(branch, sourceParent, full) {
             PrefabOverrides.replace(extractedRoot, rootPayload)
             sourceRoot.worldVariant = sourceVersion
             extractedRoot.worldVariant = extractedVersion
@@ -199,12 +191,6 @@ internal object SceneBranchTransfer {
                 sourceLocalPose = sourceLocalPose,
                 extractedPlacement = extractedPlacement,
             )
-        }.getOrElse { error ->
-            HollowEngine.LOGGER.error("Failed to apply extracted branch {}", branchAddress, error)
-            val rollbackName = uniqueSiblingName(sourceParent, sourceName)
-            val rollbackPayload = full.remap(sourcePath, sourceParentAddress.path + rollbackName)
-            runCatching { ScenePrefab.insert(sourceParent, rollbackName, rollbackPayload, syncOnly = false) }
-            null
         }
     }
 
@@ -249,14 +235,29 @@ internal object SceneBranchTransfer {
         return SceneWorldVariant.publish(PrefabOpEditor.applySceneEdit(SceneWorldVariant.authored(root), root, edit))
     }
 
-    private fun removeBranch(branch: SceneObject, address: SceneAddress): Boolean {
+    private inline fun <T> moveBranch(
+        branch: SceneObject, parent: SceneObject, payload: ScenePrefab, insert: () -> T,
+    ): T? {
+        val address = branch.address
+        val name = branch.name
         try {
             branch.remove()
-            return true
         } catch (failure: Exception) {
             if (!branch.isRemoved) throw failure
             HollowEngine.LOGGER.error("Scene branch {} was removed with lifecycle errors", address, failure)
-            return true
+        }
+        return try {
+            insert()
+        } catch (failure: Exception) {
+            try {
+                val restored = uniqueSiblingName(parent, name)
+                val original = payload.remap(address.path, parent.address.path + restored)
+                ScenePrefab.insert(parent, restored, original, syncOnly = false)
+            } catch (rollback: Exception) {
+                failure.addSuppressed(rollback)
+            }
+            HollowEngine.LOGGER.error("Failed to move branch {}", address, failure)
+            null
         }
     }
 

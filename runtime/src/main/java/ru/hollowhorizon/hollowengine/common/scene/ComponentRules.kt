@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.api.Registerable
 import kotlin.reflect.KClass
 
@@ -43,9 +42,6 @@ data class ComponentRules(
     val requires: List<KClass<*>> = emptyList(),
 ) {
     val isUnique: Boolean get() = !allowMultiple
-
-    val targetsEntity: Boolean
-        get() = contextCapabilities.any { Entity::class.java.isAssignableFrom(it.java) }
 
     fun matchesHostType(hostType: Class<*>): Boolean =
         contextCapabilities.all { it.java.isAssignableFrom(hostType) }

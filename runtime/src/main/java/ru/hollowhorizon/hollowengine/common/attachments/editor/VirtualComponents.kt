@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.attachments.editor
 
 import kotlinx.serialization.KSerializer
-import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.SerializersModuleBuilder
 import kotlinx.serialization.modules.polymorphic
 import net.minecraft.resources.ResourceLocation
@@ -76,6 +75,4 @@ object VirtualComponentRegistry {
             }
         }
     }
-
-    fun serializersModule(): SerializersModule = SerializersModule { registerSerializers(this) }
 }

@@ -11,6 +11,9 @@ import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.api.schema.schema
 import ru.hollowhorizon.hollowengine.api.schema.get
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
+import ru.hollowhorizon.hollowengine.client.scene.SceneComponentSystem
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
@@ -67,6 +70,21 @@ class LiveComponentTest {
         var clientFlag = true
     }
 
+    @Registerable
+    @SerialName("test:ambiguous")
+    @Runtime(First::class, LogicalSide.SERVER)
+    @Runtime(Second::class, LogicalSide.SERVER)
+    open class Ambiguous : Component()
+    class First : Ambiguous()
+    class Second : Ambiguous()
+
+    @Test
+    fun duplicateRuntimeDoesNotPublishAPartialRegistration() {
+        assertFailsWith<IllegalArgumentException> { ComponentRegistry.registerAnnotated(Ambiguous::class.java) }
+        assertNull(ComponentRegistry.ofOrNull(Ambiguous::class))
+        assertNotNull(ComponentRegistry.ofOrNull(Beacon::class))
+    }
+
     @BeforeTest
     fun register() {
         ComponentRegistry.registerAnnotated(Merchant::class.java)
@@ -77,7 +95,33 @@ class LiveComponentTest {
     fun unregister() {
         ComponentRegistry.unregister("test:merchant".rl)
         ComponentRegistry.unregister("test:sided_beacon".rl)
-        ComponentRegistry.unregisterRuntime(Beacon::class.java)
+    }
+
+    @Test
+    fun clientSystemReceivesRuntimeActivityAndFieldChangesUnderTheSameType() {
+        val events = mutableListOf<ComponentActivity>()
+        val radii = mutableListOf<Float>()
+        val system = object : SceneComponentSystem {
+            override fun onStateChanged(binding: SceneComponentKey, state: ComponentActivity) {
+                events += state
+            }
+
+            override fun onValueChanged(binding: SceneComponentKey, value: Any) {
+                radii += assertIs<ClientBeacon>(value).radius
+            }
+        }
+        ClientSceneContext.registerSystem(Beacon::class) { system }.use {
+            Scene(ClientSceneContext()).use { scene ->
+                val owner = scene.create("tower")
+                val beacon = owner.addComponent<Beacon>()
+                beacon.radius = 5f
+                owner.setComponentEnabled(beacon.componentId, false)
+                beacon.radius = 7f
+                owner.detach(beacon.componentId)
+            }
+        }
+        assertEquals(listOf(ComponentActivity.ACTIVE, ComponentActivity.SUSPENDED, ComponentActivity.REMOVED), events)
+        assertEquals(listOf(5f), radii)
     }
 
     @Test

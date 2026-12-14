@@ -12,15 +12,9 @@ import org.apache.logging.log4j.Logger
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.VirtualComponentRegistry
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeTypes
-import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerTypes
-import ru.hollowhorizon.hollowengine.common.models.AnimatorStateTypes
-import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
-import ru.hollowhorizon.hollowengine.common.utils.JavaHacks
 import ru.hollowhorizon.hollowengine.common.utils.serialization.Format
 import ru.hollowhorizon.hollowengine.common.utils.serialization.deserialize
 import ru.hollowhorizon.hollowengine.common.utils.serialization.serialize
-import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.InputStream
@@ -58,18 +52,8 @@ internal val TagModule
     get() = SerializersModule {
         include(ContextualTagModule)
 
-        polymorphic(Any::class) {
-            ComponentRegistry.map { it.value }.forEach {
-                subclass(it.type, JavaHacks.forceCast(it.codec))
-            }
-        }
+        ComponentRegistry.registerSerializers(this)
         VirtualComponentRegistry.registerSerializers(this)
-        AnimatorLayerTypes.registerInto(this)
-        AnimatorStateTypes.registerInto(this)
-        ColliderShapeTypes.registerInto(this)
-        ComponentRegistry.registerVfxNodesInto(this)
-        VfxModuleTypes.registerInto(this)
-        SoundFilterTypes.registerInto(this)
 
         polymorphic(Tag::class) {
             subclass(ByteTag::class, ForByteNBT)

@@ -13,8 +13,6 @@ import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
 import ru.hollowhorizon.hollowengine.common.registry.system.RegistryManager
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
-import ru.hollowhorizon.hollowengine.common.scene.Runtime
-import ru.hollowhorizon.hollowengine.common.scene.Runtimes
 import ru.hollowhorizon.hollowengine.common.utils.Side
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBT_TAGS
@@ -38,21 +36,6 @@ object HollowModProcessor {
 
         registerClassHandler<Registerable> { type, _ ->
             ComponentRegistry.registerAnnotated(type)
-        }
-
-        registerClassHandler<Runtime> { type, annotation ->
-            if (annotation.side == LogicalSide.CLIENT && !isPhysicalClient) return@registerClassHandler
-            if (!ComponentRegistry.hasRuntimeFactory(type, annotation.side)) {
-                ComponentRegistry.registerRuntime(type, annotation, handles)
-            }
-        }
-        registerClassHandler<Runtimes> { type, container ->
-            for (annotation in container.value) {
-                if (annotation.side == LogicalSide.CLIENT && !isPhysicalClient) continue
-                if (!ComponentRegistry.hasRuntimeFactory(type, annotation.side)) {
-                    ComponentRegistry.registerRuntime(type, annotation, handles)
-                }
-            }
         }
 
         registerClassHandler<HollowPacketHandler> { type, _ ->
