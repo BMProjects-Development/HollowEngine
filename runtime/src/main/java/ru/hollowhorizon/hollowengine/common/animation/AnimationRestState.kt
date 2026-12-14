@@ -26,8 +26,8 @@ internal class AnimationRestState : SceneProjection {
 
     val attached = mutableSetOf<ComponentEntry>()
     val spawned = mutableSetOf<SceneObject>()
-    val poses = Values<SceneObject, TrsTransformF>({ TrsTransformF().set(it.localTransform) }) { node, pose ->
-        if (!node.isRemoved && !node.scene.isClosed) node.localTransform.set(pose)
+    val poses = Values<SceneObject, TrsTransformF>({ TrsTransformF().set(SceneConstraintSolver.unconstrainedPose(it)) }) { node, pose ->
+        if (!node.isRemoved && !node.scene.isClosed) SceneConstraintSolver.setUnconstrainedPose(node, pose)
     }
     val switches = Values<SceneObject, Boolean>({ it.enabled }) { node, initial ->
         if (!node.isRemoved && !node.scene.isClosed) node.enabled = initial

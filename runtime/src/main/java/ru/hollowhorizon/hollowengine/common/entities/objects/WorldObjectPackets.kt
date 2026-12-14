@@ -90,7 +90,7 @@ class WorldObjectSnapPositionPacket(
 ) : HollowPacket {
     override fun handle(player: Player) {
         if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return
-        player.level().worldObject(entityId)?.applyServerSnap(x, y, z)
+        player.level().worldObject(entityId)?.setImmediatePosition(x, y, z)
     }
 }
 

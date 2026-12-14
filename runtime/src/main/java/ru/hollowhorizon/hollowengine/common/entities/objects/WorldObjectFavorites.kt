@@ -135,9 +135,9 @@ class WorldObjectFavorites private constructor() : SavedData() {
             target.uuid,
             target.name.string,
             target.level().dimension().location().toString(),
-            target.x,
-            target.y,
-            target.z,
+            target.placementPosition.x,
+            target.placementPosition.y,
+            target.placementPosition.z,
         )
     }
 

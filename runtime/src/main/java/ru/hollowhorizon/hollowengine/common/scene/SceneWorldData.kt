@@ -24,7 +24,7 @@ internal object SceneWorldData {
             if (variant != null) putString("variant", variant.id)
             else if (source != null) putString("prefab", source.location)
             val pose = root.poseDriverOrNull()?.activeTarget?.animatedRestPose(root)
-                ?: projection?.pose(root) ?: root.localTransform
+                ?: projection?.pose(root) ?: SceneConstraintSolver.unconstrainedPose(root)
             if (!pose.hasIdentityPose()) put("pose", SceneTransformSerializer.writePose(pose))
             if (!(projection?.enabled(root) ?: root.enabled)) putBoolean("enabled", false)
             if (state != null && !state.isEmpty) put("state", state)
@@ -71,6 +71,7 @@ internal object SceneWorldData {
         val state = root.scene.extension(::SceneWorldState)
         root.scene.loadComponents {
             state.load(root, tag.getCompound("state"))
+            SceneConstraintSolver.restore(root)
             if (pose == null) root.localTransform.setIdentity() else root.localTransform.set(pose)
             root.enabled = !tag.contains("enabled") || tag.getBoolean("enabled")
             root.worldVariant = variant

@@ -57,6 +57,7 @@ data class SceneSyncUpdate(val nodes: List<SceneNodeSync>? = null, val fields: L
                 if (node.isImported && state?.overrideSource != true) node.resetSceneSourceOverride()
                 else node.setSceneSourceState(state?.source?.let(::SceneSource), state?.overrideSource)
             }
+            SceneConstraintSolver.restore(node)
             node.localTransform.set(state?.pose?.let(SceneTransformSerializer::readPose) ?: node.baseTransform())
             node.enabled = state?.enabled ?: node.defaultEnabled
             node.scene.extensionOrNull<SceneProjection>()?.received(node)
@@ -212,7 +213,7 @@ internal class SceneFieldSync {
             val before = nodes.size
             val record = SceneNodeSync(
                 path, node.isImported, node.sceneSource?.location, node.isSceneSourceOverridden,
-                (poses[node] ?: projection?.pose(node) ?: node.localTransform)
+                (poses[node] ?: projection?.pose(node) ?: SceneConstraintSolver.unconstrainedPose(node))
                     .takeUnless { it.hasSamePoseAs(node.baseTransform()) }?.let(SceneTransformSerializer::writePose),
                 projection?.enabled(node) ?: node.enabled, components,
                 node.removedDefaults.orEmpty().filter { id ->

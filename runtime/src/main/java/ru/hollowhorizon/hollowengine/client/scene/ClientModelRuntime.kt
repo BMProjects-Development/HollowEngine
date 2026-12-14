@@ -19,7 +19,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.meshSurfaces
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.events.factory.EventSubscription
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.*
@@ -28,6 +27,16 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.*
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
+
+/** One listener per scene, shared by every mounted model until the scene closes. */
+private class ModelSceneChanges(scene: Scene) {
+    var revision = 0
+        private set
+
+    init {
+        scene.onChanged.register { revision++ }
+    }
+}
 
 /**
  * Single client-side mounted model in a [Scene]: binds an existing [SceneObject] tree (imported from a model
@@ -70,16 +79,15 @@ class ClientModelMount : AutoCloseable {
     internal var buildVersion: Int = 0
         private set
 
-    private var sceneChangeSubscription: EventSubscription? = null
-    private var sceneChangeVersion: Int = 0
+    private val sceneChanges: ModelSceneChanges
 
     private var manualPoseVersion: Int = 0
     internal val poseVersion: Int
-        get() = manualPoseVersion + sceneChangeVersion
+        get() = manualPoseVersion + sceneChanges.revision
 
     private var manualAppearanceVersion: Int = 0
     val appearanceVersion: Int
-        get() = manualAppearanceVersion + sceneChangeVersion
+        get() = manualAppearanceVersion + sceneChanges.revision
 
     val sceneRoot: SceneObject
         get() = checkNotNull(mountedRoot) { "Model mount is not initialized" }
@@ -121,6 +129,7 @@ class ClientModelMount : AutoCloseable {
             this.ownedScene = scene
             scene.create("model")
         }
+        sceneChanges = targetRoot.scene.extension { ModelSceneChanges(targetRoot.scene) }
         attachMount(flow, location, targetRoot)
     }
 
@@ -195,7 +204,6 @@ class ClientModelMount : AutoCloseable {
         this.mountedRoot = root
         this.instance = ModelSceneInstance.mount(root, AssetModel.EMPTY)
         registerMount(root, this)
-        sceneChangeSubscription = root.scene.onChanged.register { sceneChangeVersion++ }
         root.scene.poseEngine.registerModel(poseModel)
         rebuild(flow.value)
         syncBindings()
@@ -241,8 +249,6 @@ class ClientModelMount : AutoCloseable {
             root.poseDriverOrNull()?.reset()
         }
         clearObservers()
-        sceneChangeSubscription?.close()
-        sceneChangeSubscription = null
         if (root != null) {
             root.scene.poseEngineOrNull?.unregisterModel(root, poseModel)
             unregisterMount(root, this)
@@ -334,7 +340,6 @@ class ClientModelMount : AutoCloseable {
         }
 
         override fun onRemoved() {
-            appearanceChanged()
             sceneNodeRemoved(node)
         }
     }

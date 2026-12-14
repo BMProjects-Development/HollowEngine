@@ -183,14 +183,9 @@ fun Entity.detachConstraint(
         scenes += holder.scene
         ScenePoseEngine.evaluateAll(scenes, force = true)
         if (this is WorldObjectEntity && holder === sceneObject) {
+            val origin = position()
             ChildOfKeepPose.applyRootDetachRelocatingHost(holder, id, remove = remove) { delta ->
-                relocateAndSync(
-                    Vec3(
-                        x + delta.x.toDouble(),
-                        y + delta.y.toDouble(),
-                        z + delta.z.toDouble(),
-                    ),
-                )
+                relocateAndSync(origin.add(delta.x.toDouble(), delta.y.toDouble(), delta.z.toDouble()))
             }
         } else {
             ChildOfKeepPose.applyDetachKeepingPose(holder, id)

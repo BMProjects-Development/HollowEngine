@@ -46,7 +46,7 @@ class ServerWorldObjects internal constructor(
 
     /** Live metadata when instantiated, otherwise the persisted record from [index]; never loads chunks. */
     fun record(uuid: UUID): WorldObjectRecord? {
-        instances[uuid]?.takeIf { !it.isRemoved }?.let { return recordOf(it, index[uuid]?.id) }
+        instances[uuid]?.takeIf { !it.isRemoved }?.let { return liveRecord(it) }
         return index[uuid]
     }
 
@@ -75,7 +75,7 @@ class ServerWorldObjects internal constructor(
         index.inDimension(dimension).forEach { byUuid[it.uuid] = it }
         for ((uuid, entity) in instances) {
             if (entity.isRemoved) continue
-            val current = recordOf(entity, index[uuid]?.id)
+            val current = liveRecord(entity)
             if (current.dimension == dimension) byUuid[uuid] = current else byUuid.remove(uuid)
         }
         return byUuid.keys.map { WorldObjectRef(it) { server } }
@@ -87,7 +87,7 @@ class ServerWorldObjects internal constructor(
         index.inChunk(dimension, chunk).forEach { byUuid[it.uuid] = it }
         for ((uuid, entity) in instances) {
             if (entity.isRemoved) continue
-            val current = recordOf(entity, index[uuid]?.id)
+            val current = liveRecord(entity)
             if (current.dimension == dimension && current.chunk == chunk) byUuid[uuid] = current
             else byUuid.remove(uuid)
         }
@@ -106,7 +106,7 @@ class ServerWorldObjects internal constructor(
         index.near(dimension, center, radius).forEach { byUuid[it.uuid] = it }
         for ((uuid, entity) in instances) {
             if (entity.isRemoved) continue
-            val current = recordOf(entity, index[uuid]?.id)
+            val current = liveRecord(entity)
             if (current.dimension == dimension && current.position.distanceToSqr(center) <= radiusSqr) {
                 byUuid[uuid] = current
             } else {
@@ -296,11 +296,13 @@ class ServerWorldObjects internal constructor(
         return record
     }
 
-    private fun recordOf(entity: WorldObjectEntity, id: String?): WorldObjectRecord = WorldObjectRecord(
+    private fun liveRecord(entity: WorldObjectEntity) = recordOf(entity, index[entity.uuid]?.id, entity.position())
+
+    private fun recordOf(entity: WorldObjectEntity, id: String?, position: Vec3 = entity.placementPosition) = WorldObjectRecord(
         uuid = entity.uuid,
         name = entity.name.string,
         dimension = entity.level().dimension(),
-        position = entity.position(),
+        position = position,
         id = id,
     )
 

@@ -55,6 +55,11 @@ internal class CollectionOwner(
         override val scope: CollectionOwner,
         val value: GeneratedData,
     ) : SchemaBinding, Container {
+        override fun markChanged(index: Int) {
+            scope.checkWrite()
+            scope.changed()
+        }
+
         override fun write(index: Int, value: Any?, replicate: Boolean) {
             scope.checkWrite()
             val old = this.value.heRead(index)

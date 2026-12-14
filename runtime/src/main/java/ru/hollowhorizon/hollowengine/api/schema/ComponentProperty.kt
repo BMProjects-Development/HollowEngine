@@ -34,3 +34,8 @@ class MutableComponentProperty<C : ComponentSpec, T> internal constructor(
 operator fun <C : ComponentSpec, T> C.get(property: KProperty1<C, T>) = ComponentProperty(this, property)
 
 operator fun <C : ComponentSpec, T> C.get(property: KMutableProperty1<C, T>) = MutableComponentProperty(this, property)
+
+fun <C : ComponentSpec> C.markChanged(property: KProperty1<C, *>) {
+    val field = schema().property(property.name)
+    (this as GeneratedAccess).heBinding()?.markChanged(field.index)
+}

@@ -1,26 +1,16 @@
 package ru.hollowhorizon.hollowengine.common.npcs
 
-import net.minecraft.server.MinecraftServer
-import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.animation.AnimationHandle
 import ru.hollowhorizon.hollowengine.common.animation.AnimationPlayback
+import ru.hollowhorizon.hollowengine.common.animation.fadingOut
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
-import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
-import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.ServerModelAnimationMetadata
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.firstModelLocation
-import kotlin.math.ceil
-
-@SubscribeEvent
-fun onNpcAnimationServerTick(event: TickEvent.Server) {
-    NpcAnimationRuntime.tick(event.server)
-}
 
 object NpcAnimationRuntime {
     /** Clips already reported missing, so a script playing one in a loop warns once. */
@@ -93,32 +83,6 @@ object NpcAnimationRuntime {
         }
     }
 
-    fun tick(server: MinecraftServer) {
-        server.allLevels.forEach(::removeExpiredLayers)
-    }
-
-    private fun removeExpiredLayers(level: ServerLevel) {
-        val now = level.gameTime
-        AttachmentRegistry.forEachSceneRoot(level) { _, root ->
-            pruneExpiredInBranch(root, now)
-        }
-    }
-
-    private fun pruneExpiredInBranch(node: SceneObject, now: Long) {
-        if (node.isRemoved) return
-        for ((id, component) in node.components.entries.toList()) {
-            if (component is AnimatorComponent) {
-                val remaining = component.layers.filterNot { layer ->
-                    layer is ClipAnimationLayerSpec && layer.removeAtGameTime?.let { it <= now } == true
-                }
-                if (remaining.size != component.layers.size) {
-                    component.layers = remaining
-                }
-            }
-        }
-        for (child in node.children.toList()) pruneExpiredInBranch(child, now)
-    }
-
     /**
      * Where a repeating clip that is already playing started, so playing it again carries on instead of
      * jumping back to the first frame. A one-shot always starts over.
@@ -136,21 +100,12 @@ object NpcAnimationRuntime {
         duration: Float,
     ): AnimatorComponent {
         if (duration <= 0f) return withoutClip(animation)
-        val removeAt = gameTime + duration.toDouble().secondsToTicksCeil()
-        var changed = false
-        val updatedLayers = layers.map { layer ->
+        return withLayers(layers.map { layer ->
             if (layer !is ClipAnimationLayerSpec || layer.animation != animation || layer.stopAtGameTime != null) {
                 return@map layer
             }
-            changed = true
-            layer.copy(
-                fadeOut = duration,
-                stopAtGameTime = gameTime,
-                removeOnEnd = false,
-                removeAtGameTime = removeAt,
-            )
-        }
-        return if (changed) withLayers(updatedLayers) else this
+            layer.fadingOut(gameTime, duration)
+        })
     }
 
     private fun completionGameTime(
@@ -162,12 +117,8 @@ object NpcAnimationRuntime {
     ): Long? {
         if (playMode != AnimationPlayMode.Once || model == null) return null
         val duration = ServerModelAnimationMetadata.animationDuration(model, animation) ?: return null
-        return gameTime + (duration + fadeOut.coerceAtLeast(0f)).toDouble().secondsToTicksCeil()
+        return gameTime + AnimationHandle.ticks(duration + fadeOut.coerceAtLeast(0f)).coerceAtLeast(1L)
     }
 
-    private fun Double.secondsToTicksCeil(): Long =
-        ceil(this * TICKS_PER_SECOND).toLong().coerceAtLeast(1L)
-
     private const val DEFAULT_FADE_DURATION = 0.33f
-    private const val TICKS_PER_SECOND = 20.0
 }

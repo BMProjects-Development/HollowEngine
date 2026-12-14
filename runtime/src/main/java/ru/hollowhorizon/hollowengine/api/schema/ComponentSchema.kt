@@ -43,6 +43,7 @@ fun interface SchemaValues {
 
 interface SchemaBinding {
     fun checkAccess() = Unit
+    fun markChanged(index: Int)
     fun write(index: Int, value: Any?, replicate: Boolean = true)
 }
 

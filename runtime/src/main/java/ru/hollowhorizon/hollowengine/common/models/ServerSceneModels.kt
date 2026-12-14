@@ -9,8 +9,11 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimat
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
 import ru.hollowhorizon.hollowengine.common.colliders.ServerColliderAssets
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
+import ru.hollowhorizon.hollowengine.common.scene.extension
+import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 import ru.hollowhorizon.hollowengine.common.scene.hasMountedModel
 import ru.hollowhorizon.hollowengine.common.scene.pose.*
 import java.nio.charset.StandardCharsets
@@ -141,6 +144,31 @@ internal class ServerModelArmature : ModelArmature(), ScenePoseModel {
  * animation layers directly onto the resolved target node's [NodePoseDriver].
  */
 internal class ServerSceneAnimator : AnimatorComponent(), ScenePoseAnimator {
+    private class Instances : LinkedHashSet<ServerSceneAnimator>()
+
+    override fun onAwake() {
+        scene.extension(::Instances).add(this)
+    }
+
+    override fun onDestroy() {
+        scene.extensionOrNull<Instances>()?.remove(this)
+    }
+
+    companion object {
+        fun expireLayers(scene: Scene, now: Long) {
+            val animators = scene.extensionOrNull<Instances>() ?: return
+            fun expired(layer: AnimatorLayerSpec) =
+                layer is ClipAnimationLayerSpec && layer.removeAtGameTime?.let { it <= now } == true
+
+            if (animators.none { it.layers.any(::expired) }) return
+            for (animator in animators.toList()) {
+                if (animator in animators && animator.layers.any(::expired)) {
+                    animator.layers = animator.layers.filterNot(::expired)
+                }
+            }
+        }
+    }
+
     private val baseAnimator = ModelAnimator()
     private val extraLayersAnimator = ModelAnimator()
     private var boundTarget: SceneObject? = null

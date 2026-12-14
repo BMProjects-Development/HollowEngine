@@ -22,7 +22,6 @@ import ru.hollowhorizon.hollowengine.common.registry.ModEntities
 import ru.hollowhorizon.hollowengine.common.scene.ChildOf
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.*
-import java.util.UUID
 
 /**
  * A thing placed in the world: a decoration, a lamp, a lever. It has no health, AI, gravity or physics and
@@ -34,6 +33,10 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     /** Where the entity is moving to on the client, after a position update from the server. */
     private var positionTarget: Vector3d? = null
     private var positionSteps = 0
+
+    /** The body follows the target for chunk tracking. Its placement stays at the last explicit position. */
+    private var beforeFollow: Vec3? = null
+    internal val placementPosition: Vec3 get() = beforeFollow ?: position()
 
     /**
      * Until this tick the client shows the position its own editor set and lets the server's answers to it go by:
@@ -62,16 +65,14 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
     /** Places this entity directly at ([x], [y], [z]) without client position interpolation. */
     fun snapPosition(x: Double, y: Double, z: Double) {
-        setPos(x, y, z)
-        positionSteps = 0
-        positionTarget = null
-        setOldPosAndRot()
+        beforeFollow = null
+        setImmediatePosition(x, y, z)
         if (level().isClientSide) predictedUntil = tickCount + PREDICTION_TICKS
         else server?.worldObjectsOrNull?.onUpdated(this)
     }
 
-    /** Applies a server-authoritative snap on the client without locking out subsequent server updates. */
-    internal fun applyServerSnap(x: Double, y: Double, z: Double) {
+    /** Skips interpolation without changing the placement or predicting an editor gesture. */
+    internal fun setImmediatePosition(x: Double, y: Double, z: Double) {
         setPos(x, y, z)
         positionSteps = 0
         positionTarget = null
@@ -106,28 +107,39 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
     private fun followExternalChildOfTarget() {
         val serverLevel = level() as? ServerLevel ?: return
-        val root = sceneObjectOrNull ?: return
-        if (!root.isActive) return
-        val targetOwnerId = lastActiveExternalChildOfOwner(root) ?: return
-        if (targetOwnerId == uuid) return
-        val targetEntity = serverLevel.getEntity(targetOwnerId)?.takeUnless { it.isRemoved } ?: return
+        val targetEntity = externalTarget(serverLevel) ?: return stopFollowing()
         val targetPos = targetEntity.position()
         if (chunkPosition() == targetEntity.chunkPosition() &&
             position().distanceToSqr(targetPos) <= FOLLOW_SYNC_DISTANCE_SQR
         ) {
             return
         }
-        snapPosition(targetPos.x, targetPos.y, targetPos.z)
+        if (beforeFollow == null) beforeFollow = position()
+        setImmediatePosition(targetPos.x, targetPos.y, targetPos.z)
     }
 
-    private fun lastActiveExternalChildOfOwner(root: SceneObject): UUID? {
+    internal fun onConstraintChanged() {
+        if (beforeFollow == null || isRemoved) return
+        val level = level() as? ServerLevel ?: return
+        if (externalTarget(level) == null) stopFollowing()
+    }
+
+    private fun stopFollowing() {
+        val original = beforeFollow ?: return
+        snapPosition(original.x, original.y, original.z)
+        WorldObjectSnapPositionPacket(id, x, y, z).sendTrackingEntity(this)
+    }
+
+    private fun externalTarget(level: ServerLevel): Entity? {
+        val root = sceneObjectOrNull?.takeIf { it.isActive } ?: return null
         var last: ChildOf? = null
         for ((id, component) in root.components) {
-            if (component is ChildOf && root.componentEnabled(id) && component.targetAddress != null) {
+            if (component is ChildOf && root.componentEnabled(id) && component.target?.isActive == true) {
                 last = component
             }
         }
-        return last?.targetAddress?.owner
+        val owner = last?.targetAddress?.owner ?: return null
+        return level.getEntity(owner)?.takeUnless { it === this || it.isRemoved }
     }
 
     /**
@@ -212,6 +224,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
     override fun addAdditionalSaveData(tag: CompoundTag) {
         if (!level().isClientSide) {
+            beforeFollow?.let { tag.put("Pos", newDoubleList(it.x, it.y, it.z)) }
             WorldObjectFavorites.refresh(this)
         }
     }

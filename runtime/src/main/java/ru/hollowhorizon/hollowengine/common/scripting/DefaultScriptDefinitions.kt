@@ -149,6 +149,7 @@ object DefaultScriptDefinitions {
                     "ru.hollowhorizon.hollowengine.api.Local",
                     "ru.hollowhorizon.hollowengine.api.Syncable",
                     "ru.hollowhorizon.hollowengine.api.schema.get",
+                    "ru.hollowhorizon.hollowengine.api.schema.markChanged",
                     "kotlinx.serialization.*",
                     "ru.hollowhorizon.hollowengine.common.coroutines.*",
                     "ru.hollowhorizon.hollowengine.common.scripting.annotations.*",

@@ -60,6 +60,15 @@ object SceneConstraintSolver {
         val target: SceneObject,
     )
 
+    internal fun unconstrainedPose(node: SceneObject) =
+        node.scene.extensionOrNull<SceneConstraintState>()?.returnPoses?.get(node) ?: node.localTransform
+
+    /** A pose track may start or end while ChildOf still controls the same node. */
+    internal fun setUnconstrainedPose(node: SceneObject, pose: TrsTransformF) {
+        node.scene.extensionOrNull<SceneConstraintState>()?.returnPoses?.get(node)?.set(pose)
+        node.localTransform.set(pose)
+    }
+
     internal fun restore(node: SceneObject) {
         node.scene.extensionOrNull<SceneConstraintState>()?.returnPoses?.remove(node)?.let(node.localTransform::set)
     }
@@ -124,7 +133,7 @@ object SceneConstraintSolver {
             if (resolved.isNotEmpty()) {
                 activeMap[node] = resolved
                 activeNodes += node
-            }
+            } else restore(node)
         }
 
         if (activeNodes.isEmpty()) {
@@ -160,7 +169,7 @@ object SceneConstraintSolver {
                 val skipped = selfCyclic[node]
                 if (skipped != null) detectedCycles += ChildOfCycle(scc)
                 val safe = activeMap.getValue(node).lastOrNull { skipped == null || it.id !in skipped }
-                if (safe != null && applyConstraint(node, safe)) evaluatedCount++
+                if (safe != null && applyConstraint(node, safe)) evaluatedCount++ else restore(node)
             } else {
                 detectedCycles += ChildOfCycle(scc)
                 val cycleSet = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())

@@ -292,7 +292,7 @@ class AnimationNlaClipsTest {
     fun `collectAnimatableNodeNames handles plain prefab roots without model source safely`() {
         Scene(SceneContext.CLIENT_DATA).use { scene ->
             val root = scene.create("prefab")
-            val npc = root.create("NPC_Guard")
+            val npc = root.importSynthetic("pivot").importChild("NPC_Guard")
             npc.create("right_arm").setModelSource(NodeDefinition(0, "RightArm", mutableListOf(), TrsTransformF()))
 
             val names = AnimationClipCatalog.collectAnimatableNodeNames(root)
@@ -582,6 +582,8 @@ class AnimationNlaClipsTest {
 
             assertEquals(setOf("hero_walk"), AnimationClipCatalog.embeddedModelClips(root, "").keys)
             assertEquals(setOf("guard_salute"), AnimationClipCatalog.embeddedModelClips(npcNode, "unused:root.gltf").keys)
+            assertEquals(1.5f, AnimationClipCatalog.sourceDurationOf("guard_salute", npcNode, "unused:root.gltf"))
+            assertNull(AnimationClipCatalog.sourceDurationOf("hero_walk", npcNode, "unused:root.gltf"))
 
             val emptyDoc = HollowIdeAnimationDocument(AnimationFormat.write(AnimationAsset(duration = 3f)))
             val session = AnimationTimelineSession(emptyDoc) { root }

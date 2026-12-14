@@ -612,7 +612,7 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String):
         if (node.isRemoved) return
         val id = scenePathNodeId(path, NodePrefix)
         nodeById[id] = node to path
-        val children = node.physicalChildren.filter { !it.isRemoved && !it.isSynthetic }
+        val children = node.children
         val components = entriesByPath[path].orEmpty()
         val hasChildren = children.isNotEmpty() || components.isNotEmpty()
         val open = if (path.isEmpty()) state.rootExpanded else id in state.expanded
