@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.animation
 
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.editor.GizmoEditMode
 import ru.hollowhorizon.hollowengine.client.editor.GizmoTransformValues
@@ -112,30 +114,23 @@ class AnimationNlaClipsTest {
         }
     }
 
-    @Test
-    fun `localTimeAt supports loop, clamp hold, once, ping-pong, trimIn, and speed stretch`() {
-        val looped = AnimationClipPlacement(
-            clip = "walk",
-            start = 1f,
-            length = 5f,
-            trimIn = 0.25f,
-            speed = 2f,
-            playMode = AnimationPlayMode.Loop,
-        )
-        assertNull(looped.localTimeAt(0.5f, 1f))
-        assertEquals(0.25f, looped.localTimeAt(1f, 1f)!!, 1e-4f)
-        assertEquals(0.25f, looped.localTimeAt(1.5f, 1f)!!, 1e-4f)
-
-        val held = looped.copy(trimIn = 0f, speed = 1f, playMode = AnimationPlayMode.ClampForever)
-        assertEquals(1f, held.localTimeAt(4.5f, 1f)!!, 1e-4f)
-
-        val once = held.copy(playMode = AnimationPlayMode.Once)
-        assertEquals(0.6f, once.localTimeAt(1.6f, 1f)!!, 1e-4f)
-        assertNull(once.localTimeAt(2.5f, 1f))
-
-        val pingPong = held.copy(playMode = AnimationPlayMode.PingPong)
-        assertEquals(0.75f, pingPong.localTimeAt(1.75f, 1f)!!, 1e-4f)
-        assertEquals(0.75f, pingPong.localTimeAt(2.25f, 1f)!!, 1e-4f)
+    @ParameterizedTest
+    @CsvSource(
+        "Loop,         0.25, 2, 0.50,",
+        "Loop,         0.25, 2, 1.00, 0.25",
+        "Loop,         0.25, 2, 1.50, 0.25",
+        "ClampForever, 0,    1, 4.50, 1.00",
+        "Once,         0,    1, 1.60, 0.60",
+        "Once,         0,    1, 2.50,",
+        "PingPong,     0,    1, 1.75, 0.75",
+        "PingPong,     0,    1, 2.25, 0.75",
+    )
+    fun `play mode maps trimmed and scaled time into a one second clip`(
+        mode: AnimationPlayMode, trim: Float, speed: Float, time: Float, expected: Float?,
+    ) {
+        val clip = AnimationClipPlacement(clip = "walk", start = 1f, length = 5f, trimIn = trim, speed = speed, playMode = mode)
+        val actual = clip.localTimeAt(time, 1f)
+        if (expected == null) assertNull(actual) else assertEquals(expected, assertNotNull(actual), 1e-4f)
     }
 
     @Test
@@ -295,19 +290,10 @@ class AnimationNlaClipsTest {
 
     @Test
     fun `collectAnimatableNodeNames handles plain prefab roots without model source safely`() {
-        val scene = Scene(SceneContext.CLIENT_DATA)
-        scene.use { scene ->
+        Scene(SceneContext.CLIENT_DATA).use { scene ->
             val root = scene.create("prefab")
             val npc = root.create("NPC_Guard")
-            val bone = npc.create("right_arm")
-            bone.setModelSource(
-                NodeDefinition(
-                    index = 0,
-                    name = "RightArm",
-                    children = mutableListOf(),
-                    transform = TrsTransformF()
-                )
-            )
+            npc.create("right_arm").setModelSource(NodeDefinition(0, "RightArm", mutableListOf(), TrsTransformF()))
 
             val names = AnimationClipCatalog.collectAnimatableNodeNames(root)
             assertEquals(listOf("NPC_Guard", "RightArm"), names)
@@ -344,7 +330,8 @@ class AnimationNlaClipsTest {
         }
         assertNotNull(npcGroup, "Expected NPC_Guard clip lane inside its TrackGroup")
         assertEquals("NPC_Guard", npcGroup.nameState)
-        assertTrue(npcGroup.properties.any { it.id.startsWith("bone|NPC_Guard#1|") || it.id.startsWith("bone|NPC_Guard|") })
+        val keyed = npcGroup.properties.single { property -> property.curves.any { it.keyframes.isNotEmpty() } }
+        assertEquals(1f, keyed.curves.first().keyframes.single().value)
 
         session.listing.activeScope = "clips"
         assertTrue(npcGroup.lanes.first().isListed)
@@ -357,8 +344,7 @@ class AnimationNlaClipsTest {
 
     @Test
     fun `gizmo auto-keying over active NLA clip records exact additive delta for translation and rotation`() {
-        val scene = Scene(SceneContext.CLIENT_DATA)
-        scene.use { scene ->
+        Scene(SceneContext.CLIENT_DATA).use { scene ->
             val root = scene.create("root")
             val bone = root.create("arm")
             bone.setModelSource(
@@ -518,8 +504,7 @@ class AnimationNlaClipsTest {
 
     @Test
     fun `ScenePoseEngine notifies attached descendant models when an ancestor poses`() {
-        val scene = Scene(SceneContext.CLIENT_DATA)
-        scene.use { scene ->
+        Scene(SceneContext.CLIENT_DATA).use { scene ->
             val root = scene.create("character")
             val hand = root.create("right_hand")
             val weapon = hand.create("sword")
@@ -554,8 +539,7 @@ class AnimationNlaClipsTest {
 
     @Test
     fun `multi-model prefab isolates bone indices, discovers per-model clip lanes, and scopes embedded clips`() {
-        val scene = Scene(SceneContext.CLIENT_DATA)
-        scene.use { scene ->
+        Scene(SceneContext.CLIENT_DATA).use { scene ->
             val root = scene.create("prefab")
             val rootDef =
                 NodeDefinition(index = 0, name = "hero_spine", children = mutableListOf(), transform = TrsTransformF())
@@ -640,8 +624,7 @@ class AnimationNlaClipsTest {
 
     @Test
     fun `empty root prefab with two nested models animates identically named Head bones independently and keeps actor transform tracks`() {
-        val scene = Scene(SceneContext.CLIENT_DATA)
-        scene.use { scene ->
+        Scene(SceneContext.CLIENT_DATA).use { scene ->
             val root = scene.create("player_model")
             val char1 = root.create("Character_1")
             val char2 = root.create("Character_2")

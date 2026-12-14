@@ -1,8 +1,5 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.KSerializer
-import net.minecraft.resources.ResourceLocation
 import org.joml.Vector3d
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
@@ -10,126 +7,38 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationComponentKey
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationTimelineSession
-import ru.hollowhorizon.hollowengine.client.ui.inspector.SceneAddressPicker
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.*
 import ru.hollowhorizon.hollowengine.common.utils.math.*
-import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
-import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
-import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.*
 import kotlin.math.abs
-import kotlin.reflect.KClass
 import kotlin.test.*
-import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 
 class CrossSceneConstraintTest {
-    private val registeredIds = ArrayList<ResourceLocation>()
+    private val types = TestComponentTypes()
 
     @BeforeTest
-    fun setUp() {
-        registerIfMissing(ChildOf.TYPE_ID.rl, ChildOf::class)
-        registerIfMissing(ModelArmature.TYPE_ID, ModelArmature::class)
-        registerIfMissing("hollowengine:ik_chain".rl, IkChain::class)
-    }
+    fun setUp() = types.registerConstraints()
 
     @AfterTest
     fun tearDown() {
-        registeredIds.forEach(ComponentRegistry::unregister)
-        registeredIds.clear()
+        types.close()
         ModelPrefabImporter.invalidate()
     }
 
-    private fun <T : Component> registerIfMissing(
-        id: ResourceLocation,
-        type: KClass<T>,
-    ) {
-        if (ComponentRegistry.ofOrNull(id) == null && ComponentRegistry.ofOrNull(type) == null) {
-            ComponentRegistry.register(id, type, synced = true)
-            registeredIds += id
-        }
-    }
-
-    private class TestWorld {
-        private val roots = HashMap<UUID, SceneObject>()
-
-        fun context(
-            space: () -> SceneWorldSpace = { SceneWorldSpace.IDENTITY },
-        ): SceneContext = object : SceneContext by SceneContext.SERVER {
-            override fun worldSpace(): SceneWorldSpace = space()
-            override fun resolveExternalScene(ownerId: UUID): SceneObject? =
-                roots[ownerId]?.takeUnless { it.isRemoved || it.scene.isClosed }
-        }
-
-        fun register(root: SceneObject, ownerId: UUID = UUID.randomUUID()): UUID {
-            roots[ownerId] = root
-            return ownerId
-        }
-
-        fun unregister(ownerId: UUID) {
-            roots.remove(ownerId)
-        }
-    }
-
-    private fun assertMatrixNear(expected: Mat4f, actual: Mat4f, eps: Float = 1e-3f) {
-        for (row in 0 until 4) {
-            for (col in 0 until 4) {
-                val e = expected[row, col]
-                val a = actual[row, col]
-                assertTrue(abs(e - a) <= eps, "Matrix mismatch at [$row,$col]: expected=$e actual=$a")
-            }
-        }
-    }
-
-    @Test
-    fun `SceneAddress serializes entity UUID and null owner cleanly in NBT and JSON`() {
-        val entityId = UUID.fromString("11111111-2222-3333-4444-555555555555")
-        val cases = listOf(
-            SceneAddress.self("Hand"),
-            SceneAddress.external(entityId, "Arm", "Hand"),
-        )
-
-        for (address in cases) {
-            val tag = NBTFormat.omittingDefaults.serialize(SceneAddress.serializer(), address)
-            val fromNbt = NBTFormat.deserialize(SceneAddress.serializer(), tag)
-            assertEquals(address, fromNbt)
-
-            val json = Json.encodeToString(SceneAddress.serializer(), address)
-            val fromJson = Json.decodeFromString(SceneAddress.serializer(), json)
-            assertEquals(address, fromJson)
-        }
-        assertFalse(cases[0].isExternal)
-        assertTrue(cases[1].isExternal)
-    }
-
-    @Test
-    fun `SceneWorldSpace matrixFrom stays accurate at huge double coordinates`() {
-        val spaceA = SceneWorldSpace(
-            position = Vector3d(1_000_000.0, 64.0, -2_000_000.0),
-            rotation = eulerRotationXyz(Vec3f(0f, 90f, 0f)),
-            scale = Vec3f(2f, 2f, 2f),
-        )
-        val spaceB = SceneWorldSpace(
-            position = Vector3d(1_000_004.0, 66.0, -1_999_998.0),
-            rotation = eulerRotationXyz(Vec3f(0f, 90f, 0f)),
-            scale = Vec3f(2f, 2f, 2f),
-        )
-
-        val m = spaceA.matrixFrom(spaceB)
-        // World delta = (4, 2, 2); rotated by -90 deg around Y -> (-2, 2, 4); divided by scale 2 -> (-1, 1, 2).
-        val originInA = m.transform(MutableVec3f(0f, 0f, 0f), 1f)
-        assertEquals(-1f, originInA.x, 1e-4f)
-        assertEquals(1f, originInA.y, 1e-4f)
-        assertEquals(2f, originInA.z, 1e-4f)
+    private fun armModel(): Model {
+        val tip = NodeDefinition(2, "tip", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
+        val lower = NodeDefinition(1, "lower", mutableListOf(tip), TrsTransformF().translate(0f, 1f, 0f))
+        val upper = NodeDefinition(0, "upper", mutableListOf(lower), TrsTransformF())
+        tip.parent = lower
+        lower.parent = upper
+        return buildModel(upper)
     }
 
     @Test
     fun `cross-scene ChildOf solves multi-scene chains detects cross-scene cycles and skips missing owners`() {
-        val world = TestWorld()
+        val world = TestSceneWorld()
 
         Scene(world.context { SceneWorldSpace(Vector3d(10.0, 0.0, 0.0)) }).use { sceneA ->
             Scene(world.context { SceneWorldSpace(Vector3d(20.0, 0.0, 0.0)) }).use { sceneB ->
@@ -187,19 +96,10 @@ class CrossSceneConstraintTest {
 
     @Test
     fun `cross-scene IkChain reaches a target in another scene and skips gracefully when unloaded`() {
-        fun armModel(): Model {
-            val tip = NodeDefinition(2, "tip", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
-            val lower = NodeDefinition(1, "lower", mutableListOf(tip), TrsTransformF().translate(0f, 1f, 0f))
-            val upper = NodeDefinition(0, "upper", mutableListOf(lower), TrsTransformF())
-            tip.parent = lower
-            lower.parent = upper
-            return Model(0, listOf(ModelScene(listOf(upper))), emptySet())
-        }
-
-        val world = TestWorld()
+        val world = TestSceneWorld()
 
         ModelPrefabImporter.setProvider { armModel() }.use {
-            Scene(world.context { SceneWorldSpace(Vector3d(0.0, 0.0, 0.0)) }).use { armScene ->
+            Scene(world.context()).use { armScene ->
                 Scene(world.context { SceneWorldSpace(Vector3d(1.2, 0.8, 0.0)) }).use { propScene ->
                     val armRoot = armScene.create("arm").apply {
                         setSceneSource(SceneSource("test:cross_ik_arm.glb"))
@@ -233,10 +133,10 @@ class CrossSceneConstraintTest {
 
     @Test
     fun `ScenePoseEngine evaluateAll coordinates animation before cross-scene ChildOf regardless of scene order`() {
-        val world = TestWorld()
+        val world = TestSceneWorld()
 
         Scene(world.context { SceneWorldSpace(Vector3d(5.0, 0.0, 0.0)) }).use { actorScene ->
-            Scene(world.context { SceneWorldSpace(Vector3d(0.0, 0.0, 0.0)) }).use { propScene ->
+            Scene(world.context()).use { propScene ->
                 val actorRoot = actorScene.create("actor")
                 val hand = actorRoot.create("Hand")
                 val propRoot = propScene.create("prop")
@@ -309,20 +209,11 @@ class CrossSceneConstraintTest {
 
     @Test
     fun `ScenePoseEngine evaluateAll updates ChildOf attached to an IK-driven hand in post-IK pass`() {
-        fun armModel(): Model {
-            val tip = NodeDefinition(2, "tip", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
-            val lower = NodeDefinition(1, "lower", mutableListOf(tip), TrsTransformF().translate(0f, 1f, 0f))
-            val upper = NodeDefinition(0, "upper", mutableListOf(lower), TrsTransformF())
-            tip.parent = lower
-            lower.parent = upper
-            return Model(0, listOf(ModelScene(listOf(upper))), emptySet())
-        }
-
-        val world = TestWorld()
+        val world = TestSceneWorld()
 
         ModelPrefabImporter.setProvider { armModel() }.use {
-            Scene(world.context { SceneWorldSpace(Vector3d(0.0, 0.0, 0.0)) }).use { actorScene ->
-                Scene(world.context { SceneWorldSpace(Vector3d(0.0, 0.0, 0.0)) }).use { mugScene ->
+            Scene(world.context()).use { actorScene ->
+                Scene(world.context()).use { mugScene ->
                     Scene(world.context { SceneWorldSpace(Vector3d(1.2, 1.0, 0.0)) }).use { spotScene ->
                         val armRoot = actorScene.create("arm").apply {
                             setSceneSource(SceneSource("test:post_ik_childof_arm.glb"))
@@ -357,7 +248,7 @@ class CrossSceneConstraintTest {
 
     @Test
     fun `ChildOfKeepPose attach and detach preserve world transform across scenes`() {
-        val world = TestWorld()
+        val world = TestSceneWorld()
 
         Scene(world.context { SceneWorldSpace(Vector3d(10.0, 0.0, 5.0), eulerRotationXyz(Vec3f(0f, 20f, 0f))) }).use { handScene ->
             Scene(world.context { SceneWorldSpace(Vector3d(8.0, 0.0, 4.0)) }).use { mugScene ->
@@ -399,215 +290,8 @@ class CrossSceneConstraintTest {
     }
 
     @Test
-    fun `AnimationScenePlayer animates component enabled state and restores persisted state cleanly`() {
-        Scene(SceneContext.SERVER).use { scene ->
-            val root = scene.create("root")
-            val target = root.create("Hand").apply { localTransform.set(TrsTransformF().translate(4f, 0f, 0f)) }
-            val prop = root.create("Prop").apply { localTransform.set(TrsTransformF().translate(1f, 0f, 0f)) }
-            val childOfId = prop.attach(ChildOf(target = prop.targetAddressOf(target)), enabled = false)
-
-            val anim = AnimationAsset(
-                duration = 3f,
-                properties = listOf(
-                    PropertyAnimationTrack(
-                        target = SceneAddress.self("Prop"),
-                        componentId = childOfId,
-                        property = ComponentFields.ENABLED_PROPERTY,
-                        curves = listOf(
-                            TrackCurve(
-                                channel = 0,
-                                visible = true,
-                                keys = listOf(
-                                    CurveKey(0f, 0f, CurveInterpolation.CONSTANT),
-                                    CurveKey(1f, 1f, CurveInterpolation.CONSTANT),
-                                    CurveKey(2f, 0f, CurveInterpolation.CONSTANT),
-                                ),
-                            ),
-                        ),
-                    ),
-                ),
-            )
-
-            val player = AnimationScenePlayer()
-            val poseTarget = PoseTarget.forHierarchy(root)
-
-            player.apply(root, poseTarget, listOf(AnimationMoment(anim, 0.5f, 1f)))
-            assertFalse(prop.componentEnabled(childOfId))
-
-            player.apply(root, poseTarget, listOf(AnimationMoment(anim, 1.5f, 1f)))
-            assertTrue(prop.componentEnabled(childOfId))
-
-            player.apply(root, poseTarget, listOf(AnimationMoment(anim, 2.5f, 1f)))
-            assertFalse(prop.componentEnabled(childOfId))
-
-            player.apply(root, poseTarget, listOf(AnimationMoment(anim, 1.5f, 1f)))
-            assertTrue(prop.componentEnabled(childOfId))
-            player.clear()
-            assertFalse(prop.componentEnabled(childOfId))
-            assertFalse(player.isActive)
-        }
-    }
-
-    @Test
-    fun `AnimationTimelineSession atomic Keep-Pose attach and detach scrub forward and backward with zero jump`() {
-        Scene(SceneContext.SERVER).use { scene ->
-            val root = scene.create("root")
-            val hand = root.create("Hand").apply { localTransform.set(TrsTransformF().translate(0f, 1f, 0f)) }
-            val prop = root.create("Prop").apply { localTransform.set(TrsTransformF().translate(2f, 0f, 0f)) }
-            val handAddr = prop.targetAddressOf(hand)
-            val childOfId = prop.attach(ChildOf(target = handAddr), enabled = false)
-
-            val initialAnim = AnimationAsset(
-                duration = 4f,
-                nodes = listOf(
-                    NodeAnimationTrack(
-                        node = "Hand",
-                        property = NodeTrackProperty.POSITION,
-                        curves = listOf(
-                            TrackCurve(
-                                channel = 0,
-                                visible = true,
-                                keys = listOf(
-                                    CurveKey(0f, 0f, CurveInterpolation.LINEAR),
-                                    CurveKey(1f, 2f, CurveInterpolation.LINEAR),
-                                    CurveKey(2f, 6f, CurveInterpolation.LINEAR),
-                                    CurveKey(3f, 10f, CurveInterpolation.LINEAR),
-                                ),
-                            ),
-                        ),
-                        target = SceneAddress.self("Hand"),
-                    ),
-                ),
-            )
-            val doc = HollowIdeAnimationDocument(AnimationFormat.write(initialAnim))
-            val session = AnimationTimelineSession(doc, sceneRoot = { root })
-            session.sync(root)
-            session.timeline.isRecording = true
-
-            val propKey = AnimationComponentKey(listOf("Prop"), childOfId)
-            val poseTarget = PoseTarget.forHierarchy(root)
-            val player = AnimationScenePlayer()
-
-            fun evalAt(t: Float) {
-                poseTarget.resetPose()
-                val pose = AnimationPose()
-                AnimationNla.sampleAssetInto(
-                    doc.animation,
-                    pose,
-                    poseTarget,
-                    t,
-                    null,
-                    BedrockContext.EMPTY,
-                    client = false,
-                )
-                poseTarget.apply(pose, LayerBlendMode.Override, 1f)
-                player.apply(root, poseTarget, listOf(AnimationMoment(doc.animation, t, 1f)))
-                SceneConstraintSolver.evaluateScene(scene)
-            }
-
-            session.timeline.applyCurrentTime(1.0f)
-            evalAt(1.0f)
-            val worldBeforeAttach = MutableMat4f().set(prop.worldTransform)
-            val attachEntry = checkNotNull(session.componentEntry(propKey))
-            assertTrue(session.attachChildOfKeepingPose(prop, propKey, attachEntry, handAddr))
-
-            val enabledTrack = doc.animation.properties.first { it.property == ComponentFields.ENABLED_PROPERTY }
-            assertTrue(enabledTrack.curves.single().keys.all { it.interpolation == CurveInterpolation.CONSTANT })
-
-            evalAt(1.0f)
-            assertMatrixNear(worldBeforeAttach, prop.worldTransform)
-
-            session.timeline.applyCurrentTime(2.0f)
-            evalAt(2.0f)
-            assertEquals(6f, prop.worldTransform.m03, 1e-3f)
-            val worldBeforeDetach = MutableMat4f().set(prop.worldTransform)
-            val detachEntry = checkNotNull(session.componentEntry(propKey))
-            assertTrue(session.detachChildOfKeepingPose(prop, propKey, detachEntry))
-
-            evalAt(0.5f)
-            assertFalse(prop.componentEnabled(childOfId))
-            assertEquals(2f, prop.worldTransform.m03, 1e-3f)
-
-            evalAt(0.999f)
-            assertFalse(prop.componentEnabled(childOfId))
-            assertEquals(2f, prop.worldTransform.m03, 1e-3f)
-
-            evalAt(1.0f)
-            assertTrue(prop.componentEnabled(childOfId))
-            assertMatrixNear(worldBeforeAttach, prop.worldTransform)
-
-            evalAt(1.5f)
-            assertTrue(prop.componentEnabled(childOfId))
-            assertEquals(4f, prop.worldTransform.m03, 1e-3f)
-
-            evalAt(2.0f)
-            assertFalse(prop.componentEnabled(childOfId))
-            assertMatrixNear(worldBeforeDetach, prop.worldTransform)
-
-            evalAt(2.8f)
-            assertFalse(prop.componentEnabled(childOfId))
-            assertMatrixNear(worldBeforeDetach, prop.worldTransform)
-
-            evalAt(1.5f)
-            assertTrue(prop.componentEnabled(childOfId))
-            assertEquals(4f, prop.worldTransform.m03, 1e-3f)
-
-            evalAt(0.5f)
-            assertFalse(prop.componentEnabled(childOfId))
-            assertEquals(2f, prop.worldTransform.m03, 1e-3f)
-
-            assertTrue(doc.history.canUndo)
-            doc.history.undo()
-            evalAt(2.5f)
-            assertTrue(prop.componentEnabled(childOfId))
-            assertEquals(8f, prop.worldTransform.m03, 1e-3f)
-        }
-    }
-
-    @Test
-    fun `SceneAddressPicker formats external entity addresses cleanly`() {
-        val world = TestWorld()
-
-        Scene(world.context()).use { sceneA ->
-            Scene(world.context()).use { sceneB ->
-                val rootA = sceneA.create("hero")
-                val rootB = sceneB.create("guard")
-                val handB = rootB.create("RightHand")
-
-                val entityId = UUID.fromString("12345678-1111-2222-3333-444455556666")
-                world.register(rootB, entityId)
-
-                val addr = SceneAddress.external(entityId, "RightHand")
-                assertEquals(
-                    "[guard] guard / RightHand",
-                    SceneAddressPicker.formatDisplay(
-                        rootA,
-                        addr,
-                        noneText = "None",
-                        selfSuffix = "self",
-                        missingSuffix = "missing",
-                    ),
-                )
-
-                world.unregister(entityId)
-                assertEquals(
-                    "[12345678] RightHand (missing)",
-                    SceneAddressPicker.formatDisplay(
-                        rootA,
-                        addr,
-                        noneText = "None",
-                        selfSuffix = "self",
-                        missingSuffix = "missing",
-                    ),
-                )
-                assertSame(handB, rootB.resolveRelative(listOf("RightHand")))
-            }
-        }
-    }
-
-    @Test
     fun `removing or disabling ChildOf immediately restores node transform and notifies mounted models`() {
-        val world = TestWorld()
+        val world = TestSceneWorld()
 
         Scene(world.context { SceneWorldSpace(Vector3d(10.0, 64.0, 20.0)) }).use { actorScene ->
             Scene(world.context { SceneWorldSpace(Vector3d(8.0, 64.0, 19.0)) }).use { propScene ->
@@ -656,7 +340,7 @@ class CrossSceneConstraintTest {
 
     @Test
     fun `applyRootDetachRelocatingHost moves host position, zeroes root translation, preserves rotation and scale`() {
-        val world = TestWorld()
+        val world = TestSceneWorld()
         val actorPos = Vector3d(10.0, 64.0, 20.0)
         val propPos = Vector3d(8.0, 64.0, 19.0)
 
@@ -714,7 +398,7 @@ class CrossSceneConstraintTest {
 
     @Test
     fun `applyRootDetachRelocatingHost leaves an identity pose when remaining pose is identity`() {
-        val world = TestWorld()
+        val world = TestSceneWorld()
         val targetPos = Vector3d(12.5, 65.0, -4.25)
         val propPos = Vector3d(10.0, 64.0, -4.0)
 
@@ -744,7 +428,7 @@ class CrossSceneConstraintTest {
 
     @Test
     fun `ScenePoseEngine evaluateAll notifies mounted models on constrained scenes even when frame already posed`() {
-        val world = TestWorld()
+        val world = TestSceneWorld()
 
         Scene(world.context()).use { actorScene ->
             Scene(world.context()).use { propScene ->

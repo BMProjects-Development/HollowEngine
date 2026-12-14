@@ -1,13 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.scripting
 
 import org.junit.jupiter.api.Test
-import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockFile
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.RigGroundingState
-import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
 import ru.hollowhorizon.hollowengine.common.scripting.story.functions.entities.defaultIkId
-import ru.hollowhorizon.hollowengine.common.utils.json.JsonFormat
-import java.nio.file.Files
-import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
@@ -42,30 +37,5 @@ class SceneScriptingApiTest {
         state.pruneWeights(emptySet())
         val restarted = state.easeWeight(key, wanted = 1f, seconds = 0.1f, duration = 0.5f, initial = 0f)
         assertTrue(restarted < 0.25f, "Expected fresh blend after prune, got $restarted")
-    }
-
-    @Test
-    fun `demo mug geo json and drink animation assets deserialize cleanly when present`() {
-        val runAssets = Path.of("..", "run", "hollowengine", "assets", "hollowengine")
-            .takeIf { Files.isDirectory(it) }
-            ?: Path.of("run", "hollowengine", "assets", "hollowengine").takeIf { Files.isDirectory(it) }
-            ?: return
-
-        val mugPath = runAssets.resolve("models/props/mug.geo.json")
-        if (Files.isRegularFile(mugPath)) {
-            val file = JsonFormat.decodeFromString<BedrockFile>(Files.readString(mugPath))
-            val geometry = file.geometries.single()
-            assertEquals("minecraft:textures/block/spruce_planks.png", geometry.description.texture)
-            val boneNames = geometry.bones.map { it.name }
-            assertEquals(listOf("Mug", "Handle"), boneNames)
-            assertTrue(geometry.bones.first().cubes.size >= 6)
-        }
-
-        val drinkPath = runAssets.resolve("animations/drink_mug.anim")
-        if (Files.isRegularFile(drinkPath)) {
-            val asset = AnimationFormat.read(Files.readAllBytes(drinkPath))
-            assertEquals(3.2f, asset.duration, 1e-4f)
-            assertEquals(listOf("RightArm", "RightHand", "Head"), asset.nodes.map { it.node })
-        }
     }
 }

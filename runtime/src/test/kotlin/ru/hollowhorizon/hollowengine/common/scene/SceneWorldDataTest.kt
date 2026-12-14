@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.common.scene
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Transient
 import net.minecraft.nbt.CompoundTag
-import net.minecraft.resources.ResourceLocation
 import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.common.entities.objects.SceneBranchTransfer
 import ru.hollowhorizon.hollowengine.api.Local
@@ -46,13 +45,7 @@ class SceneWorldDataTest {
         var label = "default"
     }
 
-    private val source = object : PrefabSource {
-        override val namespace = "placement"
-        val files = mutableMapOf<ResourceLocation, ScenePrefab>()
-        var reads = 0
-        override fun list() = files.keys.toList()
-        override fun read(id: ResourceLocation): ScenePrefab? = files[id]?.also { reads++ }
-    }
+    private val source = TestPrefabSource("placement")
     private val room = "placement:room".rl
     private val door = "placement:door".rl
     private val placement = UUID.randomUUID()
@@ -445,11 +438,11 @@ class SceneWorldDataTest {
     fun definitionsAreLazySharedAndScopedBySideAndVersion() {
         source.files[room] = ScenePrefab.empty()
         assertTrue(room in ScenePrefabs.list())
-        assertEquals(0, source.reads)
+        assertEquals(0, source.readsOf(room))
         val first = ScenePrefabs.get(room)
         assertSame(first, ScenePrefabs.get(room))
         ScenePrefabs.get(room, LogicalSide.CLIENT)
-        assertEquals(2, source.reads)
+        assertEquals(2, source.readsOf(room))
         source.files[room] = ScenePrefab.empty()
         ScenePrefabs.invalidate(LogicalSide.SERVER, room)
         assertNotSame(first, ScenePrefabs.get(room))

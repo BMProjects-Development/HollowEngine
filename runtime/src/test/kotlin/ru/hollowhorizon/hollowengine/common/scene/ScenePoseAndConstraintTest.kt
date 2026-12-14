@@ -1,12 +1,9 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import kotlinx.serialization.KSerializer
-import net.minecraft.resources.ResourceLocation
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.common.models.IkChain
-import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
@@ -19,9 +16,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.deg
-import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.math.abs
-import kotlin.reflect.KClass
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.assertEquals
@@ -29,34 +24,17 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
-import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 
 class ScenePoseAndConstraintTest {
-    private val registeredIds = ArrayList<ResourceLocation>()
+    private val types = TestComponentTypes()
 
     @BeforeTest
-    fun setUp() {
-        registerIfMissing(ChildOf.TYPE_ID.rl, ChildOf::class)
-        registerIfMissing(ModelArmature.TYPE_ID, ModelArmature::class)
-        registerIfMissing("hollowengine:ik_chain".rl, IkChain::class)
-    }
+    fun setUp() = types.registerConstraints()
 
     @AfterTest
     fun tearDown() {
-        registeredIds.forEach(ComponentRegistry::unregister)
-        registeredIds.clear()
+        types.close()
         ModelPrefabImporter.invalidate()
-    }
-
-    private fun <T : Component> registerIfMissing(
-        id: ResourceLocation,
-        type: KClass<T>,
-    ) {
-        if (ComponentRegistry.ofOrNull(id) == null && ComponentRegistry.ofOrNull(type) == null) {
-            ComponentRegistry.register(id, type, synced = true)
-            registeredIds += id
-        }
     }
 
     @Test
@@ -126,13 +104,13 @@ class ScenePoseAndConstraintTest {
             a.attach(ChildOf(target = b.address, positionOffset = Vec3f(0f, 2f, 0f)))
             b.attach(ChildOf(target = c.address, positionOffset = Vec3f(1f, 0f, 0f)))
 
-            var saveEvents = 0
-            scene.onChanged.register { if (it.replicate) saveEvents++ }
+            var replicatedChanges = 0
+            scene.onChanged.register { if (it.replicate) replicatedChanges++ }
 
             val report = SceneConstraintSolver.evaluateScene(scene)
             assertFalse(report.hasCycles)
             assertEquals(2, report.evaluatedCount)
-            assertEquals(0, saveEvents)
+            assertEquals(0, replicatedChanges)
             assertEquals(11f, b.worldTransform.m03, 1e-4f)
             assertEquals(11f, a.worldTransform.m03, 1e-4f)
             assertEquals(2f, a.worldTransform.m13, 1e-4f)
@@ -155,7 +133,7 @@ class ScenePoseAndConstraintTest {
             val tip = NodeDefinition(1, "tip", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
             val base = NodeDefinition(0, "base", mutableListOf(tip), TrsTransformF())
             tip.parent = base
-            return Model(0, listOf(ModelScene(listOf(base))), emptySet())
+            return buildModel(base)
         }
 
         ModelPrefabImporter.setProvider(ModelAssetProvider { armModel() }).use {

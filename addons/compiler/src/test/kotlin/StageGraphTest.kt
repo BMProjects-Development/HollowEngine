@@ -1,4 +1,5 @@
 import kotlinx.coroutines.test.runTest
+import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryLiterals
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.GeneratedStory
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryGraph
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryGraphCompiler
@@ -13,6 +14,7 @@ import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryVariable
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.NavigationComponent
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -46,15 +48,19 @@ class StageGraphTest : StageTest() {
         ),
     )
 
-    /** Fields of positions write `pos(x, y, z)`, which a story has to know without an import of its own. */
     @Test
-    fun `a position a field writes compiles in a story`() = runTest {
+    fun `typed field values compile and keep their numeric type in a story`() = runTest {
+        val number = StoryLiterals.expression("1", typeOf<Double>())
         val graph = StoryGraph(
-            nodes = listOf(StoryNode.Start("s"), log("at", "pos(1, 2.5, 3).toString()")),
-            links = listOf(next("s", "at")),
+            nodes = listOf(
+                StoryNode.Start("s"),
+                log("at", "pos(1, 2.5, 3).toString()"),
+                log("number", "run { val value: Double = $number; value.toString() }"),
+            ),
+            links = listOf(next("s", "at"), next("at", "number")),
         )
-        world("position", generate(graph).code).launch("main")
-        assertEquals(listOf("(1.0, 2.5, 3.0)"), StageTrace.take())
+        world("fields", generate(graph).code).launch("main")
+        assertEquals(listOf("(1.0, 2.5, 3.0)", "1.0"), StageTrace.take())
     }
 
     @Test
@@ -279,12 +285,26 @@ class StageGraphTest : StageTest() {
     }
 
     @Test
-    fun `a line with a speaker and the name of the player compiles`() {
+    fun `the new dialogue template compiles as a playable story`() {
+        val resource = requireNotNull(javaClass.classLoader.getResource("internal/templates/dialogue.story.template"))
+        val graph = StoryGraph.decode(resource.readText())
+        val start = graph.nodes.filterIsInstance<StoryNode.Start>().single()
+        val first = graph.links.single { it.from == start.id && it.isFlow }
+        assertTrue(graph.node(first.to) is StoryNode.Say)
+        compiler.compile("dialogue", generate(graph).code)
+    }
+
+    @Test
+    fun `a linked number supplies dialogue text instead of the disconnected expression`() {
         val graph = StoryGraph(
-            nodes = listOf(StoryNode.Start("s"), StoryNode.Say("hello", "Guide", "Hello, {player}!")),
-            links = listOf(next("s", "hello")),
+            nodes = listOf(
+                StoryNode.Start("s"),
+                StoryNode.Say("say", text = "{missingFallback}"),
+                StoryNode.Expression("number", "42"),
+            ),
+            links = listOf(next("s", "say"), StoryLink("number", StoryPins.VALUE, "say", StoryPins.TEXT)),
         )
-        compiler.compile("line", generate(graph).code)
+        compiler.compile("linkedText", generate(graph).code)
     }
 
     @Test

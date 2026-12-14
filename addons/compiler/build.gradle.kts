@@ -37,6 +37,7 @@ val minecraftTestClasspath = project(runtimeProjectPath).configurations.named("c
     classpath.filter { file -> listOf("org.jetbrains", "androidx", "io.insert-koin").none { file.path.contains(it) } }
 }
 val narrativeTestJar = provider { project(":addons:narrative").tasks.named<Jar>("jar").get().archiveFile.get() }
+val narrativeTestResources = provider { project(":addons:narrative").tasks.named("processResources").get() }
 val lightTreeClasses = project.projectDir.resolve("lightTree")
 val patchedLightTreeJar = tasks.register<ShadowJar>("patchedLightTreeJar") {
     archiveBaseName.set("hollowengine-light-tree")
@@ -179,6 +180,7 @@ dependencies {
     testImplementation("io.insert-koin:koin-core:${rootProject.property("koinVersion")}")
     testImplementation("androidx.compose.runtime:runtime:$composeRuntimeVersion")
     testImplementation(files(narrativeTestJar) { builtBy(":addons:narrative:jar") })
+    testRuntimeOnly(files(narrativeTestResources))
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     testImplementation(files(minecraftTestClasspath))
     testRuntimeOnly(files(patchedLightTreeJar.flatMap { it.archiveFile }))

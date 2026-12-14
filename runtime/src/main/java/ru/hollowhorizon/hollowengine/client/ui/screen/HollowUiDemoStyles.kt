@@ -2,7 +2,9 @@ package ru.hollowhorizon.hollowengine.client.ui.screen
 
 import ru.hollowhorizon.hollowengine.client.ui.style.compileHss
 
-internal val DemoStyles = compileHss(
+internal val DemoStyles = compileHss(demoStylesheet())
+
+internal fun demoStylesheet() =
     """
     #demo-root {
         size: 100% 100%;
@@ -70,7 +72,6 @@ internal val DemoStyles = compileHss(
     }
 
     .scroll-panel {
-        scrollable: true;
         size: 100% 100%;
         min-size: 0px 0px;
     }
@@ -101,7 +102,6 @@ internal val DemoStyles = compileHss(
         size: 100% 100%;
         min-size: 0px 0px;
         gap: 10px;
-        scrollable: true;
     }
 
     .card {
@@ -155,7 +155,6 @@ internal val DemoStyles = compileHss(
     .text-demo-stage {
         size: 100% 100%;
         min-size: 0px 0px;
-        scrollable: true;
     }
 
     .text-demo-card {
@@ -557,7 +556,6 @@ internal val DemoStyles = compileHss(
         min-size: 0px 0px;
         background: linear-gradient(225deg, rgba(12, 16, 23, 0.94), rgba(18, 44, 54, 0.9), rgba(38, 42, 64, 0.88));
         border-radius: 10px;
-        scrollable: true;
     }
 
     .free-node {
@@ -612,7 +610,6 @@ internal val DemoStyles = compileHss(
     .editor-demo-stage {
         size: 100% 100%;
         min-size: 0px 0px;
-        scrollable: true;
     }
 
     .editor-demo-card {
@@ -714,7 +711,6 @@ internal val DemoStyles = compileHss(
     .effects-stage {
         size: 100% 100%;
         min-size: 0px 0px;
-        scrollable: true;
         background: linear-gradient(225deg, rgba(12, 18, 28, 0.98), rgba(28, 34, 48, 0.94), rgba(18, 42, 48, 0.92));
         border-radius: 10px;
     }
@@ -857,7 +853,6 @@ internal val DemoStyles = compileHss(
     .shapes-stage {
         size: 100% 100%;
         min-size: 0px 0px;
-        scrollable: true;
         background: linear-gradient(225deg, rgba(12, 16, 24, 0.98), rgba(26, 34, 46, 0.94), rgba(22, 50, 54, 0.92));
         border-radius: 10px;
     }
@@ -913,4 +908,3 @@ internal val DemoStyles = compileHss(
         padding: 0px;
     }
     """.trimIndent()
-)
