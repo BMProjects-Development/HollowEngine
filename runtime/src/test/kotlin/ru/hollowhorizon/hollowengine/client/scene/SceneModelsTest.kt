@@ -274,10 +274,8 @@ class SceneModelsTest {
                 fxAnimId,
                 AnimationAsset(
                     duration = 2f,
-                    sceneOps = listOf(
-                        AnimationSceneOp(
-                            PrefabOp.SetComponent(listOf("bone"), spawnedColliderId, colliderTag),
-                        ),
+                    attachments = listOf(
+                        AnimationAttachment(SceneAddress.self("bone"), spawnedColliderId, colliderTag),
                     ),
                 ),
             )

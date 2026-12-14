@@ -22,11 +22,12 @@ import kotlin.reflect.KClass
 internal fun VfxModuleSections(document: VfxNodeEditing, state: VfxInspectorState, emitter: VfxEmitterSpec) {
     emitter.modules.forEachIndexed { index, module ->
         val type = VfxModuleTypes.of(module)
-        val name = type?.titleKey?.lang ?: module.id
+        val typeId = type?.id ?: (module as? UnknownVfxModuleSpec)?.typeId ?: module.javaClass.name
+        val name = type?.titleKey?.lang ?: typeId
         val title = if (module.enabled) name else "$name (${vfxText("off")})"
         Folding(
             state,
-            "module-${document.fieldKey}-$index-${module.id}",
+            "module-${document.fieldKey}-$index-$typeId",
             title,
             moduleIcon(module),
             trailing = {

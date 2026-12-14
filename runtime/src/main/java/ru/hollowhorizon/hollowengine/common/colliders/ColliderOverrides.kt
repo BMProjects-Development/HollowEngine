@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import net.minecraft.world.damagesource.DamageSource
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.HitResult
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
@@ -36,6 +37,7 @@ class CollidersComponent(
 
 /** One collider's changes; what is left null stays as the rig has it. */
 @Serializable
+@SchemaType
 data class ColliderOverride(
     @EditorName("$LANG.enabled")
     @EditorDescription("$LANG.enabled.hint")

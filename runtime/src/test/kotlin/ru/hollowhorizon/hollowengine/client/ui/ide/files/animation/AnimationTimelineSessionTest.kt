@@ -169,7 +169,7 @@ class AnimationTimelineSessionTest {
 
         val preview = session.withHeldAnimation(doc.animation)
         assertSame(stored, doc.animation)
-        assertSame(stored.sceneOps, preview.sceneOps)
+        assertSame(stored.attachments, preview.attachments)
         val curves = preview.properties.single().curves
         assertEquals(3f, curves.single { it.channel == 0 }.keys.single().value)
         val original = stored.properties.single().curves

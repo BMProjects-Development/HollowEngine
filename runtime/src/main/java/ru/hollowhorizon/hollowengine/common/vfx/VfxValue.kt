@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.common.vfx
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
@@ -10,7 +11,12 @@ import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
  * What a number in an effect may be driven by.
  */
 @Serializable
-sealed interface VfxValue {
+sealed interface VfxValue : SchemaCopyable {
+    override fun copyForSchema(): VfxValue = when (this) {
+        is Const, is Range, is Expr -> this
+        is OverTime -> copy(curve = curve.copy(keys = curve.keys.toList()))
+    }
+
     /** One number, and the only shape that folds away entirely at load time. */
     @Serializable
     @SerialName("const")
@@ -82,7 +88,9 @@ data class VfxVec3Value(
     val x: VfxValue = VfxValue.ZERO,
     val y: VfxValue = VfxValue.ZERO,
     val z: VfxValue = VfxValue.ZERO,
-) {
+) : SchemaCopyable {
+    override fun copyForSchema() = VfxVec3Value(x.copyForSchema(), y.copyForSchema(), z.copyForSchema())
+
     companion object {
         val ZERO = VfxVec3Value()
         val ONE = VfxVec3Value(VfxValue.ONE, VfxValue.ONE, VfxValue.ONE)
@@ -95,7 +103,13 @@ data class VfxVec3Value(
 
 /** How a color property is authored. */
 @Serializable
-sealed interface VfxColorValue {
+sealed interface VfxColorValue : SchemaCopyable {
+    override fun copyForSchema(): VfxColorValue = when (this) {
+        is Solid -> copy(color = color.copy())
+        is Gradient -> copy(gradient = gradient.copy(stops = gradient.stops.map { it.copy(color = it.color.copy()) }))
+        is Channels -> Channels(r.copyForSchema(), g.copyForSchema(), b.copyForSchema(), a.copyForSchema())
+    }
+
     @Serializable
     @SerialName("solid")
     data class Solid(val color: Color = Color.WHITE) : VfxColorValue

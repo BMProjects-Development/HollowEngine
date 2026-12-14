@@ -549,11 +549,10 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
         viewer.playsSounds = true
         viewer.effectEmitting = { owner, bindingId, seconds ->
             val targetPath = viewer.mount.sceneRoot.selfAddressOf(owner)?.path
-            val sceneOp = document.animation.sceneOps.firstOrNull { entry ->
-                val op = entry.op as? PrefabOp.SetComponent ?: return@firstOrNull false
-                op.id == bindingId && (targetPath == null || op.path == targetPath)
+            val attachment = document.animation.attachments.firstOrNull {
+                it.id == bindingId && (targetPath == null || it.target.path == targetPath)
             }
-            sceneOp?.isActive(seconds) ?: true
+            attachment?.isActive(seconds) ?: true
         }
     }
 

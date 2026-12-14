@@ -2,12 +2,15 @@ package ru.hollowhorizon.hollowengine.common.sounds
 
 import kotlinx.serialization.Serializable
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForResourceLocation
 import ru.hollowhorizon.hollowengine.common.utils.rl
 
 /** An event is selected through sounds.json; a resource addresses one file, including its extension. */
 @Serializable
-sealed interface SoundSource {
+sealed interface SoundSource : SchemaCopyable {
+    override fun copyForSchema(): SoundSource = this
+
     @Serializable
     data class Event(val id: @Serializable(ForResourceLocation::class) ResourceLocation) : SoundSource
 

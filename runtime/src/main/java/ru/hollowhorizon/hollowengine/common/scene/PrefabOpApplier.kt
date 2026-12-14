@@ -31,7 +31,7 @@ internal object PrefabOpApplier {
     /** Applies relative operations to children of a nested prefab source. */
     private fun applyDefaultOps(holder: SceneObject, ops: List<PrefabOp>) {
         if (ops.isEmpty() || holder.isRemoved || holder.scene.isClosed) return
-        val scratch = EvaluatedNode()
+        val scratch = EvaluatedNode(inheritedComponents = holder.defaultComponents?.keys.orEmpty())
         seedImportedChildren(holder, scratch)
         val diagnostics = PrefabEvaluator.applyOverlayOps(scratch, ops, holder.name, holder.scene.context.side)
         for (diag in diagnostics) {
@@ -70,12 +70,10 @@ internal object PrefabOpApplier {
     private fun seedImportedChildren(sceneNode: SceneObject, evalNode: EvaluatedNode) {
         for (child in sceneNode.children) {
             if (!child.isImported) continue
-            val next = EvaluatedNode(source = child.defaultSceneSource?.location)
-            for ((cid, comp) in child.components) {
-                SceneComponentData.encode(comp, child.componentEnabled(cid), syncOnly = false)?.let {
-                    next.components[cid] = it
-                }
-            }
+            val next = EvaluatedNode(
+                source = child.defaultSceneSource?.location,
+                inheritedComponents = child.defaultComponents?.keys.orEmpty(),
+            )
             evalNode.children[child.name] = next
             if (child.sceneSource == null) seedImportedChildren(child, next)
         }
@@ -86,11 +84,7 @@ internal object PrefabOpApplier {
             target.removeDefaultComponent(removedId)
         }
         for ((id, rawTag) in node.components) {
-            val value = SceneComponentData.readPrefabResolvingSelf(rawTag, selfRoot) ?: continue
-            if (!SceneComponentData.isUnknown(value.data) && !target.accepts(value.data)) continue
-            if (target.defaultComponentEntry(id)?.let { sameComponentConfig(it.value, value.data) && it.enabled == value.enabled } != true) {
-                target.setDefaultComponent(id, value.data, value.enabled)
-            }
+            target.setDefaultComponent(id) { SceneComponentData.readPrefabResolvingSelf(rawTag, selfRoot) }
         }
         for ((name, childEval) in node.children) {
             val child = target.child(name)?.takeIf { it.isImported } ?: target.importChild(name)
@@ -125,9 +119,8 @@ internal object PrefabOpApplier {
         }
 
         for ((id, rawTag) in node.components) {
-            val value = SceneComponentData.readPrefabResolvingSelf(rawTag, selfRoot) ?: continue
-            if (!SceneComponentData.isUnknown(value.data) && !target.accepts(value.data)) continue
-            target.setDefaultComponent(id, value.data, value.enabled)
+            val definition = ComponentDefinition { SceneComponentData.readPrefabResolvingSelf(rawTag, selfRoot) }
+            if (!target.setDefaultComponent(id, definition)) continue
             val ref = SceneComponentRef(target, id)
             staleComponents.remove(ref)
             mount.defaults.add(ref)

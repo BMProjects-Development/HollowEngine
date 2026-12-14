@@ -6,7 +6,7 @@ import ru.hollowhorizon.hollowengine.common.events.factory.post
 import java.util.UUID
 
 internal class SceneComponentStore(private val owner: ComponentOwner) {
-    var defaults: MutableMap<UUID, DefaultComponent>? = null
+    var defaults: MutableMap<UUID, ComponentDefinition>? = null
     var removedDefaults: MutableSet<UUID>? = null
     private val entries = linkedMapOf<UUID, ComponentEntry>()
     private var localIds: MutableSet<UUID>? = null

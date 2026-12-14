@@ -182,8 +182,8 @@ object ModelPrefabImporter {
                 pose = SceneTransformSerializer.writePose(definition.baseTransform),
                 enabled = definition.visible,
             )
-            for ((componentId, component) in defaultComponentsFor(assetId, definition)) {
-                encodeComponent(component, enabled = true)?.let { tag ->
+            for ((componentId, factory) in defaultComponentsFor(assetId, definition)) {
+                encodeComponent(factory(), enabled = true)?.let { tag ->
                     ops += PrefabOp.SetComponent(nodePath, componentId, tag)
                 }
             }
@@ -215,10 +215,9 @@ object ModelPrefabImporter {
             val definition = node.modelSource as? NodeDefinition
             if (definition != null) {
                 val ids = LinkedHashSet<UUID>()
-                for ((id, component) in defaultComponentsFor(assetId, definition)) {
-                    if (!node.accepts(component)) continue
-                    node.setDefaultComponent(id, component)
-                    ids += id
+                for ((id, factory) in defaultComponentsFor(assetId, definition)) {
+                    val source = ComponentDefinition { SceneComponentData.Value(factory(), true) }
+                    if (node.setDefaultComponent(id, source)) ids += id
                 }
                 if (ids.isNotEmpty()) retained[node] = ids
             }
@@ -246,21 +245,21 @@ object ModelPrefabImporter {
         }
     }
 
-    private fun defaultComponentsFor(assetId: String, definition: NodeDefinition): List<Pair<UUID, Any>> = buildList {
+    private fun defaultComponentsFor(assetId: String, definition: NodeDefinition): List<Pair<UUID, () -> Component>> = buildList {
         val poseName = definition.name ?: "Node_${definition.index}"
         definition.mesh?.primitives?.forEachIndexed { index, primitive ->
             val materialName = primitive.material.name
             val material = if (materialName.isNotEmpty()) MaterialRef.Model(materialName) else MaterialRef.Default
-            add(
-                assetMeshComponentId(index) to Mesh(
-                    source = MeshSource.Asset(assetId, poseName, index),
-                    material = material,
-                ),
-            )
+            add(assetMeshComponentId(index) to {
+                Mesh(source = MeshSource.Asset(assetId, poseName, index), material = material)
+            })
         }
-        for (itemSlot in defaultItemSlotsFor(poseName)) {
-            add(ITEM_SLOT_COMPONENT_ID to itemSlot)
+        val slot = when (poseName) {
+            "RightHandItem" -> RigItemSlot.MAINHAND
+            "LeftHandItem" -> RigItemSlot.OFFHAND
+            else -> null
         }
+        if (slot != null) add(ITEM_SLOT_COMPONENT_ID to { ItemSlot(slot = slot) })
     }
 
     private fun encodeComponent(value: Any, enabled: Boolean) =

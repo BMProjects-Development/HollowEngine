@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.common.models
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import net.minecraft.nbt.NbtIo
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackStep
@@ -37,7 +39,7 @@ fun graphKey(layerId: String, stateId: String): String = "$layerId/$stateId"
  * One entry of an [Animator]'s stack.
  */
 @Serializable
-abstract class AnimatorLayerSpec {
+abstract class AnimatorLayerSpec : SchemaCopyable {
     abstract val id: String
     abstract val weight: AnimationExpression
     abstract val priority: Int
@@ -68,6 +70,7 @@ abstract class AnimatorLayerSpec {
 @Serializable
 @SerialName("hollowengine:animator/clip")
 @EditorName("$LAYER_LANG.clip")
+@SchemaType
 data class ClipAnimationLayerSpec(
     @EditorName("$LAYER_LANG.id")
     override val id: String = newAnimationLayerId("clip"),
@@ -145,6 +148,7 @@ data class ClipAnimationLayerSpec(
 @Serializable
 @SerialName("hollowengine:animator/controller")
 @EditorName("$LAYER_LANG.controller")
+@SchemaType
 data class AnimationControllerLayerSpec(
     @EditorName("$LAYER_LANG.id")
     override val id: String = newAnimationLayerId("controller"),
@@ -193,6 +197,7 @@ data class AnimationControllerLayerSpec(
 @Serializable
 @SerialName("hollowengine:animator/procedural")
 @EditorName("$LAYER_LANG.procedural")
+@SchemaType
 data class ProceduralLayerSpec(
     @EditorName("$LAYER_LANG.id")
     override val id: String = newAnimationLayerId("procedural"),
@@ -240,7 +245,7 @@ data class ProceduralLayerSpec(
  * One of the controller's states: what the model does while in this state.
  */
 @Serializable
-abstract class AnimationControllerStateSpec {
+abstract class AnimationControllerStateSpec : SchemaCopyable {
     abstract val id: String
 
     /** The same state under another name. */
@@ -260,6 +265,7 @@ fun Animator.runsOnServer(): Boolean =
 /** Plays one clip for as long as the controller stays in the state. */
 @Serializable
 @SerialName("hollowengine:animator/state/clip")
+@SchemaType
 data class ClipStateSpec(
     override val id: String,
     val animation: String,
@@ -272,6 +278,7 @@ data class ClipStateSpec(
 }
 
 @Serializable
+@SchemaType
 data class AnimationControllerTransitionSpec(
     val from: String = ANY_STATE,
     val to: String,
@@ -282,6 +289,7 @@ data class AnimationControllerTransitionSpec(
 )
 
 @Serializable
+@SchemaType
 data class ProceduralBoneTransformSpec(
     @EditorName("$LAYER_LANG.bone")
     @EditorBone
@@ -295,6 +303,7 @@ data class ProceduralBoneTransformSpec(
 )
 
 @Serializable
+@SchemaType
 data class BoneMask(
     @EditorName("$LAYER_LANG.mask.includes")
     @EditorBone
@@ -318,6 +327,7 @@ data class BoneMask(
 
 @Serializable
 @EditorWidget(EditorWidgets.ANIMATION_EXPRESSION)
+@SchemaType
 data class AnimationExpression(
     val source: String = "0",
 ) {
@@ -330,6 +340,7 @@ data class AnimationExpression(
 }
 
 @Serializable
+@SchemaType
 data class AnimationVectorExpression(
     val x: AnimationExpression = AnimationExpression.ZERO,
     val y: AnimationExpression = AnimationExpression.ZERO,

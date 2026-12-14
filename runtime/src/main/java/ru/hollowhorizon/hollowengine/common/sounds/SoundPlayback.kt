@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.sounds
 
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import kotlin.math.max
@@ -9,7 +10,9 @@ import net.minecraft.sounds.SoundSource as SoundCategory
 private const val LANG = "hollowengine.gui.sound_playback"
 
 @Serializable
-sealed interface SoundRepeat {
+sealed interface SoundRepeat : SchemaCopyable {
+    override fun copyForSchema(): SoundRepeat = this
+
     @Serializable
     @EditorName("$LANG.repeat.once")
     data object Once : SoundRepeat

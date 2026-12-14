@@ -8,6 +8,7 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.BodyComponent
@@ -143,7 +144,9 @@ data class SceneAddress(
     val owner: @Serializable(ForUuid::class) UUID? = null,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val relative: Boolean = false,
-) {
+) : SchemaCopyable {
+    override fun copyForSchema() = copy(path = path.toList())
+
     val isExternal: Boolean get() = owner != null
 
     val isSelfRoot: Boolean get() = relative && path.isEmpty() && owner == null

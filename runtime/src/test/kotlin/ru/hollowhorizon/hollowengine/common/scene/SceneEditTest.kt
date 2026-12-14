@@ -412,7 +412,7 @@ class SceneEditTest {
             val root = scene.create("root")
             val node = root.create("node")
             val defaultId = UUID.randomUUID()
-            node.setDefaultComponent(defaultId, Visible(1))
+            node.setDefaultComponent(defaultId) { SceneComponentData.Value(Visible(1), true) }
             assertVisible(1, node.component(defaultId))
 
             val clean = ScenePrefab.branch(node)
@@ -432,10 +432,10 @@ class SceneEditTest {
             assertTrue(removed.ops.any { it is PrefabOp.RemoveComponent && it.id == defaultId })
 
             val replica = root.create("replica")
-            replica.setDefaultComponent(defaultId, Visible(1))
+            replica.setDefaultComponent(defaultId) { SceneComponentData.Value(Visible(1), true) }
             PrefabOverrides.replace(replica, removed)
             assertNull(replica.component(defaultId))
-            replica.setDefaultComponent(defaultId, Visible(1))
+            replica.setDefaultComponent(defaultId) { SceneComponentData.Value(Visible(1), true) }
             assertNull(replica.component(defaultId))
 
             PrefabOverrides.replace(replica, clean)

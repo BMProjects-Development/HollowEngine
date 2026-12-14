@@ -9,11 +9,13 @@ import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.IrStatement
 import org.jetbrains.kotlin.ir.builders.*
 import org.jetbrains.kotlin.ir.builders.declarations.addField
+import org.jetbrains.kotlin.ir.builders.declarations.buildFun
 import org.jetbrains.kotlin.ir.builders.declarations.addFunction
 import org.jetbrains.kotlin.ir.builders.declarations.addValueParameter
 import org.jetbrains.kotlin.ir.declarations.*
 import org.jetbrains.kotlin.ir.expressions.*
 import org.jetbrains.kotlin.ir.expressions.impl.IrThrowImpl
+import org.jetbrains.kotlin.ir.expressions.impl.IrFunctionExpressionImpl
 import org.jetbrains.kotlin.ir.symbols.IrFieldSymbol
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
@@ -136,7 +138,9 @@ private data class ComponentClass(
                 for (cls in chain.asReversed()) {
                     for (prop in cls.properties) {
                         val field = prop.backingField ?: continue
-                        if (prop.isFakeOverride || prop.hasAnnotation(local) || prop.name.isSpecial) continue
+                        if (prop.isFakeOverride || prop.hasAnnotation(local) || prop.name.isSpecial ||
+                            prop.origin == IrDeclarationOrigin.SCRIPT_RESULT_PROPERTY
+                        ) continue
                         if (prop.isDelegated) {
                             if (sceneAddressNullable != null && field.type.classFqName?.asString() in refDelegateFqs) {
                                 byName[prop.name] = prop to true
@@ -306,6 +310,21 @@ private class AccessGenerator(
                 }
             })
         }
+        type.implement("heCopyField") { fn ->
+            +irReturn(switch(fn, fields.indices, fn.returnType) { index ->
+                copyValue(fields[index].valueType, irGet(fn.parameters[2]))
+            })
+        }
+        val containers = fields.filter { it.valueType.classFqName?.asString() in collectionTypes }
+        if (containers.isNotEmpty()) type.implement("heCopyElement") { fn ->
+            +irReturn(switch(fn, containers.map { it.index }, fn.returnType) { index ->
+                var element = fields[index].valueType
+                while (element.classFqName?.asString() in collectionTypes) {
+                    element = (element as IrSimpleType).arguments.last().typeOrNull!!
+                }
+                copyValue(element, irGet(fn.parameters[2]))
+            })
+        }
         type.implement("heWrite") { fn ->
             +switch(fn, fields.indices, fn.returnType) { index ->
                 val schemaProp = fields[index]
@@ -324,7 +343,6 @@ private class AccessGenerator(
             }
         }
         if (type.isData) {
-            generateSnapshot(component)
             type.implement("heCopy") { fn ->
                 val source = fn.parameters[1]
                 val get = source.type.getClass()!!.symbol.getSimpleFunction("value")!!
@@ -355,8 +373,11 @@ private class AccessGenerator(
                     +irCall(writeField).apply {
                         arguments[0] = irGet(copy)
                         arguments[1] = irInt(index)
-                        arguments[2] = if (fields[index].valueType.snapshotKind() == "scalar") value
-                        else irCall(runtimeFunction("detached")).apply { arguments[0] = value }
+                        arguments[2] = irCall(access.symbol.getSimpleFunction("heCopyField")!!).apply {
+                            arguments[0] = fn.receiver()
+                            arguments[1] = irInt(index)
+                            arguments[2] = value
+                        }
                     }
                 }
                 +irReturn(irGet(copy))
@@ -367,84 +388,51 @@ private class AccessGenerator(
             val (property, field) = schemaProp
             property.setter?.origin = IrDeclarationOrigin.DEFINED
             val getter = property.getter ?: continue
-            if (field.type.snapshotKind() != "dynamic") continue
+            if (field.type.isScalar() || field.type.classFqName?.asString() in collectionTypes) continue
             getter.origin = IrDeclarationOrigin.DEFINED
             getter.body = DeclarationIrBuilder(context, getter.symbol).irBlockBody {
                 +irReturn(irAs(irCall(runtimeFunction("readFieldValue")).apply {
                     arguments[0] = getter.receiver()
-                    arguments[1] = irGetField(getter.receiver(), field)
+                    arguments[1] = irInt(schemaProp.index)
+                    arguments[2] = irGetField(getter.receiver(), field)
                 }, field.type))
             }
         }
     }
 
-    private fun IrType?.snapshotKind(): String {
-        val klass = this?.getClass() ?: return "dynamic"
-        return when (klass.fqNameWhenAvailable?.asString()) {
-            in scalars -> "scalar"
-            in lists -> "list"
-            in sets -> "set"
-            in maps -> "map"
-            else -> when {
-                klass.kind == ClassKind.ENUM_CLASS -> "scalar"
-                klass.isData && klass.kind == ClassKind.CLASS && markers.any { klass.hasAnnotation(it) } -> "nested"
-                else -> "dynamic"
-            }
-        }
-    }
+    private fun IrType.isScalar() =
+        classFqName?.asString() in scalars || getClass()?.kind == ClassKind.ENUM_CLASS
 
-    private fun IrBuilderWithScope.operation(type: IrType?): IrExpression {
-        val factory = runtimeFunction(type.snapshotKind() + "Snapshot")
-        val arguments = (type as? IrSimpleType)?.arguments.orEmpty()
-        return irCall(factory).also { call ->
-            for (index in call.arguments.indices) {
-                call.arguments[index] = operation(arguments.getOrNull(index)?.typeOrNull)
-            }
+    private fun IrBuilderWithScope.copyValue(type: IrType, value: IrExpression): IrExpression {
+        if (type.isScalar() || type.classFqName?.asString() in immutableTypes) return value
+        val name = type.classFqName?.asString()
+        val helper = when (name) {
+            in lists -> "copySchemaList"
+            in sets -> "copySchemaSet"
+            in maps -> "copySchemaMap"
+            else -> fieldCopies[name] ?: "copySchemaObject"
         }
-    }
-
-    private fun generateSnapshot(component: ComponentClass) {
-        val (type, constructor, _, fields) = component
-        type.implement("heSnapshot") { fn ->
-            val mode = fn.parameters[1]
-            fun method(name: String) = mode.type.getClass()!!.symbol.getSimpleFunction(name)!!
-            val immutable = fields.all { !it.property.isVar && it.valueType.snapshotKind() == "scalar" }
-            if (immutable) {
-                +irIfThen(context.irBuiltIns.unitType, irCall(method("reuse")).apply {
-                    arguments[0] = irGet(mode)
-                    arguments[1] = fn.receiver()
-                }, irReturn(fn.receiver()))
-            }
-            val result = irCall(constructor.symbol)
-            for ((_, field, index, valueType) in fields) {
-                val exactValue = irGetField(fn.receiver(), field)
-                val value = when (val kind = valueType.snapshotKind()) {
-                    "scalar" -> exactValue
-                    "nested", "dynamic" -> irCall(method(kind)).apply {
-                        arguments[0] = irGet(mode)
-                        arguments[1] = exactValue
-                    }
-                    else -> {
-                        val plan = operation(valueType)
-                        val slot = type.addField("heSnapshot$index", plan.type).apply {
-                            isStatic = true
-                            isFinal = true
-                            initializer = irExprBody(plan)
-                        }
-                        irCall(plan.type.getClass()!!.symbol.getSimpleFunction("copy")!!).apply {
-                            arguments[0] = irGetField(null, slot)
-                            arguments[1] = irGet(mode)
-                            arguments[2] = exactValue
-                        }
-                    }
+        val call = irCall(runtimeFunction(helper))
+        call.arguments[0] = irAs(value, call.symbol.owner.parameters.first().type)
+        if (call.arguments.size == 2) {
+            val element = (type as IrSimpleType).arguments.last().typeOrNull!!
+            val lambda = context.irFactory.buildFun {
+                this.name = Name.special("<anonymous>")
+                origin = IrDeclarationOrigin.LOCAL_FUNCTION_FOR_LAMBDA
+                visibility = DescriptorVisibilities.LOCAL
+                returnType = context.irBuiltIns.anyNType
+            }.apply {
+                parent = scope.getLocalDeclarationParent()
+                val item = addValueParameter("item", context.irBuiltIns.anyNType)
+                body = DeclarationIrBuilder(context, symbol).irBlockBody {
+                    +irReturn(copyValue(element, irGet(item)))
                 }
-                result.arguments[index] = irAs(value, valueType)
             }
-            +irReturn(if (immutable) result else irCall(method("protect")).apply {
-                arguments[0] = irGet(mode)
-                arguments[1] = result
-            })
+            call.arguments[1] = IrFunctionExpressionImpl(
+                startOffset, endOffset, call.symbol.owner.parameters.last().type, lambda, IrStatementOrigin.LAMBDA,
+            )
         }
+        return call
     }
 
     private fun IrClass.implement(name: String, build: IrBlockBodyBuilder.(IrSimpleFunction) -> Unit) {

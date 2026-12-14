@@ -21,7 +21,7 @@ interface AnimationClip {
     val nodes: Map<Int, AnimationData> get() = emptyMap()
     val poseTransform: ((AnimationPose) -> Unit)? get() = null
 
-    /** Authored `.anim` asset when this clip carries sceneOps, property tracks, events, or sections. */
+    /** Authored `.anim` asset with attachments, property tracks, events or sections. */
     val asset: AnimationAsset? get() = null
 
     /** Samples node transforms and morph weights for [target] at [time] seconds. */

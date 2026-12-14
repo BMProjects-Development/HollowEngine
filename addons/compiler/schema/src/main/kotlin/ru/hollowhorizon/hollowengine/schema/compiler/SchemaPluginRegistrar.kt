@@ -19,7 +19,7 @@ import org.jetbrains.kotlin.name.FqName
 
 internal const val API = "ru.hollowhorizon.hollowengine.api"
 internal val markers = listOf(FqName("$API.Registerable"), FqName("$API.SchemaType"))
-internal val componentType = ClassId.topLevel(FqName("$API.schema.ComponentSpec"))
+internal val schemaDataType = ClassId.topLevel(FqName("$API.schema.SchemaData"))
 
 @OptIn(ExperimentalCompilerApi::class)
 class SchemaPluginRegistrar : CompilerPluginRegistrar() {
@@ -59,5 +59,5 @@ private class ComponentSupertypes(session: FirSession) : FirSupertypeGenerationE
         classLikeDeclaration: FirClassLikeDeclaration,
         resolvedSupertypes: List<FirResolvedTypeRef>,
         typeResolver: TypeResolveService,
-    ): List<ConeKotlinType> = listOf(componentType.constructClassLikeType())
+    ): List<ConeKotlinType> = listOf(schemaDataType.constructClassLikeType())
 }

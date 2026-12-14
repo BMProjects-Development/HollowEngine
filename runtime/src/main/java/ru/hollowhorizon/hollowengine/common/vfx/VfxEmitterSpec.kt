@@ -161,8 +161,6 @@ class VfxEmitterSpec(
     /** The longest step the simulation may take for this emitter, in seconds. */
     var maxStep: Float = DEFAULT_MAX_STEP,
 ) : VfxNodeSpec(), TemplateChildrenOwner {
-    fun module(id: String): VfxModuleSpec? = modules.firstOrNull { it.id == id }
-
     override fun expressions(): List<String> = buildList {
         addAll(emission.rate.sources())
         addAll(shape.expressions())

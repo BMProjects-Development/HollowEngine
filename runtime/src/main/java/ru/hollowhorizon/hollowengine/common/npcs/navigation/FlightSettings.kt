@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.npcs.navigation
 import kotlinx.serialization.Serializable
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.ai.attributes.Attributes
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 
@@ -50,6 +51,7 @@ enum class FlightStyle {
  * @property landAtGoal lands below the goal of a move instead of staying in the air; only for [FlightMode.CAN]
  */
 @Serializable
+@SchemaType
 data class FlightSettings(
     @EditorDescription("$LANG.flies.hint")
     val flies: FlightMode = FlightMode.NEVER,

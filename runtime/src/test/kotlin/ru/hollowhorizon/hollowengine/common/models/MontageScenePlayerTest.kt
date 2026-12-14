@@ -12,7 +12,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEva
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.ClipLayer
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
-import ru.hollowhorizon.hollowengine.client.scene.testModelFlowResolver
 import ru.hollowhorizon.hollowengine.client.scene.update
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
@@ -33,13 +32,6 @@ import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 
 class MontageScenePlayerTest {
-    private val namespace = "test_montage"
-    private val storedPrefabs = LinkedHashMap<ResourceLocation, ScenePrefab>()
-    private val prefabSource = object : PrefabSource {
-        override val namespace: String = this@MontageScenePlayerTest.namespace
-        override fun list(): List<ResourceLocation> = storedPrefabs.keys.toList()
-        override fun read(id: ResourceLocation): ScenePrefab? = storedPrefabs[id]
-    }
     private val types = listOf(
         "test:montage_sound".rl to Sound::class,
         "test:montage_collider".rl to Collider::class,
@@ -57,98 +49,17 @@ class MontageScenePlayerTest {
                 registeredTypes += id
             }
         }
-        ScenePrefabs.register(prefabSource)
     }
 
     @AfterTest
     fun tearDown() {
-        testModelFlowResolver = null
         ModelPrefabImporter.invalidate()
-        ScenePrefabs.unregister(namespace)
-        storedPrefabs.clear()
         registeredTypes.forEach(ComponentRegistry::unregister)
         registeredTypes.clear()
     }
 
     @Test
-    fun `clip nodes use local paths without registering their authoring IDs in the scene`() {
-        Scene(ClientSceneContext()).use { scene ->
-            val root = scene.create("root")
-            val hand = root.create("hand")
-            hand.localTransform.translate(1f, 0f, 0f)
-            var saveEvents = 0
-            scene.onChanged.register { if (it.replicate) saveEvents++ }
-            val baselineSave = ScenePrefab.branch(root)
-            val baselinePrefab = ScenePrefab.capture(root)
-
-            val pivotId = UUID.randomUUID()
-            val handPath = listOf("hand")
-            val pivotPath = handPath + "pivot"
-            val asset = AnimationAsset(
-                duration = 2f,
-                sceneOps = listOf(
-                    AnimationSceneOp(
-                        PrefabOp.AddNode(
-                            parent = handPath,
-                            name = "pivot",
-                            pose = SceneTransformSerializer.writePose(TrsTransformF().translate(2f, 0.5f, 0f)),
-                        ),
-                    ),
-                    AnimationSceneOp(
-                        PrefabOp.AddNode(
-                            parent = pivotPath,
-                            name = "tip",
-                            pose = SceneTransformSerializer.writePose(TrsTransformF().translate(0f, 1f, 0f)),
-                        ),
-                    ),
-                ),
-            )
-
-            val player = AnimationScenePlayer()
-            player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 0f, weight = 1f)))
-            assertTrue(player.isActive)
-
-            val resolvedPivot = root.resolveAddress(SceneAddress.self("hand", "pivot"))
-            val resolvedTip = root.resolveAddress(SceneAddress.self("hand", "pivot", "tip"))
-            assertNotNull(resolvedPivot)
-            assertNotNull(resolvedTip)
-            assertSame(resolvedPivot, hand.children.single())
-            assertSame(resolvedTip, resolvedPivot.children.single())
-            assertSame(resolvedPivot, scene.resolve(resolvedPivot.address))
-            assertEquals(Vec3f(2f, 0.5f, 0f), resolvedPivot.localTransform.translation)
-            assertEquals(Vec3f(3f, 1.5f, 0f), resolvedTip.worldTransform.getTranslation())
-
-            assertEquals(0, saveEvents)
-
-            player.apply(root, target = null, moments = emptyList())
-            assertFalse(player.isActive)
-            assertNull(root.resolveAddress(SceneAddress.self("hand", "pivot")))
-            assertTrue(resolvedPivot.isRemoved)
-            assertTrue(resolvedTip.isRemoved)
-            assertEquals(baselineSave, ScenePrefab.branch(root))
-            assertSamePrefab(baselinePrefab, ScenePrefab.capture(root))
-            assertEquals(0, saveEvents)
-
-            player.apply(root, null, listOf(AnimationMoment(asset, time = 0f, weight = 1f)))
-            assertTrue(player.isActive)
-            val other = AnimationScenePlayer()
-            val otherRoot = scene.create("other")
-            otherRoot.create("hand")
-            other.apply(otherRoot, null, listOf(AnimationMoment(asset, time = 0f, weight = 1f)))
-            val otherTip = assertNotNull(otherRoot.resolveAddress(SceneAddress.self("hand", "pivot", "tip")))
-            root.remove()
-            assertFalse(player.isActive)
-            assertFalse(otherTip.isRemoved)
-            other.clear()
-            assertTrue(otherTip.isRemoved)
-        }
-    }
-
-    @Test
-    fun `sceneOp windows manage sound, vfx, collider and mounted model with driven tracks and zero revision noise`() {
-        val cupModel = singleBoneModel("cup_mesh")
-        testModelFlowResolver = { id -> if (id == "test:models/cup.gltf") MutableStateFlow(cupModel) else null }
-
+    fun `attachment windows manage sound, vfx and collider with driven tracks and no network events`() {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("root")
             val hand = root.create("hand")
@@ -159,7 +70,6 @@ class MontageScenePlayerTest {
             val soundId = UUID.randomUUID()
             val vfxId = UUID.randomUUID()
             val colliderId = UUID.randomUUID()
-            val cupNodeId = UUID.randomUUID()
 
             val soundSpec = Sound(
                 source = "minecraft:block.beacon.ambient",
@@ -167,31 +77,17 @@ class MontageScenePlayerTest {
             )
             val asset = AnimationAsset(
                 duration = 4f,
-                sceneOps = listOf(
-                    AnimationSceneOp(
-                        PrefabOp.SetComponent(
-                            handPath, soundId, checkNotNull(SceneComponentData.encode(soundSpec, enabled = true))
-                        ),
+                attachments = listOf(
+                    AnimationAttachment(
+                        SceneAddress.self(handPath), soundId, checkNotNull(SceneComponentData.encode(soundSpec, true)),
                         windows = listOf(AnimationWindow(1f, 2f)),
                     ),
-                    AnimationSceneOp(
-                        PrefabOp.SetComponent(
-                            handPath, vfxId, checkNotNull(SceneComponentData.encode(VfxPlaneSpec(), enabled = true))
-                        ),
+                    AnimationAttachment(
+                        SceneAddress.self(handPath), vfxId, checkNotNull(SceneComponentData.encode(VfxPlaneSpec(), true)),
                         windows = listOf(AnimationWindow(1f, 2f)),
                     ),
-                    AnimationSceneOp(
-                        PrefabOp.SetComponent(
-                            handPath,
-                            colliderId,
-                            checkNotNull(SceneComponentData.encode(Collider(id = "hit"), enabled = true))
-                        ),
-                        windows = listOf(AnimationWindow(1f, 2f)),
-                    ),
-                    AnimationSceneOp(
-                        PrefabOp.AddNode(
-                            parent = handPath, name = "cup", source = "test:models/cup.gltf"
-                        ),
+                    AnimationAttachment(
+                        SceneAddress.self(handPath), colliderId, checkNotNull(SceneComponentData.encode(Collider(id = "hit"), true)),
                         windows = listOf(AnimationWindow(1f, 2f)),
                     ),
                 ),
@@ -223,14 +119,13 @@ class MontageScenePlayerTest {
             assertEquals(400f, (activeSound.playback.filters.single() as LowPassFilter).cutoff, 1e-5f)
             assertEquals(1, hand.components.values.filterIsInstance<VfxPlaneSpec>().size)
             assertEquals(1, hand.components.values.filterIsInstance<Collider>().size)
-            val modelHolder = hand.children.single()
-            assertEquals(SceneSource("test:models/cup.gltf"), modelHolder.sceneSource)
-            assertEquals("test:models/cup.gltf", (modelHolder.component(ModelArmature.COMPONENT_ID) as ModelArmature).model)
-
-
+            repeat(2) {
+                player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 1.6f, weight = 0.5f)))
+                assertSame(activeSound, hand.component(soundId))
+                assertEquals(700f, (activeSound.playback.filters.single() as LowPassFilter).cutoff, 1e-5f)
+            }
             player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 3f, weight = 1f)))
             assertTrue(hand.components.isEmpty())
-            assertTrue(modelHolder.isRemoved)
 
             player.apply(root, target = null, moments = emptyList())
             assertTrue(hand.components.isEmpty())
@@ -398,17 +293,11 @@ class MontageScenePlayerTest {
                 val rightPath = listOf("right", "joint")
                 val asset = AnimationAsset(
                     duration = 2f,
-                    sceneOps = listOf(
-                        AnimationSceneOp(
-                            PrefabOp.SetComponent(
-                                path = rightPath,
-                                id = colliderId,
-                                component = checkNotNull(
-                                    SceneComponentData.encode(
-                                        Collider(id = "badge"), enabled = true
-                                    )
-                                ),
-                            ),
+                    attachments = listOf(
+                        AnimationAttachment(
+                            target = SceneAddress.self(rightPath),
+                            id = colliderId,
+                            component = checkNotNull(SceneComponentData.encode(Collider(id = "badge"), enabled = true)),
                         ),
                     ),
                     properties = listOf(
@@ -461,7 +350,7 @@ class MontageScenePlayerTest {
                 assertTrue(leftNode.enabled)
                 assertFalse(rightNode.enabled)
 
-                val enabledOnly = asset.copy(sceneOps = emptyList(), properties = emptyList())
+                val enabledOnly = asset.copy(attachments = emptyList(), properties = emptyList())
                 player.apply(mount.sceneRoot, target, listOf(AnimationMoment(enabledOnly, 0f, 1f)))
                 assertFalse(rightNode.enabled)
                 assertEquals(0.1f, (rightNode.component(rightSoundId) as Sound).playback.volume, 1e-5f)
@@ -473,24 +362,20 @@ class MontageScenePlayerTest {
     }
 
     @Test
-    fun `ScenePoseDriver drives animation sceneOps via standard scene API`() {
+    fun `ScenePoseDriver drives animation attachments via standard scene API`() {
         val model = singleBoneModel("hand")
         Scene(ClientSceneContext()).use { scene ->
             mountModelFlow(MutableStateFlow(model), root = scene.create("actor")).use { mount ->
                 mount.ensureReady()
                 val hand = mount.findNode("hand")!!
                 val key = "test:animations/driver_player"
-                val opTag = checkNotNull(SceneComponentData.encode(Collider(id = "fist"), enabled = true))
+                val attachmentTag = checkNotNull(SceneComponentData.encode(Collider(id = "fist"), enabled = true))
                 AnimationAssets.put(
                     key,
                     AnimationAsset(
                         duration = 1f,
-                        sceneOps = listOf(
-                            AnimationSceneOp(
-                                PrefabOp.SetComponent(
-                                    listOf("hand"), UUID.randomUUID(), opTag
-                                )
-                            ),
+                        attachments = listOf(
+                            AnimationAttachment(SceneAddress.self("hand"), UUID.randomUUID(), attachmentTag),
                         ),
                     ),
                 )
@@ -520,10 +405,10 @@ class MontageScenePlayerTest {
         val componentId = UUID.fromString("12345678-1234-5678-9abc-123456789abc")
         val target = SceneAddress.self("right", "hand")
         val path = listOf("right", "hand")
-        val opTag = checkNotNull(SceneComponentData.encode(Collider(id = "hit"), enabled = true))
+        val attachmentTag = checkNotNull(SceneComponentData.encode(Collider(id = "hit"), enabled = true))
         val addressed = AnimationAsset(
             duration = 2f,
-            sceneOps = listOf(AnimationSceneOp(PrefabOp.SetComponent(path, componentId, opTag))),
+            attachments = listOf(AnimationAttachment(SceneAddress.self(path), componentId, attachmentTag)),
             properties = listOf(
                 PropertyAnimationTrack(
                     target = target,
@@ -547,7 +432,10 @@ class MontageScenePlayerTest {
                 override fun onDisable() { transitions += false }
             })
             val player = AnimationScenePlayer()
-            val clip = AnimationAsset(sceneOps = listOf(AnimationSceneOp(PrefabOp.SetEnabled(emptyList(), false))))
+            val clip = AnimationAsset(nodes = listOf(NodeAnimationTrack(
+                target = SceneAddress.self(), property = NodeTrackProperty.ENABLED,
+                curves = listOf(TrackCurve(0, keys = listOf(CurveKey(0f, 0f)))),
+            )))
             repeat(3) { player.apply(root, null, listOf(AnimationMoment(clip, 0f, 1f))) }
             player.clear()
             assertEquals(listOf(true, false, true), transitions)
@@ -555,7 +443,7 @@ class MontageScenePlayerTest {
     }
 
     @Test
-    fun `non-persistent components accept arbitrary unregistered runtime objects with full lifecycle`() {
+    fun `local attachments run the lifecycle of unregistered components`() {
         val events = ArrayList<String>()
 
         class RuntimeHitbox(var radius: Float = 1f) : Component() {
@@ -620,129 +508,6 @@ class MontageScenePlayerTest {
                 events,
             )
             assertEquals(0, saveEvents)
-        }
-    }
-
-    @Test
-    fun `animation sceneOps apply transiently during active windows and restore initial state on exit`() {
-        val bladeId = "test_montage:blade".rl
-        val bladeColliderId = UUID.randomUUID()
-        val bladeTag = SceneComponentData.encode(Collider(id = "edge"), enabled = true)!!
-        storedPrefabs[bladeId] = ScenePrefab.of(
-            ops = listOf(
-                PrefabOp.AddNode(
-                    name = "blade_tip",
-                    pose = SceneTransformSerializer.writePose(TrsTransformF().translate(0f, 2f, 0f)),
-                ),
-                PrefabOp.SetComponent(
-                    path = listOf("blade_tip"), id = bladeColliderId, component = bladeTag
-                ),
-            ),
-        )
-
-        Scene(ClientSceneContext()).use { scene ->
-            val root = scene.create("root")
-            val hand = root.create("hand")
-            val prop = hand.create("prop")
-            prop.localTransform.translate(1f, 0f, 0f)
-
-            val propColliderId = UUID.randomUUID()
-            val originalCollider = Collider(id = "prop_box")
-            prop.attach(originalCollider, propColliderId)
-
-            val soundId = UUID.randomUUID()
-            val originalSound = Sound(playback = SoundPlayback(volume = 0.3f))
-            hand.attach(originalSound, soundId)
-
-            val socketId = UUID.randomUUID()
-            val mountId = UUID.randomUUID()
-            val modifiedColliderTag =
-                SceneComponentData.encode(originalCollider.edited { offset = Vec3f(2f, 0f, 0f) }, enabled = true)!!
-            val shiftedPropPose = SceneTransformSerializer.writePose(TrsTransformF().translate(5f, 1f, 0f))
-
-            val asset = AnimationAsset(
-                duration = 3f,
-                sceneOps = listOf(
-                    AnimationSceneOp(
-                        op = PrefabOp.AddNode(
-                            parent = listOf("hand"), name = "socket"
-                        ),
-                        windows = listOf(AnimationWindow(1f, 2f)),
-                    ),
-                    AnimationSceneOp(
-                        op = PrefabOp.AddNode(
-                            parent = listOf("hand", "socket"),
-                            name = "blade",
-                            source = bladeId.toString(),
-                        ),
-                        windows = listOf(AnimationWindow(1f, 2f)),
-                    ),
-                    AnimationSceneOp(
-                        op = PrefabOp.SetPose(
-                            path = listOf("hand", "prop"), pose = shiftedPropPose
-                        ),
-                        windows = listOf(AnimationWindow(1f, 2f)),
-                    ),
-                    AnimationSceneOp(
-                        op = PrefabOp.SetComponent(
-                            path = listOf("hand", "prop"),
-                            id = propColliderId,
-                            component = modifiedColliderTag,
-                        ),
-                        windows = listOf(AnimationWindow(1f, 2f)),
-                    ),
-                    AnimationSceneOp(
-                        op = PrefabOp.RemoveComponent(path = listOf("hand"), id = soundId),
-                        windows = listOf(AnimationWindow(1f, 2f)),
-                    ),
-                    AnimationSceneOp(
-                        op = PrefabOp.SetEnabled(
-                            path = listOf("hand", "prop"), enabled = false
-                        ),
-                        windows = listOf(AnimationWindow(1.25f, 1.75f)),
-                    ),
-                ),
-            )
-
-            val reloaded = AnimationFormat.read(AnimationFormat.write(asset))
-            assertEquals(asset, reloaded)
-
-            val savedBefore = ScenePrefab.branch(root)
-            val prefabBefore = ScenePrefab.capture(root)
-            var saveEvents = 0
-            scene.onChanged.register { if (it.replicate) saveEvents++ }
-
-            val player = AnimationScenePlayer()
-
-            player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 0.5f, weight = 1f)))
-            assertNull(hand.resolveRelative(listOf("socket")))
-            assertTrue(hand.componentEnabled(soundId))
-
-            player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 1.1f, weight = 1f)))
-            val bladeTip = root.resolveAddress(SceneAddress.self("hand", "socket", "blade", "blade_tip"))
-            assertNotNull(bladeTip)
-            assertEquals("edge", (bladeTip.component(bladeColliderId) as Collider).id)
-            assertEquals(Vec3f(5f, 1f, 0f), prop.localTransform.translation)
-            assertEquals(Vec3f(2f, 0f, 0f), (prop.component(propColliderId) as Collider).offset)
-            assertFalse(hand.componentEnabled(soundId))
-            assertTrue(prop.enabled)
-
-            player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 1.5f, weight = 1f)))
-            assertFalse(prop.enabled)
-
-            player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 1.9f, weight = 1f)))
-            assertTrue(prop.enabled)
-
-            player.apply(root, target = null, moments = listOf(AnimationMoment(reloaded, time = 2.5f, weight = 1f)))
-            player.clear()
-            assertTrue(bladeTip.isRemoved)
-            assertNull(root.resolveAddress(SceneAddress.self("hand", "socket")))
-            assertEquals(originalCollider, prop.component(propColliderId))
-            assertTrue(hand.componentEnabled(soundId))
-            assertTrue(prop.enabled)
-            assertEquals(0, saveEvents)
-            assertEquals(savedBefore, ScenePrefab.branch(root))
-            assertSamePrefab(prefabBefore, ScenePrefab.capture(root))
         }
     }
 

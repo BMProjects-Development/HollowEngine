@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.common.models
 import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedData
-import ru.hollowhorizon.hollowengine.api.schema.detached
 import ru.hollowhorizon.hollowengine.api.schema.setLocal
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.cloneConfig

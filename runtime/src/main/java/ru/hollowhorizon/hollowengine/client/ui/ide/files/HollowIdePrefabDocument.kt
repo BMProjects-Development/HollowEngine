@@ -289,25 +289,14 @@ internal class HollowIdePrefabDocument(
             }
         }
         node.removedDefaults = null
-        for ((id, current) in node.components.toMap()) {
-            val baseline = node.defaultComponentEntry(id)
-            if (baseline == null) {
-                node.detachInternal(id, recordDefaultRemoval = false)
-            } else if (!sameComponentConfig(current, baseline.value) || node.componentEnabled(id) != baseline.enabled) {
-                val restored = if (baseline.value is Component) baseline.value.cloneConfig() else baseline.value
-                if (ComponentRegistry.canonicalType(current::class) == ComponentRegistry.canonicalType(restored::class)) {
-                    if (!sameComponentConfig(current, restored)) node.setComponent(id, restored)
-                    if (node.componentEnabled(id) != baseline.enabled) node.setComponentEnabled(id, baseline.enabled)
-                } else {
-                    node.detachInternal(id, recordDefaultRemoval = false)
-                    node.attach(restored, id, baseline.enabled)
-                }
-            }
+        for (id in node.components.keys) {
+            if (!node.hasDefaultComponent(id)) node.detachInternal(id, recordDefaultRemoval = false)
         }
-        for ((id, baseline) in node.defaultComponents.orEmpty().toMap()) {
-            if (node.component(id) == null) {
-                val restored = if (baseline.value is Component) baseline.value.cloneConfig() else baseline.value
-                node.attach(restored, id, baseline.enabled)
+        for ((id, definition) in node.defaultComponents.orEmpty()) {
+            val value = definition.create() ?: continue
+            val current = node.component(id)
+            if (current == null || !sameComponentConfig(current, value.data) || node.componentEnabled(id) != value.enabled) {
+                SceneComponentData.put(node, id, value)
             }
         }
         node.localTransform.set(node.baseTransform())

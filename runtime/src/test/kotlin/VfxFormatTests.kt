@@ -366,8 +366,8 @@ class VfxFormatTests {
                 speed = VfxValue.Range(0.5f, 1.2f),
             ),
             modules = listOf(
-                VfxForceSpec(id = "swirl", kind = VfxForceKind.VORTEX, strength = VfxValue.Expr("p.progress * 2")),
-                VfxForceSpec(id = "wind", direction = Vec3f(1f, 0f, 0f)),
+                VfxForceSpec(kind = VfxForceKind.VORTEX, strength = VfxValue.Expr("p.progress * 2")),
+                VfxForceSpec(direction = Vec3f(1f, 0f, 0f)),
                 VfxUvAnimationSpec(columns = 2, rows = 2),
             ),
         )

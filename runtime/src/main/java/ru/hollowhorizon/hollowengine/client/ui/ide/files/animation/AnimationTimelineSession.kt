@@ -91,7 +91,11 @@ internal class AnimationTimelineSession(
         val previous = loaded
         val rebuild = previous == null || builtScene != sceneKey || previous.nodes != asset.nodes ||
             previous.properties != asset.properties || previous.previewTarget != asset.previewTarget ||
-            previous.sceneOps.map { it.op } != asset.sceneOps.map { it.op } ||
+            previous.attachments.size != asset.attachments.size || previous.attachments.indices.any { i ->
+                val before = previous.attachments[i]
+                val after = asset.attachments[i]
+                before.id != after.id || before.target != after.target || before.component != after.component
+            } ||
             previous.clips.map { it.target }.distinct() != asset.clips.map { it.target }.distinct() ||
             previous.clips.filter { it.weightCurve.isNotEmpty() } != asset.clips.filter { it.weightCurve.isNotEmpty() }
         timeline.workAreaEnd = asset.duration.coerceAtLeast(MIN_DURATION)

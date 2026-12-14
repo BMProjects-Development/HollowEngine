@@ -4,7 +4,6 @@ import ru.hollowhorizon.hollowengine.api.schema.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 
 /** Players sharing a target release its original value only after the last influence ends. */
 internal class AnimationRestState : SceneProjection {
@@ -25,10 +24,6 @@ internal class AnimationRestState : SceneProjection {
     }
 
     val attached = mutableSetOf<ComponentEntry>()
-    val spawned = mutableSetOf<SceneObject>()
-    val poses = Values<SceneObject, TrsTransformF>({ TrsTransformF().set(SceneConstraintSolver.unconstrainedPose(it)) }) { node, pose ->
-        if (!node.isRemoved && !node.scene.isClosed) SceneConstraintSolver.setUnconstrainedPose(node, pose)
-    }
     val switches = Values<SceneObject, Boolean>({ it.enabled }) { node, initial ->
         if (!node.isRemoved && !node.scene.isClosed) node.enabled = initial
     }
@@ -49,8 +44,6 @@ internal class AnimationRestState : SceneProjection {
     private val originals = mutableMapOf<ComponentEntry, MutableMap<Int, Original>>()
 
     override fun includes(entry: ComponentEntry) = entry !in attached
-    override fun includes(node: SceneObject) = node !in spawned
-    override fun pose(node: SceneObject) = poses[node]
     override fun enabled(node: SceneObject) = switches[node] ?: node.enabled
     override fun enabled(entry: ComponentEntry) = components[entry] ?: entry.enabled
 
@@ -65,7 +58,6 @@ internal class AnimationRestState : SceneProjection {
     }
 
     override fun received(node: SceneObject) {
-        poses.refresh(node)
         switches.refresh(node)
     }
 
@@ -76,7 +68,7 @@ internal class AnimationRestState : SceneProjection {
         val schema = checkNotNull(ComponentSchema.of(access))
         for (key in keys) {
             val index = schema[key]?.index ?: continue
-            fields[index]?.let { it.value = detached(access.heRead(index)) }
+            fields[index]?.let { it.value = access.heCopyField(index, access.heRead(index)) }
         }
     }
 
@@ -85,7 +77,10 @@ internal class AnimationRestState : SceneProjection {
     fun retain(field: Field) {
         val (entry, index) = field
         val fields = originals.getOrPut(entry) { mutableMapOf() }
-        val original = fields.getOrPut(index) { Original(detached((entry.data as GeneratedAccess).heRead(index))) }
+        val original = fields.getOrPut(index) {
+            val access = entry.data as GeneratedAccess
+            Original(access.heCopyField(index, access.heRead(index)))
+        }
         original.paths.merge(field.path, 1, Int::plus)
     }
 

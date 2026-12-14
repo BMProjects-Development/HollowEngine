@@ -160,17 +160,26 @@ class CompilerPluginAnalysisTest {
                 data class State(var secret: Int)
 
                 @Serializable
+                data class External(val items: MutableList<Int>) : SchemaCopyable {
+                    override fun copyForSchema() = External(items.toMutableList())
+                }
+
+                @Serializable
                 @Registerable
                 @SerialName("test:script_component")
                 data class Behavior(@Syncable @SerialName("weight") var factor: Float, val state: State)
 
                 @Registerable
                 @SerialName("test:script_live_component")
-                class LiveBehavior(var state: State = State(1)) : Component()
+                class LiveBehavior(var state: State = State(1)) : Component() {
+                    var extra = listOf(External(mutableListOf(1)))
+                }
 
                 val live = LiveBehavior(State(5))
                 val config = live.cloneConfig()
                 check(config.state.secret == 5)
+                config.extra.single().items += 2
+                check(live.extra.single().items == listOf(1))
                 config.state.secret = 6
                 check(live.state.secret == 5)
 
@@ -191,12 +200,11 @@ class CompilerPluginAnalysisTest {
 
                 @SchemaType data class Inventory(val entries: List<State>)
                 val inventory = Inventory(listOf(behavior.state))
-                val frozen = SnapshotMode.PUBLISHED.dynamic(inventory) as Inventory
-                val draft = SnapshotMode.DETACHED.dynamic(frozen) as Inventory
+                val first = inventory.copyForSchema() as Inventory
+                val draft = first.copyForSchema() as Inventory
                 behavior.state.secret = 7
                 draft.entries.single().secret = 8
-                check(frozen.entries.single().secret == 4)
-                check(runCatching { frozen.entries.single().secret = 9 }.isFailure)
+                check(first.entries.single().secret == 4)
             """.trimIndent()
             val path = "schema.analysis.kts"
             assertNoErrors(environment.analyzer.diagnostic(path, code))
@@ -210,9 +218,11 @@ class CompilerPluginAnalysisTest {
             val code = """
                 import ru.hollowhorizon.hollowengine.api.SchemaType
 
+                @kotlinx.serialization.Serializable data class MutablePayload(var count: Int)
                 @SchemaType data class Leaf(val raw: StringBuilder)
                 @SchemaType data class Exposed(@JvmField val unsafeField: Int)
                 @SchemaType data class Root(
+                    var payload: MutablePayload,
                     var concrete: ArrayList<Int>,
                     val elements: MutableList<Any>,
                     val nested: Leaf
@@ -221,11 +231,47 @@ class CompilerPluginAnalysisTest {
             val path = "invalid-schema.analysis.kts"
             val diagnostics = environment.analyzer.diagnostic(path, code)
             val message = diagnostics.toString()
-            for (name in listOf("concrete", "elements", "nested")) {
+            for (name in listOf("payload", "concrete", "elements", "nested")) {
                 assertTrue("Cannot manage component property '$name'" in message, message)
             }
             assertTrue("Component property 'unsafeField' cannot expose its backing field" in message, message)
             assertTrue(environment.compiler.compile(path, code).isFailure)
+        }
+    }
+
+    @Test
+    fun `serialization does not provide a copy contract for component fields`() {
+        withEnvironment { environment ->
+            val code = """
+                import kotlinx.serialization.*
+                import ru.hollowhorizon.hollowengine.api.*
+                import ru.hollowhorizon.hollowengine.common.scene.Component
+
+                object Declarations {
+                    @Serializable data class Payload(val items: List<Int>)
+                    @Polymorphic interface Entry
+                    abstract class Parent : Component() {
+                        val inherited = Payload(emptyList())
+                        @Local val ignored = Payload(emptyList())
+                    }
+                    @Registerable class Example : Parent() {
+                        lateinit var delayed: Payload
+                        val plain = Payload(emptyList())
+                        @Contextual var encoded = Payload(emptyList())
+                        val nested: Map<String, List<Payload?>> = emptyMap()
+                        var unknown: Entry? = null
+                        @Local val scratch = Payload(emptyList())
+                    }
+                }
+            """.trimIndent()
+            val path = "unsupported-copy.analysis.kts"
+            val errors = environment.analyzer.diagnostic(path, code).toString()
+            for (field in listOf("plain", "encoded", "nested", "unknown", "inherited", "delayed")) {
+                assertTrue("property '$field': no copy strategy" in errors, errors)
+            }
+            assertTrue("property 'scratch'" !in errors && "property 'ignored'" !in errors, errors)
+            val failure = environment.compiler.compile(path, code).exceptionOrNull()
+            assertTrue("property 'plain': no copy strategy" in failure?.message.orEmpty(), failure.toString())
         }
     }
 

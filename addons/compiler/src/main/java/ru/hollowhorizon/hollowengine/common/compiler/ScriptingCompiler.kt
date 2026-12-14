@@ -65,7 +65,7 @@ class ScriptingCompilerImpl(val environment: ScriptingEnvironmentImpl) : Scripti
     ): Result<CompiledScript> {
         val definition = environment.scriptDefinitions.getDefinitionFor(name)
         val result = runScriptingBlocking {
-            newCompiler(definition)(StringScriptSource(code), definition.compilationConfiguration)
+            newCompiler(definition)(StringScriptSource(code, name), definition.compilationConfiguration)
         }
 
         return if (result is ResultWithDiagnostics.Success) {

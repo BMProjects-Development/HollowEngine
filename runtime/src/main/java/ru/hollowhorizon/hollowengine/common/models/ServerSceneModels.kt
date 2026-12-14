@@ -22,12 +22,6 @@ import java.util.*
 internal fun assetMeshComponentId(primitiveIndex: Int): UUID =
     UUID.nameUUIDFromBytes("hollowengine:asset_mesh:$primitiveIndex".toByteArray(StandardCharsets.UTF_8))
 
-internal fun defaultItemSlotsFor(boneName: String): List<ItemSlot> = when (boneName) {
-    "RightHandItem" -> listOf(ItemSlot(slot = RigItemSlot.MAINHAND))
-    "LeftHandItem" -> listOf(ItemSlot(slot = RigItemSlot.OFFHAND))
-    else -> emptyList()
-}
-
 /**
  * Server-side [ModelArmature] implementation: binds prefab-imported bone nodes to the shared binary [Model] asset and
  * registers this model directly into the scene's [ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseEngine].

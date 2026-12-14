@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.decals
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import net.minecraft.util.Mth
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.decals.ClientDecal
@@ -68,6 +69,7 @@ interface DecalSurface: Bounded {
 
 /** Serializable value payload used when embedding decal settings inside another component such as VFX. */
 @Serializable
+@SchemaType
 data class DecalData(
     @EditorName("$LANG.texture")
     @EditorDescription("$LANG.texture.hint")

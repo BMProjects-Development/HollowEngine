@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.addons.physics.rig
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
@@ -13,6 +14,7 @@ import kotlin.math.abs
 private const val LANG = "hollowengine.gui.rig_editor.physics"
 
 @Serializable
+@SchemaType
 data class RigVector(val x: Float = 0f, val y: Float = 0f, val z: Float = 0f) {
     fun toVec3f(): Vec3f = Vec3f(x, y, z)
 
@@ -27,6 +29,7 @@ data class RigVector(val x: Float = 0f, val y: Float = 0f, val z: Float = 0f) {
  * How a body gets on with the other bodies of the same rig.
  */
 @Serializable
+@SchemaType
 data class BodyCollision(
     @EditorName("$LANG.collision.with_rig")
     @EditorDescription("$LANG.collision.with_rig.hint")
@@ -89,6 +92,7 @@ class RigidBody(
  * How far a bone may turn around one of its own axes, in degrees.
  */
 @Serializable
+@SchemaType
 data class AxisLimit(
     @EditorName("$LANG.axis.min") @EditorDescription("$LANG.axis.min.hint") val min: Float = 0f,
 
@@ -112,6 +116,7 @@ data class AxisLimit(
  * How far a joint lets a bone turn, one axis at a time.
  */
 @Serializable
+@SchemaType
 data class JointLimits(
     @EditorName("$LANG.limits.x")
     @EditorDescription("$LANG.limits.x.hint")

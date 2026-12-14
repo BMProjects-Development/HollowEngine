@@ -34,12 +34,12 @@ internal object PrefabOverrides {
 
             if (!isRoot || !reload) {
                 for (removedId in node.removedDefaults.orEmpty()) {
-                    if (!syncOnly || node.defaultComponentEntry(removedId)?.value?.let(SceneComponentData::synced) != false) {
+                    if (!syncOnly || node.createDefaultComponent(removedId)?.data?.let(SceneComponentData::synced) != false) {
                         this += PrefabOp.RemoveComponent(path, removedId)
                     }
                 }
                 for ((compId, value) in node.components) {
-                    if (reload && value is Component && node.defaultComponentEntry(compId) != null) continue
+                    if (reload && value is Component && node.hasDefaultComponent(compId)) continue
                     if (projection != ComponentProjection.TRANSFER && node.isUnchangedDefault(compId, value)) continue
                     val encoded = if (syncOnly) SceneComponentData.network(node, compId)
                     else SceneComponentData.encode(value, node.componentEnabled(compId), projection)

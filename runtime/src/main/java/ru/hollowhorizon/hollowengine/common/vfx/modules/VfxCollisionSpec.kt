@@ -8,7 +8,6 @@ import kotlinx.serialization.Serializable
 @SerialName("hollowengine:vfx/collision")
 @SchemaType
 data class VfxCollisionSpec(
-    override val id: String = "collision",
     override val enabled: Boolean = true,
     val action: VfxCollisionAction = VfxCollisionAction.BOUNCE,
     /** How much speed survives a bounce, 0 to 1. */

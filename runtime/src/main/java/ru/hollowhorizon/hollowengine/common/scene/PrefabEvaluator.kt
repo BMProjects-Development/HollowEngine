@@ -13,6 +13,7 @@ internal class EvaluatedNode(
     val removedComponents: LinkedHashSet<UUID> = LinkedHashSet(),
     val children: LinkedHashMap<String, EvaluatedNode> = LinkedHashMap(),
     val mountedOps: MutableList<PrefabOp> = ArrayList(),
+    val inheritedComponents: Set<UUID> = emptySet(),
 )
 
 internal data class EvaluatedPrefab(
@@ -236,12 +237,12 @@ internal object PrefabEvaluator {
             is PrefabOp.SetEnabled -> target.enabled = op.enabled
             is PrefabOp.SetComponent -> {
                 target.removedComponents.remove(op.id)
-                target.components[op.id] = op.component.copy()
+                target.components[op.id] = op.component
             }
 
             is PrefabOp.RemoveComponent -> {
-                target.removedComponents += op.id
-                if (target.components.remove(op.id) == null && !allowDeferOnPending) {
+                val inherited = target.removedComponents.add(op.id) && op.id in target.inheritedComponents
+                if (target.components.remove(op.id) == null && !inherited && !allowDeferOnPending) {
                     diagnostics += PrefabDiagnostic(
                         layerId,
                         opIndex,

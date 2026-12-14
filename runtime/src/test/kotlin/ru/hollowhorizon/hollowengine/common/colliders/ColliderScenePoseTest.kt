@@ -253,7 +253,7 @@ class ColliderScenePoseTest {
     }
 
     @Test
-    fun `animation sceneOps spawn and roll back non-persistent colliders via ServerModelPoseDriver`() {
+    fun `animation attachments spawn and roll back non-persistent colliders via ServerModelPoseDriver`() {
         val hand = NodeDefinition(0, "hand", mutableListOf(), TrsTransformF().translate(1f, 0f, 0f))
         val model = Model(0, listOf(ModelScene(listOf(hand))), emptySet())
         ModelPrefabImporter.setProvider(ModelAssetProvider { model }).use {
@@ -271,13 +271,9 @@ class ColliderScenePoseTest {
                         property = NodeTrackProperty.POSITION,
                         curves = listOf(TrackCurve(0, keys = listOf(CurveKey(0f, 4f, CurveInterpolation.LINEAR)))),
                     )),
-                    sceneOps = listOf(
-                        AnimationSceneOp(
-                            op = PrefabOp.SetComponent(
-                                path = listOf("hand"),
-                                id = UUID.randomUUID(),
-                                component = strikeTag,
-                            ),
+                    attachments = listOf(
+                        AnimationAttachment(
+                            target = SceneAddress.self("hand"), id = UUID.randomUUID(), component = strikeTag,
                             windows = listOf(AnimationWindow(0.5f, 1.5f)),
                         ),
                     ),
