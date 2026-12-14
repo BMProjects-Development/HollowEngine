@@ -16,7 +16,6 @@ import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.serialization.deserialize
 import ru.hollowhorizon.hollowengine.common.utils.serialization.serialize
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleType
 import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
 import ru.hollowhorizon.hollowengine.common.vfx.modules.UnknownVfxModuleSpec
@@ -48,7 +47,7 @@ class UnknownExtensionTypesRoundTripTest {
     ) : SoundFilter()
 
     @Test
-    fun `missing VFX module type survives NBT and JSON round-trip and recovers when addon returns`() {
+    fun `missing VFX module type survives NBT round-trip and recovers when addon returns`() {
         val moduleType = VfxModuleType(
             id = TEST_VFX_MODULE_ID,
             specClass = AddonVfxModuleSpec::class,
@@ -63,14 +62,10 @@ class UnknownExtensionTypesRoundTripTest {
         )
 
         val codec = ComponentCodec(VfxEmitterSpec::class.java)
-        val encodedNbt: Tag
-        val encodedJson: String
-        VfxModuleTypes.register(moduleType).use {
-            encodedNbt = NBTFormat.serialize(codec, original)
-            encodedJson = VfxFormat.json.encodeToString(codec, original)
+        val encodedNbt = VfxModuleTypes.register(moduleType).use {
+            NBTFormat.serialize(codec, original)
         }
 
-        // Without addon: NBT preserves unknown module instead of failing the emitter.
         val withoutAddonNbt = NBTFormat.deserialize(codec, encodedNbt)
         assertEquals(2, withoutAddonNbt.modules.size)
         val unknownFromNbt = assertIs<UnknownVfxModuleSpec>(withoutAddonNbt.modules[1])
@@ -83,28 +78,15 @@ class UnknownExtensionTypesRoundTripTest {
         assertFalse(toggled.enabled)
         val resavedNbt = NBTFormat.serialize(codec, withoutAddonNbt.edited { modules = listOf(modules[0], toggled) })
 
-        // Without addon: JSON round-trip also preserves the unknown module intact.
-        val withoutAddonJson = VfxFormat.json.decodeFromString(codec, encodedJson)
-        assertEquals(2, withoutAddonJson.modules.size)
-        val unknownFromJson = assertIs<UnknownVfxModuleSpec>(withoutAddonJson.modules[1])
-        assertEquals(TEST_VFX_MODULE_ID, unknownFromJson.typeId)
-        assertEquals("custom_swirl", unknownFromJson.id)
-        val resavedJson = VfxFormat.json.encodeToString(codec, withoutAddonJson)
-
-        // When addon returns: both NBT and JSON deserialize back into the original addon type.
         VfxModuleTypes.register(moduleType).use {
             val restoredNbt = NBTFormat.deserialize(codec, resavedNbt)
             val restoredModuleNbt = assertIs<AddonVfxModuleSpec>(restoredNbt.modules[1])
             assertEquals(AddonVfxModuleSpec(id = "custom_swirl", enabled = false, intensity = 3.25f, label = "spiral"), restoredModuleNbt)
-
-            val restoredJson = VfxFormat.json.decodeFromString(codec, resavedJson)
-            val restoredModuleJson = assertIs<AddonVfxModuleSpec>(restoredJson.modules[1])
-            assertEquals(AddonVfxModuleSpec(id = "custom_swirl", enabled = true, intensity = 3.25f, label = "spiral"), restoredModuleJson)
         }
     }
 
     @Test
-    fun `missing sound filter type survives NBT and JSON round-trip and recovers when addon returns`() {
+    fun `missing sound filter type survives NBT round-trip and recovers when addon returns`() {
         val filterType = SoundFilterType(
             id = TEST_SOUND_FILTER_ID,
             specClass = AddonSoundFilterSpec::class,
@@ -117,34 +99,19 @@ class UnknownExtensionTypesRoundTripTest {
             ),
         )
 
-        val encodedNbt: Tag
-        val encodedJson: String
-        SoundFilterTypes.register(filterType).use {
-            encodedNbt = NBTFormat.serialize(original)
-            encodedJson = VfxFormat.json.encodeToString(SoundPlayback.serializer(), original)
+        val encodedNbt = SoundFilterTypes.register(filterType).use {
+            NBTFormat.serialize(original)
         }
 
-        // Without addon: NBT preserves unknown filter instead of dropping the parent SoundPlayback.
         val withoutAddonNbt = NBTFormat.deserialize<SoundPlayback, Tag>(encodedNbt)
         assertEquals(2, withoutAddonNbt.filters.size)
         val unknownFromNbt = assertIs<UnknownSoundFilter>(withoutAddonNbt.filters[1])
         assertEquals(TEST_SOUND_FILTER_ID, unknownFromNbt.typeId)
         val resavedNbt = NBTFormat.serialize(withoutAddonNbt)
 
-        // Without addon: JSON preserves unknown filter too.
-        val withoutAddonJson = VfxFormat.json.decodeFromString(SoundPlayback.serializer(), encodedJson)
-        assertEquals(2, withoutAddonJson.filters.size)
-        val unknownFromJson = assertIs<UnknownSoundFilter>(withoutAddonJson.filters[1])
-        assertEquals(TEST_SOUND_FILTER_ID, unknownFromJson.typeId)
-        val resavedJson = VfxFormat.json.encodeToString(SoundPlayback.serializer(), withoutAddonJson)
-
-        // When addon returns: both NBT and JSON recover the exact original filter.
         SoundFilterTypes.register(filterType).use {
             val restoredNbt = NBTFormat.deserialize<SoundPlayback, Tag>(resavedNbt)
             assertEquals(original, restoredNbt)
-
-            val restoredJson = VfxFormat.json.decodeFromString(SoundPlayback.serializer(), resavedJson)
-            assertEquals(original, restoredJson)
         }
     }
 

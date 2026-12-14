@@ -345,7 +345,7 @@ internal class AnimationTimelineSession(
             val op = sceneOp.op as? PrefabOp.SetComponent ?: continue
             val key = AnimationComponentKey(op.path, op.id)
             if (!ownedKeys.add(key)) continue
-            val value = root?.let { PrefabEvaluator.readComponentResolvingSelf(op.component, it) }
+            val value = root?.let { SceneComponentData.readPrefabResolvingSelf(op.component, it) }
                 ?: runCatching { SceneComponentData.readPrefab(op.component) }.getOrNull() ?: continue
             if (ComponentRegistry.ofOrNull(value.data::class) == null) continue
             entries += AnimationComponentEntry(key, value.data, value.enabled, owned = true)

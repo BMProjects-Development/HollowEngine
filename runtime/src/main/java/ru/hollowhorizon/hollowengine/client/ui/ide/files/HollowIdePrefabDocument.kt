@@ -253,7 +253,7 @@ internal class HollowIdePrefabDocument(
         root.removedDefaults = null
         root.localTransform.setIdentity()
         root.enabled = root.defaultEnabled
-        diagnostics = PrefabEvaluator.mountForEditing(root, target)
+        diagnostics = PrefabOpApplier.mountForEditing(root, target)
         changes.markChanged()
     }
 
@@ -263,7 +263,7 @@ internal class HollowIdePrefabDocument(
         try {
             if (!prefab.base.isNullOrBlank()) {
                 clearAuthoredOverrides(root, isRoot = true)
-                diagnostics = PrefabEvaluator.mountForEditing(root, prefab)
+                diagnostics = PrefabOpApplier.mountForEditing(root, prefab)
             } else {
                 for (child in root.children.toList()) reloadNestedSources(child)
                 refreshDiagnostics()
@@ -350,7 +350,7 @@ internal class HollowIdePrefabDocument(
             if (bytes.isNotEmpty()) {
                 val loaded = ScenePrefab.read(bytes.inputStream())
                 prefab = loaded
-                diagnostics = PrefabEvaluator.mountForEditing(root, loaded)
+                diagnostics = PrefabOpApplier.mountForEditing(root, loaded)
             }
         }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
     }

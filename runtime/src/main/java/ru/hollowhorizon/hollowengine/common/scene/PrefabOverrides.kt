@@ -2,11 +2,10 @@ package ru.hollowhorizon.hollowengine.common.scene
 
 import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.*
 
 private sealed interface TargetResolution {
-    data class Found(val node: SceneObject) : TargetResolution
+    data class Found(val node: SceneObject, val pendingSource: Boolean) : TargetResolution
     data class Deferred(val mount: SceneObject, val mountPath: List<String>) : TargetResolution
     data object Missing : TargetResolution
 }
@@ -120,6 +119,47 @@ internal object PrefabOverrides {
         owner.sourceReady = false
     }
 
+    fun applyForEditor(
+        owner: SceneObject,
+        ops: List<PrefabOp>,
+        basePending: Boolean,
+        diagnostics: MutableList<PrefabDiagnostic>,
+    ) {
+        val authored = HashMap<List<String>, SceneObject>()
+        val deferred = HashSet<List<String>>()
+        for ((index, original) in ops.withIndex()) {
+            val op = if (original is PrefabOp.SetComponent) {
+                original.copy(component = SceneComponentData.resolveSelf(original.component, owner))
+            } else original
+            val path = op.targetPath
+            when (val target = resolveTarget(owner, path, authored, deferred)) {
+                is TargetResolution.Deferred -> {
+                    target.enqueue(op, syncOnly = false)
+                    if (op is PrefabOp.AddNode) deferred += path + op.name
+                }
+                TargetResolution.Missing -> if (!basePending) {
+                    val message = if (op is PrefabOp.AddNode) "Missing parent $path" else "Missing node $path"
+                    diagnostics += PrefabDiagnostic("<editor>", index, original, PrefabDiagnosticKind.MISSING_TARGET_NODE, message)
+                }
+                is TargetResolution.Found -> {
+                    val node = target.node
+                    if (op is PrefabOp.RemoveComponent && node.component(op.id) == null &&
+                        !basePending && !target.pendingSource) {
+                        diagnostics += PrefabDiagnostic(
+                            "<editor>", index, original, PrefabDiagnosticKind.MISSING_COMPONENT, "Missing component ${op.id}",
+                        )
+                    }
+                    applyResolved(node, op, syncOnly = false, authored)
+                }
+            }
+        }
+    }
+
+    private fun TargetResolution.Deferred.enqueue(op: PrefabOp, syncOnly: Boolean) {
+        if (mount.unresolvedOps == null || syncOnly) mount.deferredSyncOnly = syncOnly
+        mount.unresolvedOps = mount.unresolvedOps.orEmpty() + op.replacePathPrefix(mountPath, emptyList())
+    }
+
     internal fun applyDeferredOverrides(
         owner: SceneObject,
         syncOnly: Boolean,
@@ -128,7 +168,7 @@ internal object PrefabOverrides {
         val pending = owner.unresolvedOps ?: return emptyList()
         val remaining = ArrayList<PrefabOp>()
         val droppedPaths = ArrayList<String>()
-        val authoredByPath = HashMap<List<String>, SceneObject>().apply { put(emptyList(), owner) }
+        val authoredByPath = HashMap<List<String>, SceneObject>()
         val deferredAuthored = HashSet<List<String>>()
         var nextIndex = 0
         try {
@@ -138,13 +178,13 @@ internal object PrefabOverrides {
                 when (val walk = resolveTarget(owner, targetPath, authoredByPath, deferredAuthored)) {
                     is TargetResolution.Deferred -> {
                         if (walk.mount === owner) remaining += op
-                        else walk.mount.unresolvedOps = walk.mount.unresolvedOps.orEmpty() + op.replacePathPrefix(walk.mountPath, emptyList())
+                        else walk.enqueue(op, syncOnly)
                         if (op is PrefabOp.AddNode) deferredAuthored += targetPath + op.name
                     }
                     TargetResolution.Missing -> {
                         if (owner.sourceReady) droppedPaths += formatOverridePath(targetPath) else remaining += op
                     }
-                    is TargetResolution.Found -> applySingleDeferredOp(walk.node, op, syncOnly, authoredByPath)
+                    is TargetResolution.Found -> applyResolved(walk.node, op, syncOnly, authoredByPath)
                 }
                 nextIndex++
             }
@@ -156,7 +196,7 @@ internal object PrefabOverrides {
         return droppedPaths
     }
 
-    private fun applySingleDeferredOp(
+    private fun applyResolved(
         target: SceneObject,
         op: PrefabOp,
         syncOnly: Boolean,
@@ -165,38 +205,30 @@ internal object PrefabOverrides {
         when (op) {
             is PrefabOp.AddNode -> {
                 if (op.name.isBlank()) return
-                val child = target.child(op.name)?.takeUnless { it.isImported }
-                    ?: target.create(PrefabOpApplier.uniqueChildName(target, op.name))
-                applyAuthoredPlacement(child, op)
+                val child = authoredByPath[op.parent + op.name] ?: target.child(op.name)?.takeUnless { it.isImported }
+                    ?: target.create(target.uniqueChildName(op.name))
+                child.localTransform.set(op.pose?.let(SceneTransformSerializer::readPose) ?: child.baseTransform())
+                child.enabled = op.enabled
+                val source = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
+                if (child.sceneSource != source && (source == null || !child.hasSourceCycle(source))) child.setSceneSource(source)
                 if (child.sceneSource != null && !child.sourceReady) child.mountSceneSource()
-                authoredByPath[op.parent + child.name] = child
+                authoredByPath[op.parent + op.name] = child
             }
-            is PrefabOp.SetPose -> SceneTransformSerializer.readPose(op.pose)?.let { applyNodePlacement(target, it, enabled = null, clearPoseIfMissing = false) }
+            is PrefabOp.SetPose -> SceneTransformSerializer.readPose(op.pose)?.let(target.localTransform::set)
             is PrefabOp.SetEnabled -> target.enabled = op.enabled
             is PrefabOp.SetSource -> {
                 val src = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
-                if (!target.isSynthetic) target.setSceneSourceOverride(src)
-            }
-            is PrefabOp.SetComponent -> {
-                if (!SceneComponentData.set(target, op.id, op.component, syncOnly, replace = true) && !syncOnly && target.component(op.id) == null) {
-                    SceneComponentData.restoreUnknown(target, op.id, op.component)
+                if (!target.isSynthetic && (src == null || src == target.sceneSource || !target.hasSourceCycle(src))) {
+                    target.setSceneSourceOverride(src)
                 }
             }
+            is PrefabOp.SetComponent -> SceneComponentData.applyEntry(target, op.id, op.component, syncOnly)
             is PrefabOp.RemoveComponent -> {
-                if (!syncOnly || target.defaultComponentEntry(op.id)?.value?.let(SceneComponentData::synced) != false) target.detach(op.id)
+                if (!syncOnly || !target.isLocal(op.id) && target.component(op.id)?.let(SceneComponentData::synced) == true) {
+                    target.detach(op.id)
+                }
             }
         }
-    }
-
-    private fun applyAuthoredPlacement(node: SceneObject, op: PrefabOp.AddNode) {
-        applyNodePlacement(node, op.pose?.let(SceneTransformSerializer::readPose), op.enabled, clearPoseIfMissing = true)
-        val source = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
-        if (!node.isSynthetic && node.sceneSource != source) node.setSceneSource(source)
-    }
-
-    private fun applyNodePlacement(node: SceneObject, pose: TrsTransformF?, enabled: Boolean?, clearPoseIfMissing: Boolean) {
-        if (pose != null || clearPoseIfMissing) node.localTransform.set(pose ?: node.baseTransform())
-        if (enabled != null) node.enabled = enabled
     }
 
     private fun resolveTarget(
@@ -225,7 +257,7 @@ internal object PrefabOverrides {
                 lastMountLen = i + 1
             }
         }
-        return TargetResolution.Found(current)
+        return TargetResolution.Found(current, lastMount != null)
     }
 
     private fun filterOpForSync(op: PrefabOp, syncOnly: Boolean): PrefabOp? =

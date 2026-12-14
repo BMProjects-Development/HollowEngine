@@ -459,6 +459,61 @@ class SceneReloadAndCleanupTest {
     }
 
     @Test
+    fun `immediate and deferred edits follow the authored child when its name collides with an import`() {
+        val base = "$namespace:arms".rl
+        stored[base] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Arm")))
+        val path = listOf("Arm")
+        val id = UUID.randomUUID()
+        val pose = SceneTransformSerializer.writePose(TrsTransformF().translate(3f, 0f, 0f))
+        val ops = listOf(
+            PrefabOp.AddNode(name = "Arm"),
+            PrefabOp.SetPose(path, pose),
+            PrefabOp.SetEnabled(path, false),
+            PrefabOp.SetComponent(path, id, encode(ReloadNote("custom"))),
+            PrefabOp.AddNode(path, "Hand"),
+        )
+        Scene(SceneContext.SERVER).use { scene ->
+            val editor = scene.create("editor")
+            assertTrue(PrefabOpApplier.mountForEditing(editor, ScenePrefab.of(base.toString(), ops)).isEmpty())
+            val deferred = scene.create("deferred")
+            deferred.setSceneSource(SceneSource(base.toString()))
+            deferred.unresolvedOps = ops
+            assertTrue(PrefabOverrides.applyDeferredOverrides(deferred, syncOnly = false).isEmpty())
+            for (root in listOf(editor, deferred)) {
+                val imported = assertNotNull(root.child("Arm"))
+                assertTrue(imported.enabled)
+                assertTrue(imported.children.isEmpty())
+                assertNull(imported.component(id))
+                val authored = assertNotNull(root.child("Arm (2)"))
+                assertFalse(authored.enabled)
+                assertEquals(3f, authored.localTransform.translation.x)
+                assertNote("custom", authored.component(id))
+                assertNotNull(authored.child("Hand"))
+            }
+        }
+    }
+
+    @Test
+    fun `later operations cancel queued activation and component writes before commit`() {
+        val path = listOf("arm")
+        val id = UUID.randomUUID()
+        val prefab = ScenePrefab.of(ops = listOf(
+            PrefabOp.AddNode(name = "arm", enabled = false),
+            PrefabOp.SetEnabled(path, true),
+            PrefabOp.SetComponent(path, id, encode(ReloadNote("queued"))),
+            PrefabOp.SetEnabled(path, false),
+            PrefabOp.RemoveComponent(path, id),
+        ))
+        Scene(SceneContext.SERVER).use { scene ->
+            val owner = scene.create("actor")
+            prefab.applyTo(owner)
+            val arm = assertNotNull(owner.child("arm"))
+            assertFalse(arm.enabled)
+            assertNull(arm.component(id))
+        }
+    }
+
+    @Test
     fun `exception during deferred override application preserves unprocessed unresolvedOps`() {
         val baseId = "$namespace:failing_override_base".rl
         val noteId = UUID.nameUUIDFromBytes("failing-override-note".toByteArray())

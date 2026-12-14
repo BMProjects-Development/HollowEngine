@@ -145,7 +145,7 @@ class VfxPreviewState(
             val scene = Scene(ClientSceneContext())
             try {
                 scene.create(root.name).also {
-                    PrefabEvaluator.mountForEditing(it, document.prefab)
+                    PrefabOpApplier.mountForEditing(it, document.prefab)
                 }
             } catch (failure: Throwable) {
                 scene.close()

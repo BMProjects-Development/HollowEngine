@@ -31,7 +31,7 @@ object VfxModuleTypes {
     val point = ExtensionPoints.create<VfxModuleType<*>>("hollowengine:vfx/module_types".rl)
 
     init {
-        point.onChange(VfxModuleRevision::invalidate)
+        point.onChange(TagModuleRevision::invalidate)
 
         register(
             VfxModuleType(
@@ -104,20 +104,4 @@ object VfxModuleTypes {
         type.specClass as KClass<VfxModuleSpec>,
         type.serializer as KSerializer<VfxModuleSpec>,
     )
-}
-
-/**
- * Says when the serializers module of [VfxFormat] has to be built again, which is whenever an addon
- * registers a node or module kind.
- */
-object VfxModuleRevision {
-    @Volatile
-    var current: Int = 0
-        private set
-
-    @Synchronized
-    fun invalidate() {
-        current++
-        TagModuleRevision.invalidate()
-    }
 }

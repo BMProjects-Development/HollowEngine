@@ -17,7 +17,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleRevision
+import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import kotlin.reflect.KClass
 
 private const val LANG = "hollowengine.gui.sound_filter"
@@ -44,7 +44,7 @@ object SoundFilterTypes {
     val point = ExtensionPoints.create<SoundFilterType<*>>("hollowengine:sound/filter_types".rl)
 
     init {
-        point.onChange(VfxModuleRevision::invalidate)
+        point.onChange(TagModuleRevision::invalidate)
         register(SoundFilterType(LowPassFilter.TYPE_ID, LowPassFilter::class, LowPassFilter.serializer()))
         register(SoundFilterType(HighPassFilter.TYPE_ID, HighPassFilter::class, HighPassFilter.serializer()))
         register(SoundFilterType(BandPassFilter.TYPE_ID, BandPassFilter::class, BandPassFilter.serializer()))

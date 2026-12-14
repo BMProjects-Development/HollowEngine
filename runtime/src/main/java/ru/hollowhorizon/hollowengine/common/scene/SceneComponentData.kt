@@ -74,9 +74,7 @@ internal object SceneComponentData {
             val id = runCatching { UUID.fromString(key) }.getOrNull() ?: continue
             if (syncOnly && owner.isLocal(id)) continue
             val item = tag.getCompound(key)
-            if (!set(owner, id, item, syncOnly, replace = true) && !syncOnly && owner.component(id) == null) {
-                restoreUnknown(owner, id, item)
-            }
+            applyEntry(owner, id, item, syncOnly)
         }
         if (owner !is SceneObject) return@loadComponents
         for ((id, default) in owner.defaultComponents.orEmpty()) {
@@ -95,6 +93,12 @@ internal object SceneComponentData {
             } else if (current == null || !owner.isUnchangedDefault(id, current)) {
                 put(owner, id, Value(if (value is Component) value.cloneConfig() else value, default.enabled))
             }
+        }
+    }
+
+    fun applyEntry(owner: ComponentOwner, id: UUID, tag: CompoundTag, syncOnly: Boolean) {
+        if (!set(owner, id, tag, syncOnly, replace = true) && !syncOnly && owner.component(id) == null) {
+            restoreUnknown(owner, id, tag)
         }
     }
 
@@ -129,6 +133,20 @@ internal object SceneComponentData {
             if (section != null) owner.scene.extensionOrNull<ComponentLoad>()?.restore(component, section)
         }
         return true
+    }
+
+    fun resolveSelf(rawTag: CompoundTag, selfRoot: SceneObject): CompoundTag {
+        if (rawTag.get("data") !is CompoundTag) return rawTag
+        return rawTag.copy().also { copy ->
+            SceneAddressRewriter.remapSelfAddresses(copy.getCompound("data"), selfRoot.address)
+        }
+    }
+
+    fun readPrefabResolvingSelf(rawTag: CompoundTag, selfRoot: SceneObject): Value? {
+        val tag = resolveSelf(rawTag, selfRoot)
+        return runCatching {
+            readPrefab(tag, copyPayload = tag === rawTag, side = selfRoot.scene.context.side)
+        }.getOrNull()
     }
 
     /** A caller remapping a private copy of the tag may hand that copy off to the component. */
