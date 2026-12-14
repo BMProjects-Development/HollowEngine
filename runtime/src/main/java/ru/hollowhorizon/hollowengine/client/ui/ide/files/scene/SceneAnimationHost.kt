@@ -279,7 +279,7 @@ internal class SceneAnimationHost(
     fun syncSelection(selectedAddress: SceneAddress?, selectedComponent: UUID?) {
         val activeSession = session ?: return
         val (path, entries, pickedKey) = resolveSelection(selectedAddress, selectedComponent)
-        activeSession.select(path, entries, selectedComponent = pickedKey)
+        activeSession.listing.select(path, entries, selectedComponent = pickedKey)
         activeSession.timeline.clearSelection()
     }
 
@@ -353,8 +353,7 @@ internal class SceneAnimationHost(
     fun recordSpecEditIfRecording(node: SceneObject, componentId: UUID, afterSpec: Any): SpecRecordResult {
         val activeSession = session ?: return SpecRecordResult.ApplyToPrefab(afterSpec)
         if (!activeSession.isRecording) return SpecRecordResult.ApplyToPrefab(afterSpec)
-        val beforeSpec = node.component(componentId)
-        ?: return SpecRecordResult.ApplyToPrefab(afterSpec)
+        val beforeSpec = node.component(componentId) ?: return SpecRecordResult.ApplyToPrefab(afterSpec)
         val changed = ComponentFields.changed(beforeSpec, afterSpec)
         if (changed.isEmpty()) return SpecRecordResult.HandledByAnimation
         val animatable = ComponentFields.animatable(beforeSpec).mapTo(HashSet()) { it.name }
@@ -363,12 +362,7 @@ internal class SceneAnimationHost(
 
         val path = PrefabOpEditor.relativePath(prefabDocument.root, node)
         val key = AnimationComponentKey(path, componentId)
-        val keyed = activeSession.keyedSpec(key, beforeSpec)
-        animChanges.forEach { field ->
-            val now = ComponentFields.read(afterSpec, field) ?: return@forEach
-            val was = ComponentFields.read(keyed, field) ?: return@forEach
-            activeSession.keyField(key, field, now, was)
-        }
+        activeSession.recordComponentFields(key, beforeSpec, afterSpec, animChanges)
         if (staticChanges.isEmpty()) return SpecRecordResult.HandledByAnimation
         val partial =
             ComponentFields.copy(afterSpec, beforeSpec, staticChanges) ?: return SpecRecordResult.ApplyToPrefab(

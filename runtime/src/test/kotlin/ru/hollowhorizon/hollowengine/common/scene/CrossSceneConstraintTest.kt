@@ -558,7 +558,6 @@ class CrossSceneConstraintTest {
 
             assertTrue(doc.history.canUndo)
             doc.history.undo()
-            session.commit()
             evalAt(2.5f)
             assertTrue(prop.componentEnabled(childOfId))
             assertEquals(8f, prop.worldTransform.m03, 1e-3f)

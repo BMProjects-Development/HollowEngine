@@ -204,7 +204,6 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
             TimelineTarget(
                 id = "scene-anim-${file.path}:none",
                 controller = emptyTimelineController,
-                refresh = {},
                 readOnly = true,
                 toolbarCenter = { SceneAnimationDropdown(state) },
                 showTracks = false,
@@ -214,7 +213,6 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
             TimelineTarget(
                 id = "scene-anim-${file.path}:${state.animations.activeOption?.animId}",
                 controller = session.timeline,
-                refresh = session::commit,
                 recordable = true,
                 toolbarCenter = { SceneAnimationDropdown(state) },
             )

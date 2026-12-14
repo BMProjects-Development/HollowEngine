@@ -128,7 +128,6 @@ internal fun ModelEditorPanel(path: String) {
             TimelineTarget(
                 id = "model-timeline-$path:none",
                 controller = state.emptyTimeline,
-                refresh = {},
                 readOnly = true,
                 toolbarCenter = { ModelAnimationDropdown(state, loaded) },
                 showTracks = false,
@@ -138,7 +137,6 @@ internal fun ModelEditorPanel(path: String) {
             TimelineTarget(
                 id = "model-timeline-$path:${state.activeClipName}",
                 controller = session.timeline,
-                refresh = {},
                 readOnly = true,
                 toolbarCenter = { ModelAnimationDropdown(state, loaded) },
             )
@@ -267,7 +265,7 @@ private class ModelEditorState(val path: String, val modelId: String) {
         session.sync(loaded)
         selectedNode?.let { node ->
             val nodePath = PrefabOpEditor.relativePath(viewer.mount.sceneRoot, node)
-            session.select(nodePath, emptyList(), selectedComponent = null)
+            session.listing.select(nodePath, emptyList(), selectedComponent = null)
         }
     }
 
@@ -279,7 +277,7 @@ private class ModelEditorState(val path: String, val modelId: String) {
         }
         val session = activeSession ?: return
         val nodePath = node?.let { PrefabOpEditor.relativePath(viewer.mount.sceneRoot, it) }.orEmpty()
-        session.select(nodePath, emptyList(), selectedComponent = null)
+        session.listing.select(nodePath, emptyList(), selectedComponent = null)
     }
 
     private inner class PreviewLayer : AnimationLayer {

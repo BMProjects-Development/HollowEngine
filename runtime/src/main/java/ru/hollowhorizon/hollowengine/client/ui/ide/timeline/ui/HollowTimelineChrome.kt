@@ -652,6 +652,7 @@ private fun HeaderControls(row: TimelineRow, controller: TimelineController, ref
             val owner = row.property ?: return
             VisibilityToggle("${row.id}-visible", curve.isVisible) {
                 curve.isVisible = !curve.isVisible
+                if (!readOnly) controller.notifyKeysChanged()
                 refresh()
             }
             // Locking stays a matter of the whole property: its channels are keyed together.
@@ -668,6 +669,7 @@ private fun HeaderControls(row: TimelineRow, controller: TimelineController, ref
             VisibilityToggle("${row.id}-visible", owner.isVisible) {
                 owner.isVisible = !owner.isVisible
                 owner.curves.forEach { it.isVisible = owner.isVisible }
+                if (!readOnly) controller.notifyKeysChanged()
                 refresh()
             }
             if (!readOnly) {
@@ -686,6 +688,7 @@ private fun HeaderControls(row: TimelineRow, controller: TimelineController, ref
                     property.isVisible = owner.isVisible
                     property.curves.forEach { it.isVisible = owner.isVisible }
                 }
+                if (!readOnly) controller.notifyKeysChanged()
                 refresh()
             }
             if (!readOnly) {

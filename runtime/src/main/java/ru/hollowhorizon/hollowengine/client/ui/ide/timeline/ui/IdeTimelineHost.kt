@@ -27,8 +27,8 @@ class TimelineEmptyHint(
 class TimelineTarget(
     val id: String,
     val controller: TimelineController,
-    /** Called when the editor changed something the owner has to write down. */
-    val refresh: () -> Unit,
+    /** Refreshes owner UI after timeline input, including navigation and selection. */
+    val refresh: () -> Unit = {},
     val onKeyInput: (Int, Int) -> Boolean = { _, _ -> false },
     /** What the capture button does, or null when this target has nothing to capture. */
     val onCapture: (() -> Unit)? = null,
