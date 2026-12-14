@@ -66,12 +66,12 @@ class ComponentType<T : Component>(
     val schema: ComponentSchema,
     val codec: ComponentCodec<T>,
     val looseOnDeath: Boolean = false,
-    val synced: Boolean = schema.synced.isNotEmpty(),
+    val synced: Boolean = schema.syncable,
 ) {
     val rules: ComponentRules get() = ComponentRules.of(type.java)
 
     internal val syncCodec: ComponentCodec<T> by lazy {
-        ComponentCodec(id.toString(), schema.synced, codec::createInstance)
+        ComponentCodec(id.toString(), schema.syncedFields, codec::createInstance)
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -138,7 +138,7 @@ object ComponentRegistry : Registry<ComponentType<*>> by componentRegistryDelega
             schema = schema,
             codec = ComponentCodec(id.toString(), schema.configuration, factory),
             looseOnDeath = looseOnDeath,
-            synced = synced ?: schema.synced.isNotEmpty(),
+            synced = synced ?: schema.syncable,
         )
         ensureRegisteringState()
         componentRegistryDelegate.register(id) { entry }

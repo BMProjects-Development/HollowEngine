@@ -5,8 +5,9 @@ import kotlinx.serialization.Serializable
 import net.minecraft.world.damagesource.DamageSource
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.HitResult
-import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.api.Persistent
 import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.api.removeComponent
@@ -32,7 +33,7 @@ private const val RIG_LANG = "hollowengine.gui.rig_editor.collider"
 @SerialName("hollowengine:entity/colliders")
 class CollidersComponent(
     @EditorDescription("$LANG.overrides.hint")
-    var overrides: Map<String, ColliderOverride> = emptyMap(),
+    @Persistent var overrides: Map<String, ColliderOverride> = emptyMap(),
 ) : Component()
 
 /** One collider's changes; what is left null stays as the rig has it. */

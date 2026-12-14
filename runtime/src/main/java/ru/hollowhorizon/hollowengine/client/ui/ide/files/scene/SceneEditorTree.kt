@@ -120,12 +120,11 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
 }
 
 private fun visibleTreeComponents(node: SceneObject, isRoot: Boolean): List<Map.Entry<UUID, Any>> {
-    val hasVfxSettings = !isRoot && VfxBranch.settingsBinding(node) != null
-    val vfxMeshId = if (hasVfxSettings) VfxBranch.meshBinding(node) else null
+    val settingsId = if (isRoot) null else VfxBranch.settingsBinding(node)
+    val vfxMeshId = if (settingsId == null) null else VfxBranch.renderedMeshBinding(node)
     return node.components.entries.filterNot { (id, value) ->
-        value is ModelArmature || (hasVfxSettings && (value is VfxNodeSpec || id == vfxMeshId)) || ComponentRegistry.ofOrNull(
-            value::class
-        )?.codec?.descriptor?.let(ComponentLabels::isHidden) == true
+        value is ModelArmature || id == settingsId || id == vfxMeshId ||
+            ComponentRegistry.ofOrNull(value::class)?.codec?.descriptor?.let(ComponentLabels::isHidden) == true
     }
 }
 

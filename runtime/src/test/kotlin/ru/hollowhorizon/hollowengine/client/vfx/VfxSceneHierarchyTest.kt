@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.vfx
 
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
+import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.renderModel
@@ -11,6 +12,7 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.sceneAnimatorComponent
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.animation.*
+import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -32,6 +34,42 @@ class VfxSceneHierarchyTest {
     fun unregisterDescriptors() {
         registeredHandles.forEach(ExtensionHandle::close)
         registeredHandles.clear()
+    }
+
+    @Test
+    fun `a decal draws once per particle and never leaves a standalone projection under a disabled emitter`() {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("splashes")
+            val emitter = root.attach(
+                VfxEmitterSpec(
+                    emission = VfxEmission(rate = VfxValue.ZERO, burst = 3),
+                    spawn = VfxSpawn(lifetime = VfxValue.Const(2f), speed = VfxValue.ZERO),
+                )
+            )
+            val stamp = root.create("stamp")
+            val decal = stamp.addComponent<Decal> { width = 2f }
+            val runtime = assertNotNull(scene.vfxEffects)
+            fun draws(): List<DecalDraw> {
+                runtime.update(0.05f)
+                return VfxDrawList().also { runtime.collect(it, Matrix4f()) }.decals
+            }
+
+            val first = draws()
+            assertEquals(3, first.size)
+            assertTrue(first.all { it.spec.width == 2f && !it.carried })
+            decal.opacityMultiplier = VfxValue.Const(0.25f)
+            decal.tint = VfxColorValue.Solid(Color(0.5f, 1f, 1f, 1f))
+            val edited = draws()
+            assertEquals(3, edited.size)
+            val tint = assertNotNull(edited.first().tint)
+            assertEquals(0.5f, tint[0], 0.001f)
+            assertEquals(0.25f, tint[3], 0.001f)
+
+            root.setComponentEnabled(emitter, false)
+            assertTrue(draws().isEmpty())
+            root.detach(emitter)
+            assertTrue(draws().single().carried)
+        }
     }
 
     @Test

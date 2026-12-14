@@ -32,9 +32,8 @@ internal fun componentIcon(value: Any): String {
 internal fun sceneComponentChoices(owner: SceneObject, syncOnly: Boolean): List<Any> =
     ComponentRegistry.mapNotNull { holder ->
         val type = holder.value
-        if (syncOnly && !type.synced || ComponentLabels.isHidden(type.codec.descriptor) || VfxNodeSpec::class.java.isAssignableFrom(
-                type.type.java
-            ) || !owner.canOfferInEditor(type)
+        if (syncOnly && !type.synced || ComponentLabels.isHidden(type.codec.descriptor) ||
+            VfxBranch.requiresOwnNode(type.type) || !owner.canOfferInEditor(type)
         ) {
             return@mapNotNull null
         }

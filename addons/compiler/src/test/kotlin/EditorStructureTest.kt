@@ -1,4 +1,5 @@
 import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.TestInstance
 import ru.hollowhorizon.hollowengine.common.ScriptingEnvironmentImpl
@@ -40,6 +41,9 @@ class EditorStructureTest {
 
     @BeforeAll
     fun start() = fixture.start()
+
+    @AfterEach
+    fun resetEnvironment() = fixture.reset()
 
     @AfterAll
     fun close() = fixture.close()

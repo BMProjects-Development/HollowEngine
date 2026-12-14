@@ -204,9 +204,9 @@ internal class AnimationAttachments(
     private fun TimelineSegment.index(): Int? = id.removePrefix(INDEXED).toIntOrNull()
 
     private fun windowColor(spec: Any): Color = when (spec) {
-        is VfxNodeSpec -> Color("FF8A3D")
-        is Sound -> Color("70BCD8")
         is Decal -> Color("C77DDB")
+        is Sound -> Color("70BCD8")
+        is VfxNodeSpec -> Color("FF8A3D")
         is Collider -> Color("E05A5A")
         is ChildOf -> Color("E6A94F")
         is IkChain -> Color("4FD1FF")

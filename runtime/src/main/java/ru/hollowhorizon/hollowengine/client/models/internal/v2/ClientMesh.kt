@@ -244,9 +244,6 @@ internal class ClientMesh : Mesh(), Renderable {
     }
 }
 
-internal fun SceneObject.clientMeshes(): List<ClientMesh> =
-    componentsOfType<ClientMesh>().filter { it.isActive }
-
 internal fun SceneObject.meshSurfaces(): List<MeshSurface> =
     componentsOfType<ClientMesh>().mapNotNull(ClientMesh::surface)
 

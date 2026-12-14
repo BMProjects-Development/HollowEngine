@@ -4,6 +4,7 @@ import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.Tag
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
 import ru.hollowhorizon.hollowengine.api.schema.CustomPersistence
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
 import java.util.IdentityHashMap
@@ -38,10 +39,10 @@ internal object SceneWorldData {
         require(tag.allKeys.all(keys::contains) && validSource) {
             "Unsupported scene placement. Expected a prefab, variant or component state."
         }
-        if (tag.contains("enabled")) require(tag.contains("enabled", Tag.TAG_BYTE.toInt()))
-        if (tag.contains("pose")) require(tag.contains("pose", Tag.TAG_COMPOUND.toInt()))
+        if (tag.contains("enabled")) require(tag.contains("enabled", Tag.TAG_BYTE.toInt())) { "Expected a byte for scene enabled" }
+        if (tag.contains("pose")) require(tag.contains("pose", Tag.TAG_COMPOUND.toInt())) { "Expected a scene pose compound" }
         if (tag.contains("state")) {
-            require(tag.contains("state", Tag.TAG_COMPOUND.toInt()))
+            require(tag.contains("state", Tag.TAG_COMPOUND.toInt())) { "Expected a scene state compound" }
             val state = tag.getCompound("state")
             for (key in state.allKeys) {
                 val sep = key.lastIndexOf('#')
@@ -52,12 +53,12 @@ internal object SceneWorldData {
                 val type = data.getString("type")
                 require(type.isNotBlank() && ResourceLocation.tryParse(type) != null) { "Invalid component type at $key" }
                 for (flag in listOf("added", "removed", "local", "enabled")) {
-                    if (data.contains(flag)) require(data.contains(flag, Tag.TAG_BYTE.toInt()))
+                    if (data.contains(flag)) require(data.contains(flag, Tag.TAG_BYTE.toInt())) { "Expected a byte for $key.$flag" }
                 }
-                if (data.getBoolean("removed")) require(data.allKeys.all { it == "type" || it == "removed" })
-                if (!data.getBoolean("added")) require(!data.contains("local") && !data.contains("enabled"))
+                if (data.getBoolean("removed")) require(data.allKeys.all { it == "type" || it == "removed" }) { "Unexpected data for removed component $key" }
+                if (!data.getBoolean("added")) require(!data.contains("local") && !data.contains("enabled")) { "Unexpected creation flags for $key" }
                 for (field in listOf("fields", "section")) {
-                    if (data.contains(field)) require(data.contains(field, Tag.TAG_COMPOUND.toInt()))
+                    if (data.contains(field)) require(data.contains(field, Tag.TAG_COMPOUND.toInt())) { "Expected a compound for $key.$field" }
                 }
             }
         }
@@ -107,15 +108,9 @@ internal class SceneWorldState {
 
     fun track(entry: ComponentEntry) {
         val node = entry.owner as SceneObject
-        val value = entry.data as Component
-        val type = ComponentRegistry.ofOrNull(value::class) ?: return
         val root = node.placementRoot()
         if (!entry.store.isLocal(entry.id)) roots[root]?.removed?.remove(node to entry.id)
-        if (value !is CustomPersistence && type.schema.persistent.isEmpty()) {
-            val authored = root.worldVariant?.componentPresence(SceneAddressRewriter.relativePath(root, node), entry.id)
-                ?: node.hasDefaultComponent(entry.id)
-            if (authored) return
-        }
+        if (ComponentSchema.of(entry.data)?.persistent != true) return
         roots.getOrPut(root, ::Index).entries.add(entry)
     }
 
@@ -178,7 +173,7 @@ internal class SceneWorldState {
                 if (entry.store.isLocal(entry.id)) data.putBoolean("local", true)
                 if (!(projection?.enabled(entry) ?: entry.enabled)) data.putBoolean("enabled", false)
             }
-            if (type.schema.persistent.isNotEmpty()) {
+            if (type.schema.persistentFields.isNotEmpty()) {
                 data.put("fields", type.schema.stateCodec.save(value, null, projection?.fields(entry)))
             }
             if (value is CustomPersistence) {
@@ -251,13 +246,17 @@ internal class SceneWorldState {
                     if (!type.rules.acceptsOwner(node)) continue
                     if (type.rules.isUnique && node.components.values.any { ComponentRegistry.ofOrNull(it::class) == type }) continue
                     value = type.create(root.scene.context.side)
+                    if (ComponentSchema.of(value)?.persistent != true) {
+                        state.remove(key)
+                        continue
+                    }
                     val enabled = !data.contains("enabled") || data.getBoolean("enabled")
                     if (data.getBoolean("local")) node.attachLocal(value, id, enabled)
                     else node.attach(value, id, enabled)
                 }
                 val component = value as Component
                 if (data.contains("fields")) type.schema.stateCodec.restore(component, data.getCompound("fields"))
-                if (data.contains("section")) batch.restore(component, data.getCompound("section"))
+                if (component is CustomPersistence) batch.restore(component, data.getCompound("section"))
             }
             state.remove(key)
         }

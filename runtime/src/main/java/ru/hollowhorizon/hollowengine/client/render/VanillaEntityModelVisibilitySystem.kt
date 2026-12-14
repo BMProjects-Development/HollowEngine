@@ -21,5 +21,5 @@ object VanillaEntityModelVisibilitySystem {
     }
 
     private fun Entity.shouldHideVanillaModel(): Boolean =
-        componentOrNull<HideVanillaEntityModelComponent>()?.enabled == true
+        componentOrNull<HideVanillaEntityModelComponent>() != null
 }

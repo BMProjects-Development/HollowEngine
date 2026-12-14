@@ -49,7 +49,7 @@ class AddonScriptArtifactsTest {
 
                 val level = Level(0f)
                 level.factor = 1f
-                check(level.schema().synced.single().key == "factor")
+                check(level.schema().syncedFields.single().key == "factor")
                 check(level.factor == 1f)
                 register("shipped")
                 output += titles()

@@ -1,40 +1,69 @@
 package ru.hollowhorizon.hollowengine.client.vfx.render
 
-import net.minecraft.client.renderer.LightTexture
 import net.minecraft.util.Mth
 import org.joml.Matrix4f
+import org.joml.Matrix4fc
 import org.joml.Quaternionf
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
+import ru.hollowhorizon.hollowengine.client.decals.decals
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
+import ru.hollowhorizon.hollowengine.client.vfx.VfxFloatSampler
 import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
 import ru.hollowhorizon.hollowengine.client.vfx.VfxRangeMode
 import ru.hollowhorizon.hollowengine.client.vfx.VfxSamplers
+import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.models.modelSource
+import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.vfx.VfxDecalSpec
-import java.util.UUID
+import java.util.*
 
-/** Casts the decal of a [VfxDecalSpec] node, once in its place or on each particle of its emitter. */
 class VfxDecalNode(
     owner: SceneObject,
     componentId: UUID,
-    spec: VfxDecalSpec,
-) : VfxRendererNode<VfxDecalSpec>(owner, componentId, spec, spec.tint, spec.particle) {
-    private var opacity = VfxSamplers.scalar(spec.opacity, expressions, 1f, VfxRangeMode.PER_PARTICLE)
+    spec: Decal,
+) : VfxRendererNode<Decal>(owner, componentId, spec) {
+    override val tintValue get() = spec.tint
+    private lateinit var opacity: VfxFloatSampler
+    private var boundEmissive: Boolean = spec.emissive
 
-    private var boundEmissive: Boolean = spec.decal.emissive
-
-    override val readsLight: Boolean get() = !spec.decal.emissive
+    override val readsLight: Boolean get() = !spec.emissive
 
     override fun requiresFullRebind(paths: Set<SchemaPath>?): Boolean =
-        boundEmissive != spec.decal.emissive
+        boundEmissive != spec.emissive
 
     override fun bindRenderer() {
-        super.bindRenderer()
-        boundEmissive = spec.decal.emissive
-        opacity = VfxSamplers.scalar(spec.opacity, expressions, 1f, VfxRangeMode.PER_PARTICLE)
+        boundEmissive = spec.emissive
+        opacity = VfxSamplers.scalar(spec.opacityMultiplier, expressions, 1f, VfxRangeMode.PER_PARTICLE)
+    }
+
+    override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
+        if (!hasDraws) return
+        val matrix = owner.worldTransform.copyTo(Matrix4f()).mulLocal(sceneToView)
+        val key = if (frame.isPreview) {
+            val bone = if (owner.modelSource != null) owner.poseName else ""
+            "$bone/$id"
+        } else null
+        standalone(matrix, light, key)?.let { frame.decals().add(it) }
+    }
+
+    private fun standalone(matrix: Matrix4f, light: Int, key: String? = null): DecalDraw? {
+        val alpha = opacity.eval(context).coerceIn(0f, 1f)
+        if (alpha <= 0f) return null
+        val tint = sampleTint()
+        tint[3] *= alpha
+        return DecalDraw(spec, matrix, light, tint, key)
     }
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {
+        if (source == null) {
+            val host = runtime ?: return
+            if (!hasDraws) return
+            val matrix = worldMatrix.copyTo(Matrix4f()).mulLocal(placement)
+            standalone(matrix, host.lightAt(position))?.let(into.decals::add)
+            return
+        }
         val batch = batch(placement) ?: return
         val alpha = opacity.eval(context).coerceIn(0f, 1f)
         if (alpha <= 0f) return
@@ -58,15 +87,18 @@ class VfxDecalNode(
                         (look[spin] + batch.spin.x) * Mth.DEG_TO_RAD,
                     )
                 )
-                .scale(look[size] * batch.sizeScale.x, look[size + 1] * batch.sizeScale.y, look[size + 2] * batch.sizeScale.z)
+                .scale(
+                    look[size] * batch.sizeScale.x,
+                    look[size + 1] * batch.sizeScale.y,
+                    look[size + 2] * batch.sizeScale.z
+                )
             val tint = floatArrayOf(
                 look[color] * batch.tint[0],
                 look[color + 1] * batch.tint[1],
                 look[color + 2] * batch.tint[2],
                 look[color + 3] * batch.tint[3] * alpha,
             )
-            val light = if (spec.decal.emissive) LightTexture.FULL_BRIGHT else particles.light[slot]
-            into.decals += DecalDraw(spec.decal, matrix, light, tint, carried = source == null)
+            into.decals += DecalDraw(spec, matrix, particles.light[slot], tint, carried = false)
         }
     }
 }

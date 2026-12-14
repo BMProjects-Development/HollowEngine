@@ -162,7 +162,7 @@ class ComponentSchemaTest {
         behavior.incrementSecret()
         assertEquals(3f, behavior.factor)
         assertEquals(8, behavior.secret)
-        assertEquals(listOf("weight"), behavior.schema().synced.map { it.key })
+        assertEquals(listOf("weight"), behavior.schema().syncedFields.map { it.key })
         val encoded = Json.encodeToString(Behavior.serializer(), behavior)
         assertEquals(Behavior(3f), Json.decodeFromString(Behavior.serializer(), encoded))
         assertEquals(behavior, behavior.copy())

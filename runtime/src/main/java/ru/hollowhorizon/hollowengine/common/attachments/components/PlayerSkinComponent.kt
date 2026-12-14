@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.attachments.components
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import net.minecraft.world.entity.player.Player
+import ru.hollowhorizon.hollowengine.api.Persistent
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
@@ -25,12 +26,12 @@ enum class PlayerArms { WIDE, SLIM }
 @SerialName("hollowengine:player_skin")
 class PlayerSkinComponent(
     @EditorAsset("png")
-    var skin: String = "",
+    @Persistent var skin: String = "",
     @EditorAsset("png")
-    var cape: String = "",
+    @Persistent var cape: String = "",
     @EditorAsset("png")
-    var elytra: String = "",
-    var arms: PlayerArms? = null,
+    @Persistent var elytra: String = "",
+    @Persistent var arms: PlayerArms? = null,
 ) : Component() {
     val isEmpty: Boolean get() = skin.isBlank() && cape.isBlank() && elytra.isBlank() && arms == null
 }

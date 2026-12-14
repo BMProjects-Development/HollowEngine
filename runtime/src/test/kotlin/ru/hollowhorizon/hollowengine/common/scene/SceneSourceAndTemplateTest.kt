@@ -209,12 +209,13 @@ class SceneSourceAndTemplateTest {
 
             val particle = emitter.create("particle")
             particle.attach(Mesh(BuiltInMeshIds.PLANE))
-            particle.attach(Decal())
             assertTrue(particle.isTemplate)
             assertTrue(particle.enabled)
             assertFalse(particle.isActive)
             assertFalse(scene.hasDraws)
 
+            particle.attach(Decal())
+            assertTrue(scene.hasDraws)
             val frame = RenderFrame(isPreview = true)
             scene.collectDraws(frame, Matrix4f())
             assertTrue(frame.decalsOrNull()?.draws.orEmpty().isEmpty())

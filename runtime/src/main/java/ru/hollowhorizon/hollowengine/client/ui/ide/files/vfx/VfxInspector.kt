@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.CollapsibleSection
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ToggleRow
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
+import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.vfx.*
@@ -15,7 +16,7 @@ internal fun collectVfxBeamTargets(
     addressOf: (SceneObject) -> SceneAddress = { target -> root.selfAddressOf(target) ?: target.address },
 ): List<Pair<SceneAddress, String>> = buildList {
     fun visit(owner: SceneObject, prefix: String) {
-        for (child in VfxBranch.children(owner)) {
+        for (child in owner.children) {
             val label = if (prefix.isEmpty()) child.name else "$prefix/${child.name}"
             if (child !== exclude) add(addressOf(child) to label)
             visit(child, label)
@@ -47,7 +48,7 @@ internal fun VfxNodeSpecFields(
         is VfxSkySpec -> SkyFields(document, state, node)
         is VfxCameraShakeSpec -> CameraShakeFields(document, state, node)
         is VfxSoundSpec -> SoundFields(document, state, node)
-        is VfxDecalSpec -> DecalFields(document, state, node)
+        is Decal -> DecalFields(document, state, node)
         else -> Unit
     }
 }

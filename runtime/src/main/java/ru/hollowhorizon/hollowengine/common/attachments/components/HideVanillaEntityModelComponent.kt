@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.common.attachments.components
 
 import kotlinx.serialization.SerialName
 import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.api.Persistent
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.scene.Component
@@ -10,9 +11,8 @@ import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 
 @Registerable
 @RootOnly
+@Persistent
 @RequiresCapability(Entity::class)
 @Syncable
 @SerialName("hollowengine:hide_vanilla_entity_model")
-class HideVanillaEntityModelComponent(
-    var enabled: Boolean = true,
-) : Component()
+class HideVanillaEntityModelComponent : Component()

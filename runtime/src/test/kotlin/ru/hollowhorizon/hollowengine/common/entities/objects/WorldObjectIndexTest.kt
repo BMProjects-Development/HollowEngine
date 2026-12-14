@@ -17,6 +17,33 @@ import kotlin.test.assertTrue
 
 class WorldObjectIndexTest {
     @Test
+    fun `an unsupported scene survives a registry rewrite`(@TempDir dir: Path) {
+        val file = dir.resolve("world_objects.nbt")
+        val uuid = UUID.randomUUID()
+        val original = WorldObjectRecord(uuid, "Mug", Level.OVERWORLD, Vec3.ZERO, "test:mug")
+        val raw = CompoundTag().apply {
+            put("HollowEngine", CompoundTag().apply {
+                put("scene", CompoundTag().apply { putString("base", "legacy") })
+            })
+        }
+        WorldObjectIndex(file).apply {
+            put(original, raw)
+            close()
+        }
+        WorldObjectIndex(file).apply {
+            load()
+            assertEquals(original, get(uuid))
+            put(original.copy(uuid = UUID.randomUUID(), id = "test:other"), CompoundTag())
+            close()
+        }
+        WorldObjectIndex(file).apply {
+            load()
+            assertEquals(original, get(requireNotNull(original.id)))
+            assertEquals(raw, entityNbt(uuid))
+        }
+    }
+
+    @Test
     fun `register and flushSync durably persist new entity NBT without duplicating UUIDs`(@TempDir dir: Path) {
         val file = dir.resolve("world_objects.nbt")
         val uuid = UUID.randomUUID()

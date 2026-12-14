@@ -38,9 +38,10 @@ fun ServerLevel.worldObject(
 ): WorldObjectEntity {
     val objects = server.worldObjects
     if (id != null) {
-        objects.resolve(id)?.let { existing ->
-            objects.teleport(existing.uuid, this, pos)
-            return existing
+        objects[id]?.let { existing ->
+            return checkNotNull(objects.teleport(existing.uuid, this, pos)) {
+                "Cannot restore or move world object '$id' (${existing.uuid}). Its saved record was retained."
+            }
         }
     }
     return WorldObjectEntity(this).apply {

@@ -7,7 +7,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelM
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.BodyComponent
 import ru.hollowhorizon.hollowengine.common.colliders.fitEntityBox
@@ -16,7 +15,6 @@ import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.scene.sceneModels
-import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.*
 
@@ -45,10 +43,10 @@ private fun BodyExtras(scope: ComponentEditorScope) {
     val session = LocalEntityEditorSession.current ?: return
     val body = scope.component as? BodyComponent ?: return
     val root = session.entity?.sceneObjectOrNull ?: session.sceneRoot
-    val pose = session.entity?.let { AttachmentRegistry.attachmentsOrNull(it)?.modelTransformOrNull }
+    val pose = root.localTransform
     val sceneChanges = root.scene.onChanged.observe()
-    val fit = remember(root, sceneChanges, pose, pose?.modCount) {
-        fitEntityBox(root, pose?.matrixF ?: Mat4f.IDENTITY)
+    val fit = remember(root, sceneChanges, pose.modCount) {
+        fitEntityBox(root, pose.matrixF)
     } ?: return
 
     InspectorButton(

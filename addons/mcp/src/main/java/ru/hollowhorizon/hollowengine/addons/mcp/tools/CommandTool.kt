@@ -29,21 +29,25 @@ internal fun runCommandTool() = McpTool(
     """.trimIndent(),
     parameters = listOf(
         ToolParameter("command", ParameterType.STRING, "The command, with or without the leading slash", required = true),
+        ToolParameter("capture_feedback", ParameterType.BOOLEAN,
+            "Defaults to true. Use false for commands that verify the original sender, including he scripting run. Feedback goes to the sender."),
     ),
     readOnly = false,
 ) { arguments ->
     val server = ServerAccess.current() ?: return@McpTool errorResult(ServerAccess.NO_SERVER)
-    withContext(server.dispatcher) { runCommand(server, arguments.string("command").trim().removePrefix("/")) }
+    val command = arguments.string("command").trim().removePrefix("/")
+    withContext(server.dispatcher) { runCommand(server, command, arguments.boolean("capture_feedback", true)) }
 }
 
-private fun runCommand(server: MinecraftServer, command: String): CallToolResult {
+private fun runCommand(server: MinecraftServer, command: String, captureFeedback: Boolean): CallToolResult {
     val source = if (server.isDedicatedServer) server.createCommandSourceStack()
     else ServerAccess.host(server)?.createCommandSourceStack()
         ?: return errorResult("The host player has not joined the world yet")
 
-    val output = CapturedFeedback()
+    val output = if (captureFeedback) CapturedFeedback() else null
     var outcome: Pair<Boolean, Int>? = null
-    val stack = source.withSource(output).withCallback(CommandResultCallback { success, result -> outcome = success to result })
+    val sender = if (output == null) source else source.withSource(output)
+    val stack = sender.withCallback(CommandResultCallback { success, result -> outcome = success to result })
     val dispatcher = server.commands.dispatcher
     val parse = dispatcher.parse(command, stack)
     HollowEngine.LOGGER.info("MCP agent runs /{}", command)
@@ -51,9 +55,9 @@ private fun runCommand(server: MinecraftServer, command: String): CallToolResult
 
     val failedToParse = parse.reader.canRead() || parse.exceptions.isNotEmpty()
     val report = buildString {
-        output.lines.forEach(::appendLine)
+        output?.lines?.forEach(::appendLine)
         outcome?.let { (success, result) -> appendLine(if (success) "(result: $result)" else "(the command failed)") }
-        if (output.lines.isEmpty() && outcome == null && !failedToParse) appendLine("(no feedback)")
+        if (output?.lines.isNullOrEmpty() && outcome == null && !failedToParse) appendLine("(no feedback)")
         if (failedToParse) usage(parse, stack)?.let { usage ->
             appendLine("Usage:")
             usage.forEach { appendLine("  /$it") }

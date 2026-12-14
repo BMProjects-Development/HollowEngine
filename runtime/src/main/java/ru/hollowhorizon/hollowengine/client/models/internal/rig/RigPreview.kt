@@ -53,16 +53,3 @@ object RigPreviews {
 
     fun create(): RigPreview? = point.extensions.firstNotNullOfOrNull { it.create() }
 }
-
-class RigPreviewLayer(private val preview: RigPreview) : AnimationLayer {
-    override val id: String = ID
-
-    override val priority: Int = 1000
-
-    override fun sample(target: PoseTarget, context: AnimatorEvaluationContext): LayerPose? =
-        preview.update(target, context.deltaTime)?.let(::LayerPose)
-
-    companion object {
-        const val ID = "preview:rig_physics"
-    }
-}

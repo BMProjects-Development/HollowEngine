@@ -134,17 +134,17 @@ class ServerWorldObjects internal constructor(
     /**
      * Moves [uuid] to [position] in [level], whether its source or destination chunk is loaded or not.
      * Moves across dimensions cleanly, embodies immediately when the destination chunk is loaded, and removes the
-     * old body without deleting the registry record when relocating across dimensions or into an unloaded chunk.
+     * old body without deleting the registry record. Returns the current instance after relocation.
      */
-    fun teleport(uuid: UUID, level: ServerLevel, position: Vec3) {
-        val entity = resolve(uuid) ?: return
+    fun teleport(uuid: UUID, level: ServerLevel, position: Vec3): WorldObjectEntity? {
+        val entity = resolve(uuid) ?: return null
         val targetChunk = WorldObjectRecord(uuid, entity.name.string, level.dimension(), position).chunk
         val targetLoaded = level.areEntitiesLoaded(targetChunk)
 
         if (uuid in bodies && entity.level() === level && targetLoaded) {
             entity.snapPosition(position.x, position.y, position.z)
             capture(entity)
-            return
+            return entity
         }
 
         val savedId = index[uuid]?.id
@@ -160,11 +160,11 @@ class ServerWorldObjects internal constructor(
             forget(entity)
         }
 
-        val moved = create(nbt, level) ?: return
+        val moved = create(nbt, level) ?: return null
         moved.snapPosition(position.x, position.y, position.z)
         instances[uuid] = moved
         val record = capture(moved, savedId)
-        if (targetLoaded) embody(record)
+        return if (targetLoaded) embody(record) else moved
     }
 
     /** Removes the object for good (record, entity, and favorites), whether loaded or unloaded. */
@@ -174,9 +174,6 @@ class ServerWorldObjects internal constructor(
         val hadInstance = drop(uuid)
         return existed || hadInstance
     }
-
-    /** Alias for [despawn] retained for existing callers. */
-    fun remove(uuid: UUID): Boolean = despawn(uuid)
 
     internal fun onJoined(body: WorldObjectEntity) {
         val current = instances[body.uuid]

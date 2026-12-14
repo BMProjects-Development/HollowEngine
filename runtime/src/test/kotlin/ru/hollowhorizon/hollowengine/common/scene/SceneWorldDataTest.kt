@@ -40,6 +40,7 @@ class SceneWorldDataTest {
     }
 
     @Registerable
+    @Persistent
     @SerialName("placement:marker")
     class Marker : Component() {
         var label = "default"
@@ -379,7 +380,7 @@ class SceneWorldDataTest {
     }
 
     @Test
-    fun statelessDynamicComponentKeepsItsIdentityThroughMissingAddonAndEscapedPath() {
+    fun classMarkerKeepsIdentityButNotConfigurationThroughMissingAddonAndEscapedPath() {
         val name = "left/hand%2F#1"
         source.files[room] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = name)))
         val saved = Scene(SceneContext.SERVER).use { scene ->

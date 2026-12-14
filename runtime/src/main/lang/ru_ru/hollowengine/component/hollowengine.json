@@ -170,7 +170,6 @@
   "follow_target.speed": "Скорость",
   "follow_target.targetEntity": "Цель",
   "hide_vanilla_entity_model": "Скрыть ванильную модель",
-  "hide_vanilla_entity_model.enabled": "Включено",
   "look_at_target": "Смотреть на цель",
   "look_at_target.enabled": "Включено",
   "look_at_target.pitchSpeed": "Скорость наклона",

@@ -52,18 +52,21 @@ internal fun runSnippetTool() = McpTool(
 }
 
 private suspend fun resolveSide(requested: String?): String {
-    val server = ServerAccess.current()
-    val serverAllowed = server != null && withContext(server.dispatcher) { ServerAccess.mayRunCode(server) }
-    return when (requested) {
-        SERVER -> when {
-            server == null -> throw ToolInputException(ServerAccess.NO_SERVER)
-            !serverAllowed -> throw ToolInputException(ServerAccess.NO_CHEATS)
-            else -> SERVER
+    when (requested) {
+        CLIENT -> {
+            if (!isPhysicalClient) throw ToolInputException("This is a dedicated server; it has no client side")
+            return CLIENT
         }
-        CLIENT -> if (isPhysicalClient) CLIENT else throw ToolInputException("This is a dedicated server; it has no client side")
-        null -> if (serverAllowed || !isPhysicalClient) SERVER else CLIENT
+        SERVER, null -> Unit
         else -> throw ToolInputException("'side' must be '$SERVER' or '$CLIENT'")
     }
+
+    val server = ServerAccess.current()
+    val allowed = server != null && withContext(server.dispatcher) { ServerAccess.mayRunCode(server) }
+    if (requested == null) return if (allowed || !isPhysicalClient) SERVER else CLIENT
+    if (server == null) throw ToolInputException(ServerAccess.NO_SERVER)
+    if (!allowed) throw ToolInputException(ServerAccess.NO_CHEATS)
+    return SERVER
 }
 
 private fun report(side: String, run: SnippetRun): CallToolResult {

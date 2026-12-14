@@ -53,13 +53,12 @@ class WorldObjectRef(
         resolveOrNull() ?: throw CancellationException("WorldObject $uuid no longer exists")
 
     /** Moves this object to [position] in [level], even across unloaded chunks or dimensions. */
-    fun teleportTo(level: ServerLevel, position: Vec3) = objects.teleport(uuid, level, position)
+    fun teleportTo(level: ServerLevel, position: Vec3) {
+        objects.teleport(uuid, level, position)
+    }
 
     /** Removes this object for good, whether loaded or unloaded. */
     fun despawn(): Boolean = objects.despawn(uuid)
-
-    /** Alias for [despawn]. */
-    fun remove(): Boolean = despawn()
 
     override fun equals(other: Any?) = other is WorldObjectRef && other.uuid == uuid
 

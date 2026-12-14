@@ -53,8 +53,8 @@ class SceneNodeScriptCompilationTest {
                 val second = create()
                 val schema = assertNotNull(ComponentSchema.of(first))
                 assertEquals(listOf("money"), schema.fields.map { it.name })
-                assertEquals(listOf("balance"), schema.synced.map { it.key })
-                assertEquals(schema.synced, schema.persistent)
+                assertEquals(listOf("balance"), schema.syncedFields.map { it.key })
+                assertEquals(schema.syncedFields, schema.persistentFields)
                 val index = schema.property("money").index
                 assertEquals(3, first.heRead(index))
                 first.heAssign(index, 12)
@@ -166,8 +166,8 @@ class SceneNodeScriptCompilationTest {
             ).getOrThrow()
             assertEquals(2, script.implicitReceiverCount)
             val schema = ComponentSchema.forClass(script.type.java)
-            assertEquals(listOf("balance"), schema.persistent.map { it.key })
-            assertEquals(listOf("visible"), schema.synced.map { it.key })
+            assertEquals(listOf("balance"), schema.persistentFields.map { it.key })
+            assertEquals(listOf("visible"), schema.syncedFields.map { it.key })
         } finally {
             environment.close()
         }

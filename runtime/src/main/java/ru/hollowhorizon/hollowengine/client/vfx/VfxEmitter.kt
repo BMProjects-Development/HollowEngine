@@ -564,14 +564,6 @@ class VfxEmitter(
         return simToRender.transform(into, 1f)
     }
 
-    fun toSimDirection(direction: Vec3f, into: MutableVec3f): MutableVec3f = when (spec.space) {
-        VfxSimulationSpace.WORLD -> into.set(direction)
-        VfxSimulationSpace.LOCAL -> {
-            val turned = direction.rotateBy(rotation.inverted())
-            into.set(turned.x, turned.y, turned.z)
-        }
-    }
-
     fun nodeToSimPoint(point: Vec3f, into: MutableVec3f): MutableVec3f {
         into.set(point)
         applySpawnSpace(into, point = true)

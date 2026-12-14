@@ -149,6 +149,7 @@ class CompilerPluginAnalysisTest {
             val code = """
                 import kotlinx.serialization.SerialName
                 import kotlinx.serialization.Serializable
+                import ru.hollowhorizon.hollowengine.api.Persistent
                 import ru.hollowhorizon.hollowengine.api.Registerable
                 import ru.hollowhorizon.hollowengine.api.SchemaType
                 import ru.hollowhorizon.hollowengine.api.Syncable
@@ -175,7 +176,14 @@ class CompilerPluginAnalysisTest {
                     var extra = listOf(External(mutableListOf(1)))
                 }
 
+                @Registerable @Persistent @Syncable
+                @SerialName("test:script_marker")
+                class Marker : Component()
+
+                val marker = Marker().schema()
+                check(marker.persistent && marker.syncable && marker.fields.isEmpty())
                 val live = LiveBehavior(State(5))
+                check(!live.schema().persistent && !live.schema().syncable)
                 val config = live.cloneConfig()
                 check(config.state.secret == 5)
                 config.extra.single().items += 2
@@ -192,7 +200,7 @@ class CompilerPluginAnalysisTest {
                 check(behavior.state.schema().fields.single().key == "secret")
                 check(behavior.factor == 0.9f)
                 check(behavior.copy().factor == 0.9f)
-                check(behavior.schema().synced.map { it.key } == listOf("weight"))
+                check(behavior.schema().syncedFields.map { it.key } == listOf("weight"))
                 check(Behavior.serializer().descriptor.elementsCount == 2)
                 val generated: Any = behavior
                 val invalid = runCatching { (generated as GeneratedAccess).heRead(-1) }

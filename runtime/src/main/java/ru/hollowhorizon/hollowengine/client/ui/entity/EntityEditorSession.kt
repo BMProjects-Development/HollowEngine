@@ -25,7 +25,7 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent
 import ru.hollowhorizon.hollowengine.common.ui.net.CloseUiPacket
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
+import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import java.util.UUID
 
 internal enum class EntityEditorTab { COMPONENTS, SCRIPTS }
@@ -105,7 +105,7 @@ internal class EntityEditorSession(
             sceneRevision
             val node = selectedNode
             val sceneEntries = node.components.entries.mapNotNull { (instanceId, value) ->
-                if (value is NodeScriptComponent || value is VfxNodeSpec || SceneComponentData.isUnknown(value)) {
+                if (value is NodeScriptComponent || VfxBranch.requiresOwnNode(value::class) || SceneComponentData.isUnknown(value)) {
                     return@mapNotNull null
                 }
                 val descriptor = ComponentRegistry.ofOrNull(value::class) ?: return@mapNotNull null
@@ -134,7 +134,7 @@ internal class EntityEditorSession(
             val ownerType = entity?.javaClass ?: Entity::class.java
             return ComponentRegistry.map { it.value }.filter { descriptor ->
                 if (descriptor.type == NodeScriptComponent::class ||
-                    VfxNodeSpec::class.java.isAssignableFrom(descriptor.type.java)
+                    VfxBranch.requiresOwnNode(descriptor.type)
                 ) {
                     return@filter false
                 }

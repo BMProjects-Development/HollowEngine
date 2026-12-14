@@ -18,7 +18,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.render.VfxView
 import ru.hollowhorizon.hollowengine.client.vfx.render.drawImmediate
 import ru.hollowhorizon.hollowengine.common.decals.DecalBlend
 import ru.hollowhorizon.hollowengine.common.decals.DecalProjection
-import ru.hollowhorizon.hollowengine.common.decals.DecalSurface
+import ru.hollowhorizon.hollowengine.common.decals.Decal
 import kotlin.math.cos
 
 /**
@@ -28,7 +28,7 @@ import kotlin.math.cos
  * the decal lands instead of its picture.
  */
 class DecalDraw(
-    val spec: DecalSurface,
+    val spec: Decal,
     val placement: Matrix4f,
     val light: Int = LightTexture.FULL_BRIGHT,
     val tint: FloatArray? = null,

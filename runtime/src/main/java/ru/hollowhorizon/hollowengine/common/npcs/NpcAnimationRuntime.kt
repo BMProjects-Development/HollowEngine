@@ -72,10 +72,6 @@ object NpcAnimationRuntime {
         )
     }
 
-    fun removeLayer(entity: Entity, layerId: String) {
-        AnimationPlayback.edit(entity, createIfMissing = false) { it.withoutLayer(layerId) }
-    }
-
     fun clear(entity: Entity) {
         AnimationPlayback.edit(entity, createIfMissing = false) { current ->
             val kept = current.layers.filterNot { it is ClipAnimationLayerSpec }

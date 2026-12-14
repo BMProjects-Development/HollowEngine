@@ -170,7 +170,6 @@
   "follow_target.speed": "Speed",
   "follow_target.targetEntity": "Target",
   "hide_vanilla_entity_model": "Hide vanilla model",
-  "hide_vanilla_entity_model.enabled": "Enabled",
   "look_at_target": "Look at target",
   "look_at_target.enabled": "Enabled",
   "look_at_target.pitchSpeed": "Pitch speed",

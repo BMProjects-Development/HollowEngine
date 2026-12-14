@@ -170,9 +170,9 @@ internal object SceneDebugOverlays {
     private fun componentColor(component: Any): Int? = when (component) {
         is IkChain -> IK_CHAIN_COLOR
         is Collider -> 0xFFE05A5A.toInt()
-        is VfxNodeSpec -> 0xFFFF8A3D.toInt()
-        is Sound -> SOUND_AREA_COLOR
         is Decal -> DECAL_COLOR
+        is Sound -> SOUND_AREA_COLOR
+        is VfxNodeSpec -> 0xFFFF8A3D.toInt()
         is UiPanel -> 0xFF5FB3E6.toInt()
         is MeshExtrusionSpec -> 0xFF60B6C9.toInt()
         is MeshWeldSpec -> 0xFF7FD48C.toInt()

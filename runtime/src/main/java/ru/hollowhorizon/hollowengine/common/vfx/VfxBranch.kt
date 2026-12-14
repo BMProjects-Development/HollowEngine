@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -8,21 +9,30 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import java.util.*
+import kotlin.reflect.KClass
 import kotlin.reflect.full.findAnnotation
 
 internal object VfxBranch {
     internal val settingsId = bindingId("settings")
     internal val meshId = bindingId("mesh")
 
-    fun children(root: SceneObject): List<SceneObject> = root.children
+    fun requiresOwnNode(type: KClass<*>): Boolean =
+        type != Decal::class && VfxNodeSpec::class.java.isAssignableFrom(type.java)
 
-    fun drawsMesh(node: SceneObject, binding: UUID): Boolean =
-        usesMesh(settings(node)) && meshBinding(node) == binding
+    fun drawsMesh(node: SceneObject, binding: UUID): Boolean = renderedMeshBinding(node) == binding
+
+    fun renderedMeshBinding(node: SceneObject): UUID? =
+        if (usesMesh(settings(node))) meshBinding(node) else null
 
     fun meshBinding(node: SceneObject): UUID? = node.components.entries.firstOrNull { it.value is Mesh }?.key
 
-    internal fun settingsBinding(node: SceneObject): UUID? =
-        node.components.entries.firstOrNull { it.value is VfxNodeSpec }?.key
+    internal fun settingsBinding(node: SceneObject): UUID? {
+        val components = node.components
+        if (components[settingsId] is VfxNodeSpec) return settingsId
+        return components.entries.firstOrNull { (_, value) ->
+            value is VfxNodeSpec && (value !is Decal || node.isTemplate)
+        }?.key
+    }
 
     internal fun settings(node: SceneObject): VfxNodeSpec? =
         settingsBinding(node)?.let { node.component(it) as? VfxNodeSpec }
@@ -36,8 +46,12 @@ internal object VfxBranch {
 
     internal fun surfaceSpec(node: SceneObject): VfxNodeSpec? {
         val spec = settings(node) ?: return null
-        val mesh = node.components.values.firstNotNullOfOrNull { it as? Mesh }
-        return if (mesh != null && usesMesh(spec)) surface(spec, mesh) else spec
+        val mesh = node.components.values.firstNotNullOfOrNull { it as? Mesh } ?: return spec
+        return when (spec) {
+            is VfxPlaneSpec -> surface(spec, mesh)
+            is VfxMeshSpec -> surface(spec, mesh)
+            else -> spec
+        }
     }
 
     internal fun defaultNodeName(spec: VfxNodeSpec): String {
@@ -86,12 +100,10 @@ internal object VfxBranch {
 
     private fun usesMesh(spec: VfxNodeSpec?) = spec is VfxPlaneSpec || spec is VfxMeshSpec
 
-    private fun surface(spec: VfxNodeSpec, mesh: Mesh): VfxNodeSpec {
-        if (!usesMesh(spec)) return spec
-        val source = spec as? VfxSurfaceSpec
-        val material = source?.material ?: VfxMaterialSpec()
-        val tint = source?.tint ?: VfxColorValue.WHITE
-        val appearance = (source as? VfxParticleRendererSpec)?.particle ?: VfxAppearance()
+    private fun <S> surface(source: S, mesh: Mesh): VfxNodeSpec where S : VfxSurfaceSpec, S : VfxParticleRendererSpec {
+        val material = source.material
+        val tint = source.tint
+        val appearance = source.particle
         val align = (source as? VfxMeshSpec)?.alignToVelocity == true
         return when (mesh.meshId) {
             BuiltInMeshIds.PLANE -> VfxPlaneSpec(

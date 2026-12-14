@@ -197,7 +197,7 @@ class HollowIdeVfxDocument private constructor(
             return null
         }
         val copyAddress = copyNode.address
-        val authored = VfxBranch.children(owner).filter { !it.isImported }
+        val authored = owner.children.filter { !it.isImported }
         if (copyNode in authored) {
             val anchorIndex = authored.indexOf(source)
             val reordered = authored.filter { it !== copyNode }.toMutableList()
@@ -214,7 +214,7 @@ class HollowIdeVfxDocument private constructor(
         if (readOnly || offset == 0) return false
         val target = node(address)?.takeIf { it !== root && !it.isImported } ?: return false
         val owner = target.parent ?: return false
-        val authored = VfxBranch.children(owner).filter { !it.isImported }
+        val authored = owner.children.filter { !it.isImported }
         val from = authored.indexOf(target)
         val to = (from + offset).coerceIn(0, authored.lastIndex)
         if (from < 0 || to == from) return false
@@ -257,7 +257,7 @@ class HollowIdeVfxDocument private constructor(
                 true
             } || return false
             if (index != null) {
-                val authored = VfxBranch.children(nextParent).filter { !it.isImported }.toMutableList()
+                val authored = nextParent.children.filter { !it.isImported }.toMutableList()
                 val from = authored.indexOf(target)
                 val clamped = index.coerceIn(0, (authored.size - if (from >= 0) 1 else 0).coerceAtLeast(0))
                 if (from >= 0 && from != clamped) {
