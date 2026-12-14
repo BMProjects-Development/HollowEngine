@@ -4,31 +4,23 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
-import ru.hollowhorizon.hollowengine.client.ui.UiAlign as Alignment
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
-import ru.hollowhorizon.hollowengine.client.ui.UiLength
-import ru.hollowhorizon.hollowengine.client.ui.UiStyleProperty
-import ru.hollowhorizon.hollowengine.client.ui.flattenModifiers
-import ru.hollowhorizon.hollowengine.client.ui.toStylePatch
+import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.bytes
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentJson
 import ru.hollowhorizon.hollowengine.client.ui.inspector.withField
-import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
-import ru.hollowhorizon.hollowengine.client.ui.style.UiFontSize
-import ru.hollowhorizon.hollowengine.client.ui.style.UiGradientStop
-import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
-import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
+import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.common.animation.CurveKey
 import ru.hollowhorizon.hollowengine.common.animation.PropertyAnimationTrack
 import ru.hollowhorizon.hollowengine.common.animation.TrackCurve
-import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.io.ByteArrayOutputStream
-import java.util.UUID
+import java.util.*
 import kotlin.test.*
+import ru.hollowhorizon.hollowengine.client.ui.UiAlign as Alignment
 
 class UiHierarchyTest {
     companion object {
