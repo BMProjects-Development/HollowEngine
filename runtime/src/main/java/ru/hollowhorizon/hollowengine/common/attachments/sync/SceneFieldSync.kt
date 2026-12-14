@@ -9,7 +9,6 @@ import ru.hollowhorizon.hollowengine.api.schema.schema
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NODE_SCRIPT_ID
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.ServerNodeScriptRuntime
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
@@ -160,9 +159,8 @@ internal class SceneFieldSync {
         }
         if (event is SceneChangedEvent.Component) {
             val ref = SceneComponentRef(node, event.id)
-            val value = node.component(event.id)
             val change = event.change
-            if (change is ComponentChange.Properties && (value is Component || value is NodeScriptComponent)) {
+            if (change is ComponentChange.Properties) {
                 var selected = false
                 for (path in change.paths) {
                     val field = path.rootField ?: continue

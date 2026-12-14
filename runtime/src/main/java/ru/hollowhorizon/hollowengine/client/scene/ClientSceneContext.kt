@@ -6,6 +6,7 @@ import net.minecraft.world.entity.Entity
 import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.vfx.ClientVfxBridge
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -66,9 +67,12 @@ class ClientSceneContext(
 
     override fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) {
         if (owner !is SceneObject) return
-        hostEntity?.onSceneComponentChanged(value::class)
-        val key = SceneComponentKey(owner, id)
-        val type = value::class
+        if (value is Renderable) {
+            if (state == ComponentActivity.ACTIVE) SceneRenderables.register(owner, id, value)
+            else SceneRenderables.unregister(owner, id)
+        }
+        val type = ComponentRegistry.canonicalType(value::class)
+        hostEntity?.onSceneComponentChanged(type)
         val system = systems?.get(type) ?: run {
             if (state != ComponentActivity.ACTIVE) return
             val create = systemFactories[type] ?: return
@@ -81,7 +85,7 @@ class ClientSceneContext(
                 }
             }
         }
-        system.onStateChanged(key, state)
+        system.onStateChanged(SceneComponentKey(owner, id), state)
     }
 
     override fun onComponentChanged(component: ComponentHandle, change: ComponentChange) {

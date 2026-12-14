@@ -53,8 +53,6 @@ object NodeAttachTargets {
         AttachTarget.Unknown -> true
     }
 
-    fun acceptsSceneObject(id: ScriptId, owner: SceneObject): Boolean = resolveReceiver(id, owner) != null
-
     fun resolveReceiver(id: ScriptId, owner: SceneObject): Any? = when (val target = of(id)) {
         AttachTarget.None -> null
         AttachTarget.Unknown -> owner.scene.extensionOrNull(Entity::class) ?: owner

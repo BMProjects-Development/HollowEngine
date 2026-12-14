@@ -29,7 +29,7 @@ class NodeLifecycleTest {
             }
         }
         val changes = mutableListOf<Thread>()
-        val lifecycle = NodeLifecycle({ changes += Thread.currentThread() }) { this }
+        val lifecycle = NodeLifecycle<String>({ changes += Thread.currentThread() }) { this }
         try {
             assertTrue(started.await(10, TimeUnit.SECONDS))
             lifecycle.stop("node", node)
@@ -75,7 +75,7 @@ class NodeLifecycleTest {
         node.coroutineContext.job.invokeOnCompletion { events += "stop" }
         runCurrent()
 
-        val lifecycle = NodeLifecycle { this }
+        val lifecycle = NodeLifecycle<String> { this }
         lifecycle.stop("node", node.coroutineContext.job)
         lifecycle.start("node") { events += "start" }
         runCurrent()
@@ -98,7 +98,7 @@ class NodeLifecycleTest {
         }
         runCurrent()
         var starts = 0
-        val lifecycle = NodeLifecycle { this }
+        val lifecycle = NodeLifecycle<String> { this }
         lifecycle.stop("node", stopping)
         lifecycle.start("node") { starts++ }
         lifecycle.cancelStart("node")
@@ -122,7 +122,7 @@ class NodeLifecycleTest {
         }
         runCurrent()
         val starts = mutableListOf<Int>()
-        val lifecycle = NodeLifecycle { this }
+        val lifecycle = NodeLifecycle<String> { this }
         lifecycle.stop("node", stopping)
         lifecycle.start("node") { starts += 1 }
         lifecycle.start("node") { starts += 2 }
@@ -143,7 +143,7 @@ class NodeLifecycleTest {
         }
         runCurrent()
         val owner = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job))
-        val lifecycle = NodeLifecycle { owner }
+        val lifecycle = NodeLifecycle<String> { owner }
         var starts = 0
         lifecycle.stop("node", node.coroutineContext.job)
         lifecycle.start("node") { starts++ }
@@ -168,7 +168,7 @@ class NodeLifecycleTest {
         runCurrent()
         var ownerAvailable = true
         var notifications = 0
-        val lifecycle = NodeLifecycle({ notifications++ }) {
+        val lifecycle = NodeLifecycle<String>({ notifications++ }) {
             check(ownerAvailable) { "owner was removed" }
             this
         }

@@ -7,25 +7,25 @@ import kotlinx.coroutines.*
  * [changed] fires on the game thread whenever a node starts or finishes stopping or waiting. It may run
  * inside `cancel`, so it must only schedule work.
  */
-internal class NodeLifecycle(
+internal class NodeLifecycle<K : Any>(
     private val changed: () -> Unit = {},
     private val scope: () -> CoroutineScope,
 ) {
-    private val stopping = mutableMapOf<String, Job>()
-    private val pending = mutableMapOf<String, Job>()
+    private val stopping = mutableMapOf<K, Job>()
+    private val pending = mutableMapOf<K, Job>()
 
-    fun pendingPaths(): Set<String> = pending.activePaths()
-    fun stoppingPaths(): Set<String> = stopping.activePaths()
+    fun pendingPaths(): Set<K> = pending.activePaths()
+    fun stoppingPaths(): Set<K> = stopping.activePaths()
 
-    fun isPending(path: String): Boolean = pending[path]?.isCompleted == false
-    fun isStopping(path: String): Boolean = stopping[path]?.isCompleted == false
+    fun isPending(path: K): Boolean = pending[path]?.isCompleted == false
+    fun isStopping(path: K): Boolean = stopping[path]?.isCompleted == false
 
-    fun cancelStart(path: String) {
+    fun cancelStart(path: K) {
         removeCompleted()
         pending.remove(path)?.cancel()
     }
 
-    fun stop(path: String, job: Job, completion: Job = job) {
+    fun stop(path: K, job: Job, completion: Job = job) {
         cancelStart(path)
         if (!completion.isCompleted) {
             stopping[path] = completion
@@ -34,7 +34,7 @@ internal class NodeLifecycle(
         job.cancel()
     }
 
-    fun start(path: String, start: () -> Unit) {
+    fun start(path: K, start: () -> Unit) {
         cancelStart(path)
         if (!scope().isActive) return
         val previous = stopping[path]?.takeUnless { it.isCompleted }
@@ -60,10 +60,15 @@ internal class NodeLifecycle(
     /** A node's last child may finish on a worker thread; the notification still belongs to the game thread. */
     private fun Job.notifyOnCompletion() {
         val owner = scope()
-        invokeOnCompletion { owner.launch { changed() } }
+        invokeOnCompletion {
+            owner.launch {
+                removeCompleted()
+                changed()
+            }
+        }
     }
 
-    private fun MutableMap<String, Job>.activePaths(): Set<String> {
+    private fun MutableMap<K, Job>.activePaths(): Set<K> {
         removeCompleted()
         return keys.toSet()
     }

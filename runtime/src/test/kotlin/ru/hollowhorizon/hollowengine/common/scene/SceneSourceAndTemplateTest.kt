@@ -237,6 +237,12 @@ class SceneSourceAndTemplateTest {
             assertFalse(particle.isTemplate)
             assertTrue(particle.isActive)
             assertTrue(scene.hasDraws)
+
+            emitter.setComponentEnabled(emitterId, true)
+            assertFalse(particle.isActive)
+            emitter.detach(emitterId)
+            assertTrue(particle.isActive)
+            assertTrue(scene.hasDraws)
         }
     }
 

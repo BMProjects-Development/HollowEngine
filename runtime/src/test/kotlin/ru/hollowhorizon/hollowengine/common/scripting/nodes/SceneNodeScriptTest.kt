@@ -12,6 +12,7 @@ import net.minecraft.server.MinecraftServer
 import ru.hollowhorizon.hollowengine.api.Local
 import ru.hollowhorizon.hollowengine.api.Persistent
 import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorInfo
 import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
 import ru.hollowhorizon.hollowengine.common.attachments.sync.syncedScriptFields
@@ -44,6 +45,11 @@ class SceneNodeScriptTest {
         var greeting = "Welcome"
         @Local
         private val token = "private"
+        @Local val changes = mutableListOf<String>()
+
+        override fun onChanged(paths: Set<SchemaPath>) {
+            changes += paths.flatMap { it.keys }
+        }
 
         init {
             binding.onStop { money++ }
@@ -289,6 +295,7 @@ class SceneNodeScriptTest {
             assertTrue(NodeScriptRuntime.detach(root, "pack:good.node.kts"))
             dispatcher.runTasks()
             assertTrue(root.components.isEmpty())
+            assertEquals(2, executor.events.count { it == "pause:pack:good.node.kts" })
             assertEquals(2, executor.events.count { it == "stop:pack:good.node.kts" })
         }
     }
@@ -333,6 +340,7 @@ class SceneNodeScriptTest {
                 val owner = scene.create("seller")
                 owner.setSceneSource(fixture.source)
                 wallet.money = 13
+                assertEquals(listOf("balance"), wallet.changes)
                 wallet.reputation = 7
                 wallet.visible = false
                 assertNotNull(SceneWorldData.write(owner))
@@ -398,7 +406,8 @@ class SceneNodeScriptTest {
             val preview = ScenePrefab.branch(owner)
             val operation = preview.ops.filterIsInstance<PrefabOp.SetComponent>().single()
             val script = assertIs<NodeScriptComponent>(SceneComponentData.readPrefab(operation.component).data)
-            assertTrue(script.state.isEmpty)
+            assertEquals("pack:wallet.node.kts", script.path)
+            assertFalse(operation.component.contains("state"))
             val previous = wallet
             val fingerprint = Fingerprint("v2", "wallet", "test")
             val runtime = owner.component(id) as ServerNodeScriptRuntime

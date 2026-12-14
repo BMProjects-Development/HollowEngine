@@ -9,14 +9,13 @@ import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorInfo
-import ru.hollowhorizon.hollowengine.common.coroutines.runtimeContext
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.addComponent
+import ru.hollowhorizon.hollowengine.common.scene.extension
+import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.CompiledScript
-import java.util.*
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CopyOnWriteArraySet
 
 /**
  * Facade for attaching, starting, stopping, and inspecting `*.node.kts` [NodeScriptComponent] scripts
@@ -66,16 +65,13 @@ object NodeScriptRuntime {
         compiled: CompiledScript?,
         discardOnFailure: Boolean,
     ): Boolean {
-        val id = UUID.randomUUID()
-        owner.attach(NodeScriptComponent(canonicalPath, saved), id, enabled = false)
-        val runtime = owner.component(id) as? ServerNodeScriptRuntime
-        runtime?.setInitialLaunch(entry, compiled, discardOnFailure)
-        owner.setComponentEnabled(id, true)
-        if (runtime != null && !runtime.lastStartSucceeded) {
-            if (owner.component(id) != null) owner.detach(id)
-            return false
+        val runtime = owner.addComponent<NodeScriptComponent> {
+            path = canonicalPath
+            if (this is ServerNodeScriptRuntime) setInitialLaunch(saved, entry, compiled, discardOnFailure)
         }
-        return true
+        if (runtime !is ServerNodeScriptRuntime || runtime.lastStartSucceeded) return true
+        if (owner.component(runtime.componentId) === runtime) owner.detach(runtime.componentId)
+        return false
     }
 
     fun detach(entity: Entity, path: String): Boolean = entity.sceneObjectOrNull?.let { detach(it, path) } ?: false
@@ -121,24 +117,24 @@ object NodeScriptRuntime {
 
     internal fun isStarting(owner: ComponentOwner, path: String): Boolean {
         val canonicalPath = canonicalNodePath(path)
-        return SceneNodeScriptRuntime.coordinatorOrNull(owner.scene)?.isPending(owner, canonicalPath) == true
+        return owner.scene.extensionOrNull<SceneScriptCoordinator>()?.lifecycle?.isPending(NodeKey(owner, canonicalPath)) == true
     }
 
     internal fun isStopping(owner: ComponentOwner, path: String): Boolean {
         val canonicalPath = canonicalNodePath(path)
-        return SceneNodeScriptRuntime.coordinatorOrNull(owner.scene)?.isStopping(owner, canonicalPath) == true
+        return owner.scene.extensionOrNull<SceneScriptCoordinator>()?.lifecycle?.isStopping(NodeKey(owner, canonicalPath)) == true
     }
 
     internal fun executionPaths(owner: ComponentOwner): Set<String> = buildSet {
         addAll(paths(owner))
-        SceneNodeScriptRuntime.coordinatorOrNull(owner.scene)?.let { coordinator ->
-            addAll(coordinator.pendingPaths(owner))
-            addAll(coordinator.stoppingPaths(owner))
+        owner.scene.extensionOrNull<SceneScriptCoordinator>()?.let { coordinator ->
+            for (key in coordinator.lifecycle.pendingPaths()) if (key.owner === owner) add(key.path)
+            for (key in coordinator.lifecycle.stoppingPaths()) if (key.owner === owner) add(key.path)
         }
     }
 
     internal fun onExecutionChanged(scene: Scene, listener: () -> Unit) {
-        SceneNodeScriptRuntime.onExecutionChanged(scene, listener)
+        scene.scriptCoordinator.onExecutionChanged(listener)
     }
 
     fun editors(entity: Entity): List<ScriptEditorInfo> = entity.sceneObjectOrNull?.let(::editors).orEmpty()
@@ -160,18 +156,28 @@ object NodeScriptRuntime {
         return runtime.applyEditorValues(values)
     }
 
-    fun activatePending(entity: Entity) = SceneNodeScriptRuntime.activatePending(entity)
+    fun activatePending(entity: Entity) {
+        entity.sceneObjectOrNull?.scene?.let(::activatePending)
+    }
 
-    fun activatePending(scene: Scene) = SceneNodeScriptRuntime.activatePending(scene)
+    fun activatePending(scene: Scene) {
+        scene.extensionOrNull<SceneScriptCoordinator>()?.forEach { it.activatePending() }
+    }
 
     /** Stops every attached node of [namespace] across all active scenes, keeping their state. */
-    fun suspendNamespace(namespace: String) = SceneNodeScriptRuntime.suspendNamespace(namespace)
+    fun suspendNamespace(namespace: String) = forEachRuntime { it.suspendNamespace(namespace) }
 
     /** Starts them again once the namespace is back. */
-    fun resumeNamespace(namespace: String) = SceneNodeScriptRuntime.resumeNamespace(namespace)
+    fun resumeNamespace(namespace: String) = forEachRuntime { it.resumeNamespace(namespace) }
 
     internal fun reloadChanged(server: MinecraftServer, plan: NodeReloadPlan) =
-        SceneNodeScriptRuntime.reloadChanged(server, plan)
+        forEachRuntime { if (it.belongsToServer(server)) it.reloadChanged(plan) }
+
+    private fun forEachRuntime(action: (ServerNodeScriptRuntime) -> Unit) {
+        for (scene in Scene.liveScenes(LogicalSide.SERVER)) {
+            scene.extensionOrNull<SceneScriptCoordinator>()?.forEach(action)
+        }
+    }
 
     private fun hasScript(owner: ComponentOwner, canonicalPath: String): Boolean =
         owner.components.values.any { value ->
@@ -179,110 +185,32 @@ object NodeScriptRuntime {
         }
 }
 
-internal class SceneScriptCoordinator(scopeSupplier: () -> CoroutineScope) {
-    private val listeners = CopyOnWriteArrayList<() -> Unit>()
-    val lifecycle = NodeLifecycle(::notifyChanged, scopeSupplier)
+internal data class NodeKey(val owner: ComponentOwner, val path: String)
+
+internal val Scene.scriptCoordinator: SceneScriptCoordinator
+    get() = extension { SceneScriptCoordinator(this) }
+
+/** The scene owns the scripts, including suspended instances awaiting a restart. */
+internal class SceneScriptCoordinator(scene: Scene) {
+    private val listeners = mutableListOf<() -> Unit>()
+    val runtimes = linkedSetOf<ServerNodeScriptRuntime>()
+    val lifecycle = NodeLifecycle<NodeKey>(::notifyChanged) {
+        scene.nodeExecutor.parentScope(scene) ?: inactiveScope
+    }
+
+    fun forEach(action: (ServerNodeScriptRuntime) -> Unit) {
+        for (runtime in runtimes.toList()) if (runtime in runtimes) action(runtime)
+    }
 
     fun onExecutionChanged(listener: () -> Unit) {
         listeners += listener
     }
 
     fun notifyChanged() {
-        for (listener in listeners) {
-            listener()
-        }
+        for (listener in listeners.toList()) listener()
     }
 
-    fun isPending(owner: ComponentOwner, canonicalPath: String): Boolean =
-        lifecycle.isPending(SceneNodeScriptRuntime.lifecycleKey(owner, canonicalPath))
-
-    fun isStopping(owner: ComponentOwner, canonicalPath: String): Boolean =
-        lifecycle.isStopping(SceneNodeScriptRuntime.lifecycleKey(owner, canonicalPath))
-
-    fun pendingPaths(owner: ComponentOwner): Set<String> {
-        val prefix = SceneNodeScriptRuntime.ownerKeyPrefix(owner)
-        return lifecycle.pendingPaths().mapNotNullTo(LinkedHashSet()) { key ->
-            key.removePrefix(prefix).takeIf { key.startsWith(prefix) }
-        }
+    private companion object {
+        val inactiveScope = CoroutineScope(Job().apply { cancel() })
     }
-
-    fun stoppingPaths(owner: ComponentOwner): Set<String> {
-        val prefix = SceneNodeScriptRuntime.ownerKeyPrefix(owner)
-        return lifecycle.stoppingPaths().mapNotNullTo(LinkedHashSet()) { key ->
-            key.removePrefix(prefix).takeIf { key.startsWith(prefix) }
-        }
-    }
-}
-
-/** Tracks live [ServerNodeScriptRuntime] and per-[Scene] script coordination across scenes and scene objects. */
-internal object SceneNodeScriptRuntime {
-    private val runtimes = CopyOnWriteArraySet<ServerNodeScriptRuntime>()
-    private val coordinators = Collections.synchronizedMap(WeakHashMap<Scene, SceneScriptCoordinator>())
-
-    fun coordinator(scene: Scene, scopeSupplier: (() -> CoroutineScope)? = null): SceneScriptCoordinator =
-        synchronized(coordinators) {
-            coordinators.getOrPut(scene) {
-                SceneScriptCoordinator(scopeSupplier ?: {
-                    scene.extensionOrNull(CoroutineScope::class)
-                        ?: scene.extensionOrNull(MinecraftServer::class)?.runtimeContext?.scope
-                        ?: DEFAULT_INACTIVE_SCOPE
-                })
-            }
-        }
-
-    fun coordinatorOrNull(scene: Scene): SceneScriptCoordinator? = synchronized(coordinators) { coordinators[scene] }
-
-    fun ownerKeyPrefix(owner: ComponentOwner): String = when (owner) {
-        is Scene -> "scene:"
-        else -> "owner:${System.identityHashCode(owner)}:"
-    }
-
-    fun lifecycleKey(owner: ComponentOwner, canonicalPath: String): String = "${ownerKeyPrefix(owner)}$canonicalPath"
-
-    fun register(runtime: ServerNodeScriptRuntime) {
-        runtimes += runtime
-    }
-
-    fun unregister(runtime: ServerNodeScriptRuntime) {
-        runtimes -= runtime
-    }
-
-    fun onExecutionChanged(scene: Scene, listener: () -> Unit) {
-        coordinator(scene).onExecutionChanged(listener)
-    }
-
-    fun activatePending(entity: Entity) {
-        val scene = entity.sceneObjectOrNull?.scene ?: return
-        activatePending(scene)
-    }
-
-    fun activatePending(scene: Scene) {
-        for (runtime in runtimes) {
-            if (runtime.isDisposed || runtime.owner.scene !== scene) continue
-            runtime.activatePending()
-        }
-    }
-
-    fun reloadChanged(server: MinecraftServer, plan: NodeReloadPlan) {
-        for (runtime in runtimes) {
-            if (runtime.isDisposed || !runtime.belongsToServer(server)) continue
-            runtime.reloadChanged(plan)
-        }
-    }
-
-    fun suspendNamespace(namespace: String) {
-        for (runtime in runtimes) {
-            if (runtime.isDisposed) continue
-            runtime.suspendNamespace(namespace)
-        }
-    }
-
-    fun resumeNamespace(namespace: String) {
-        for (runtime in runtimes) {
-            if (runtime.isDisposed) continue
-            runtime.resumeNamespace(namespace)
-        }
-    }
-
-    private val DEFAULT_INACTIVE_SCOPE: CoroutineScope = CoroutineScope(Job().apply { cancel() })
 }

@@ -36,7 +36,7 @@ class NodeStopTest {
                 withContext(NonCancellable) { release.await() }
             }
         }
-        val lifecycle = NodeLifecycle { scope }
+        val lifecycle = NodeLifecycle<String> { scope }
         try {
             assertTrue(started.await(2, TimeUnit.SECONDS))
             lifecycle.stop("script", node, stop.completion)

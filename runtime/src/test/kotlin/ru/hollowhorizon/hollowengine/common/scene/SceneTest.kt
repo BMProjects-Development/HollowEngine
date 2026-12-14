@@ -7,6 +7,8 @@ import ru.hollowhorizon.hollowengine.api.Local
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriver
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -14,6 +16,22 @@ import java.util.UUID
 import kotlin.test.*
 
 class SceneTest {
+    @Test
+    fun removingBranchReleasesOnlyItsPoseDrivers() {
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("root")
+            val parent = root.create("parent")
+            val child = parent.create("child")
+            val retained = root.poseDriver()
+            parent.poseDriver()
+            child.poseDriver()
+            parent.remove()
+            assertNull(parent.poseDriverOrNull())
+            assertNull(child.poseDriverOrNull())
+            assertSame(retained, root.poseDriverOrNull())
+        }
+    }
+
     @Test
     fun `scene follows an external parent matrix without allocating a new world matrix`() {
         val parent = object : SceneTransformParent {
@@ -87,8 +105,6 @@ class SceneTest {
             ComponentRegistry.unregister("test:scene_root_only".rl)
             ComponentRegistry.unregister("test:object_only_runtime".rl)
             ComponentRegistry.unregister("test:owner_runtime".rl)
-            ComponentRegistry.unregisterRuntime(ObjectOnlySpec::class.java)
-            ComponentRegistry.unregisterRuntime(OwnerSpec::class.java)
         }
     }
 

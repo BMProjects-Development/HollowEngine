@@ -11,7 +11,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelM
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshes
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
-import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.scene.findEnclosingModelMount
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
@@ -60,7 +59,6 @@ internal class ClientMesh : Mesh(), Renderable {
         }
 
     override fun onEnable() {
-        SceneRenderables.register(node, componentId, this)
         notifyMountAppearance()
     }
 
@@ -70,7 +68,6 @@ internal class ClientMesh : Mesh(), Renderable {
     }
 
     override fun onDisable() {
-        SceneRenderables.unregister(node, componentId)
         notifyMountAppearance()
     }
 

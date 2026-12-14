@@ -155,7 +155,6 @@ data class SceneAddress(
 
     fun child(name: String): SceneAddress = copy(path = path + name)
 
-    fun parentOrNull(): SceneAddress? = if (path.isEmpty()) null else copy(path = path.dropLast(1))
 
     fun withLastSegment(name: String): SceneAddress =
         if (path.isEmpty()) this else copy(path = path.dropLast(1) + name)

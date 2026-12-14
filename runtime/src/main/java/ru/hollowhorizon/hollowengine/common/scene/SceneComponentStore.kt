@@ -2,7 +2,6 @@ package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
-import ru.hollowhorizon.hollowengine.api.schema.published
 import ru.hollowhorizon.hollowengine.common.events.factory.post
 import java.util.UUID
 
@@ -28,7 +27,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     fun bindRuntime(id: UUID, component: Component): ComponentBinding {
         val entry = entries.getValue(id)
         require(component.owner === owner && component.componentId == id)
-        return ComponentBinding(entry, component as GeneratedAccess, runtimeOwned = true)
+        return ComponentBinding(entry, component, runtimeOwned = true)
     }
 
     fun contains(entry: ComponentEntry) = entries[entry.id] === entry
@@ -57,6 +56,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     }
 
     fun add(value: Any, id: UUID, enabled: Boolean, local: Boolean = false): UUID {
+        require(value is Component)
         require(if (local) ComponentRules.of(value.javaClass).acceptsOwner(owner) else owner.accepts(value)) {
             "Component ${value::class.simpleName} is unavailable on this owner"
         }
@@ -66,13 +66,12 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
                 "Duplicate unique component ${value::class.simpleName} on owner"
             }
         }
-        if (value is Component) value.requireDetached()
-        val resolved = promoteForSide(value)
-        return insert(published(resolved), id, enabled, local, unknown = false)
+        value.requireDetached()
+        return insert(promoteForSide(value), id, enabled, local, unknown = false)
     }
 
-    private fun promoteForSide(value: Any): Any {
-        if (value !is Component || !owner.scene.context.runsLifecycles) return value
+    private fun promoteForSide(value: Component): Component {
+        if (!owner.scene.context.runsLifecycles) return value
         val canonical = ComponentRegistry.canonicalType(value::class).java
         if (value.javaClass != canonical) return value
         val sided = ComponentRegistry.createRuntime(canonical, owner.scene.context.side) ?: return value
@@ -91,7 +90,6 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             require(id !in entries) { "Duplicate component ID: $id" }
             val wasIsolated = isolatesChildren
             val entry = ComponentEntry(owner, id, this, value, enabled, unknown)
-            if (value is Component && value is GeneratedAccess) entry.bind(value)
             if (local) {
                 val ids = localIds ?: HashSet<UUID>().also { localIds = it }
                 ids.add(id)
@@ -129,74 +127,44 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     fun set(id: UUID, value: Any, replicate: Boolean = true) {
         checkAttached()
         val entry = requireNotNull(entries[id]) { "Unknown component $id" }
-        require(ComponentRegistry.canonicalType(value::class) == entry.type)
-        if (value is Component && value !== entry.data) value.requireDetached()
+        require(value is Component && ComponentRegistry.canonicalType(value::class) == entry.type)
+        if (value === entry.data) return
+        value.requireDetached()
         val binding = entry.binding
         if (binding != null) {
-            val change = binding.replace(value as GeneratedAccess) ?: return
-            publishFields(entry, change, replicate)
+            if (!binding.replace(value as GeneratedAccess, replicate)) return
             if (replicate && owner is SceneObject && entry.data is ChildOf) {
                 owner.scene.defer { SceneConstraintSolver.onConstraintMutated(owner) }
             }
             return
         }
-        replaceUnbound(entry, value, replicate)
-    }
-
-    private fun replaceUnbound(entry: ComponentEntry, value: Any, replicate: Boolean) = owner.scene.mutate {
-        val id = entry.id
-        if (entry.unknown && !replicate) return@mutate
-        val next = published(value)
-        val current = entry.data
-        if (current == next) return@mutate
-        val wasIsolated = isolatesChildren
-        val failures = SceneFailures()
-        if (current is Component) {
-            val wasEnabled = entry.enabled
-            entry.finish(failures)
-            entry.replaceUnbound(next)
-            entry.enabled = wasEnabled
+        owner.scene.mutate {
+            val wasIsolated = isolatesChildren
+            val failures = SceneFailures()
+            entry.replaceUnbound(promoteForSide(value), failures)
             changed(id, ComponentChange.Replaced, replicate)
-            if (failures.capture { entry.attach() }) {
-                entry.refresh(owner.isActive, failures)
-            } else {
-                entry.enabled = false
-                entry.refresh(owner.isActive, failures)
-            }
+            if (!failures.capture { entry.attach() }) entry.enabled = false
+            entry.refresh(owner.isActive, failures)
             updateTemplateIsolation(wasIsolated, failures)
             failures.throwIfAny()
-            return@mutate
         }
-        entry.replaceInput(next)
-        notifyValueChange(entry, wasIsolated, replicate)
     }
 
-    fun publishFields(entry: ComponentEntry, change: ComponentChange, replicate: Boolean = true) {
+    fun publishFields(entry: ComponentEntry, source: Component, change: ComponentChange.Properties, replicate: Boolean) {
         owner.scene.defer {
-            if (contains(entry)) owner.scene.mutate {
-                notifyValueChange(entry, isolatesChildren, replicate, change)
+            if (!contains(entry) || source.isDestroyed) return@defer
+            owner.scene.mutate {
+                changed(entry.id, change, replicate)
+                val failures = SceneFailures()
+                if (source.isActive && !failures.capture { source.notifyChanged(change.paths) }) {
+                    entry.enabled = false
+                    entry.refresh(owner.isActive, failures)
+                } else if (entry.active) {
+                    failures.capture { owner.scene.context.onComponentChanged(entry, change) }
+                }
+                failures.throwIfAny()
             }
         }
-    }
-
-    private fun notifyValueChange(
-        entry: ComponentEntry, wasIsolated: Boolean, replicate: Boolean,
-        change: ComponentChange = ComponentChange.Replaced,
-    ) {
-        changed(entry.id, change, replicate)
-        val failures = SceneFailures()
-        if (!failures.capture {
-            if (entry.active && change is ComponentChange.Properties) {
-                entry.component?.notifyChanged(change.paths)
-            }
-        }) {
-            entry.enabled = false
-            entry.refresh(owner.isActive, failures)
-        } else if (entry.active) {
-            failures.capture { owner.scene.context.onComponentChanged(entry, change) }
-        }
-        updateTemplateIsolation(wasIsolated, failures)
-        failures.throwIfAny()
     }
 
     fun enabled(id: UUID): Boolean = entries[id]?.enabled == true
@@ -228,8 +196,8 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
 
     internal fun removeInMutation(id: UUID, failures: SceneFailures): Boolean {
         checkAttached()
-        val existing = entries.remove(id) ?: return false
         val wasIsolated = isolatesChildren
+        val existing = entries.remove(id) ?: return false
         changed(id, ComponentChange.Removed, localIds?.remove(id) != true)
         existing.finish(failures)
         updateTemplateIsolation(wasIsolated, failures)
@@ -256,7 +224,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     }
 
     private fun changed(id: UUID, change: ComponentChange, replicate: Boolean) {
-        snapshot = null
+        if (change !is ComponentChange.Properties && change !is ComponentChange.Enabled) snapshot = null
         owner.scene.onChanged.post { SceneChangedEvent.Component(owner, id, change, replicate && !isLocal(id)) }
     }
 
