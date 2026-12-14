@@ -34,9 +34,9 @@ internal fun HollowIdePrefabDocument.createVfxBranch(
         transform.scale,
     )
     val created = addNode(parent, name, pose, enabled = true)
-    setComponent(created, VfxBranch.settingsId, spec, enabled = true)
+    check(setComponent(created, VfxBranch.settingsId, spec, enabled = true))
     VfxBranch.mesh(spec)?.let { mesh ->
-        setComponent(created, VfxBranch.meshId, mesh, enabled = true)
+        check(setComponent(created, VfxBranch.meshId, mesh, enabled = true))
     }
     for ((childName, childFactory) in defaultChildren) {
         createVfxBranch(created, childFactory(), preferredName = childName)
@@ -44,22 +44,23 @@ internal fun HollowIdePrefabDocument.createVfxBranch(
     return created
 }
 
-/** Clones an existing [SceneObject] VFX subtree directly with fresh node/component UUIDs. */
+/** Duplicate the complete branch so component order cannot affect attachment rules. */
 internal fun HollowIdePrefabDocument.cloneVfxBranch(parent: SceneObject, source: SceneObject): SceneObject {
-    val taken = parent.children.mapTo(HashSet()) { it.name }
-    val name = uniqueName(source.name, taken)
-    val pose = TrsTransformF().set(source.localTransform)
-    val created = addNode(parent, name, pose, source.enabled)
-    for ((compId, value) in source.components) {
-        val enabled = source.componentEnabled(compId)
-        val targetId = if (compId == VfxBranch.settingsId) compId else UUID.randomUUID()
-        val copy = if (value is Component) value.cloneConfig() else value
-        setComponent(created, targetId, copy, enabled)
-    }
-    for (child in source.children) {
-        cloneVfxBranch(created, child)
-    }
-    return created
+    val name = parent.uniqueChildName(source.name)
+    val origin = source.address
+    val destination = parent.address.child(name)
+    val branch = ScenePrefab.branch(source)
+    val copy = branch.withOps(branch.ops.map { op ->
+        if (op !is PrefabOp.SetComponent) return@map op
+        val node = source.resolveRelative(op.path) ?: return@map op
+        val tag = op.component.copy()
+        SceneAddressRewriter.remapSelfAddresses(tag, node.enclosingSourceRoot().address)
+        SceneAddressRewriter.remapAddressPrefix(tag, origin.path, destination.path)
+        val fixed = node.hasDefaultComponent(op.id) || op.id == VfxBranch.settingsId || op.id == VfxBranch.meshId
+        op.copy(id = if (fixed) op.id else UUID.randomUUID(), component = tag)
+    })
+    check(edit(SceneEdit.Branch(parent.address, name, null, copy), recorded = false))
+    return checkNotNull(parent.child(name))
 }
 
 internal fun HollowIdePrefabDocument.writeTypedComponent(

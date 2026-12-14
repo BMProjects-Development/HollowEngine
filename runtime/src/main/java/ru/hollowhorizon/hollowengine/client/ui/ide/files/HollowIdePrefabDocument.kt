@@ -10,11 +10,13 @@ import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiContentHost
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.io.ByteArrayOutputStream
 import java.util.*
 
-private object PrefabEditorContext : SceneContext {
+private object PrefabEditorContext : SceneContext, UiContentHost {
     override val side = LogicalSide.CLIENT
     override val runsLifecycles = false
     override val mountsSources = true
@@ -104,6 +106,7 @@ internal class HollowIdePrefabDocument(
 
     fun setComponent(node: SceneObject, id: UUID, value: Any, enabled: Boolean = true): Boolean {
         if (readOnly || !belongsToRoot(node)) return false
+        if (UiHierarchy.attachmentProblem(node, value.javaClass, id) != null) return false
         val encoded = SceneComponentData.encode(value, enabled, syncOnly = false) ?: return false
         val wrapped = SceneComponentData.Value(value, enabled)
         SceneComponentData.validatePrefab(node, id, wrapped)
@@ -146,6 +149,7 @@ internal class HollowIdePrefabDocument(
             ancestor = ancestor.parent
         }
         if (newParent.children.any { it !== node && it.name == node.name }) return false
+        if (UiHierarchy.placementProblem(node, newParent) != null) return false
         val oldPath = PrefabOpEditor.relativePath(root, node)
         val newParentPath = PrefabOpEditor.relativePath(root, newParent)
         node.reparent(newParent)
@@ -248,7 +252,7 @@ internal class HollowIdePrefabDocument(
             if (!child.isRemoved) child.remove()
         }
         for (id in root.components.keys.toList()) {
-            root.detach(id)
+            root.detachInternal(id, recordDefaultRemoval = false)
         }
         root.removedDefaults = null
         root.localTransform.setIdentity()
@@ -305,7 +309,8 @@ internal class HollowIdePrefabDocument(
     }
 
     internal fun refreshDiagnostics() {
-        diagnostics = ScenePrefabs.evaluate(prefab, "<editor>", emptySet(), root.scene.context.side).diagnostics
+        diagnostics = ScenePrefabs.evaluate(prefab, "<editor>", emptySet(), root.scene.context.side).diagnostics +
+            UiHierarchy.diagnostics(root)
     }
 
     override fun encode(): ByteArray = if (readOnly) original.copyOf()

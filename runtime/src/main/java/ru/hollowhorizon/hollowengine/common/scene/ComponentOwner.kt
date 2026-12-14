@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 import java.util.UUID
 import kotlin.reflect.KClass
 
@@ -72,14 +73,21 @@ fun ComponentOwner.removeComponentOfType(type: KClass<*>): Boolean {
 inline fun <reified T : Any> ComponentOwner.removeComponentOfType(): Boolean = removeComponentOfType(T::class)
 
 /** Used by the editor, loading, and direct attachment to validate the same owner constraint. */
-fun ComponentOwner.accepts(value: Any): Boolean =
-    ComponentRules.of(value.javaClass).acceptsOwner(this) &&
-        ComponentRegistry.ofOrNull(value::class) != null
+fun ComponentOwner.accepts(value: Any): Boolean = attachmentProblem(value, local = false) == null
+
+internal fun ComponentOwner.attachmentProblem(value: Any, local: Boolean): String? {
+    if (!ComponentRules.of(value.javaClass).acceptsOwner(this) || !local && ComponentRegistry.ofOrNull(value::class) == null)
+        return "Component ${value::class.simpleName} is unavailable on this owner"
+    if (this !is SceneObject || scene.extensionOrNull<ComponentLoad>() != null) return null
+    val existing = (value as? Component)?.takeIf { it.sceneObject === this }?.componentId
+    return UiHierarchy.attachmentProblem(this, value.javaClass, existing)
+}
 
 /** Whether the editor's "Add component" menu may offer [type] on this owner. */
 fun ComponentOwner.canOfferInEditor(type: ComponentType<*>): Boolean {
     val rules = type.rules
     if (!rules.acceptsOwner(this)) return false
+    if (this is SceneObject && UiHierarchy.attachmentProblem(this, type.type.java) != null) return false
     if (rules.isUnique && components.values.any { ComponentRegistry.canonicalType(it::class) == type.type }) return false
     return rules.requires.all { required -> components.values.any { required.java.isInstance(it) } }
 }

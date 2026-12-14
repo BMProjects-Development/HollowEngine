@@ -59,6 +59,7 @@ internal fun AutoFields(
                             bone = ComponentLabels.isBone(descriptor, index),
                             widget = ComponentLabels.widget(descriptor, index),
                             initialValue = ComponentLabels.initialValue(descriptor, index),
+                            componentField = name,
                             enumKey = ComponentLabels.fieldKey(owner, descriptor, index),
                         ),
                         value = current,
@@ -178,6 +179,7 @@ internal data class FieldHints(
     /** The registered editor the field asks for; see [InspectorWidgets]. */
     val widget: String? = null,
     val initialValue: String? = null,
+    val componentField: String? = null,
     val enumKey: String? = null,
 )
 
@@ -301,7 +303,11 @@ private fun NullableEditor(
                 id = "insp-optional$path",
                 checked = present,
                 onCheckedChange = { checked ->
-                    onChange(if (checked) ComponentJson.initialValue(inner, hints.initialValue) else JsonNull)
+                    val next = if (!checked) JsonNull else {
+                        hints.componentField?.let { ComponentJson.modifierDefault(owner, it) }
+                            ?: ComponentJson.initialValue(inner, hints.initialValue)
+                    }
+                    onChange(next)
                 },
                 tags = listOf("insp-checkbox"),
                 modifier = Modifier.input(hoverable = true, clickable = true),

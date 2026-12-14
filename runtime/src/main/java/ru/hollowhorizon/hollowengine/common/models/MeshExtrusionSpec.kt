@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.WorldSpace
 import ru.hollowhorizon.hollowengine.common.scene.Requires
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 
@@ -23,6 +24,7 @@ private const val MAX_THICKNESS = 1.0
 @SerialName(MeshExtrusionSpec.TYPE_ID)
 @EditorName("hollowengine.gui.rig_editor.kind_mesh_extrusion")
 @Runtime(ClientMeshExtrusion::class, LogicalSide.CLIENT)
+@WorldSpace
 open class MeshExtrusionSpec(
     @EditorName("hollowengine.gui.rig_editor.extrusion_thickness")
     @EditorDescription("hollowengine.gui.rig_editor.extrusion_thickness_hint")

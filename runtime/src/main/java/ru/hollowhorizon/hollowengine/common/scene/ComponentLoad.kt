@@ -4,8 +4,9 @@ import net.minecraft.nbt.CompoundTag
 
 /** Nested prefab mounts and component packets join the current branch load. */
 internal fun Scene.loadComponents(block: () -> Unit) {
-    if (!context.runsLifecycles || extensionOrNull<ComponentLoad>() != null) return block()
+    if (extensionOrNull<ComponentLoad>() != null) return block()
     val batch = ComponentLoad()
+    if (!context.runsLifecycles) return withExtension(batch, block)
     try {
         withExtension(batch) {
             block()
@@ -23,6 +24,11 @@ internal class ComponentLoad {
     private val sections = linkedMapOf<Component, CompoundTag>()
 
     private val placements = linkedSetOf<SceneObject>()
+    private val scopes = linkedSetOf<SceneObject>()
+
+    fun scopeChanged(node: SceneObject) {
+        scopes.add(node)
+    }
 
     fun restoreWorld(root: SceneObject) {
         placements.add(root)
@@ -43,7 +49,7 @@ internal class ComponentLoad {
     }
 
     fun finish(scene: Scene) {
-        if (pending.isEmpty() && sections.isEmpty()) return
+        if (pending.isEmpty() && sections.isEmpty() && scopes.isEmpty()) return
         scene.mutate {
             for ((component, tag) in sections) {
                 if (component.owner.component(component.componentId) === component) component.loadSection(tag)
@@ -59,6 +65,11 @@ internal class ComponentLoad {
                 entry.refresh(entry.owner.isActive, failures)
                 if (entry.owner is SceneObject && wasIsolated != entry.store.isolatesChildren) {
                     entry.owner.refreshChildrenActivity(failures)
+                }
+            }
+            for (node in scopes) {
+                if (!node.isRemoved && generateSequence(node.parent) { it.parent }.none { it in scopes }) {
+                    node.refreshComponentScope(failures)
                 }
             }
             failures.throwIfAny()

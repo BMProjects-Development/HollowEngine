@@ -246,8 +246,18 @@ data class ScrollModifier(val spec: UiScrollSpec) : UiModifierPatchNode {
 
 // -- Style DSL --------------------------------------------------------------------------
 
-private fun <T> Modifier.prop(prop: UiStyleProp<T>, value: T): Modifier =
-    this then StylePropModifier(prop, value)
+private fun <T> Modifier.prop(prop: UiStyleProp<T>, value: T): Modifier = this then StylePropModifier(prop, value)
+
+/** Apply an authored property with the same input and explicit sizing semantics as the Kotlin DSL. */
+internal fun <T> Modifier.authoredProperty(prop: UiStyleProp<T>, value: T): Modifier = when (prop) {
+    UiProps.Width -> this then StylePropModifier(prop, value, setOf(UiStyleProperty.WIDTH))
+    UiProps.Height -> this then StylePropModifier(prop, value, setOf(UiStyleProperty.HEIGHT))
+    UiProps.Focusable -> if (value == true) focus() else prop(prop, value)
+    UiProps.Hoverable -> input(hoverable = value == true)
+    UiProps.Clickable -> input(clickable = value == true)
+    UiProps.Draggable -> input(draggable = value == true)
+    else -> prop(prop, value)
+}
 
 fun Modifier.style(location: String, loader: HssResourceLoader = MinecraftHssResourceLoader) = this then
         StyleImportModifier(UiStylesheetReference.Resource(location, loader))
@@ -258,8 +268,7 @@ fun Modifier.style(stylesheet: CompiledHss) = this then
 fun Modifier.style(reference: UiStylesheetReference) = this then StyleImportModifier(reference)
 
 fun Modifier.size(width: UiLength = UiLength.Auto, height: UiLength = UiLength.Auto) =
-    this then StylePropModifier(UiProps.Width, width, setOf(UiStyleProperty.WIDTH)) then
-            StylePropModifier(UiProps.Height, height, setOf(UiStyleProperty.HEIGHT))
+    authoredProperty(UiProps.Width, width).authoredProperty(UiProps.Height, height)
 
 fun Modifier.minSize(width: UiLength = UiLength.Auto, height: UiLength = UiLength.Auto) =
     prop(UiProps.MinWidth, width).prop(UiProps.MinHeight, height)

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -190,6 +191,9 @@ class SceneObject internal constructor(
 
     fun create(name: String): SceneObject = scene.mutate {
         checkAttached()
+        if (scene.extensionOrNull<ComponentLoad>() == null) {
+            UiHierarchy.childProblem(this)?.let { throw IllegalArgumentException(it) }
+        }
         requireUniqueName(children, name)
         scene.createObject(this, name, imported = false).also(::addChild)
     }
@@ -197,6 +201,9 @@ class SceneObject internal constructor(
     fun importChild(name: String): SceneObject = scene.mutate {
         checkAttached()
         val logical = if (isSynthetic) checkNotNull(parent) else this
+        if (scene.extensionOrNull<ComponentLoad>() == null) {
+            UiHierarchy.childProblem(logical)?.let { throw IllegalArgumentException(it) }
+        }
         requireUniqueName(logical.children, name)
         scene.createObject(this, name, imported = true).also(::addChild)
     }
@@ -219,6 +226,9 @@ class SceneObject internal constructor(
             ancestor = ancestor.parent
         }
         requireUniqueName(newParent.children, name)
+        if (scene.extensionOrNull<ComponentLoad>() == null) {
+            UiHierarchy.placementProblem(this, newParent)?.let { throw IllegalArgumentException(it) }
+        }
         val previousRoot = placementRoot()
         checkNotNull(physicalParent).forgetChild(this)
         physicalParent = newParent
@@ -228,6 +238,7 @@ class SceneObject internal constructor(
         worldTransformCache.markChanged()
         val failures = SceneFailures()
         refreshActivity(failures)
+        if (scene.context.runsLifecycles) refreshComponentScope(failures)
         failures.throwIfAny()
     }
 
@@ -296,7 +307,10 @@ class SceneObject internal constructor(
     override fun componentEnabled(id: UUID): Boolean = componentState?.enabled(id) == true
     override fun setComponentEnabled(id: UUID, enabled: Boolean) =
         componentSet.setEnabled(id, enabled)
-    override fun detach(id: UUID): Boolean = detachInternal(id, recordDefaultRemoval = true)
+    override fun detach(id: UUID): Boolean {
+        if (scene.extensionOrNull<ComponentLoad>() == null && UiHierarchy.removalProblem(this, id) != null) return false
+        return detachInternal(id, recordDefaultRemoval = true)
+    }
 
     internal fun detachInternal(id: UUID, recordDefaultRemoval: Boolean): Boolean {
         val value = component(id) ?: return false

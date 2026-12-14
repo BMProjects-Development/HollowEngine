@@ -16,6 +16,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.*
 
@@ -99,7 +100,8 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
             canMoveNode(draggedNode, targetNode)
         },
         canDropAsset = { id, file ->
-            SceneAssetDrop.accepts(file) && (id == SceneRootId || id in nodesByKey)
+            val target = if (id == SceneRootId) document.root else nodesByKey[id] ?: return@SceneTarget false
+            SceneAssetDrop.accepts(file) && UiHierarchy.childProblem(target) == null
         },
         onAssetDrop = { id, file ->
             val target = if (id == SceneRootId) document.root else nodesByKey[id] ?: return@SceneTarget false
@@ -187,6 +189,7 @@ private fun componentMenu(state: SceneEditorState, owner: SceneObject, component
         UiDropdownItem(
             "hollowengine.gui.rig_editor.remove_attachment".lang,
             mark = UiMenuParts.icon(PartIcons.REMOVE),
+            enabled = UiHierarchy.removalProblem(owner, componentId) == null,
         ) {
             removeComponent(state, owner, componentId)
         },
@@ -224,6 +227,7 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
         UiDropdownItem(
             "hollowengine.gui.ide.objects.add_node".lang,
             mark = UiMenuParts.icon(PartIcons.ADD),
+            enabled = UiHierarchy.childProblem(node) == null,
         ) {
             val name = generateSequence(1) { it + 1 }.map { "node_$it" }
                 .first { candidate -> node.children.none { it.name == candidate } }
@@ -236,6 +240,7 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
         UiDropdownItem(
             "hollowengine.gui.rig_editor.attach_effect_part".lang,
             mark = UiMenuParts.icon(PartIcons.EFFECT),
+            enabled = UiHierarchy.allowsWorldChildren(node),
             children = vfxNodeDescriptors().map { descriptor ->
                 val label = ComponentLabels.componentName(descriptor.id, descriptor.codec.descriptor)
                 val icon = ComponentLabels.componentIcon(descriptor.codec.descriptor) ?: VfxIcons.GROUP
@@ -380,7 +385,7 @@ private fun removeNode(state: SceneEditorState, node: SceneObject): Boolean {
 private fun canMoveNode(node: SceneObject, targetParent: SceneObject): Boolean {
     if (node.isImported || node.parent == null || node.parent === targetParent) return false
     if (generateSequence(targetParent) { it.parent }.any { it === node }) return false
-    return targetParent.children.none { it.name == node.name }
+    return targetParent.children.none { it.name == node.name } && UiHierarchy.placementProblem(node, targetParent) == null
 }
 
 private fun moveNode(state: SceneEditorState, node: SceneObject, targetParent: SceneObject): Boolean {

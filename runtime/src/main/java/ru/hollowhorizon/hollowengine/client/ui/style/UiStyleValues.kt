@@ -1,24 +1,69 @@
 package ru.hollowhorizon.hollowengine.client.ui.style
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.client.ui.*
 import kotlin.math.PI
+
+/**
+ * Text size for anything that does not set one. It is vanilla's own glyph box, which the default
+ * font ([ru.hollowhorizon.hollowengine.client.ui.text.DefaultUiFontFamily]).
+ */
+const val DefaultUiFontSize = 8f
+
+/**
+ * A font size as written: a fixed number of pixels, or a share of the text it sits in.
+ */
+@Serializable
+sealed interface UiFontSize : SchemaCopyable {
+    /** The size in pixels; a size that never resolved falls back to the engine default. */
+    val px: Float
+
+    @Serializable
+    @SchemaType
+    data class Absolute(override val px: Float) : UiFontSize
+
+    @Serializable
+    @SchemaType
+    data class Relative(val scale: Float) : UiFontSize {
+        override val px: Float get() = DefaultUiFontSize * scale
+    }
+
+    companion object {
+        val Default = Absolute(DefaultUiFontSize)
+
+        fun of(px: Float): UiFontSize = Absolute(px.coerceAtLeast(MinSize))
+
+        fun scaled(scale: Float): UiFontSize = Relative(scale.coerceAtLeast(MinScale))
+
+        private const val MinSize = 0.0001f
+        private const val MinScale = 0.0001f
+    }
+}
 
 enum class StyleOrigin(val priority: Int) {
     THEME_DEFAULTS(1), STYLESHEET(2), STATE_STYLESHEET(3),
 }
 
+@Serializable
 enum class UiTextOverflow {
     SHOW, HIDDEN, DOTS
 }
 
+@Serializable
 enum class UiImageFit {
     STRETCH, CONTAIN, COVER, NONE, NINE_SLICE, THREE_SLICE_VERTICAL, THREE_SLICE_HORIZONTAL
 }
 
+@Serializable
 enum class UiBackfaceVisibility {
     VISIBLE, HIDDEN
 }
 
+@Serializable
+@SchemaType
 data class UiImageUv(
     val x: UiLength = 0.px,
     val y: UiLength = 0.px,
@@ -49,20 +94,42 @@ data class UiUvRect(val u0: Float, val v0: Float, val u1: Float, val v1: Float) 
     }
 }
 
-sealed interface UiPaint {
-    data object None : UiPaint
+@Serializable
+sealed interface UiPaint : SchemaCopyable {
+    @Serializable
+    data object None : UiPaint {
+        override fun copyForSchema() = this
+    }
+
+    @Serializable
+    @SchemaType
     data class Color(val color: UiColor) : UiPaint {
+        @Transient
         internal val resolved = UiResolvedPaint.Color(color)
     }
+
+    @Serializable
+    @SchemaType
     data class LinearGradient(val angleDegrees: Float, val stops: List<UiGradientStop>) : UiPaint
+
+    @Serializable
+    @SchemaType
     data class RadialGradient(val gradient: UiRadialGradient) : UiPaint
+
+    @Serializable
+    @SchemaType
     data class Image(val source: String) : UiPaint
+
+    @Serializable
+    @SchemaType
     data class Shader(val name: String) : UiPaint
 }
 
 /** Converts a CSS gradient angle to radians in the UI's rightward-X, downward-Y coordinates. */
 internal fun linearGradientRadians(angleDegrees: Float): Double = (angleDegrees.mod(360f) - 90f) * PI / 180.0
 
+@Serializable
+@SchemaType
 data class UiRadialGradient(
     val centerX: UiLength = 50.percent,
     val centerY: UiLength = 50.percent,
@@ -70,11 +137,15 @@ data class UiRadialGradient(
     val stops: List<UiGradientStop>,
 )
 
+@Serializable
+@SchemaType
 data class UiGradientStop(
     val offset: Float,
     val color: UiColor,
 )
 
+@Serializable
+@SchemaType
 data class UiShadow(
     val offset: UiVec3 = UiVec3(),
     val blur: Float = 0f,
@@ -132,11 +203,14 @@ data class UiFilterChain(
     }
 }
 
-sealed interface UiFilterEffect {
+@Serializable
+sealed interface UiFilterEffect : SchemaCopyable {
     val requiresLayer: Boolean
 
     fun interpolate(to: UiFilterEffect, progress: Float): UiFilterEffect
 
+    @Serializable
+    @SchemaType
     data class Grayscale(val amount: Float) : UiFilterEffect {
         override val requiresLayer: Boolean get() = amount != 0f
 
@@ -146,6 +220,8 @@ sealed interface UiFilterEffect {
         }
     }
 
+    @Serializable
+    @SchemaType
     data class Blur(val radius: Float) : UiFilterEffect {
         override val requiresLayer: Boolean get() = radius > 0f
 
@@ -155,7 +231,14 @@ sealed interface UiFilterEffect {
         }
     }
 
-    data class Shader(val name: String, val arguments: Map<String, Float> = emptyMap()) : UiFilterEffect {
+    @Serializable
+    @SchemaType
+    data class Shader(
+        val name: String,
+        val arguments: Map<String, Float> = emptyMap(),
+        val vectors: Map<String, List<Float>> = emptyMap(),
+        val textures: Map<String, String> = emptyMap(),
+    ) : UiFilterEffect {
         override val requiresLayer: Boolean get() = true
 
         override fun interpolate(to: UiFilterEffect, progress: Float): UiFilterEffect = if (progress >= 1f) to else this
@@ -165,6 +248,8 @@ sealed interface UiFilterEffect {
      * A CSS-style gradient mask: what the node draws keeps the alpha of the gradient at that point,
      * so a list can fade out towards its edges instead of being cut off.
      */
+    @Serializable
+    @SchemaType
     data class LinearMask(val angle: Float, val stops: List<MaskStop>) : UiFilterEffect {
         override val requiresLayer: Boolean get() = stops.isNotEmpty()
 
@@ -184,6 +269,8 @@ sealed interface UiFilterEffect {
 }
 
 /** One stop of a [UiFilterEffect.LinearMask]: how visible the node is at [position] along the gradient. */
+@Serializable
+@SchemaType
 data class MaskStop(val position: Float, val alpha: Float) {
     fun interpolate(to: MaskStop, progress: Float) = MaskStop(
         position + (to.position - position) * progress,

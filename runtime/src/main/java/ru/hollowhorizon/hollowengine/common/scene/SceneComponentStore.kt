@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.scene
 import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.common.events.factory.post
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 import java.util.UUID
 
 internal class SceneComponentStore(private val owner: ComponentOwner) {
@@ -55,11 +56,15 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         }
     }
 
+    private fun updateScope(value: Any, failures: SceneFailures) {
+        if (owner !is SceneObject || !owner.scene.context.runsLifecycles || !UiHierarchy.affectsScope(value)) return
+        val batch = owner.scene.extensionOrNull<ComponentLoad>()
+        if (batch != null) batch.scopeChanged(owner) else owner.refreshComponentScope(failures)
+    }
+
     fun add(value: Any, id: UUID, enabled: Boolean, local: Boolean = false): UUID {
         require(value is Component)
-        require(if (local) ComponentRules.of(value.javaClass).acceptsOwner(owner) else owner.accepts(value)) {
-            "Component ${value::class.simpleName} is unavailable on this owner"
-        }
+        owner.attachmentProblem(value, local)?.let { throw IllegalArgumentException(it) }
         if (ComponentRules.of(value.javaClass).isUnique) {
             val canonical = ComponentRegistry.canonicalType(value::class)
             require(entries.values.none { it.type == canonical }) {
@@ -96,7 +101,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             }
             entries[id] = entry
             val failures = SceneFailures()
-            val batch = owner.scene.extensionOrNull<ComponentLoad>()
+            val batch = if (owner.scene.context.runsLifecycles) owner.scene.extensionOrNull<ComponentLoad>() else null
             if (value is Component) {
                 if (owner is SceneObject && owner.scene.context.runsLifecycles) {
                     owner.scene.extension(::SceneWorldState).track(entry)
@@ -106,6 +111,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             val authored = !local && defaults?.containsKey(id) != true
             changed(id, ComponentChange.Added, authored)
             if (!entry.waitingForLoad && failures.capture { entry.attach() }) entry.refresh(owner.isActive, failures)
+            updateScope(value, failures)
             updateTemplateIsolation(wasIsolated, failures)
             try {
                 failures.throwIfAny()
@@ -184,6 +190,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         entry.enabled = enabled
         val failures = SceneFailures()
         entry.refresh(owner.isActive, failures)
+        updateScope(entry.data, failures)
         updateTemplateIsolation(wasIsolated, failures)
         changed(id, ComponentChange.Enabled(enabled), replicate)
         failures.throwIfAny()
@@ -200,6 +207,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         val existing = entries.remove(id) ?: return false
         changed(id, ComponentChange.Removed, localIds?.remove(id) != true)
         existing.finish(failures)
+        updateScope(existing.data, failures)
         updateTemplateIsolation(wasIsolated, failures)
         if (owner is SceneObject && existing.data is ChildOf) {
             owner.scene.defer { SceneConstraintSolver.onConstraintMutated(owner) }
@@ -229,4 +237,9 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     }
 
     private fun checkAttached() = check(!owner.isRemoved && !owner.scene.isClosed) { "Component owner has been removed" }
+}
+
+internal fun SceneObject.refreshComponentScope(failures: SceneFailures) {
+    componentState?.refresh(failures, isActive)
+    for (child in children) child.refreshComponentScope(failures)
 }

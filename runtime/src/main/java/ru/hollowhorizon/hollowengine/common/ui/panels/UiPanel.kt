@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.WorldSpace
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 
 private const val LANG = "hollowengine.gui.ui_panel"
@@ -22,6 +23,7 @@ private const val LANG = "hollowengine.gui.ui_panel"
 @SerialName(UiPanel.TYPE_ID)
 @EditorName("hollowengine.gui.rig_editor.kind_ui_panel")
 @Runtime(ClientUiPanel::class, LogicalSide.CLIENT)
+@WorldSpace
 open class UiPanel(
     @EditorName("$LANG.panel")
     @EditorDescription("$LANG.panel.hint")

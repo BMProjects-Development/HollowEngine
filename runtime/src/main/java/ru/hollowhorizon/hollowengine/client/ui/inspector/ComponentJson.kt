@@ -10,6 +10,8 @@ import kotlinx.serialization.modules.SerializersModule
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.attachments.editor.VirtualComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
+import ru.hollowhorizon.hollowengine.common.ui.scene.SceneStyleModifiers
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiStyleModifier
 import ru.hollowhorizon.hollowengine.common.utils.math.VectorDescriptors
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import kotlin.reflect.KClass
@@ -102,6 +104,15 @@ internal object ComponentJson {
 
     fun initialValue(descriptor: SerialDescriptor, json: String?): JsonElement =
         json?.let(format::parseToJsonElement) ?: defaultJson(descriptor)
+
+    /** Use the property's own default when the author enables a previously inherited override. */
+    fun modifierDefault(owner: ResourceLocation?, field: String): JsonElement? {
+        val type = owner?.let(ComponentRegistry::ofOrNull) ?: return null
+        if (!UiStyleModifier::class.java.isAssignableFrom(type.type.java)) return null
+        val entry = type.schema[field] ?: return null
+        val value = SceneStyleModifiers.defaultValue(type.type.java, entry.index) ?: return null
+        return format.encodeToJsonElement(checkNotNull(entry.codec), value)
+    }
 
     private fun defaultJsonOfSubclass(descriptor: SerialDescriptor): JsonObject {
         val body = defaultJson(descriptor) as? JsonObject ?: JsonObject(emptyMap())

@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.WorldSpace
 import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 
@@ -37,6 +38,7 @@ enum class BodyMode {
 @RequiresCapability(Entity::class)
 @Syncable
 @SerialName("hollowengine:entity/body")
+@WorldSpace
 class BodyComponent(
     @EditorDescription("$LANG.mode.hint")
     var mode: BodyMode = BodyMode.PUSHING,
