@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.attachments.components
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.api.Persistent
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
@@ -22,7 +23,7 @@ enum class NameplateMode {
 @RequiresCapability(Entity::class)
 @Syncable
 @SerialName("hollowengine:entity/nameplate")
-class NameplateComponent(var mode: NameplateMode = NameplateMode.SHOW) : Component()
+class NameplateComponent(@Persistent var mode: NameplateMode = NameplateMode.SHOW) : Component()
 
 val Entity.nameplateComponent: NameplateComponent?
     get() = componentOrNull()

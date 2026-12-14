@@ -25,6 +25,31 @@ class NpcRegistryTest {
     private val uuid = UUID.randomUUID()
 
     @Test
+    fun `an unsupported scene survives a registry rewrite`() {
+        val original = record()
+        val raw = CompoundTag().apply {
+            put("HollowEngine", CompoundTag().apply {
+                put("scene", CompoundTag().apply { putString("base", "legacy") })
+            })
+        }
+        NpcRegistry(file).apply {
+            put(original, raw)
+            close()
+        }
+        NpcRegistry(file).apply {
+            load()
+            assertEquals(original, get(uuid))
+            put(original.copy(uuid = UUID.randomUUID(), id = "test:other"), CompoundTag())
+            close()
+        }
+        NpcRegistry(file).apply {
+            load()
+            assertEquals(original, get(requireNotNull(original.id)))
+            assertEquals(raw, entityNbt(uuid))
+        }
+    }
+
+    @Test
     fun `a write that failed is retried by the next flush`() {
         val registry = NpcRegistry(file)
         registry.put(record(), entity(1))

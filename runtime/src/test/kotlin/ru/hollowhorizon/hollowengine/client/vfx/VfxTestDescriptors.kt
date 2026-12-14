@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
+import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.vfx.*
@@ -18,7 +19,7 @@ internal val BUILT_IN_VFX_NODE_SPECS: List<Class<out VfxNodeSpec>> = listOf(
     VfxSkySpec::class.java,
     VfxCameraShakeSpec::class.java,
     VfxSoundSpec::class.java,
-    VfxDecalSpec::class.java,
+    Decal::class.java,
 )
 
 internal fun registerVfxDescriptorsForTest(

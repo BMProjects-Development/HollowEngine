@@ -22,12 +22,14 @@ import ru.hollowhorizon.hollowengine.common.scene.componentOfType
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import kotlin.math.floor
 import ru.hollowhorizon.hollowengine.common.animation.AnimationPlayback.rootAnimator
-import kotlin.test.assertSame
+import java.util.UUID
+import kotlin.math.floor
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class AnimatorRuntimeTests {
@@ -235,11 +237,11 @@ class AnimatorRuntimeTests {
                 )
             ),
         )
-        val expectedHide = HideVanillaEntityModelComponent()
+        val hideId = UUID.randomUUID()
         val saved = Scene(SceneContext.CLIENT_DATA).use { scene ->
             val root = scene.create("root")
             root.attach(expectedAnimator)
-            root.attach(expectedHide)
+            root.attach(HideVanillaEntityModelComponent(), id = hideId)
             ScenePrefab.branch(root, ComponentProjection.TRANSFER)
         }
 
@@ -249,8 +251,7 @@ class AnimatorRuntimeTests {
             val actualAnimator = assertNotNull(restored.componentOfType<AnimatorComponent>())
             assertEquals(expectedAnimator.animator, actualAnimator.animator)
             assertEquals(expectedAnimator.layers, actualAnimator.layers)
-            val actualHide = assertNotNull(restored.componentOfType<HideVanillaEntityModelComponent>())
-            assertEquals(expectedHide.enabled, actualHide.enabled)
+            assertIs<HideVanillaEntityModelComponent>(restored.component(hideId))
         }
     }
 

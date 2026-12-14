@@ -204,7 +204,7 @@ internal object SceneComponentData {
         if (!type.synced) return null
         val data = tag.getCompound("data")
         val filtered = CompoundTag()
-        for (field in type.schema.synced) {
+        for (field in type.schema.syncedFields) {
             data.get(field.key)?.let { filtered.put(field.key, it.copy()) }
         }
         return CompoundTag().apply {

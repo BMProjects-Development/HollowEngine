@@ -231,13 +231,3 @@ class ModelSceneInstance private constructor(
         }
     }
 }
-
-/** Creates an addressable model root directly below the node carrying it. */
-internal fun SceneObject.createModelRoot(preferredName: String): SceneObject {
-    val baseName = preferredName.ifBlank { "model" }
-    var name = baseName
-    var suffix = 2
-    val siblings = if (isSynthetic) checkNotNull(parent).children else children
-    while (siblings.any { it.name == name }) name = "$baseName (${suffix++})"
-    return create(name)
-}

@@ -9,7 +9,7 @@ import ru.hollowhorizon.hollowengine.api.VideoPlaybackOptions
 import ru.hollowhorizon.hollowengine.api.VideoPlayer
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSources
-import ru.hollowhorizon.hollowengine.common.decals.DecalSurface
+import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
@@ -33,7 +33,7 @@ internal object DecalTextures {
      * The texture [spec] draws with this frame: the missing texture when there is none to show, or null while a video
      * has not shown its first frame yet.
      */
-    fun of(spec: DecalSurface): Int? {
+    fun of(spec: Decal): Int? {
         if (spec.texture.isBlank()) return missing()
         if (spec.isVideo) return if (spec.texture in broken) missing() else video(spec.texture)
         val location = MaterialSources.resolveTexture(spec.texture) ?: return missing()
@@ -78,7 +78,7 @@ internal object DecalTextures {
     }
 
     /** Height over width of the picture [spec] shows, one while it is not known yet. */
-    fun aspect(spec: DecalSurface): Float {
+    fun aspect(spec: Decal): Float {
         if (spec.texture.isBlank()) return 1f
         if (spec.isVideo) {
             val player = videos[spec.texture]?.player ?: return 1f

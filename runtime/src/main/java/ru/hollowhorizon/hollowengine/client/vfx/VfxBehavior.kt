@@ -7,6 +7,8 @@ import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.vfx.render.*
+import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.extension
@@ -332,7 +334,7 @@ internal object ClientVfxBridge : VfxClientBridge {
         is VfxModelSpec -> VfxModelNode(owner, id, spec)
         is VfxTrailSpec -> VfxTrailRenderer(owner, id, spec)
         is VfxBeamSpec -> VfxBeamRenderer(owner, id, spec)
-        is VfxDecalSpec -> VfxDecalNode(owner, id, spec)
+        is Decal -> VfxDecalNode(owner, id, spec)
         is VfxSoundSpec -> VfxSoundNode(owner, id, spec)
         is VfxPostEffectSpec -> VfxPostEffectNode(owner, id, spec)
         is VfxCameraShakeSpec -> VfxCameraShake(owner, id, spec)
@@ -342,6 +344,7 @@ internal object ClientVfxBridge : VfxClientBridge {
 
     override fun onEnable(spec: VfxNodeSpec) {
         val node = spec.owner as? SceneObject ?: return
+        if (node.scene.context.side != LogicalSide.CLIENT) return
         val existing = spec.clientRuntime as? VfxBehaviorComponent<*>
         val behavior =
             existing ?: createBehavior(node, spec.componentId, spec)?.also { spec.clientRuntime = it } ?: return

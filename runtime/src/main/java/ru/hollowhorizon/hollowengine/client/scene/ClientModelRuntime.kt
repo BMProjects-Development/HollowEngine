@@ -60,7 +60,6 @@ class ClientModelMount : AutoCloseable {
     private var nodesByIndex: Map<Int, SceneObject> = emptyMap()
     private var observers: Map<SceneObject, NodeObserver> = emptyMap()
     private var directAssetComponents: Map<SceneObject, Set<UUID>> = emptyMap()
-    private var dressedBy: Map<String, MaterialSource> = emptyMap()
 
     private var cachedSubmissionsGeometry: StaticGeometry? = null
     private var cachedSubmissions: StaticSubmissions? = null
@@ -145,11 +144,6 @@ class ClientModelMount : AutoCloseable {
     }
 
     fun poseTarget(): PoseTarget = sceneInstance.poseTarget()
-
-    fun applyMaterials(overrides: Map<String, MaterialSource>) {
-        dressedBy = overrides
-        dress()
-    }
 
     internal fun markPosed() {
         manualPoseVersion++
@@ -306,14 +300,9 @@ class ClientModelMount : AutoCloseable {
         onModelRebuilt?.let { binder ->
             directAssetComponents = binder(root, nextModel, directAssetComponents)
         }
-        dress()
+        appearanceChanged()
         currentInstance.resetPose()
         currentInstance.applyAuthoredConstraints()
-    }
-
-    private fun dress() {
-        materials.apply(dressedBy)
-        appearanceChanged()
     }
 
     private fun clearObservers() {
@@ -558,20 +547,6 @@ internal fun SceneObject.firstActiveModelMount(): ClientModelMount? {
         modelMountOf(id)?.let { return it }
     }
     return null
-}
-
-/**
- * Resolves the single active [ClientModelMount] targeted by [targetAddress] from [owner]
- * (or on [owner] itself when [targetAddress] is null).
- */
-internal fun resolveTargetModelMount(owner: SceneObject, targetAddress: SceneAddress?): ClientModelMount? {
-    if (owner.isRemoved || !owner.isActive || owner.scene.isClosed) return null
-    val targetNode = if (targetAddress == null) owner else owner.resolveAddress(targetAddress) ?: return null
-
-    if (targetNode.isRemoved || !targetNode.isActive) return null
-    ClientModelMount.ofRoot(targetNode)?.takeIf { it.isMounted }?.let { return it }
-    targetNode.firstActiveModelMount()?.let { return it }
-    return if (targetAddress != null) findEnclosingModelMount(targetNode)?.takeIf { it.isMounted } else null
 }
 
 /** Resolves the mounted [ClientModelMount] backing this [SceneModelRef], if mounted. */

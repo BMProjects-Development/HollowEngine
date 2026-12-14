@@ -13,6 +13,7 @@ import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
@@ -73,7 +74,9 @@ class WorldObjectIndex(private val file: Path) {
             }
             require(entry.contains(ENTITY_KEY, Tag.TAG_COMPOUND.toInt())) { "Missing entity data for ${record.uuid}" }
             index(record)
-            entities[record.uuid] = entry.getCompound(ENTITY_KEY)
+            val entity = entry.getCompound(ENTITY_KEY)
+            entities[record.uuid] = entity
+            AttachmentRegistry.reportInvalidScene(entity, "world object", record.id, record.uuid)
         }
     }
 

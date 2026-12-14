@@ -615,9 +615,9 @@ private class SceneVfxNodeAdapter(
     }
 }
 
-private fun countVfxNodes(root: SceneObject): Int = VfxBranch.children(root).sumOf { 1 + countVfxNodes(it) }
+private fun countVfxNodes(root: SceneObject): Int = root.children.sumOf { 1 + countVfxNodes(it) }
 
 private fun countVfxExpressions(root: SceneObject): Int {
     val own = root.components.values.filterIsInstance<VfxNodeSpec>().sumOf { it.expressions().size }
-    return own + VfxBranch.children(root).sumOf { countVfxExpressions(it) }
+    return own + root.children.sumOf { countVfxExpressions(it) }
 }

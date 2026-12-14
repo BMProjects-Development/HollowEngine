@@ -38,7 +38,7 @@ onUpdate(every = 5.ticks) {
 1. Read the guide page for the area (`docs_search`, `docs_read`) and look the API up with `symbol_search` and `symbol_source` instead of guessing: the engine's API is mostly extension functions, and its parameters with defaults show `= …`.
 2. Write the file on disk. Script paths are spelled `scripts/...` by commands and tools; addons' scripts are `namespace:path`.
 3. Run `script_diagnostics` until it reports no errors.
-4. Start it through `run_command` (`he scripting run`, `he scripting attach`, `reload`). Errors a script throws while running are written to the game log, {log}; read it from disk.
+4. Use `run_command` with `capture_feedback: false` for `he scripting run` or `he scripting attach` so the game can verify the original sender. Feedback goes to that sender. Check {log} for script errors.
 5. Check the result through game state: `he scripting list` and `he scripting list entity <selector>` for running nodes, `run_snippet` for positions, components and values.
 
 ## Assets are data: check their names

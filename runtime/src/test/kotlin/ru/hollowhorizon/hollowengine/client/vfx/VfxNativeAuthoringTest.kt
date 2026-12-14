@@ -350,11 +350,11 @@ class VfxNativeAuthoringTest {
                 node.enabled,
                 VfxBranch.nodeTransform(node),
                 VfxBranch.surfaceSpec(node)?.let { SceneComponentData.encode(it, enabled = true) },
-                VfxBranch.children(node).map(::describe),
+                node.children.map(::describe),
             )
             listOf(
                 root.components.values.filterIsInstance<AnimatorComponent>().map { SceneComponentData.encode(it, enabled = true) },
-                VfxBranch.children(root).map(::describe),
+                root.children.map(::describe),
             )
         }
 
@@ -842,7 +842,7 @@ class VfxNativeAuthoringTest {
             assertNull(document.node(duplicate))
 
             HollowIdeVfxDocument(document.encode()).use { reopened ->
-                assertEquals(listOf(added, emitter), VfxBranch.children(reopened.root).map { it.address })
+                assertEquals(listOf(added, emitter), reopened.root.children.map { it.address })
                 assertEquals(emitter, assertNotNull(reopened.node(moved)).parent?.address)
                 assertTrue(reopened.removeNode(moved))
                 assertNull(reopened.node(moved))

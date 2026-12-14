@@ -516,9 +516,6 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
         return if (path.isEmpty()) root else root.resolveRelative(path)?.takeUnless { it.isRemoved }
     }
 
-    fun componentLabelFor(key: AnimationComponentKey): String =
-        session.componentEntry(key)?.let { componentLabel(it.spec) } ?: key.id.toString()
-
     fun pointerMenuRect(pointer: UiPointer = UiPointer.Unknown): UiRect {
         if (pointer.isKnown) return UiRect(pointer.x, pointer.y, 0f, 0f)
         val x = if (pointerX.isFinite()) viewportRect.x + pointerX else viewportRect.x + viewportRect.width * 0.5f

@@ -28,44 +28,42 @@ import java.util.UUID
  * Shared base for VFX renderer components ([VfxPrimitiveNode], [VfxModelNode], [VfxDecalNode]):
  * binds a [VfxParticleLook] under an enclosing [VfxEmitter] or draws a unit particle at its own [owner].
  */
-abstract class VfxRendererNode<S : VfxNodeSpec>(
+abstract class VfxRendererNode<S>(
     owner: SceneObject,
     componentId: UUID,
     spec: S,
-    private val tintValue: VfxColorValue,
-    private val appearance: VfxAppearance,
-) : VfxBehaviorComponent<S>(owner, componentId, spec) {
+) : VfxBehaviorComponent<S>(owner, componentId, spec) where S : VfxNodeSpec, S : VfxParticleRendererSpec {
+    protected open val tintValue: VfxColorValue get() = VfxColorValue.WHITE
+
     /** The emitter whose particles this node draws, or null when it draws itself. */
     protected var source: VfxEmitter? = null
         private set
 
     private var own: VfxParticles? = null
-    private var look: FloatArray = VfxParticleLook.unit()
+    private lateinit var look: FloatArray
     private var registeredLook: VfxParticleLook? = null
 
-    private var tintSampler: VfxColorSampler = VfxSamplers.color(
-        tintValue,
-        expressions,
-        salt = "tint".hashCode(),
-    )
+    private lateinit var tintSampler: VfxColorSampler
+
+    private fun bindTint() {
+        tintSampler = VfxSamplers.color(tintValue, expressions, salt = "tint".hashCode())
+    }
+
     private val tintScratch = MutableColor(1f, 1f, 1f, 1f)
     private val frameMatrix = Matrix4f()
 
     override val rendersDraws: Boolean get() = true
+
+    override val hasDraws: Boolean
+        get() = super.hasDraws && (source != null || owner.parent?.let(VfxBranch::settings) !is VfxEmitterSpec)
 
     protected open fun bindRenderer() = Unit
 
     protected open fun onRendererParametersChanged() = bindRenderer()
 
     override fun onParametersChanged() {
-        val nextAppearance = (spec as? VfxParticleRendererSpec)?.particle ?: appearance
-        val nextTint = (spec as? VfxSurfaceSpec)?.tint ?: tintValue
-        registeredLook?.updateSpec(nextAppearance, this)
-        tintSampler = VfxSamplers.color(
-            nextTint,
-            expressions,
-            salt = "tint".hashCode(),
-        )
+        registeredLook?.updateSpec(spec.particle, this)
+        bindTint()
         onRendererParametersChanged()
     }
 
@@ -73,26 +71,16 @@ abstract class VfxRendererNode<S : VfxNodeSpec>(
         registeredLook?.let { prev -> source?.removeLook(prev) }
         registeredLook = null
 
-        val nextAppearance = (spec as? VfxParticleRendererSpec)?.particle ?: appearance
-        val nextTint = (spec as? VfxSurfaceSpec)?.tint ?: tintValue
         val parentEmitter = this.parentEmitter
         source = parentEmitter
-        own = if (parentEmitter == null &&
-            (spec !is VfxParticleRendererSpec || VfxBranch.settings(owner.parent ?: owner) !is VfxEmitterSpec)
-        ) {
-            VfxParticles(1).also(::placeOwnParticle)
-        } else null
+        own = null
         look = parentEmitter?.let { emitter ->
-            VfxParticleLook(nextAppearance, this, emitter.particles).also {
+            VfxParticleLook(spec.particle, this, emitter.particles).also {
                 registeredLook = it
                 emitter.addLook(it)
             }.data
         } ?: VfxParticleLook.unit()
-        tintSampler = VfxSamplers.color(
-            nextTint,
-            expressions,
-            salt = "tint".hashCode(),
-        )
+        bindTint()
         bindRenderer()
     }
 
@@ -102,18 +90,20 @@ abstract class VfxRendererNode<S : VfxNodeSpec>(
         source = null
     }
 
-    protected fun batch(placement: Matrix4f, color: Color = Color.WHITE): VfxParticleBatch? {
-        if (!isNodeActive) return null
-        val host = runtime ?: return null
-
+    protected fun sampleTint(color: Color = Color.WHITE): FloatArray {
         tintSampler.eval(context, tintScratch)
-        val tint = floatArrayOf(
+        return floatArrayOf(
             tintScratch.r * color.r,
             tintScratch.g * color.g,
             tintScratch.b * color.b,
             tintScratch.a * color.a,
         )
+    }
 
+    protected fun batch(placement: Matrix4f, color: Color = Color.WHITE): VfxParticleBatch? {
+        if (!hasDraws) return null
+        val host = runtime ?: return null
+        val tint = sampleTint(color)
         val emitter = source
         if (emitter != null) {
             if (!emitter.isNodeActive || emitter.particles.count == 0) return null
@@ -131,7 +121,10 @@ abstract class VfxRendererNode<S : VfxNodeSpec>(
             )
         }
 
-        val particles = own ?: return null
+        val particles = own ?: VfxParticles(1).also {
+            placeOwnParticle(it)
+            own = it
+        }
         particles.light[0] = host.lightAt(position)
         return VfxParticleBatch(
             particles = particles,
@@ -151,24 +144,14 @@ abstract class VfxRendererNode<S : VfxNodeSpec>(
  * Renders procedural surfaces ([VfxPlaneSpec], [VfxCubeSpec], [VfxSphereSpec], [VfxCylinderSpec])
  * directly from the owning [SceneObject].
  */
-class VfxPrimitiveNode(
+class VfxPrimitiveNode<S>(
     owner: SceneObject,
     componentId: UUID,
-    spec: VfxSurfaceSpec,
-) : VfxRendererNode<VfxSurfaceSpec>(
-    owner,
-    componentId,
-    spec,
-    spec.tint,
-    (spec as? VfxParticleRendererSpec)?.particle ?: VfxAppearance(),
-) {
+    spec: S,
+) : VfxRendererNode<S>(owner, componentId, spec) where S : VfxSurfaceSpec, S : VfxParticleRendererSpec {
+    override val tintValue: VfxColorValue get() = spec.tint
     private var material = spec.material
-    private var geometry: MeshGeometry = when (spec) {
-        is VfxMeshSpec -> spec.geometry
-        is VfxPlaneSpec -> MeshGeometry.of(BuiltInMeshIds.PLANE)
-        else -> MeshGeometry.of(BuiltInMeshIds.CUBE)
-    }
-    private var alignToVelocity = (spec as? VfxMeshSpec)?.alignToVelocity == true
+    private lateinit var geometry: MeshGeometry
     private var uniforms: VfxUniformBinding? = null
     private var mesh: Mesh? = null
     private var meshSource: MeshSource? = null
@@ -187,12 +170,6 @@ class VfxPrimitiveNode(
         material = spec.material
         boundLighting = spec.material.lighting
         boundShader = spec.material.shader
-        geometry = when (val currentSpec = spec) {
-            is VfxMeshSpec -> currentSpec.geometry
-            is VfxPlaneSpec -> MeshGeometry.of(BuiltInMeshIds.PLANE)
-            else -> MeshGeometry.of(BuiltInMeshIds.CUBE)
-        }
-        alignToVelocity = (spec as? VfxMeshSpec)?.alignToVelocity == true
         uniforms = spec.material.shader?.let { shader ->
             VfxUniformBinding(shader, spec.material.uniforms, spec.material.samplers, this)
         }
@@ -205,31 +182,21 @@ class VfxPrimitiveNode(
     private fun uniforms(): VfxUniformValues? = uniforms?.evaluate(context)
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {
-        val currentSpec = spec
-        val meshId = VfxBranch.meshBinding(owner)
-        val hasLinkedMesh = if (currentSpec is VfxPlaneSpec || currentSpec is VfxMeshSpec) {
-            if (meshId == null || !owner.componentEnabled(meshId)) return
-            val attached = owner.component(meshId) as? Mesh ?: return
-            val nextGeometry = attached.geometry ?: return
-            val currentRegistry = PbrMaterials.revision
-            if (attached !== mesh || attached.source != meshSource || attached.material != meshMaterial || registryRevision != currentRegistry) {
-                mesh = attached
-                meshSource = attached.source
-                meshMaterial = attached.material
-                geometry = nextGeometry
-                registryRevision = currentRegistry
-                resolveMaterial(attached.material)
-            }
-            true
-        } else false
-
-        if (!hasLinkedMesh) {
-            material = currentSpec.material
-            tint = Color.WHITE
+        val meshId = VfxBranch.meshBinding(owner) ?: return
+        if (!owner.componentEnabled(meshId)) return
+        val attached = owner.component(meshId) as? Mesh ?: return
+        val revision = PbrMaterials.revision
+        if (attached !== mesh || attached.source != meshSource || attached.material != meshMaterial || revision != registryRevision) {
+            geometry = attached.geometry ?: return
+            mesh = attached
+            meshSource = attached.source
+            meshMaterial = attached.material
+            registryRevision = revision
+            resolveMaterial(attached.material)
         }
 
         val batch = batch(placement, tint) ?: return
-        val planeSpec = currentSpec as? VfxPlaneSpec
+        val planeSpec = spec as? VfxPlaneSpec
         if (geometry.id == BuiltInMeshIds.PLANE) {
             into.quads += VfxQuadDraw(
                 material,
@@ -239,7 +206,7 @@ class VfxPrimitiveNode(
                 uniforms(),
             )
         } else {
-            into.meshes += VfxMeshDraw(material, geometry, batch, uniforms(), alignToVelocity)
+            into.meshes += VfxMeshDraw(material, geometry, batch, uniforms(), (spec as? VfxMeshSpec)?.alignToVelocity == true)
         }
     }
 
@@ -279,7 +246,7 @@ class VfxModelNode(
     owner: SceneObject,
     componentId: UUID,
     spec: VfxModelSpec,
-) : VfxRendererNode<VfxModelSpec>(owner, componentId, spec, VfxColorValue.WHITE, spec.particle) {
+) : VfxRendererNode<VfxModelSpec>(owner, componentId, spec) {
     private var model: ClientModelMount? = null
     private var loadedFor: String = ""
 

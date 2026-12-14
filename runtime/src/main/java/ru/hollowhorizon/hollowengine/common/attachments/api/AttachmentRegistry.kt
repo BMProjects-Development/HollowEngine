@@ -2,10 +2,8 @@ package ru.hollowhorizon.hollowengine.common.attachments.api
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
-import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.Tag
-import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
@@ -14,15 +12,12 @@ import ru.hollowhorizon.hollowengine.api.extensions.EntityExtension
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry.DATA_NBT
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry.ROOT_NBT
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry.cacheForTransfer
-import ru.hollowhorizon.hollowengine.common.attachments.components.NoAi
-import ru.hollowhorizon.hollowengine.common.attachments.components.NoAiRuntime
 import ru.hollowhorizon.hollowengine.common.attachments.components.ai.AIComponentSystems
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.data.Sync
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.SceneWorldData
-import ru.hollowhorizon.hollowengine.common.scene.hasEnabledComponent
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
 import java.util.*
 
@@ -83,15 +78,13 @@ object AttachmentRegistry {
         states.forEach { state ->
             val entity = state.entity
             if (entity.level() != level) return@forEach
-            if (!level.isClientSide && entity.isInLevel) NodeScriptRuntime.activatePending(entity)
-            val root = state.sceneObjectOrNull
-            NoAiRuntime.apply(entity, root?.hasEnabledComponent<NoAi>() == true)
-            AIComponentSystems.tickEntity(entity, root)
             if (level.isClientSide) {
                 state.tickSceneSyncGuard()
-            } else if (state.scenePending) {
-                EntityStateSync.markDirty(entity)
+                return@forEach
             }
+            if (entity.isInLevel) NodeScriptRuntime.activatePending(entity)
+            AIComponentSystems.tickEntity(entity, state.sceneObjectOrNull)
+            if (state.scenePending) EntityStateSync.markDirty(entity)
         }
     }
 
@@ -114,11 +107,6 @@ object AttachmentRegistry {
     fun attachmentsOrNull(entity: Entity): HollowAttachments? {
         entity.detachedState?.let { return if (entity.isInLevel) promote(entity) else it }
         return stateOrNull(entity.level(), entity.uuid)
-    }
-
-    /** Every live attachment set, for engine-wide passes such as an addon being reloaded. */
-    fun allAttachments(): List<HollowAttachments> = synchronized(levelStates) {
-        levelStates.values.flatMap { it.byUuid.values }
     }
 
     /** Returns all live entities in [level] that currently have a root [SceneObject]. */
@@ -209,10 +197,29 @@ object AttachmentRegistry {
         }
     }
 
+    private fun CompoundTag.sceneTag(): CompoundTag? {
+        val scene = get(MODEL_SCENE_NBT) ?: return null
+        require(scene is CompoundTag) { "Expected a scene compound" }
+        return scene
+    }
+
+    /** Diagnose incompatible placements before the entity loader discards the exception context. */
+    internal fun reportInvalidScene(tag: CompoundTag, kind: String, id: String?, uuid: UUID) {
+        val root = tag.compoundOrNull(ROOT_NBT) ?: return
+        try {
+            root.sceneTag()?.let(SceneWorldData::validate)
+        } catch (error: IllegalArgumentException) {
+            HollowEngine.LOGGER.warn(
+                "Invalid saved scene for {} '{}' ({}). Record retained. {}",
+                kind, id ?: "<unnamed>", uuid, error.message,
+            )
+        }
+    }
+
     fun loadEntity(entity: Entity, tag: CompoundTag) {
         val root = tag.compoundOrNull(ROOT_NBT) ?: return
         val data = root.compoundOrNull(DATA_NBT)
-        val modelScene = root.compoundOrNull(MODEL_SCENE_NBT)
+        val modelScene = root.sceneTag()
         if (data == null && modelScene == null) return
         modelScene?.let(SceneWorldData::validate)
         val state = state(entity)
@@ -220,7 +227,7 @@ object AttachmentRegistry {
             state.data.load(data)
             state.data.loadSyncPolicies(readSyncPolicies(root.compoundOrNull(DATA_SYNC_NBT)))
         }
-        if (modelScene != null) state.restoreScene(modelScene)
+        if (modelScene != null) SceneWorldData.apply(state.sceneObject, modelScene)
     }
 
     private fun writeSyncPolicies(root: CompoundTag, policies: Map<String, Sync>) {
@@ -255,8 +262,7 @@ object AttachmentRegistry {
         state.closeRuntime()
         EntityStateSync.forget(entity)
 
-        NoAiRuntime.cleanup(entity)
-        AIComponentSystems.cleanup(entity)
+        if (!level.isClientSide) AIComponentSystems.cleanup(entity)
     }
 
     fun cloneOwnedState(old: Entity, new: Entity, dropLooseOnDeath: Boolean) {
@@ -392,10 +398,4 @@ object AttachmentRegistry {
 
     private fun CompoundTag.compoundOrNull(key: String): CompoundTag? =
         takeIf { it.contains(key, Tag.TAG_COMPOUND.toInt()) }?.getCompound(key)
-}
-
-fun Level.findEntityByUuid(uuid: UUID): Entity? = when (this) {
-    is ServerLevel -> getEntity(uuid)
-    is ClientLevel -> entitiesForRendering().firstOrNull { it.uuid == uuid }
-    else -> null
 }

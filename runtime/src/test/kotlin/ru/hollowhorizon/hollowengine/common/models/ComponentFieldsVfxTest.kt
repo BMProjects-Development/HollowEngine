@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.vfx.registerVfxDescriptorsForTest
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEmitter
+import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.edited
@@ -167,21 +168,21 @@ class ComponentFieldsVfxTest {
             drivenPlane.material.uniforms[1].value,
         )
 
-        val decal = VfxDecalSpec(opacity = VfxValue.Const(1f))
-        val drivenDecal = assertIs<VfxDecalSpec>(
+        val decal = Decal()
+        val drivenDecal = assertIs<Decal>(
             ComponentFields.drive(
                 decal,
-                "opacity",
+                "opacityMultiplier",
                 0f,
                 PropertyAnimationTrack(
                     componentId = id,
-                    property = "opacity",
+                    property = "opacityMultiplier",
                     curves = listOf(TrackCurve(0, keys = listOf(CurveKey(0f, 0.35f, CurveInterpolation.LINEAR)))),
                 ),
                 1f,
             )
         )
-        assertEquals(VfxValue.Const(0.35f), drivenDecal.opacity)
+        assertEquals(VfxValue.Const(0.35f), drivenDecal.opacityMultiplier)
 
         val sound = VfxSoundSpec(volume = VfxValue.Const(1f), pitch = VfxValue.Const(1f))
         val drivenSound = assertIs<VfxSoundSpec>(

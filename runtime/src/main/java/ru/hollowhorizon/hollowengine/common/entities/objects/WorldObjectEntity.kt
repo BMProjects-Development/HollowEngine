@@ -84,8 +84,8 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         val serverLevel = level() as? ServerLevel
         val registry = server?.worldObjectsOrNull
         if (serverLevel != null && registry != null && registry[uuid] != null) {
-            registry.teleport(uuid, serverLevel, position)
-            val live = registry.loadedEntity(uuid) ?: return
+            val live = registry.teleport(uuid, serverLevel, position) ?: return
+            if (!registry.isLoaded(uuid)) return
             WorldObjectSnapPositionPacket(live.id, live.x, live.y, live.z).sendTrackingEntity(live)
         } else {
             snapPosition(position.x, position.y, position.z)

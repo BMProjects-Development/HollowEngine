@@ -50,15 +50,13 @@ internal fun HollowIdePrefabDocument.cloneVfxBranch(parent: SceneObject, source:
     val name = uniqueName(source.name, taken)
     val pose = TrsTransformF().set(source.localTransform)
     val created = addNode(parent, name, pose, source.enabled)
-    val oldSettingsId = VfxBranch.settingsBinding(source)
-    val newSettingsId = oldSettingsId?.let { UUID.randomUUID() }
     for ((compId, value) in source.components) {
         val enabled = source.componentEnabled(compId)
-        val targetId = if (compId == oldSettingsId && newSettingsId != null) newSettingsId else UUID.randomUUID()
+        val targetId = if (compId == VfxBranch.settingsId) compId else UUID.randomUUID()
         val copy = if (value is Component) value.cloneConfig() else value
         setComponent(created, targetId, copy, enabled)
     }
-    for (child in VfxBranch.children(source)) {
+    for (child in source.children) {
         cloneVfxBranch(created, child)
     }
     return created
@@ -94,8 +92,9 @@ internal fun HollowIdePrefabDocument.applyNodeSpec(
     beforeSpec: VfxNodeSpec?,
     spec: VfxNodeSpec,
 ) {
-    val settingsId = VfxBranch.settingsBinding(target) ?: VfxBranch.settingsId
-    val enabled = if (VfxBranch.settingsBinding(target) != null) target.componentEnabled(settingsId) else true
+    val existing = VfxBranch.settingsBinding(target)
+    val settingsId = existing ?: VfxBranch.settingsId
+    val enabled = existing?.let(target::componentEnabled) ?: true
     if (target.component(settingsId) != spec) {
         writeTypedComponent(target, settingsId, spec, enabled)
     }

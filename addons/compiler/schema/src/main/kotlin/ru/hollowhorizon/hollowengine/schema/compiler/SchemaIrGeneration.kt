@@ -270,7 +270,17 @@ private class AccessGenerator(
         }
         val configuration = mutableListOf<Int>()
         fieldsMethod.body = DeclarationIrBuilder(context, fieldsMethod.symbol).irBlockBody {
-            val record = sink.type.getClass()!!.symbol.getSimpleFunction("field")!!
+            val builder = sink.type.getClass()!!.symbol
+            val syncAll = type.hasAnnotation(syncable)
+            val retain = type.hasAnnotation(persistent)
+            if (syncAll || retain) {
+                +irCall(builder.getSimpleFunction("component")!!).apply {
+                    arguments[0] = irGet(sink)
+                    arguments[1] = irBoolean(retain)
+                    arguments[2] = irBoolean(syncAll)
+                }
+            }
+            val record = builder.getSimpleFunction("field")!!
             fields.forEach { (prop, field, index) ->
                 val key = prop.name.asString()
                 val annotations = prop.annotations + field.annotations + parameters.firstOrNull { it.name == prop.name }?.annotations.orEmpty()
@@ -279,7 +289,7 @@ private class AccessGenerator(
                 val serial = alias?.value as? String ?: key
                 val saved = annotations.none { it.isAnnotation(transient) }
                 if (saved) configuration += index
-                val sync = type.hasAnnotation(syncable) && saved || annotations.any { it.isAnnotation(syncable) }
+                val sync = syncAll && saved || annotations.any { it.isAnnotation(syncable) }
                 +irCall(record).apply {
                     arguments[0] = irGet(sink)
                     arguments[1] = irString(key)

@@ -15,7 +15,6 @@ import ru.hollowhorizon.hollowengine.common.data.Sync
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.*
 
 internal val ENTITY_SCENE_ROOT_ID: UUID = UUID(0L, 1L)
@@ -69,25 +68,11 @@ class HollowAttachments internal constructor(entity: Entity) {
 
     internal val sceneRevision: Int get() = syncRevision
 
-    internal val modelTransformOrNull: TrsTransformF?
-        get() = sceneObjectOrNull?.localTransform
-
-    internal fun setModelPose(pose: TrsTransformF?) {
-        val current = sceneObjectOrNull?.localTransform
-        if (pose == null || pose.hasIdentityPose()) {
-            current?.setIdentity()
-        } else if (!pose.hasSamePoseAs(current)) {
-            pose.copyValidatedPoseTo(TrsTransformF())?.let(sceneObject.localTransform::set)
-        }
-    }
-
     internal fun sceneBaseline() = sceneObjectOrNull?.let { sceneSync?.baseline(it) }
 
     internal fun takeModelSceneChange() = sceneObjectOrNull?.let { sceneSync?.drain(it) }
 
     internal fun savedScene() = sceneObjectOrNull?.let(SceneWorldData::write)
-
-    internal fun restoreScene(data: CompoundTag) = SceneWorldData.apply(sceneObject, data)
 
     internal fun transferScene() = sceneObjectOrNull?.let { root ->
         SceneTransfer(

@@ -27,12 +27,6 @@ object ServerModelAnimationMetadata {
     fun animationDuration(model: String, animation: String): Float? =
         model(model)?.animationsByName?.get(animation)?.duration
 
-    fun animationDurations(model: String): Map<String, Float> =
-        model(model)
-            ?.animationsByName
-            ?.mapValues { (_, animation) -> animation.duration }
-            .orEmpty()
-
     // Not computeIfAbsent: runBlocking on the server thread drains coroutines queued on that thread, one of them
     // may ask for the same model, and the re-entrant computeIfAbsent throws "Recursive update".
     fun model(model: String): Model? =

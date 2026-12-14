@@ -80,6 +80,15 @@ data class SchemaField(
 
 class SchemaBuilder internal constructor() {
     internal val fields = mutableListOf<SchemaField>()
+    internal var persistent = false
+        private set
+    internal var syncable = false
+        private set
+
+    fun component(persistent: Boolean, syncable: Boolean) {
+        this.persistent = persistent
+        this.syncable = syncable
+    }
 
     fun field(
         name: String, key: String, mutable: Boolean, serialized: Boolean, synced: Boolean,
@@ -94,14 +103,20 @@ inline fun <reified T> fieldCodec(): KSerializer<Any?> =
     ContextualTagModule.serializer(typeOf<T>())
 
 /** Per-class metadata. No global class-keyed registry keeps unloaded addon classes alive. */
-class ComponentSchema private constructor(val fields: List<SchemaField>) {
+class ComponentSchema private constructor(
+    val fields: List<SchemaField>,
+    retainComponent: Boolean,
+    syncComponent: Boolean,
+) {
     private val byKey = fields.filter { it.serialized }.associateBy { it.key }
     private val byName = fields.associateBy { it.name }
     val configuration = fields.filter { it.serialized }
-    val persistent = fields.filter { it.persistent }
-    internal val stateCodec by lazy { ComponentCodec<Any>("ComponentState", persistent) }
-    val synced = fields.filter { it.synced }.sortedBy { it.key }
-    internal val syncCodec by lazy { ComponentCodec<Any>("ComponentSync", synced) }
+    val persistentFields = fields.filter { it.persistent }
+    val syncedFields = fields.filter { it.synced }.sortedBy { it.key }
+    val persistent = retainComponent || persistentFields.isNotEmpty()
+    val syncable = syncComponent || syncedFields.isNotEmpty()
+    internal val stateCodec by lazy { ComponentCodec<Any>("ComponentState", persistentFields) }
+    internal val syncCodec by lazy { ComponentCodec<Any>("ComponentSync", syncedFields) }
 
     init {
         require(fields.distinctBy { it.key }.size == fields.size) { "Duplicate field key in $fields" }
@@ -135,15 +150,19 @@ class ComponentSchema private constructor(val fields: List<SchemaField>) {
             val slot = schemas.get(type)
             return slot.schema ?: synchronized(slot) {
                 slot.schema ?: run {
-                    val raw = SchemaBuilder().also(describe).fields
+                    val builder = SchemaBuilder().also(describe)
                     val propAnnotations = runCatching {
                         type.kotlin.memberProperties.associate { it.name to it.annotations }
                     }.getOrDefault(emptyMap())
-                    val enriched = raw.map { field ->
+                    val enriched = builder.fields.map { field ->
                         val anns = propAnnotations[field.name].orEmpty()
                         if (anns.isEmpty()) field else field.copy(annotations = anns)
                     }
-                    ComponentSchema(enriched)
+                    ComponentSchema(
+                        enriched,
+                        builder.persistent || CustomPersistence::class.java.isAssignableFrom(type),
+                        builder.syncable,
+                    )
                 }.also {
                     slot.schema = it
                 }

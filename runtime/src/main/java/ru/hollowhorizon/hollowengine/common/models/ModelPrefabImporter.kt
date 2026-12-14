@@ -110,11 +110,6 @@ object ModelPrefabImporter {
         caches.getValue(side).entries.remove(location)
     }
 
-    internal fun isCachedModelStale(location: ResourceLocation, current: Model?): Boolean {
-        val cached = caches.getValue(LogicalSide.CLIENT).entries[location] ?: return false
-        return cached.modelIdentity !== current
-    }
-
     fun getOrImport(location: ResourceLocation, side: LogicalSide = LogicalSide.SERVER): ScenePrefab? {
         if (!isModelAsset(location)) return null
 
