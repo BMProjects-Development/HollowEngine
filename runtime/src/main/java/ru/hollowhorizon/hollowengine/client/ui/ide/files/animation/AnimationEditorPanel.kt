@@ -116,9 +116,9 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
     LaunchedEffect(state.selectedPath, state.selectedComponent, document.revision) {
         if (state.selectedPath.isEmpty() && state.selectedComponent == null && state.sceneLane != null) return@LaunchedEffect
         val path = state.selectedPath
-        val components = session.componentEntries().filter { it.key.path == path }.map { it.key }
+        val components = session.componentEntries(path).map { it.key }
         val activeComponent = state.selectedComponent?.takeIf { key -> components.any { it == key } }
-        session.select(path, components, selectedComponent = activeComponent)
+        session.listing.select(path, components, selectedComponent = activeComponent)
     }
 
     val bones = remember(model, document.revision) {
@@ -161,7 +161,6 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
         TimelineTarget(
             id = "anim-${file.path}",
             controller = session.timeline,
-            refresh = if (readOnly) ({}) else session::commit,
             recordable = !readOnly,
             readOnly = readOnly,
         )
@@ -648,7 +647,7 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String):
 
     fun pickLane(id: String, lane: SegmentLane) {
         state.sceneLane = id
-        session.selectLane(lane)
+        session.listing.selectLane(lane)
     }
 
     return SceneTarget(
@@ -692,7 +691,7 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String):
                                 animationText("remove_attachment"),
                                 mark = UiMenuParts.icon(PartIcons.REMOVE),
                             ) {
-                                session.removeComponent(entry.key)
+                                session.attachments.removeComponent(entry.key)
                                 if (state.selectedComponent == entry.key) state.select(entry.key.path, null)
                             },
                         )

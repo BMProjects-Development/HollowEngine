@@ -346,11 +346,11 @@ class AnimationNlaClipsTest {
         assertEquals("NPC_Guard", npcGroup.nameState)
         assertTrue(npcGroup.properties.any { it.id.startsWith("bone|NPC_Guard#1|") || it.id.startsWith("bone|NPC_Guard|") })
 
-        session.activeScope = "clips"
+        session.listing.activeScope = "clips"
         assertTrue(npcGroup.lanes.first().isListed)
         assertTrue(npcGroup.properties.none { it.isListed })
 
-        session.activeScope = "bones"
+        session.listing.activeScope = "bones"
         assertFalse(npcGroup.lanes.first().isListed)
         assertTrue(npcGroup.properties.any { it.isListed })
     }
@@ -510,7 +510,7 @@ class AnimationNlaClipsTest {
 
         session.playback.eventLane.isListed = true
         session.playback.sectionLane.isListed = true
-        session.hideUnselected()
+        session.listing.hideUnselected()
         assertFalse(session.clips.rootLane.isListed)
         assertFalse(session.playback.eventLane.isListed)
         assertFalse(session.playback.sectionLane.isListed)

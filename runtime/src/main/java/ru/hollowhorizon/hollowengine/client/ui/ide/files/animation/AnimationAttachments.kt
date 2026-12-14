@@ -1,0 +1,227 @@
+package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
+
+import ru.hollowhorizon.hollowengine.client.history.UndoLabel
+import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
+import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
+import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
+import ru.hollowhorizon.hollowengine.common.animation.*
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
+import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.models.IkChain
+import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.sounds.Sound
+import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
+import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
+import java.util.*
+
+internal data class AnimationComponentKey(
+    val path: List<String>,
+    val id: UUID,
+) {
+    fun boneName(): String? = path.lastOrNull()
+
+    fun matches(track: PropertyAnimationTrack) = track.componentKey() == this
+
+    fun storageKey(): String = "${path.trackPath()}|$id"
+}
+
+internal data class AnimationComponentEntry(
+    val key: AnimationComponentKey,
+    val spec: Any,
+    val enabled: Boolean,
+    val owned: Boolean,
+)
+
+private fun AnimationSceneOp.componentKey(): AnimationComponentKey? =
+    (op as? PrefabOp.SetComponent)?.let { AnimationComponentKey(it.path, it.id) }
+
+/** The authored component operations, their visible windows and the fallback scene components. */
+internal class AnimationAttachments(
+    private val document: HollowIdeAnimationDocument,
+    private val onPick: (AnimationPick?) -> Unit,
+    private val onRemoved: (AnimationComponentKey) -> Unit,
+) {
+    private val animation get() = document.animation
+    private val windows = linkedMapOf<AnimationComponentKey, SegmentLane>()
+    val lanes get() = windows.values
+
+    fun clearLanes() = windows.clear()
+
+    fun ownedSceneOp(key: AnimationComponentKey) = animation.sceneOps.firstOrNull { it.componentKey() == key }
+
+    private fun ownedEntry(op: PrefabOp.SetComponent, root: SceneObject?): AnimationComponentEntry? {
+        val value = if (root != null) SceneComponentData.readPrefabResolvingSelf(op.component, root)
+        else runCatching { SceneComponentData.readPrefab(op.component) }.getOrNull()
+        if (value == null || SceneComponentData.isUnknown(value.data)) return null
+        return AnimationComponentEntry(AnimationComponentKey(op.path, op.id), value.data, value.enabled, owned = true)
+    }
+
+    private fun liveEntry(key: AnimationComponentKey, node: SceneObject): AnimationComponentEntry? {
+        val spec = node.component(key.id) ?: return null
+        val descriptor = ComponentRegistry.ofOrNull(spec::class)?.codec?.descriptor
+        if (descriptor != null && ComponentLabels.isHidden(descriptor)) return null
+        return AnimationComponentEntry(key, spec, node.componentEnabled(key.id), owned = false)
+    }
+
+    fun entry(key: AnimationComponentKey, root: SceneObject?): AnimationComponentEntry? {
+        val owned = ownedSceneOp(key)?.op as? PrefabOp.SetComponent
+        if (owned != null) return ownedEntry(owned, root)
+        return root?.resolveRelative(key.path)?.let { liveEntry(key, it) }
+    }
+
+    fun entries(root: SceneObject?, path: List<String>? = null): List<AnimationComponentEntry> = buildList {
+        val owned = hashSetOf<AnimationComponentKey>()
+        for (sceneOp in animation.sceneOps) {
+            val op = sceneOp.op as? PrefabOp.SetComponent ?: continue
+            if (path != null && path != op.path) continue
+            if (owned.add(AnimationComponentKey(op.path, op.id))) ownedEntry(op, root)?.let(::add)
+        }
+        fun visit(node: SceneObject, current: List<String>) {
+            if (node.isRemoved) return
+            for (id in node.components.keys) {
+                val key = AnimationComponentKey(current, id)
+                if (key !in owned) liveEntry(key, node)?.let(::add)
+            }
+            if (path == null) for (child in node.children) visit(child, current + child.name)
+        }
+        if (path == null) root?.let { visit(it, emptyList()) }
+        else root?.resolveRelative(path)?.let { visit(it, path) }
+    }
+
+    fun write(
+        key: AnimationComponentKey, spec: Any, enabled: Boolean,
+        mergeKey: String? = null, label: UndoLabel? = null,
+    ): Boolean {
+        val encoded = SceneComponentData.encode(spec, enabled) ?: return false
+        document.edit(mergeKey, label = label) { asset ->
+            val op = PrefabOp.SetComponent(key.path, key.id, encoded)
+            var found = false
+            val ops = asset.sceneOps.map { current ->
+                if (current.componentKey() != key) current else {
+                    found = true
+                    current.copy(op = op)
+                }
+            }
+            asset.copy(sceneOps = if (found) ops else ops + AnimationSceneOp(op))
+        }
+        return true
+    }
+
+    fun removeComponent(key: AnimationComponentKey) {
+        document.edit(label = UndoLabel(animationKey("remove_attachment"))) { asset ->
+            asset.copy(
+                sceneOps = asset.sceneOps.filterNot { it.componentKey() == key },
+                properties = asset.properties.filterNot(key::matches),
+            )
+        }
+        onRemoved(key)
+    }
+
+    fun refresh(specOf: (AnimationComponentKey) -> Any?) {
+        for (sceneOp in animation.sceneOps) {
+            val key = sceneOp.componentKey() ?: continue
+            val lane = windows[key] ?: continue
+            val spec = specOf(key) ?: continue
+            val label = componentLabel(spec)
+            val color = windowColor(spec)
+            lane.segments.clear()
+            sceneOp.windows.forEachIndexed { index, window ->
+                val end = window.end ?: animation.duration
+                lane.segments += TimelineSegment(
+                    id = "$INDEXED$index", start = window.start, length = (end - window.start).coerceAtLeast(0f),
+                    label = label, color = color,
+                )
+            }
+        }
+    }
+
+    fun windowLane(key: AnimationComponentKey) =
+        SegmentLane("window-${key.storageKey()}", animationText("lane_window"), exclusive = true).also { lane ->
+            lane.onEdit = { segment ->
+                segment.index()?.let { index ->
+                    editWindow(key, index) { AnimationWindow(segment.start, segment.end.openEnded()) }
+                }
+            }
+            lane.onSelect = { segment -> onPick(segment?.let { AnimationPick.Component(key) }) }
+            lane.menu = { time, segment -> windowMenu(key, time, segment) }
+            windows[key] = lane
+        }
+
+    private fun windowMenu(key: AnimationComponentKey, time: Float, segment: TimelineSegment?): List<UiDropdownItem> {
+        val index = segment?.index()
+        val sceneOp = ownedSceneOp(key) ?: return emptyList()
+        return buildList {
+            if (index == null) {
+                add(UiDropdownItem(animationText("add_window")) { addWindow(key, time) })
+            } else {
+                add(
+                    UiDropdownItem(animationText("split_window")) {
+                        editSceneOp(key) { owned ->
+                            val window = owned.windows.getOrNull(index) ?: return@editSceneOp owned
+                            val next = owned.windows.toMutableList()
+                            next[index] = AnimationWindow(window.start, time)
+                            next.add(index + 1, AnimationWindow(time, window.end))
+                            owned.copy(windows = next)
+                        }
+                    },
+                )
+                add(
+                    UiDropdownItem(animationText("remove_window"), enabled = sceneOp.windows.size > 1) {
+                        editSceneOp(key) { owned ->
+                            owned.copy(windows = owned.windows.filterIndexed { at, _ -> at != index })
+                        }
+                    },
+                )
+            }
+            add(
+                UiDropdownItem(animationText("remove_attachment"), separatorBefore = true) {
+                    removeComponent(key)
+                },
+            )
+        }
+    }
+
+    /** Hangs the component at [key] once more, from [time] for a short while. */
+    fun addWindow(key: AnimationComponentKey, time: Float) = editSceneOp(key) { owned ->
+        val end = (time + NEW_WINDOW).coerceAtMost(animation.duration)
+        owned.copy(windows = (owned.windows + AnimationWindow(time, end.openEnded())).sortedBy { it.start })
+    }
+
+    fun editWindow(key: AnimationComponentKey, index: Int, change: (AnimationWindow) -> AnimationWindow) =
+        editSceneOp(key) { owned ->
+            owned.copy(windows = owned.windows.mapIndexed { at, window -> if (at == index) change(window) else window })
+        }
+
+    private fun editSceneOp(key: AnimationComponentKey, change: (AnimationSceneOp) -> AnimationSceneOp) {
+        document.edit(label = UndoLabel(animationKey("edit_window"))) { anim ->
+            anim.copy(sceneOps = anim.sceneOps.map { sceneOp ->
+                if (sceneOp.componentKey() == key) change(sceneOp) else sceneOp
+            })
+        }
+    }
+
+    /** The end of a stretch, or none when it runs to the end of the animation. */
+    private fun Float.openEnded(): Float? = takeIf { it < animation.duration - EPSILON }
+
+    private fun TimelineSegment.index(): Int? = id.removePrefix(INDEXED).toIntOrNull()
+
+    private fun windowColor(spec: Any): Color = when (spec) {
+        is VfxNodeSpec -> Color("FF8A3D")
+        is Sound -> Color("70BCD8")
+        is Decal -> Color("C77DDB")
+        is Collider -> Color("E05A5A")
+        is ChildOf -> Color("E6A94F")
+        is IkChain -> Color("4FD1FF")
+        is UiPanel -> Color("5FB3E6")
+        else -> EventColor
+    }
+
+    private companion object {
+        const val INDEXED = "at-"
+        const val NEW_WINDOW = 0.5f
+        val EventColor = Color("E06C75")
+    }
+}

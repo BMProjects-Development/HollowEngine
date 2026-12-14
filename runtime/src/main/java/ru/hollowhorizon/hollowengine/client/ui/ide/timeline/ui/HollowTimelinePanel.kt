@@ -421,8 +421,7 @@ private fun WorkAreaHandle(controller: TimelineController, pxPerSec: Float, refr
             .onDrag { event ->
                 val raw = (dragStartEnd + timelineTimeDelta(event.dragTotalX, pxPerSec)).coerceAtLeast(0.1f)
                 val next = snapTimelineTime(raw).coerceAtLeast(0.1f)
-                controller.workAreaEnd = if (event.modifiers == 0) round(next * 100f) / 100f else next
-                if (controller.currentTime > controller.workAreaEnd) controller.applyCurrentTime(0f)
+                controller.resizeWorkArea(if (event.modifiers == 0) round(next * 100f) / 100f else next)
                 controller.isWorkAreaSelected = true
                 event.consume()
                 refresh()

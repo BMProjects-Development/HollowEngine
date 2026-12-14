@@ -1,0 +1,220 @@
+package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineLang
+import ru.hollowhorizon.hollowengine.common.animation.*
+import ru.hollowhorizon.hollowengine.common.scene.*
+
+internal class AnimationTrackListing(
+    private val timeline: TimelineController,
+    private val clips: AnimationClipLanes,
+    private val tracks: AnimationTimelineTracks,
+) : TrackListing {
+    private val groupKeys get() = tracks.groupKeys
+    private val hidden = mutableSetOf<String>()
+    private val pinned = mutableSetOf<String>()
+    private val touchedBones = linkedMapOf<String, SceneAddress>()
+    private val touched = mutableSetOf<String>()
+
+    /** What is selected in the scene now, as group keys, or the key of a lane picked there. */
+    private var selection: Set<String> = emptySet()
+    private var pickedGroup: String? = null
+    private var onlySelectedState by mutableStateOf(false)
+    private var activeScopeState by mutableStateOf(TrackListing.ALL_SCOPE)
+    private var showAllActive = false
+
+    override val scopes: List<TrackScopeOption> = listOf(
+        TrackScopeOption(TrackListing.ALL_SCOPE, TimelineLang.TRACKS_SCOPE_ALL),
+        TrackScopeOption(SCOPE_CLIPS, TimelineLang.TRACKS_SCOPE_CLIPS),
+        TrackScopeOption(SCOPE_BONES, TimelineLang.TRACKS_SCOPE_BONES),
+        TrackScopeOption(SCOPE_COMPONENTS, TimelineLang.TRACKS_SCOPE_COMPONENTS),
+    )
+
+    override var activeScope: String
+        get() = activeScopeState
+        set(value) {
+            activeScopeState = value
+            applyListing()
+        }
+
+    override var onlySelected: Boolean
+        get() = onlySelectedState
+        set(value) {
+            if (value) showAllActive = false
+            onlySelectedState = value
+            applyListing()
+        }
+
+    init {
+        timeline.listing = this
+        timeline.onHideProperty = { property ->
+            pinned -= property.id
+            hidden += property.id
+            applyListing()
+        }
+        timeline.onHideGroup = { group ->
+            close(group)
+            applyListing()
+        }
+        timeline.onHideLane = { lane -> lane.isListed = false }
+    }
+
+    fun pin(id: String) {
+        pinned += id
+        hidden -= id
+    }
+
+    fun unpin(id: String) {
+        pinned -= id
+    }
+
+    fun reload(entries: List<AnimationComponentEntry>) {
+        val addresses = if (showAllActive) touchedBones.values + sceneBones() else touchedBones.values
+        tracks.load(entries, addresses)
+        applyListing()
+    }
+
+    /** Opens [lane], picked in the scene in place of a bone, as what is selected now. */
+    fun selectLane(lane: SegmentLane) {
+        pickedGroup = null
+        selection = setOf(laneKey(lane))
+        lane.isListed = true
+        applyListing()
+    }
+
+    /** Opens the rows of what is selected in the scene: [path], or the root, and [components] on it. */
+    fun select(
+        path: List<String>,
+        components: Collection<AnimationComponentKey>,
+        selectedComponent: AnimationComponentKey? = null,
+    ) {
+        val nodeAddress = path.takeIf { it.isNotEmpty() }?.let { tracks.addressFor(it) }
+        pickedGroup = selectedComponent?.let(::componentKey) ?: nodeAddress?.let(::boneKey)
+        selection = buildSet {
+            nodeAddress?.let { add(boneKey(it)) }
+            components.forEach { add(componentKey(it)) }
+        }
+        nodeAddress?.let { rememberBone(it) }
+        components.forEach { remember(componentKey(it)) }
+        applyListing()
+    }
+
+    private fun sceneBones() = buildList {
+        fun collectBones(parent: SceneObject, path: List<String>) {
+            for (child in parent.children) {
+                if (child.isRemoved) continue
+                val childPath = path + child.name
+                add(tracks.addressFor(childPath))
+                collectBones(child, childPath)
+            }
+        }
+        clips.currentSceneRoot()?.let { collectBones(it, emptyList()) }
+    }
+
+    override fun showAll() {
+        sceneBones().forEach { tracks.addBone(it) }
+        showAllActive = true
+        activeScopeState = TrackListing.ALL_SCOPE
+        hidden.clear()
+        timeline.lanes.forEach { it.isListed = true }
+        timeline.relistChannels()
+        onlySelected = false
+    }
+
+    override fun hideUnselected() {
+        showAllActive = false
+        fun closeUnselected(group: TrackGroup) {
+            group.children.forEach(::closeUnselected)
+            if (groupKeys[group]?.let { it !in selection } == true) {
+                close(group)
+            }
+        }
+        timeline.groups.forEach(::closeUnselected)
+        timeline.lanes.filter { laneKey(it) !in selection }.forEach { it.isListed = false }
+        applyListing()
+    }
+
+    /** Takes the rows of [group] off the list, keys and all, until the author picks it again. */
+    private fun close(group: TrackGroup) {
+        groupKeys[group]?.let {
+            touched.remove(it)
+            touchedBones.remove(it)
+        }
+        group.properties.forEach { property ->
+            pinned -= property.id
+            hidden += property.id
+        }
+    }
+
+    fun touchComponent(key: AnimationComponentKey) {
+        if (remember(componentKey(key))) applyListing()
+    }
+
+    fun touchBone(address: SceneAddress) {
+        if (rememberBone(address)) applyListing()
+    }
+
+    private fun rememberBone(address: SceneAddress): Boolean {
+        touchedBones[boneKey(address)] = address
+        tracks.addBone(address)
+        return remember(boneKey(address))
+    }
+
+    private fun remember(key: String): Boolean {
+        var changed = touched.add(key)
+        if (hidden.isEmpty()) return changed
+        val group = groupKeys.entries.firstOrNull { it.value == key }?.key ?: return changed
+        for (property in group.properties) if (hidden.remove(property.id)) changed = true
+        return changed
+    }
+
+    fun applyListing() {
+        val clipsVisibleByScope = activeScopeState == TrackListing.ALL_SCOPE || activeScopeState == SCOPE_CLIPS
+        timeline.groups.forEach(::applyListing)
+        timeline.lanes.forEach { lane ->
+            lane.isFiltered = !clipsVisibleByScope || (onlySelectedState && laneKey(lane) !in selection)
+        }
+    }
+
+    private fun applyListing(group: TrackGroup) {
+        group.isSelected = pickedGroup != null && groupKeys[group] == pickedGroup
+        group.children.forEach(::applyListing)
+        val key = groupKeys[group]
+        val propertiesMatchScope = when (activeScopeState) {
+            SCOPE_CLIPS -> key == CLIP_WEIGHTS_GROUP_KEY
+            SCOPE_BONES -> key != null && key.startsWith(BONE)
+            SCOPE_COMPONENTS -> key != null && key.startsWith(FIELD)
+            else -> true
+        }
+        val selectionAllows = key == null || key == CLIP_WEIGHTS_GROUP_KEY || !onlySelectedState || key in selection
+        val isTouched = key != null && (key in touched || key == CLIP_WEIGHTS_GROUP_KEY)
+        val showGroup = showAllActive || group.isSelected || (!onlySelectedState && isTouched)
+        for (property in group.properties) {
+            property.isListed = propertiesMatchScope && selectionAllows && property.id !in hidden &&
+                (showGroup || property.id in pinned || property.isKeyed())
+        }
+        group.isListed = false
+        group.lanes.forEach { lane ->
+            lane.isListed = if (clips.isObjectClipLane(lane)) {
+                val scopeAllowsClips = activeScopeState == TrackListing.ALL_SCOPE || activeScopeState == SCOPE_CLIPS
+                scopeAllowsClips && selectionAllows
+            } else {
+                val scopeAllowsWindows =
+                    activeScopeState == TrackListing.ALL_SCOPE || activeScopeState == SCOPE_COMPONENTS
+                scopeAllowsWindows && selectionAllows && (showAllActive || (key != null && key in touched))
+            }
+        }
+    }
+
+    private fun laneKey(lane: SegmentLane) = "$LANE${lane.id}"
+
+    private companion object {
+        private const val SCOPE_CLIPS = "clips"
+        private const val SCOPE_BONES = "bones"
+        private const val SCOPE_COMPONENTS = "components"
+        private const val LANE = "lane|"
+    }
+}

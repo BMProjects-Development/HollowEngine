@@ -210,8 +210,7 @@ private fun applyTangent(
 private fun WorkAreaSection(controller: TimelineController, refresh: () -> Unit) {
     Section(TimelineLang.WORK_AREA.lang) {
         NumberRow(TimelineLang.END.lang, controller.workAreaEnd, min = 0.1f, max = Float.POSITIVE_INFINITY) { time ->
-            controller.workAreaEnd = snapTimelineTime(time).coerceAtLeast(0.1f)
-            if (controller.currentTime > controller.workAreaEnd) controller.applyCurrentTime(0f)
+            controller.resizeWorkArea(snapTimelineTime(time).coerceAtLeast(0.1f))
             refresh()
         }
     }

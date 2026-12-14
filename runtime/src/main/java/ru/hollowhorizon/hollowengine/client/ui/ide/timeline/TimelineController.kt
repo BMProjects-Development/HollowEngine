@@ -210,6 +210,13 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         allProperties().forEach { it.update(currentTime) }
     }
 
+    internal fun resizeWorkArea(end: Float) {
+        if (end == workAreaEnd) return
+        workAreaEnd = end
+        if (currentTime > end) applyCurrentTime(0f)
+        notifyKeysChanged()
+    }
+
     fun applyCurrentTime(time: Float) {
         currentTime = time.coerceIn(0f, workAreaEnd)
         onTimeChanged?.invoke()
@@ -537,13 +544,17 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     fun addKeyframes(property: AnimProperty<*>, time: Float, values: FloatArray? = null): List<Keyframe> {
         if (isLocked(property)) return emptyList()
         return edited(TimelineEdits.ADD_KEY) {
-            property.curves.mapIndexed { channel, curve ->
-                val current = curve.valueAt(time, defaultChannel(property, channel))
-                val value = values?.getOrNull(channel)?.let { curve.spec.unwrap(it, current) } ?: current
-                setKey(curve, time, value, selectKey = false)
-            }.also { select(it, additive = false) }
+            insertKeys(property, time, values).also { select(it, additive = false) }
         }
     }
+
+    /** Inserts one property's channels inside a caller-owned edit, without changing the selection. */
+    internal fun insertKeys(property: AnimProperty<*>, time: Float, values: FloatArray?): List<Keyframe> =
+        property.curves.mapIndexed { channel, curve ->
+            val current = curve.valueAt(time, defaultChannel(property, channel))
+            val value = values?.getOrNull(channel)?.let { curve.spec.unwrap(it, current) } ?: current
+            setKey(curve, time, value, selectKey = false)
+        }
 
     /**
      * Keys [values] (channel to value) of [property] at the playhead, the way auto-keying records an

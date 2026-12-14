@@ -194,7 +194,7 @@ private fun BoneFields(state: AnimationEditorState, path: List<String>) {
 @Composable
 private fun NodeComponentsSection(state: AnimationEditorState, path: List<String>) {
     val session = state.session
-    val entries = session.componentEntries().filter { it.key.path == path }
+    val entries = session.componentEntries(path)
     val node = state.nodeAt(path)
     Column(tags = listOf("insp-body")) {
         entries.forEach { entry ->
@@ -304,7 +304,7 @@ private fun ComponentEditorBody(state: AnimationEditorState, entry: AnimationCom
     }
     if (entry.owned) {
         InspectorButton(animationText("remove_attachment"), tags = listOf("danger")) {
-            session.removeComponent(key)
+            session.attachments.removeComponent(key)
             if (state.selectedComponent == key) state.select(key.path, null)
             if ((state.pick as? AnimationPick.Component)?.key == key) state.pick = null
         }
@@ -317,7 +317,7 @@ private fun ComponentWindowsHeader(state: AnimationEditorState, key: AnimationCo
         FieldLabel(animationText("model_attachment"), animationText("model_attachment_hint"))
         return
     }
-    val sceneOp = state.session.ownedSceneOp(key) ?: return
+    val sceneOp = state.session.attachments.ownedSceneOp(key) ?: return
     val duration = state.document.animation.duration
     val session = state.session
     FieldLabel(animationText("windows"), animationText("windows_hint"))
@@ -330,7 +330,7 @@ private fun ComponentWindowsHeader(state: AnimationEditorState, key: AnimationCo
                     id = "window-${key.id}-$index-start",
                     min = 0f,
                 ) { value ->
-                    session.editWindow(key, index) { it.copy(start = value) }
+                    session.attachments.editWindow(key, index) { it.copy(start = value) }
                 }
                 NumberRow(
                     animationText("window_end"),
@@ -338,13 +338,13 @@ private fun ComponentWindowsHeader(state: AnimationEditorState, key: AnimationCo
                     id = "window-${key.id}-$index-end",
                     min = 0f,
                 ) { value ->
-                    session.editWindow(key, index) { it.copy(end = value.takeIf { end -> end < duration }) }
+                    session.attachments.editWindow(key, index) { it.copy(end = value.takeIf { end -> end < duration }) }
                 }
             }
         }
     }
     InspectorButton(animationText("add_window")) {
-        session.addWindow(key, session.timeline.currentTime)
+        session.attachments.addWindow(key, session.timeline.currentTime)
     }
 }
 
