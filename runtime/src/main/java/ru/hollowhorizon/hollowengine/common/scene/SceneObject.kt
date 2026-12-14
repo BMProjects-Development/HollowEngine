@@ -219,9 +219,11 @@ class SceneObject internal constructor(
             ancestor = ancestor.parent
         }
         requireUniqueName(newParent.children, name)
+        val previousRoot = placementRoot()
         checkNotNull(physicalParent).forgetChild(this)
         physicalParent = newParent
         parent = newParent
+        scene.extensionOrNull<SceneWorldState>()?.moved(this, previousRoot)
         newParent.addChild(this)
         worldTransformCache.markChanged()
         val failures = SceneFailures()
@@ -297,8 +299,13 @@ class SceneObject internal constructor(
     override fun detach(id: UUID): Boolean = detachInternal(id, recordDefaultRemoval = true)
 
     internal fun detachInternal(id: UUID, recordDefaultRemoval: Boolean): Boolean {
+        val value = component(id) ?: return false
         if (componentState?.remove(id) != true) return false
-        if (recordDefaultRemoval) recordDefaultRemovalOnDetach(id)
+        if (recordDefaultRemoval) {
+            recordDefaultRemovalOnDetach(id)
+            val type = ComponentRegistry.idFor(value::class)?.toString() ?: SceneComponentData.unknownTypeId(value)
+            if (type != null) scene.extensionOrNull<SceneWorldState>()?.removed(this, id, type)
+        }
         return true
     }
 

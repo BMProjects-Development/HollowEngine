@@ -8,6 +8,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.HexFormat
+import java.util.UUID
 
 internal var SceneObject.worldVariant: SceneWorldVariant?
     get() = scene.extensionOrNull<SceneWorldState>()?.variants?.get(this)
@@ -20,6 +21,16 @@ internal var SceneObject.worldVariant: SceneWorldVariant?
 internal class SceneWorldVariant private constructor(val id: String, val document: ScenePrefab?) {
     internal val nodes: Set<List<String>> =
         document?.ops.orEmpty().mapNotNullTo(hashSetOf()) { (it as? PrefabOp.AddNode)?.let { op -> op.parent + op.name } }
+
+    private val components = buildMap<Pair<List<String>, UUID>, Boolean> {
+        for (op in document?.ops.orEmpty()) when (op) {
+            is PrefabOp.SetComponent -> if (!op.component.getBoolean("patch")) put(op.path to op.id, true)
+            is PrefabOp.RemoveComponent -> put(op.path to op.id, false)
+            else -> Unit
+        }
+    }
+
+    fun componentPresence(path: List<String>, id: UUID): Boolean? = components[path to id]
 
     fun mount(root: SceneObject) {
         val prefab = document ?: return

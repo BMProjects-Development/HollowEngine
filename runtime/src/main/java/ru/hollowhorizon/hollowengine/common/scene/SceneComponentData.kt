@@ -90,7 +90,7 @@ internal object SceneComponentData {
                 codec.restore(current, data)
                 if (owner.componentEnabled(id) != default.enabled) owner.setComponentEnabled(id, default.enabled)
                 owner.componentSet.entry(id)?.let {
-                    owner.scene.extensionOrNull<SceneSyncProjection>()?.received(it, data.allKeys, structural = true)
+                    owner.scene.extensionOrNull<SceneProjection>()?.received(it, data.allKeys, structural = true)
                 }
             } else if (current == null || !owner.isUnchangedDefault(id, current)) {
                 put(owner, id, Value(if (value is Component) value.cloneConfig() else value, default.enabled))
@@ -124,7 +124,7 @@ internal object SceneComponentData {
                 owner.attach(component, id, enabled)
             } else if (owner.componentEnabled(id) != enabled) owner.setComponentEnabled(id, enabled)
             if (syncOnly && owner is SceneObject) owner.componentSet.entry(id)?.let {
-                owner.scene.extensionOrNull<SceneSyncProjection>()?.received(it, data.allKeys, structural = true)
+                owner.scene.extensionOrNull<SceneProjection>()?.received(it, data.allKeys, structural = true)
             }
             if (section != null) owner.scene.extensionOrNull<ComponentLoad>()?.restore(component, section)
         }
@@ -200,10 +200,11 @@ internal object SceneComponentData {
 
     fun network(
         node: SceneObject, id: UUID,
-        projection: SceneSyncProjection? = node.scene.extensionOrNull(),
+        projection: SceneProjection? = node.scene.extensionOrNull(),
     ): CompoundTag? {
         if (node.isLocal(id)) return null
         val entry = node.componentSet.entry(id) ?: return null
+        if (projection?.includes(entry) == false) return null
         return encode(entry.data, projection?.enabled(entry) ?: entry.enabled, ComponentProjection.NETWORK, projection?.fields(entry))
     }
 

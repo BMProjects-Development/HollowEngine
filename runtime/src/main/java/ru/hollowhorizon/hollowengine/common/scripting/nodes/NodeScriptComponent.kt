@@ -260,9 +260,9 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
         val latest = savedState
         if (latest.allKeys.any { latest.get(it) !is CompoundTag || !latest.getCompound(it).isEmpty }) {
             for (key in latest.allKeys) latest.get(key)?.let { tag.put(key, it.copy()) }
-            val scriptPath = canonicalPath.ifBlank { normalizePath(path) }
-            if (scriptPath.isNotBlank()) tag.putString(SCRIPT_PATH_KEY, scriptPath)
         }
+        val scriptPath = canonicalPath.ifBlank { normalizePath(path) }
+        if (scriptPath.isNotBlank()) tag.putString(SCRIPT_PATH_KEY, scriptPath)
     }
 
     override fun onLoad(tag: CompoundTag) {
@@ -272,6 +272,7 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
             HollowEngine.LOGGER.warn("Ignoring incompatible node script state for '{}' (saved '{}')", currentPath, savedPath)
             return
         }
+        if (currentPath.isBlank() && savedPath.isNotBlank()) path = savedPath
         savedState = tag.copy().apply { remove(SCRIPT_PATH_KEY) }
     }
 

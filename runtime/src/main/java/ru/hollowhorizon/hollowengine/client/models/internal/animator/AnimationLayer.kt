@@ -81,6 +81,11 @@ class PoseTarget(
 
     fun isNodeAnimated(index: Int): Boolean = index >= 0 && animatedNodes.get(index)
 
+    internal fun animatedRestPose(node: SceneObject): TrsTransformF? {
+        val index = nodeIndex(node) ?: return null
+        return if (isNodeAnimated(index)) initialPoses[node] ?: node.baseTransform() else null
+    }
+
     internal fun collectRestPoses(into: MutableMap<SceneObject, TrsTransformF>) {
         var index = animatedNodes.nextSetBit(0)
         while (index >= 0) {

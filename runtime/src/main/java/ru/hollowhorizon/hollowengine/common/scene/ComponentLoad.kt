@@ -7,7 +7,10 @@ internal fun Scene.loadComponents(block: () -> Unit) {
     if (!context.runsLifecycles || extensionOrNull<ComponentLoad>() != null) return block()
     val batch = ComponentLoad()
     try {
-        withExtension(batch, block)
+        withExtension(batch) {
+            block()
+            batch.prepare(this)
+        }
         batch.finish(this)
     } catch (failure: Throwable) {
         batch.abort(failure)
@@ -18,6 +21,17 @@ internal fun Scene.loadComponents(block: () -> Unit) {
 internal class ComponentLoad {
     private val pending = linkedSetOf<ComponentEntry>()
     private val sections = linkedMapOf<Component, CompoundTag>()
+
+    private val placements = linkedSetOf<SceneObject>()
+
+    fun restoreWorld(root: SceneObject) {
+        placements.add(root)
+    }
+
+    fun prepare(scene: Scene) {
+        val state = scene.extensionOrNull<SceneWorldState>() ?: return
+        for (root in placements) state.restore(root, this)
+    }
 
     fun stage(entry: ComponentEntry) {
         pending.add(entry)
@@ -30,9 +44,6 @@ internal class ComponentLoad {
 
     fun finish(scene: Scene) {
         if (pending.isEmpty() && sections.isEmpty()) return
-        scene.extensionOrNull<SceneWorldState>()?.let { state ->
-            for (entry in pending) if (entry.store.contains(entry)) state.restore(entry, this)
-        }
         scene.mutate {
             for ((component, tag) in sections) {
                 if (component.owner.component(component.componentId) === component) component.loadSection(tag)

@@ -35,6 +35,7 @@ internal class SchemaIrGeneration : IrGenerationExtension {
         val access = finder.findClass(ClassId.topLevel(FqName("$API.schema.GeneratedAccess"))) ?: return
         val configAccess = finder.findClass(ClassId.topLevel(FqName("$API.schema.GeneratedComponentConfig")))!!
         val dataAccess = finder.findClass(ClassId.topLevel(FqName("$API.schema.GeneratedData")))!!
+        val persistence = finder.findClass(ClassId.topLevel(FqName("$API.schema.CustomPersistence")))
         val sceneAddressType = finder.findClass(ClassId.topLevel(FqName("ru.hollowhorizon.hollowengine.common.scene.SceneAddress")))
             ?.owner?.defaultType?.makeNullable()
         val generator = AccessGenerator(pluginContext, access.owner, configAccess.owner, dataAccess.owner, sceneAddressType)
@@ -43,6 +44,11 @@ internal class SchemaIrGeneration : IrGenerationExtension {
             override fun visitElement(element: IrElement) = element.acceptChildrenVoid(this)
 
             override fun visitClass(declaration: IrClass) {
+                if (persistence != null && declaration.functions.any { !it.isFakeOverride && it.overridesPersistenceHook() } &&
+                    declaration.superTypes.none { it.classOrNull == persistence }
+                ) {
+                    declaration.superTypes += persistence.defaultType
+                }
                 val marked = markers.any { declaration.hasAnnotation(it) }
                 if (declaration.kind == ClassKind.CLASS && (declaration.isNodeScript() ||
                         marked && (declaration.isData || declaration.isComponent()))) {
@@ -54,6 +60,14 @@ internal class SchemaIrGeneration : IrGenerationExtension {
         val fields = classes.flatMap { it.fields }.filterNot { it.isRef }.associateBy { it.field.symbol }
         generator.lowerFields(moduleFragment, fields)
         classes.forEach(generator::generate)
+    }
+}
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun IrSimpleFunction.overridesPersistenceHook(): Boolean {
+    if (name.asString() != "onSave" && name.asString() != "onLoad") return false
+    return overriddenSymbols.any {
+        it.owner.parentAsClass.fqNameWhenAvailable?.asString() == COMPONENT_FQ || it.owner.overridesPersistenceHook()
     }
 }
 
