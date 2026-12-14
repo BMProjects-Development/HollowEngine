@@ -173,7 +173,7 @@ data class WorldRegistryDiff(
             append(ids.joinToString(", "))
         }
         append(
-            "\nAction: Restore the addon(s) providing these types before saving permanent changes. " + "Missing entries remain recorded in hollowengine/registry-snapshot.dat until those types return."
+            "\nRestore the missing addons or use /he registry accept to acknowledge intentional removals."
         )
     }
 
@@ -415,7 +415,22 @@ class WorldRegistrySnapshotStore(
             dirty = true
         }
         if (!dirty && !lastWriteFailed && !primaryNeedsDirectRepair && file.exists()) return
-        val snapshot = persisted ?: return
+        writeSnapshot(next)
+    }
+
+    /** Only acknowledge the exact missing types that the user reviewed. */
+    fun acceptChanges(expected: List<MissingRegistryGroup>): Boolean {
+        if (!isWritable || expected.isEmpty()) return false
+        val previous = persisted ?: return false
+        val current = captureCurrent()
+        if (WorldRegistrySnapshot.diff(previous, current).missingGroups() != expected) return false
+        if (!writeSnapshot(current)) return false
+        persisted = current
+        lastDiff = WorldRegistrySnapshot.diff(current, current)
+        return true
+    }
+
+    private fun writeSnapshot(snapshot: WorldRegistrySnapshot): Boolean {
         val written = if (primaryNeedsDirectRepair) {
             writeDirectRepair(snapshot.save())
         } else {
@@ -426,6 +441,7 @@ class WorldRegistrySnapshotStore(
             dirty = false
             primaryNeedsDirectRepair = false
         }
+        return written
     }
 
     fun close() {

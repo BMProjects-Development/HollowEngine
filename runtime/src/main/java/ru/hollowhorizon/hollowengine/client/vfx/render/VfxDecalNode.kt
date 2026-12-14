@@ -24,7 +24,7 @@ class VfxDecalNode(
     componentId: UUID,
     spec: Decal,
 ) : VfxRendererNode<Decal>(owner, componentId, spec) {
-    override val tintValue get() = spec.tint
+    override val tintValue get() = spec.color
     private lateinit var opacity: VfxFloatSampler
     private var boundEmissive: Boolean = spec.emissive
 
@@ -35,7 +35,7 @@ class VfxDecalNode(
 
     override fun bindRenderer() {
         boundEmissive = spec.emissive
-        opacity = VfxSamplers.scalar(spec.opacityMultiplier, expressions, 1f, VfxRangeMode.PER_PARTICLE)
+        opacity = VfxSamplers.scalar(spec.opacity, expressions, 1f, VfxRangeMode.PER_PARTICLE)
     }
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {

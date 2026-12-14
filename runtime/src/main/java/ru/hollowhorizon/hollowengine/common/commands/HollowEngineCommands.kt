@@ -66,11 +66,36 @@ fun onRegisterCommands(event: RegisterCommandsEvent) {
             registerUtilityCommands()
             registerScriptingCommands()
             registerAddonCommands()
+            registerRegistryCommands()
         }
     }
 }
 
 typealias CommandExtension = CommandEditor<CommandSourceStack, LiteralArgumentBuilder<CommandSourceStack>>
+
+private fun CommandExtension.registerRegistryCommands() {
+    "registry" {
+        requires { hasPermission(PlayerPermissions.ADMINISTRATOR) }
+        "accept" {
+            executes {
+                val store = source.server.runtimeContext.registrySnapshots
+                val missing = store.currentDiff().missingGroups()
+                when {
+                    !store.isWritable -> sendFailure("hollowengine.commands.registry_failed".mcTranslate())
+                    missing.isEmpty() -> {
+                        sendSuccess { "hollowengine.commands.registry_unchanged".mcTranslate() }
+                        SUCCESS
+                    }
+                    store.acceptChanges(missing) -> {
+                        sendSuccess(true) { "hollowengine.commands.registry_accepted".mcTranslate() }
+                        SUCCESS
+                    }
+                    else -> sendFailure("hollowengine.commands.registry_failed".mcTranslate())
+                }
+            }
+        }
+    }
+}
 
 private fun CommandExtension.registerParticleCommands() {
     "particle"(

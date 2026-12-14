@@ -169,20 +169,23 @@ class ComponentFieldsVfxTest {
         )
 
         val decal = Decal()
+        val decalFields = ComponentFields.animatable(decal).associateBy { it.name }
+        assertEquals(ComponentFields.Kind.COLOR, decalFields["color"]?.kind)
+        assertEquals(ComponentFields.Kind.NUMBER, decalFields["opacity"]?.kind)
         val drivenDecal = assertIs<Decal>(
             ComponentFields.drive(
                 decal,
-                "opacityMultiplier",
+                "opacity",
                 0f,
                 PropertyAnimationTrack(
                     componentId = id,
-                    property = "opacityMultiplier",
+                    property = "opacity",
                     curves = listOf(TrackCurve(0, keys = listOf(CurveKey(0f, 0.35f, CurveInterpolation.LINEAR)))),
                 ),
                 1f,
             )
         )
-        assertEquals(VfxValue.Const(0.35f), drivenDecal.opacityMultiplier)
+        assertEquals(VfxValue.Const(0.35f), drivenDecal.opacity)
 
         val sound = VfxSoundSpec(volume = VfxValue.Const(1f), pitch = VfxValue.Const(1f))
         val drivenSound = assertIs<VfxSoundSpec>(

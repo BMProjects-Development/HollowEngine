@@ -49,8 +49,6 @@
   "section_shake": "Тряска",
   "section_sound": "Звук",
   "section_decal": "Декаль",
-  "decal_opacity": "Множитель непрозрачности",
-  "decal_opacity_hint": "Умножает непрозрачность декали. Можно задать выражением или анимировать на таймлайне.",
   "section_sound_playback": "Воспроизведение",
   "section_motion": "Движение",
   "section_material": "Материал",

@@ -79,7 +79,7 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
     val spec: S,
 ) : Renderable {
 
-    val key: String = owner.address.keyString()
+    val key: String = "${owner.address.keyString()}#$componentId"
 
     var runtime: SceneVfxEffects? = null
         internal set
