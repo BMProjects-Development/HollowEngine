@@ -27,6 +27,9 @@ interface UiNode {
 
 typealias UiChildren = MutableList<UiNode>
 
+/** Repeated embedded panels keep their original HSS ids but have separate interaction state. */
+internal val UiNode.inputId: String? get() = (this as? BaseUiNode)?.scopedId ?: id
+
 fun UiChildren(): UiChildren = mutableListOf()
 
 val UiNode.root: UiNode get() = this
@@ -53,6 +56,7 @@ open class BaseUiNode(
     measurePolicy: UiMeasurePolicy = UiMeasurePolicies.Column,
 ) : UiNode {
     final override val layoutState = UiNodeLayoutState()
+    internal var scopedId: String? = null
     final override val tags: MutableSet<String> = InvalidatingMutableSet(tags) { invalidateDraw() }
     final override val attributes: MutableMap<String, String> =
         InvalidatingMutableMap(attributes) { invalidateDraw() }

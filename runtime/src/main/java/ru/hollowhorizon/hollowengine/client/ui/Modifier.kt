@@ -387,6 +387,8 @@ fun Modifier.tint(color: UiColor) = prop(UiProps.Tint, color)
 
 fun Modifier.translate(x: Float = 0f, y: Float = 0f, z: Float = 0f) = prop(UiProps.Translate, UiVec3(x, y, z))
 
+internal fun Modifier.scenePose(value: UiTransform) = prop(UiProps.ScenePose, value)
+
 fun Modifier.rotate(x: Float = 0f, y: Float = 0f, z: Float = 0f) = prop(UiProps.Rotate, UiVec3(x, y, z))
 
 fun Modifier.scale(x: Float, y: Float = x, z: Float = 1f) = prop(UiProps.Scale, UiVec3(x, y, z))
@@ -477,6 +479,18 @@ fun Modifier.cursor(shape: UiCursorShape) = prop(UiProps.Cursor, shape)
 
 /** Lets pointer presses over this node's geometry pass through (no click-through blocking). */
 fun Modifier.inputTransparent(value: Boolean = true) = prop(UiProps.InputTransparent, value)
+
+/** Unlike inputTransparent, this also blocks interactive descendants, including scripted widgets. */
+internal data object PassiveSubtree : Modifier
+
+internal fun UiNode.inPassiveSubtree(): Boolean {
+    var node: UiNode? = this
+    while (node != null) {
+        if (PassiveSubtree in node.resolvedModifiers) return true
+        node = node.layoutState.parentNode
+    }
+    return false
+}
 
 fun Modifier.clip(enabled: Boolean = true) = prop(UiProps.Clip, enabled)
 

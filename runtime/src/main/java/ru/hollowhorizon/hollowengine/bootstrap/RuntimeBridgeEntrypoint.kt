@@ -97,6 +97,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlayPoint
 import ru.hollowhorizon.hollowengine.client.ui.notification.NotificationOverlay
 import ru.hollowhorizon.hollowengine.client.ui.panels.UiPanels
+import ru.hollowhorizon.hollowengine.client.ui.scene.SceneUiHud
 import ru.hollowhorizon.hollowengine.client.ui.screen.WorldRegistryWarningClient
 import ru.hollowhorizon.hollowengine.client.ui.script.UiScriptHudHost
 import ru.hollowhorizon.hollowengine.client.utils.HollowCoreLoader
@@ -667,6 +668,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     }
 
     override fun onClientRenderTickPre(client: Minecraft) {
+        SceneUiHud.current()?.beginFrame(client)
         RenderTickEvent.Pre.post { RenderTickEvent.Pre(client) }
     }
 
@@ -1047,10 +1049,10 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         RenderOverlayEvent.Pre.post(event)
 
         val nowNanos = System.nanoTime()
-        UiScriptHudHost.render(layer, HudPlacement.BEFORE, nowNanos)
+        renderHudLayers(guiGraphics, layer, HudPlacement.BEFORE, nowNanos)
 
         val skip = event.isCanceled || HudLayerRegistry.isHidden(layer)
-        if (skip) UiScriptHudHost.render(layer, HudPlacement.AFTER, nowNanos)
+        if (skip) renderHudLayers(guiGraphics, layer, HudPlacement.AFTER, nowNanos)
         return skip
     }
 
@@ -1062,10 +1064,16 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     ) {
         val layer = ResourceLocation.parse(layerId)
         RenderOverlayEvent.Post.post { RenderOverlayEvent.Post(window, guiGraphics, partialTick, layer) }
-        UiScriptHudHost.render(layer, HudPlacement.AFTER, System.nanoTime())
+        renderHudLayers(guiGraphics, layer, HudPlacement.AFTER, System.nanoTime())
+    }
+
+    private fun renderHudLayers(graphics: GuiGraphics, layer: ResourceLocation, placement: HudPlacement, now: Long) {
+        SceneUiHud.current()?.render(graphics, layer, placement, now)
+        UiScriptHudHost.render(layer, placement, now)
     }
 
     override fun onRenderHudPost(window: Window, guiGraphics: GuiGraphics, partialTick: Float) {
+        SceneUiHud.current()?.render(guiGraphics, null, HudPlacement.AFTER, System.nanoTime())
         RenderHudEvent.post { RenderHudEvent(window, guiGraphics, partialTick) }
     }
 
@@ -1074,16 +1082,18 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         if (HollowIdeOverlay.handleKey(key, scanCode, action, modifiers)) return true
         if (WorldObjectContextMenu.handleKey(key, scanCode, action, modifiers)) return true
         if (TransformGizmoEditor.handleKey(key, scanCode, action, modifiers)) return true
-        if (UiPanels.handleKey(key, scanCode, action, modifiers)) return true
         if (UiScriptHudHost.handleKey(key, scanCode, action, modifiers)) return true
+        if (SceneUiHud.current()?.keyPressed(key, scanCode, action, modifiers) == true) return true
+        if (UiPanels.handleKey(key, scanCode, action, modifiers)) return true
         return false
     }
 
     override fun onKeyboardChar(windowPointer: Long, codePoint: Int, modifiers: Int): Boolean {
         if (HollowIdeOverlay.handleChar(codePoint, modifiers)) return true
         if (TransformGizmoEditor.handleChar(codePoint, modifiers)) return true
-        if (UiPanels.handleChar(codePoint, modifiers)) return true
         if (UiScriptHudHost.handleChar(codePoint, modifiers)) return true
+        if (SceneUiHud.current()?.charTyped(codePoint, modifiers) == true) return true
+        if (UiPanels.handleChar(codePoint, modifiers)) return true
         return false
     }
 
@@ -1109,7 +1119,8 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
             isGizmoInputCaptured = WorldObjectContextMenu.handleMouseMove(world.x, world.y)
             isGizmoInputCaptured = isGizmoInputCaptured || TransformGizmoEditor.handleMouseMove(world.x, world.y)
             val (guiX, guiY) = hudPointer(minecraft, world.x, world.y)
-            isScriptOverlayCaptured = UiScriptHudHost.handleMouseMove(guiX, guiY)
+            isScriptOverlayCaptured = UiScriptHudHost.handleMouseMove(guiX, guiY) ||
+                SceneUiHud.current()?.mouseMoved(guiX, guiY) == true
             isGizmoBlocking = TransformGizmoEditor.shouldBlockScreenInput(world.x, world.y)
         } else {
             TransformGizmoEditor.releasePointer()
@@ -1166,10 +1177,9 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
             guiY,
             button,
             action
-        ) || minecraft.screen == null && UiPanels.handleMouseButton(
-            button,
-            action
-        ) || TransformGizmoEditor.shouldBlockScreenInput(world.x, world.y)
+        ) || SceneUiHud.current()?.mousePressed(guiX, guiY, button, action) == true ||
+            minecraft.screen == null && UiPanels.handleMouseButton(button, action) ||
+            TransformGizmoEditor.shouldBlockScreenInput(world.x, world.y)
     }
 
     override fun onMouseScroll(
@@ -1195,10 +1205,9 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
             guiY,
             xOffset,
             yOffset
-        ) || minecraft.screen == null && UiPanels.handleMouseScroll(
-            xOffset,
-            yOffset
-        ) || TransformGizmoEditor.shouldBlockScreenInput(world.x, world.y)
+        ) || SceneUiHud.current()?.mouseScrolled(guiX, guiY, xOffset, yOffset) == true ||
+            minecraft.screen == null && UiPanels.handleMouseScroll(xOffset, yOffset) ||
+            TransformGizmoEditor.shouldBlockScreenInput(world.x, world.y)
     }
 
     override fun allowMouseGrab(): Boolean = HollowIdeOverlay.allowMouseGrab()

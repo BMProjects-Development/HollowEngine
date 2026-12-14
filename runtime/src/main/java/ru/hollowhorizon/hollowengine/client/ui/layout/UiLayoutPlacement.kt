@@ -25,19 +25,21 @@ internal fun UiLayoutPipeline.placeNodeNow(
     val localX = rect.x - parentRect.x
     val localY = rect.y - parentRect.y
     val nodeTransform = style.transform
+    val pose = style[UiProps.ScenePose]
     val transform: UiMatrix4
     val inputTransform: UiMatrix4
-    if (nodeTransform.isTranslationOnly) {
-        val tx = localX + nodeTransform.translate.x
-        val ty = localY + nodeTransform.translate.y
-        val tz = style.position.z + nodeTransform.translate.z
+    if (nodeTransform.isTranslationOnly && pose?.isTranslationOnly != false) {
+        val tx = localX + nodeTransform.translate.x + (pose?.translate?.x ?: 0f)
+        val ty = localY + nodeTransform.translate.y + (pose?.translate?.y ?: 0f)
+        val tz = style.position.z + nodeTransform.translate.z + (pose?.translate?.z ?: 0f)
         transform = parentTransform.translated(tx, ty, tz)
         inputTransform =
             if (parentInputTransform === parentTransform) transform
             else parentInputTransform.translated(tx, ty, tz)
     } else {
         val pivot = nodeTransform.pivot.resolve(rect.width, rect.height)
-        val localTransform = nodeTransform.matrix(pivot, localX, localY, style.position.z)
+        val localTransform = if (pose == null) nodeTransform.matrix(pivot, localX, localY, style.position.z)
+        else pose.matrix(pivot, localX, localY, style.position.z) * nodeTransform.matrix(pivot)
         transform = parentTransform * localTransform
         inputTransform =
             if (parentInputTransform === parentTransform) transform
@@ -56,7 +58,7 @@ internal fun UiLayoutPipeline.placeNodeNow(
     val opacityNeedsLayer = style.opacity < 1f && node.children.isNotEmpty()
     val needsFramebuffer = style.opacity > 0f && (
         opacityNeedsLayer ||
-            nodeTransform.needsFramebuffer && !node.drawsInSpace() ||
+            (nodeTransform.needsFramebuffer || pose?.needsFramebuffer == true) && !node.drawsInSpace() ||
             !insideFramebuffer && node.requiresTextLayer(transform) ||
             style.filter.requiresLayer ||
             style.backdropFilter.requiresLayer ||

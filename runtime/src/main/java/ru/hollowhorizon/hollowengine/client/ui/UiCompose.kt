@@ -33,6 +33,19 @@ fun interface UiFocusRequester {
 
 val LocalUiFocusRequester = staticCompositionLocalOf { UiFocusRequester {} }
 
+private val LocalInputScope = staticCompositionLocalOf<String?> { null }
+
+@Composable
+internal fun UiInputScope(prefix: String?, content: HollowUiContent) {
+    if (prefix == null) {
+        content()
+        return
+    }
+    val parent = LocalUiFocusRequester.current
+    val requester = remember(prefix, parent) { UiFocusRequester { parent.request("$prefix/$it") } }
+    CompositionLocalProvider(LocalInputScope provides prefix, LocalUiFocusRequester provides requester, content = content)
+}
+
 private fun Modifier?.styleReferences(): List<UiStylesheetReference> = when (this) {
     null -> emptyList()
     is CompositeModifier -> flatten().filterIsInstance<StyleImportModifier>().map { it.reference }
@@ -236,6 +249,7 @@ fun Layout(
             }
         }
     }
+    val inputScope = LocalInputScope.current
     key(id) {
         ReusableComposeNode<BoxNode, HollowUiApplier>(
             factory = { BoxNode(id, measurePolicy, tags, modifiers, attributes) },
@@ -244,7 +258,7 @@ fun Layout(
                     this.measurePolicy = it
                     invalidateLayout()
                 }
-                updateCommon(modifiers, attributes, tags)
+                updateCommon(modifiers, attributes, tags, inputScope)
             },
             content = scoped,
         )
@@ -288,6 +302,7 @@ fun Span(
     modifier: Modifier? = null,
 ) {
     val modifiers = modifier.asList()
+    val inputScope = LocalInputScope.current
     key(id) {
         ReusableComposeNode<SpanNode, HollowUiApplier>(
             factory = { SpanNode(value, id, tags, modifiers) },
@@ -296,7 +311,7 @@ fun Span(
                     text = it
                     invalidateLayout()
                 }
-                updateCommon(modifiers, emptyMap(), tags)
+                updateCommon(modifiers, emptyMap(), tags, inputScope)
             },
         )
     }
@@ -384,6 +399,7 @@ fun Element(
     val modifiers = modifier.asList()
     val nodeType = type.lowercase()
     // A node is its id: interaction state is tracked by it, so another id is another node.
+    val inputScope = LocalInputScope.current
     key(id) {
         ReusableComposeNode<BaseUiNode, HollowUiApplier>(
             factory = {
@@ -395,7 +411,7 @@ fun Element(
                     attributes,
                 )
             },
-            update = { updateCommon(modifiers, attributes, tags.map { it.removePrefix(".") }) },
+            update = { updateCommon(modifiers, attributes, tags.map { it.removePrefix(".") }, inputScope) },
             content = content,
         )
     }
@@ -733,12 +749,13 @@ private fun ContentNode(
     attributes: Map<String, String>,
 ) {
     val modifiers = listOf(if (modifier == null) contentModifier else contentModifier then modifier)
+    val inputScope = LocalInputScope.current
     key(id) {
         ReusableComposeNode<BaseUiNode, HollowUiApplier>(
             factory = {
                 BaseUiNode(type, id?.removePrefix("#"), tags.map { it.removePrefix(".") }, modifiers, attributes)
             },
-            update = { updateCommon(modifiers, attributes, tags) },
+            update = { updateCommon(modifiers, attributes, tags, inputScope) },
         )
     }
 }
@@ -799,23 +816,26 @@ fun Popup(
     }
     val isModal = rememberUpdatedState(modal)
     val parentLayer = LocalPopupLayer.current
-    val entry = remember(id) {
-        PopupEntry(Any(), id).apply {
+    val scopeId = LocalInputScope.current
+    val entry = remember(id, scopeId) {
+        PopupEntry(Any(), if (id != null && scopeId != null) "$scopeId/$id" else id).apply {
             this.content = {
-                PopupNodeEmitter(
-                    anchorBounds = anchor.value,
-                    alignment = align.value,
-                    id = id,
-                    tags = popupTags.value,
-                    modifier = popupModifier.value,
-                    attributes = popupAttributes.value,
-                    stylesheets = stylesheets.value,
-                    modal = isModal.value,
-                    exiting = exiting,
-                    animated = this.animated,
-                    visible = this.visible,
-                ) {
-                    CompositionLocalProvider(LocalPopupLayer provides this.layer) { popupContent.value.invoke(scope) }
+                UiInputScope(scopeId) {
+                    PopupNodeEmitter(
+                        anchorBounds = anchor.value,
+                        alignment = align.value,
+                        id = id,
+                        tags = popupTags.value,
+                        modifier = popupModifier.value,
+                        attributes = popupAttributes.value,
+                        stylesheets = stylesheets.value,
+                        modal = isModal.value,
+                        exiting = exiting,
+                        animated = this.animated,
+                        visible = this.visible,
+                    ) {
+                        CompositionLocalProvider(LocalPopupLayer provides this.layer) { popupContent.value.invoke(scope) }
+                    }
                 }
             }
         }
@@ -872,6 +892,7 @@ private fun PopupNodeEmitter(
     val styledContent: HollowUiContent = {
         CompositionLocalProvider(LocalStylesheets provides stylesheets) { content() }
     }
+    val inputScope = LocalInputScope.current
     key(id) {
         ReusableComposeNode<PopupNode, HollowUiApplier>(
             factory = { PopupNode(anchorBounds, alignment, id, tags, modifiers, attributes) },
@@ -880,7 +901,7 @@ private fun PopupNodeEmitter(
                     apply(it)
                     invalidateLayout()
                 }
-                updateCommon(modifiers, attributes, tags)
+                updateCommon(modifiers, attributes, tags, inputScope)
             },
             content = styledContent,
         )
@@ -950,7 +971,9 @@ fun <T : BaseUiNode> Updater<T>.updateCommon(
     modifiers: List<Modifier>,
     attributes: Map<String, String>,
     tags: Iterable<String>? = null,
+    inputScope: String? = null,
 ) {
+    set(inputScope) { prefix -> scopedId = if (prefix != null && id != null) "$prefix/$id" else null }
     if (tags != null) {
         val normalizedTags = tags.map { it.removePrefix(".") }.toSet()
         update(normalizedTags) {

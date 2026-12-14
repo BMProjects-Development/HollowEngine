@@ -1,12 +1,14 @@
 package ru.hollowhorizon.hollowengine.common.ui.scene
 
 import kotlinx.serialization.SerialName
+import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.HudPlacement
+import java.util.UUID
 
 /** A null resolution follows the viewport. Logical dimensions are independent of the world scale. */
 @Registerable
@@ -57,6 +59,14 @@ class ScreenProjection(
     var interactive: Boolean = false,
     var influence: ViewInfluence = ViewInfluence(),
 ) : UiProjection()
+
+/** HUD suppression key for one attached projection, including repeated instances of a prefab. */
+val ScreenProjection.hudId: ResourceLocation
+    get() {
+        val path = requireNotNull(sceneObject).address.path.joinToString("/") { "${it.length}:$it" }
+        val key = UUID.nameUUIDFromBytes("$path/$componentId".toByteArray())
+        return ResourceLocation.fromNamespaceAndPath("hollowengine", "ui/projection/$key")
+    }
 
 @Registerable
 @Syncable

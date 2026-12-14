@@ -1,0 +1,147 @@
+package ru.hollowhorizon.hollowengine.client.ui.scene
+
+import androidx.compose.runtime.*
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.resources.ResourceLocation
+import net.minecraft.world.entity.Entity
+import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
+import ru.hollowhorizon.hollowengine.client.ui.widgets.Button
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.ui.UiDefinitionRegistry
+import ru.hollowhorizon.hollowengine.common.ui.UiPanelScope
+import ru.hollowhorizon.hollowengine.common.ui.scene.*
+import kotlin.math.max
+import kotlin.math.min
+
+@Composable
+internal fun SurfaceContent(
+    id: String,
+    source: UiSurface,
+    layer: Int,
+    interactive: Boolean,
+    children: List<PresentedNode>,
+) {
+    val viewport = LocalUiViewport.current
+    var outer = Modifier.size(100.percent, 100.percent).layer(layer).clip()
+    if (!interactive) outer = outer then PassiveSubtree
+    source.theme?.takeIf { it.isNotBlank() }?.let { outer = outer.style(it) }
+    source.stylesheet?.takeIf { it.isNotBlank() }?.let { outer = outer.style(it) }
+    val fixed = source.resolution
+    val width = fixed?.width?.toFloat() ?: viewport.width
+    val height = fixed?.height?.toFloat() ?: viewport.height
+    if (width <= 0f || height <= 0f || viewport.width <= 0f || viewport.height <= 0f) return
+    var inner = Modifier.size(width.px, height.px)
+    if (fixed != null) {
+        val x = viewport.width / width
+        val y = viewport.height / height
+        val scale = when (source.fit) {
+            UiImageFit.CONTAIN -> min(x, y)
+            UiImageFit.COVER -> max(x, y)
+            UiImageFit.NONE -> 1f
+            else -> null
+        }
+        val sx = scale ?: x
+        val sy = scale ?: y
+        inner = inner.pivot(UiTransformPivot.TopLeft).scenePose(
+            UiTransform(
+                translate = UiVec3((viewport.width - width * sx) / 2f, (viewport.height - height * sy) / 2f),
+                scale = UiVec3(sx, sy, 1f),
+            )
+        )
+    }
+    source.background?.let { inner = inner.background(it) }
+    Box(id, UiBoxMode.STACK, modifier = outer) {
+        CompositionLocalProvider(
+            LocalUiViewport provides UiRect(0f, 0f, width, height),
+            LocalOverlayManager provides remember { OverlayManager() },
+        ) {
+            Box(mode = UiBoxMode.STACK, modifier = inner.clip()) {
+                WidgetChildren(children)
+                OverlayHost()
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetChildren(children: List<PresentedNode>) {
+    for (node in children) key(node.id) { WidgetContent(node) }
+}
+
+@Composable
+private fun WidgetContent(node: PresentedNode) {
+    val frame = node.frame ?: return
+    val id = node.id
+    val tags = frame.tags
+    val click = frame.click
+    var modifier = node.pose?.let(frame.modifier::scenePose) ?: frame.modifier
+    frame.scroll?.let { modifier = modifier.scrollable(it.vertical, it.horizontal) }
+    if (click != null && frame.widget !is UiButton) {
+        modifier = modifier.input(hoverable = true, clickable = true).onClick {
+            if (it.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                it.consume()
+                click()
+            }
+        }
+    }
+    when (val widget = frame.widget) {
+        is UiBox -> Box(id, widget.mode, tags, modifier) { WidgetChildren(node.children) }
+        is UiRow -> Row(id, tags, modifier) { WidgetChildren(node.children) }
+        is UiColumn -> Column(id, tags, modifier) { WidgetChildren(node.children) }
+        is UiInlineFlow -> Layout(
+            content = { WidgetChildren(node.children) },
+            modifier = modifier, id = id, tags = tags, measurePolicy = UiMeasurePolicies.InlineFlow,
+        )
+        is UiText -> {
+            val value = if (widget.translate) widget.text.lang else widget.text
+            if (widget.formatted) FormattedText(value, id, tags, modifier)
+            else Text(value, id, tags, modifier)
+        }
+        is UiImage -> Image(widget.texture, id, tags, modifier.imageFit(widget.fit))
+        is UiButton -> Button(
+            label = if (widget.translate) widget.label.lang else widget.label,
+            id = id, tags = tags, modifier = modifier, enabled = click != null,
+        ) { click?.invoke() }
+        is UiScriptPanel -> frame.panel?.Content(id, tags, modifier)
+    }
+}
+
+internal class ScriptPanelContent(
+    panel: String,
+    private val owner: Entity?,
+    private val host: SceneUiHost,
+    private val dispatch: (CompoundTag) -> Unit,
+) {
+    private val location = ResourceLocation.tryParse(panel)
+
+    @Composable
+    fun Content(id: String, tags: List<String>, modifier: Modifier) {
+        val definition = location?.let(UiDefinitionRegistry::panel) ?: return
+        val send = rememberUpdatedState(dispatch)
+        val scope = remember(owner) { PanelScope(owner, send) }
+        val input = modifier.input(hoverable = true).onEnter { scope.isHovered = true }.onExit { scope.isHovered = false }
+        Box(id, UiBoxMode.STACK, tags, input) {
+            UiInputScope(id) {
+                key(definition) {
+                    if (definition.rebuildEveryFrame) {
+                        CompositionLocalProvider(LocalUiFrameTimeNanos provides host.nowNanos) {
+                            definition.content(scope)
+                        }
+                    } else definition.content(scope)
+                }
+            }
+        }
+    }
+
+    private class PanelScope(
+        override val entityOrNull: Entity?,
+        val dispatch: State<(CompoundTag) -> Unit>,
+    ) : UiPanelScope {
+        override val entity get() = requireNotNull(entityOrNull) { "This panel has no entity owner" }
+        override var isHovered by mutableStateOf(false)
+        override fun send(payload: CompoundTag) = dispatch.value(payload)
+    }
+}

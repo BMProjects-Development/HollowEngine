@@ -36,6 +36,7 @@ private sealed class AbstractNBTWriter(
     final override fun shouldEncodeElementDefault(descriptor: SerialDescriptor, index: Int): Boolean = encodeDefaults
 
     private var writePolymorphic = false
+    private var nonNullTag: String? = null
 
     override fun composeName(parentName: String, childName: String): String = childName
     abstract fun putElement(key: String, element: Tag)
@@ -43,13 +44,22 @@ private sealed class AbstractNBTWriter(
 
     override fun encodeTaggedNull(tag: String) = putElement(tag, ByteTag.valueOf(NbtFormatNull))
 
+    override fun encodeTaggedNonNullMark(tag: String) {
+        nonNullTag = tag
+    }
+
     override fun encodeTaggedInt(tag: String, value: Int) = putElement(tag, IntTag.valueOf(value))
-    override fun encodeTaggedByte(tag: String, value: Byte) = putElement(tag, ByteTag.valueOf(value))
+    override fun encodeTaggedByte(tag: String, value: Byte) {
+        // A nullable byte or boolean can equal the legacy null marker. The reader accepts any numeric tag.
+        val encoded = if (tag == nonNullTag && value == NbtFormatNull) ShortTag.valueOf(value.toShort())
+        else ByteTag.valueOf(value)
+        putElement(tag, encoded)
+    }
     override fun encodeTaggedShort(tag: String, value: Short) = putElement(tag, ShortTag.valueOf(value))
     override fun encodeTaggedLong(tag: String, value: Long) = putElement(tag, LongTag.valueOf(value))
     override fun encodeTaggedFloat(tag: String, value: Float) = putElement(tag, FloatTag.valueOf(value))
     override fun encodeTaggedDouble(tag: String, value: Double) = putElement(tag, DoubleTag.valueOf(value))
-    override fun encodeTaggedBoolean(tag: String, value: Boolean) = putElement(tag, ByteTag.valueOf(value))
+    override fun encodeTaggedBoolean(tag: String, value: Boolean) = encodeTaggedByte(tag, if (value) 1 else 0)
     override fun encodeTaggedChar(tag: String, value: Char) = putElement(tag, StringTag.valueOf(value.toString()))
     override fun encodeTaggedString(tag: String, value: String) = putElement(tag, StringTag.valueOf(value))
     override fun encodeTaggedEnum(tag: String, enumDescriptor: SerialDescriptor, ordinal: Int) =
