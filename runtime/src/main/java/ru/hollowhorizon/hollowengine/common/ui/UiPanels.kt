@@ -18,17 +18,20 @@ interface UiPanelScope {
     /** The object or NPC the panel hangs on. */
     val entity: Entity
 
+    /** A standalone scene or an editor preview can have no entity. */
+    val entityOrNull: Entity? get() = entity
+
     /** The data of [entity], as the server syncs it; reading it in the content follows its changes. */
     val data: EntityData get() = entity.data
 
     /** Whether the viewer is pointing at the panel right now. */
     val isHovered: Boolean
 
-    /** Sends [payload] to the server, where `onPanelEvent` of the node scripts of [entity] gets it. */
+    /** Sends [payload] through the host's event route. Scene previews handle it locally. */
     fun send(payload: CompoundTag)
 }
 
-/** Builds and sends a payload to the server, e.g. `send { putString("action", "open") }`. */
+/** Builds and sends a payload, e.g. `send { putString("action", "open") }`. */
 fun UiPanelScope.send(builder: CompoundTag.() -> Unit) = send(CompoundTag().apply(builder))
 
 /**

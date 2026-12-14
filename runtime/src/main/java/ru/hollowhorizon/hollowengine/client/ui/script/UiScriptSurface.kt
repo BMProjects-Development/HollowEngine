@@ -2,7 +2,6 @@ package ru.hollowhorizon.hollowengine.client.ui.script
 
 import net.minecraft.client.Minecraft
 import net.minecraft.nbt.CompoundTag
-import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.render.MinecraftUiRenderer
 import ru.hollowhorizon.hollowengine.common.ui.UiContent
@@ -27,9 +26,7 @@ class UiScriptSurface(
     private val renderer = MinecraftUiRenderer()
     private val exit = UiExitWindow(exitDuration)
 
-    private var pointerX = -1f
-    private var pointerY = -1f
-    private var activeButton: Int? = null
+    private val input = UiHudInput(surface.runtime) { acceptsInput }
 
     init {
         surface.setContent {
@@ -69,62 +66,24 @@ class UiScriptSurface(
         val height = window.guiScaledHeight.toFloat()
         if (width <= 0f || height <= 0f) return
         if (rebuildEveryFrame) surface.advanceFrameTime(nowNanos)
-        val (px, py) = if (acceptsInput) currentPointer(width, height) else (-1f to -1f)
+        val (px, py) = if (acceptsInput) input.currentPointer(width, height) else (-1f to -1f)
         renderer.render(surface.frame(width, height, px, py, nowNanos))
         exit.markDrawn()
     }
 
-    fun mouseMoved(x: Float, y: Float): Boolean {
-        if (!acceptsInput) return false
-        val dx = x - pointerX.coerceAtLeast(0f)
-        val dy = y - pointerY.coerceAtLeast(0f)
-        pointerX = x
-        pointerY = y
-        val button = activeButton ?: return false
-        return surface.runtime.mouseDragged(x, y, button, dx, dy, currentUiKeyModifiers())
-    }
+    fun mouseMoved(x: Float, y: Float) = input.mouseMoved(x, y)
 
-    fun mousePressed(x: Float, y: Float, button: Int, action: Int): Boolean {
-        if (!acceptsInput) return false
-        pointerX = x
-        pointerY = y
-        return when (action) {
-            GLFW.GLFW_PRESS -> surface.runtime.mouseClicked(x, y, button, currentUiKeyModifiers())
-                .also { if (it) activeButton = button }
+    fun mousePressed(x: Float, y: Float, button: Int, action: Int) = input.mousePressed(x, y, button, action)
 
-            GLFW.GLFW_RELEASE -> {
-                activeButton = null
-                surface.runtime.mouseReleased(x, y, button, currentUiKeyModifiers())
-            }
+    fun mouseScrolled(x: Float, y: Float, scrollX: Double, scrollY: Double) = input.mouseScrolled(x, y, scrollX, scrollY)
 
-            else -> false
-        }
-    }
+    fun keyPressed(key: Int, scanCode: Int, action: Int, modifiers: Int) = input.keyPressed(key, scanCode, action, modifiers)
 
-    fun mouseScrolled(x: Float, y: Float, scrollX: Double, scrollY: Double): Boolean {
-        if (!acceptsInput) return false
-        return surface.runtime.mouseScrolled(x, y, scrollX.toFloat(), scrollY.toFloat(), currentUiKeyModifiers())
-    }
-
-    fun keyPressed(key: Int, scanCode: Int, action: Int, modifiers: Int): Boolean {
-        if (!acceptsInput) return false
-        if (action != GLFW.GLFW_PRESS && action != GLFW.GLFW_REPEAT) return false
-        return surface.runtime.keyPressed(key, scanCode, modifiers, repeat = action == GLFW.GLFW_REPEAT)
-    }
-
-    fun charTyped(codePoint: Int, modifiers: Int): Boolean {
-        if (!acceptsInput) return false
-        return surface.runtime.charTyped(codePoint.toChar(), modifiers)
-    }
+    fun charTyped(codePoint: Int, modifiers: Int) = input.charTyped(codePoint, modifiers)
 
     /** Releases GPU and composition resources; call when the overlay stops being shown. */
     fun dispose() {
         renderer.close()
         surface.close()
-    }
-
-    private fun currentPointer(width: Float, height: Float): Pair<Float, Float> {
-        if (pointerX >= 0f) return pointerX to pointerY
-        return width / 2f to height / 2f
     }
 }

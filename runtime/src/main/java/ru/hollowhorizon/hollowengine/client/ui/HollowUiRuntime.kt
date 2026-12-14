@@ -31,7 +31,7 @@ data class HollowUiFrame(
     private val nodesByIdentifier: Map<String, UiNode> by lazy {
         val index = HashMap<String, UiNode>(nodes.size * 2)
         for (node in nodes) {
-            node.id?.let { index.putIfAbsent(it, node) }
+            node.inputId?.let { index.putIfAbsent(it, node) }
             for (tag in node.tags) index.putIfAbsent(tag, node)
         }
         index
@@ -78,6 +78,7 @@ data class HollowUiFrame(
             when (val task = stack.removeLast()) {
                 is ScrollTargetTask.Enter -> {
                     val node = task.node
+                    if (PassiveSubtree in node.resolvedModifiers) continue
                     val layoutNode = layout.nodes[node] ?: continue
                     val childClip = task.ancestorClip.intersect(layoutNode.clip)
                     stack.add(ScrollTargetTask.Test(node, task.ancestorClip))
@@ -560,6 +561,12 @@ class HollowUiRuntime(
     fun cancelPointerInput() {
         input.clearInteraction(clearFocus = false)
         lastFrame?.root?.let { input.prepareRoot(it, isClosing) }
+    }
+
+    internal fun releaseSubtree(id: String? = null) {
+        val frame = lastFrame ?: return
+        val root = if (id == null) frame.root else frame.nodeByIdentifier(id) ?: return
+        input.releaseSubtree(frame, root, ::dispatchUiEvent)
     }
 
     fun mouseDragged(

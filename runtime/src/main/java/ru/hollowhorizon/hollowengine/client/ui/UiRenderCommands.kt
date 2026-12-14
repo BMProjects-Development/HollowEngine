@@ -385,7 +385,7 @@ class UiCommandRenderer {
         val localOpacity = if (isFramebuffer) 1f else style.opacity
         val visibleShadows = style.shadows.outer()
         val nodeLayoutBoundsMatchVisualBounds =
-            layoutBoundsMatchVisualBounds && style.transform == DirectLayoutTransform
+            layoutBoundsMatchVisualBounds && style[UiProps.ScenePose] == null && style.transform == DirectLayoutTransform
         val canCullNode =
             activeClip != null && nodeLayoutBoundsMatchVisualBounds && !isFramebuffer && visibleShadows.isEmpty() && style.backdropFilter.effects.isEmpty() && style.filter == UiFilterChain.Empty
         val cullNodeCommands = activeClip?.let { canCullNode && !layoutNode.rect.touches(it) } == true
@@ -937,7 +937,7 @@ class UiHitTester {
         skipSubtree: ((UiNode) -> Boolean)? = null,
         probe: (UiNode, UiLayoutNode) -> T?,
     ): T? {
-        if (skipSubtree?.invoke(node) == true) return null
+        if (skipSubtree?.invoke(node) == true || PassiveSubtree in node.resolvedModifiers) return null
         val layoutNode = layout.nodes[node] ?: return null
         layout.scrollbars[node]?.let { scrollbars ->
             for (index in scrollbars.indices.reversed()) {

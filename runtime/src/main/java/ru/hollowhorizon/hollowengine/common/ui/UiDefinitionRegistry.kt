@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.ui
 
+import androidx.compose.runtime.mutableStateMapOf
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
@@ -23,7 +24,7 @@ object UiDefinitionRegistry {
     private val screens = ConcurrentHashMap<ResourceLocation, UiScreenDefinition>()
     private val overlays = ConcurrentHashMap<ResourceLocation, UiOverlayDefinition>()
     private val surfaces = ConcurrentHashMap<ResourceLocation, UiSurfaceDefinition>()
-    private val panels = ConcurrentHashMap<ResourceLocation, UiPanelDefinition>()
+    private val panels = mutableStateMapOf<ResourceLocation, UiPanelDefinition>()
 
     /** Replaced screen class name -> the scripted screen that replaces it. */
     private val overrides = ConcurrentHashMap<String, OverrideEntry>()
@@ -69,6 +70,10 @@ object UiDefinitionRegistry {
     }
 
     fun panel(id: ResourceLocation): UiPanelDefinition? = panels[id]
+
+    fun unregister(definition: UiPanelDefinition) {
+        if (panels[definition.id] === definition) panels.remove(definition.id)
+    }
 
     fun screenOverride(type: Class<*>): UiScreenDefinition? {
         if (overrides.isEmpty()) return null

@@ -139,12 +139,24 @@ class SceneObject internal constructor(
     }
 
     private val worldTransformCache = WorldTransformCache()
+    private var poseListeners: MutableSet<() -> Unit>? = null
+
+    /** Includes animation writes, which do not publish authored transform edits. */
+    internal fun onLocalPoseChanged(listener: () -> Unit): AutoCloseable {
+        val listeners = poseListeners ?: linkedSetOf<() -> Unit>().also { poseListeners = it }
+        listeners.add(listener)
+        return AutoCloseable {
+            listeners.remove(listener)
+            if (listeners.isEmpty()) poseListeners = null
+        }
+    }
 
     /** Runtime writes invalidate world matrices without publishing scene edits. */
     val localTransform: TrsTransformF = object : TrsTransformF() {
         override fun markDirty() {
             super.markDirty()
             worldTransformCache.markChanged()
+            poseListeners?.forEach { it() }
         }
     }
 
@@ -431,6 +443,7 @@ class SceneObject internal constructor(
         worldTransformCache.markChanged()
         sourceMount = null
         isRemoved = true
+        poseListeners = null
         scene.forget(this)
         val listeners = removalListeners
         removalListeners = null

@@ -130,6 +130,8 @@ object UiProps {
         "shape-stroke", null, aliases = setOf("stroke"), interpolate = ::interpolateOptionalPaint,
     )
     val ShapeStrokeWidth = prop<UiLength?>("shape-stroke-width", null)
+    /** Placement supplied by the host or scene timeline, outside HSS transitions. */
+    internal val ScenePose = prop<UiTransform?>("scene-pose", null, fingerprint = true)
     val Translate = prop(
         "translate",
         UiVec3(),

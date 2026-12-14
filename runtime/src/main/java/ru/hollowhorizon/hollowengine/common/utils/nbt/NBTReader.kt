@@ -78,9 +78,8 @@ private sealed class AbstractNBTReader(val format: NBTFormat, open val map: Tag)
     }
 
     override fun decodeTaggedNotNullMark(tag: String): Boolean {
-        // If we don't do this assigment it fails. I have no clue why. This is a quantum bug, it cannot be debugged.
-        val byteValue = (currentElement(tag) as? ByteTag)?.asByte
-        return byteValue != NbtFormatNull
+        val element = currentElement(tag)
+        return element !is ByteTag || element.asByte != NbtFormatNull
     }
 
     override fun decodeTaggedBoolean(tag: String): Boolean = decodeTaggedByte(tag) == 1.toByte()
