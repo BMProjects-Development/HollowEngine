@@ -13,7 +13,6 @@ import ru.hollowhorizon.hollowengine.common.vfx.sources
 @SerialName("hollowengine:vfx/noise")
 @SchemaType
 data class VfxNoiseSpec(
-    override val id: String = "noise",
     override val enabled: Boolean = true,
     /** Blocks per second squared. */
     val strength: VfxValue = VfxValue.Const(1f),

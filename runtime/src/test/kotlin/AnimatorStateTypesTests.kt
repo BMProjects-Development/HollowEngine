@@ -3,6 +3,7 @@ import kotlinx.serialization.Serializable
 import net.minecraft.nbt.Tag
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
@@ -13,6 +14,7 @@ import kotlin.test.assertIs
 
 @Serializable
 @SerialName(AddonStateId)
+@SchemaType
 private data class AddonStateSpec(
     override val id: String = "limp",
     val density: Float = 1050f,

@@ -317,11 +317,11 @@ private fun ComponentWindowsHeader(state: AnimationEditorState, key: AnimationCo
         FieldLabel(animationText("model_attachment"), animationText("model_attachment_hint"))
         return
     }
-    val sceneOp = state.session.attachments.ownedSceneOp(key) ?: return
+    val attachment = state.session.attachments.ownedAttachment(key) ?: return
     val duration = state.document.animation.duration
     val session = state.session
     FieldLabel(animationText("windows"), animationText("windows_hint"))
-    sceneOp.windows.forEachIndexed { index, window ->
+    attachment.windows.forEachIndexed { index, window ->
         key(index) {
             Row(tags = listOf("insp-input-row")) {
                 NumberRow(

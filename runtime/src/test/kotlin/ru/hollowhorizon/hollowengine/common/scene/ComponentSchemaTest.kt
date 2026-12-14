@@ -4,6 +4,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
+import net.minecraft.nbt.CompoundTag
+import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Syncable
@@ -49,6 +51,28 @@ class ComponentSchemaTest {
     class LiveBehavior : Component() {
         @Syncable @SerialName("weight") var factor = 0f
         var pose = Pose()
+        var tags = mutableMapOf<String, MutableList<CompoundTag>>()
+        var offset = Vector3f()
+    }
+
+    @Test
+    fun mutableFieldsAndInsertedCollectionElementsBelongToTheirInstance() {
+        Scene(SceneContext.SERVER).use { scene ->
+            val live = scene.addComponent<LiveBehavior>()
+            val vector = Vector3f(1f, 2f, 3f)
+            val item = CompoundTag().apply { putInt("value", 7) }
+            live.offset = vector
+            live.tags["items"] = mutableListOf(item)
+            live.tags.getValue("items").add(item)
+            vector.zero()
+            item.putInt("value", 0)
+            val copy = live.cloneConfig()
+            live.offset.zero()
+            live.tags.getValue("items")[0].putInt("value", 8)
+            assertEquals(7, live.tags.getValue("items")[1].getInt("value"))
+            assertEquals(Vector3f(1f, 2f, 3f), copy.offset)
+            assertEquals(listOf(7, 7), copy.tags.getValue("items").map { it.getInt("value") })
+        }
     }
 
     @Test
@@ -78,17 +102,16 @@ class ComponentSchemaTest {
     }
 
     @Test
-    fun snapshotIsolatesNestedNullableCollectionsAndTheirElements() {
+    fun copiesIsolateNestedNullableCollectionsAndTheirElements() {
         val pose = Pose(3f)
         val original = Groups(mapOf("group" to listOf(null, pose), "empty" to null))
-        val snapshot = SnapshotMode.PUBLISHED.dynamic(original) as Groups
-        val draft = detached(snapshot) as Groups
+        val snapshot = original.copyForSchema() as Groups
+        val draft = snapshot.copyForSchema() as Groups
         pose.amount = 9f
         draft.groups.getValue("group")!![1]!!.amount = 7f
         assertEquals(listOf(null, Pose(3f)), snapshot.groups["group"])
         assertTrue(snapshot.groups.containsKey("empty"))
         assertNull(snapshot.groups["empty"])
-        assertFailsWith<IllegalStateException> { snapshot.groups.getValue("group")!![1]!!.amount = 2f }
     }
 
     @Test
@@ -174,21 +197,21 @@ class ComponentSchemaTest {
     }
 
     @Test
-    fun publishedCollectionsAreIsolatedFromTheirSource() {
+    fun copiedCollectionsAreIsolatedFromTheirSource() {
         val original = Inventory(
             mutableListOf(Pose(1f), Pose(2f), Pose(3f)),
             mutableMapOf("first" to null),
             mutableSetOf(1, 2),
         )
-        val snapshot = assertIs<Inventory>(SnapshotMode.PUBLISHED.dynamic(original))
+        val snapshot = assertIs<Inventory>(original.copyForSchema())
         original.poses.first().amount = 99f
         original.names.clear()
         original.tags.clear()
         assertEquals(1f, snapshot.poses.first().amount)
         assertTrue(snapshot.names.containsKey("first"))
         assertEquals(setOf(1, 2), snapshot.tags)
-        assertFailsWith<IllegalStateException> { snapshot.poses.first().amount = 90f }
-        assertFailsWith<UnsupportedOperationException> { snapshot.poses.clear() }
+        snapshot.poses.clear()
+        assertEquals(3, original.poses.size)
     }
 
     @Test

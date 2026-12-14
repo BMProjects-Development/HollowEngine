@@ -1,12 +1,14 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
+import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedData
 import ru.hollowhorizon.hollowengine.api.schema.SchemaBinding
-import ru.hollowhorizon.hollowengine.api.schema.detached
 
 /** Nested containers and element cells notify the owning schema field. Removing a branch invalidates its handles. */
 internal class CollectionOwner(
+    private val source: GeneratedAccess,
+    private val fieldIndex: Int,
     private val validate: () -> Unit,
     private val onChanged: (Boolean) -> Unit,
 ) {
@@ -19,23 +21,30 @@ internal class CollectionOwner(
 
     fun changed(replicate: Boolean = true) = onChanged(replicate)
 
-    private fun child() = CollectionOwner(::checkWrite, onChanged)
+    private fun child() = CollectionOwner(source, fieldIndex, ::checkWrite, onChanged)
+
+    private fun ownField(parent: GeneratedData, index: Int, value: Any?): Any? = when (value) {
+        is Collection<*>, is Map<*, *> -> CollectionOwner(parent, index, ::checkWrite, onChanged).own(value)
+        is GeneratedData -> own(value)
+        else -> parent.heCopyField(index, value)
+    }
 
     fun own(value: Any?): Any? = when (value) {
         is List<*> -> FieldList(child(), value)
         is Set<*> -> FieldSet(child(), value)
         is Map<*, *> -> FieldMap(child(), value)
         is GeneratedData -> {
-            val copy = detached(value) as GeneratedData
             val owner = child()
-            copy.heBind(ElementBinding(owner, copy))
+            val copy = value.heCopy(value::heRead) as GeneratedData
             for (field in checkNotNull(ComponentSchema.of(copy)).fields) {
-                copy.heWrite(field.index, owner.own(copy.heRead(field.index)))
+                val index = field.index
+                copy.heWrite(index, owner.ownField(copy, index, copy.heRead(index)))
             }
+            copy.heBind(ElementBinding(owner, copy))
             copy
         }
 
-        else -> value
+        else -> source.heCopyElement(fieldIndex, value)
     }
 
     fun release(value: Any?) {
@@ -64,7 +73,7 @@ internal class CollectionOwner(
             scope.checkWrite()
             val old = this.value.heRead(index)
             if (old == value) return
-            val next = scope.own(value)
+            val next = scope.ownField(this.value, index, value)
             scope.release(old)
             this.value.heWrite(index, next)
             scope.changed(replicate)

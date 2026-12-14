@@ -58,7 +58,7 @@ internal object SceneComponentData {
     ) = owner.scene.loadComponents {
         if (owner is SceneObject) {
             owner.applyRemovedDefaults(removedDefaults) { id ->
-                !syncOnly || !owner.isLocal(id) && owner.defaultComponents?.get(id)?.value?.let(::synced) != false
+                !syncOnly || !owner.isLocal(id) && owner.createDefaultComponent(id)?.data?.let(::synced) != false
             }
         }
         // Remove stale slots first so a new ID can claim a unique component type.
@@ -67,7 +67,7 @@ internal object SceneComponentData {
             if (syncOnly && !synced(value)) continue
             if (tag.contains(id.toString())) continue
             if (owner is SceneObject) {
-                if (owner.defaultComponentEntry(id) == null) owner.detachInternal(id, recordDefaultRemoval = false)
+                if (!owner.hasDefaultComponent(id)) owner.detachInternal(id, recordDefaultRemoval = false)
             } else owner.detach(id)
         }
         for (key in tag.allKeys) {
@@ -77,9 +77,10 @@ internal object SceneComponentData {
             applyEntry(owner, id, item, syncOnly)
         }
         if (owner !is SceneObject) return@loadComponents
-        for ((id, default) in owner.defaultComponents.orEmpty()) {
+        for ((id, definition) in owner.defaultComponents.orEmpty()) {
             if ((syncOnly && owner.isLocal(id)) || id in owner.removedDefaults.orEmpty() || tag.contains(id.toString())) continue
-            val value = default.value
+            val default = definition.create() ?: continue
+            val value = default.data
             if (syncOnly && !synced(value)) continue
             val current = owner.component(id)
             if (syncOnly && current is Component && value is Component) {
@@ -90,8 +91,8 @@ internal object SceneComponentData {
                 owner.componentSet.entry(id)?.let {
                     owner.scene.extensionOrNull<SceneProjection>()?.received(it, data.allKeys, structural = true)
                 }
-            } else if (current == null || !owner.isUnchangedDefault(id, current)) {
-                put(owner, id, Value(if (value is Component) value.cloneConfig() else value, default.enabled))
+            } else if (current == null || !sameComponentConfig(current, value) || owner.componentEnabled(id) != default.enabled) {
+                put(owner, id, default)
             }
         }
     }

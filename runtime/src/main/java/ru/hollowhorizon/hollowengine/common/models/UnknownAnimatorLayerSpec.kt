@@ -25,6 +25,8 @@ class UnknownAnimatorLayerSpec(
     val typeId: String,
     val payload: CompoundTag,
 ) : AnimatorLayerSpec() {
+    override fun copyForSchema() = UnknownAnimatorLayerSpec(typeId, payload.copy())
+
     private val common: CommonLayerFields =
         runCatching { NBTFormat.deserialize<CommonLayerFields, Tag>(payload) }
             .getOrElse { CommonLayerFields() }

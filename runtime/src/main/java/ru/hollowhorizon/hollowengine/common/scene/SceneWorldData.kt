@@ -17,14 +17,13 @@ internal object SceneWorldData {
         val variant = root.worldVariant
         val source = root.sceneSource
         val projection = root.scene.extensionOrNull<SceneProjection>()
-        if (projection?.includes(root) == false) return null
         val state = root.scene.extensionOrNull<SceneWorldState>()?.save(root, projection)
         if (variant == null && source == null && (state == null || state.isEmpty)) return null
         return CompoundTag().apply {
             if (variant != null) putString("variant", variant.id)
             else if (source != null) putString("prefab", source.location)
             val pose = root.poseDriverOrNull()?.activeTarget?.animatedRestPose(root)
-                ?: projection?.pose(root) ?: SceneConstraintSolver.unconstrainedPose(root)
+                ?: SceneConstraintSolver.unconstrainedPose(root)
             if (!pose.hasIdentityPose()) put("pose", SceneTransformSerializer.writePose(pose))
             if (!(projection?.enabled(root) ?: root.enabled)) putBoolean("enabled", false)
             if (state != null && !state.isEmpty) put("state", state)
@@ -114,7 +113,7 @@ internal class SceneWorldState {
         if (!entry.store.isLocal(entry.id)) roots[root]?.removed?.remove(node to entry.id)
         if (value !is CustomPersistence && type.schema.persistent.isEmpty()) {
             val authored = root.worldVariant?.componentPresence(SceneAddressRewriter.relativePath(root, node), entry.id)
-                ?: (node.defaultComponentEntry(entry.id) != null)
+                ?: node.hasDefaultComponent(entry.id)
             if (authored) return
         }
         roots.getOrPut(root, ::Index).entries.add(entry)
@@ -127,7 +126,7 @@ internal class SceneWorldState {
 
     fun removed(node: SceneObject, id: UUID, type: String) {
         val root = node.placementRoot()
-        if (node.defaultComponentEntry(id) == null && root.worldVariant == null) return
+        if (!node.hasDefaultComponent(id) && root.worldVariant == null) return
         roots.getOrPut(root, ::Index).removed[node to id] = type
     }
 
@@ -158,7 +157,7 @@ internal class SceneWorldState {
         val index = roots[root] ?: return state
         for ((address, type) in index.removed) {
             val (node, id) = address
-            val path = path(root, node, projection) ?: continue
+            val path = path(root, node) ?: continue
             val current = node.componentState?.entry(id)
             if (current != null && projection?.includes(current) != false) continue
             if (!authored(root, node, path, id)) continue
@@ -170,7 +169,7 @@ internal class SceneWorldState {
         for (entry in index.entries.toList()) {
             if (!entry.store.contains(entry) || projection?.includes(entry) == false) continue
             val node = entry.owner as SceneObject
-            val path = path(root, node, projection) ?: continue
+            val path = path(root, node) ?: continue
             val value = entry.data as Component
             val type = ComponentRegistry.ofOrNull(value::class) ?: continue
             val data = CompoundTag()
@@ -193,10 +192,9 @@ internal class SceneWorldState {
         return state
     }
 
-    private fun path(root: SceneObject, node: SceneObject, projection: SceneProjection?): List<String>? {
+    private fun path(root: SceneObject, node: SceneObject): List<String>? {
         var current = node
         while (current !== root) {
-            if (projection?.includes(current) == false) return null
             if (!current.isImported) {
                 val variant = root.worldVariant ?: return null
                 if (SceneAddressRewriter.relativePath(root, current) !in variant.nodes) return null
@@ -207,7 +205,7 @@ internal class SceneWorldState {
     }
 
     private fun authored(root: SceneObject, node: SceneObject, path: List<String>, id: UUID): Boolean {
-        return root.worldVariant?.componentPresence(path, id) ?: (node.defaultComponentEntry(id) != null)
+        return root.worldVariant?.componentPresence(path, id) ?: node.hasDefaultComponent(id)
     }
 
     private fun key(path: List<String>, id: UUID): String {

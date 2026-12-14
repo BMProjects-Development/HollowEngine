@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
@@ -22,6 +23,7 @@ import java.util.*
 private val EMPTY_UUID: UUID = UUID(0L, 0L)
 
 @Serializable
+@SchemaType
 data class EntityReference(
 
     val uuid: @Serializable(ForUuid::class) UUID = EMPTY_UUID,
@@ -133,6 +135,7 @@ class PickupLootComponent(
 ) : Component()
 
 @Serializable
+@SchemaType
 data class PatrolPoint(
 
     val position: @Serializable(ForVec3::class) Vec3 = Vec3.ZERO,

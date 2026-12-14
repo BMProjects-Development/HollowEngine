@@ -6,7 +6,7 @@ import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.TexturePresets
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.defaultComponents
+import ru.hollowhorizon.hollowengine.common.scene.createDefaultComponent
 
 /** Returns a dynamic player skin texture preset (`#skin` for local player, or `#skin:<player>`). */
 fun skin(player: String? = null): String = TexturePresets.skin(player)
@@ -38,7 +38,7 @@ fun SceneObject.resetMaterials(slot: String? = null) {
     if (isRemoved) return
     for ((id, component) in components) {
         if (component !is Mesh) continue
-        val defaultMesh = defaultComponents?.get(id)?.value as? Mesh
+        val defaultMesh = createDefaultComponent(id)?.data as? Mesh
         val targetMaterial = defaultMesh?.material ?: MaterialRef.Default
         if (slot != null && (defaultMesh?.material as? MaterialRef.Model)?.name != slot &&
             (component.material as? MaterialRef.Model)?.name != slot

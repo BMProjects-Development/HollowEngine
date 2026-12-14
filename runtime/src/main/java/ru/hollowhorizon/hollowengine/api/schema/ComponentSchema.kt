@@ -8,8 +8,15 @@ import java.lang.invoke.MethodType
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.typeOf
 
-/** Marker added to data classes by the FIR plugin, also available in the scripting IDE. */
 interface ComponentSpec
+
+/** FIR exposes the copy contract before IR generates indexed access to constructor fields. */
+interface SchemaData : ComponentSpec, SchemaCopyable {
+    override fun copyForSchema(): Any {
+        val fields = this as GeneratedData
+        return fields.heCopy { i -> fields.heCopyField(i, fields.heRead(i)) }
+    }
+}
 
 /** Added by the compiler to components overriding onSave or onLoad. */
 interface CustomPersistence
@@ -18,6 +25,8 @@ interface CustomPersistence
 interface GeneratedAccess {
     fun heDescribe(sink: SchemaBuilder)
     fun heRead(index: Int): Any?
+    fun heCopyField(index: Int, value: Any?): Any?
+    fun heCopyElement(index: Int, value: Any?): Any? = error("Field $index is not a collection")
     fun heWrite(index: Int, value: Any?)
     fun heAssign(index: Int, value: Any?) {
         val observer = heBinding()
@@ -33,7 +42,6 @@ interface GeneratedComponentConfig : GeneratedAccess {
 }
 
 interface GeneratedData : GeneratedAccess {
-    fun heSnapshot(mode: SnapshotMode): GeneratedAccess
     fun heCopy(source: SchemaValues): Any
 }
 
@@ -52,9 +60,9 @@ internal fun GeneratedAccess.setLocal(index: Int, value: Any?) {
     if (binding == null) heWrite(index, value) else binding.write(index, value, replicate = false)
 }
 
-fun readFieldValue(owner: GeneratedAccess, value: Any?): Any? {
+fun readFieldValue(owner: GeneratedAccess, index: Int, value: Any?): Any? {
     owner.heBinding()?.checkAccess()
-    return if (value != null && value.javaClass.isArray && owner.heBinding() != null) detached(value) else value
+    return if (value != null && value.javaClass.isArray && owner.heBinding() != null) owner.heCopyField(index, value) else value
 }
 
 data class SchemaField(

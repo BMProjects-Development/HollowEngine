@@ -58,7 +58,9 @@ class SceneRigGeneratorTest {
 
     @Test
     fun `scene collider generator reads procedural and asset Mesh components and skips disabled or covered nodes`() {
-        val markerShape = object : ColliderShapeSpec() {}
+        val markerShape = object : ColliderShapeSpec() {
+            override fun copyForSchema() = this
+        }
         val handle = ColliderFitters.registerProcedural("test:sphere_marker") { meshId, _ ->
             if (meshId == BuiltInMeshIds.SPHERE) markerShape else null
         }

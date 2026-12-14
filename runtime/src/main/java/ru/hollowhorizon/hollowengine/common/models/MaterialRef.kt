@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.common.models
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -20,7 +21,12 @@ enum class MaterialBlend {
  * so names never collide across namespaces and future shader-graph materials fit cleanly as another branch.
  */
 @Serializable
-sealed interface MaterialRef {
+sealed interface MaterialRef : SchemaCopyable {
+    override fun copyForSchema(): MaterialRef = when (this) {
+        Default, is Model, is Pbr -> this
+        is Inline -> copy(color = color.copy())
+    }
+
     /** Uses the primitive's authored material (model meshes) or a plain white surface (procedural meshes). */
     @Serializable
     @SerialName("default")

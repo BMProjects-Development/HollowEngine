@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.models
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientMesh
@@ -79,7 +80,9 @@ object ProceduralMeshRegistry {
 
 /** Where a [Mesh] component obtains its geometry without serializing raw vertex buffers. */
 @Serializable
-sealed interface MeshSource {
+sealed interface MeshSource : SchemaCopyable {
+    override fun copyForSchema(): MeshSource = this
+
     /** References a procedural mesh registered in [ProceduralMeshRegistry] by [ResourceLocation]. */
     @Serializable
     @SerialName("procedural")

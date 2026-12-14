@@ -100,7 +100,7 @@ internal object PrefabOpEditor {
         id: UUID,
     ): ScenePrefab {
         val hadOwnAdd = prefab.ops.any { it is PrefabOp.SetComponent && it.path == path && it.id == id }
-        val hadInherited = targetNode.defaultComponentEntry(id) != null
+        val hadInherited = targetNode.hasDefaultComponent(id)
         val withoutSet = prefab.ops.filterNot { it is PrefabOp.SetComponent && it.path == path && it.id == id }
         val nextOps = if (hadInherited || !hadOwnAdd) {
             withoutSet + PrefabOp.RemoveComponent(path, id)

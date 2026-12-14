@@ -8,9 +8,6 @@ import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
-/** A fresh id for repeatable modules such as forces; readable because it appears in curve property ids. */
-fun newVfxNodeId(prefix: String): String = "$prefix-${Integer.toHexString((0..0xFFFFFF).random())}"
-
 /** A node placement inside an effect, using Euler degrees for editor/gizmo interaction. */
 @Serializable
 @SchemaType

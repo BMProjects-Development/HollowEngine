@@ -6,6 +6,7 @@ import net.minecraft.tags.EntityTypeTags
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.ai.attributes.Attributes
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
@@ -39,6 +40,7 @@ class NavigationComponent(
 
 /** What the NPC keeps off on its way: water, and blocks it walks around or never steps on. */
 @Serializable
+@SchemaType
 data class AvoidSettings(
     @EditorDescription("$LANG.swim.hint")
     val swim: Boolean = true,
@@ -56,6 +58,7 @@ data class AvoidSettings(
  * walking; a negative cost is never.
  */
 @Serializable
+@SchemaType
 data class BlockCost(
     @EditorDescription("$LANG.block.hint")
     val block: String = "",
@@ -65,6 +68,7 @@ data class BlockCost(
 
 /** How the NPC walks its path: how it speeds up and slows down, and which way it may walk. */
 @Serializable
+@SchemaType
 data class MovementSettings(
     /** Seconds from standing to full speed. */
     @EditorDescription("$LANG.acceleration.hint")
@@ -97,6 +101,7 @@ data class MovementSettings(
 )
 
 @Serializable
+@SchemaType
 data class PathSettings(
     /** Walks the found path in straight lines wherever nothing is in the way, instead of block by block. */
     @EditorDescription("$LANG.straighten.hint")
@@ -111,6 +116,7 @@ data class PathSettings(
 )
 
 @Serializable
+@SchemaType
 data class JumpSettings(
     /** Jumps over gaps onto ground at the height it takes off from. */
     @EditorDescription("$LANG.jumpLevel.hint")

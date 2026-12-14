@@ -19,9 +19,6 @@ internal class ComponentBinding(
         if (!runtimeOwned) entry.validate()
     }
 
-    private fun isolate(value: Any?): Any? =
-        if (value is Collection<*> || value is Map<*, *>) value else detached(value)
-
     fun replace(next: GeneratedAccess, replicate: Boolean) {
         val writes = mutableListOf<FieldWrite>()
         collect(bindingOf(instance), next, writes)
@@ -50,16 +47,17 @@ internal class ComponentBinding(
                 continue
             }
             if (old == value) continue
-            into += FieldWrite(binding, field.index, isolate(value))
+            into += FieldWrite(binding, field.index, value)
         }
     }
 
     private fun apply(write: FieldWrite) {
-        val (binding, index, value) = write
+        val (binding, index, input) = write
+        val value = binding.manage(index, input)
         val before = binding.source.heRead(index)
         val path = write.path
         if (value is GeneratedAccess) attach(value, path)
-        binding.source.heWrite(index, binding.manage(index, value))
+        binding.source.heWrite(index, value)
         if (before is GeneratedAccess) invalidate(before)
     }
 
@@ -70,8 +68,7 @@ internal class ComponentBinding(
         for (field in schema.fields) {
             val index = field.index
             val initial = value.heRead(index)
-            val next = if (value is Component && initial is GeneratedData) detached(initial)
-            else binding.manage(index, initial)
+            val next = binding.manage(index, initial)
             if (next !== initial) value.heWrite(index, next)
             if (next is GeneratedAccess) attach(next, binding.children[index])
         }
@@ -106,9 +103,13 @@ internal class ComponentBinding(
         }
 
         fun manage(index: Int, value: Any?): Any? {
-            if (value !is Collection<*> && value !is Map<*, *>) return value
+            if (value is GeneratedData) return value.heCopy(value::heRead)
+            if (value !is Collection<*> && value !is Map<*, *>) {
+                return source.heCopyField(index, value)
+            }
             lateinit var container: Any
             val owner = CollectionOwner(
+                source, index,
                 validate = {
                     checkAccess()
                     check(source.heRead(index) === container) { "Replaced collection" }
@@ -122,7 +123,7 @@ internal class ComponentBinding(
         override fun write(index: Int, value: Any?, replicate: Boolean) {
             checkAccess()
             if (source.heRead(index) == value) return
-            apply(FieldWrite(this, index, isolate(value)))
+            apply(FieldWrite(this, index, value))
             publish(index, replicate)
         }
 

@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.playback.PlaybackStep
 import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import java.io.ByteArrayOutputStream
@@ -53,7 +54,7 @@ data class AnimationAsset(
     val clips: List<AnimationClipPlacement> = emptyList(),
     val nodes: List<NodeAnimationTrack> = emptyList(),
     val properties: List<PropertyAnimationTrack> = emptyList(),
-    val sceneOps: List<AnimationSceneOp> = emptyList(),
+    val attachments: List<AnimationAttachment> = emptyList(),
     val events: List<TimelineEvent> = emptyList(),
     val sections: List<PlaybackSection> = emptyList(),
     @EncodeDefault private val formatVersion: Int = 2,
@@ -84,12 +85,18 @@ data class AnimationWindow(val start: Float = 0f, val end: Float? = null) {
     fun contains(time: Float): Boolean = time >= start && (end == null || time <= end)
 }
 
-/** A prefab/scene operation active during [windows] of an animation (non-persisted runtime effect). */
+/** A component supplied by the clip on a node relative to its playback root. */
 @Serializable
-data class AnimationSceneOp(
-    val op: PrefabOp,
+data class AnimationAttachment(
+    override val target: SceneAddress,
+    val id: @Serializable(ForUuid::class) UUID,
+    val component: @Serializable(ForCompoundNBT::class) CompoundTag,
     val windows: List<AnimationWindow> = listOf(AnimationWindow()),
-) {
+) : AnimationTarget {
+    init {
+        require(target.relative && !target.isExternal) { "Attachment targets must be relative to the clip root" }
+    }
+
     fun isActive(time: Float): Boolean = windows.any { it.contains(time) }
 }
 

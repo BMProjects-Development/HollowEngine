@@ -48,7 +48,7 @@ class ComponentFieldsVfxTest {
                 ),
             ),
             motion = VfxMotion(gravity = VfxValue.Const(0f)),
-            modules = listOf(VfxForceSpec(id = "f1", strength = VfxValue.Const(2f))),
+            modules = listOf(VfxForceSpec(strength = VfxValue.Const(2f))),
         )
 
         val fields = ComponentFields.animatable(spec).associateBy { it.name }

@@ -304,23 +304,18 @@ class CrossSceneConstraintTest {
                 val sync = SceneFieldSync()
                 val before = sync.baseline(mug)
                 val constraint = ChildOf(target = SceneAddress.external(world.register(actor), "hand"))
-                val attach = AnimationSceneOp(PrefabOp.SetComponent(emptyList(), UUID.randomUUID(), encodeComponent(constraint)))
-                val pose = AnimationSceneOp(PrefabOp.SetPose(emptyList(), SceneTransformSerializer.writePose(
-                    TrsTransformF().translate(8f, 0f, 0f),
-                )))
+                val attachment = AnimationAttachment(SceneAddress.self(), UUID.randomUUID(), encodeComponent(constraint))
                 val player = AnimationScenePlayer()
-                for (ops in listOf(listOf(attach), listOf(attach, pose), listOf(pose, attach))) {
-                    val animation = AnimationAsset(sceneOps = ops)
-                    player.apply(mug, null, listOf(AnimationMoment(animation, 0f, 1f)))
-                    SceneConstraintSolver.evaluate(mug)
-                    assertEquals(3f, mug.localTransform.translation.x)
-                    assertEquals(saved, SceneWorldData.write(mug))
-                    assertEquals(before, sync.baseline(mug))
-                    assertEquals(4f, mug.localTransform.translation.y)
-                    player.clear()
-                    assertEquals(1f, mug.localTransform.translation.x)
-                    assertEquals(0f, mug.localTransform.translation.y)
-                }
+                val animation = AnimationAsset(attachments = listOf(attachment))
+                player.apply(mug, null, listOf(AnimationMoment(animation, 0f, 1f)))
+                SceneConstraintSolver.evaluate(mug)
+                assertEquals(3f, mug.localTransform.translation.x)
+                assertEquals(saved, SceneWorldData.write(mug))
+                assertEquals(before, sync.baseline(mug))
+                assertEquals(4f, mug.localTransform.translation.y)
+                player.clear()
+                assertEquals(1f, mug.localTransform.translation.x)
+                assertEquals(0f, mug.localTransform.translation.y)
             }
         }
     }

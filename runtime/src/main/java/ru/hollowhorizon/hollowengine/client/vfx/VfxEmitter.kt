@@ -179,14 +179,11 @@ class VfxEmitter(
     private var boundMaxParticles: Int = -1
     private var boundSubEmission: VfxSubEmission? = null
     private var boundShapeModel: String = ""
-    private var boundModuleShape: List<Triple<String, Class<*>, Boolean>> = emptyList()
 
     override fun requiresFullRebind(paths: Set<SchemaPath>?): Boolean {
         if (boundMaxParticles != spec.emission.maxParticles) return true
         if (boundSubEmission != spec.subEmission) return true
-        if (boundShapeModel != spec.shape.model) return true
-        val nextShape = spec.modules.map { Triple(it.id, it.javaClass, it.enabled) }
-        return boundModuleShape != nextShape
+        return boundShapeModel != spec.shape.model
     }
 
     override fun onParametersChanged() {
@@ -197,7 +194,6 @@ class VfxEmitter(
         boundMaxParticles = spec.emission.maxParticles
         boundSubEmission = spec.subEmission
         boundShapeModel = spec.shape.model
-        boundModuleShape = spec.modules.map { Triple(it.id, it.javaClass, it.enabled) }
         rate = scalar("emission.rate", spec.emission.rate, 0f)
         shape = VfxEmitterShape(spec.shape, this)
         lifetime = scalar("spawn.lifetime", spec.spawn.lifetime, 1f)

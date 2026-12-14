@@ -4,13 +4,16 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import net.minecraft.nbt.Tag
 import org.junit.jupiter.api.Test
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
+import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
 import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.sounds.LowPassFilter
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilter
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterType
 import ru.hollowhorizon.hollowengine.common.sounds.SoundFilterTypes
 import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
+import ru.hollowhorizon.hollowengine.common.sounds.SoundRepeat
 import ru.hollowhorizon.hollowengine.common.sounds.UnknownSoundFilter
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.serialization.deserialize
@@ -30,8 +33,8 @@ class UnknownExtensionTypesRoundTripTest {
 
     @Serializable
     @SerialName(TEST_VFX_MODULE_ID)
+    @SchemaType
     private data class AddonVfxModuleSpec(
-        override val id: String = "addon_swirl",
         override val enabled: Boolean = true,
         val intensity: Float = 2.5f,
         val label: String = "vortex",
@@ -41,6 +44,7 @@ class UnknownExtensionTypesRoundTripTest {
 
     @Serializable
     @SerialName(TEST_SOUND_FILTER_ID)
+    @SchemaType
     private data class AddonSoundFilterSpec(
         val resonance: Float = 0.75f,
         val preset: String = "cave",
@@ -56,8 +60,8 @@ class UnknownExtensionTypesRoundTripTest {
         )
         val original = VfxEmitterSpec(
             modules = listOf(
-                VfxNoiseSpec(id = "noise"),
-                AddonVfxModuleSpec(id = "custom_swirl", enabled = true, intensity = 3.25f, label = "spiral"),
+                VfxNoiseSpec(),
+                AddonVfxModuleSpec(enabled = true, intensity = 3.25f, label = "spiral"),
             ),
         )
 
@@ -70,8 +74,10 @@ class UnknownExtensionTypesRoundTripTest {
         assertEquals(2, withoutAddonNbt.modules.size)
         val unknownFromNbt = assertIs<UnknownVfxModuleSpec>(withoutAddonNbt.modules[1])
         assertEquals(TEST_VFX_MODULE_ID, unknownFromNbt.typeId)
-        assertEquals("custom_swirl", unknownFromNbt.id)
         assertTrue(unknownFromNbt.enabled)
+        val duplicate = assertIs<UnknownVfxModuleSpec>(withoutAddonNbt.cloneConfig().modules[1])
+        duplicate.payload.putString("label", "edited")
+        assertEquals("spiral", unknownFromNbt.payload.getString("label"))
 
         // Toggling enabled on the placeholder updates only the enabled field while preserving addon payload.
         val toggled = assertIs<UnknownVfxModuleSpec>(unknownFromNbt.withEnabled(false))
@@ -81,7 +87,7 @@ class UnknownExtensionTypesRoundTripTest {
         VfxModuleTypes.register(moduleType).use {
             val restoredNbt = NBTFormat.deserialize(codec, resavedNbt)
             val restoredModuleNbt = assertIs<AddonVfxModuleSpec>(restoredNbt.modules[1])
-            assertEquals(AddonVfxModuleSpec(id = "custom_swirl", enabled = false, intensity = 3.25f, label = "spiral"), restoredModuleNbt)
+            assertEquals(AddonVfxModuleSpec(enabled = false, intensity = 3.25f, label = "spiral"), restoredModuleNbt)
         }
     }
 
@@ -93,6 +99,7 @@ class UnknownExtensionTypesRoundTripTest {
             serializer = AddonSoundFilterSpec.serializer(),
         )
         val original = SoundPlayback(
+            repeat = SoundRepeat.Count(3),
             filters = listOf(
                 LowPassFilter(cutoff = 900f, gain = 0.8f),
                 AddonSoundFilterSpec(resonance = 0.65f, preset = "cathedral"),
@@ -107,6 +114,9 @@ class UnknownExtensionTypesRoundTripTest {
         assertEquals(2, withoutAddonNbt.filters.size)
         val unknownFromNbt = assertIs<UnknownSoundFilter>(withoutAddonNbt.filters[1])
         assertEquals(TEST_SOUND_FILTER_ID, unknownFromNbt.typeId)
+        val duplicate = assertIs<SoundPlayback>(withoutAddonNbt.copyForSchema())
+        assertEquals(SoundRepeat.Count(3), duplicate.repeat)
+        assertIs<UnknownSoundFilter>(duplicate.filters[1]).payload.putString("preset", "edited")
         val resavedNbt = NBTFormat.serialize(withoutAddonNbt)
 
         SoundFilterTypes.register(filterType).use {

@@ -387,7 +387,7 @@ abstract class SpecLayer(initialSpec: AnimatorLayerSpec) : AnimationLayer {
 /**
  * Plays one clip (either a virtual model clip or an authored `.anim` asset).
  *
- * Supports game-time-anchored playback, sections, fade-out, and scene effects (`ComponentFields`/`sceneOps`).
+ * Supports game-time-anchored playback, sections, fade-out, and scene effects (`ComponentFields`/`attachments`).
  */
 class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
     private val playback = ClipPlayback()

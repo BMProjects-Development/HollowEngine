@@ -9,6 +9,7 @@ import kotlinx.serialization.modules.SerializersModuleBuilder
 import kotlinx.serialization.modules.polymorphic
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
@@ -21,11 +22,13 @@ import kotlin.reflect.KClass
  * What fills a collider's box. The box, its size, offset and turn, belongs to the collider.
  */
 @Serializable
-abstract class ColliderShapeSpec
+abstract class ColliderShapeSpec : SchemaCopyable
 
 @Serializable
 @SerialName(BoxShapeSpec.TYPE_ID)
 data object BoxShapeSpec : ColliderShapeSpec() {
+    override fun copyForSchema() = this
+
     const val TYPE_ID = "hollowengine:collider/box"
 }
 
@@ -74,6 +77,8 @@ object ColliderShapeTypes {
  * written back unchanged, and the collider acts as its whole box until the addon is back.
  */
 class UnknownColliderShapeSpec(val typeId: String, val payload: CompoundTag) : ColliderShapeSpec() {
+    override fun copyForSchema() = UnknownColliderShapeSpec(typeId, payload.copy())
+
     fun serializer(): KSerializer<ColliderShapeSpec> = Serializer(typeId)
 
     override fun equals(other: Any?): Boolean =

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -91,13 +92,14 @@ data class VfxUniformSpec(
 
 /** What a uniform holds. A vector also fills a `vec2`, a color a `vec4`. */
 @Serializable
-sealed interface VfxUniformValue {
+sealed interface VfxUniformValue : SchemaCopyable {
     fun sources(): List<String>
 
     fun constants(): FloatArray
 
     @Serializable
     @SerialName("float")
+    @SchemaType
     data class Scalar(val value: VfxValue = VfxValue.ZERO) : VfxUniformValue {
         override fun sources() = value.sources()
         override fun constants() = floatArrayOf(value.constantOr(0f))
@@ -105,6 +107,7 @@ sealed interface VfxUniformValue {
 
     @Serializable
     @SerialName("vector")
+    @SchemaType
     data class Vector(val value: VfxVec3Value = VfxVec3Value.ZERO) : VfxUniformValue {
         override fun sources() = value.sources()
         override fun constants() = value.constants()
@@ -112,6 +115,7 @@ sealed interface VfxUniformValue {
 
     @Serializable
     @SerialName("color")
+    @SchemaType
     data class Color(val value: VfxColorValue = VfxColorValue.WHITE) : VfxUniformValue {
         override fun sources() = value.sources()
         override fun constants() = value.constants()

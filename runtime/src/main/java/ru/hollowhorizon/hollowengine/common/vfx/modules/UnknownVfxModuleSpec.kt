@@ -20,8 +20,7 @@ class UnknownVfxModuleSpec(
     val typeId: String,
     val payload: CompoundTag,
 ) : VfxModuleSpec() {
-    override val id: String
-        get() = payload.getString(ID_KEY).ifBlank { typeId }
+    override fun copyForSchema() = UnknownVfxModuleSpec(typeId, payload.copy())
 
     override val enabled: Boolean
         get() = if (payload.contains(ENABLED_KEY, Tag.TAG_ANY_NUMERIC.toInt())) payload.getBoolean(ENABLED_KEY) else true
@@ -36,7 +35,7 @@ class UnknownVfxModuleSpec(
 
     override fun hashCode(): Int = 31 * typeId.hashCode() + payload.hashCode()
 
-    override fun toString(): String = "UnknownVfxModuleSpec($typeId, id=$id)"
+    override fun toString(): String = "UnknownVfxModuleSpec($typeId)"
 
     private class Serializer(private val typeId: String) : KSerializer<VfxModuleSpec> {
         @OptIn(ExperimentalSerializationApi::class)
@@ -50,7 +49,6 @@ class UnknownVfxModuleSpec(
     }
 
     companion object {
-        private const val ID_KEY = "id"
         private const val ENABLED_KEY = "enabled"
 
         fun deserializerFor(typeId: String): DeserializationStrategy<VfxModuleSpec> = Serializer(typeId)

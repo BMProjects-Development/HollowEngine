@@ -28,6 +28,8 @@ class UnknownAnimatorStateSpec(
     /** Everything the file had for this state. */
     val payload: CompoundTag,
 ) : AnimationControllerStateSpec() {
+    override fun copyForSchema() = UnknownAnimatorStateSpec(typeId, payload.copy())
+
     private val common: CommonStateFields =
         runCatching { NBTFormat.deserialize<CommonStateFields, Tag>(payload) }
             .getOrElse { CommonStateFields() }

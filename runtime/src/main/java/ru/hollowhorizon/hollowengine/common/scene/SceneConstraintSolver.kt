@@ -63,12 +63,6 @@ object SceneConstraintSolver {
     internal fun unconstrainedPose(node: SceneObject) =
         node.scene.extensionOrNull<SceneConstraintState>()?.returnPoses?.get(node) ?: node.localTransform
 
-    /** A pose track may start or end while ChildOf still controls the same node. */
-    internal fun setUnconstrainedPose(node: SceneObject, pose: TrsTransformF) {
-        node.scene.extensionOrNull<SceneConstraintState>()?.returnPoses?.get(node)?.set(pose)
-        node.localTransform.set(pose)
-    }
-
     internal fun restore(node: SceneObject) {
         node.scene.extensionOrNull<SceneConstraintState>()?.returnPoses?.remove(node)?.let(node.localTransform::set)
     }

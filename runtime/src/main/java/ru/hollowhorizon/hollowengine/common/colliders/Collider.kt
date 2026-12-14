@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.common.colliders
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
@@ -28,6 +29,7 @@ enum class ColliderAlignment {
 
 /** What a collider takes part in. */
 @Serializable
+@SchemaType
 data class ColliderModes(
     @EditorName("$LANG.modes.hit")
     @EditorDescription("$LANG.modes.hit.hint")

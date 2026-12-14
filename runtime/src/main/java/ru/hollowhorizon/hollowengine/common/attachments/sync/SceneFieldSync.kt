@@ -199,7 +199,6 @@ internal class SceneFieldSync {
         val nodes = linkedMapOf<List<String>, SceneNodeSync>()
         val fields = mutableListOf<SceneFieldDelta>()
         fun visit(node: SceneObject, path: List<String>) {
-            if (projection?.includes(node) == false) return
             val components = CompoundTag()
             for ((id, value) in node.components) {
                 if (value is ServerNodeScriptRuntime) {
@@ -213,11 +212,11 @@ internal class SceneFieldSync {
             val before = nodes.size
             val record = SceneNodeSync(
                 path, node.isImported, node.sceneSource?.location, node.isSceneSourceOverridden,
-                (poses[node] ?: projection?.pose(node) ?: SceneConstraintSolver.unconstrainedPose(node))
+                (poses[node] ?: SceneConstraintSolver.unconstrainedPose(node))
                     .takeUnless { it.hasSamePoseAs(node.baseTransform()) }?.let(SceneTransformSerializer::writePose),
                 projection?.enabled(node) ?: node.enabled, components,
                 node.removedDefaults.orEmpty().filter { id ->
-                    node.defaultComponentEntry(id)?.value?.let(SceneComponentData::synced) != false
+                    node.createDefaultComponent(id)?.data?.let(SceneComponentData::synced) != false
                 },
             )
             nodes[path] = record

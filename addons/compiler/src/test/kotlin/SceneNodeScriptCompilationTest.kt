@@ -52,6 +52,7 @@ class SceneNodeScriptCompilationTest {
                 val first = create()
                 val second = create()
                 val schema = assertNotNull(ComponentSchema.of(first))
+                assertEquals(listOf("money"), schema.fields.map { it.name })
                 assertEquals(listOf("balance"), schema.synced.map { it.key })
                 assertEquals(schema.synced, schema.persistent)
                 val index = schema.property("money").index
@@ -116,14 +117,18 @@ class SceneNodeScriptCompilationTest {
             val invalid = """
                 @file:Attach(SceneObject::class)
                 @Local @Persistent var cache = 0
+                @kotlinx.serialization.Serializable data class Payload(val data: List<Int>)
+                @kotlinx.serialization.Contextual val unsupported = Payload(emptyList())
                 var invalidItems: List<List<StringBuilder>> = emptyList()
                 var amount = 0
                     set(value) { field = value }
             """.trimIndent()
             val errors = environment.analyzer.diagnostic(path, invalid).toString()
-            for (message in listOf("@Local conflicts", "invalidItems", "custom accessors require @Local")) {
+            for (message in listOf("@Local conflicts", "invalidItems", "property 'unsupported': no copy strategy", "custom accessors require @Local")) {
                 assertTrue(message in errors, errors)
             }
+            val failure = assertNotNull(environment.compiler.compile(path, invalid).exceptionOrNull())
+            assertTrue("property 'unsupported': no copy strategy" in failure.message.orEmpty(), failure.toString())
             val corrected = """
                 @file:Attach(SceneObject::class)
                 @Local var cache = 0

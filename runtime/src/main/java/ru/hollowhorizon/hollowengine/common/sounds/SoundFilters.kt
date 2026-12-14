@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.sounds
 
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import kotlinx.serialization.*
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -28,7 +29,7 @@ private const val LANG = "hollowengine.gui.sound_filter"
  * the client decides how it sounds.
  */
 @Serializable
-abstract class SoundFilter
+abstract class SoundFilter : SchemaCopyable
 
 /** One kind of [SoundFilter]: how it is stored, and what the editor calls it. */
 class SoundFilterType<S : SoundFilter>(
@@ -82,6 +83,8 @@ class UnknownSoundFilter(
     val typeId: String,
     val payload: CompoundTag,
 ) : SoundFilter() {
+    override fun copyForSchema() = UnknownSoundFilter(typeId, payload.copy())
+
     fun serializer(): KSerializer<SoundFilter> = Serializer(typeId)
 
     override fun equals(other: Any?): Boolean =

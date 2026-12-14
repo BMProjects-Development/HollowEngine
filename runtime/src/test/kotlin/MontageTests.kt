@@ -16,7 +16,6 @@ import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
-import ru.hollowhorizon.hollowengine.common.scene.PrefabOp
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
@@ -175,7 +174,7 @@ class MontageTests {
     }
 
     @Test
-    fun `an animation attaches sceneOps for their stretch of time and animates component fields over what is authored`() {
+    fun `an animation attaches attachments for their stretch of time and animates component fields over what is authored`() {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("root")
             val hand = root.create("hand")
@@ -186,9 +185,9 @@ class MontageTests {
 
             val asset = AnimationAsset(
                 duration = 2f,
-                sceneOps = listOf(
-                    AnimationSceneOp(
-                        op = PrefabOp.SetComponent(handPath, vfxId, vfxTag),
+                attachments = listOf(
+                    AnimationAttachment(
+                        SceneAddress.self(handPath), vfxId, vfxTag,
                         windows = listOf(AnimationWindow(0.5f, 1.5f)),
                     ),
                 ),
@@ -228,9 +227,9 @@ class MontageTests {
         val soundTag = checkNotNull(SceneComponentData.encode(soundSpec, enabled = true))
         val asset = AnimationAsset(
             duration = 4f,
-            sceneOps = listOf(
-                AnimationSceneOp(
-                    op = PrefabOp.SetComponent(handPath, soundId, soundTag),
+            attachments = listOf(
+                AnimationAttachment(
+                    SceneAddress.self(handPath), soundId, soundTag,
                     windows = listOf(AnimationWindow(1f, 2f)),
                 ),
             ),

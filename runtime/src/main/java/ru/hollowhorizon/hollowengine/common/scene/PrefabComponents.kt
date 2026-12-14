@@ -4,7 +4,10 @@ import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.api.schema.schema
 import java.util.UUID
 
-internal data class DefaultComponent(val value: Any, val enabled: Boolean)
+/** Recreates an unbound value from the shared resource or model when an edit needs it. */
+internal fun interface ComponentDefinition {
+    fun create(): SceneComponentData.Value?
+}
 
 internal val SceneObject.defaultComponents get() = componentState?.defaults
 
@@ -14,11 +17,13 @@ internal var SceneObject.removedDefaults: MutableSet<UUID>?
         if (value != null || componentState != null) componentSet.removedDefaults = value
     }
 
-internal fun SceneObject.defaultComponentEntry(id: UUID): DefaultComponent? = defaultComponents?.get(id)
+internal fun SceneObject.hasDefaultComponent(id: UUID): Boolean = defaultComponents?.containsKey(id) == true
+
+internal fun SceneObject.createDefaultComponent(id: UUID) = defaultComponents?.get(id)?.create()
 
 internal fun SceneObject.isUnchangedDefault(id: UUID, value: Any): Boolean {
-    val default = defaultComponents?.get(id) ?: return false
-    return sameComponentConfig(default.value, value) && componentEnabled(id) == default.enabled
+    val default = createDefaultComponent(id) ?: return false
+    return sameComponentConfig(default.data, value) && componentEnabled(id) == default.enabled
 }
 
 internal fun sameComponentConfig(a: Any, b: Any): Boolean {
@@ -38,27 +43,27 @@ internal fun sameComponentConfig(a: Any, b: Any): Boolean {
     return a == b
 }
 
-internal fun SceneObject.setDefaultComponent(id: UUID, value: Any, enabled: Boolean = true) {
-    val map = defaultComponents ?: LinkedHashMap<UUID, DefaultComponent>().also { componentSet.defaults = it }
+internal fun SceneObject.setDefaultComponent(id: UUID, definition: ComponentDefinition): Boolean {
+    val (value, enabled) = definition.create() ?: return false
+    if (!SceneComponentData.isUnknown(value) && !accepts(value)) return false
+    val map = defaultComponents ?: linkedMapOf<UUID, ComponentDefinition>().also { componentSet.defaults = it }
+    val previous = map.put(id, definition)
+    if (removedDefaults?.contains(id) == true) return true
     val attached = component(id)
-    val previousDefault = map[id]
     if (SceneComponentData.isUnknown(value)) {
-        map[id] = DefaultComponent(value, enabled)
-        if (removedDefaults?.contains(id) != true && attached == null) restoreUnknown(value, id)
-        return
+        if (attached == null) restoreUnknown(value, id)
+        return true
     }
     val component = value as Component
-    map[id] = DefaultComponent(component.cloneConfig(), enabled)
-    if (removedDefaults?.contains(id) == true) return
     if (attached == null) {
-        if (previousDefault == null) attach(component, id, enabled)
-        return
+        if (previous == null) attach(component, id, enabled)
+        return true
     }
-    if (previousDefault == null) return
+    val previousDefault = previous?.create() ?: return true
     if (attached is Component &&
         ComponentRegistry.canonicalType(attached::class) == ComponentRegistry.canonicalType(component::class)
     ) {
-        val prev = previousDefault.value as? GeneratedAccess
+        val prev = previousDefault.data as? GeneratedAccess
         val current = attached as? GeneratedAccess
         val incoming = component as? GeneratedAccess
         if (prev != null && current != null && incoming != null) {
@@ -77,26 +82,27 @@ internal fun SceneObject.setDefaultComponent(id: UUID, value: Any, enabled: Bool
             if (componentEnabled(id) == previousDefault.enabled && previousDefault.enabled != enabled) {
                 setComponentEnabled(id, enabled)
             }
-            return
+            return true
         }
     }
-    val wasDefault = sameComponentConfig(attached, previousDefault.value) &&
+    val wasDefault = sameComponentConfig(attached, previousDefault.data) &&
         componentEnabled(id) == previousDefault.enabled
     if (wasDefault) {
         detachInternal(id, recordDefaultRemoval = false)
         attach(component, id, enabled)
     }
+    return true
 }
 
 internal fun SceneObject.removeDefaultComponent(id: UUID, failures: SceneFailures? = null) {
-    val previousDefault = defaultComponents?.remove(id)
+    val previousDefault = defaultComponents?.remove(id)?.create()
     if (defaultComponents?.isEmpty() == true) componentSet.defaults = null
     removedDefaults?.let { removed ->
         if (removed.remove(id) && removed.isEmpty()) removedDefaults = null
     }
     val current = component(id)
     val currentEnabled = componentEnabled(id)
-    if (previousDefault != null && sameComponentConfig(current ?: return, previousDefault.value) && currentEnabled == previousDefault.enabled) {
+    if (previousDefault != null && sameComponentConfig(current ?: return, previousDefault.data) && currentEnabled == previousDefault.enabled) {
         if (failures != null) removeComponentInMutation(id, failures)
         else detachInternal(id, recordDefaultRemoval = false)
     }

@@ -11,7 +11,6 @@ import kotlinx.serialization.Serializable
 @SerialName("hollowengine:vfx/uv_animation")
 @SchemaType
 data class VfxUvAnimationSpec(
-    override val id: String = "uv_animation",
     override val enabled: Boolean = true,
     val columns: Int = 4,
     val rows: Int = 4,

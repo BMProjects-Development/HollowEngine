@@ -75,6 +75,31 @@ class SceneWorldDataTest {
     private fun SceneObject.counter() = children.single().component(component) as Counter
 
     @Test
+    fun reloadKeepsPerInstanceOverridesAndResetUsesTheNewDefinition() {
+        source.files[door] = door("leaf", "wood")
+        Scene(SceneContext.SERVER).use { scene ->
+            val left = scene.create("left")
+            val right = scene.create("right")
+            for (root in listOf(left, right)) root.setSceneSource(SceneSource(door.toString()))
+            left.counter().label = "painted"
+            left.counter().count = 8
+            source.files[door] = door("leaf", "metal")
+            ScenePrefabs.invalidate(LogicalSide.SERVER, door)
+            Scene.reloadDependentSources(LogicalSide.SERVER, door)
+            assertEquals("painted", left.counter().label)
+            assertEquals(8, left.counter().count)
+            assertEquals("metal", right.counter().label)
+
+            val leaf = left.children.single()
+            val original = assertNotNull(leaf.createDefaultComponent(component))
+            (original.data as Counter).label = "preview"
+            SceneComponentData.apply(leaf, CompoundTag(), syncOnly = false)
+            assertEquals("metal", left.counter().label)
+            assertEquals("metal", right.counter().label)
+        }
+    }
+
+    @Test
     fun nestedMountsRestoreIndependentlyAfterRenameAndSourceOutage() {
         source.files[room] = ScenePrefab.of(ops = listOf(
             PrefabOp.AddNode(name = "left", source = door.toString()),
@@ -266,29 +291,7 @@ class SceneWorldDataTest {
             val leaf = root.children.single()
             val counter = root.counter()
             counter.capturePose = true
-            val first = AnimationScenePlayer()
-            val second = AnimationScenePlayer()
-            fun show(player: AnimationScenePlayer, x: Float, enabled: Boolean) {
-                val path = listOf("leaf")
-                val pose = SceneTransformSerializer.writePose(TrsTransformF().translate(x, 0f, 0f))
-                val asset = AnimationAsset(sceneOps = listOf(
-                    AnimationSceneOp(PrefabOp.SetPose(path, pose)),
-                    AnimationSceneOp(PrefabOp.SetEnabled(path, enabled)),
-                ))
-                player.apply(root, null, listOf(AnimationMoment(asset, 0f, 1f)))
-            }
-            show(first, 4f, false)
-            val snapshot = SceneFieldSync().baseline(root)
-            Scene(SceneContext.SERVER).use { other ->
-                val mirror = other.create("door")
-                snapshot.applyTo(mirror)
-                val restored = mirror.children.single()
-                assertTrue(restored.enabled)
-                assertTrue(restored.localTransform.hasIdentityPose())
-            }
-            assertFalse(leaf.enabled)
-            assertEquals(4f, leaf.localTransform.translation.x)
-            show(second, 9f, true)
+            leaf.localTransform.translate(9f, 0f, 0f)
             leaf.localTransform.translation.x = 2f
             leaf.localTransform.markDirty()
             leaf.enabled = false
@@ -297,10 +300,6 @@ class SceneWorldDataTest {
             val state = assertNotNull(SceneWorldData.write(root)).getCompound("state")
             val section = state.getCompound(state.allKeys.single()).getCompound("section")
             assertEquals(2f, section.getFloat("opening"))
-            second.clear()
-            first.clear()
-            assertTrue(leaf.localTransform.hasIdentityPose())
-            assertTrue(leaf.enabled)
         }
     }
 
@@ -336,27 +335,29 @@ class SceneWorldDataTest {
     }
 
     @Test
-    fun animationAttachmentsAndPlacementChangesStayOutOfAutosaves() {
+    fun animationAttachmentsAndVisibilityStayOutOfAutosaves() {
         source.files[room] = ScenePrefab.empty()
         Scene(SceneContext.SERVER).use { scene ->
             val root = scene.create("room")
             root.setSceneSource(SceneSource(room.toString()))
             val before = assertNotNull(SceneWorldData.write(root))
-            val pose = SceneTransformSerializer.writePose(TrsTransformF().translate(4f, 0f, 0f))
-            val animation = AnimationAsset(sceneOps = listOf(
-                AnimationSceneOp(PrefabOp.SetPose(emptyList(), pose)),
-                AnimationSceneOp(PrefabOp.SetComponent(emptyList(), component,
-                    assertNotNull(SceneComponentData.encode(Counter(), true)))),
-                AnimationSceneOp(PrefabOp.SetEnabled(emptyList(), false)),
-            ))
+            val animation = AnimationAsset(
+                attachments = listOf(AnimationAttachment(
+                    SceneAddress.self(), component, assertNotNull(SceneComponentData.encode(Counter(), true)),
+                )),
+                nodes = listOf(NodeAnimationTrack(
+                    target = SceneAddress.self(), property = NodeTrackProperty.ENABLED,
+                    curves = listOf(TrackCurve(0, keys = listOf(CurveKey(0f, 0f)))),
+                )),
+            )
             val player = AnimationScenePlayer()
             player.apply(root, null, listOf(AnimationMoment(animation, 0f, 1f)))
             assertEquals(before, SceneWorldData.write(root))
             assertFalse(root.enabled)
-            assertEquals(4f, root.localTransform.translation.x)
             assertNotNull(root.component(component))
             player.clear()
             assertNull(root.component(component))
+            assertTrue(root.enabled)
             assertEquals(before, SceneWorldData.write(root))
         }
     }

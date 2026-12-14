@@ -12,7 +12,6 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
 @SerialName("hollowengine:vfx/velocity_over_lifetime")
 @SchemaType
 data class VfxVelocityOverLifetimeSpec(
-    override val id: String = "velocity_over_lifetime",
     override val enabled: Boolean = true,
     val velocity: VfxVec3Value = VfxVec3Value.ZERO,
     val space: VfxSimulationSpace = VfxSimulationSpace.LOCAL,
