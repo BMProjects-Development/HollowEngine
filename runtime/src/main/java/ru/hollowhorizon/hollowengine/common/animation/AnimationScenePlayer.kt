@@ -175,7 +175,7 @@ internal class AnimationScenePlayer {
 
                     is PrefabOp.SetComponent -> {
                         val node = resolveOpNode(root, scope + op.path, createdByPath) ?: continue
-                        val value = PrefabEvaluator.readComponentResolvingSelf(op.component, scopedRoot) ?: continue
+                        val value = SceneComponentData.readPrefabResolvingSelf(op.component, scopedRoot) ?: continue
                         if (!ComponentRules.of(value.data.javaClass).acceptsOwner(node)) continue
                         val key = ComponentKey(node, op.id)
                         var entry = node.componentSet.entry(op.id)
@@ -290,7 +290,7 @@ internal class AnimationScenePlayer {
                 existing.node.scene.animationRest.spawned.remove(existing.node)
                 existing.node.remove()
             }
-            val uniqueName = PrefabOpApplier.uniqueChildName(parent, preferredName)
+            val uniqueName = parent.uniqueChildName(preferredName)
             parent.importChild(uniqueName).also {
                 it.scene.animationRest.spawned.add(it)
                 spawnedNodes[key] = SpawnedNode(it, parent)

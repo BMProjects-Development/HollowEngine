@@ -490,6 +490,14 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     }
 }
 
+internal fun SceneObject.uniqueChildName(preferred: String): String {
+    if (child(preferred) == null) return preferred
+    val names = children.mapTo(HashSet()) { it.name }
+    var suffix = 2
+    while ("$preferred ($suffix)" in names) suffix++
+    return "$preferred ($suffix)"
+}
+
 internal fun requireUniqueName(siblings: List<SceneObject>, name: String, except: SceneObject? = null) {
     require(name.isNotBlank()) { "Scene object name cannot be blank" }
     require(siblings.none { it !== except && it.name == name }) { "Duplicate sibling name: $name" }

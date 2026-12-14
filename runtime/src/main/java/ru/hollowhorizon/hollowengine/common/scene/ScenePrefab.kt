@@ -67,7 +67,7 @@ data class ScenePrefab private constructor(
         return Scene(SceneContext.data(side)).use { scene ->
             val root = scene.create("copy")
             root.setMountSource(SceneSource(base))
-            PrefabEvaluator.mount(root, evaluated)
+            PrefabOpApplier.mount(root, evaluated)
             root.unpackSceneSource()
             val placement = buildList {
                 evaluated.root.pose?.let { add(PrefabOp.SetPose(emptyList(), it)) }
@@ -95,9 +95,7 @@ data class ScenePrefab private constructor(
     }
 
     internal fun insertion(owner: SceneObject, preferredName: String): SceneEdit.Branch {
-        var name = preferredName
-        var suffix = 2
-        while (owner.children.any { it.name == name }) name = "$preferredName (${suffix++})"
+        val name = owner.uniqueChildName(preferredName)
         val branch = Scene(SceneContext.data(owner.scene.context.side)).use { scene ->
             val root = scene.create(name)
             applyTo(root)
@@ -111,7 +109,7 @@ data class ScenePrefab private constructor(
 
     private fun applyResource(owner: SceneObject, syncOnly: Boolean, forEditor: Boolean) {
         if (forEditor && base != null) {
-            PrefabEvaluator.mountForEditing(owner, this)
+            PrefabOpApplier.mountForEditing(owner, this)
             return
         }
         val previousSource = owner.sceneSource
@@ -213,7 +211,7 @@ data class ScenePrefab private constructor(
             val rollback = ArrayDeque<() -> Unit>()
             data class Write(val node: SceneObject, val id: UUID, val value: SceneComponentData.Value, val section: CompoundTag?)
             val pendingComponentWrites = ArrayList<Write>()
-            val pendingActivations = ArrayList<SceneObject>()
+            val pendingActivations = linkedSetOf<SceneObject>()
             val attemptedSourceMounts = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
 
             fun resolveAndMount(start: SceneObject, rel: List<String>): SceneObject? {
@@ -245,6 +243,24 @@ data class ScenePrefab private constructor(
                     HollowEngine.LOGGER.warn("Dropping {} for missing node {} under '{}'", operation, path, owner.name)
                 }
                 return null
+            }
+
+            fun updatePose(node: SceneObject, raw: CompoundTag) {
+                val pose = requireNotNull(SceneTransformSerializer.readPose(raw)) { "Invalid prefab pose" }
+                val previous = TrsTransformF().set(node.localTransform)
+                rollback.addFirst { node.localTransform.set(previous) }
+                node.localTransform.set(pose)
+            }
+
+            fun updateEnabled(node: SceneObject, enabled: Boolean) {
+                if (enabled) {
+                    if (!node.enabled) pendingActivations += node
+                } else {
+                    pendingActivations.remove(node)
+                    if (!node.enabled) return
+                    rollback.addFirst { node.enabled = true }
+                    node.enabled = false
+                }
             }
 
             fun updateSource(node: SceneObject, source: SceneSource?, explicit: Boolean = false) {
@@ -280,46 +296,20 @@ data class ScenePrefab private constructor(
                                 val node = existing ?: parentNode.create(name).also { created ->
                                     rollback.addFirst(created::remove)
                                 }
-                                op.pose?.let { raw ->
-                                    val pose = requireNotNull(SceneTransformSerializer.readPose(raw)) { "Invalid prefab pose" }
-                                    val previousPose = TrsTransformF().set(node.localTransform)
-                                    rollback.addFirst {
-                                        node.localTransform.set(previousPose)
-                                    }
-                                    node.localTransform.set(pose)
-                                }
-                                if (node.enabled != op.enabled) {
-                                    if (op.enabled) pendingActivations += node
-                                    else {
-                                        val previous = node.enabled
-                                        rollback.addFirst { node.enabled = previous }
-                                        node.enabled = false
-                                    }
-                                }
+                                op.pose?.let { updatePose(node, it) }
+                                updateEnabled(node, op.enabled)
                                 op.source?.let { updateSource(node, SceneSource(it)) }
                                 nodesByPath[fullPath] = node
                             }
 
                             is PrefabOp.SetPose -> {
                                 val node = lookupOverrideTarget(op.path, "SetPose") ?: continue
-                                val pose = requireNotNull(SceneTransformSerializer.readPose(op.pose)) { "Invalid prefab pose" }
-                                val previousPose = TrsTransformF().set(node.localTransform)
-                                rollback.addFirst {
-                                    node.localTransform.set(previousPose)
-                                }
-                                node.localTransform.set(pose)
+                                updatePose(node, op.pose)
                             }
 
                             is PrefabOp.SetEnabled -> {
                                 val node = lookupOverrideTarget(op.path, "SetEnabled") ?: continue
-                                if (node.enabled != op.enabled) {
-                                    if (op.enabled) pendingActivations += node
-                                    else {
-                                        val previous = node.enabled
-                                        rollback.addFirst { node.enabled = previous }
-                                        node.enabled = false
-                                    }
-                                }
+                                updateEnabled(node, op.enabled)
                             }
 
                             is PrefabOp.SetComponent -> {
@@ -342,6 +332,7 @@ data class ScenePrefab private constructor(
 
                             is PrefabOp.RemoveComponent -> {
                                 val node = lookupTarget(op.path) ?: continue
+                                pendingComponentWrites.removeAll { it.node === node && it.id == op.id }
                                 val prev = node.component(op.id)?.let { SceneComponentData.Value(it, node.componentEnabled(op.id)) }
                                 val wasRemovedDefault = node.removedDefaults?.contains(op.id) == true
                                 rollback.addFirst {

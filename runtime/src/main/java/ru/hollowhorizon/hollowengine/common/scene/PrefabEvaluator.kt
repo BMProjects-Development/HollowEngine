@@ -146,17 +146,6 @@ internal object PrefabEvaluator {
         return diagnostics
     }
 
-    fun mount(owner: SceneObject, evaluated: EvaluatedPrefab) = PrefabOpApplier.mount(owner, evaluated)
-
-    internal fun applyDefaultOps(holder: SceneObject, ops: List<PrefabOp>) =
-        PrefabOpApplier.applyDefaultOps(holder, ops)
-
-    internal fun readComponentResolvingSelf(rawTag: CompoundTag, selfRoot: SceneObject): SceneComponentData.Value? =
-        PrefabOpApplier.readComponentResolvingSelf(rawTag, selfRoot)
-
-    fun mountForEditing(owner: SceneObject, prefab: ScenePrefab): List<PrefabDiagnostic> =
-        PrefabOpApplier.mountForEditing(owner, prefab)
-
     private fun applyLayerOp(
         root: EvaluatedNode,
         op: PrefabOp,

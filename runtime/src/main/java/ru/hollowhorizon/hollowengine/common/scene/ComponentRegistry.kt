@@ -211,10 +211,6 @@ object ComponentRegistry : Registry<ComponentType<*>> by componentRegistryDelega
         AnimatorLayerTypes.registerInto(builder)
         AnimatorStateTypes.registerInto(builder)
         ColliderShapeTypes.registerInto(builder)
-        registerVfxTypes(builder)
-    }
-
-    internal fun registerVfxTypes(builder: SerializersModuleBuilder) {
         VfxModuleTypes.registerInto(builder)
         SoundFilterTypes.registerInto(builder)
         val specs = byClass.values.filter { VfxNodeSpec::class.java.isAssignableFrom(it.type.java) }
