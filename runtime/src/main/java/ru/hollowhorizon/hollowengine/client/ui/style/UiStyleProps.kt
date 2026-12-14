@@ -8,37 +8,6 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiSliderStyle
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextFieldStyle
 
 /**
- * Text size for anything that does not set one. It is vanilla's own glyph box, which the default
- * font ([ru.hollowhorizon.hollowengine.client.ui.text.DefaultUiFontFamily]).
- */
-const val DefaultUiFontSize = 8f
-
-/**
- * A font size as written: a fixed number of pixels, or a share of the text it sits in.
- */
-sealed interface UiFontSize {
-    /** The size in pixels; a size that never resolved falls back to the engine default. */
-    val px: Float
-
-    data class Absolute(override val px: Float) : UiFontSize
-
-    data class Relative(val scale: Float) : UiFontSize {
-        override val px: Float get() = DefaultUiFontSize * scale
-    }
-
-    companion object {
-        val Default = Absolute(DefaultUiFontSize)
-
-        fun of(px: Float): UiFontSize = Absolute(px.coerceAtLeast(MinSize))
-
-        fun scaled(scale: Float): UiFontSize = Relative(scale.coerceAtLeast(MinScale))
-
-        private const val MinSize = 0.0001f
-        private const val MinScale = 0.0001f
-    }
-}
-
-/**
  * Declarations of every style property. A property is fully described by its single
  * declaration here: defaults/inheritance, merge, transition interpolation, invalidation
  * phase and layout-fingerprint participation.

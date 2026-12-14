@@ -42,8 +42,21 @@ internal class SchemaIrGeneration : IrGenerationExtension {
             ?.owner?.defaultType?.makeNullable()
         val generator = AccessGenerator(pluginContext, access.owner, configAccess.owner, dataAccess.owner, sceneAddressType)
         val classes = mutableListOf<ComponentClass>()
+        val modifiers = ModifierSchemas(pluginContext.diagnosticReporter)
         moduleFragment.acceptChildrenVoid(object : IrVisitorVoid() {
+            private lateinit var file: IrFile
+
+            override fun visitFile(declaration: IrFile) {
+                file = declaration
+                declaration.acceptChildrenVoid(this)
+            }
+
             override fun visitElement(element: IrElement) = element.acceptChildrenVoid(this)
+
+            override fun visitCall(expression: IrCall) {
+                modifiers.collect(expression, file)
+                expression.acceptChildrenVoid(this)
+            }
 
             override fun visitClass(declaration: IrClass) {
                 if (persistence != null && declaration.functions.any { !it.isFakeOverride && it.overridesPersistenceHook() } &&
@@ -61,7 +74,16 @@ internal class SchemaIrGeneration : IrGenerationExtension {
         })
         val fields = classes.flatMap { it.fields }.filterNot { it.isRef }.associateBy { it.field.symbol }
         generator.lowerFields(moduleFragment, fields)
-        classes.forEach(generator::generate)
+        classes.forEach { component ->
+            val extra = modifiers.fieldsFor(component.type, component.fields.isNotEmpty())
+            if (extra.isEmpty()) generator.generate(component)
+            else {
+                generator.generate(component.copy(fields = extra.mapIndexed { index, field ->
+                    SchemaProperty(null, field, index, field.type)
+                }))
+            }
+        }
+        modifiers.checkRegistrations()
     }
 }
 
@@ -105,7 +127,7 @@ private val local = FqName("$API.Local")
 private val persistent = FqName("$API.Persistent")
 
 private data class SchemaProperty(
-    val property: IrProperty,
+    val property: IrProperty?,
     val field: IrField,
     val index: Int,
     val valueType: IrType,
@@ -282,8 +304,9 @@ private class AccessGenerator(
             }
             val record = builder.getSimpleFunction("field")!!
             fields.forEach { (prop, field, index) ->
-                val key = prop.name.asString()
-                val annotations = prop.annotations + field.annotations + parameters.firstOrNull { it.name == prop.name }?.annotations.orEmpty()
+                val key = (prop?.name ?: field.name).asString()
+                val annotations = prop?.annotations.orEmpty() + field.annotations +
+                    parameters.firstOrNull { it.name == prop?.name }?.annotations.orEmpty()
                 val alias =
                     annotations.firstOrNull { it.isAnnotation(serialName) }?.arguments?.firstOrNull() as? IrConst
                 val serial = alias?.value as? String ?: key
@@ -294,7 +317,7 @@ private class AccessGenerator(
                     arguments[0] = irGet(sink)
                     arguments[1] = irString(key)
                     arguments[2] = irString(serial)
-                    arguments[3] = irBoolean(prop.isVar)
+                    arguments[3] = irBoolean(prop?.isVar ?: true)
                     arguments[4] = irBoolean(saved)
                     arguments[5] = irBoolean(sync)
                     arguments[6] = irBoolean(annotations.any { it.isAnnotation(persistent) })
@@ -396,6 +419,7 @@ private class AccessGenerator(
         for (schemaProp in fields) {
             if (schemaProp.isRef) continue
             val (property, field) = schemaProp
+            if (property == null) continue
             property.setter?.origin = IrDeclarationOrigin.DEFINED
             val getter = property.getter ?: continue
             if (field.type.isScalar() || field.type.classFqName?.asString() in collectionTypes) continue

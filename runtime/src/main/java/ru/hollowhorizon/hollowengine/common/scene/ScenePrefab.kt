@@ -12,6 +12,7 @@ import net.minecraft.nbt.Tag
 import net.minecraft.nbt.TagParser
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
@@ -367,6 +368,10 @@ data class ScenePrefab private constructor(
                             val component = node.component(id) as? Component ?: continue
                             scene.extensionOrNull<ComponentLoad>()?.restore(component, section)
                         }
+                    }
+                    if (createdRootPath != null) {
+                        val root = nodesByPath.getValue(createdRootPath)
+                        UiHierarchy.placementProblem(root, owner)?.let { throw IllegalArgumentException(it) }
                     }
                     for (node in pendingActivations) {
                         val previous = node.enabled

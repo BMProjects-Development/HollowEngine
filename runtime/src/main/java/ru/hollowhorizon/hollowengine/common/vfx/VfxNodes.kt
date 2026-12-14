@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.api.Local
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.WorldSpace
 import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
@@ -32,6 +33,7 @@ internal interface VfxClientBridge {
 /**
  * Base [Component] for all VFX nodes attached to a [ru.hollowhorizon.hollowengine.common.scene.SceneObject].
  */
+@WorldSpace
 abstract class VfxNodeSpec : Component() {
     @Local
     internal var clientRuntime: Any? = null

@@ -6,6 +6,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import net.minecraft.nbt.CompoundTag
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.UUID
@@ -93,7 +94,9 @@ fun SceneEdit.applyTo(root: SceneObject, syncOnly: Boolean = false): Boolean {
         }
         is SceneEdit.Move -> {
             val parent = root.resolveEditTarget(after)
-            if (node === root || parent == null || node.parent?.address != before) false else {
+            if (node === root || parent == null || node.parent?.address != before ||
+                UiHierarchy.placementProblem(node, parent) != null
+            ) false else {
                 node.reparent(parent)
                 true
             }
@@ -139,14 +142,14 @@ private fun SceneEdit.Component.applyComponent(node: SceneObject, syncOnly: Bool
     if (node.editComponentData(id, syncOnly) != before) return false
     val data = after
     if (data == null) {
-        node.detach(id)
-        return true
+        return node.detach(id)
     }
     if (data.contains("state")) return false
     if (current is Component || syncOnly || node.scene.context.enforcesCapabilities) {
         return SceneComponentData.set(node, id, data, syncOnly = syncOnly)
     }
     val value = SceneComponentData.readPrefab(data, side = node.scene.context.side)
+    if (UiHierarchy.attachmentProblem(node, value.data.javaClass, id) != null) return false
     SceneComponentData.validatePrefab(node, id, value)
     SceneComponentData.put(node, id, value)
     return true

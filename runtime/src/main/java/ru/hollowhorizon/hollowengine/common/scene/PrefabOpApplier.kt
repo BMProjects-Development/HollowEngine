@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 
 /** Applies [EvaluatedPrefab] results and editor-authored [PrefabOp] lists onto live [SceneObject] subtrees. */
 internal object PrefabOpApplier {
@@ -42,8 +43,13 @@ internal object PrefabOpApplier {
 
     /** Mounts a [ScenePrefab] for IDE authoring: `base` as inherited defaults, [prefab.ops] as authored edits. */
     fun mountForEditing(owner: SceneObject, prefab: ScenePrefab): List<PrefabDiagnostic> {
-        val baseId = prefab.base
         val diagnostics = ArrayList<PrefabDiagnostic>()
+        owner.scene.loadComponents { mountForEditing(owner, prefab, diagnostics) }
+        return diagnostics + UiHierarchy.diagnostics(owner)
+    }
+
+    private fun mountForEditing(owner: SceneObject, prefab: ScenePrefab, diagnostics: MutableList<PrefabDiagnostic>) {
+        val baseId = prefab.base
         var basePending = false
         if (!baseId.isNullOrBlank()) {
             val parsed = ScenePrefabs.parse(baseId)
@@ -64,7 +70,6 @@ internal object PrefabOpApplier {
             }
         }
         PrefabOverrides.applyForEditor(owner, prefab.ops, basePending, diagnostics)
-        return diagnostics
     }
 
     private fun seedImportedChildren(sceneNode: SceneObject, evalNode: EvaluatedNode) {

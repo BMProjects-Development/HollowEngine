@@ -130,7 +130,6 @@ internal class EntityEditorSession(
             sceneRevision
             val node = selectedNode
             val isRoot = node === sceneRoot
-            val presentTypes = node.components.values.mapTo(HashSet()) { ComponentRegistry.canonicalType(it::class) }
             val ownerType = entity?.javaClass ?: Entity::class.java
             return ComponentRegistry.map { it.value }.filter { descriptor ->
                 if (descriptor.type == NodeScriptComponent::class ||
@@ -141,8 +140,7 @@ internal class EntityEditorSession(
                 if (ComponentLabels.isHidden(descriptor.codec.descriptor)) return@filter false
                 if (descriptor.rules.rootOnly && !isRoot) return@filter false
                 if (!descriptor.rules.matchesHostType(ownerType)) return@filter false
-                if (descriptor.rules.isUnique && descriptor.type in presentTypes) return@filter false
-                descriptor.rules.requires.all { req -> presentTypes.any { req.java.isAssignableFrom(it.java) } }
+                node.canOfferInEditor(descriptor)
             }.sortedBy { it.id.toString() }
         }
 

@@ -26,6 +26,7 @@ private const val LANG = "hollowengine.component.hollowengine.constraint.child_o
 @SerialName(ChildOf.TYPE_ID)
 @EditorName(LANG)
 @EditorDescription("$LANG.hint")
+@WorldSpace
 class ChildOf(
     target: SceneAddress? = null,
     @EditorName("$LANG.positionOffset")

@@ -13,6 +13,7 @@ private const val LANG = "hollowengine.gui.rig_editor.ik"
 @AllowMultiple
 @Syncable
 @SerialName(IkChain.TYPE_ID)
+@WorldSpace
 class IkChain(
     @EditorName("$LANG.bones")
     @EditorDescription("$LANG.bones.hint")

@@ -1,7 +1,14 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.api.Registerable
+import java.lang.annotation.Inherited
 import kotlin.reflect.KClass
+
+/** Components whose owner transform is expressed in world units. */
+@Inherited
+@Target(AnnotationTarget.CLASS)
+@Retention(AnnotationRetention.RUNTIME)
+annotation class WorldSpace
 
 /**
  * Allows attaching more than one instance of this component class to the same [ComponentOwner].
@@ -40,6 +47,7 @@ data class ComponentRules(
     val allowMultiple: Boolean = false,
     val rootOnly: Boolean = false,
     val requires: List<KClass<*>> = emptyList(),
+    val worldSpace: Boolean = false,
 ) {
     val isUnique: Boolean get() = !allowMultiple
 
@@ -77,6 +85,8 @@ data class ComponentRules(
                     allowMultiple = target.isAnnotationPresent(AllowMultiple::class.java),
                     rootOnly = target.isAnnotationPresent(RootOnly::class.java),
                     requires = target.getAnnotation(Requires::class.java)?.components?.toList().orEmpty(),
+                    worldSpace = target.isAnnotationPresent(WorldSpace::class.java) ||
+                        Bounded::class.java.isAssignableFrom(type) || Renderable::class.java.isAssignableFrom(type),
                 )
             }
 
