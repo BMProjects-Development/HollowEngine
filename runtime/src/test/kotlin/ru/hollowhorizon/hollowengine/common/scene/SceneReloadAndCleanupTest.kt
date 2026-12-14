@@ -4,17 +4,15 @@ import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import net.minecraft.nbt.CompoundTag
-import net.minecraft.resources.ResourceLocation
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
-import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
-import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelArmature
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.testModelFlowResolver
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.bytes
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
@@ -22,9 +20,7 @@ import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import java.io.ByteArrayOutputStream
 import java.util.UUID
-import kotlin.reflect.KClass
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.assertEquals
@@ -34,9 +30,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as AssetMesh
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
-import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 
 class SceneReloadAndCleanupTest {
     @SchemaType
@@ -54,21 +48,16 @@ class SceneReloadAndCleanupTest {
     }
 
     private val namespace = "test_reload_cleanup"
-    private val stored = LinkedHashMap<ResourceLocation, ScenePrefab>()
-    private val prefabSource = object : PrefabSource {
-        override val namespace: String = this@SceneReloadAndCleanupTest.namespace
-        override fun list(): List<ResourceLocation> = stored.keys.toList()
-        override fun read(id: ResourceLocation): ScenePrefab? = stored[id]
-    }
-    private val registered = ArrayList<ResourceLocation>()
+    private val prefabs = TestPrefabSource(namespace)
+    private val types = TestComponentTypes()
 
     @BeforeTest
     fun setUp() {
         LogicalSide.entries.forEach(SceneBindingsLifecycle::resetResourcesLoaded)
-        registerIfMissing(ModelArmature.TYPE_ID, ModelArmature::class)
-        registerIfMissing("test:reload_note".rl, ReloadNote::class)
-        registerIfMissing("test:reload_mesh".rl, Mesh::class)
-        ScenePrefabs.register(prefabSource)
+        types.register(ModelArmature.TYPE_ID, ModelArmature::class, synced = true)
+        types.register("test:reload_note".rl, ReloadNote::class, synced = true)
+        types.register("test:reload_mesh".rl, Mesh::class, synced = true)
+        ScenePrefabs.register(prefabs)
     }
 
     @AfterTest
@@ -76,29 +65,9 @@ class SceneReloadAndCleanupTest {
         testModelFlowResolver = null
         ModelPrefabImporter.invalidate()
         ScenePrefabs.unregister(namespace)
-        stored.clear()
-        registered.forEach(ComponentRegistry::unregister)
-        registered.clear()
+        types.close()
         LogicalSide.entries.forEach(SceneBindingsLifecycle::resetResourcesLoaded)
     }
-
-    private fun <T : Component> registerIfMissing(id: ResourceLocation, type: KClass<T>) {
-        if (ComponentRegistry.ofOrNull(id) == null && ComponentRegistry.ofOrNull(type) == null) {
-            ComponentRegistry.register(id, type, synced = true)
-            registered += id
-        }
-    }
-
-    private fun assetMesh(materialName: String) = AssetMesh(
-        listOf(Primitive(material = PbrMaterial().apply { name = materialName })),
-        floatArrayOf(),
-    )
-
-    private fun buildModel(vararg roots: NodeDefinition): AssetModel =
-        AssetModel(0, listOf(ModelScene(roots.toList())), emptySet())
-
-    private fun encode(value: Any, enabled: Boolean = true): CompoundTag =
-        checkNotNull(SceneComponentData.encode(value, enabled, syncOnly = false))
 
     @Test
     fun `reloadAll preserves matching SceneAddresses overrides user components authored children and user SceneSource`() {
@@ -106,10 +75,10 @@ class SceneReloadAndCleanupTest {
         val turretId = "$namespace:nested_turret".rl
         val noteId = UUID.nameUUIDFromBytes("bone-note".toByteArray())
 
-        stored[turretId] = ScenePrefab.of(
+        prefabs.files[turretId] = ScenePrefab.of(
             ops = listOf(PrefabOp.AddNode(name = "Barrel")),
         )
-        stored[baseId] = ScenePrefab.of(
+        prefabs.files[baseId] = ScenePrefab.of(
             ops = listOf(
                 PrefabOp.AddNode(name = "Torso"),
                 PrefabOp.AddNode(parent = listOf("Torso"), name = "Arm_L"),
@@ -133,7 +102,7 @@ class SceneReloadAndCleanupTest {
             assertNotNull(torso.child("Barrel"))
 
             // Reload base prefab with a renamed sibling removing LegacyWing and adding Head.
-            stored[baseId] = ScenePrefab.of(
+            prefabs.files[baseId] = ScenePrefab.of(
                 ops = listOf(
                     PrefabOp.AddNode(name = "Torso"),
                     PrefabOp.AddNode(parent = listOf("Torso"), name = "Arm_L"),
@@ -189,7 +158,7 @@ class SceneReloadAndCleanupTest {
             modelBLoc.toString() to MutableStateFlow(modelB),
         )
         testModelFlowResolver = { flows[it] }
-        stored[prefabId] = ScenePrefab.of(base = modelALoc.toString())
+        prefabs.files[prefabId] = ScenePrefab.of(base = modelALoc.toString())
 
         ModelPrefabImporter.setProvider(
             LogicalSide.CLIENT,
@@ -208,7 +177,7 @@ class SceneReloadAndCleanupTest {
                 val bodyBefore = assertNotNull(root.child("Body"))
                 val customSocket = bodyBefore.create("WeaponSocket")
 
-                stored[prefabId] = ScenePrefab.of(base = modelBLoc.toString())
+                prefabs.files[prefabId] = ScenePrefab.of(base = modelBLoc.toString())
                 Scene.reloadAll(LogicalSide.CLIENT)
 
                 val bodyAfter = assertNotNull(root.child("Body"))
@@ -226,7 +195,7 @@ class SceneReloadAndCleanupTest {
     @Test
     fun `reloadSceneSource with missing asset does not duplicate unresolved overrides in captured prefabs`() {
         val baseId = "$namespace:disappearing_base".rl
-        stored[baseId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Bone")))
+        prefabs.files[baseId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Bone")))
 
         Scene(SceneContext.SERVER).use { scene ->
             val root = scene.create("actor")
@@ -235,7 +204,7 @@ class SceneReloadAndCleanupTest {
             bone.enabled = false
 
             // Asset vanishes before reload: reloadSceneSource must not retain duplicate unresolvedOps.
-            stored.remove(baseId)
+            prefabs.files.remove(baseId)
             Scene.reloadAll(LogicalSide.SERVER)
 
             assertNull(root.unresolvedOps)
@@ -253,7 +222,7 @@ class SceneReloadAndCleanupTest {
 
         val baseId = "$namespace:cleanup_base".rl
         val pendingModelLoc = "$namespace:models/pending_cleanup.glb".rl
-        stored[baseId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "ValidBone")))
+        prefabs.files[baseId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "ValidBone")))
 
         val unknownCompId = UUID.randomUUID()
         val rehydratableCompId = UUID.randomUUID()
@@ -364,19 +333,17 @@ class SceneReloadAndCleanupTest {
     @Test
     fun `open HollowIdePrefabDocument without base reloads nested source on reloadAll`() {
         val mountedId = "$namespace:doc_nested_mount".rl
-        stored[mountedId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "PartV1")))
+        prefabs.files[mountedId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "PartV1")))
 
-        val bytes = ByteArrayOutputStream().also { out ->
-            ScenePrefab.of(
-                ops = listOf(PrefabOp.AddNode(name = "Socket", source = mountedId.toString())),
-            ).write(out)
-        }.toByteArray()
+        val bytes = ScenePrefab.of(
+            ops = listOf(PrefabOp.AddNode(name = "Socket", source = mountedId.toString())),
+        ).bytes()
 
         HollowIdePrefabDocument(bytes).use { doc ->
             val socket = assertNotNull(doc.root.children.firstOrNull { it.name == "Socket" })
             assertNotNull(socket.child("PartV1"))
 
-            stored[mountedId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "PartV2")))
+            prefabs.files[mountedId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "PartV2")))
             Scene.reloadAll(LogicalSide.CLIENT)
 
             assertNull(socket.child("PartV1"))
@@ -387,81 +354,40 @@ class SceneReloadAndCleanupTest {
     @Test
     fun `targeted reload mounts nested source once and preserves enclosing overrides`() {
         val noteId = UUID.nameUUIDFromBytes("sword-overlay-note".toByteArray())
-        var swordReads = 0
-        val countingNs = "${namespace}_once"
-        val countingSwordId = "$countingNs:sword".rl
-        val countingHeroId = "$countingNs:hero".rl
-        val countingStored = LinkedHashMap<ResourceLocation, ScenePrefab>().apply {
-            put(
-                countingSwordId,
-                ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Blade"))),
-            )
-            put(
-                countingHeroId,
-                ScenePrefab.of(
-                    ops = listOf(
-                        PrefabOp.AddNode(name = "HandSocket", source = countingSwordId.toString()),
-                        PrefabOp.SetComponent(
-                            listOf("HandSocket", "Blade"),
-                            noteId,
-                            encode(ReloadNote("enchanted-blade")),
-                        ),
-                        PrefabOp.AddNode(
-                            parent = listOf("HandSocket", "Blade"),
-                            name = "Gem",
-                        ),
-                    ),
-                ),
-            )
-        }
-        ScenePrefabs.register(
-            object : PrefabSource {
-                override val namespace: String = countingNs
-                override fun list(): List<ResourceLocation> = countingStored.keys.toList()
-                override fun read(id: ResourceLocation): ScenePrefab? {
-                    if (id == countingSwordId) swordReads++
-                    return countingStored[id]
-                }
-            },
-        )
+        val sword = "$namespace:sword".rl
+        val hero = "$namespace:hero".rl
+        prefabs.files[sword] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Blade")))
+        prefabs.files[hero] = ScenePrefab.of(ops = listOf(
+            PrefabOp.AddNode(name = "HandSocket", source = sword.toString()),
+            PrefabOp.SetComponent(listOf("HandSocket", "Blade"), noteId, encodeComponent(ReloadNote("enchanted-blade"))),
+            PrefabOp.AddNode(parent = listOf("HandSocket", "Blade"), name = "Gem"),
+        ))
 
-        try {
-            Scene(SceneContext.SERVER).use { scene ->
-                val root = scene.create("hero")
-                root.setSceneSource(SceneSource(countingHeroId.toString()))
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("hero")
+            root.setSceneSource(SceneSource(hero.toString()))
+            assertEquals(1, prefabs.readsOf(sword))
+            val hand = assertNotNull(root.child("HandSocket"))
+            val blade = assertNotNull(hand.child("Blade"))
+            assertNote("enchanted-blade", blade.component(noteId))
+            assertNotNull(blade.child("Gem"))
 
-                // Evaluation and the nested mount share the same source definition.
-                assertEquals(1, swordReads)
-                val handSocket = assertNotNull(root.child("HandSocket"))
-                val blade = assertNotNull(handSocket.child("Blade"))
-                assertNote("enchanted-blade", blade.component(noteId))
-                assertNotNull(blade.child("Gem"))
-
-                // Now update ONLY countingSwordId (adding Guard) and reload only dependent sources of countingSwordId.
-                swordReads = 0
-                countingStored[countingSwordId] = ScenePrefab.of(
-                    ops = listOf(
-                        PrefabOp.AddNode(name = "Blade"),
-                        PrefabOp.AddNode(name = "Guard"),
-                    ),
-                )
-                Scene.reloadDependentSources(LogicalSide.SERVER, countingSwordId)
-
-                assertEquals(1, swordReads)
-                assertNotNull(handSocket.child("Guard"))
-                assertSame(blade, handSocket.child("Blade"))
-                assertNote("enchanted-blade", blade.component(noteId))
-                assertNotNull(blade.child("Gem"))
-            }
-        } finally {
-            ScenePrefabs.unregister(countingNs)
+            prefabs.files[sword] = ScenePrefab.of(ops = listOf(
+                PrefabOp.AddNode(name = "Blade"), PrefabOp.AddNode(name = "Guard"),
+            ))
+            Scene.reloadDependentSources(LogicalSide.SERVER, sword)
+            assertEquals(2, prefabs.readsOf(sword))
+            assertNotNull(hand.child("Guard"))
+            assertSame(blade, hand.child("Blade"))
+            assertNote("enchanted-blade", blade.component(noteId))
+            assertNotNull(blade.child("Gem"))
         }
     }
 
     @Test
     fun `immediate and deferred edits follow the authored child when its name collides with an import`() {
         val base = "$namespace:arms".rl
-        stored[base] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Arm")))
+        prefabs.files[base] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "Arm")))
         val path = listOf("Arm")
         val id = UUID.randomUUID()
         val pose = SceneTransformSerializer.writePose(TrsTransformF().translate(3f, 0f, 0f))
@@ -469,7 +395,7 @@ class SceneReloadAndCleanupTest {
             PrefabOp.AddNode(name = "Arm"),
             PrefabOp.SetPose(path, pose),
             PrefabOp.SetEnabled(path, false),
-            PrefabOp.SetComponent(path, id, encode(ReloadNote("custom"))),
+            PrefabOp.SetComponent(path, id, encodeComponent(ReloadNote("custom"))),
             PrefabOp.AddNode(path, "Hand"),
         )
         Scene(SceneContext.SERVER).use { scene ->
@@ -500,7 +426,7 @@ class SceneReloadAndCleanupTest {
         val prefab = ScenePrefab.of(ops = listOf(
             PrefabOp.AddNode(name = "arm", enabled = false),
             PrefabOp.SetEnabled(path, true),
-            PrefabOp.SetComponent(path, id, encode(ReloadNote("queued"))),
+            PrefabOp.SetComponent(path, id, encodeComponent(ReloadNote("queued"))),
             PrefabOp.SetEnabled(path, false),
             PrefabOp.RemoveComponent(path, id),
         ))
@@ -517,7 +443,7 @@ class SceneReloadAndCleanupTest {
     fun `exception during deferred override application preserves unprocessed unresolvedOps`() {
         val baseId = "$namespace:failing_override_base".rl
         val noteId = UUID.nameUUIDFromBytes("failing-override-note".toByteArray())
-        stored[baseId] = ScenePrefab.of(
+        prefabs.files[baseId] = ScenePrefab.of(
             ops = listOf(
                 PrefabOp.AddNode(name = "First"),
                 PrefabOp.AddNode(name = "Second"),
@@ -540,10 +466,10 @@ class SceneReloadAndCleanupTest {
             })
 
             root.unresolvedOps = listOf(
-                PrefabOp.SetComponent(listOf("First"), noteId, encode(ReloadNote("one"))),
+                PrefabOp.SetComponent(listOf("First"), noteId, encodeComponent(ReloadNote("one"))),
                 PrefabOp.SetEnabled(listOf("Second"), false),
-                PrefabOp.SetComponent(listOf("Second"), noteId, encode(ReloadNote("two"))),
-                PrefabOp.SetComponent(listOf("Third"), noteId, encode(ReloadNote("three"))),
+                PrefabOp.SetComponent(listOf("Second"), noteId, encodeComponent(ReloadNote("two"))),
+                PrefabOp.SetComponent(listOf("Third"), noteId, encodeComponent(ReloadNote("three"))),
             )
 
             assertFailsWith<IllegalStateException> {

@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -25,33 +24,27 @@ class SceneObjectMountTest {
     private class SyncedTag(var label: String = "") : Component()
 
     private val namespace = "test_mount"
-    private val stored = LinkedHashMap<ResourceLocation, ScenePrefab>()
-    private val prefabSource = object : PrefabSource {
-        override val namespace = this@SceneObjectMountTest.namespace
-        override fun list() = stored.keys.toList()
-        override fun read(id: ResourceLocation): ScenePrefab? = stored[id]
-    }
+    private val prefabs = TestPrefabSource(namespace)
+    private val types = TestComponentTypes()
     private val context = object : SceneContext { override val side = LogicalSide.SERVER }
-    private val syncedType = "$namespace:synced".rl
 
     @BeforeTest
-    fun setup() {
-        ComponentRegistry.register(syncedType, SyncedTag::class)
-        ScenePrefabs.register(prefabSource)
+    fun setUp() {
+        types.register("$namespace:synced".rl, SyncedTag::class)
+        ScenePrefabs.register(prefabs)
     }
 
     @AfterTest
-    fun teardown() {
+    fun tearDown() {
         ScenePrefabs.unregister(namespace)
-        stored.clear()
-        ComponentRegistry.unregister(syncedType)
+        types.close()
     }
 
     @Test
     fun `SceneObject allocates mount defaults and model collaborators lazily and releases them when cleared`() {
         val baseId = "$namespace:lazy_prefab".rl
         val compId = UUID.randomUUID()
-        stored[baseId] = ScenePrefab.of(
+        prefabs.files[baseId] = ScenePrefab.of(
             ops = listOf(
                 PrefabOp.AddNode(name = "Part"),
                 PrefabOp.SetComponent(listOf("Part"), compId, checkNotNull(SceneComponentData.encode(SyncedTag("part"), true))),

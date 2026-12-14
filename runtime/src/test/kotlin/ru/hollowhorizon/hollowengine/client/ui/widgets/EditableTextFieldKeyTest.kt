@@ -59,21 +59,27 @@ class EditableTextFieldKeyTest {
     }
 
     @Test
-    fun `backspace and ctrl-backspace`() {
-        state("foo bar").let { assertTrue(it.press(GLFW.GLFW_KEY_BACKSPACE)); assertEquals("foo ba", it.text) }
-        state("foo bar").let { assertTrue(it.press(GLFW.GLFW_KEY_BACKSPACE, ctrl = true)); assertEquals("foo ", it.text) }
-    }
-
-    @Test
-    fun `delete forward`() {
-        state("abc", caret = 0).let { assertTrue(it.press(GLFW.GLFW_KEY_DELETE)); assertEquals("bc", it.text) }
+    fun `deletion respects direction and word boundaries`() {
+        fun checkDelete(key: Int, caret: Int, expected: String, ctrl: Boolean = false) {
+            val field = state("foo bar", caret)
+            assertTrue(field.press(key, ctrl = ctrl))
+            assertEquals(expected, field.text)
+        }
+        checkDelete(GLFW.GLFW_KEY_BACKSPACE, 7, "foo ba")
+        checkDelete(GLFW.GLFW_KEY_BACKSPACE, 7, "foo ", ctrl = true)
+        checkDelete(GLFW.GLFW_KEY_DELETE, 0, "oo bar")
     }
 
     @Test
     fun `arrows move the caret and ctrl jumps words`() {
-        state("foo bar", caret = 7).let { it.press(GLFW.GLFW_KEY_LEFT); assertEquals(6, it.caret) }
-        state("foo bar", caret = 7).let { it.press(GLFW.GLFW_KEY_LEFT, ctrl = true); assertEquals(4, it.caret) }
-        state("foo bar", caret = 0).let { it.press(GLFW.GLFW_KEY_RIGHT); assertEquals(1, it.caret) }
+        fun move(key: Int, from: Int, ctrl: Boolean = false): Int {
+            val field = state("foo bar", from)
+            assertTrue(field.press(key, ctrl = ctrl))
+            return field.caret
+        }
+        assertEquals(6, move(GLFW.GLFW_KEY_LEFT, 7))
+        assertEquals(4, move(GLFW.GLFW_KEY_LEFT, 7, ctrl = true))
+        assertEquals(1, move(GLFW.GLFW_KEY_RIGHT, 0))
     }
 
     @Test
@@ -200,18 +206,16 @@ class EditableTextFieldKeyTest {
 
     @Test
     fun `left and right collapse selection to its matching boundary`() {
-        state("abcdef").let {
-            it.setSelection(anchor = 1, active = 4)
-            assertTrue(it.press(GLFW.GLFW_KEY_LEFT))
-            assertEquals(1, it.caret)
-            assertFalse(it.hasSelection)
+        fun collapse(anchor: Int, active: Int, key: Int): Int {
+            val field = state("abcdef")
+            field.setSelection(anchor, active)
+            assertTrue(field.press(key))
+            assertFalse(field.hasSelection)
+            return field.caret
         }
-
-        state("abcdef").let {
-            it.setSelection(anchor = 4, active = 1)
-            assertTrue(it.press(GLFW.GLFW_KEY_RIGHT))
-            assertEquals(4, it.caret)
-            assertFalse(it.hasSelection)
+        for ((anchor, active) in listOf(1 to 4, 4 to 1)) {
+            assertEquals(1, collapse(anchor, active, GLFW.GLFW_KEY_LEFT))
+            assertEquals(4, collapse(anchor, active, GLFW.GLFW_KEY_RIGHT))
         }
     }
 

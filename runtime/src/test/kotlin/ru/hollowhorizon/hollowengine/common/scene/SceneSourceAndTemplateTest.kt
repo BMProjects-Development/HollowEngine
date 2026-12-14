@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import net.minecraft.resources.ResourceLocation
 import org.joml.Matrix4f
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.decals.decalsOrNull
@@ -24,39 +23,28 @@ import kotlin.test.BeforeTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SceneSourceAndTemplateTest {
     private val namespace = "test_sources"
-    private val stored = LinkedHashMap<ResourceLocation, ScenePrefab>()
-    private val prefabSource = object : PrefabSource {
-        override val namespace: String = this@SceneSourceAndTemplateTest.namespace
-        override fun list(): List<ResourceLocation> = stored.keys.toList()
-        override fun read(id: ResourceLocation): ScenePrefab? = stored[id]
-    }
-    private val types = listOf(
-        "test:src_mesh".rl to Mesh::class,
-        "test:src_sound".rl to Sound::class,
-        "test:src_emitter".rl to VfxEmitterSpec::class,
-    )
+    private val prefabs = TestPrefabSource(namespace)
+    private val types = TestComponentTypes()
 
     @BeforeTest
     fun setUp() {
-        if (ComponentRegistry.ofOrNull(Decal::class) == null) {
-            ComponentRegistry.registerAnnotated(Decal::class.java)
-        }
-        types.forEach { (id, type) -> ComponentRegistry.register(id, type, synced = true) }
-        ScenePrefabs.register(prefabSource)
+        types.register(Decal::class)
+        types.register("test:src_mesh".rl, Mesh::class, synced = true)
+        types.register("test:src_sound".rl, Sound::class, synced = true)
+        types.register("test:src_emitter".rl, VfxEmitterSpec::class, synced = true)
+        ScenePrefabs.register(prefabs)
     }
 
     @AfterTest
     fun tearDown() {
         ScenePrefabs.unregister(namespace)
-        stored.clear()
-        types.forEach { (id, _) -> ComponentRegistry.unregister(id) }
+        types.close()
     }
 
     @Test
@@ -66,8 +54,8 @@ class SceneSourceAndTemplateTest {
         fun part(name: String, x: Float) = PrefabOp.AddNode(
             name = name, pose = SceneTransformSerializer.writePose(TrsTransformF().translate(x, 0f, 0f)), enabled = x > 1f,
         )
-        stored[base] = ScenePrefab.of(ops = listOf(part("part", 1f)))
-        stored[derived] = ScenePrefab.of(base = base.toString(), ops = listOf(part("part#2", 2f)))
+        prefabs.files[base] = ScenePrefab.of(ops = listOf(part("part", 1f)))
+        prefabs.files[derived] = ScenePrefab.of(base = base.toString(), ops = listOf(part("part#2", 2f)))
         Scene(SceneContext.SERVER).use { scene ->
             val owner = scene.create("assembly")
             owner.setSceneSource(SceneSource(derived.toString()))
@@ -81,9 +69,9 @@ class SceneSourceAndTemplateTest {
     fun nestedMountsResetToTheOuterResourceWithoutSharingLiveTransforms() {
         val inner = "$namespace:inner".rl
         val outer = "$namespace:outer".rl
-        stored[inner] = capturePrefab { root -> root.create("leaf").localTransform.translate(1f, 0f, 0f) }
+        prefabs.files[inner] = capturePrefab { root -> root.create("leaf").localTransform.translate(1f, 0f, 0f) }
         val path = listOf("holder", "leaf")
-        stored[outer] = ScenePrefab.of(ops = listOf(
+        prefabs.files[outer] = ScenePrefab.of(ops = listOf(
             PrefabOp.AddNode(name = "holder", source = inner.toString()),
             PrefabOp.SetPose(path, SceneTransformSerializer.writePose(TrsTransformF().translate(3f, 0f, 0f))),
             PrefabOp.SetEnabled(path, false),
@@ -113,7 +101,7 @@ class SceneSourceAndTemplateTest {
         val prefab = "$namespace:painted".rl
         val id = UUID.randomUUID()
         val mesh = Mesh(BuiltInMeshIds.CUBE, material = MaterialRef.Model("paint"))
-        stored[prefab] = capturePrefab { it.attach(mesh.cloneConfig(), id) }
+        prefabs.files[prefab] = capturePrefab { it.attach(mesh.cloneConfig(), id) }
         Scene(SceneContext.SERVER).use { scene ->
             val node = scene.create("box")
             node.setSceneSource(SceneSource(prefab.toString()))
@@ -127,7 +115,7 @@ class SceneSourceAndTemplateTest {
     fun `prefab scene source mounts as imported nodes, saves only overrides, reloads live, and unpacks cleanly`() {
         val barrelMeshId = UUID.nameUUIDFromBytes("barrel-mesh".toByteArray())
         val turretId = "$namespace:turret".rl
-        stored[turretId] = capturePrefab { root ->
+        prefabs.files[turretId] = capturePrefab { root ->
             val barrel = root.create("barrel")
             barrel.localTransform.set(TrsTransformF().translate(0f, 1f, 0f))
             barrel.attach(Mesh(BuiltInMeshIds.CUBE), barrelMeshId)
@@ -148,7 +136,7 @@ class SceneSourceAndTemplateTest {
             val laser = barrel.create("laser")
 
             // Reloading after the prefab asset changes updates defaults and adds new children while preserving overrides.
-            stored[turretId] = capturePrefab { root ->
+            prefabs.files[turretId] = capturePrefab { root ->
                 val updatedBarrel = root.create("barrel")
                 updatedBarrel.localTransform.set(TrsTransformF().translate(0f, 1f, 0f))
                 updatedBarrel.attach(Mesh(BuiltInMeshIds.SPHERE), barrelMeshId)
@@ -192,10 +180,10 @@ class SceneSourceAndTemplateTest {
     fun `recursive prefab sources stop cleanly without infinite recursion`() {
         val loopA = "$namespace:loop_a".rl
         val loopB = "$namespace:loop_b".rl
-        stored[loopA] = capturePrefab { root ->
+        prefabs.files[loopA] = capturePrefab { root ->
             root.create("child_b").setSceneSource(SceneSource(loopB.toString()))
         }
-        stored[loopB] = capturePrefab { root ->
+        prefabs.files[loopB] = capturePrefab { root ->
             root.create("child_a").setSceneSource(SceneSource(loopA.toString()))
         }
 

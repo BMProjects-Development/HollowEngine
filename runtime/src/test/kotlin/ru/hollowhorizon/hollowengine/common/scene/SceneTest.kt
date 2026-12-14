@@ -109,21 +109,6 @@ class SceneTest {
     }
 
     @Test
-    fun `world matrix follows parent changes without reallocating`() {
-        val scene = scene()
-        val parent = scene.create("parent")
-        val child = parent.create("child")
-        val matrix = child.worldTransform
-        assertEquals(0f, matrix.getTranslation().x)
-        assertSame(matrix, child.worldTransform)
-
-        parent.localTransform.translate(2f, 0f, 0f)
-        assertSame(matrix, child.worldTransform)
-        assertEquals(2f, child.worldTransform.getTranslation().x)
-        scene.close()
-    }
-
-    @Test
     fun `path addresses resolve nested instances without ambiguity`() {
         val scene = scene()
         val character = scene.create("character")
@@ -299,20 +284,8 @@ class SceneTest {
     }
 
     @Test
-    fun `world transform composes parent and local matrices`() {
-        val root = scene().create("root")
-        val child = root.create("child")
-        root.localTransform.translate(2f, 0f, 0f)
-        child.localTransform.translate(0f, 3f, 0f)
-        val point = MutableVec3f()
-        child.worldTransform.transform(point, 1f)
-        assertEquals(2f, point.x)
-        assertEquals(3f, point.y)
-    }
-
-    @Test
-    fun `world matrix is reused and follows changes at every level`() {
-        val root = scene().create("root")
+    fun `world matrix is reused and follows changes at every level`() = scene().use { scene ->
+        val root = scene.create("root")
         val parent = root.create("parent")
         val child = parent.create("child")
         val other = root.create("other")
@@ -321,10 +294,13 @@ class SceneTest {
 
         fun position() = MutableVec3f().also { child.worldTransform.transform(it, 1f) }
 
+        assertEquals(0f, position().x)
         assertSame(childMatrix, child.worldTransform)
         child.localTransform.translate(1f, 0f, 0f)
         assertEquals(1f, position().x)
         parent.localTransform.translate(0f, 2f, 0f)
+        assertSame(childMatrix, child.worldTransform)
+        assertEquals(1f, position().x)
         assertEquals(2f, position().y)
         root.localTransform.translate(0f, 0f, 3f)
         assertEquals(3f, position().z)

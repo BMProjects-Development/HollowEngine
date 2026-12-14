@@ -2,12 +2,8 @@ package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
 import kotlinx.serialization.Transient
-import net.minecraft.nbt.CompoundTag
-import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
-import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
-import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelAssetScene
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.bytes
@@ -41,29 +37,21 @@ class SceneEditTest {
     }
 
     private val namespace = "test_scene_edit"
-    private val stored = LinkedHashMap<ResourceLocation, ScenePrefab>()
-    private val prefabSource = object : PrefabSource {
-        override val namespace = this@SceneEditTest.namespace
-        override fun list() = stored.keys.toList()
-        override fun read(id: ResourceLocation): ScenePrefab? = stored[id]
-    }
+    private val prefabs = TestPrefabSource(namespace)
+    private val types = TestComponentTypes()
     private val context = object : SceneContext { override val side = LogicalSide.SERVER }
-    private val visibleType = "test:edit_visible".rl
-    private val privateType = "test:edit_private".rl
 
     @BeforeTest
-    fun register() {
-        ComponentRegistry.register(visibleType, Visible::class)
-        ComponentRegistry.register(privateType, ServerOnly::class)
-        ScenePrefabs.register(prefabSource)
+    fun setUp() {
+        types.register("test:edit_visible".rl, Visible::class)
+        types.register("test:edit_private".rl, ServerOnly::class)
+        ScenePrefabs.register(prefabs)
     }
 
     @AfterTest
-    fun unregister() {
+    fun tearDown() {
         ScenePrefabs.unregister(namespace)
-        stored.clear()
-        ComponentRegistry.unregister(visibleType)
-        ComponentRegistry.unregister(privateType)
+        types.close()
     }
 
     @Test
@@ -75,7 +63,7 @@ class SceneEditTest {
                 PrefabOp.AddNode(name = "hand#2"),
             ),
         )
-        stored[prefabId] = loadedPrefab
+        prefabs.files[prefabId] = loadedPrefab
 
         Scene(context).use { server ->
             val root = server.create("root")
@@ -88,7 +76,7 @@ class SceneEditTest {
             assertTrue(add.applyTo(root, syncOnly = true))
             val saved = ScenePrefab.branch(root)
 
-            stored.remove(prefabId)
+            prefabs.files.remove(prefabId)
             ScenePrefabs.invalidate(context.side, prefabId)
             Scene(context).use { loading ->
                 val local = loading.create("root")
@@ -104,7 +92,7 @@ class SceneEditTest {
                     val delta = assertNotNull(updates.drain(root))
                     assertNull(delta.nodes)
                     delta.applyTo(replica)
-                    stored[prefabId] = loadedPrefab
+                    prefabs.files[prefabId] = loadedPrefab
                     replica.children.single().reloadSceneSource()
                     val first = replica.children.single().child("hand")!!
                     val second = replica.children.single().child("hand#2")!!
@@ -113,7 +101,7 @@ class SceneEditTest {
                     assertVisible(8, second.component(audioId))
                     assertNull(second.component(privateId))
                 }
-                stored[prefabId] = loadedPrefab
+                prefabs.files[prefabId] = loadedPrefab
                 local.children.single().reloadSceneSource()
                 val restored = local.children.single().child("hand#2")!!
                 assertServerOnly(37, restored.component(privateId))
@@ -124,7 +112,7 @@ class SceneEditTest {
     @Test
     fun `moving a tracked branch onto a loaded bone updates its path and preserves components`() {
         val prefabId = "$namespace:body_move".rl
-        stored[prefabId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "hand")))
+        prefabs.files[prefabId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "hand")))
         Scene(context).use { server ->
             Scene(context).use { client ->
                 val root = server.create("root")
@@ -150,7 +138,7 @@ class SceneEditTest {
     @Test
     fun `cloned SceneSource mounts keep independent branches and applying a prefab again preserves other edits`() {
         val prefabId = "$namespace:body_clone".rl
-        stored[prefabId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "hand")))
+        prefabs.files[prefabId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "hand")))
         Scene(context).use { scene ->
             val original = scene.create("original")
             val source = original.create("geometry")
@@ -375,7 +363,7 @@ class SceneEditTest {
     fun `imported model child edits have deterministic paths and are not serialized as created children`() {
         val tipDef = NodeDefinition(1, "tip", mutableListOf(), TrsTransformF().translate(1f, 2f, 3f))
         val handDef = NodeDefinition(0, "hand", mutableListOf(tipDef), TrsTransformF()).also { tipDef.parent = it }
-        val assetModel = AssetModel(0, listOf(ModelAssetScene(listOf(handDef))), emptySet())
+        val assetModel = buildModel(handDef)
         Scene(context).use { scene ->
             val firstOwner = scene.create("first")
             val firstMount = firstOwner.create("model")
@@ -459,7 +447,7 @@ class SceneEditTest {
     fun `unresolved overrides are dropped when the model is loaded and retained while unloaded`() {
         val prefabId = "$namespace:override_drop".rl
         val bindingId = UUID.randomUUID()
-        stored[prefabId] = ScenePrefab.of(
+        prefabs.files[prefabId] = ScenePrefab.of(
             ops = listOf(
                 PrefabOp.AddNode(name = "hand"),
                 PrefabOp.AddNode(name = "missing"),
@@ -474,7 +462,7 @@ class SceneEditTest {
             missing.attach(Visible(9), id = bindingId)
             val savedBranch = ScenePrefab.branch(template)
 
-            stored.remove(prefabId)
+            prefabs.files.remove(prefabId)
             ScenePrefabs.invalidate(context.side, prefabId)
             val unloadedMount = scene.create("unloaded").apply {
                 setSceneSource(SceneSource(prefabId.toString()))
@@ -489,7 +477,7 @@ class SceneEditTest {
             assertFalse(holder.sourceReady)
             assertNotNull(holder.unresolvedOps)
 
-            stored[prefabId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "hand")))
+            prefabs.files[prefabId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "hand")))
             Scene.reloadAll(LogicalSide.SERVER)
             assertTrue(unloadedMount.sourceReady)
             assertTrue(holder.sourceReady)
@@ -540,8 +528,8 @@ class SceneEditTest {
     fun `SceneSource nodes detect cycles while allowing non-cyclic chains and blank sources`() {
         val aId = "$namespace:cycle_a".rl
         val bId = "$namespace:cycle_b".rl
-        stored[aId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "hand")))
-        stored[bId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "tip")))
+        prefabs.files[aId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "hand")))
+        prefabs.files[bId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "tip")))
         Scene(context).use { scene ->
             val root = scene.create("root")
             val blankMount = root.create("blank")
@@ -559,7 +547,7 @@ class SceneEditTest {
             var current = root
             repeat(10) { depth ->
                 val stepId = "$namespace:chain_$depth".rl
-                stored[stepId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "node")))
+                prefabs.files[stepId] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "node")))
                 val step = current.create("m$depth").apply { setSceneSource(SceneSource(stepId.toString())) }
                 current = step.child("node")!!
             }

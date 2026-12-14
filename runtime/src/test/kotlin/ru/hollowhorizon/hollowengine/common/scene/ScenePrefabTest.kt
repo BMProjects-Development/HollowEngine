@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import net.minecraft.nbt.NbtIo
+import net.minecraft.nbt.TagParser
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
@@ -21,6 +22,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotSame
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -188,15 +190,17 @@ class ScenePrefabTest {
     fun `prefab writes UTF-8 SNBT and reads both SNBT and legacy binary NBT`() {
         Scene(Context()).use { source ->
             val template = source.create("template")
-            val binding = template.attach(Label("hello"))
+            val label = "Café ☕"
+            val binding = template.attach(Label(label))
             template.create("child")
             val prefab = ScenePrefab.capture(template)
 
-            val snbtBytes = ByteArrayOutputStream().also { prefab.write(it) }.toByteArray()
+            val snbtBytes = prefab.snbt()
             assertFalse(ScenePrefab.isBinaryNbt(snbtBytes))
-            val text = snbtBytes.decodeToString()
-            assertTrue("ops:" in text)
-            assertTrue("hello" in text)
+            val written = TagParser.parseTag(snbtBytes.decodeToString(throwOnInvalidSequence = true))
+            assertTrue(written.contains("ops"))
+            assertFalse(written.contains("base"))
+            assertFalse(written.contains("mounts"))
 
             val tag = NBTFormat.serialize(ScenePrefab.serializer(), prefab)
             val binaryBytes = ByteArrayOutputStream().also { out ->
@@ -205,26 +209,26 @@ class ScenePrefabTest {
             assertTrue(ScenePrefab.isBinaryNbt(binaryBytes))
 
             Scene(Context()).use { targetScene ->
-                val fromSnbt = targetScene.create("from_snbt")
-                ScenePrefab.read(snbtBytes.inputStream()).applyTo(fromSnbt)
-                assertLabel("hello", fromSnbt.component(binding))
-                assertEquals(listOf("child"), fromSnbt.children.map { it.name })
-
-                val fromBinary = targetScene.create("from_binary")
-                ScenePrefab.read(binaryBytes.inputStream()).applyTo(fromBinary)
-                assertLabel("hello", fromBinary.component(binding))
-                assertEquals(listOf("child"), fromBinary.children.map { it.name })
+                for ((name, bytes) in listOf("snbt" to snbtBytes, "binary" to binaryBytes)) {
+                    val node = targetScene.create(name)
+                    val decoded = ScenePrefab.read(bytes.inputStream())
+                    assertNull(decoded.base)
+                    decoded.applyTo(node)
+                    assertLabel(label, node.component(binding))
+                    assertEquals(listOf("child"), node.children.map { it.name })
+                }
             }
         }
     }
 
     @Test
-    fun `unsupported prefab does not silently become an empty object`() {
+    fun `an empty prefab round trips but unsupported data is rejected`() {
+        val empty = ScenePrefab.empty().snbt()
+        assertEquals(ScenePrefab.empty(), ScenePrefab.read(empty.inputStream()))
         assertFailsWith<IllegalArgumentException> { ScenePrefab.read("{contents:{}}".byteInputStream()) }
     }
 
-    private fun roundTrip(owner: SceneObject): ScenePrefab {
-        val bytes = ByteArrayOutputStream().also { ScenePrefab.capture(owner).write(it) }.toByteArray()
-        return ScenePrefab.read(bytes.inputStream())
-    }
+    private fun ScenePrefab.snbt() = ByteArrayOutputStream().also(::write).toByteArray()
+
+    private fun roundTrip(owner: SceneObject) = ScenePrefab.read(ScenePrefab.capture(owner).snbt().inputStream())
 }
