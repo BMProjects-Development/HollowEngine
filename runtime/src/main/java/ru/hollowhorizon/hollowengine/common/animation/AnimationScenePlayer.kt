@@ -164,7 +164,7 @@ internal class AnimationScenePlayer {
                         val node = resolveOpNode(root, scope + op.path, createdByPath) ?: continue
                         val pose = SceneTransformSerializer.readPose(op.pose) ?: continue
                         poses += node
-                        node.localTransform.set(pose)
+                        SceneConstraintSolver.setUnconstrainedPose(node, pose)
                     }
 
                     is PrefabOp.SetEnabled -> {

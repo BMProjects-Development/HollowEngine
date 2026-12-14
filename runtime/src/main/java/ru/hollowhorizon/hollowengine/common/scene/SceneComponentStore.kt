@@ -132,10 +132,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         value.requireDetached()
         val binding = entry.binding
         if (binding != null) {
-            if (!binding.replace(value as GeneratedAccess, replicate)) return
-            if (replicate && owner is SceneObject && entry.data is ChildOf) {
-                owner.scene.defer { SceneConstraintSolver.onConstraintMutated(owner) }
-            }
+            binding.replace(value as GeneratedAccess, replicate)
             return
         }
         owner.scene.mutate {
@@ -161,6 +158,9 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
                     entry.refresh(owner.isActive, failures)
                 } else if (entry.active) {
                     failures.capture { owner.scene.context.onComponentChanged(entry, change) }
+                }
+                if (replicate && owner is SceneObject && source is ChildOf) {
+                    owner.scene.defer { SceneConstraintSolver.onConstraintMutated(owner) }
                 }
                 failures.throwIfAny()
             }

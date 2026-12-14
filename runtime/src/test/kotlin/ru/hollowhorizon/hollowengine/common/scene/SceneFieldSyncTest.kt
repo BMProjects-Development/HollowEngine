@@ -4,11 +4,14 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import net.minecraft.nbt.CompoundTag
+import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.api.Local
 import ru.hollowhorizon.hollowengine.api.Persistent
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.api.schema.get
+import ru.hollowhorizon.hollowengine.api.schema.markChanged
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentJson
 import ru.hollowhorizon.hollowengine.common.animation.*
@@ -34,11 +37,57 @@ class SceneFieldSyncTest {
         }
     }
 
+    @Registerable
+    @SerialName("test:mutable_fields")
+    class MutableFields : Component() {
+        @Syncable @SerialName("data") var tag = CompoundTag()
+        @Syncable var offset = Vector3f()
+        var privateTag = CompoundTag()
+    }
+
     @BeforeTest
-    fun register() { ComponentRegistry.registerAnnotated(Profile::class.java) }
+    fun register() {
+        ComponentRegistry.registerAnnotated(Profile::class.java)
+        ComponentRegistry.registerAnnotated(MutableFields::class.java)
+    }
 
     @AfterTest
-    fun unregister() { ComponentRegistry.unregister("test:profile".rl) }
+    fun unregister() {
+        ComponentRegistry.unregister("test:mutable_fields".rl)
+        ComponentRegistry.unregister("test:profile".rl)
+    }
+
+    @Test
+    fun inPlaceChangesPublishOnlyMarkedPublicFields() {
+        Scene(SceneContext.SERVER).use { server ->
+            val root = server.create("object")
+            val fields = root.addComponent<MutableFields>()
+            val queue = SceneFieldSync()
+            server.onChanged.register { queue.record(it) }
+            Scene(SceneContext.CLIENT_DATA).use { client ->
+                val mirror = client.create("object")
+                queue.baseline(root).applyTo(mirror)
+                val replica = assertIs<MutableFields>(mirror.component(fields.componentId))
+                fields.tag.putInt("count", 1)
+                fields.offset.set(1f, 2f, 3f)
+                fields.privateTag.putInt("hidden", 2)
+                fields.markChanged(MutableFields::privateTag)
+                assertNull(queue.drain(root))
+                fields.markChanged(MutableFields::tag)
+                fields.tag.putInt("count", 3)
+                fields.markChanged(MutableFields::tag)
+                val update = assertNotNull(queue.drain(root))
+                assertEquals(setOf("data"), update.fields.single().fields.allKeys)
+                update.applyTo(mirror)
+                assertEquals(3, replica.tag.getInt("count"))
+                assertEquals(Vector3f(), replica.offset)
+                assertTrue(replica.privateTag.isEmpty)
+                fields.markChanged(MutableFields::offset)
+                assertNotNull(queue.drain(root)).applyTo(mirror)
+                assertEquals(fields.offset, replica.offset)
+            }
+        }
+    }
 
     @Test
     fun localWriteNotifiesObserversAndOnlyAppearsInFullState() {

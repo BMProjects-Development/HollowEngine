@@ -10,13 +10,10 @@ import java.util.*
 
 @PublishedApi
 internal fun detached(value: Any?): Any? = SnapshotMode.DETACHED.dynamic(value)
-internal fun owned(value: Any?): Any? = SnapshotMode.OWNED.dynamic(value)
 
 /** Generated code reads exact cells and invokes only the operations selected for their declared types. */
 enum class SnapshotMode {
-    DETACHED, OWNED, PUBLISHED;
-
-    internal val elements get() = if (this == OWNED) PUBLISHED else this
+    DETACHED, PUBLISHED;
 
     fun node(value: GeneratedAccess): GeneratedAccess =
         if (value !is GeneratedData || this == PUBLISHED && value.heBinding() === PublishedBinding) value else value.heSnapshot(this)
@@ -56,7 +53,7 @@ enum class SnapshotMode {
 
     @Suppress("UNCHECKED_CAST")
     private fun copyArray(value: Array<*>): Array<*> = (value.copyOf() as Array<Any?>).also { result ->
-        for (index in result.indices) result[index] = elements.dynamic(value[index])
+        for (index in result.indices) result[index] = dynamic(value[index])
     }
 }
 
@@ -71,20 +68,20 @@ fun dynamicSnapshot() = SnapshotOperation(SnapshotMode::dynamic)
 
 fun listSnapshot(element: SnapshotOperation) = SnapshotOperation { mode, value ->
     if (value == null) return@SnapshotOperation null
-    val copy = (value as List<*>).map { element.copy(mode.elements, it) }
+    val copy = (value as List<*>).map { element.copy(mode, it) }
     if (mode == SnapshotMode.DETACHED) copy else Collections.unmodifiableList(copy)
 }
 
 fun setSnapshot(element: SnapshotOperation) = SnapshotOperation { mode, value ->
     if (value == null) return@SnapshotOperation null
-    val copy = (value as Set<*>).mapTo(LinkedHashSet(value.size)) { element.copy(mode.elements, it) }
+    val copy = (value as Set<*>).mapTo(LinkedHashSet(value.size)) { element.copy(mode, it) }
     if (mode == SnapshotMode.DETACHED) copy else Collections.unmodifiableSet(copy)
 }
 
 fun mapSnapshot(key: SnapshotOperation, item: SnapshotOperation) = SnapshotOperation { mode, value ->
     if (value == null) return@SnapshotOperation null
     val copy = LinkedHashMap<Any?, Any?>()
-    for ((k, v) in value as Map<*, *>) copy[key.copy(mode.elements, k)] = item.copy(mode.elements, v)
+    for ((k, v) in value as Map<*, *>) copy[key.copy(mode, k)] = item.copy(mode, v)
     if (mode == SnapshotMode.DETACHED) copy else Collections.unmodifiableMap(copy)
 }
 
@@ -93,6 +90,7 @@ private val dynamicSet = setSnapshot(dynamicSnapshot())
 private val dynamicMap = mapSnapshot(dynamicSnapshot(), dynamicSnapshot())
 
 private object PublishedBinding : SchemaBinding {
+    override fun markChanged(index: Int) = readOnly()
     override fun write(index: Int, value: Any?, replicate: Boolean) = readOnly()
     private fun readOnly(): Nothing = error("Published component is read-only. Replace it with setComponent().")
 }

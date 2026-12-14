@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
 import ru.hollowhorizon.hollowengine.common.animation.*
+import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.*
 import ru.hollowhorizon.hollowengine.common.utils.math.*
@@ -286,6 +287,63 @@ class CrossSceneConstraintTest {
                 SceneConstraintSolver.evaluateScenes(listOf(handScene, mugScene))
                 assertMatrixNear(beforeDetachWorld, mug.worldTransform)
             }
+        }
+    }
+
+    @Test
+    fun temporaryExternalConstraintDoesNotBakeTheHandIntoPlacementOrLateJoin() {
+        val world = TestSceneWorld()
+        TestScenePrefab(ChildOf()).use { fixture ->
+            Scene(world.context()).use { scene ->
+                val actor = scene.create("actor")
+                actor.create("hand").localTransform.translate(3f, 4f, 0f)
+                val mug = scene.create("mug")
+                mug.setSceneSource(fixture.source)
+                mug.localTransform.translate(1f, 0f, 0f)
+                val saved = assertNotNull(SceneWorldData.write(mug))
+                val sync = SceneFieldSync()
+                val before = sync.baseline(mug)
+                val constraint = ChildOf(target = SceneAddress.external(world.register(actor), "hand"))
+                val attach = AnimationSceneOp(PrefabOp.SetComponent(emptyList(), UUID.randomUUID(), encodeComponent(constraint)))
+                val pose = AnimationSceneOp(PrefabOp.SetPose(emptyList(), SceneTransformSerializer.writePose(
+                    TrsTransformF().translate(8f, 0f, 0f),
+                )))
+                val player = AnimationScenePlayer()
+                for (ops in listOf(listOf(attach), listOf(attach, pose), listOf(pose, attach))) {
+                    val animation = AnimationAsset(sceneOps = ops)
+                    player.apply(mug, null, listOf(AnimationMoment(animation, 0f, 1f)))
+                    SceneConstraintSolver.evaluate(mug)
+                    assertEquals(3f, mug.localTransform.translation.x)
+                    assertEquals(saved, SceneWorldData.write(mug))
+                    assertEquals(before, sync.baseline(mug))
+                    assertEquals(4f, mug.localTransform.translation.y)
+                    player.clear()
+                    assertEquals(1f, mug.localTransform.translation.x)
+                    assertEquals(0f, mug.localTransform.translation.y)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun changingOrLosingABoneTargetRestoresOnlyTheConstrainedBone() {
+        Scene(SceneContext.SERVER).use { scene ->
+            val actor = scene.create("actor")
+            actor.localTransform.translate(10f, 0f, 0f)
+            val head = actor.create("head")
+            head.localTransform.translate(0f, 2f, 0f)
+            val target = actor.create("target")
+            target.localTransform.translate(0f, 5f, 0f)
+            val link = head.addComponent<ChildOf>()
+            link.target = target
+            assertEquals(5f, head.localTransform.translation.y)
+            link.target = null
+            assertEquals(2f, head.localTransform.translation.y)
+            link.target = target
+            target.enabled = false
+            SceneConstraintSolver.evaluate(actor)
+            assertEquals(2f, head.localTransform.translation.y)
+            assertEquals(10f, actor.localTransform.translation.x)
         }
     }
 

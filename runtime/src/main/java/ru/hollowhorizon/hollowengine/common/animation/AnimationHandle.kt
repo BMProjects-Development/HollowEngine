@@ -6,6 +6,7 @@ import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.EntityConditions
+import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
@@ -14,6 +15,7 @@ import ru.hollowhorizon.hollowengine.common.models.AnimationExpression
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
+import ru.hollowhorizon.hollowengine.common.models.ServerSceneAnimator
 import ru.hollowhorizon.hollowengine.common.models.resolveTarget
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import java.util.UUID
@@ -70,13 +72,7 @@ class AnimationHandle internal constructor(
     fun stop(fadeOut: Float = layer.fadeOut) {
         if (!isPlaying) return
         val now = entity.level().gameTime
-        edit { playing ->
-            playing.copy(
-                fadeOut = fadeOut,
-                stopAtGameTime = now,
-                removeAtGameTime = now + ticks(fadeOut)
-            )
-        }
+        edit { it.fadingOut(now, fadeOut) }
         done.complete(false)
     }
 
@@ -148,6 +144,13 @@ class AnimationHandle internal constructor(
     }
 }
 
+internal fun ClipAnimationLayerSpec.fadingOut(now: Long, duration: Float) = copy(
+    fadeOut = duration,
+    stopAtGameTime = now,
+    removeOnEnd = false,
+    removeAtGameTime = now + AnimationHandle.ticks(duration),
+)
+
 /** Starts `.anim` animations on entities through their unified [AnimatorComponent] and ticks handles on the server. */
 object AnimationPlayback {
     private val ENTITY_ANIMATOR_ID = UUID.nameUUIDFromBytes("hollowengine:entity_animator".encodeToByteArray())
@@ -193,13 +196,7 @@ object AnimationPlayback {
         edit(entity, createIfMissing = false) { component ->
             val layer = component.layers.filterIsInstance<ClipAnimationLayerSpec>()
                 .firstOrNull { it.id == layerId(animation) && it.stopAtGameTime == null } ?: return@edit component
-            component.withLayer(
-                layer.copy(
-                    fadeOut = fadeOut,
-                    stopAtGameTime = now,
-                    removeAtGameTime = now + AnimationHandle.ticks(fadeOut),
-                )
-            )
+            component.withLayer(layer.fadingOut(now, fadeOut))
         }
     }
 
@@ -229,8 +226,12 @@ object AnimationPlayback {
     }
 
     internal fun tick(server: MinecraftServer) {
-        if (playing.isEmpty()) return
-        playing.toList().forEach { handle -> if (!handle.tick()) playing.remove(handle) }
+        if (playing.isNotEmpty()) playing.toList().forEach { handle -> if (!handle.tick()) playing.remove(handle) }
+        for (level in server.allLevels) {
+            AttachmentRegistry.forEachSceneRoot(level) { _, root ->
+                ServerSceneAnimator.expireLayers(root.scene, level.gameTime)
+            }
+        }
     }
 
     private fun layerId(animation: String) = "anim:$animation"

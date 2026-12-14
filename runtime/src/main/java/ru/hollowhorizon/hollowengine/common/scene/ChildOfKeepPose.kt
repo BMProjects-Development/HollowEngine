@@ -81,7 +81,7 @@ object ChildOfKeepPose {
         node: SceneObject,
         desiredLocal: TrsTransformF,
         restTransform: TrsTransformF = node.baseTransformOrNull()
-            ?: node.scene.extensionOrNull<SceneConstraintState>()?.returnPoses?.get(node) ?: node.localTransform,
+            ?: SceneConstraintSolver.unconstrainedPose(node),
     ): RestRelativePoseOffset {
         val posDelta = Vec3f(
             desiredLocal.translation.x - restTransform.translation.x,

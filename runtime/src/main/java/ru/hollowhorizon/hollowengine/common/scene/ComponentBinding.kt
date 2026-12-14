@@ -20,16 +20,15 @@ internal class ComponentBinding(
     }
 
     private fun isolate(value: Any?): Any? =
-        if (value is Collection<*> || value is Map<*, *>) value else owned(value)
+        if (value is Collection<*> || value is Map<*, *>) value else detached(value)
 
-    fun replace(next: GeneratedAccess, replicate: Boolean): Boolean {
+    fun replace(next: GeneratedAccess, replicate: Boolean) {
         val writes = mutableListOf<FieldWrite>()
         collect(bindingOf(instance), next, writes)
-        if (writes.isEmpty()) return false
+        if (writes.isEmpty()) return
         writes.forEach(::apply)
         val change = ComponentChange.Properties(writes.mapTo(linkedSetOf(), FieldWrite::path))
         store.publishFields(entry, component, change, replicate)
-        return true
     }
 
     private fun SchemaPath.change() = ComponentChange.Properties(setOf(this))
@@ -71,7 +70,7 @@ internal class ComponentBinding(
         for (field in schema.fields) {
             val index = field.index
             val initial = value.heRead(index)
-            val next = if (value is Component && initial is GeneratedData) owned(initial)
+            val next = if (value is Component && initial is GeneratedData) detached(initial)
             else binding.manage(index, initial)
             if (next !== initial) value.heWrite(index, next)
             if (next is GeneratedAccess) attach(next, binding.children[index])
@@ -114,7 +113,7 @@ internal class ComponentBinding(
                     checkAccess()
                     check(source.heRead(index) === container) { "Replaced collection" }
                 },
-                onChanged = { replicate -> store.publishFields(entry, component, children[index].change(), replicate) },
+                onChanged = { replicate -> publish(index, replicate) },
             )
             container = checkNotNull(owner.own(value))
             return container
@@ -123,9 +122,17 @@ internal class ComponentBinding(
         override fun write(index: Int, value: Any?, replicate: Boolean) {
             checkAccess()
             if (source.heRead(index) == value) return
-            val write = FieldWrite(this, index, isolate(value))
-            apply(write)
-            store.publishFields(entry, component, write.path.change(), replicate)
+            apply(FieldWrite(this, index, isolate(value)))
+            publish(index, replicate)
+        }
+
+        override fun markChanged(index: Int) {
+            checkAccess()
+            publish(index, replicate = true)
+        }
+
+        private fun publish(index: Int, replicate: Boolean) {
+            store.publishFields(entry, component, children[index].change(), replicate)
         }
     }
 }
