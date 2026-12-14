@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.Button
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiButtonKind
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.client.utils.mc
+import ru.hollowhorizon.hollowengine.common.coroutines.ServerRuntimeState
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
@@ -18,6 +19,7 @@ import ru.hollowhorizon.hollowengine.common.registry.MissingRegistryGroup
 import ru.hollowhorizon.hollowengine.common.registry.WorldRegistrySnapshotSources
 import ru.hollowhorizon.hollowengine.common.registry.WorldRegistrySnapshotStore
 import ru.hollowhorizon.hollowengine.common.registry.WorldRegistryWarningEvent
+import ru.hollowhorizon.hollowengine.common.utils.mcTranslate
 import java.nio.file.Path
 
 private const val LANG = "hollowengine.gui.registry_warning"
@@ -31,8 +33,8 @@ internal object WorldRegistryWarningClient {
     @Volatile
     private var pending: List<MissingRegistryGroup>? = null
 
-    @Volatile
-    private var confirmedWorldRoot: Path? = null
+    private data class Confirmation(val root: Path, val groups: List<MissingRegistryGroup>, val accept: Boolean)
+    private var confirmation: Confirmation? = null
 
     /**
      * Checks a singleplayer save's registry snapshot before the integrated server starts.
@@ -41,21 +43,21 @@ internal object WorldRegistryWarningClient {
      */
     fun confirmSingleplayerWorldOpen(levelRoot: Path, proceed: Runnable, onCancel: Runnable): Boolean {
         pending = null
-        confirmedWorldRoot = null
+        confirmation = null
         val normalizedRoot = levelRoot.toAbsolutePath().normalize()
         val diff = WorldRegistrySnapshotStore.inspect(normalizedRoot)
         if (!diff.hasMissing) return false
+        val groups = diff.missingGroups()
+        fun open(accept: Boolean) {
+            confirmation = Confirmation(normalizedRoot, groups, accept)
+            proceed.run()
+        }
         mc.setScreen(
             WorldRegistryWarningScreen(
-                groups = diff.missingGroups(),
-                onContinue = {
-                    confirmedWorldRoot = normalizedRoot
-                    proceed.run()
-                },
-                onCancel = {
-                    confirmedWorldRoot = null
-                    onCancel.run()
-                },
+                groups = groups,
+                onContinue = { open(false) },
+                onAccept = { open(true) },
+                onCancel = { onCancel.run() },
             )
         )
         return true
@@ -70,16 +72,28 @@ internal object WorldRegistryWarningClient {
     fun onClientTick(event: TickEvent.Client) {
         val groups = pending ?: return
         val client = event.minecraft
-        if (client.level == null || client.player == null || client.screen != null) return
-        pending = null
-        val singleplayerRoot = client.singleplayerServer
-            ?.getWorldPath(LevelResource.ROOT)
-            ?.toAbsolutePath()
-            ?.normalize()
-        if (singleplayerRoot != null && singleplayerRoot == confirmedWorldRoot) {
-            confirmedWorldRoot = null
+        if (client.level == null || client.player == null) return
+        val server = client.singleplayerServer
+        val choice = confirmation
+        if (server != null && choice != null && choice.groups == groups &&
+            choice.root == server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize()
+        ) {
+            confirmation = null
+            pending = null
+            if (choice.accept) server.execute {
+                val accepted = ServerRuntimeState.contextOrNull(server)?.registrySnapshots?.acceptChanges(groups) == true
+                client.execute {
+                    if (client.singleplayerServer === server) {
+                        val key = if (accepted) "accepted" else "failed"
+                        client.player?.displayClientMessage("hollowengine.commands.registry_$key".mcTranslate(), false)
+                    }
+                }
+            }
             return
         }
+        if (client.screen != null) return
+        pending = null
+        confirmation = null
         client.setScreen(WorldRegistryWarningScreen(groups))
     }
 
@@ -87,7 +101,7 @@ internal object WorldRegistryWarningClient {
     fun onLevelUnload(event: LevelEvent.Unload) {
         if (event.level.isClientSide) {
             pending = null
-            confirmedWorldRoot = null
+            confirmation = null
         }
     }
 }
@@ -103,6 +117,7 @@ class WorldRegistryWarningScreen(
     private val groups: List<MissingRegistryGroup>,
     private val onContinue: (() -> Unit)? = null,
     private val onCancel: (() -> Unit)? = null,
+    private val onAccept: (() -> Unit)? = null,
 ) : HollowComposeUiScreen("$LANG.title".lang, MinecraftHssResourceLoader.load(STYLESHEET)) {
 
     private var actionTaken = false
@@ -152,7 +167,8 @@ class WorldRegistryWarningScreen(
                     }
                 }
 
-                Text("$LANG.preserved_note".lang, tags = listOf("rw-note"))
+                val note = if (onAccept != null) "accept_note" else "preserved_note"
+                Text("$LANG.$note".lang, tags = listOf("rw-note"))
 
                 Row(id = "registry-warning-actions", tags = listOf("rw-actions")) {
                     if (onCancel != null) {
@@ -162,6 +178,15 @@ class WorldRegistryWarningScreen(
                             kind = UiButtonKind.NORMAL,
                         ) {
                             cancel()
+                        }
+                    }
+                    if (onAccept != null) {
+                        Button(
+                            label = "$LANG.accept".lang,
+                            id = "registry-warning-accept",
+                            kind = UiButtonKind.NORMAL,
+                        ) {
+                            proceed(onAccept)
                         }
                     }
                     Button(
@@ -184,10 +209,9 @@ class WorldRegistryWarningScreen(
 
     override fun shouldCloseOnEsc(): Boolean = true
 
-    private fun proceed() {
+    private fun proceed(callback: (() -> Unit)? = onContinue) {
         if (actionTaken) return
         actionTaken = true
-        val callback = onContinue
         if (callback != null) callback() else mc.setScreen(null)
     }
 

@@ -22,10 +22,8 @@ import ru.hollowhorizon.hollowengine.common.decals.Decal
 import kotlin.math.cos
 
 /**
- * One decal to draw this frame: what it is, where it stands in the space of the view it is drawn with, the color
- * it is tinted with on top of its own, alpha included, and the packed light where it is. [key] names the attachment it
- * came from as `bone/id`, the bone blank on the model itself, for an editor to find it by; an [overlay] shows where
- * the decal lands instead of its picture.
+ * [tint] holds the sampled RGBA including opacity and particle appearance.
+ * [key] identifies the preview attachment as `bone/id`, with an empty bone for a model root.
  */
 class DecalDraw(
     val spec: Decal,
@@ -65,7 +63,7 @@ object DecalRenderer {
         try {
             draws.forEach { draw ->
                 val tint = draw.tint
-                val opacity = draw.spec.opacity * (tint?.get(3) ?: 1f)
+                val opacity = tint?.get(3) ?: 1f
                 if (!draw.overlay && opacity <= 0f) return@forEach
                 val texture = if (draw.overlay) 0 else DecalTextures.of(draw.spec) ?: return@forEach
                 val extent = DecalExtents.of(draw.spec, draw.placement, view.decalGround)
@@ -86,10 +84,8 @@ object DecalRenderer {
                     bound.safeGetUniform("InvViewProjMat").set(toView)
                     bound.safeGetUniform("DecalInverse").set(inverse)
                     bound.safeGetUniform("DecalUp").set(up.x, up.y, up.z)
-                    val color = draw.spec.color
                     bound.safeGetUniform("DecalColor").set(
-                        color.x * (tint?.get(0) ?: 1f), color.y * (tint?.get(1) ?: 1f),
-                        color.z * (tint?.get(2) ?: 1f), opacity,
+                        tint?.get(0) ?: 1f, tint?.get(1) ?: 1f, tint?.get(2) ?: 1f, opacity,
                     )
                     bound.safeGetUniform("AngleFade").set(cos(Math.toRadians(draw.spec.angleFade.toDouble())).toFloat())
                     val lit = !draw.spec.emissive && draw.light != LightTexture.FULL_BRIGHT

@@ -28,6 +28,7 @@ internal fun AutoFields(
     value: JsonObject,
     path: String,
     query: String = "",
+    excluded: Set<String> = emptySet(),
     onChange: (JsonObject) -> Unit,
 ) {
     val animated = LocalAnimatedFields.current
@@ -35,6 +36,7 @@ internal fun AutoFields(
         if (ComponentLabels.isHidden(descriptor, index)) continue
 
         val name = descriptor.getElementName(index)
+        if (name in excluded) continue
         val label = ComponentLabels.fieldName(owner, descriptor, index)
         if (!matchesQuery(query, label, name)) continue
 

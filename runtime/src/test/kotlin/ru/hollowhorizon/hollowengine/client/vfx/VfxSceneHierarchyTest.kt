@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.vfx
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
+import ru.hollowhorizon.hollowengine.client.decals.decalsOrNull
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.renderModel
@@ -37,6 +38,42 @@ class VfxSceneHierarchyTest {
     }
 
     @Test
+    fun `standalone decals apply color and opacity once and ignore the particle appearance`() {
+        Scene(ClientSceneContext()).use { scene ->
+            val stamp = scene.create("stamp").addComponent<Decal> {
+                color = VfxColorValue.Solid(Color(0.25f, 0.5f, 1f, 0.5f))
+                opacity = VfxValue.Const(0.5f)
+                particle = VfxAppearance(size = VfxVec3Value.all(3f))
+            }
+            fun render() = RenderFrame(isPreview = true).also { scene.collectDraws(it, Matrix4f()) }
+            val draw = assertNotNull(render().decalsOrNull()).draws.single()
+            assertContentEquals(floatArrayOf(0.25f, 0.5f, 1f, 0.25f), draw.tint)
+            assertEquals(1f, draw.placement.m00())
+            stamp.opacity = VfxValue.ZERO
+            assertTrue(render().decalsOrNull()?.draws.orEmpty().isEmpty())
+        }
+    }
+
+    @Test
+    fun `two decals on one node keep independent particle sizes`() {
+        Scene(ClientSceneContext()).use { scene ->
+            val emitter = scene.create("emitter")
+            emitter.attach(VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.ZERO, burst = 1)))
+            val node = emitter.create("stamp")
+            val small = node.addComponent<Decal> {
+                particle = VfxAppearance(size = VfxVec3Value.all(0.5f))
+            }
+            val large = node.addComponent<Decal>()
+            val runtime = assertNotNull(scene.vfxEffects)
+            runtime.update(0.05f)
+            val draws = VfxDrawList()
+            runtime.collect(draws, Matrix4f())
+            assertEquals(0.5f, draws.decals.single { it.spec === small }.placement.m00(), 0.001f)
+            assertEquals(1f, draws.decals.single { it.spec === large }.placement.m00(), 0.001f)
+        }
+    }
+
+    @Test
     fun `a decal draws once per particle and never leaves a standalone projection under a disabled emitter`() {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("splashes")
@@ -57,8 +94,8 @@ class VfxSceneHierarchyTest {
             val first = draws()
             assertEquals(3, first.size)
             assertTrue(first.all { it.spec.width == 2f && !it.carried })
-            decal.opacityMultiplier = VfxValue.Const(0.25f)
-            decal.tint = VfxColorValue.Solid(Color(0.5f, 1f, 1f, 1f))
+            decal.opacity = VfxValue.Const(0.25f)
+            decal.color = VfxColorValue.Solid(Color(0.5f, 1f, 1f, 1f))
             val edited = draws()
             assertEquals(3, edited.size)
             val tint = assertNotNull(edited.first().tint)

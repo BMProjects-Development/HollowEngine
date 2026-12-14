@@ -1,8 +1,10 @@
 {
   "title": "Missing Addon Types Detected",
   "summary": "%s registered type(s) across %s registry(ies) were present in this world before and are now missing.",
-  "description": "One or more addons or extensions used in this world are not loaded. Objects referencing missing types will lose that addon's active behavior until the addons are restored, while their stored data is kept intact as placeholders.",
-  "preserved_note": "Both the missing component/extension data and this world's registry snapshot are preserved until the providing addons return.",
+  "description": "Saved data stays in the world. Restore the corresponding addons to use the missing types again.",
+  "preserved_note": "An administrator can accept these changes with /he registry accept.",
+  "accept_note": "Continue keeps this warning for the next visit. Accept Changes updates the world’s list of types.",
+  "accept": "Accept Changes",
   "back": "Back",
   "continue": "Continue",
   "registry.components": "Scene Components",

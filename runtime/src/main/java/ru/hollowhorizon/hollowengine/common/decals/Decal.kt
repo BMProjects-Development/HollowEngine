@@ -64,10 +64,9 @@ class Decal(
     var fieldOfView: Float = 45f,
     @EditorName("$LANG.color")
     @EditorDescription("$LANG.color.hint")
-    var color: Vec3f = Vec3f.ONES,
+    var color: VfxColorValue = VfxColorValue.WHITE,
     @EditorName("$LANG.opacity")
-    @EditorRange(0.0, 1.0, slider = true)
-    var opacity: Float = 1f,
+    var opacity: VfxValue = VfxValue.ONE,
     @EditorName("$LANG.angle_fade")
     @EditorDescription("$LANG.angle_fade.hint")
     @EditorRange(0.0, 90.0)
@@ -76,11 +75,10 @@ class Decal(
     var blend: DecalBlend = DecalBlend.NORMAL,
     @EditorName("$LANG.emissive")
     var emissive: Boolean = false,
-    @EditorHidden var opacityMultiplier: VfxValue = VfxValue.ONE,
-    @EditorHidden var tint: VfxColorValue = VfxColorValue.WHITE,
+    /** Per-particle size, rotation and color. Only used under a VFX emitter. */
     @EditorHidden override var particle: VfxAppearance = VfxAppearance(size = VfxVec3Value.all(1f)),
 ) : VfxNodeSpec(), VfxParticleRendererSpec, Bounded {
-    override fun expressions() = opacityMultiplier.sources() + tint.sources() + particle.expressions()
+    override fun expressions() = opacity.sources() + color.sources() + particle.expressions()
 
     val isVideo: Boolean get() = VideoExtensions.any { texture.endsWith(it, ignoreCase = true) }
 
