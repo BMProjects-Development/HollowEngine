@@ -7,7 +7,7 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 
 /** Players sharing a target release its original value only after the last influence ends. */
-internal class AnimationRestState : SceneSyncProjection {
+internal class AnimationRestState : SceneProjection {
     class Values<K, T>(private val read: (K) -> T, private val restore: (K, T) -> Unit) {
         private class Slot<T>(var value: T, var users: Int = 0)
         private val values = mutableMapOf<K, Slot<T>>()
@@ -24,6 +24,7 @@ internal class AnimationRestState : SceneSyncProjection {
         }
     }
 
+    val attached = mutableSetOf<ComponentEntry>()
     val spawned = mutableSetOf<SceneObject>()
     val poses = Values<SceneObject, TrsTransformF>({ TrsTransformF().set(it.localTransform) }) { node, pose ->
         if (!node.isRemoved && !node.scene.isClosed) node.localTransform.set(pose)
@@ -47,6 +48,7 @@ internal class AnimationRestState : SceneSyncProjection {
 
     private val originals = mutableMapOf<ComponentEntry, MutableMap<Int, Original>>()
 
+    override fun includes(entry: ComponentEntry) = entry !in attached
     override fun includes(node: SceneObject) = node !in spawned
     override fun pose(node: SceneObject) = poses[node]
     override fun enabled(node: SceneObject) = switches[node] ?: node.enabled

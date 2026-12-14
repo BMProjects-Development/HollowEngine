@@ -329,6 +329,27 @@ class SceneNodeScriptTest {
     }
 
     @Test
+    fun `dynamic script keeps its path while waiting for the namespace without any saved fields`() {
+        val path = "pack:quest.node.kts"
+        executor.unavailableNamespaces += "pack"
+        val saved = newScene().use { scene ->
+            val owner = scene.create("npc")
+            assertTrue(NodeScriptRuntime.attach(owner, path))
+            assertNotNull(SceneWorldData.write(owner))
+        }
+        newScene().use { scene ->
+            val owner = scene.create("npc")
+            SceneWorldData.apply(owner, saved)
+            assertEquals(setOf(path), NodeScriptRuntime.paths(owner))
+            assertEquals(saved, SceneWorldData.write(owner))
+            assertTrue(executor.handles.isEmpty())
+            executor.unavailableNamespaces.clear()
+            NodeScriptRuntime.resumeNamespace("pack")
+            assertEquals(1, executor.handles.size)
+        }
+    }
+
+    @Test
     fun `a placement restores script state before starting its subscriptions`() {
         lateinit var wallet: Wallet
         executor.createNode = { owner, id, path ->

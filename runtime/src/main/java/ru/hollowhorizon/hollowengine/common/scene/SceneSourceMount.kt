@@ -192,6 +192,7 @@ internal fun SceneObject.mountSceneSource() {
         val reload = sourceReady
         if (reload) PrefabOverrides.retainSourceOverrides(this)
         PrefabEvaluator.mount(this, evaluated)
+        scene.extensionOrNull<SceneWorldState>()?.requestRestore(this)
         if (reload) generateSequence(this) { it.parent }.last().let { it.worldVariant?.applyPatches(it) }
     }
 }

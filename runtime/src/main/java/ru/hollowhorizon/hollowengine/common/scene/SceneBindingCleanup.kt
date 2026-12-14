@@ -94,7 +94,7 @@ object SceneBindingCleanup {
         val collector = Collector()
         cleanupOwner(scene, collector)
         for (root in scene.children.toList()) {
-            if (!root.isRemoved) cleanupNode(root, scene.context.side, collector)
+            if (!root.isRemoved) restoreBranch(root, collector)
         }
         return collector.finish(scene, log)
     }
@@ -105,7 +105,7 @@ object SceneBindingCleanup {
             return SceneBindingCleanupReport()
         }
         val collector = Collector()
-        cleanupNode(root, scene.context.side, collector)
+        restoreBranch(root, collector)
         return collector.finish(scene, log)
     }
 
@@ -143,11 +143,16 @@ object SceneBindingCleanup {
         }
     }
 
+    private fun restoreBranch(root: SceneObject, collector: Collector) {
+        root.scene.loadComponents {
+            cleanupNode(root, root.scene.context.side, collector)
+            root.scene.extensionOrNull<SceneWorldState>()?.requestRestore(root)
+        }
+    }
+
     private fun cleanupNode(node: SceneObject, side: LogicalSide, collector: Collector) {
         if (node.isRemoved) return
-        node.scene.loadComponents {
-            cleanupOwner(node, collector)
-        }
+        cleanupOwner(node, collector)
         cleanupOverrides(node, side, collector)
         if (node.sourceReady && !node.removedDefaults.isNullOrEmpty()) {
             val defaults = node.defaultComponents.orEmpty()

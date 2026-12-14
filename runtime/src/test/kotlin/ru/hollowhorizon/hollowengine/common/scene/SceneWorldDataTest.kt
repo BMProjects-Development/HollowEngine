@@ -40,6 +40,12 @@ class SceneWorldDataTest {
         override fun onLoad(tag: CompoundTag) { manual = tag.getInt("manual") }
     }
 
+    @Registerable
+    @SerialName("placement:marker")
+    class Marker : Component() {
+        var label = "default"
+    }
+
     private val source = object : PrefabSource {
         override val namespace = "placement"
         val files = mutableMapOf<ResourceLocation, ScenePrefab>()
@@ -56,12 +62,14 @@ class SceneWorldDataTest {
     @BeforeTest
     fun setup() {
         ComponentRegistry.registerAnnotated(Counter::class.java)
+        ComponentRegistry.registerAnnotated(Marker::class.java)
         ScenePrefabs.register(source)
     }
 
     @AfterTest
     fun teardown() {
         ScenePrefabs.unregister(source.namespace)
+        ComponentRegistry.unregister("placement:marker".rl)
         ComponentRegistry.unregister("placement:counter".rl)
     }
 
@@ -228,7 +236,7 @@ class SceneWorldDataTest {
     }
 
     @Test
-    fun explicitTrackWritesThePersistentFieldReadByWorldSave() {
+    fun worldSaveProjectsAnimatedPersistentFieldsWithoutStoppingPlayback() {
         source.files[door] = door("leaf", "wood")
         Scene(SceneContext.SERVER).use { scene ->
             val root = scene.create("door")
@@ -249,7 +257,8 @@ class SceneWorldDataTest {
             player.apply(root, null, listOf(moment))
             assertEquals(6f, counter.opening)
             val state = assertNotNull(SceneWorldData.write(root)).getCompound("state")
-            assertEquals(6f, state.getCompound(state.allKeys.single()).getCompound("fields").getFloat("opening"))
+            assertEquals(2f, state.getCompound(state.allKeys.single()).getCompound("fields").getFloat("opening"))
+            assertEquals(6f, counter.opening)
             player.clear()
             assertEquals(2f, counter.opening)
         }
@@ -299,6 +308,103 @@ class SceneWorldDataTest {
             first.clear()
             assertTrue(leaf.localTransform.hasIdentityPose())
             assertTrue(leaf.enabled)
+        }
+    }
+
+    @Test
+    fun replacementRestoresOnlyOptedInFieldsAndManualStateBeforeAwake() {
+        source.files[door] = door("leaf", "wood")
+        val id = UUID.randomUUID()
+        val saved = Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("door")
+            root.setSceneSource(SceneSource(door.toString()))
+            val node = root.children.single()
+            assertTrue(node.detach(component))
+            node.addComponent<Counter>(id, enabled = false) {
+                count = 7
+                manual = 3
+                label = "temporary"
+            }
+            assertNotNull(SceneWorldData.write(root))
+        }
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("restored")
+            SceneWorldData.apply(root, saved)
+            val node = root.children.single()
+            assertNull(node.component(component))
+            val restored = assertIs<Counter>(node.component(id))
+            assertEquals(10, restored.observed)
+            assertEquals("initial", restored.label)
+            assertFalse(restored.isActive)
+            assertEquals(saved, SceneWorldData.write(root))
+            node.detach(id)
+            assertEquals(1, assertNotNull(SceneWorldData.write(root)).getCompound("state").size())
+        }
+    }
+
+    @Test
+    fun animationAttachmentsAndPlacementChangesStayOutOfAutosaves() {
+        source.files[room] = ScenePrefab.empty()
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("room")
+            root.setSceneSource(SceneSource(room.toString()))
+            val before = assertNotNull(SceneWorldData.write(root))
+            val pose = SceneTransformSerializer.writePose(TrsTransformF().translate(4f, 0f, 0f))
+            val animation = AnimationAsset(sceneOps = listOf(
+                AnimationSceneOp(PrefabOp.SetPose(emptyList(), pose)),
+                AnimationSceneOp(PrefabOp.SetComponent(emptyList(), component,
+                    assertNotNull(SceneComponentData.encode(Counter(), true)))),
+                AnimationSceneOp(PrefabOp.SetEnabled(emptyList(), false)),
+            ))
+            val player = AnimationScenePlayer()
+            player.apply(root, null, listOf(AnimationMoment(animation, 0f, 1f)))
+            assertEquals(before, SceneWorldData.write(root))
+            assertFalse(root.enabled)
+            assertEquals(4f, root.localTransform.translation.x)
+            assertNotNull(root.component(component))
+            player.clear()
+            assertNull(root.component(component))
+            assertEquals(before, SceneWorldData.write(root))
+        }
+    }
+
+    @Test
+    fun localAttachmentSurvivesWithoutPrefabOrNetworkReplication() {
+        val saved = Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("host")
+            root.attachLocal(Counter().apply { count = 12 }, component)
+            assertNotNull(SceneWorldData.write(root))
+        }
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("host")
+            SceneWorldData.apply(root, saved)
+            assertTrue(root.isLocal(component))
+            assertEquals(12, assertIs<Counter>(root.component(component)).observed)
+            assertEquals(saved, SceneWorldData.write(root))
+        }
+    }
+
+    @Test
+    fun statelessDynamicComponentKeepsItsIdentityThroughMissingAddonAndEscapedPath() {
+        val name = "left/hand%2F#1"
+        source.files[room] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = name)))
+        val saved = Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("host")
+            root.setSceneSource(SceneSource(room.toString()))
+            root.children.single().addComponent<Marker>(component) { label = "temporary" }
+            assertNotNull(SceneWorldData.write(root))
+        }
+        ComponentRegistry.unregister("placement:marker".rl)
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("host")
+            SceneWorldData.apply(root, saved)
+            assertEquals(saved, SceneWorldData.write(root))
+            ComponentRegistry.registerAnnotated(Marker::class.java)
+            SceneBindingCleanup.cleanup(scene)
+            val node = root.children.single()
+            assertEquals("default", assertIs<Marker>(node.component(component)).label)
+            node.detach(component)
+            assertFalse(assertNotNull(SceneWorldData.write(root)).contains("state"))
         }
     }
 

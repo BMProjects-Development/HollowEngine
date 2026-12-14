@@ -11,6 +11,9 @@ import kotlin.reflect.typeOf
 /** Marker added to data classes by the FIR plugin, also available in the scripting IDE. */
 interface ComponentSpec
 
+/** Added by the compiler to components overriding onSave or onLoad. */
+interface CustomPersistence
+
 /** Binary contract between the compiler plugin and runtime. Indices never escape their schema. */
 interface GeneratedAccess {
     fun heDescribe(sink: SchemaBuilder)

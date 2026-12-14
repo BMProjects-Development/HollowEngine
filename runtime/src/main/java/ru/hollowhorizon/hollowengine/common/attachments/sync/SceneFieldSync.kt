@@ -59,7 +59,7 @@ data class SceneSyncUpdate(val nodes: List<SceneNodeSync>? = null, val fields: L
             }
             node.localTransform.set(state?.pose?.let(SceneTransformSerializer::readPose) ?: node.baseTransform())
             node.enabled = state?.enabled ?: node.defaultEnabled
-            node.scene.extensionOrNull<SceneSyncProjection>()?.received(node)
+            node.scene.extensionOrNull<SceneProjection>()?.received(node)
             node.unresolvedOps = null
             if (node.sceneSource != null && !node.sourceReady) node.mountSceneSource()
             SceneComponentData.apply(node, state?.components ?: CompoundTag(), true, state?.removed.orEmpty().toSet())
@@ -125,7 +125,7 @@ data class SceneSyncUpdate(val nodes: List<SceneNodeSync>? = null, val fields: L
             if (ComponentRegistry.idFor(component::class)?.toString() != delta.type) continue
             component.schema().syncCodec.restore(component, delta.fields)
             node.componentSet.entry(delta.id)?.let {
-                node.scene.extensionOrNull<SceneSyncProjection>()?.received(it, delta.fields.allKeys)
+                node.scene.extensionOrNull<SceneProjection>()?.received(it, delta.fields.allKeys)
             }
         }
     }
@@ -185,7 +185,7 @@ internal class SceneFieldSync {
         val type = ComponentRegistry.idFor(value::class) ?: return null
         val codec = component.schema().syncCodec
         if (codec.fields.isEmpty()) return null
-        val source = owner.scene.extensionOrNull<SceneSyncProjection>()?.let { projection ->
+        val source = owner.scene.extensionOrNull<SceneProjection>()?.let { projection ->
             owner.componentSet.entry(ref.id)?.let(projection::fields)
         }
         val data = codec.save(component, keys, source)
@@ -193,7 +193,7 @@ internal class SceneFieldSync {
     }
 
     fun baseline(root: SceneObject): SceneSyncUpdate {
-        val projection = root.scene.extensionOrNull<SceneSyncProjection>()
+        val projection = root.scene.extensionOrNull<SceneProjection>()
         val poses = root.scene.poseEngineOrNull?.restPoses().orEmpty()
         val nodes = linkedMapOf<List<String>, SceneNodeSync>()
         val fields = mutableListOf<SceneFieldDelta>()

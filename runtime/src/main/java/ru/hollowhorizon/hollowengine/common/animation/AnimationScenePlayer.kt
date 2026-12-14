@@ -183,6 +183,7 @@ internal class AnimationScenePlayer {
                             node.attachLocal(value.data, op.id, value.enabled)
                             entry = node.componentSet.entry(op.id) ?: continue
                             attachedComponents[key] = entry
+                            node.scene.animationRest.attached.add(entry)
                         }
                         if (entry.type != ComponentRegistry.canonicalType(value.data::class)) continue
                         if (attachedComponents[key] === entry) frameAttached += key
@@ -324,8 +325,9 @@ internal class AnimationScenePlayer {
     private fun detachStaleComponents(keep: Set<ComponentKey>, failures: SceneFailures) {
         for (key in attachedComponents.keys.filter { it !in keep }) {
             val entry = attachedComponents.remove(key) ?: continue
+            key.node.scene.animationRest.attached.remove(entry)
             if (!key.node.isRemoved && !key.node.scene.isClosed && entry.store.contains(entry)) {
-                failures.capture { key.node.detach(key.id) }
+                failures.capture { key.node.detachInternal(key.id, recordDefaultRemoval = false) }
             }
         }
     }

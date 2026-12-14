@@ -49,6 +49,7 @@ abstract class Component : ComponentSpec {
     internal fun destroyComponent() {
         if (isDestroyed) return
         isDestroyed = true
+        if (!awake) return
         try {
             disableComponent()
         } finally {
