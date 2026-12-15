@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.panels
 
 import org.joml.Matrix4f
 import org.joml.Vector3f
+import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelPicking
 import kotlin.test.*
 
 class UiPanelPickingTest {

@@ -166,6 +166,17 @@ internal class UiFramebufferPool {
         framebuffer.inUse = false
     }
 
+    /** Drop scratch targets after the last consumer of an offscreen frame has finished. */
+    fun trimUnused() {
+        if (scratchFramebuffers.isEmpty()) return
+        val retained = scratchFramebuffers.filter { it.inUse }.mapTo(hashSetOf()) { it.width to it.height }
+        scratchFramebuffers.removeIf {
+            if (it.inUse || retained.remove(it.width to it.height)) return@removeIf false
+            it.close()
+            true
+        }
+    }
+
     fun backdropBlurWorkspace(width: Int, height: Int): UiBackdropBlurWorkspace {
         require(width > 0 && height > 0) { "Backdrop workspace size must be positive" }
         backdropRequestedWidth = max(backdropRequestedWidth, width)

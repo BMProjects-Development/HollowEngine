@@ -28,6 +28,23 @@ data class UiRect(
 }
 
 
+/** Rendering and pointer clipping use the same screen-space scissor. */
+internal fun transformedLocalRect(rect: UiRect, transform: UiMatrix4): UiRect {
+    val topLeft = transform.transform(rect.x, rect.y)
+    val bottomRight = transform.transform(rect.x + rect.width, rect.y + rect.height)
+    if (transform.isAxisAligned) return UiRect(
+        minOf(topLeft.x, bottomRight.x), minOf(topLeft.y, bottomRight.y),
+        abs(bottomRight.x - topLeft.x), abs(bottomRight.y - topLeft.y),
+    )
+    val bottomLeft = transform.transform(rect.x, rect.y + rect.height)
+    val topRight = transform.transform(rect.x + rect.width, rect.y)
+    val left = minOf(topLeft.x, bottomLeft.x, bottomRight.x, topRight.x)
+    val top = minOf(topLeft.y, bottomLeft.y, bottomRight.y, topRight.y)
+    val right = maxOf(topLeft.x, bottomLeft.x, bottomRight.x, topRight.x)
+    val bottom = maxOf(topLeft.y, bottomLeft.y, bottomRight.y, topRight.y)
+    return UiRect(left, top, (right - left).coerceAtLeast(0f), (bottom - top).coerceAtLeast(0f))
+}
+
 data class UiLayoutNode(
     val node: UiNode,
     val rect: UiRect,

@@ -4,6 +4,11 @@ import ru.hollowhorizon.hollowengine.api.Registerable
 import java.lang.annotation.Inherited
 import kotlin.reflect.KClass
 
+/** Validates the proposed configuration in the owner hierarchy before a live edit. */
+internal interface ComponentValidation {
+    fun configurationProblem(node: SceneObject): String?
+}
+
 /** Components whose owner transform is expressed in world units. */
 @Inherited
 @Target(AnnotationTarget.CLASS)

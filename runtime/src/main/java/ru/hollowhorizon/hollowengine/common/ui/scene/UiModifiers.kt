@@ -120,7 +120,10 @@ class UiFilter(
     var effect: UiFilterEffect = UiFilterEffect.Grayscale(0f),
     var backdrop: Boolean = false,
     var order: Int = 0,
-) : UiWidgetModifier()
+    var surfaces: Map<String, SceneAddress> = emptyMap(),
+) : UiWidgetModifier(), ComponentValidation {
+    override fun configurationProblem(node: SceneObject) = SurfaceImages.problem(node, this)
+}
 
 /** Only the client initializes the HollowUi declarations. Generated schemas don't reference UiProps. */
 object SceneStyleModifiers : ModifierBindings() {

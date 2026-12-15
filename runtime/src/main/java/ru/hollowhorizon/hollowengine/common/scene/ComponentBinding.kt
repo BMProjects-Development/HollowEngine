@@ -20,6 +20,7 @@ internal class ComponentBinding(
     }
 
     fun replace(next: GeneratedAccess, replicate: Boolean) {
+        validate { next }
         val writes = mutableListOf<FieldWrite>()
         collect(bindingOf(instance), next, writes)
         if (writes.isEmpty()) return
@@ -29,6 +30,13 @@ internal class ComponentBinding(
     }
 
     private fun SchemaPath.change() = ComponentChange.Properties(setOf(this))
+
+    private inline fun validate(proposed: () -> GeneratedAccess) {
+        if (component !is ComponentValidation) return
+        val node = component.sceneObject ?: return
+        if (node.scene.extensionOrNull<ComponentLoad>() != null) return
+        (proposed() as ComponentValidation).configurationProblem(node)?.let { throw IllegalArgumentException(it) }
+    }
 
     private data class FieldWrite(val binding: LiveBinding, val index: Int, val value: Any?) {
         val path get() = binding.children[index]
@@ -123,6 +131,9 @@ internal class ComponentBinding(
         override fun write(index: Int, value: Any?, replicate: Boolean) {
             checkAccess()
             if (source.heRead(index) == value) return
+            if (source === instance) validate {
+                (component.cloneConfig() as GeneratedAccess).also { it.heWrite(index, value) }
+            }
             apply(FieldWrite(this, index, value))
             publish(index, replicate)
         }

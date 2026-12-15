@@ -18,7 +18,11 @@ data class ViewInfluence(
     val fadeStart: Float? = null,
     val requireInView: Boolean = false,
     val requireLineOfSight: Boolean = false,
-)
+) {
+    companion object {
+        val Unrestricted = ViewInfluence()
+    }
+}
 
 @Serializable
 enum class SurfaceAudience { OWNER, VIEWERS, SPATIAL }

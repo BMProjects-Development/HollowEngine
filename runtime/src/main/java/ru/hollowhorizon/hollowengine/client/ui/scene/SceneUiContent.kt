@@ -23,9 +23,13 @@ internal fun SurfaceContent(
     layer: Int,
     interactive: Boolean,
     children: List<PresentedNode>,
+    placement: HudPlacementFrame,
 ) {
-    val viewport = LocalUiViewport.current
-    var outer = Modifier.size(100.percent, 100.percent).layer(layer).clip()
+    val viewport = placement.rect ?: LocalUiViewport.current
+    var outer = Modifier.layer(layer).clip().opacity(placement.opacity)
+    outer = if (placement.rect == null) outer.size(100.percent, 100.percent)
+    else outer.size(viewport.width.px, viewport.height.px)
+        .position(viewport.x.px, viewport.y.px)
     if (!interactive) outer = outer then PassiveSubtree
     source.theme?.takeIf { it.isNotBlank() }?.let { outer = outer.style(it) }
     source.stylesheet?.takeIf { it.isNotBlank() }?.let { outer = outer.style(it) }

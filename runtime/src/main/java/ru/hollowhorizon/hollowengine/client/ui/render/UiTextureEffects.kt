@@ -32,6 +32,16 @@ internal data class UiTexturedQuad(
 )
 
 internal object UiTextureEffects {
+    /** Convert the composited layer to straight alpha and top-left UVs in one pass. */
+    fun publishImage(texture: Int, width: Float, height: Float) {
+        RenderSystem.setShaderTexture(0, texture)
+        setTextureShader(UiFilterChain.Empty, width, height, premultiplied = true)
+        RenderSystem.disableBlend()
+        val buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR)
+        addTexturedQuad(buffer, UiMatrix4.identity(), ImagePlacement(0f, 0f, width, height), false, UiColor.White)
+        BufferUploader.drawWithShader(buffer.buildOrThrow())
+    }
+
     fun drawTexture(
         texture: Int,
         width: Float,
@@ -285,10 +295,11 @@ internal object UiTextureEffects {
         blurDirectionY: Float = 0f,
         opaqueSource: Boolean = false,
         alphaMask: Boolean = false,
+        premultiplied: Boolean = false,
     ) {
         val effectShader = ModShaders.UI_EFFECT
         val hasMask = maskRadius > 0f
-        if (filter.effects.isEmpty() && !hasMask && !alphaMask && !opaqueSource || effectShader == null) {
+        if (filter.effects.isEmpty() && !hasMask && !alphaMask && !opaqueSource && !premultiplied || effectShader == null) {
             // Nothing the effect shader would do differently; the plain path is cheaper.
             RenderSystem.setShader(GameRenderer::getPositionTexColorShader)
             configureUiBlend()

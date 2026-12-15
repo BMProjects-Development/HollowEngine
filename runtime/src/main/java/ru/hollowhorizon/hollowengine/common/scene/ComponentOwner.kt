@@ -81,6 +81,7 @@ internal fun ComponentOwner.attachmentProblem(value: Any, local: Boolean): Strin
     if (this !is SceneObject || scene.extensionOrNull<ComponentLoad>() != null) return null
     val existing = (value as? Component)?.takeIf { it.sceneObject === this }?.componentId
     return UiHierarchy.attachmentProblem(this, value.javaClass, existing)
+        ?: (value as? ComponentValidation)?.configurationProblem(this)
 }
 
 /** Whether the editor's "Add component" menu may offer [type] on this owner. */

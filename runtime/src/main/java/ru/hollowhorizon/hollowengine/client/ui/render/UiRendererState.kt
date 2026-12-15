@@ -27,6 +27,7 @@ data class UiRenderTarget(
     val logicalWidth: Float,
     val logicalHeight: Float,
     val scale: Float,
+    val transparent: Boolean = false,
 )
 
 internal data class RenderTargetState(

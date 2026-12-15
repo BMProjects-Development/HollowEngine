@@ -1,5 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
+import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
+
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
@@ -33,14 +36,18 @@ class MeshSurface(
     private var cachedMaterialRef: MaterialRef? = null
     private var cachedRegistryRevision = -1
     private var cachedMaterial: PbrMaterial = defaultMaterial
+    internal var image: ResourceLocation? = null
+    private var cachedImage: ResourceLocation? = null
 
     val material: PbrMaterial
         get() {
             val id = meshId ?: return defaultMaterial
             val configured = (owner.component(id) as? Mesh)?.material ?: MaterialRef.Default
             val registryRevision = PbrMaterials.revision
-            if (cachedMaterialRef != configured || cachedRegistryRevision != registryRevision) {
-                cachedMaterial = resolveMaterial(configured, defaultMaterial)
+            if (cachedMaterialRef != configured || cachedRegistryRevision != registryRevision || cachedImage != image) {
+                val base = resolveMaterial(configured, defaultMaterial)
+                cachedMaterial = image?.let { base.copy(texture = ModelTexture.of(it)) } ?: base
+                cachedImage = image
                 cachedMaterialRef = configured
                 cachedRegistryRevision = registryRevision
             }

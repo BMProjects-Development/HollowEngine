@@ -24,6 +24,9 @@ fun interface SceneComponentSystem {
 
     /** Notified when an active binding's component data is replaced in place. */
     fun onValueChanged(binding: SceneComponentKey, value: Any) = Unit
+
+    /** A scene can be constructed before its entity is available. */
+    fun onHostChanged() = Unit
 }
 
 /** Submits draw data without advancing simulation. A frame may collect several views. */
@@ -33,9 +36,16 @@ interface SceneDrawSystem : SceneComponentSystem {
 }
 
 class ClientSceneContext(
-    var hostEntity: Entity? = null,
+    hostEntity: Entity? = null,
     override val preserveUnresolvedBindings: Boolean = false,
 ) : SceneContext {
+    var hostEntity: Entity? = hostEntity
+        set(value) {
+            if (field === value) return
+            field = value
+            systems?.values?.toList()?.forEach { it.onHostChanged() }
+        }
+
     override val side = LogicalSide.CLIENT
     override fun <T : Any> extensionOrNull(type: KClass<T>): T? = entityExtension(type, hostEntity, null)
     override val enforcesCapabilities: Boolean get() = hostEntity != null

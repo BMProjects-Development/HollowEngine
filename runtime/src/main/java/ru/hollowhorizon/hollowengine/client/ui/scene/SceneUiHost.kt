@@ -5,11 +5,14 @@ import androidx.compose.runtime.snapshots.Snapshot
 import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiFrame
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiSurface
+import ru.hollowhorizon.hollowengine.client.ui.panels.SceneImageSource
+import ru.hollowhorizon.hollowengine.client.ui.panels.SceneUiImages
 import ru.hollowhorizon.hollowengine.common.events.ClientEvent
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
+import java.util.UUID
 
 /** Local event. The host decides whether it has a server route or an editor preview. */
 data class SceneUiEvent(
@@ -17,12 +20,18 @@ data class SceneUiEvent(
     val node: SceneAddress,
     val name: String,
     val payload: CompoundTag,
+    val serverBinding: UUID? = null,
 ) : ClientEvent {
     companion object : EventHandler<SceneUiEvent>()
 }
 
 /** One viewport and HUD insertion point. Mounts and frame publication run on the client owner thread. */
-class SceneUiHost(private val onEvent: (SceneUiEvent) -> Unit = {}) : AutoCloseable {
+class SceneUiHost(
+    internal val images: (UiSurface) -> SceneImageSource,
+    private val onEvent: (SceneUiEvent) -> Unit,
+) : AutoCloseable {
+    constructor(onEvent: (SceneUiEvent) -> Unit = {}) : this(SceneUiImages::source, onEvent)
+
     private val surface = HollowUiSurface()
     private val frameTime = mutableLongStateOf(0L)
     internal val nowNanos get() = frameTime.longValue
@@ -75,6 +84,7 @@ class SceneUiHost(private val onEvent: (SceneUiEvent) -> Unit = {}) : AutoClosea
             dirty.clear()
             Snapshot.withMutableSnapshot { updates.forEach { it.publish() } }
         }
+        for (mount in mounts.values) mount.prepareImages()
         frameTime.longValue = nowNanos
         return surface.frame(width, height, x, y, nowNanos)
     }

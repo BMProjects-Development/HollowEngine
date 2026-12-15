@@ -121,6 +121,11 @@ internal object SceneComponentData {
         if (!owner.accepts(component)) return false
         val section = if (!syncOnly && tag.contains("state")) tag.getCompound("state") else null
         val codec = if (syncOnly) component.schema().syncCodec else type.codec
+        if (component is ComponentValidation && owner is SceneObject && owner.scene.extensionOrNull<ComponentLoad>() == null) {
+            val candidate = component.cloneConfig()
+            runCatching { codec.restore(candidate, data) }.onFailure { return false }
+            if ((candidate as ComponentValidation).configurationProblem(owner) != null) return false
+        }
         runCatching { codec.restore(component, data) }.onFailure { return false }
         val enabled = tag.getBoolean("enabled")
         owner.scene.loadComponents {

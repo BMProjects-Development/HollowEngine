@@ -46,6 +46,8 @@ import ru.hollowhorizon.hollowengine.common.scene.pose.NodePoseDriver
 import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseEngine
 import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseModel
 import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiMarker
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -149,12 +151,14 @@ object RenderManager {
             val worldTransform = resolveNodeWorldTransform(entity, partialTick)
             val carriesVfx = root.scene.vfxEffects?.hasDraws == true
             val hasConstraints = SceneConstraintSolver.hasActiveConstraints(root.scene)
+            val hasUi = root.scene.activeBindings(UiSurface::class).isNotEmpty() ||
+                root.scene.activeBindings(UiMarker::class).isNotEmpty()
             val entry = PreparedEntityScene(
                 entity = entity,
                 root = root,
                 worldTransform = worldTransform,
                 carriesVfx = carriesVfx,
-                culled = !carriesVfx && !hasConstraints,
+                culled = !carriesVfx && !hasConstraints && !hasUi,
             )
             prepared += entry
             byScene[root.scene] = entry
