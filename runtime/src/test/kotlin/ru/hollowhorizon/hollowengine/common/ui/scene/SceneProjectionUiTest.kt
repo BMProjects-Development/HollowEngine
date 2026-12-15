@@ -2,7 +2,9 @@ package ru.hollowhorizon.hollowengine.common.ui.scene
 
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
+import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
+import org.joml.Quaternionf
 import org.joml.Vector3f
 import org.joml.Vector4f
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
@@ -190,6 +192,24 @@ class SceneProjectionUiTest : UiSceneFixture() {
         assertEquals(0.25f, hit.second.first)
         assertTrue(HudCamera.inView(Matrix4f(), Matrix4f(), reflected))
         assertFalse(HudCamera.inView(Matrix4f(), Matrix4f().translation(2f, 0f, 0f), reflected))
+    }
+
+    @Test
+    fun `markers use the camera orientation and preserve sub-block offsets far from the world origin`() {
+        val camera = HudCamera()
+        val eye = Vec3(20_000_000.0, 64.0, -20_000_000.0)
+        val orientation = Quaternionf().rotationYXZ(2.8f, -0.3f, 0.1f)
+        val projection = Matrix4f().setPerspective(1.2f, 2f, 0.05f, 200f)
+        val ahead = orientation.transform(Vector3f(0f, 0f, -3f))
+        val point = eye.add(ahead.x.toDouble(), ahead.y.toDouble(), ahead.z.toDouble())
+        camera.capture(eye, orientation, projection)
+        val clip = assertNotNull(camera.clip(point))
+        assertTrue(HudCamera.inside(clip))
+        val rect = assertNotNull(HudCamera.marker(clip, 200f, 100f, SurfaceResolution(40, 20), false, 0f))
+        assertEquals(80f, rect.x, 0.001f)
+        assertEquals(40f, rect.y, 0.001f)
+        camera.capture(eye, Quaternionf(), projection)
+        assertFalse(HudCamera.inside(assertNotNull(camera.clip(point))))
     }
 
     @Test

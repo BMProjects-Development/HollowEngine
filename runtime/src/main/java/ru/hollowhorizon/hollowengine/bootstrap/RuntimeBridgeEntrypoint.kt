@@ -1237,7 +1237,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         }
         if (stage == RuntimeBridge.RenderLevelStage.AFTER_LEVEL) {
             if (!WorldCameraPreviewRenderer.isRendering && !IrisHelper.isShadowRendering()) {
-                UiHudHost.current()?.prepareWorld(Minecraft.getInstance())
+                UiHudHost.current()?.prepareWorld(Minecraft.getInstance(), camera, projectionMatrix)
             }
             WorldCameraPreviewRenderer.captureGuideView(camera, projectionMatrix)
         }

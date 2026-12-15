@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.scene
 
 import com.mojang.blaze3d.systems.RenderSystem
+import net.minecraft.client.Camera
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.screens.Screen
@@ -8,6 +9,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
+import org.joml.Matrix4fc
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
 import ru.hollowhorizon.hollowengine.client.scene.SceneComponentSystem
@@ -71,13 +73,14 @@ internal class UiHudHost(private val localViewport: Boolean = false) : SceneComp
             return screen !is AbstractContainerScreen<*> || x < screen.leftPos || x >= screen.leftPos + screen.imageWidth || y < screen.topPos || y >= screen.topPos + screen.imageHeight
         }
 
-        fun prepare(client: Minecraft) {
+        fun prepare(client: Minecraft, camera: HudCamera) {
             val width = client.window.guiScaledWidth.toFloat()
             val height = client.window.guiScaledHeight.toFloat()
             for ((binding, view) in views) {
                 val projection = binding.value as? ScreenProjection ?: continue
                 val next = if (width > 0 && height > 0 && !client.options.hideGui) placement(
                     client,
+                    camera,
                     projection,
                     view.source,
                     width,
@@ -88,7 +91,8 @@ internal class UiHudHost(private val localViewport: Boolean = false) : SceneComp
         }
 
         private fun placement(
-            client: Minecraft, projection: ScreenProjection, source: UiSurface, width: Float, height: Float,
+            client: Minecraft, camera: HudCamera, projection: ScreenProjection, source: UiSurface,
+            width: Float, height: Float,
         ): HudPlacementFrame? {
             val node = projection.sceneObject ?: return null
             val marker = node.componentOfType<UiMarker>()
@@ -97,13 +101,14 @@ internal class UiHudHost(private val localViewport: Boolean = false) : SceneComp
             val target = if (marker == null) node else marker.resolveTarget() ?: return null
             val point = target.worldPoint()
             val viewer = client.cameraEntity ?: return null
-            val opacity = influence.visibility(viewer, client.gameRenderer.mainCamera.position, point) {
-                HudCamera.contains(point)
+            val clip = if (marker != null || influence.requireInView) camera.clip(point) else null
+            val opacity = influence.visibility(viewer, camera.origin, point) {
+                clip != null && HudCamera.inside(clip)
             }
             if (opacity <= 0f) return null
             if (marker == null) return HudPlacementFrame(opacity = opacity)
             val rect = HudCamera.marker(
-                HudCamera.clip(point) ?: return null,
+                clip ?: return null,
                 width,
                 height,
                 source.resolution ?: return null,
@@ -121,6 +126,7 @@ internal class UiHudHost(private val localViewport: Boolean = false) : SceneComp
         }
     }
 
+    private val hudCamera = HudCamera()
     private val bindings = linkedSetOf<SceneComponentKey>()
     private val observed = mutableSetOf<SceneComponentKey>()
     private val outputs = mutableMapOf<Slot, Output>()
@@ -235,13 +241,14 @@ internal class UiHudHost(private val localViewport: Boolean = false) : SceneComp
     }
 
     /** Evaluate spatial eligibility after poses and before the hand and vanilla HUD passes. */
-    fun prepareWorld(client: Minecraft) {
+    fun prepareWorld(client: Minecraft, camera: Camera, projection: Matrix4fc) {
         reconcile()
-        for (output in outputs.values) output.prepare(client)
+        if (bindings.isEmpty()) return
+        hudCamera.capture(camera.position, camera.rotation(), projection)
+        for (output in outputs.values) output.prepare(client, hudCamera)
     }
 
     fun beginFrame(client: Minecraft) {
-        HudCamera.reset()
         val player = client.player?.takeIf { !it.isRemoved && it.level() === client.level }
         if (viewer !== player) {
             viewer = player
