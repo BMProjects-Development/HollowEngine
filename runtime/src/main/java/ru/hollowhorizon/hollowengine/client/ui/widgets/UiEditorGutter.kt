@@ -64,7 +64,6 @@ internal fun EditableFieldGutter(
     val markerX = editableFieldGutterWidth(state.text, layout.fontSize)
     Box(
         id = "$fieldId-gutter",
-        mode = UiBoxMode.STACK,
         tags = listOf("editable-text-field-gutter", "code-editor-gutter"),
         modifier = Modifier.position(0.px, 0.px, 5f).size(width.px, height.px).layer(5)
             .pinnedToViewport(horizontal = true, vertical = false).input(hoverable = true),
@@ -123,7 +122,6 @@ private fun GutterButton(
 ) {
     Box(
         id = id,
-        mode = UiBoxMode.STACK,
         tags = listOf("gutter-marker") + tags + listOfNotNull("gutter-action".takeIf { action != null }),
         modifier = Modifier.position(x.px, y.px).size(width.px, height.px)
             .input(hoverable = true, clickable = action != null).tooltipOnHover(tooltip)

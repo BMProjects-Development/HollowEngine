@@ -15,7 +15,6 @@ internal fun DockStackDropPreview(
 ) {
     Box(
         id = "$id-drop-preview",
-        mode = UiBoxMode.STACK,
         tags = listOf(DockTags.DropZone, DockTags.Active),
         modifier = modifier.size(size.px, size.px).layer(10_000).inputTransparent(),
     ) {
@@ -224,7 +223,6 @@ private fun DockDropZone(
     val active = if (incoming != null) incoming.target == destination else state.previewTarget == target
     Box(
         id = "dock-drop-${target.anchorId ?: "root"}-${target.placement.name.lowercase()}",
-        mode = UiBoxMode.STACK,
         tags = listOfNotNull(DockTags.DropZone, DockTags.Active.takeIf { active }),
         modifier = Modifier.size(width, height).layer(layer).input(hoverable = true, clickable = true)
             .then(DockDropZoneMarker(destination)).cursor(UiCursorShape.HAND).onHover {
@@ -317,7 +315,6 @@ internal fun DockStripeDropZones(state: DockingState, incoming: DockIncomingDrop
     var hovered by remember { mutableStateOf<DockAnchor?>(null) }
     Box(
         id = "dock-stripe-drop-zones",
-        mode = UiBoxMode.STACK,
         modifier = Modifier.size(100.percent, 100.percent).layer(10_001).inputTransparent(),
     ) {
         DockAnchor.all.forEach { anchor ->

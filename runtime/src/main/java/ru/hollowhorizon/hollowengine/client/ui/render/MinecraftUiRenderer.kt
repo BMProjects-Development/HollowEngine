@@ -934,7 +934,6 @@ class MinecraftUiRenderer {
     }
 
     private fun prepareFramebuffers(layout: UiLayoutResult): Boolean {
-        val scale = layerScale()
         layerRequests.clear()
         layerPaddings.clear()
         for (layoutNode in layout.nodes.values) {
@@ -942,7 +941,7 @@ class MinecraftUiRenderer {
             val node = layoutNode.node
             val padding = layerPadding(node.resolvedSnapshot.filter, layout.layerOverflow(node))
             layerPaddings[node] = padding
-            val layerScale = scale * layerResolutionScale(layoutNode.worldTransform, resolutionScratch)
+            val layerScale = layerScale(layoutNode.rect, padding, layerResolutionScale(layoutNode.worldTransform, resolutionScratch))
             val width = ceil((layoutNode.rect.width + padding * 2f) * layerScale).toInt().coerceAtLeast(1)
             val height = ceil((layoutNode.rect.height + padding * 2f) * layerScale).toInt().coerceAtLeast(1)
             layerRequests += UiLayerRequest(width, height)
@@ -955,8 +954,8 @@ class MinecraftUiRenderer {
         scissorState = ScissorUnknown
         // Must match prepareFramebuffers, which sized the atlas this layer is allocated from.
         val resolution = layerResolutionScale(command.transform, resolutionScratch)
-        val scale = layerScale() * resolution
         val padding = layerPaddings[command.node] ?: layerPadding(command)
+        val scale = layerScale(command.rect, padding, resolution)
         val logicalWidth = command.rect.width + padding * 2f
         val logicalHeight = command.rect.height + padding * 2f
         val width = ceil(logicalWidth * scale).toInt().coerceAtLeast(1)
@@ -1123,7 +1122,7 @@ class MinecraftUiRenderer {
     }
 
     private fun calculateRootTransform(layer: LayerState): UiMatrix4 {
-        return layer.transform.translated(-layer.padding, -layer.padding)
+        return rootTransform(layer.transform).translated(-layer.padding, -layer.padding)
     }
 
     private fun drawLayerTexture(
@@ -2423,8 +2422,13 @@ class MinecraftUiRenderer {
         configureLayerProjection(target.logicalWidth, target.logicalHeight)
     }
 
+    private fun rootTransform(transform: UiMatrix4): UiMatrix4 {
+        val target = renderTarget ?: return transform
+        return transform.shifted(-target.originX, -target.originY)
+    }
+
     private fun effective(transform: UiMatrix4): UiMatrix4 {
-        val layer = layerStack.lastOrNull() ?: return transform
+        val layer = layerStack.lastOrNull() ?: return rootTransform(transform)
         return UiMatrix4.translation(layer.padding, layer.padding, 0f) * (layer.transform.inverse()
             ?: UiMatrix4.translation(-layer.rect.x, -layer.rect.y, 0f)) * transform
     }
@@ -2450,10 +2454,20 @@ class MinecraftUiRenderer {
             x = rect.x - it.rect.x + it.padding,
             y = rect.y - it.rect.y + it.padding,
         )
+    } ?: renderTarget?.let {
+        if (it.originX == 0f && it.originY == 0f) rect
+        else rect.copy(x = rect.x - it.originX, y = rect.y - it.originY)
     } ?: rect
 
-    private fun layerScale(): Float {
-        return (renderTarget?.scale ?: Minecraft.getInstance().window.guiScale.toFloat()) * LayerSupersampling
+    private fun layerScale(): Float =
+        (renderTarget?.scale ?: Minecraft.getInstance().window.guiScale.toFloat()) * LayerSupersampling
+
+    private fun layerScale(rect: UiRect, padding: Float, resolution: Float): Float {
+        val target = renderTarget
+        val scale = layerScale() * resolution
+        if (target == null || target.layerPixelLimit == Int.MAX_VALUE) return scale
+        val span = max(rect.width, rect.height) + padding * 2f
+        return min(scale, target.layerPixelLimit / span)
     }
 
     private fun restoreClips(clips: List<UiRect>) {

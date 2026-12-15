@@ -237,7 +237,7 @@ private fun <T> UiTreeRow(
     }
     val width = if (fillRowWidth) 100.percent else UiLength.Auto
     val minimum = if (fillRowWidth) Modifier else Modifier.minSize(minWidth.px)
-    Box(mode = UiBoxMode.STACK, id = "$id-stack", modifier = Modifier.size(width, TreeRowHeight.px).then(minimum)) {
+    Box(id = "$id-stack", modifier = Modifier.size(width, TreeRowHeight.px).then(minimum)) {
         Row(id = "$id-guides", modifier = Modifier.size(UiLength.Auto, TreeRowHeight.px).inputTransparent()) {
             repeat(item.depth) { level ->
                 val parentLevel = level == item.depth - 1

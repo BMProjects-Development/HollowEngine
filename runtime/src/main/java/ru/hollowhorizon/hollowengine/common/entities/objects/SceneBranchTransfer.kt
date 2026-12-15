@@ -46,10 +46,10 @@ internal object SceneBranchTransfer {
         return node !== root && !node.isImported && node.parent != null && !node.isSynthetic
     }
 
-    /** True when [destination] can accept an authored branch as a child. */
-    fun isValidDestination(targetRoot: SceneObject, destination: SceneAddress): Boolean {
-        val parent = targetRoot.resolveEditTarget(destination) ?: return false
-        return !parent.isSynthetic
+    fun canExtract(root: SceneObject, address: SceneAddress): Boolean {
+        if (!isTransferableBranch(root, address)) return false
+        val branch = root.resolveEditTarget(address) ?: return false
+        return ComponentHierarchy.placementProblem(branch, null) == null
     }
 
     fun uniqueSiblingName(parent: SceneObject, preferred: String): String {
@@ -121,7 +121,7 @@ internal object SceneBranchTransfer {
         val branch = sourceRoot.resolveEditTarget(branchAddress) ?: return null
         val sourceParent = branch.parent ?: return null
         val targetParent = targetRoot.resolveEditTarget(targetParentAddress) ?: return null
-        if (targetParent.isSynthetic) return null
+        if (targetParent.isSynthetic || ComponentHierarchy.placementProblem(branch, targetParent) != null) return null
 
         val sourceParentAddress = sourceParent.address
         val sourceName = branch.name
@@ -166,7 +166,7 @@ internal object SceneBranchTransfer {
         extractedRoot: SceneObject,
     ): ExtractResult? {
         if (sourceRoot.scene === extractedRoot.scene) return null
-        if (!isTransferableBranch(sourceRoot, branchAddress)) return null
+        if (!canExtract(sourceRoot, branchAddress)) return null
         val branch = sourceRoot.resolveEditTarget(branchAddress) ?: return null
         val sourceParent = branch.parent ?: return null
         val sourceParentAddress = sourceParent.address
@@ -204,7 +204,7 @@ internal object SceneBranchTransfer {
     ): String? {
         if (sourceRoot.scene === extractedRoot.scene) return null
         val parent = sourceRoot.resolveEditTarget(sourceParentAddress) ?: return null
-        if (parent.isSynthetic) return null
+        if (parent.isSynthetic || ComponentHierarchy.placementProblem(extractedRoot, parent) != null) return null
 
         val restoredName = uniqueSiblingName(parent, originalName)
         val fromPath = extractedRoot.address.path

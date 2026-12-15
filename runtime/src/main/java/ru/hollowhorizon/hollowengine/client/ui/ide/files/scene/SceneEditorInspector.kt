@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
+import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.SceneGenerators
@@ -85,11 +86,14 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
     val document = state.prefabDocument
     val vfxDocument = state.vfxDocument
 
+    if (state.selectionCleared) return null
     val selectedAddress = state.selectedAddress
     val selectedComponent = state.selectedComponent
     if (selectedComponent != null) {
         val owner = selectedAddress?.let(vfxDocument::node) ?: document.root
         if (owner.component(selectedComponent) != null) {
+            if (owner.isUiNode() && owner.component(selectedComponent)?.isUiComponent() == true) return if (owner === document.root) unifiedRootInspector(state, title)
+                else unifiedNodeInspector(state, owner.address)
             val compKey = "${owner.address}/$selectedComponent"
             val editableSession = activeSession?.takeIf { state.animations.document?.readOnly != true }
             return sceneComponentInspector(
@@ -97,7 +101,9 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                 history = document.history,
                 read = {
                     document.revision
-                    owner.takeUnless { it.isRemoved }?.component(selectedComponent)
+                    owner.takeUnless { it.isRemoved }?.component(selectedComponent)?.let {
+                        state.animations.inspectorSpec(owner, selectedComponent, it)
+                    }
                 },
                 owner = owner,
                 fieldFocus = { path -> state.animations.focusField(owner, selectedComponent, path) },
@@ -260,7 +266,11 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                 icon = liveIcon,
                 subtitle = liveSubtitle,
                 onEnabled = { next -> state.setNodeEnabled(address, next) },
-                onRename = { next -> vfxDocument.renameNode(address, next) },
+                onRename = { next ->
+                    state.relocate(live, address.withLastSegment(next.trim())) {
+                        vfxDocument.renameNode(address, next)
+                    }
+                },
             )
         },
     ) {
@@ -282,14 +292,22 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
             },
             LocalVfxDriven provides { path -> settingsId?.let { state.animations.drivenValue(live, it, path) } },
         ) {
-            if (!live.isSynthetic) {
+            if (live.isUiNode()) {
+                SurfaceNodeSection(state, live)
+                if (live.componentOfType<UiWidget>(true) != null || UiHierarchy.surfaceOf(live.parent) != null ||
+                    live.components.values.all { it is UiSurface || it is ScreenProjection } &&
+                    live.componentsOfType<ScreenProjection>().any { it.audience == SurfaceAudience.Owner } &&
+                    live.componentsOfType<ScreenProjection>().all { it.audience == SurfaceAudience.Owner && it.influence == ViewInfluence.Unrestricted }
+                ) return@CompositionLocalProvider
+            } else SceneComponentMenu(state, live)
+            if (!live.isSynthetic && !live.isUiNode()) {
                 SceneSourceSection(
                     id = "scene-source-$key",
                     title = "hollowengine.gui.ide.objects.scene_source".lang,
                     placeholder = "hollowengine.gui.ide.objects.scene_source_placeholder".lang,
                     clearTooltip = "hollowengine.gui.ide.objects.scene_source_clear".lang,
                     current = live.sceneSource?.location.orEmpty(),
-                    canUse = { path -> !live.hasSourceCycle(SceneSource(path)) },
+                    owner = live,
                 ) { next ->
                     val nextSource = next?.let(::SceneSource)
                     if (live.sceneSource != nextSource) {
@@ -419,13 +437,19 @@ private fun unifiedRootInspector(state: SceneEditorState, title: String): Inspec
     return InspectorTarget(rootId, title, icon, history = document.history) {
         document.revision
         val diagnostics = document.diagnostics
+        if (document.root.isUiNode()) {
+            SurfaceNodeSection(state, document.root)
+            if (diagnostics.isNotEmpty()) DiagnosticsSection(rootId, document, diagnostics)
+            return@InspectorTarget
+        }
+        SceneComponentMenu(state, document.root)
         SceneSourceSection(
             id = "$rootId/base",
             title = "hollowengine.gui.ide.objects.prefab_base".lang,
             placeholder = "hollowengine.gui.ide.objects.prefab_base_placeholder".lang,
             clearTooltip = "hollowengine.gui.ide.objects.prefab_base_clear".lang,
             current = document.prefab.base.orEmpty(),
-            canUse = { path -> !document.root.hasSourceCycle(SceneSource(path)) },
+            owner = document.root,
         ) { next ->
             document.setBase(next)
         }

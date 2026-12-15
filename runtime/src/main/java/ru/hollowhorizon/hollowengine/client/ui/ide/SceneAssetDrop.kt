@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.models.ModelMetadata
+import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
@@ -23,6 +24,12 @@ internal object SceneAssetDrop {
         ) || isModelFile(file.path))
 
     private fun isModelFile(path: String): Boolean = path.startsWith("assets/") && ModelPrefabImporter.isModelPath(path)
+
+    fun accepts(file: HollowIdeFileDrag, owner: SceneObject): Boolean {
+        if (!accepts(file)) return false
+        val type = if (isModelFile(file.path)) ModelArmature::class.java else null
+        return ComponentPath.of(owner).childProblem(type) == null
+    }
 
     fun assetReference(file: HollowIdeFileDrag): String? = when {
         file.isDirectory -> null
@@ -62,6 +69,7 @@ internal object SceneAssetDrop {
     fun assetPathReference(path: String): String? = EditorAssetRegistry.pathToReference(path)
 
     fun pasteCopyItem(owner: SceneObject, insert: (SceneEdit.Branch) -> Unit): UiDropdownItem? {
+        if (ComponentHierarchy.childProblem(owner) != null) return null
         val file = HollowIdeFileClipboard.copiedFile() ?: return null
         if (!file.isFile || !file.name.endsWith(VfxFormat.EXTENSION, ignoreCase = true)) return null
         val path = file.toPath().toAbsolutePath().normalize()
@@ -83,7 +91,7 @@ internal object SceneAssetDrop {
     }
 
     fun mountInsertion(file: HollowIdeFileDrag, owner: SceneObject, linkPrefabs: Boolean = true): SceneEdit.Branch? {
-        if (!accepts(file)) return null
+        if (!accepts(file, owner)) return null
         if (file.path.endsWith(VfxFormat.EXTENSION, ignoreCase = true) && effectReference(file.path) == null) {
             HollowNotifications.info("hollowengine.gui.ide.objects.effect_needs_asset_path".lang)
             return null

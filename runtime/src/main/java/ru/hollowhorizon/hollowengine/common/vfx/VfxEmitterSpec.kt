@@ -1,12 +1,15 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
 import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
+import ru.hollowhorizon.hollowengine.common.models.Mesh
+import ru.hollowhorizon.hollowengine.common.scene.AllowsChildren
 import ru.hollowhorizon.hollowengine.common.scene.TemplateChildrenOwner
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.modules.VfxModuleSpec
@@ -148,6 +151,8 @@ data class VfxSubEmission(
 @EditorName("hollowengine.gui.vfx.node_emitter")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_emitter.svg")
 @SerialName("hollowengine:vfx/emitter")
+@AllowsChildren(VfxNodeSpec::class, Mesh::class)
+@EditorCategory("hollowengine.gui.component_categories.effects")
 class VfxEmitterSpec(
     var emission: VfxEmission = VfxEmission(),
     var space: VfxSimulationSpace = VfxSimulationSpace.WORLD,

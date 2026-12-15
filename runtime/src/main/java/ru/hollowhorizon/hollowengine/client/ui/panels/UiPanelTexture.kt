@@ -7,6 +7,7 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.packs.resources.ResourceManager
 import org.lwjgl.opengl.GL30
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiFrame
+import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.render.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.SurfaceResolution
 import ru.hollowhorizon.hollowengine.common.ui.scene.valid
@@ -15,17 +16,26 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.valid
 internal class UiPanelTexture : AutoCloseable {
     private val renderer = MinecraftUiRenderer()
     private var target: UiFramebuffer? = null
+    val textureId get() = target?.texture ?: 0
     private val view = TextureView()
     val location: ResourceLocation = ResourceLocation.fromNamespaceAndPath("hollowengine", "ui_panel/${++nextId}")
 
     fun draw(frame: HollowUiFrame, size: SurfaceResolution, scale: Int, background: Int?) {
-        val width = size.width * scale
-        val height = size.height * scale
+        draw(frame, UiRect(0f, 0f, size.width.toFloat(), size.height.toFloat()), size.width * scale, size.height * scale, background)
+    }
+
+    /** The editor can preview a large logical viewport in a smaller physical buffer. */
+    fun draw(
+        frame: HollowUiFrame, window: UiRect, width: Int, height: Int, background: Int?,
+        layerPixelLimit: Int = Int.MAX_VALUE,
+    ) {
         withOwnRenderTarget {
-            val result = target ?: pool.acquire(width, height).also {
+            val previous = target
+            val result = previous?.takeIf { it.width == width && it.height == height } ?: pool.acquire(width, height).also {
                 target = it
                 view.show(it.texture)
-                Minecraft.getInstance().textureManager.register(location, view)
+                if (previous == null) Minecraft.getInstance().textureManager.register(location, view)
+                else pool.release(previous)
             }
             val canvas = pool.acquire(width, height)
             try {
@@ -38,15 +48,17 @@ internal class UiPanelTexture : AutoCloseable {
                 GL30.glClear(GL30.GL_COLOR_BUFFER_BIT)
                 renderer.render(
                     frame, UiRenderTarget(
-                        canvas.framebuffer, 0, 0, width, height, size.width.toFloat(), size.height.toFloat(),
-                        scale.toFloat(), transparent = background == null,
+                        canvas.framebuffer, 0, 0, width, height, window.width, window.height,
+                        minOf(width / window.width, height / window.height), transparent = background == null,
+                        originX = window.x, originY = window.y,
+                        layerPixelLimit = layerPixelLimit,
                     )
                 )
                 result.bind()
                 uiWriteAlpha(true)
                 GL30.glClearColor(0f, 0f, 0f, 0f)
                 GL30.glClear(GL30.GL_COLOR_BUFFER_BIT)
-                UiTextureEffects.publishImage(canvas.texture, size.width.toFloat(), size.height.toFloat())
+                UiTextureEffects.publishImage(canvas.texture, window.width, window.height)
             } finally {
                 pool.release(canvas)
             }

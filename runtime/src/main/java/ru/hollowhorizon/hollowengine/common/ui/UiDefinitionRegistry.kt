@@ -69,6 +69,7 @@ object UiDefinitionRegistry {
         panels[definition.id] = definition
     }
 
+    internal val panelIds get() = panels.keys
     fun panel(id: ResourceLocation): UiPanelDefinition? = panels[id]
 
     fun unregister(definition: UiPanelDefinition) {

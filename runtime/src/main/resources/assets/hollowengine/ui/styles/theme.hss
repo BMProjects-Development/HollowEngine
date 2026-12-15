@@ -58,9 +58,10 @@ $success: #6FBF8A;
 
 $shadow: alpha(#000000, 0.45);
 
-$button: $bg-pressed;
-$button-hover: $border;
-$button-highlight: alpha($white, 0.08);
+$button: over(alpha($accent, 0.09), $bg-raised);
+$button-border: over(alpha($accent, 0.18), $border);
+$button-hover: over(alpha($accent, 0.18), $bg-raised);
+$button-pressed: over(alpha($accent, 0.14), $bg-window);
 
 /* ---- sizes ---- */
 

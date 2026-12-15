@@ -112,11 +112,6 @@ internal object SceneComponentData {
         val previous = owner.component(id)
         val existing = previous?.takeUnless { replace && it is Unresolved }
         if (existing != null && ComponentRegistry.canonicalType(existing::class) != type.type) return false
-        if (existing == null && type.rules.isUnique &&
-            owner.components.values.any { ComponentRegistry.canonicalType(it::class) == type.type }
-        ) {
-            return false
-        }
         val component = (existing ?: type.create(owner.scene.context.side.takeIf { owner.scene.context.runsLifecycles })) as Component
         if (!owner.accepts(component)) return false
         val section = if (!syncOnly && tag.contains("state")) tag.getCompound("state") else null

@@ -112,7 +112,11 @@ vec4 sampleStops(int stopStart, int stopCount, float offset) {
     float rightOffset = texelFetch(StopBuffer, right * 2 + 1).x;
     float progress = right == left ? 0.0 :
         (clampedOffset - leftOffset) / max(rightOffset - leftOffset, 0.0001);
-    return mix(gradientStop(left), gradientStop(right), progress);
+    vec4 a = gradientStop(left);
+    vec4 b = gradientStop(right);
+    float alpha = mix(a.a, b.a, progress);
+    vec3 rgb = mix(a.rgb * a.a, b.rgb * b.a, progress);
+    return alpha > 0.0 ? vec4(rgb / alpha, alpha) : vec4(0.0);
 }
 
 vec4 samplePaint(int paintIndex) {

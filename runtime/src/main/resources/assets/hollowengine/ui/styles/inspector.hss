@@ -9,6 +9,23 @@
 
 @import "hollowengine:ui/styles/theme.hss";
 
+.insp-point {
+    size: 12px 12px;
+    background: $button;
+    border-radius: 2px;
+}
+
+.insp-section-body .insp-section-body .insp-number-label {
+    size: 46% fit;
+}
+
+.insp-point:hover {
+    background: $button-hover;
+}
+
+.insp-point.active { background: $accent; }
+.insp-point.active:hover { background: $text-strong; }
+
 
 .insp-panel {
     size: 100% 100%;

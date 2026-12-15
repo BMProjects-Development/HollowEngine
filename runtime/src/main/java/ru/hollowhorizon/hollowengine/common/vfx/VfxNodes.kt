@@ -5,7 +5,6 @@ import ru.hollowhorizon.hollowengine.api.Local
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.common.scene.Component
-import ru.hollowhorizon.hollowengine.common.scene.WorldSpace
 import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
@@ -30,10 +29,10 @@ internal interface VfxClientBridge {
     fun onDestroy(spec: VfxNodeSpec)
 }
 
-/**
- * Base [Component] for all VFX nodes attached to a [ru.hollowhorizon.hollowengine.common.scene.SceneObject].
- */
-@WorldSpace
+/** Also offered as a regular component, without taking over its owner's effect settings. */
+interface VfxAttachment
+
+/** Base component for authored effects and particle templates. */
 abstract class VfxNodeSpec : Component() {
     @Local
     internal var clientRuntime: Any? = null

@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.ui.scene
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.api.Registerable
@@ -18,7 +20,9 @@ import java.util.UUID
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/surface")
-@WorldSpace
+@AllowsChildren(UiCompatible::class)
+@EditorCategory("hollowengine.gui.component_categories.interface")
+@EditorIcon("hollowengine:textures/gui/icons/layers.svg")
 class UiSurface(
     var resolution: SurfaceResolution? = null,
     var fit: UiImageFit = UiImageFit.CONTAIN,
@@ -29,9 +33,9 @@ class UiSurface(
 ) : Component()
 
 /** An unset source refers to the surface on the projection's own node. */
-@WorldSpace
 abstract class UiProjection : Component() {
-    var source: UiSurface? by componentRef()
+    /** The concrete schema owns the delegate and stores its address. */
+    abstract var source: UiSurface?
 
     open fun resolveSurface(): UiSurface? {
         val surface = if (refAddress("source") == null) sceneObject?.componentOfType<UiSurface>() else source
@@ -44,6 +48,8 @@ abstract class UiProjection : Component() {
 @Syncable
 @AllowMultiple
 @SerialName("hollowengine:ui/screen_projection")
+@EditorCategory("hollowengine.gui.component_categories.interface")
+@EditorIcon("hollowengine:textures/gui/icons/view/preview.svg")
 class ScreenProjection(
     var audience: SurfaceAudience = SurfaceAudience.Owner,
     var hudLayer: String? = null,
@@ -55,7 +61,9 @@ class ScreenProjection(
     var hiddenLayers: Set<ResourceLocation> = emptySet(),
     var interactive: Boolean = false,
     var influence: ViewInfluence = ViewInfluence(),
-) : UiProjection()
+) : UiProjection() {
+    override var source: UiSurface? by componentRef()
+}
 
 /** HUD suppression key for one attached projection, including repeated instances of a prefab. */
 val ScreenProjection.hudId: ResourceLocation
@@ -70,7 +78,9 @@ val ScreenProjection.hudId: ResourceLocation
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/marker")
-@WorldSpace
+@RequiresComponent(ScreenProjection::class)
+@EditorCategory("hollowengine.gui.component_categories.interface")
+@EditorIcon("hollowengine:textures/gui/icons/timeline/pin.svg")
 class UiMarker(
     var clampToEdge: Boolean = false,
     var edgeInset: Float = 0f,

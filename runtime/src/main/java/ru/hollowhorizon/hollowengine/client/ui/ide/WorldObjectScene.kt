@@ -232,7 +232,10 @@ internal object WorldObjectScene {
             onMove = ::move,
             canMove = { dragged, target -> canMove(dragged, target, byId) },
             canDropAsset = { target, file ->
-                SceneAssetDrop.accepts(file) && (objectOf(target) != null || selectionOf(target)?.isNode == true)
+                val owner = objectOf(target)?.sceneObjectOrNull ?: selectionOf(target)?.takeIf { it.isNode }?.let { row ->
+                    WorldSceneComponentEditor.entity(row)?.let { WorldSceneComponentEditor.owner(it, row.address) }
+                }
+                owner != null && SceneAssetDrop.accepts(file, owner)
             },
             onAssetDrop = { target, file ->
                 val selection = selectionOf(target)

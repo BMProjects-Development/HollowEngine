@@ -31,10 +31,10 @@ import kotlin.math.sin
 import kotlin.math.tan
 
 /** Inverse of the camera's local translation and XYZ rotation in degrees. */
-internal fun UiSceneView.viewMatrix(): Matrix4f {
+internal fun UiSceneView.viewMatrix(eye: Vec3f = cameraPosition): Matrix4f {
     val rotation = eulerRotationXyz(cameraRotation)
     return Matrix4f().rotation(Quaternionf(rotation.x, rotation.y, rotation.z, rotation.w).conjugate())
-        .translate(-cameraPosition.x, -cameraPosition.y, -cameraPosition.z)
+        .translate(-eye.x, -eye.y, -eye.z)
 }
 
 /** The vertical field of view of a 3D scene viewport camera, in degrees. */

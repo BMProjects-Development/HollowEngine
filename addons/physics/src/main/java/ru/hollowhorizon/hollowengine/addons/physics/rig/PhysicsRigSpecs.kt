@@ -53,6 +53,8 @@ data class BodyCollision(
 @Registerable
 @Syncable
 @SerialName(RigidBody.TYPE_ID)
+@EditorCategory("hollowengine.gui.component_categories.physics")
+@EditorIcon("hollowengine:textures/gui/icons/box.svg")
 class RigidBody(
     @EditorWidget(EditorWidgets.COLLIDERS)
     @EditorName("$LANG.body.colliders")
@@ -148,8 +150,10 @@ data class JointLimits(
  */
 @Registerable
 @Syncable
-@Requires(RigidBody::class)
+@RequiresComponent(RigidBody::class)
 @SerialName(Joint.TYPE_ID)
+@EditorCategory("hollowengine.gui.component_categories.physics")
+@EditorIcon("hollowengine:textures/gui/icons/link.svg")
 class Joint(
     parent: SceneObject? = null,
     @EditorName("$LANG.joint.limits")

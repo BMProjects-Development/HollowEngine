@@ -49,7 +49,7 @@ interface SceneContext {
     val side: LogicalSide
     val runsLifecycles: Boolean get() = true
     val mountsSources: Boolean get() = runsLifecycles
-    val enforcesCapabilities: Boolean get() = false
+    val enforcesExtensions: Boolean get() = false
     val preserveUnresolvedBindings: Boolean get() = !runsLifecycles
     fun <T : Any> extensionOrNull(type: KClass<T>): T? = null
     fun worldSpace(): SceneWorldSpace = SceneWorldSpace.IDENTITY
@@ -60,7 +60,7 @@ interface SceneContext {
     private open class ServerSceneContext(
         private val hostEntity: Entity? = null,
         private val hostScope: CoroutineScope? = null,
-        override val enforcesCapabilities: Boolean = hostEntity != null,
+        override val enforcesExtensions: Boolean = hostEntity != null,
     ) : SceneContext {
         override val side = LogicalSide.SERVER
         override fun <T : Any> extensionOrNull(type: KClass<T>): T? =
@@ -90,8 +90,8 @@ interface SceneContext {
         /** Live server context with component behavior lifecycles enabled. */
         val SERVER: SceneContext = ServerSceneContext()
 
-        /** Live server context that enforces `@RequiresCapability` against registered scene extensions. */
-        val SERVER_ENFORCED: SceneContext = ServerSceneContext(enforcesCapabilities = true)
+        /** Live server context that enforces `@RequiresExtension` against registered scene extensions. */
+        val SERVER_ENFORCED: SceneContext = ServerSceneContext(enforcesExtensions = true)
 
         /** Offline/data-only contexts that never bind component behaviors or runtime systems. */
         val CLIENT_DATA: SceneContext = DataSceneContext(LogicalSide.CLIENT)
@@ -185,6 +185,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     private val roots = mutableListOf<SceneObject>()
     private var rootSnapshot: List<SceneObject>? = null
     internal val componentSet = SceneComponentStore(this)
+    internal val dependencies = ComponentDependencies()
     private val activeComponents = HashMap<KClass<*>, LinkedHashSet<SceneComponentRef<ComponentOwner>>>()
     private var extensions: HashMap<KClass<*>, Any>? = null
     private var closeables: MutableList<AutoCloseable>? = null
@@ -238,7 +239,10 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     override fun setComponentEnabled(id: UUID, enabled: Boolean) =
         componentSet.setEnabled(id, enabled)
 
-    override fun detach(id: UUID): Boolean = componentSet.remove(id)
+    override fun detach(id: UUID): Boolean {
+        if (extensionOrNull<ComponentLoad>() == null && ComponentHierarchy.removalProblem(this, id) != null) return false
+        return componentSet.remove(id)
+    }
 
     fun create(name: String): SceneObject = mutate {
         checkOpen()
@@ -260,7 +264,8 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     }
 
     @Suppress("UNCHECKED_CAST")
-    fun <T : Any> extensionOrNull(type: KClass<T>): T? {
+    override fun <T : Any> extensionOrNull(type: KClass<T>): T? {
+        if (type.isOwnerType) return super.extensionOrNull(type)
         extensions?.let { map ->
             map[type]?.let { return it as T }
             for (value in map.values) {
@@ -273,15 +278,18 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     private fun extensionMap() = extensions ?: HashMap<KClass<*>, Any>().also { extensions = it }
 
     fun <T : Any> setExtension(type: KClass<T>, value: T) {
+        require(!type.isOwnerType) { "Component owner extensions are provided by the owner" }
         extensionMap()[type] = value
     }
 
     fun <T : Any> setExtension(value: T) {
+        require(value !is ComponentOwner) { "Component owner extensions are provided by the owner" }
         extensionMap()[value::class] = value
     }
 
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> extension(type: KClass<T>, create: () -> T): T {
+        if (type.isOwnerType) return requireNotNull(extensionOrNull(type)) { "This scene cannot provide $type" }
         val map = extensionMap()
         val existing = map[type]
         if (existing != null) return existing as T
@@ -508,6 +516,5 @@ internal fun requireUniqueName(siblings: List<SceneObject>, name: String, except
     require(siblings.none { it !== except && it.name == name }) { "Duplicate sibling name: $name" }
 }
 
-inline fun <reified T : Any> Scene.extensionOrNull(): T? = extensionOrNull(T::class)
 
 inline fun <reified T : Any> Scene.extension(noinline create: () -> T): T = extension(T::class, create)

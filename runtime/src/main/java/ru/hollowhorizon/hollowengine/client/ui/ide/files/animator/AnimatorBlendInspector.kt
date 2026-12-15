@@ -271,7 +271,6 @@ private fun BlendDiagram(
 
     Box(
         id = "$prefix-diagram",
-        mode = UiBoxMode.STACK,
         tags = listOf("animator-blend-diagram"),
         modifier = Modifier.size(100.percent, view.height.px).onPlaced { rect -> width = rect.width }
             .drawBehind(key = Triple(view, probe, moving)) { drawFrame(view, probe, moving) }

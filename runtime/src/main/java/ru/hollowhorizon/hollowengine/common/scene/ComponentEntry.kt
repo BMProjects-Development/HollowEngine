@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
-import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 import java.util.UUID
 
 /** Owns one attachment and its lifecycle. Editor scenes bind the owner without running callbacks. */
@@ -50,8 +49,7 @@ internal class ComponentEntry(
 
     fun refresh(ownerActive: Boolean, failures: SceneFailures) {
         if (waitingForLoad) return
-        val next = enabled && ownerActive &&
-            (owner !is SceneObject || UiHierarchy.permitsActivation(owner, data))
+        val next = enabled && ownerActive && ComponentHierarchy.permitsActivation(owner, data)
         if (active == next) return
         active = next
         val context = owner.scene.context

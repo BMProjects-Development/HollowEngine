@@ -37,7 +37,9 @@ internal fun sceneComponentChoices(owner: SceneObject, syncOnly: Boolean): List<
         ) {
             return@mapNotNull null
         }
-        runCatching { type.create() }.getOrNull()?.takeIf(owner::accepts)
+        runCatching { type.create() }.getOrNull()?.takeIf {
+            it !is ComponentValidation || it.configurationProblem(owner) == null
+        }
     }
 
 internal fun sceneComponentInspector(
@@ -76,20 +78,13 @@ internal fun sceneComponentInspector(
         }
         val json = ComponentJson.encode(current, serializer) ?: return@InspectorTarget
         val bones = editorBonesFor(owner)
-        var expanded by remember(key) { mutableStateOf(true) }
         CompositionLocalProvider(
             LocalInspectorSceneOwner provides owner,
             LocalEditorBones provides bones,
             LocalVfxFieldFocus provides fieldFocus,
             LocalVfxDriven provides fieldDriven,
         ) {
-            CollapsibleSection(
-                title = componentLabel(current),
-                expanded = expanded,
-                id = "$key-section",
-                icon = componentIcon(current),
-                onToggle = { expanded = !expanded },
-            ) {
+            Column(tags = listOf("insp-section")) {
                 ComponentLabels.componentDescription(serializer.descriptor)?.let { Hint(it) }
                 headerExtra?.invoke()
                 AutoFields(descriptor.id, serializer.descriptor, json, "/$key") { changed ->
@@ -210,7 +205,7 @@ internal fun sceneNodeInspector(
             placeholder = "hollowengine.gui.ide.objects.scene_source_placeholder".lang,
             clearTooltip = "hollowengine.gui.ide.objects.scene_source_clear".lang,
             current = node.sceneSource?.location.orEmpty(),
-            canUse = { path -> !node.hasSourceCycle(SceneSource(path)) },
+            owner = node,
         ) { next ->
             val nextSource = next?.let(::SceneSource)
             if (node.sceneSource != nextSource) {
@@ -256,10 +251,12 @@ internal fun SceneSourceSection(
     placeholder: String,
     clearTooltip: String,
     current: String,
-    canUse: (String) -> Boolean = { true },
+    owner: SceneObject? = null,
     onChange: (String?) -> Unit,
 ) {
     var draft by remember(current) { mutableStateOf(current) }
+    val allowModels = owner == null || ComponentHierarchy.allowsModelSource(owner)
+    fun available(path: String) = (allowModels || !SceneSource(path).isModelAsset) && hasPrefabOrModel(path)
     Section(title, id = "$id-section") {
         Row(tags = listOf("insp-input-row")) {
             Box(modifier = Modifier.size(0.px, UiLength.Fit).grow(1f)) {
@@ -269,12 +266,14 @@ internal fun SceneSourceSection(
                     id = id,
                     candidates = { host ->
                         host.assets(
-                            EditorAssetRegistry.extensionsOf("model") +
-                                EditorAssetRegistry.extensionsOf("prefab") +
-                                EditorAssetRegistry.extensionsOf("vfx"),
+                            buildList {
+                                if (allowModels) addAll(EditorAssetRegistry.extensionsOf("model"))
+                                addAll(EditorAssetRegistry.extensionsOf("prefab"))
+                                addAll(EditorAssetRegistry.extensionsOf("vfx"))
+                            },
                         )
                     },
-                    exists = ::hasPrefabOrModel,
+                    exists = ::available,
                     placeholder = placeholder,
                     canOpen = true,
                 ) { next ->
@@ -282,7 +281,7 @@ internal fun SceneSourceSection(
                     val trimmed = next.trim()
                     if (trimmed.isEmpty()) {
                         onChange(null)
-                    } else if (hasPrefabOrModel(trimmed) && canUse(trimmed)) {
+                    } else if (available(trimmed) && owner?.hasSourceCycle(SceneSource(trimmed)) != true) {
                         onChange(trimmed)
                     }
                 }
@@ -306,9 +305,11 @@ internal fun hasPrefabOrModel(path: String): Boolean =
     ScenePrefabs.parse(path)?.let { ScenePrefabs.get(it, LogicalSide.CLIENT) != null } == true
 
 @OptIn(ExperimentalSerializationApi::class)
-internal fun vfxNodeDescriptors(): List<ComponentType<*>> = ComponentRegistry.mapNotNull { holder ->
+internal fun vfxNodeDescriptors(parent: ComponentPath): List<ComponentType<*>> = ComponentRegistry.mapNotNull { holder ->
     val type = holder.value
-    if (ComponentLabels.isHidden(type.codec.descriptor) || !VfxNodeSpec::class.java.isAssignableFrom(type.type.java)) {
+    if (ComponentLabels.isHidden(type.codec.descriptor) || !VfxNodeSpec::class.java.isAssignableFrom(type.type.java) ||
+        !parent.canCreateChild(type.type.java)
+    ) {
         return@mapNotNull null
     }
     type

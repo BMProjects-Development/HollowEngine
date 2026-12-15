@@ -188,7 +188,7 @@ class HollowUiDemoScreen : HollowComposeUiScreen("Hollow UI Demo", DemoStyles) {
                     Text(tags = listOf("group-clone")) {
                         Span("cloned group")
                     }
-                    Box(mode = UiBoxMode.STACK, tags = listOf("textflow-chip")) {
+                    Box(tags = listOf("textflow-chip")) {
                         Text(
                             "chip",
                             tags = listOf("textflow-chip-label"),
@@ -273,7 +273,7 @@ class HollowUiDemoScreen : HollowComposeUiScreen("Hollow UI Demo", DemoStyles) {
                         Span(", a ")
                         Text(tags = listOf("group-clone")) { Span("cloned group") }
                         Span(", an inline ")
-                        Box(mode = UiBoxMode.STACK, tags = listOf("textlab-chip")) {
+                        Box(tags = listOf("textlab-chip")) {
                             Text(
                                 "chip",
                                 tags = listOf("textlab-chip-label"),

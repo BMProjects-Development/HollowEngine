@@ -72,7 +72,7 @@ class SceneTest {
     }
 
     @SchemaType
-    @RequiresCapability(Scene::class)
+    @RequiresExtension(Scene::class)
     private class RootComponent : Component()
 
     @SchemaType
@@ -82,7 +82,7 @@ class SceneTest {
     private class ObjectOnlyRuntime : ObjectOnlySpec()
 
     @SchemaType
-    @RequiresCapability(ComponentOwner::class)
+    @RequiresExtension(ComponentOwner::class)
     @Runtime(OwnerRuntime::class, LogicalSide.SERVER)
     private open class OwnerSpec(var label: String = "owner") : Component()
 
@@ -493,6 +493,8 @@ class SceneTest {
 
             val sceneOwnerId = scene.attach(OwnerSpec("scene-owner"))
             assertTrue(scene.component(sceneOwnerId) is OwnerRuntime)
+            assertTrue(scene.detach(sceneOwnerId))
+            assertIs<OwnerRuntime>(scene.addComponent<OwnerSpec>())
 
             val objOwnerId = obj.attach(OwnerSpec("obj-owner"))
             assertTrue(obj.component(objOwnerId) is OwnerRuntime)

@@ -1,8 +1,9 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 import java.util.UUID
 import kotlin.reflect.KClass
+
+internal val KClass<*>.isOwnerType get() = ComponentOwner::class.java.isAssignableFrom(this.java)
 
 interface ComponentOwner {
     val scene: Scene
@@ -22,7 +23,15 @@ interface ComponentOwner {
     fun componentEnabled(id: UUID): Boolean
     fun setComponentEnabled(id: UUID, enabled: Boolean)
     fun detach(id: UUID): Boolean
+
+    /** Owner types are local to the attachment. All other extensions belong to its scene. */
+    fun <T : Any> extensionOrNull(type: KClass<T>): T? =
+        if (type.isOwnerType) {
+            if (type.java.isInstance(this)) type.java.cast(this) else null
+        } else scene.extensionOrNull(type)
 }
+
+inline fun <reified T : Any> ComponentOwner.extensionOrNull(): T? = extensionOrNull(T::class)
 
 inline fun <reified T : Component> ComponentOwner.addComponent(
     id: UUID = UUID.randomUUID(),
@@ -75,20 +84,20 @@ inline fun <reified T : Any> ComponentOwner.removeComponentOfType(): Boolean = r
 /** Used by the editor, loading, and direct attachment to validate the same owner constraint. */
 fun ComponentOwner.accepts(value: Any): Boolean = attachmentProblem(value, local = false) == null
 
-internal fun ComponentOwner.attachmentProblem(value: Any, local: Boolean): String? {
+internal fun ComponentOwner.attachmentProblem(
+    value: Any, local: Boolean, replacing: UUID? = (value as? Component)?.idOn(this),
+): String? {
     if (!ComponentRules.of(value.javaClass).acceptsOwner(this) || !local && ComponentRegistry.ofOrNull(value::class) == null)
         return "Component ${value::class.simpleName} is unavailable on this owner"
-    if (this !is SceneObject || scene.extensionOrNull<ComponentLoad>() != null) return null
-    val existing = (value as? Component)?.takeIf { it.sceneObject === this }?.componentId
-    return UiHierarchy.attachmentProblem(this, value.javaClass, existing)
-        ?: (value as? ComponentValidation)?.configurationProblem(this)
+    ComponentHierarchy.attachmentProblem(this, value.javaClass, replacing)?.let { return it }
+    if (this is SceneObject && value is ComponentValidation && scene.extensionOrNull<ComponentLoad>() == null)
+        return value.configurationProblem(this)
+    return null
 }
 
 /** Whether the editor's "Add component" menu may offer [type] on this owner. */
 fun ComponentOwner.canOfferInEditor(type: ComponentType<*>): Boolean {
     val rules = type.rules
     if (!rules.acceptsOwner(this)) return false
-    if (this is SceneObject && UiHierarchy.attachmentProblem(this, type.type.java) != null) return false
-    if (rules.isUnique && components.values.any { ComponentRegistry.canonicalType(it::class) == type.type }) return false
-    return rules.requires.all { required -> components.values.any { required.java.isInstance(it) } }
+    return ComponentHierarchy.attachmentProblem(this, type.type.java) == null
 }

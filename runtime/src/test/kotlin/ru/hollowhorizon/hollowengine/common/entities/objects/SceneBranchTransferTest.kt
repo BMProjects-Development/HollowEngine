@@ -33,6 +33,12 @@ class SceneBranchTransferTest {
     @SchemaType
     private class PrivateData(var secret: Int = 0) : Component()
 
+    @AllowsChildren(SyncedTag::class)
+    private class Restricted : Component()
+
+    @RequiresComponent(SyncedTag::class, search = ComponentSearch.PARENT)
+    private class Dependent : Component()
+
     @SchemaType
     @Syncable
     private class TargetLink(var target: SceneAddress? = null) : Component()
@@ -296,6 +302,30 @@ class SceneBranchTransferTest {
                 )
                 val restoredBarrel = assertNotNull(sourceScene.resolve(barrelAddress))
                 assertEquals(turretAddress, (restoredBarrel.component(linkCompId) as? TargetLink)?.target)
+            }
+        }
+    }
+
+    @Test
+    fun `incompatible transfers and extractions leave the original instances running`() {
+        newScene().use { source ->
+            newScene().use { target ->
+                val root = source.create("source")
+                val destination = target.create("target")
+                destination.attachLocal(Restricted())
+                root.attach(SyncedTag())
+                val branch = root.create("branch")
+                val value = branch.addComponent<PrivateData>()
+                assertNull(SceneBranchTransfer.transferBranch(
+                    root, Vector3d(), branch.address, destination, Vector3d(), destination.address
+                ))
+                assertSame(branch, root.child("branch"))
+                assertSame(value, branch.component(value.componentId))
+                assertTrue(value.isActive)
+                branch.attachLocal(Dependent())
+                assertNull(SceneBranchTransfer.extractBranch(root, Vector3d(), branch.address, target.create("extracted")))
+                assertSame(branch, root.child("branch"))
+                assertTrue(value.isActive)
             }
         }
     }

@@ -62,7 +62,7 @@ class HollowUiComposition(
     private val frameClock = BroadcastFrameClock()
     private val scope = CoroutineScope(SupervisorJob() + coroutineContext + frameClock)
     private val rootNode = BoxNode(
-        measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK),
+        measurePolicy = UiMeasurePolicies.Box,
         modifiers = listOf(
             Modifier.size(UiLength.Fill, UiLength.Fill).alignItems(UiAlign.STRETCH, UiAlign.STRETCH).focusScope(),
         ),
@@ -155,7 +155,6 @@ class HollowUiComposition(
             runCatching {
                 nextComposition.setContent {
                     Box(
-                        mode = UiBoxMode.STACK,
                         modifier = Modifier.size(100.percent, 100.percent)
                             .background(UiColor(0.08f, 0.08f, 0.1f, 0.92f))
                             .padding(16.px),
@@ -269,12 +268,11 @@ fun Layout(
 @Composable
 fun Box(
     id: String? = null,
-    mode: UiBoxMode = UiBoxMode.FREE,
     tags: Iterable<String> = emptyList(),
     modifier: Modifier? = null,
     attributes: Map<String, String> = emptyMap(),
     content: HollowUiContent = {},
-) = Layout(content, modifier, id, tags, attributes, UiMeasurePolicies.box(mode))
+) = Layout(content, modifier, id, tags, attributes, UiMeasurePolicies.Box)
 
 @Composable
 fun Column(
@@ -453,7 +451,6 @@ fun Slider(
 
     Box(
         id = id,
-        mode = UiBoxMode.STACK,
         tags = tags + "slider",
         modifier = Modifier.size(120.px, 16.px).cursor(UiCursorShape.HAND)
             .onPress { setFromPointer(it.localX, it.width) }.onDrag { setFromPointer(it.localX, it.width) }
@@ -462,7 +459,6 @@ fun Slider(
         Row(modifier = Modifier.size(100.percent, 100.percent)) {
             Box(modifier = Modifier.size(SliderThumbRadius.px, 1.px))
             Box(
-                mode = UiBoxMode.STACK,
                 modifier = Modifier.size(0.px, 100.percent).grow(1f),
             ) {
                 Box(
@@ -522,7 +518,6 @@ fun Checkbox(
     when (variant) {
         UiCheckboxVariant.SWITCH -> Box(
             id = id,
-            mode = UiBoxMode.STACK,
             tags = tags + "checkbox",
             modifier = base.size(28.px, 16.px).borderRadius(8f)
                 .background(CheckboxTrackColor.interpolate(WidgetAccentColor, progress)).then(modifier ?: Modifier),
@@ -538,7 +533,6 @@ fun Checkbox(
             val circle = variant == UiCheckboxVariant.RADIO
             Box(
                 id = id,
-                mode = UiBoxMode.STACK,
                 tags = tags + "checkbox",
                 modifier = base.size(16.px, 16.px).borderRadius(if (circle) 8f else 3f)
                     .background(UiColor.Transparent.interpolate(WidgetAccentColor, progress))
@@ -917,7 +911,7 @@ private fun PopupNodeEmitter(
 fun OverlayHost() {
     val manager = LocalOverlayManager.current ?: return
     if (manager.popups.isEmpty()) return
-    Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 100.percent).layer(OverlayLayer)) {
+    Box(modifier = Modifier.size(100.percent, 100.percent).layer(OverlayLayer)) {
         if (manager.hasModal) {
             Box(
                 tags = listOf("overlay-scrim"),

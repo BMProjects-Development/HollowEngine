@@ -4,6 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.UUID
 
@@ -18,10 +19,12 @@ data class AnchorPoint(val x: Float = 0.5f, val y: Float = 0.5f)
 /** Distances are measured from the camera in blocks. A missing limit leaves distance unrestricted. */
 @Serializable
 @SchemaType
-data class  ViewInfluence(
+data class ViewInfluence(
     val maxDistance: Float? = null,
     val fadeStart: Float? = null,
+    @EditorDescription("hollowengine.gui.scene_ui.frustum_hint")
     val requireInView: Boolean = false,
+    @EditorDescription("hollowengine.gui.scene_ui.los_hint")
     val requireLineOfSight: Boolean = false,
 ) {
     companion object {

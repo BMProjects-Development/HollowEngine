@@ -129,7 +129,6 @@ internal class EntityEditorSession(
         get() {
             sceneRevision
             val node = selectedNode
-            val isRoot = node === sceneRoot
             val ownerType = entity?.javaClass ?: Entity::class.java
             return ComponentRegistry.map { it.value }.filter { descriptor ->
                 if (descriptor.type == NodeScriptComponent::class ||
@@ -138,7 +137,6 @@ internal class EntityEditorSession(
                     return@filter false
                 }
                 if (ComponentLabels.isHidden(descriptor.codec.descriptor)) return@filter false
-                if (descriptor.rules.rootOnly && !isRoot) return@filter false
                 if (!descriptor.rules.matchesHostType(ownerType)) return@filter false
                 node.canOfferInEditor(descriptor)
             }.sortedBy { it.id.toString() }
@@ -238,6 +236,7 @@ internal class EntityEditorSession(
     }
 
     fun addChildNode(parent: SceneObject = selectedNode, baseName: String = "Node"): Boolean {
+        if (ComponentHierarchy.childProblem(parent) != null) return false
         val name = nextChildName(parent, baseName)
         val branch = ScenePrefab.empty()
         val edit = SceneEdit.Branch(parent.address, name, before = null, after = branch)

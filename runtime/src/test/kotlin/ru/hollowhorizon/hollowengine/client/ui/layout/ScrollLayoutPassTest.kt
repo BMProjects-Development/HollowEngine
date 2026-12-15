@@ -15,7 +15,7 @@ class ScrollLayoutPassTest {
     private fun tree(scroll: UiScrollHandle, childHeight: Float): Pair<UiNode, BoxNode> {
         val viewport = BoxNode(
             id = "viewport",
-            measurePolicy = UiMeasurePolicies.box(),
+            measurePolicy = UiMeasurePolicies.Box,
             modifiers = listOf(Modifier.size(100.px, 100.px) then scrollModifier(horizontal = false, state = scroll)),
         ).also { it.children.add(BoxNode(id = "content", modifiers = listOf(Modifier.size(80.px, childHeight.px)))) }
         val root = BoxNode(measurePolicy = UiMeasurePolicies.Column).also { it.children.add(viewport) }

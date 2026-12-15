@@ -12,7 +12,7 @@ class PopupOverlayLayoutTest {
             modifiers = listOf(Modifier.size(100.percent, 100.percent)),
         ).also { it.children.add(popup) }
         return BoxNode(
-            measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK),
+            measurePolicy = UiMeasurePolicies.Box,
             modifiers = listOf(Modifier.size(200.px, 200.px)),
         ).also { it.children.add(overlay) }
     }

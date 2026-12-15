@@ -28,6 +28,9 @@ internal object ComponentLabels {
     fun componentIcon(descriptor: SerialDescriptor): String? =
         descriptor.annotations.filterIsInstance<EditorIcon>().firstOrNull()?.icon
 
+    fun category(descriptor: SerialDescriptor): String? =
+        descriptor.annotations.filterIsInstance<EditorCategory>().firstOrNull()?.category?.takeIf { it.isNotBlank() }
+
     fun fieldName(owner: ResourceLocation?, descriptor: SerialDescriptor, index: Int): String {
         val annotations = descriptor.getElementAnnotations(index)
         annotations.filterIsInstance<EditorName>().firstOrNull()?.let { return translate(it.name) }
@@ -42,8 +45,9 @@ internal object ComponentLabels {
             ?: fieldKey?.let { translateOrNull("$it.${descriptor.getElementName(index).lowercase()}") }
             ?: prettify(descriptor.getElementName(index))
 
-    fun typeName(descriptor: SerialDescriptor): String =
+    fun typeName(descriptor: SerialDescriptor, fieldKey: String? = null): String =
         descriptor.annotations.filterIsInstance<EditorName>().firstOrNull()?.let { translate(it.name) }
+            ?: fieldKey?.let { translateOrNull("$it.${descriptor.serialName.lowercase()}") }
             ?: prettify(descriptor.serialName.substringAfterLast('/').substringAfterLast('.'))
 
     fun fieldKey(owner: ResourceLocation?, descriptor: SerialDescriptor, index: Int): String? =

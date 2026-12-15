@@ -24,7 +24,7 @@ class ScrollPinnedContentTest {
         )
         val viewport = BoxNode(
             id = "viewport",
-            measurePolicy = UiMeasurePolicies.box(),
+            measurePolicy = UiMeasurePolicies.Box,
             modifiers = listOf(Modifier.size(100.px, 100.px) then scrollModifier(horizontal = false, state = scroll)),
         )
         viewport.children.add(BoxNode(modifiers = listOf(Modifier.size(80.px, 150.px))))

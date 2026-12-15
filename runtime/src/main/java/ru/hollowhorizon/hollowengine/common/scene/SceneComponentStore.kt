@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.common.scene
 import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.common.events.factory.post
-import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 import java.util.UUID
 
 internal class SceneComponentStore(private val owner: ComponentOwner) {
@@ -57,20 +56,18 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     }
 
     private fun updateScope(value: Any, failures: SceneFailures) {
-        if (owner !is SceneObject || !owner.scene.context.runsLifecycles || !UiHierarchy.affectsScope(value)) return
+        if (!owner.scene.context.runsLifecycles) return
+        val dependencies = owner.scene.dependencies
+        val recursive = owner is SceneObject && dependencies.affectsChildren(value.javaClass)
+        if (!recursive && !dependencies.affectsOwner(value.javaClass)) return
         val batch = owner.scene.extensionOrNull<ComponentLoad>()
-        if (batch != null) batch.scopeChanged(owner) else owner.refreshComponentScope(failures)
+        if (batch != null) batch.scopeChanged(owner, recursive)
+        else owner.refreshComponentScope(failures, recursive)
     }
 
     fun add(value: Any, id: UUID, enabled: Boolean, local: Boolean = false): UUID {
         require(value is Component)
         owner.attachmentProblem(value, local)?.let { throw IllegalArgumentException(it) }
-        if (ComponentRules.of(value.javaClass).isUnique) {
-            val canonical = ComponentRegistry.canonicalType(value::class)
-            require(entries.values.none { it.type == canonical }) {
-                "Duplicate unique component ${value::class.simpleName} on owner"
-            }
-        }
         value.requireDetached()
         return insert(promoteForSide(value), id, enabled, local, unknown = false)
     }
@@ -100,6 +97,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
                 ids.add(id)
             }
             entries[id] = entry
+            owner.scene.dependencies.observe(value.javaClass)
             val failures = SceneFailures()
             val batch = if (owner.scene.context.runsLifecycles) owner.scene.extensionOrNull<ComponentLoad>() else null
             if (value is Component) {
@@ -121,6 +119,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
                 localIds?.remove(id)
                 changed(id, ComponentChange.Removed, authored)
                 entry.finish(failures)
+                updateScope(value, failures)
                 updateTemplateIsolation(isolatedOnRollback, failures)
                 failures.throwIfAny()
             }
@@ -239,7 +238,12 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     private fun checkAttached() = check(!owner.isRemoved && !owner.scene.isClosed) { "Component owner has been removed" }
 }
 
-internal fun SceneObject.refreshComponentScope(failures: SceneFailures) {
-    componentState?.refresh(failures, isActive)
-    for (child in children) child.refreshComponentScope(failures)
+internal fun ComponentOwner.refreshComponentScope(failures: SceneFailures, recursive: Boolean = true) {
+    when (this) {
+        is Scene -> componentSet.refresh(failures, isActive)
+        is SceneObject -> {
+            componentState?.refresh(failures, isActive)
+            if (recursive) for (child in children) child.refreshComponentScope(failures)
+        }
+    }
 }

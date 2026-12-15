@@ -2,6 +2,7 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
@@ -62,6 +63,7 @@ enum class VfxFacing {
 @EditorName("hollowengine.gui.vfx.node_plane")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_plane.svg")
 @SerialName("hollowengine:vfx/plane")
+@EditorCategory("hollowengine.gui.component_categories.shapes")
 class VfxPlaneSpec(
     override var material: VfxMaterialSpec = VfxMaterialSpec(),
     override var tint: VfxColorValue = VfxColorValue.WHITE,
@@ -87,6 +89,7 @@ abstract class VfxMeshSpec : VfxSurfaceSpec(), VfxParticleRendererSpec {
 @EditorName("hollowengine.gui.vfx.node_cube")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_cube.svg")
 @SerialName("hollowengine:vfx/cube")
+@EditorCategory("hollowengine.gui.component_categories.shapes")
 class VfxCubeSpec(
     override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE),
     override var tint: VfxColorValue = VfxColorValue.WHITE,
@@ -101,6 +104,7 @@ class VfxCubeSpec(
 @EditorName("hollowengine.gui.vfx.node_sphere")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_sphere.svg")
 @SerialName("hollowengine:vfx/sphere")
+@EditorCategory("hollowengine.gui.component_categories.shapes")
 class VfxSphereSpec(
     override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE),
     override var tint: VfxColorValue = VfxColorValue.WHITE,
@@ -117,6 +121,7 @@ class VfxSphereSpec(
 @EditorName("hollowengine.gui.vfx.node_cylinder")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_cylinder.svg")
 @SerialName("hollowengine:vfx/cylinder")
+@EditorCategory("hollowengine.gui.component_categories.shapes")
 class VfxCylinderSpec(
     override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE),
     override var tint: VfxColorValue = VfxColorValue.WHITE,
@@ -135,6 +140,7 @@ class VfxCylinderSpec(
 @EditorName("hollowengine.gui.vfx.node_model")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_model.svg")
 @SerialName("hollowengine:vfx/model")
+@EditorCategory("hollowengine.gui.component_categories.shapes")
 class VfxModelSpec(
     var model: String = "",
     /** Turns the model along the way the particle travels, on top of its own rotation. */
@@ -164,6 +170,7 @@ enum class VfxRibbonUv {
 @EditorName("hollowengine.gui.vfx.node_trail")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_trail.svg")
 @SerialName("hollowengine:vfx/trail")
+@EditorCategory("hollowengine.gui.component_categories.effects")
 class VfxTrailSpec(
     override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE, blend = VfxBlend.ADDITIVE),
     override var tint: VfxColorValue = VfxColorValue.Gradient(ColorGradient.fade()),
@@ -194,6 +201,7 @@ class VfxTrailSpec(
 @EditorName("hollowengine.gui.vfx.node_beam")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_beam.svg")
 @SerialName("hollowengine:vfx/beam")
+@EditorCategory("hollowengine.gui.component_categories.effects")
 class VfxBeamSpec(
     override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE, blend = VfxBlend.ADDITIVE),
     override var tint: VfxColorValue = VfxColorValue.WHITE,

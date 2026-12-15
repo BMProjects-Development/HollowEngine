@@ -5,6 +5,7 @@ import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.events.factory.EventSubscription
+import ru.hollowhorizon.hollowengine.common.scene.ComponentHierarchy
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -76,7 +77,8 @@ internal class VfxEmitterBlueprints {
         for (item in found) {
             val key = BlueprintKey(item.node, item.bindingId)
             seen.add(key)
-            val childEnabled = isEnabledUpTo(item.node, owner) && item.node.componentEnabled(item.bindingId)
+            val childEnabled = isEnabledUpTo(item.node, owner) && item.node.componentEnabled(item.bindingId) &&
+                ComponentHierarchy.permitsActivation(item.node, item.spec)
             val existing = entries[key]
             val behavior = if (existing != null && existing.spec === item.spec) {
                 val wasActive = existing.isNodeActive

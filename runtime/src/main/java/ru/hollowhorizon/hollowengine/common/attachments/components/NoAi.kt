@@ -1,20 +1,24 @@
 package ru.hollowhorizon.hollowengine.common.attachments.components
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.Mob
 import ru.hollowhorizon.hollowengine.api.Persistent
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.common.scene.Component
-import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
+import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 
 @Registerable
 @RootOnly
 @Persistent
-@RequiresCapability(Entity::class)
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:no_ai")
+@EditorCategory("hollowengine.gui.component_categories.entities")
+@EditorIcon("hollowengine:textures/gui/icons/logic.svg")
 class NoAi : Component() {
     override fun onEnable() = applyToMob(true)
 

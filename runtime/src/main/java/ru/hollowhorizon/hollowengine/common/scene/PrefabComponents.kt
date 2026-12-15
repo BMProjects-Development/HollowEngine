@@ -45,7 +45,7 @@ internal fun sameComponentConfig(a: Any, b: Any): Boolean {
 
 internal fun SceneObject.setDefaultComponent(id: UUID, definition: ComponentDefinition): Boolean {
     val (value, enabled) = definition.create() ?: return false
-    if (!SceneComponentData.isUnknown(value) && !accepts(value)) return false
+    if (!SceneComponentData.isUnknown(value) && attachmentProblem(value, local = false, replacing = id) != null) return false
     val map = defaultComponents ?: linkedMapOf<UUID, ComponentDefinition>().also { componentSet.defaults = it }
     val previous = map.put(id, definition)
     if (removedDefaults?.contains(id) == true) return true

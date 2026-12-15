@@ -21,6 +21,7 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.CompiledScript
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiCompatible
 import java.util.*
 
 internal const val NODE_SCRIPT_ID = "hollowengine:node_script"
@@ -35,13 +36,13 @@ internal const val NODE_SCRIPT_ID = "hollowengine:node_script"
  */
 @Registerable
 @AllowMultiple
-@RequiresCapability(ComponentOwner::class)
+@RequiresExtension(ComponentOwner::class)
 @Runtime(ServerNodeScriptRuntime::class, LogicalSide.SERVER)
 @SerialName(NODE_SCRIPT_ID)
 @EditorHidden
 open class NodeScriptComponent(
     var path: String = "",
-) : Component()
+) : Component(), UiCompatible
 
 internal interface RunningNodeHandle {
     val component: Component? get() = null

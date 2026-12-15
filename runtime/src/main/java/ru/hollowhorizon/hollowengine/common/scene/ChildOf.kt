@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
@@ -26,7 +28,8 @@ private const val LANG = "hollowengine.component.hollowengine.constraint.child_o
 @SerialName(ChildOf.TYPE_ID)
 @EditorName(LANG)
 @EditorDescription("$LANG.hint")
-@WorldSpace
+@EditorCategory("hollowengine.gui.component_categories.animation")
+@EditorIcon("hollowengine:textures/gui/icons/link.svg")
 class ChildOf(
     target: SceneAddress? = null,
     @EditorName("$LANG.positionOffset")

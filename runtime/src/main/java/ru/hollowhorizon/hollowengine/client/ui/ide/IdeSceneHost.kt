@@ -182,7 +182,7 @@ internal fun SceneTreePanel(target: SceneTarget?, onFilterOpened: (String) -> Un
         val items = if (search != null && query.isNotEmpty()) search(query) else target.items
         val empty = target.items.isEmpty()
 
-        Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 0.px).grow(1f)) {
+        Box(modifier = Modifier.size(100.percent, 0.px).grow(1f)) {
             UiTreeView(
                 items = items,
                 rowIdPrefix = "$surface-row",

@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 
 /** Applies [EvaluatedPrefab] results and editor-authored [PrefabOp] lists onto live [SceneObject] subtrees. */
 internal object PrefabOpApplier {
@@ -45,7 +44,7 @@ internal object PrefabOpApplier {
     fun mountForEditing(owner: SceneObject, prefab: ScenePrefab): List<PrefabDiagnostic> {
         val diagnostics = ArrayList<PrefabDiagnostic>()
         owner.scene.loadComponents { mountForEditing(owner, prefab, diagnostics) }
-        return diagnostics + UiHierarchy.diagnostics(owner)
+        return diagnostics + ComponentHierarchy.diagnostics(owner)
     }
 
     private fun mountForEditing(owner: SceneObject, prefab: ScenePrefab, diagnostics: MutableList<PrefabDiagnostic>) {

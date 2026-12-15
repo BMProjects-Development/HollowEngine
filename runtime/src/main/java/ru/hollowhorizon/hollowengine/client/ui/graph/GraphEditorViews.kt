@@ -71,7 +71,7 @@ fun GraphEditorCanvas(
             )
         } + scene.cards.map { GraphMiniMapItem(it.rect, it.color, it.title) }
     }
-    Box(mode = UiBoxMode.STACK, modifier = modifier.onPlaced { controller.canvas = it }) {
+    Box(modifier = modifier.onPlaced { controller.canvas = it }) {
         GraphCanvas(
             id = controller.canvasId,
             view = view,
@@ -196,7 +196,7 @@ fun GraphNodeFrame(
         onDrag = controller::dragNode,
         onRelease = controller::releaseNode,
         onContextMenu = { x, y -> controller.nodeMenu(node, x, y) },
-        content = { Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 100.percent)) { content() } },
+        content = { Box(modifier = Modifier.size(100.percent, 100.percent)) { content() } },
     )
 }
 
@@ -405,7 +405,7 @@ fun GraphGroupCard(
         onRelease = controller::releaseNode,
         onContextMenu = { x, y -> controller.groupMenu(card.id, x, y) },
     ) {
-        Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 100.percent)) {
+        Box(modifier = Modifier.size(100.percent, 100.percent)) {
             Row(
                 tags = listOf("gn-node-head", "gn-group-head"),
                 modifier = Modifier.position(0.px, 0.px).size(rect.width.px, GraphNodeMetrics.COLLAPSED.px)

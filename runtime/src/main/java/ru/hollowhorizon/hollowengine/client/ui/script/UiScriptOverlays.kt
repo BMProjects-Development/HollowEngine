@@ -32,7 +32,7 @@ internal class UiOverlaySession(
         var modifier = Modifier.size(100.percent, 100.percent).layer(definition.layer)
             .alignItems(UiAlign.STRETCH, UiAlign.STRETCH)
         if (!definition.isInteractive || isClosing) modifier = modifier then PassiveSubtree
-        Box(rootId, UiBoxMode.STACK, modifier = modifier) {
+        Box(rootId, modifier = modifier) {
             CompositionLocalProvider(LocalOverlayManager provides remember { OverlayManager() }) {
                 UiInputScope(rootId) {
                     if (definition.rebuildEveryFrame) {

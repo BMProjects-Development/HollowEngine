@@ -408,7 +408,6 @@ private fun WorkAreaHandle(controller: TimelineController, pxPerSec: Float, refr
     // A ']' bracket capping the usable area: spine on the work-area line, ticks pointing back into it.
     Box(
         id = "timeline-work-area-end",
-        mode = UiBoxMode.STACK,
         modifier = Modifier.position((x - 6f).px, 0.px)
             .size(8.px, TimelineRulerHeight.px)
             .cursor(UiCursorShape.RESIZE_HORIZONTAL)

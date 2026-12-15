@@ -235,7 +235,6 @@ private fun Block(
 
     Box(
         id = "segment-${lane.id}-${segment.id}",
-        mode = UiBoxMode.STACK,
         tags = buildList {
             add("timeline-segment")
             if (selected) add("selected")

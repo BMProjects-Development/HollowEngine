@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitCameraTurn
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
@@ -33,6 +34,7 @@ internal class SceneEditorState(
 ) : VfxInspectorState() {
     val root: SceneObject get() = prefabDocument.root
     val preview = VfxPreviewState()
+    val ui = SceneUiWorkspace(this)
     val playbackPreview = PlaybackPreview()
     val animations = SceneAnimationHost(
         assetPath = assetPath,
@@ -45,6 +47,8 @@ internal class SceneEditorState(
     var keyMenu by mutableStateOf<UiRect?>(null)
     var newAnimDialogOpen by mutableStateOf(false)
 
+    var selectionCleared by mutableStateOf(false)
+        private set
     var selectedAddress by mutableStateOf<SceneAddress?>(null)
         private set
     var selectedComponent by mutableStateOf<UUID?>(null)
@@ -64,6 +68,10 @@ internal class SceneEditorState(
     private var framedRoot: SceneObject? = null
 
     init {
+        preview.viewport.debugDraw = { lines ->
+            val selected = selectedAddress?.let(preview::node) ?: preview.previewRoot
+            if (selected != null) lines.surfaceGuides(selected)
+        }
         preview.selectedNode = { selectedAddress?.let(::displayNode) }
         preview.viewport.selectedComponentId = { selectedComponent }
         preview.selection = {
@@ -93,15 +101,25 @@ internal class SceneEditorState(
         prefabDocument.history.commit()
     }
 
+    fun clearSelection() {
+        ui.cancel()
+        selectNode(null)
+        selectionCleared = true
+    }
+
     fun selectNode(address: SceneAddress?) {
+        if (ui.select(address)) return
         gizmo.settle()
+        selectionCleared = false
         selectedAddress = address
         selectedComponent = null
         animations.syncSelection(address, null)
     }
 
     fun selectComponent(address: SceneAddress, componentId: UUID) {
+        if (ui.select(address)) return
         gizmo.settle()
+        selectionCleared = false
         selectedAddress = address
         selectedComponent = componentId
         animations.syncSelection(address, componentId)
@@ -119,7 +137,7 @@ internal class SceneEditorState(
     }
 
     private fun displayNode(address: SceneAddress): SceneObject? =
-        preview.node(address)
+        preview.node(address)?.let { UiHierarchy.surfaceOf(it) ?: it }
 
     fun nodeEnabled(node: SceneObject): Boolean {
         if (node.isRemoved) return false

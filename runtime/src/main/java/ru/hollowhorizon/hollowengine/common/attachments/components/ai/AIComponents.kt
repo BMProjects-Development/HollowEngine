@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.attachments.components.ai
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import kotlinx.serialization.Serializable
 import net.minecraft.core.registries.Registries
 import net.minecraft.resources.ResourceKey
@@ -12,7 +14,7 @@ import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.common.scene.Component
-import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
+import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForResourceLocation
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
@@ -51,8 +53,10 @@ enum class LookTargetMode {
 
 @Registerable
 @RootOnly
-@RequiresCapability(Entity::class)
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:look_at_target")
+@EditorCategory("hollowengine.gui.component_categories.behavior")
+@EditorIcon("hollowengine:textures/gui/icons/eye.svg")
 class LookAtTargetComponent(
 
     var enabled: Boolean = true,
@@ -70,8 +74,10 @@ class LookAtTargetComponent(
 
 @Registerable
 @RootOnly
-@RequiresCapability(Entity::class)
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:follow_target")
+@EditorCategory("hollowengine.gui.component_categories.behavior")
+@EditorIcon("hollowengine:textures/gui/icons/players.svg")
 class FollowTargetComponent(
 
     var enabled: Boolean = true,
@@ -87,8 +93,10 @@ class FollowTargetComponent(
 
 @Registerable
 @RootOnly
-@RequiresCapability(Entity::class)
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:move_to_position")
+@EditorCategory("hollowengine.gui.component_categories.behavior")
+@EditorIcon("hollowengine:textures/gui/icons/gizmo_translate.svg")
 class MoveToPositionComponent(
 
     var enabled: Boolean = true,
@@ -104,8 +112,10 @@ class MoveToPositionComponent(
 
 @Registerable
 @RootOnly
-@RequiresCapability(Entity::class)
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:attack_target")
+@EditorCategory("hollowengine.gui.component_categories.behavior")
+@EditorIcon("hollowengine:textures/gui/icons/interaction.svg")
 class AttackTargetComponent(
 
     var enabled: Boolean = true,
@@ -123,8 +133,10 @@ class AttackTargetComponent(
 
 @Registerable
 @RootOnly
-@RequiresCapability(Entity::class)
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:pickup_loot")
+@EditorCategory("hollowengine.gui.component_categories.behavior")
+@EditorIcon("hollowengine:textures/gui/icons/box.svg")
 class PickupLootComponent(
 
     var enabled: Boolean = true,
@@ -147,8 +159,10 @@ data class PatrolPoint(
 
 @Registerable
 @RootOnly
-@RequiresCapability(Entity::class)
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:patrol_path")
+@EditorCategory("hollowengine.gui.component_categories.behavior")
+@EditorIcon("hollowengine:textures/gui/icons/curve.svg")
 class PatrolPathComponent(
 
     var enabled: Boolean = true,

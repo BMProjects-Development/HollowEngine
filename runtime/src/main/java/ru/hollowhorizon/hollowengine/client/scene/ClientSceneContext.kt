@@ -48,7 +48,7 @@ class ClientSceneContext(
 
     override val side = LogicalSide.CLIENT
     override fun <T : Any> extensionOrNull(type: KClass<T>): T? = entityExtension(type, hostEntity, null)
-    override val enforcesCapabilities: Boolean get() = hostEntity != null
+    override val enforcesExtensions: Boolean get() = hostEntity != null
 
     private var systems: MutableMap<KClass<*>, SceneComponentSystem>? = null
     private var drawSystems: MutableList<SceneDrawSystem>? = null

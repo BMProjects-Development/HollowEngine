@@ -122,7 +122,7 @@ internal class AnimationScenePlayer {
                     continue
                 }
                 val value = SceneComponentData.readPrefabResolvingSelf(attachment.component, scopedRoot) ?: continue
-                if (value.data !is Component || !ComponentRules.of(value.data.javaClass).acceptsOwner(node)) continue
+                if (value.data !is Component || node.attachmentProblem(value.data, local = true, replacing = attachment.id) != null) continue
                 if (entry == null) {
                     node.attachLocal(value.data, attachment.id, value.enabled)
                     val created = node.componentSet.entry(attachment.id) ?: continue

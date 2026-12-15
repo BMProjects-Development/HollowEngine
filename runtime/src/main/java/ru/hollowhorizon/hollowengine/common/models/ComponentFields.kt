@@ -94,8 +94,27 @@ object ComponentFields {
             is GeneratedAccess -> for (field in checkNotNull(ComponentSchema.of(value)).configuration) {
                 if (field.animatable) collect(value.heRead(field.index), join(path, field.key), result)
             }
+            is Map<*, *> -> for ((key, entry) in value) {
+                val segment = mapSegment(key, entry) ?: continue
+                collect(entry, join(path, segment), result)
+            }
             is List<*> -> value.forEachIndexed { index, item -> collect(item, join(path, index.toString()), result) }
         }
+    }
+
+    /** Names survive reordering. Include vector arity so a changed declaration cannot reuse old channels. */
+    internal fun mapSegment(key: Any?, entry: Any?): String? {
+        if (key !is String || key.isEmpty() || '.' in key || '#' in key) return null
+        return when (entry) {
+            is Number -> key
+            is List<*> if entry.all { it is Number } -> "$key#${entry.size}"
+            else -> null
+        }
+    }
+
+    private fun Map<*, *>.parameter(segment: String): String? {
+        val key = segment.substringBefore('#')
+        return key.takeIf { mapSegment(it, this[it]) == segment }
     }
 
     private fun join(path: String, key: String) = if (path.isEmpty()) key else "$path.$key"
@@ -105,6 +124,7 @@ object ComponentFields {
         for (key in keys) {
             node = when (val current = node) {
                 is GeneratedAccess -> current.heRead(ComponentSchema.of(current)?.get(key)?.index ?: return null)
+                is Map<*, *> -> current[current.parameter(key) ?: return null]
                 is List<*> -> current.getOrNull(key.toIntOrNull() ?: return null)
                 else -> return null
             }
@@ -126,6 +146,11 @@ object ComponentFields {
                 if (old == next) node
                 else if (node is GeneratedData) node.heCopy { if (it == index) next else node.heRead(it) }
                 else node.also { it.setLocal(index, next) }
+            }
+            is Map<*, *> -> {
+                val name = node.parameter(key) ?: return node
+                val next = replace(node[name], keys, depth + 1, value)
+                if (node[name] == next) node else node.toMutableMap().also { it[name] = next }
             }
             is List<*> -> {
                 val index = key.toIntOrNull()?.takeIf { it in node.indices } ?: return node
@@ -197,6 +222,10 @@ object ComponentFields {
                     diff(a.heRead(field.index), b.heRead(field.index), join(path, field.key), changes)
                 }
             }
+
+            is Map<*, *> if b is Map<*, *> && a.keys == b.keys && a.all { (key, entry) ->
+                mapSegment(key, entry)?.let { it == mapSegment(key, b[key]) } == true
+            } -> for ((key, entry) in a) diff(entry, b[key], join(path, checkNotNull(mapSegment(key, entry))), changes)
 
             is List<*> if b is List<*> && a.size == b.size ->
                 for (i in a.indices) diff(a[i], b[i], join(path, i.toString()), changes)

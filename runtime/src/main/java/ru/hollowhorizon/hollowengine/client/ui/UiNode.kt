@@ -106,7 +106,7 @@ open class BaseUiNode(
 
 class BoxNode(
     id: String? = null,
-    measurePolicy: UiMeasurePolicy = UiMeasurePolicies.box(),
+    measurePolicy: UiMeasurePolicy = UiMeasurePolicies.Box,
     tags: Iterable<String> = emptyList(),
     modifiers: Iterable<Modifier> = emptyList(),
     attributes: Map<String, String> = emptyMap(),

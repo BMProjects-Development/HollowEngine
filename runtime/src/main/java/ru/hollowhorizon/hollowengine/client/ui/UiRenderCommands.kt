@@ -885,8 +885,8 @@ internal fun UiPaint.resolve(): UiResolvedPaint = when (this) {
     is UiPaint.None -> UiResolvedPaint.None
     is UiPaint.LinearGradient -> UiResolvedPaint.LinearGradient(angleDegrees, stops)
     is UiPaint.RadialGradient -> UiResolvedPaint.RadialGradient(gradient)
-    is UiPaint.Image -> UiResolvedPaint.Image(source)
-    is UiPaint.Shader -> UiResolvedPaint.Shader(name)
+    is UiPaint.Image -> if (source.isBlank()) UiResolvedPaint.None else UiResolvedPaint.Image(source)
+    is UiPaint.Shader -> if (name.isBlank()) UiResolvedPaint.None else UiResolvedPaint.Shader(name)
 }
 
 data class UiHit(
@@ -928,29 +928,30 @@ class UiHitTester {
     }
 
     /** First answer of [probe] from the top of the draw order down; a clip the point is outside of hides its subtree. */
-    private fun <T : Any> findTopmost(
+    internal fun <T : Any> findTopmost(
         node: UiNode,
         ancestorClip: UiRect?,
         layout: UiLayoutResult,
         x: Float,
         y: Float,
         skipSubtree: ((UiNode) -> Boolean)? = null,
+        includePassive: Boolean = false,
         probe: (UiNode, UiLayoutNode) -> T?,
     ): T? {
-        if (skipSubtree?.invoke(node) == true || PassiveSubtree in node.resolvedModifiers) return null
+        if (skipSubtree?.invoke(node) == true || !includePassive && PassiveSubtree in node.resolvedModifiers) return null
         val layoutNode = layout.nodes[node] ?: return null
         layout.scrollbars[node]?.let { scrollbars ->
             for (index in scrollbars.indices.reversed()) {
                 val scrollbar = scrollbars[index]
                 if (scrollbar !in layout.nodes) continue
-                findTopmost(scrollbar, ancestorClip, layout, x, y, skipSubtree, probe)?.let { return it }
+                findTopmost(scrollbar, ancestorClip, layout, x, y, skipSubtree, includePassive, probe)?.let { return it }
             }
         }
         val clip = ancestorClip.intersect(layoutNode.clip)
         if (clip == null || clip.contains(x, y)) {
             val children = layout.childrenOf(node)
             for (index in children.indices.reversed()) {
-                findTopmost(children[index], clip, layout, x, y, skipSubtree, probe)?.let { return it }
+                findTopmost(children[index], clip, layout, x, y, skipSubtree, includePassive, probe)?.let { return it }
             }
         }
         if (ancestorClip != null && !ancestorClip.contains(x, y)) return null

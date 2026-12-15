@@ -1498,7 +1498,6 @@ object HollowIdeOverlay {
             }
             Box(
                 id = "editor-stack-${file.id}",
-                mode = UiBoxMode.STACK,
                 tags = listOf("ide-editor-stack"),
                 modifier = Modifier.grow(1f).dropTarget(
                     accepts = { local && !file.readOnly && it.payload is HollowIdeFileDrag },
@@ -1584,7 +1583,7 @@ object HollowIdeOverlay {
         val context = remember(file, view, preview) {
             HollowIdePreviewContext(file, view, preview, editor.history, previewDocuments)
         }
-        Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 100.percent)) {
+        Box(modifier = Modifier.size(100.percent, 100.percent)) {
             Column(modifier = Modifier.size(100.percent, 100.percent)) {
                 HollowIdePreviewNavigation(view, file.id)
                 Box(modifier = Modifier.size(100.percent, 0.px).grow(1f)) {

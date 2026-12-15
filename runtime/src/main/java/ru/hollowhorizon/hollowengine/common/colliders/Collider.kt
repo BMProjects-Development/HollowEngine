@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.colliders
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Registerable
@@ -11,7 +12,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Component
-import ru.hollowhorizon.hollowengine.common.scene.WorldSpace
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 private const val LANG = "hollowengine.gui.rig_editor.collider"
@@ -81,7 +81,7 @@ enum class ColliderContact {
 @SerialName(Collider.TYPE_ID)
 @EditorName("hollowengine.gui.rig_editor.kind_collider")
 @EditorIcon("hollowengine:textures/gui/icons/rig/colliders.svg")
-@WorldSpace
+@EditorCategory("hollowengine.gui.component_categories.physics")
 class Collider(
     @EditorName("$LANG.name")
     @EditorDescription("$LANG.name.hint")

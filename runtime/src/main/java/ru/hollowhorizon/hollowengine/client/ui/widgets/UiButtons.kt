@@ -55,7 +55,6 @@ fun IconButton(
 ) {
     Box(
         id = id,
-        mode = UiBoxMode.STACK,
         tags = listOfNotNull("icon-button", "active".takeIf { active }, "disabled".takeUnless { enabled }) + tags,
         modifier = modifier.buttonInput(enabled, tooltip, onClick),
     ) {

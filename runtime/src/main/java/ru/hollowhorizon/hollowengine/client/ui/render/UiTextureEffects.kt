@@ -203,6 +203,7 @@ internal object UiTextureEffects {
             maskV = minOf(v0, v1),
             maskWidth = abs(u1 - u0),
             maskHeight = abs(v1 - v0),
+            premultiplied = true,
             sampleU = minOf(u0, u1),
             sampleV = minOf(v0, v1),
             sampleWidth = abs(u1 - u0),
@@ -256,6 +257,7 @@ internal object UiTextureEffects {
                 textureHeight.toFloat(),
                 logicalWidth = width,
                 logicalHeight = height,
+                premultiplied = true,
                 sampleU = minOf(u0, u1),
                 sampleV = minOf(v0, v1),
                 sampleWidth = abs(u1 - u0),
@@ -298,9 +300,8 @@ internal object UiTextureEffects {
         premultiplied: Boolean = false,
     ) {
         val effectShader = ModShaders.UI_EFFECT
-        val hasMask = maskRadius > 0f
-        if (filter.effects.isEmpty() && !hasMask && !alphaMask && !opaqueSource && !premultiplied || effectShader == null) {
-            // Nothing the effect shader would do differently; the plain path is cheaper.
+        // Vanilla's position_tex_color discards alpha below 0.1, even for an unfiltered image.
+        if (effectShader == null) {
             RenderSystem.setShader(GameRenderer::getPositionTexColorShader)
             configureUiBlend()
             return
@@ -331,6 +332,7 @@ internal object UiTextureEffects {
         effectShader.getUniform("MaskRadius")?.set(maskRadius * radiusScale)
         effectShader.getUniform("MaskSoftness")?.set(1.25f * radiusScale)
         effectShader.getUniform("OpaqueSource")?.set(if (opaqueSource) 1f else 0f)
+        effectShader.getUniform("PremultipliedSource")?.set(if (premultiplied) 1f else 0f)
         effectShader.getUniform("AlphaMask")?.set(if (alphaMask) 1f else 0f)
         setGradientMask(effectShader, filter.linearMask())
     }

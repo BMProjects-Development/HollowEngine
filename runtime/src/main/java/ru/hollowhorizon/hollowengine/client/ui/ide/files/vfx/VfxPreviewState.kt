@@ -20,6 +20,8 @@ import ru.hollowhorizon.hollowengine.client.vfx.VfxPlaneEnvironment
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiWidget
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
 /**
@@ -125,18 +127,28 @@ class VfxPreviewState(
     private var pendingSeek = Float.NaN
     private var sourceRoot: SceneObject? = null
     private var sourceRevision = -1
+
+    /** Drop local interactions on the next sync without moving the playback clock. */
+    internal fun invalidateSource() {
+        sourceRevision = -1
+    }
     internal var previewRoot: SceneObject? = null
         private set
     private var runtimeRoot: SceneObject? = null
 
-    internal fun node(address: SceneAddress): SceneObject? = previewRoot?.scene?.resolve(address)
+    internal fun node(address: SceneAddress): SceneObject? = previewRoot?.let {
+        if (it.parent != null && !address.relative && !address.isExternal && address.path.firstOrNull() == it.name)
+            it.resolveRelative(address.path.drop(1))
+        else it.scene.resolve(address)
+    }
 
     /** The document retains its authored state while the preview plays on its own scene. */
     internal fun sync(document: HollowIdeVfxDocument, asset: String): Boolean {
         val root = document.root
         val docRevision = document.prefabDocument.revision
         if (sourceRoot === root && sourceRevision == docRevision) return false
-        val current = previewRoot?.takeIf { sourceRoot === root }
+        val widget = root.componentOfType<UiWidget>(true) != null
+        val current = previewRoot?.takeIf { sourceRoot === root && (it.parent != null) == widget }
         val next = if (current != null) {
             current.scene.poseEngineOrNull?.resetDrivers()
             PrefabOverrides.replace(current, ScenePrefab.branch(root))
@@ -144,7 +156,10 @@ class VfxPreviewState(
         } else {
             val scene = Scene(ClientSceneContext())
             try {
-                scene.create(root.name).also {
+                val display = if (widget) {
+                    scene.create("preview").apply { addComponent<UiSurface>() }.create(root.name)
+                } else scene.create(root.name)
+                display.also {
                     PrefabOpApplier.mountForEditing(it, document.prefab)
                 }
             } catch (failure: Throwable) {

@@ -97,7 +97,6 @@ internal fun ShaderGraphEditor(file: HollowIdeOpenFile) {
     }
 
     Box(
-        mode = UiBoxMode.STACK,
         modifier = Modifier.size(100.percent, 100.percent).style(GraphNodesStylesheet).focusScope()
             .drawBehind(key = previews) { drawGl { previews.render() } },
     ) {

@@ -72,7 +72,7 @@ class SceneUiActionPacket(
             !node.componentEnabled(binding) || node.isLocal(binding)
         ) return null
         val component = node.component(binding) ?: return null
-        if (!UiHierarchy.permitsActivation(node, component)) return null
+        if (!ComponentHierarchy.permitsActivation(node, component)) return null
         return when (component) {
             is UiAction -> node.takeIf {
                 component.server && component.action == SurfaceAction.EVENT && component.event == action && payload.isEmpty

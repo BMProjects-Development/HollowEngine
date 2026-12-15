@@ -8,8 +8,8 @@ import kotlin.test.assertEquals
 
 class OverflowClipTest {
     private fun clipOf(modifier: Modifier): UiRect {
-        val node = BoxNode(id = "node", measurePolicy = UiMeasurePolicies.box(), modifiers = listOf(modifier))
-        val root = BoxNode(id = "root", measurePolicy = UiMeasurePolicies.box(), modifiers = emptyList())
+        val node = BoxNode(id = "node", measurePolicy = UiMeasurePolicies.Box, modifiers = listOf(modifier))
+        val root = BoxNode(id = "root", measurePolicy = UiMeasurePolicies.Box, modifiers = emptyList())
         root.children.add(node)
         UiModifierResolver().resolve(root)
         return UiLayoutPipeline().compute(root, 300f, 300f, UiScrollState()).nodes.getValue(node).clip!!

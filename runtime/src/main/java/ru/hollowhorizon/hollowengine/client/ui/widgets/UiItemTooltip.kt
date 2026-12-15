@@ -54,7 +54,7 @@ private fun Component.segments(): List<Pair<Style, String>> {
 }
 
 private fun Style.toModifier(): Modifier? {
-    val effects = buildList {
+    val effects = buildList<UiTextEffect> {
         color?.let { add(TextColor(UiColor.fromArgb(OpaqueAlpha or it.value))) }
         if (isBold) add(Bold())
         if (isItalic) add(Italic())

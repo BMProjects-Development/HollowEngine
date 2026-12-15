@@ -132,7 +132,7 @@ class WorldRegistryWarningScreen(
     @Composable
     override fun Content() {
         val totalMissing = groups.sumOf { it.missingIds.size }
-        Box(id = "registry-warning-backdrop", mode = UiBoxMode.STACK, tags = listOf("rw-backdrop")) {
+        Box(id = "registry-warning-backdrop", tags = listOf("rw-backdrop")) {
             Column(
                 id = "registry-warning-card",
                 tags = listOf("rw-card"),

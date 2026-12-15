@@ -8,11 +8,11 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.FormerComponentId
+import ru.hollowhorizon.hollowengine.common.scene.Runtime
+import ru.hollowhorizon.hollowengine.common.scene.componentRef
 import ru.hollowhorizon.hollowengine.common.scene.refAddress
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiProjection
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
-import ru.hollowhorizon.hollowengine.common.scene.WorldSpace
-import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.ui.scene.ViewInfluence
 
 private const val LANG = "hollowengine.gui.ui_panel"
@@ -25,19 +25,22 @@ private const val LANG = "hollowengine.gui.ui_panel"
 @SerialName(UiPanel.TYPE_ID)
 @EditorName("hollowengine.gui.rig_editor.kind_ui_panel")
 @Runtime(ClientUiPanel::class, LogicalSide.CLIENT)
-@WorldSpace
+@EditorCategory("hollowengine.gui.component_categories.interface")
+@EditorIcon("hollowengine:textures/gui/icons/film.svg")
 open class UiPanel(
     @EditorName("$LANG.panel")
     @EditorDescription("$LANG.panel.hint")
     @EditorNotAnimated
     var panel: String = "",
     @EditorName("$LANG.width")
+    @EditorDescription("$LANG.width.hint")
     @EditorRange(min = 0.05)
     var width: Float = 1f,
     @EditorName("$LANG.interactive")
     @EditorNotAnimated
     var interactive: Boolean = true,
     @EditorName("$LANG.reach")
+    @EditorDescription("$LANG.reach.hint")
     @EditorRange(min = 0.5)
     var reach: Float = 5f,
     @EditorName("$LANG.emissive")
@@ -47,6 +50,8 @@ open class UiPanel(
     @EditorName("$LANG.influence")
     var influence: ViewInfluence = ViewInfluence(),
 ) : UiProjection() {
+    override var source: UiSurface? by componentRef()
+
     internal val usesScript get() = panel.isNotBlank() && refAddress("source") == null
 
     override fun resolveSurface(): UiSurface? = if (usesScript) null else super.resolveSurface()

@@ -26,7 +26,7 @@ class MeasureCacheTest {
         val item = BoxNode(id = "item", modifiers = listOf(Modifier.size(40.px, 300.px)))
         val viewport = BoxNode(
             id = "viewport",
-            measurePolicy = UiMeasurePolicies.box(),
+            measurePolicy = UiMeasurePolicies.Box,
             modifiers = listOf(Modifier.size(100.px, 100.px) then scrollModifier(horizontal = false, state = scroll)),
         ).also { it.children.add(item) }
         val root = BoxNode(measurePolicy = UiMeasurePolicies.Column).also { it.children.add(viewport) }.attached()

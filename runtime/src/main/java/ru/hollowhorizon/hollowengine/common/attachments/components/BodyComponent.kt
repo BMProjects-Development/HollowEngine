@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.attachments.components
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import kotlinx.serialization.Serializable
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityDimensions
@@ -11,8 +13,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.scene.Component
-import ru.hollowhorizon.hollowengine.common.scene.WorldSpace
-import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
+import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 
 private const val LANG = "hollowengine.component.hollowengine.entity.body"
@@ -35,10 +36,11 @@ enum class BodyMode {
 
 @Registerable
 @RootOnly
-@RequiresCapability(Entity::class)
+@RequiresExtension(Entity::class)
 @Syncable
 @SerialName("hollowengine:entity/body")
-@WorldSpace
+@EditorCategory("hollowengine.gui.component_categories.entities")
+@EditorIcon("hollowengine:textures/gui/icons/general.svg")
 class BodyComponent(
     @EditorDescription("$LANG.mode.hint")
     var mode: BodyMode = BodyMode.PUSHING,

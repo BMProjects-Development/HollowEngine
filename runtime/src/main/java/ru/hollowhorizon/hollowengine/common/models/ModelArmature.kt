@@ -7,7 +7,6 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientModelArmature
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Component
-import ru.hollowhorizon.hollowengine.common.scene.WorldSpace
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -24,7 +23,6 @@ import java.util.*
 @EditorHidden
 @Runtime(ClientModelArmature::class, LogicalSide.CLIENT)
 @Runtime(ServerModelArmature::class, LogicalSide.SERVER)
-@WorldSpace
 open class ModelArmature(var model: String = "") : Component() {
     companion object {
         val TYPE_ID = "hollowengine:model_armature".rl
