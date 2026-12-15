@@ -108,6 +108,9 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                 owner = owner,
                 fieldFocus = { path -> state.animations.focusField(owner, selectedComponent, path) },
                 fieldDriven = { path -> state.animations.drivenValue(owner, selectedComponent, path) },
+                fields = { component ->
+                    SceneComponentFields(state, owner, selectedComponent, component)
+                },
                 headerExtra = editableSession?.let { session ->
                     {
                         val relPath = PrefabOpEditor.relativePath(document.root, owner)

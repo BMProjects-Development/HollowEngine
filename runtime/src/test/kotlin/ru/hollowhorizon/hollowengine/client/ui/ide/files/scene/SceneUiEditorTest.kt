@@ -22,8 +22,8 @@ import java.nio.file.Path
 import java.util.UUID
 import kotlin.test.*
 
-class SceneUiEditorTest : UiSceneFixture() {
-    private fun editor(test: SceneEditorState.() -> Unit) {
+abstract class SceneEditorFixture : UiSceneFixture() {
+    internal fun editor(test: SceneEditorState.() -> Unit) {
         val bytes = Scene(SceneContext.SERVER_DATA).use { scene ->
             val root = scene.create("source")
             root.attach(UiSurface(SurfaceResolution(320, 180)))
@@ -49,7 +49,9 @@ class SceneUiEditorTest : UiSceneFixture() {
             }
         }
     }
+}
 
+class SceneUiEditorTest : SceneEditorFixture() {
     private fun SceneEditorState.frame() {
         preview.sync(vfxDocument, "")
         ui.bounds = UiRect(0f, 0f, 640f, 360f)

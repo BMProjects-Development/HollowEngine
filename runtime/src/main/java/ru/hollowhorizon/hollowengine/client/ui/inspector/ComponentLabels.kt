@@ -31,10 +31,11 @@ internal object ComponentLabels {
     fun category(descriptor: SerialDescriptor): String? =
         descriptor.annotations.filterIsInstance<EditorCategory>().firstOrNull()?.category?.takeIf { it.isNotBlank() }
 
-    fun fieldName(owner: ResourceLocation?, descriptor: SerialDescriptor, index: Int): String {
-        val annotations = descriptor.getElementAnnotations(index)
+    fun fieldName(owner: ResourceLocation?, descriptor: SerialDescriptor, index: Int): String =
+        fieldName(owner, descriptor.getElementName(index), descriptor.getElementAnnotations(index))
+
+    fun fieldName(owner: ResourceLocation?, name: String, annotations: List<Annotation>): String {
         annotations.filterIsInstance<EditorName>().firstOrNull()?.let { return translate(it.name) }
-        val name = descriptor.getElementName(index)
         val key = owner?.let { "${componentKey(it)}.${name}" }
         return key?.let(::translateOrNull) ?: prettify(name)
     }

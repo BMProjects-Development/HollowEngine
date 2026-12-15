@@ -9,8 +9,6 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSize
-import ru.hollowhorizon.hollowengine.common.ui.scene.UiAlign
-import ru.hollowhorizon.hollowengine.common.ui.scene.UiBorder
 import java.util.UUID
 import ru.hollowhorizon.hollowengine.client.ui.UiAlign as Alignment
 import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
@@ -188,78 +186,6 @@ internal fun ColorSwatch(id: String, label: String, color: UiColor?, clearable: 
         if (clearable && color != null) InspectorIconButton(PartIcons.REMOVE, surfaceText("inherit"), "$id-clear") { change(null) }
     }
     if (expanded) ColorPicker(color ?: UiColor.White, { change(it) }, id = id, modifier = Modifier.size(100.percent))
-}
-
-@Composable
-internal fun ModifierFields(state: SceneEditorState, node: SceneObject, id: UUID, spec: UiStyleModifier): Boolean {
-    state.prefabDocument.revision
-    fun <T> set(prop: UiStyleProp<T>, value: T?) = state.ui.edits.change(node, id, spec.edited {
-        SceneStyleModifiers.write(this, prop, value)
-    })
-    fun <T> get(prop: UiStyleProp<T>) = SceneStyleModifiers.read(spec, prop)
-    when (spec) {
-        is UiOpacity -> NumberField((get(UiProps.Opacity) ?: 1f).toDouble(), "opacity-$id", min = 0.0,
-            max = 1.0, slider = true, step = 0.01) { set(UiProps.Opacity, it.toFloat()) }
-        is UiLayer -> NumberField((get(UiProps.Layer) ?: 0).toDouble(), "layer-$id", whole = true) {
-            set(UiProps.Layer, it.toInt())
-        }
-        is UiAlign -> {
-            for (horizontal in listOf(true, false)) {
-                val prop = if (horizontal) UiProps.AlignHorizontal else UiProps.AlignVertical
-                val value = get(prop) ?: Alignment.AUTO
-                val key = "$id-$horizontal"
-                var open by remember(key) { mutableStateOf(false) }
-                Row(tags = listOf("insp-input-row")) {
-                    Text(if (horizontal) "X" else "Y", tags = listOf("insp-label"))
-                    UiDropdown(key, surfaceText(value.name.lowercase()), open, { open = it },
-                        listOf(Alignment.AUTO, Alignment.START, Alignment.CENTER, Alignment.END, Alignment.STRETCH).map { item ->
-                            UiDropdownItem(surfaceText(item.name.lowercase()), mark = UiMenuParts.radio(value == item)) { set(prop, item) }
-                        })
-                }
-            }
-        }
-        is UiMargin, is UiPadding, is UiBorder -> {
-            val prop = when (spec) {
-                is UiMargin -> UiProps.Margin
-                is UiPadding -> UiProps.Padding
-                else -> UiProps.BorderWidth
-            }
-            val v = get(prop) ?: UiInsets.Zero
-            val values = listOf(v.left, v.top, v.right, v.bottom)
-
-            var separate by remember(id) { mutableStateOf(values.distinct().size > 1) }
-            val frame = state.ui.current
-            val referenceRect = if (spec is UiMargin) {
-                frame?.parentOf(node)?.content
-            } else frame?.layouts?.get(node.address)?.rect
-            ToggleRow(surfaceText("separate"), separate) { split ->
-                if (!split) set(prop, UiInsets.all(v.left))
-                separate = split
-            }
-            val labels = if (separate) listOf("left", "top", "right", "bottom") else listOf("all_sides")
-            for ((index, key) in labels.withIndex()) {
-                val reference = if (index % 2 == 0) referenceRect?.width else referenceRect?.height
-                LengthField(state, "$id-$index", surfaceText(key), values[index], null, reference, contentSizing = false) { next ->
-                    if (!separate) set(prop, next?.let(UiInsets::all))
-                    else {
-                        val all = values.toMutableList()
-                        all[index] = next ?: 0.px
-                        set(prop, UiInsets(all[0], all[1], all[2], all[3]))
-                    }
-                }
-            }
-            if (spec is UiBorder) {
-                if (get(UiProps.BorderRadius) != null) NumberField((get(UiProps.BorderRadius) ?: 0f).toDouble(), "$id-radius", surfaceText("radius"), min = 0.0) {
-                    set(UiProps.BorderRadius, it.toFloat())
-                }
-                ColorSwatch("$id-border", surfaceText("color"), (get(UiProps.BorderPaint) as? UiPaint.Color)?.color) {
-                    set(UiProps.BorderPaint, it?.let(UiPaint::Color))
-                }
-            }
-        }
-        else -> return false
-    }
-    return true
 }
 
 @Composable

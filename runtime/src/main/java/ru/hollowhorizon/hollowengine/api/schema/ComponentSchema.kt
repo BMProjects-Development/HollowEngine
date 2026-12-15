@@ -5,6 +5,7 @@ import kotlinx.serialization.serializer
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ContextualTagModule
 import java.lang.invoke.MethodHandles
 import java.lang.invoke.MethodType
+import kotlin.reflect.KType
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.typeOf
 
@@ -76,6 +77,7 @@ data class SchemaField(
     val codec: KSerializer<Any?>?,
     val animatable: Boolean,
     val annotations: List<Annotation> = emptyList(),
+    val declaredType: KType? = null,
 )
 
 class SchemaBuilder internal constructor() {
@@ -152,12 +154,12 @@ class ComponentSchema private constructor(
             return slot.schema ?: synchronized(slot) {
                 slot.schema ?: run {
                     val builder = SchemaBuilder().also(describe)
-                    val propAnnotations = runCatching {
-                        type.kotlin.memberProperties.associate { it.name to it.annotations }
+                    val properties = runCatching {
+                        type.kotlin.memberProperties.associateBy { it.name }
                     }.getOrDefault(emptyMap())
                     val enriched = builder.fields.map { field ->
-                        val anns = propAnnotations[field.name].orEmpty()
-                        if (anns.isEmpty()) field else field.copy(annotations = anns)
+                        val property = properties[field.name] ?: return@map field
+                        field.copy(annotations = property.annotations, declaredType = property.returnType)
                     }
                     ComponentSchema(
                         enriched,

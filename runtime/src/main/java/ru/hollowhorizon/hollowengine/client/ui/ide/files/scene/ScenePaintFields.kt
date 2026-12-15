@@ -1,8 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import androidx.compose.runtime.*
-import kotlinx.serialization.json.*
-import ru.hollowhorizon.hollowengine.client.ui.text.UiTextEffect
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
@@ -89,47 +87,6 @@ internal fun PaintFields(state: SceneEditorState, node: SceneObject, id: UUID, s
             ColorStops(state, id, stops) { set(UiPaint.RadialGradient(gradient.copy(stops = it))) }
         }
     }
-}
-
-@Composable
-internal fun TextEffectFields(id: UUID, spec: UiTextEffects, change: (UiTextEffects) -> Unit) {
-    val codec = UiTextEffect.serializer()
-    val json = ComponentJson.format
-    val choices = remember { ComponentJson.subclassDescriptors(codec.descriptor) }
-    val effects = SceneStyleModifiers.read(spec, UiProps.TextEffects).orEmpty()
-    val owner = ComponentJson.idOf(spec)
-    val animated = LocalAnimatedFields.current?.nested("textEffects")
-    fun set(next: List<UiTextEffect>) = change(spec.edited {
-        SceneStyleModifiers.write(this, UiProps.TextEffects, next)
-    })
-    for ((i, effect) in effects.withIndex()) {
-        val fields = json.encodeToJsonElement(codec, effect).jsonObject
-        val type = ComponentJson.discriminatorOf(fields)
-        val kind = choices.firstOrNull { it.serialName == type } ?: continue
-        key(i, type) {
-            var expanded by remember { mutableStateOf(true) }
-            CollapsibleSection(ComponentLabels.typeName(kind), expanded, "text-effect-$id-$i",
-                trailing = {
-                    InspectorIconButton(InspectorIcons.REMOVE, InspectorLang.remove, "remove-effect-$id-$i") {
-                        set(effects.toMutableList().apply { removeAt(i) })
-                    }
-                }, onToggle = { expanded = !expanded }) {
-                CompositionLocalProvider(LocalAnimatedFields provides animated?.nested(i.toString())) {
-                    AutoFields(owner, kind, fields, "/$id/textEffects/$i") { next ->
-                        val updated = json.decodeFromJsonElement(codec, ComponentJson.withDiscriminator(next, kind.serialName))
-                        set(effects.toMutableList().apply { set(i, updated) })
-                    }
-                }
-            }
-        }
-    }
-    var open by remember(id) { mutableStateOf(false) }
-    UiDropdown("add-effect-$id", InspectorLang.add, open, { open = it },
-        choices.filterNot(ComponentLabels::isHidden).sortedBy { ComponentLabels.typeName(it) }.map { kind ->
-            UiDropdownItem(ComponentLabels.typeName(kind)) {
-                set(effects + json.decodeFromJsonElement(codec, ComponentJson.defaultOfSubclass(kind)))
-            }
-        }, icon = InspectorIcons.ADD)
 }
 
 @Composable

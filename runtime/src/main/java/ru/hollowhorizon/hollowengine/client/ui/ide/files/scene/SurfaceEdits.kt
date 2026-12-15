@@ -106,7 +106,7 @@ internal class SurfaceEdits(private val state: SceneEditorState) {
         return visit(target)
     }
 
-    fun change(node: SceneObject, id: UUID, next: Any) {
+    fun change(node: SceneObject, id: UUID, next: Any, mergeKey: String? = "value") {
         val image = ui.current
         val offset = if (ui.mode == SurfaceMode.UI && ui.keep && (next is UiAnchor || next is UiPivot)) {
             val delta = image?.let { geometry(it, node)?.compensation(node, next, it) }
@@ -118,11 +118,12 @@ internal class SurfaceEdits(private val state: SceneEditorState) {
         } else null
         ui.warning = null
         val host = state.gizmoHost(node.address) ?: return
+        val key = mergeKey?.let { "surface:${node.address}:$id:$it" }
         if (offset == null) {
-            host.editComponent(node, id, next, "surface:$id")
+            host.editComponent(node, id, next, key)
         } else state.prefabDocument.history.transaction {
             val pose = SurfacePose(state, node)
-            host.editComponent(node, id, next, "surface:$id")
+            host.editComponent(node, id, next, key)
             pose.move(offset.x, offset.y)
         }
     }
