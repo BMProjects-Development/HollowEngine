@@ -17,6 +17,7 @@ uniform vec4 GradientStops;
 uniform vec4 GradientAlphas;
 uniform float OpaqueSource;
 uniform float AlphaMask;
+uniform float PremultipliedSource;
 
 in vec2 texCoord0;
 in vec4 vertexColor;
@@ -77,7 +78,7 @@ vec4 samplePremultiplied(vec2 uv) {
     if (OpaqueSource > 0.5) {
         return vec4(color.rgb, 1.0);
     }
-    color.rgb *= color.a;
+    if (PremultipliedSource < 0.5) color.rgb *= color.a;
     return color;
 }
 
@@ -85,15 +86,14 @@ vec4 unpremultiply(vec4 color) {
     if (OpaqueSource > 0.5) {
         return vec4(color.rgb, 1.0);
     }
-    if (color.a > 0.0001) {
-        color.rgb /= color.a;
-    }
-    return color;
+    return color.a > 0.0 ? vec4(color.rgb / color.a, color.a) : vec4(0.0);
 }
 
 vec4 sampleBlurred(vec2 uv) {
     if (BlurRadius <= 0.001) {
-        return unpremultiply(texture(Sampler0, clampSampleUv(uv)));
+        vec4 color = texture(Sampler0, clampSampleUv(uv));
+        if (OpaqueSource > 0.5) return vec4(color.rgb, 1.0);
+        return PremultipliedSource > 0.5 ? unpremultiply(color) : color;
     }
 
     vec2 direction = BlurDirection;
@@ -133,9 +133,6 @@ void main() {
     color.a *= roundedMask(texCoord0) * gradientMask(texCoord0);
     if (AlphaMask > 0.5) {
         color.rgb = vertexColor.rgb * ColorModulator.rgb;
-    }
-    if (color.a <= 0.001 && AlphaMask < 0.5) {
-        discard;
     }
     float luminance = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
     color.rgb = mix(color.rgb, vec3(luminance), clamp(Grayscale, 0.0, 1.0));

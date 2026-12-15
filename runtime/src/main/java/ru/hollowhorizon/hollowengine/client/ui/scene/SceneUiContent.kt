@@ -8,6 +8,9 @@ import net.minecraft.world.entity.Entity
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.panels.SceneUiImages
+import ru.hollowhorizon.hollowengine.client.ui.render.isSliced
+import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
 import ru.hollowhorizon.hollowengine.client.ui.text.UiFontResources
 import ru.hollowhorizon.hollowengine.client.ui.widgets.Button
@@ -29,7 +32,7 @@ internal fun SurfaceContent(
     placement: HudPlacementFrame,
 ) {
     val viewport = placement.rect ?: LocalUiViewport.current
-    var outer = Modifier.layer(layer).clip().opacity(placement.opacity)
+    var outer = Modifier.style("hollowengine:ui/styles/scene-ui.hss").layer(layer).clip().opacity(placement.opacity)
     outer = if (placement.rect == null) outer.size(100.percent, 100.percent)
     else outer.size(viewport.width.px, viewport.height.px)
         .position(viewport.x.px, viewport.y.px)
@@ -60,12 +63,12 @@ internal fun SurfaceContent(
         )
     }
     source.background?.let { inner = inner.background(it) }
-    Box(id, UiBoxMode.STACK, modifier = outer) {
+    Box(id, modifier = outer) {
         CompositionLocalProvider(
             LocalUiViewport provides UiRect(0f, 0f, width, height),
             LocalOverlayManager provides remember { OverlayManager() },
         ) {
-            Box(id = "$id/content", mode = UiBoxMode.STACK, modifier = inner.clip()) {
+            Box(id = "$id/content", modifier = inner.clip()) {
                 WidgetChildren(children)
                 OverlayHost()
             }
@@ -91,6 +94,16 @@ private fun WidgetContent(node: PresentedNode) {
     var modifier = node.pose?.let(frame.modifier::scenePose) ?: frame.modifier
     node.anchor?.let { modifier = modifier.anchor(it) }
     frame.scroll?.let { modifier = modifier.scrollable(it.vertical, it.horizontal) }
+    if (click != null && frame.widget is UiButton) {
+        modifier = modifier.onKeyInput { event ->
+            when (event.key) {
+                GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER, GLFW.GLFW_KEY_SPACE -> {
+                    if (!event.repeat) click()
+                    event.consume()
+                }
+            }
+        }
+    }
     if (click != null && frame.widget !is UiButton) {
         modifier = modifier.input(hoverable = true, clickable = true).onClick {
             if (it.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
@@ -100,7 +113,7 @@ private fun WidgetContent(node: PresentedNode) {
         }
     }
     when (val widget = frame.widget) {
-        is UiBox -> Box(id, widget.mode, tags, modifier) { WidgetChildren(node.children) }
+        is UiBox -> Box(id, tags, modifier) { WidgetChildren(node.children) }
         is UiRow -> Row(id, tags, modifier) { WidgetChildren(node.children) }
         is UiColumn -> Column(id, tags, modifier) { WidgetChildren(node.children) }
         is UiInlineFlow -> Layout(
@@ -112,10 +125,14 @@ private fun WidgetContent(node: PresentedNode) {
             if (widget.formatted) FormattedText(value, id, tags, modifier)
             else Text(value, id, tags, modifier)
         }
-        is UiImage -> Image(widget.texture, id, tags, modifier.imageFit(widget.fit))
+        is UiImage -> {
+            val slice = widget.slice
+            if (slice != null && widget.fit.isSliced) modifier = modifier.authoredProperty(UiProps.ImageSlice, slice)
+            Image(widget.texture.ifBlank { SceneUiImages.missing.toString() }, id, tags, modifier.imageFit(widget.fit))
+        }
         is UiButton -> Button(
             label = sceneText(widget.label, widget.translate),
-            id = id, tags = tags, modifier = modifier, enabled = click != null,
+            id = id, tags = tags + "scene-button", modifier = modifier, enabled = click != null,
         ) { click?.invoke() }
         is UiScriptPanel -> frame.panel?.Content(id, tags, modifier)
         is UiSceneView -> frame.viewport?.Content(id, tags, modifier)
@@ -127,15 +144,15 @@ internal class SceneViewportContent(private val instance: ClientUiSceneView?, pr
     @Composable
     fun Content(id: String, tags: List<String>, modifier: Modifier) {
         if (instance == null || view.source?.location.isNullOrBlank()) {
-            Box(id, UiBoxMode.STACK, tags, modifier)
+            Box(id, tags, modifier)
             return
         }
         val viewport = remember { SceneViewportState() }
         DisposableEffect(viewport) {
             onDispose { RenderSystem.recordRenderCall { viewport.close() } }
         }
-        Box(id, UiBoxMode.STACK, tags, modifier.drawBehind(key = this) {
-            viewport.drawScene(this, local = view) { instance.prepare(view) }
+        Box(id, tags, modifier.drawBehind(key = this) {
+            viewport.drawScene(this, local = view) { instance.prepare(view, aspect = viewport.viewportWidth / viewport.viewportHeight) }
         })
     }
 }
@@ -154,7 +171,7 @@ internal class ScriptPanelContent(
         val send = rememberUpdatedState(dispatch)
         val scope = remember(owner) { PanelScope(owner, send) }
         val input = modifier.input(hoverable = true).onEnter { scope.isHovered = true }.onExit { scope.isHovered = false }
-        Box(id, UiBoxMode.STACK, tags, input) {
+        Box(id, tags, input) {
             UiInputScope(id) {
                 key(definition) {
                     if (definition.rebuildEveryFrame) {

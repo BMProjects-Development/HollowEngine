@@ -20,6 +20,15 @@ internal object SceneAddressRewriter {
         return segments.asReversed()
     }
 
+    /** Visits only local references, leaving external owners and unknown payloads intact. */
+    fun remapLocal(tag: CompoundTag, transform: (SceneAddress) -> SceneAddress?) {
+        rewriteAddresses(tag) { addressTag, path, relative ->
+            val old = SceneAddress(path, relative = relative)
+            val next = transform(old)
+            if (next != null && next != old) setAddressTag(addressTag, next.path, next.relative)
+        }
+    }
+
     fun normalizeInternalAddresses(root: SceneObject, ops: List<PrefabOp>): List<PrefabOp> {
         val rootPrefix = root.address.path
         return ops.map { op ->

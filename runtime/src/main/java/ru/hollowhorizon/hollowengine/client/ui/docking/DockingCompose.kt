@@ -71,7 +71,6 @@ internal fun DockSpace(
                     DockSidePanel(DockSide.LEFT, state, tabBarActions, content)
                     Box(
                         id = "$id-root",
-                        mode = UiBoxMode.STACK,
                         tags = listOf(DockTags.Root),
                         modifier = Modifier.size(0.px, 100.percent).grow(1f).then(
                             if (state.root == null) {

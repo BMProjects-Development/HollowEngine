@@ -1,0 +1,7 @@
+{
+  "ui_panel.source": "Source UI",
+  "ui_panel.maxDistance": "Max distance",
+  "ui_panel.fadeStart": "Fade start",
+  "ui_panel.requireInView": "In camera view",
+  "ui_panel.requireLineOfSight": "Line of sight"
+}

@@ -208,7 +208,6 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
         Box(
             id = "anim-viewport-${file.path}",
             tags = listOf("ide-file-viewport"),
-            mode = UiBoxMode.STACK,
             modifier = Modifier.size(100.percent, 0.px).grow(1f).clip().onPlaced { rect ->
                     state.viewportRect = rect
                     viewer.viewport.viewportWidth = rect.width
@@ -703,15 +702,8 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String):
                             UiDropdownItem(
                                 "hollowengine.gui.rig_editor.attach".lang,
                                 mark = UiMenuParts.icon(PartIcons.ADD),
-                                children = choices.map { spec ->
-                                    UiDropdownItem(
-                                        componentLabel(spec),
-                                        mark = UiMenuParts.icon(componentIcon(spec)),
-                                    ) {
-                                        session.addComponent(path, spec)?.let { key ->
-                                            state.select(path, key)
-                                        }
-                                    }
+                                children = componentItems(choices) { spec ->
+                                    session.addComponent(path, spec)?.let { key -> state.select(path, key) }
                                 },
                             ),
                         )

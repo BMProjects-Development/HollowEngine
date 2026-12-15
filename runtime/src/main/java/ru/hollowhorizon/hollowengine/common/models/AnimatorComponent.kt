@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.models
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
@@ -18,6 +19,7 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.nodeRef
 import ru.hollowhorizon.hollowengine.common.scene.refAddress
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiCompatible
 
 /**
  * Binds a `.animator` asset to a [SceneObject], driving animation playback on one target model
@@ -30,6 +32,7 @@ import ru.hollowhorizon.hollowengine.common.scene.refAddress
 @EditorIcon("hollowengine:textures/gui/icons/files/animator.svg")
 @Runtime(SceneAnimator::class, LogicalSide.CLIENT)
 @Runtime(ServerSceneAnimator::class, LogicalSide.SERVER)
+@EditorCategory("hollowengine.gui.component_categories.animation")
 open class AnimatorComponent(
     @EditorAsset("animator")
     @EditorNotAnimated
@@ -38,7 +41,7 @@ open class AnimatorComponent(
     @EditorHidden
     @EditorNotAnimated
     var layers: List<AnimatorLayerSpec> = emptyList(),
-) : Component() {
+) : Component(), UiCompatible {
     @EditorDescription("hollowengine.component.hollowengine.animator.target.hint")
     @EditorNotAnimated
     var target: SceneObject? by nodeRef(target)

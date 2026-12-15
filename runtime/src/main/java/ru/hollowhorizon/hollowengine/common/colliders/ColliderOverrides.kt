@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.colliders
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import kotlinx.serialization.Serializable
 import net.minecraft.world.damagesource.DamageSource
 import net.minecraft.world.entity.Entity
@@ -16,7 +18,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.scene.Component
-import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
+import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 
 private const val LANG = "hollowengine.component.hollowengine.entity.colliders"
@@ -28,9 +30,11 @@ private const val RIG_LANG = "hollowengine.gui.rig_editor.collider"
  */
 @Registerable
 @RootOnly
-@RequiresCapability(Entity::class)
+@RequiresExtension(Entity::class)
 @Syncable
 @SerialName("hollowengine:entity/colliders")
+@EditorCategory("hollowengine.gui.component_categories.physics")
+@EditorIcon("hollowengine:textures/gui/icons/rig/colliders.svg")
 class CollidersComponent(
     @EditorDescription("$LANG.overrides.hint")
     @Persistent var overrides: Map<String, ColliderOverride> = emptyMap(),

@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.inspector
 
 import androidx.compose.runtime.*
 import kotlinx.serialization.json.*
+import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.ui.UiDefinitionRegistry
 import ru.hollowhorizon.hollowengine.common.ui.hud.EngineHudLayers
@@ -18,12 +19,24 @@ internal object HudLayersField : InspectorWidget {
             title = field.label.orEmpty(), expanded = expanded, id = "hud-layers/${field.path}",
             onToggle = { expanded = !expanded },
         ) {
+            var query by remember(field.path) { mutableStateOf("") }
+            TextField(query, id = "hud-search/${field.path}", placeholder = InspectorLang.search,
+                fontSize = 9f, tags = listOf("insp-input"), modifier = Modifier.size(100.percent),
+                onChange = { query = it })
             val ids = known.keys + UiDefinitionRegistry.allOverlays.map { it.id.toString() } + selected
-            for (id in ids) key(id) {
+            val matches = ids.mapNotNull { id ->
                 val label = known[id]?.let { "hollowengine.gui.hud_layers.${it.path}".lang } ?: id
-                ToggleRow(label, id in selected, help = id) { checked ->
-                    val updated = if (checked) selected + id else selected - id
-                    field.onChange(JsonArray(updated.map(::JsonPrimitive)))
+                if (id.contains(query, true) || label.contains(query, true)) id to label else null
+            }
+            if (matches.isEmpty()) Hint(InspectorLang.nothingFound)
+            key(query) {
+                Column(modifier = Modifier.size(100.percent).maxSize(height = 150.px).scrollable(horizontal = false)) {
+                    for ((id, label) in matches) key(id) {
+                        ToggleRow(label, id in selected, help = id) { checked ->
+                            val updated = if (checked) selected + id else selected - id
+                            field.onChange(JsonArray(updated.map(::JsonPrimitive)))
+                        }
+                    }
                 }
             }
         }

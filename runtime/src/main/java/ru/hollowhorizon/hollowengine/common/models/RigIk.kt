@@ -13,7 +13,8 @@ private const val LANG = "hollowengine.gui.rig_editor.ik"
 @AllowMultiple
 @Syncable
 @SerialName(IkChain.TYPE_ID)
-@WorldSpace
+@EditorCategory("hollowengine.gui.component_categories.animation")
+@EditorIcon("hollowengine:textures/gui/icons/rig/skeleton.svg")
 class IkChain(
     @EditorName("$LANG.bones")
     @EditorDescription("$LANG.bones.hint")

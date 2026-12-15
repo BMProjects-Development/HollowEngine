@@ -617,7 +617,6 @@ private fun DopeTransformLayer(
     val pointerX = host.currentPointerContentX
     Box(
         id = "timeline-dope-transform",
-        mode = UiBoxMode.STACK,
         modifier = Modifier.position(0.px, 0.px).size(width.px, height.coerceAtLeast(1f).px)
             .input(hoverable = true, clickable = true).onHover { event ->
                 host.move(event.localX)

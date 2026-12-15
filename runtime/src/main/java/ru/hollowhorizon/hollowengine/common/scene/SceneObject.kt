@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -104,7 +103,12 @@ class SceneObject internal constructor(
     fun hasSourceCycle(source: SceneSource): Boolean = hasPrefabSourceCycle(source)
 
     /** Links or clears an external [SceneSource] (`.prefab` or model asset) on this node. */
-    fun setSceneSource(source: SceneSource?) = updateSceneSource(source)
+    fun setSceneSource(source: SceneSource?) {
+        require(source?.isModelAsset != true || ComponentHierarchy.allowsModelSource(this)) {
+            "This branch does not allow model sources"
+        }
+        updateSceneSource(source)
+    }
 
     /** Reloads the currently linked [sceneSource] from disk/registry while retaining local overrides. */
     fun reloadSceneSource() {
@@ -204,7 +208,7 @@ class SceneObject internal constructor(
     fun create(name: String): SceneObject = scene.mutate {
         checkAttached()
         if (scene.extensionOrNull<ComponentLoad>() == null) {
-            UiHierarchy.childProblem(this)?.let { throw IllegalArgumentException(it) }
+            ComponentHierarchy.childProblem(this)?.let { throw IllegalArgumentException(it) }
         }
         requireUniqueName(children, name)
         scene.createObject(this, name, imported = false).also(::addChild)
@@ -214,7 +218,7 @@ class SceneObject internal constructor(
         checkAttached()
         val logical = if (isSynthetic) checkNotNull(parent) else this
         if (scene.extensionOrNull<ComponentLoad>() == null) {
-            UiHierarchy.childProblem(logical)?.let { throw IllegalArgumentException(it) }
+            ComponentHierarchy.childProblem(logical)?.let { throw IllegalArgumentException(it) }
         }
         requireUniqueName(logical.children, name)
         scene.createObject(this, name, imported = true).also(::addChild)
@@ -239,7 +243,7 @@ class SceneObject internal constructor(
         }
         requireUniqueName(newParent.children, name)
         if (scene.extensionOrNull<ComponentLoad>() == null) {
-            UiHierarchy.placementProblem(this, newParent)?.let { throw IllegalArgumentException(it) }
+            ComponentHierarchy.placementProblem(this, newParent)?.let { throw IllegalArgumentException(it) }
         }
         val previousRoot = placementRoot()
         checkNotNull(physicalParent).forgetChild(this)
@@ -320,7 +324,7 @@ class SceneObject internal constructor(
     override fun setComponentEnabled(id: UUID, enabled: Boolean) =
         componentSet.setEnabled(id, enabled)
     override fun detach(id: UUID): Boolean {
-        if (scene.extensionOrNull<ComponentLoad>() == null && UiHierarchy.removalProblem(this, id) != null) return false
+        if (scene.extensionOrNull<ComponentLoad>() == null && ComponentHierarchy.removalProblem(this, id) != null) return false
         return detachInternal(id, recordDefaultRemoval = true)
     }
 

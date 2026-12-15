@@ -105,6 +105,7 @@ inline fun <reified T> fieldCodec(): KSerializer<Any?> =
 /** Per-class metadata. No global class-keyed registry keeps unloaded addon classes alive. */
 class ComponentSchema private constructor(
     val fields: List<SchemaField>,
+    val annotations: List<Annotation>,
     retainComponent: Boolean,
     syncComponent: Boolean,
 ) {
@@ -160,6 +161,7 @@ class ComponentSchema private constructor(
                     }
                     ComponentSchema(
                         enriched,
+                        type.declaredAnnotations.filterNot { it is Metadata },
                         builder.persistent || CustomPersistence::class.java.isAssignableFrom(type),
                         builder.syncable,
                     )

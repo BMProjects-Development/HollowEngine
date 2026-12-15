@@ -18,7 +18,7 @@ class DockDropTargetTest {
 
         HollowUiSurface().use { surface ->
             surface.setContent {
-                Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 100.percent)) {
+                Box(modifier = Modifier.size(100.percent, 100.percent)) {
                     Box(
                         modifier = Modifier.size(100.percent, 100.percent).input(hoverable = true)
                             .then(DockDropZoneMarker(DockDropTarget.Pane(DockTarget(targetId))))
@@ -61,7 +61,7 @@ class DockDropTargetTest {
         val destination = DockDropTarget.Pane(DockTarget(assertNotNull(dock.root).id))
         HollowUiSurface().use { surface ->
             surface.setContent {
-                Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 100.percent)) {
+                Box(modifier = Modifier.size(100.percent, 100.percent)) {
                     Box(
                         modifier = Modifier.size(100.percent, 100.percent).input(hoverable = true)
                             .then(DockDropZoneMarker(destination))

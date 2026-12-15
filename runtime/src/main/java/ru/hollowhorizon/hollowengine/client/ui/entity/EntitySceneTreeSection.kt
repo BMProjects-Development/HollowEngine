@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.ui.inspector.TextRow
 import ru.hollowhorizon.hollowengine.client.ui.inspector.Vec3Row
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.scene.ComponentHierarchy
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -35,9 +36,11 @@ internal fun EntitySceneTreeSection(session: EntityEditorSession) {
         ) {
             Image(WorldObjectParts.nodeIcon(root), tags = listOf("ee-card-icon"))
             Text(EntityEditorLang.sceneTree, tags = listOf("ee-card-title"), modifier = Modifier.grow(1f))
-            InspectorIconButton(EntityEditorIcons.ADD, EntityEditorLang.addNode) {
-                session.addChildNode(selected)
-                expanded = true
+            if (ComponentHierarchy.childProblem(selected) == null) {
+                InspectorIconButton(EntityEditorIcons.ADD, EntityEditorLang.addNode) {
+                    session.addChildNode(selected)
+                    expanded = true
+                }
             }
             DisclosureArrow(expanded)
         }
@@ -55,7 +58,7 @@ internal fun EntitySceneTreeSection(session: EntityEditorSession) {
                 placeholder = "hollowengine.gui.ide.objects.scene_source_placeholder".lang,
                 clearTooltip = "hollowengine.gui.ide.objects.scene_source_clear".lang,
                 current = selected.sceneSource?.location.orEmpty(),
-                canUse = { path -> !selected.hasSourceCycle(SceneSource(path)) },
+                owner = selected,
             ) { next ->
                 session.setSceneSource(selected, next?.let(::SceneSource))
             }

@@ -77,7 +77,7 @@ class ComponentType<T : Component>(
     val rules: ComponentRules get() = ComponentRules.of(type.java)
 
     internal val syncCodec: ComponentCodec<T> by lazy {
-        ComponentCodec(id.toString(), schema.syncedFields, codec::createInstance)
+        ComponentCodec(id.toString(), schema.syncedFields, schema.annotations, codec::createInstance)
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -149,7 +149,7 @@ object ComponentRegistry : Registry<ComponentType<*>> by componentRegistryDelega
             id = id,
             type = type,
             schema = schema,
-            codec = ComponentCodec(id.toString(), schema.configuration, factory),
+            codec = ComponentCodec(id.toString(), schema.configuration, schema.annotations, factory),
             looseOnDeath = looseOnDeath,
             synced = synced ?: schema.syncable,
         )

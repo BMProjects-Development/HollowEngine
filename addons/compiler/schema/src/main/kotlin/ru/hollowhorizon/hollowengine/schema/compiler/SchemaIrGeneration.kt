@@ -257,7 +257,7 @@ private class AccessGenerator(
     fun generate(component: ComponentClass) {
         val (type, constructor, parameters, fields) = component
         for (schemaProp in fields) {
-            if (schemaProp.field.parent !== type) {
+            if (schemaProp.field.parent !== type && schemaProp.field.fileOrNull != null) {
                 schemaProp.field.visibility = DescriptorVisibilities.PROTECTED
             }
         }
@@ -419,7 +419,7 @@ private class AccessGenerator(
         for (schemaProp in fields) {
             if (schemaProp.isRef) continue
             val (property, field) = schemaProp
-            if (property == null) continue
+            if (property == null || property.fileOrNull == null) continue
             property.setter?.origin = IrDeclarationOrigin.DEFINED
             val getter = property.getter ?: continue
             if (field.type.isScalar() || field.type.classFqName?.asString() in collectionTypes) continue

@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.models
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import kotlinx.serialization.Serializable
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
@@ -116,6 +117,7 @@ sealed interface MeshSource : SchemaCopyable {
 @EditorName("hollowengine.gui.scene_mesh.name")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_cube.svg")
 @Runtime(ClientMesh::class, LogicalSide.CLIENT)
+@EditorCategory("hollowengine.gui.component_categories.geometry")
 open class Mesh(
     var source: MeshSource = MeshSource.Procedural(),
     @EditorName("hollowengine.gui.scene_mesh.material")

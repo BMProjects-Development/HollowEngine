@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
 import kotlinx.serialization.SerialName
-import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -17,7 +16,7 @@ internal object VfxBranch {
     internal val meshId = bindingId("mesh")
 
     fun requiresOwnNode(type: KClass<*>): Boolean =
-        type != Decal::class && VfxNodeSpec::class.java.isAssignableFrom(type.java)
+        VfxNodeSpec::class.java.isAssignableFrom(type.java) && !VfxAttachment::class.java.isAssignableFrom(type.java)
 
     fun drawsMesh(node: SceneObject, binding: UUID): Boolean = renderedMeshBinding(node) == binding
 
@@ -30,7 +29,7 @@ internal object VfxBranch {
         val components = node.components
         if (components[settingsId] is VfxNodeSpec) return settingsId
         return components.entries.firstOrNull { (_, value) ->
-            value is VfxNodeSpec && (value !is Decal || node.isTemplate)
+            value is VfxNodeSpec && (value !is VfxAttachment || node.isTemplate)
         }?.key
     }
 

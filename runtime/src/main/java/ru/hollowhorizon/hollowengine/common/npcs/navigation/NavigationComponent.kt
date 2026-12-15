@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.npcs.navigation
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import kotlinx.serialization.Serializable
 import net.minecraft.tags.EntityTypeTags
 import net.minecraft.world.entity.Entity
@@ -13,7 +14,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.scene.Component
-import ru.hollowhorizon.hollowengine.common.scene.RequiresCapability
+import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 import kotlin.math.floor
 import kotlin.math.min
@@ -26,10 +27,11 @@ private const val LANG = "hollowengine.component.hollowengine.entity.navigation"
  */
 @Registerable
 @RootOnly
-@RequiresCapability(Entity::class)
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:entity/navigation")
 @EditorIcon("hollowengine:textures/gui/icons/curve.svg")
 @EditorDescription("$LANG.hint")
+@EditorCategory("hollowengine.gui.component_categories.entities")
 class NavigationComponent(
     var path: PathSettings = PathSettings(),
     var jumps: JumpSettings = JumpSettings(),

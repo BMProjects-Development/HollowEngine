@@ -177,7 +177,7 @@ fun TimelineDock(keyboardActive: Boolean = true) {
     }
 
     CompositionLocalProvider(LocalTimelineRevision provides revision.value) {
-        Box(id = "ide-timeline-dock", mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 100.percent)) {
+        Box(id = "ide-timeline-dock", modifier = Modifier.size(100.percent, 100.percent)) {
             HollowTimelineEditor(
                 controller = controller,
                 refresh = refresh,
@@ -238,7 +238,7 @@ fun EmbeddedTimelineEditor(
 
     CompositionLocalProvider(LocalTimelineRevision provides revision.value) {
         Row(modifier = modifier) {
-            Box(mode = UiBoxMode.STACK, modifier = Modifier.size(0.px, 100.percent).grow(1f)) {
+            Box(modifier = Modifier.size(0.px, 100.percent).grow(1f)) {
                 HollowTimelineEditor(
                     controller = controller,
                     refresh = refresh,
@@ -270,7 +270,6 @@ private fun EmptyTimeline() {
     val hint = IdeTimelines.emptyHint
     Box(
         id = "ide-timeline-empty",
-        mode = UiBoxMode.STACK,
         modifier = Modifier.size(100.percent, 100.percent).background(TimelineColors.Background),
     ) {
         Column(

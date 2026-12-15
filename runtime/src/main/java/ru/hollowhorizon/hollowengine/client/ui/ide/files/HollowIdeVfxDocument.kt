@@ -9,7 +9,6 @@ import ru.hollowhorizon.hollowengine.client.history.UndoOwner
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.*
 
@@ -151,7 +150,7 @@ class HollowIdeVfxDocument private constructor(
     internal fun addGroupNode(parent: SceneAddress?, preferredName: String = "Group"): SceneAddress? {
         if (readOnly) return null
         val owner = parent?.let(::node) ?: root
-        if (UiHierarchy.childProblem(owner) != null) return null
+        if (ComponentHierarchy.childProblem(owner) != null) return null
         val beforePrefab = prefabDocument.prefab
         val created = try {
             prefabDocument.batch {
@@ -174,7 +173,7 @@ class HollowIdeVfxDocument private constructor(
     ): SceneAddress? {
         if (readOnly) return null
         val owner = parent?.let(::node) ?: root
-        if (!UiHierarchy.allowsWorldChildren(owner)) return null
+        if (!ComponentPath.of(owner).canCreateChild(spec.javaClass)) return null
         val beforePrefab = prefabDocument.prefab
         val created = try {
             prefabDocument.batch {

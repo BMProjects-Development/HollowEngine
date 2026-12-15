@@ -134,7 +134,6 @@ fun interface UiMeasurePolicy {
 
 data class UiBuiltInMeasurePolicy(
     val kind: UiBuiltInMeasurePolicyKind,
-    val boxMode: UiBoxMode = UiBoxMode.FREE,
 ) : UiMeasurePolicy {
     override fun UiMeasureScope.measure(
         measurables: List<UiMeasurable>,
@@ -151,9 +150,7 @@ object UiMeasurePolicies {
     /** Line-wrapping flow: spans/widgets fill each line and the remainder wraps to the next. */
     val InlineFlow = UiBuiltInMeasurePolicy(UiBuiltInMeasurePolicyKind.INLINE_FLOW)
 
-    fun box(mode: UiBoxMode = UiBoxMode.FREE): UiMeasurePolicy {
-        return UiBuiltInMeasurePolicy(UiBuiltInMeasurePolicyKind.BOX, mode)
-    }
+    val Box = UiBuiltInMeasurePolicy(UiBuiltInMeasurePolicyKind.BOX)
 }
 
 interface UiMeasurable {

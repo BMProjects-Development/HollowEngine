@@ -19,7 +19,6 @@ class ScrollbarPointerTest {
             surface.setContent {
                 Box(
                     id = "viewport",
-                    mode = UiBoxMode.STACK,
                     modifier = Modifier.size(100.px, 100.px).padding(10.px).then(scrollModifier(horizontal = false, state = scroll)),
                 ) {
                     Box(modifier = Modifier.size(60.px, 400.px))
@@ -55,7 +54,6 @@ class ScrollbarPointerTest {
             surface.setContent {
                 Box(
                     id = "viewport",
-                    mode = UiBoxMode.STACK,
                     tags = listOf("bar"),
                     modifier = Modifier.size(100.px, 100.px)
                         .style(compileHss(".bar { scrollbar: 4px; scrollbar-overlay: true; scrollbar-hover-thickness: 8px; }"))

@@ -9,6 +9,8 @@ abstract class Component : ComponentSpec {
     lateinit var owner: ComponentOwner
         private set
     val sceneObject: SceneObject? get() = if (::owner.isInitialized) owner as? SceneObject else null
+    internal fun idOn(candidate: ComponentOwner): UUID? =
+        if (::owner.isInitialized && owner === candidate) componentId else null
     lateinit var componentId: UUID
         private set
     val scene get() = owner.scene

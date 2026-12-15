@@ -125,7 +125,6 @@ private fun VideoPlaceholder(
 ) {
     Box(
         id = id,
-        mode = UiBoxMode.STACK,
         tags = tags + "video",
         modifier = Modifier.size(100.percent, 100.percent).background(VideoBackgroundColor).clip()
             .alignItems(UiAlign.CENTER, UiAlign.CENTER).then(extraModifier).then(modifier ?: Modifier),
@@ -241,7 +240,6 @@ private fun VideoBarSlider(
     fun fractionAt(event: UiEvent): Float = (event.localX / event.width.coerceAtLeast(1f)).coerceIn(0f, 1f)
 
     Box(
-        mode = UiBoxMode.STACK,
         tags = listOf("video-slider", tag),
         modifier = Modifier.size(100.percent, 12.px).cursor(UiCursorShape.HAND).onPlaced { bounds = it }
             .onPress { event ->

@@ -382,7 +382,6 @@ internal fun TimelineHeaders(
     ) {
         // Corner cell, level with the ruler so the rows below line up with the lanes.
         Box(
-            mode = UiBoxMode.STACK,
             tags = listOf("timeline-corner"),
             modifier = Modifier.size(width.px, TimelineRulerHeight.px),
         ) {
@@ -559,7 +558,6 @@ private fun TimelineHeaderRow(
     }
     Box(
         id = "header-${row.id}",
-        mode = UiBoxMode.STACK,
         tags = tags,
         modifier = Modifier.position(0.px, top.px).size(width.px, row.height.px).onClick { event ->
             if (event.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {

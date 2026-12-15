@@ -86,7 +86,7 @@ class UiScrollModifierInputTest {
         val frontScroll = UiScrollHandle()
         HollowUiSurface().use { surface ->
             surface.setContent {
-                Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.px, 100.px)) {
+                Box(modifier = Modifier.size(100.px, 100.px)) {
                     Box(
                         id = "back-scroll",
                         modifier = Modifier.size(100.px, 100.px).then(scrollModifier(state = backScroll)).layer(0),

@@ -38,6 +38,7 @@ private const val LANG = "hollowengine.gui.decal"
 @Syncable
 @EditorName("hollowengine.gui.rig_editor.kind_decal")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_decal.svg")
+@EditorCategory("hollowengine.gui.component_categories.effects")
 class Decal(
     @EditorName("$LANG.texture")
     @EditorDescription("$LANG.texture.hint")
@@ -77,7 +78,7 @@ class Decal(
     var emissive: Boolean = false,
     /** Per-particle size, rotation and color. Only used under a VFX emitter. */
     @EditorHidden override var particle: VfxAppearance = VfxAppearance(size = VfxVec3Value.all(1f)),
-) : VfxNodeSpec(), VfxParticleRendererSpec, Bounded {
+) : VfxNodeSpec(), VfxParticleRendererSpec, VfxAttachment, Bounded {
     override fun expressions() = opacity.sources() + color.sources() + particle.expressions()
 
     val isVideo: Boolean get() = VideoExtensions.any { texture.endsWith(it, ignoreCase = true) }

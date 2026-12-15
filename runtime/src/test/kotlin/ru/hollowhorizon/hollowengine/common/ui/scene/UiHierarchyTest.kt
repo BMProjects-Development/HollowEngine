@@ -8,11 +8,16 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.bytes
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentJson
 import ru.hollowhorizon.hollowengine.client.ui.inspector.withField
 import ru.hollowhorizon.hollowengine.client.ui.style.*
+import ru.hollowhorizon.hollowengine.client.ui.text.Bold
+import ru.hollowhorizon.hollowengine.client.ui.text.Wave
+import ru.hollowhorizon.hollowengine.client.ui.text.UiTextEffect
 import ru.hollowhorizon.hollowengine.common.animation.CurveKey
 import ru.hollowhorizon.hollowengine.common.animation.PropertyAnimationTrack
 import ru.hollowhorizon.hollowengine.common.animation.TrackCurve
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
+import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.io.ByteArrayOutputStream
 import java.util.*
@@ -20,6 +25,47 @@ import kotlin.test.*
 import ru.hollowhorizon.hollowengine.client.ui.UiAlign as Alignment
 
 class UiHierarchyTest : UiSceneFixture() {
+    private class Ordinary : Component()
+
+    @Test
+    fun `unmarked components stay on carriers while scripts and animation can also use widget nodes`() {
+        Scene(SceneContext.SERVER_DATA).use { scene ->
+            val carrier = scene.create("carrier")
+            carrier.attachLocal(Ordinary())
+            carrier.attach(UiSurface())
+            val node = carrier.create("widget")
+            assertFailsWith<IllegalArgumentException> { node.attachLocal(Ordinary()) }
+            node.attach(UiButton())
+            node.attachLocal(AnimatorComponent())
+            node.attachLocal(NodeScriptComponent())
+            node.attach(UiTextStyle())
+            assertFailsWith<IllegalArgumentException> { node.attachLocal(Ordinary()) }
+            assertFailsWith<IllegalArgumentException> { node.attachLocal(UiSurface()) }
+            assertTrue(ComponentHierarchy.diagnostics(carrier).isEmpty())
+        }
+    }
+
+    @Test
+    fun `modifiers inherit widget requirements and marker dependencies survive removal attempts`() {
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("root")
+            root.attach(UiSurface())
+            assertFailsWith<IllegalArgumentException> { root.attach(UiMarker()) }
+            val projection = root.attach(ScreenProjection())
+            val marker = root.addComponent<UiMarker>()
+            assertFalse(root.detach(projection))
+            root.setComponentEnabled(projection, false)
+            assertFalse(marker.isActive)
+            root.setComponentEnabled(projection, true)
+            assertTrue(marker.isActive)
+            val child = root.create("child")
+            val image = child.attach(UiImage())
+            assertFailsWith<IllegalArgumentException> { child.attach(UiTextStyle()) }
+            child.attach(UiOpacity())
+            assertFalse(child.detach(image))
+        }
+    }
+
     @Test
     fun `style registration produces real HollowUi patches without overriding absent fields`() {
         val size = UiSize()
@@ -74,6 +120,26 @@ class UiHierarchyTest : UiSceneFixture() {
     }
 
     @Test
+    fun `text effects and shadows keep their order and parameters through sync and style application`() {
+        val effects = listOf<UiTextEffect>(Wave(amplitude = 4f), Bold(weight = 0.1f))
+        val shadows = listOf(UiShadow(blur = 3f, color = UiColor.White), UiShadow(spread = 1f, inset = true))
+        val textStyle = UiTextEffects().apply { SceneStyleModifiers.write(this, UiProps.TextEffects, effects) }
+        val shadow = UiBoxShadow().apply { SceneStyleModifiers.write(this, UiProps.Shadows, shadows) }
+        Scene(SceneContext.SERVER).use { scene ->
+            val panel = scene.create("panel").apply { attach(UiSurface()) }
+            val text = panel.create("text").apply { attach(UiText("Title")) }
+            for (modifier in listOf(textStyle, shadow)) {
+                val data = requireNotNull(SceneComponentData.encode(modifier, enabled = true, syncOnly = true))
+                assertTrue(SceneComponentData.set(text, UUID.randomUUID(), data, syncOnly = true))
+            }
+            val patch = text.componentsOfType<UiStyleModifier>().map { SceneStyleModifiers.apply(it) }
+                .flattenModifiers().toStylePatch()
+            assertEquals(effects, patch[UiProps.TextEffects])
+            assertEquals(shadows, patch[UiProps.Shadows])
+        }
+    }
+
+    @Test
     fun `timeline drives generated nested fields on a detached copy`() {
         val size = UiSize()
         SceneStyleModifiers.write(size, UiProps.Width, UiLength.Px(4f))
@@ -113,7 +179,7 @@ class UiHierarchyTest : UiSceneFixture() {
             assertFalse(panel.detach(surface))
             assertFalse(group.detach(box))
             assertFalse(label.detach(text))
-            assertTrue(UiHierarchy.diagnostics(world).isEmpty())
+            assertTrue(ComponentHierarchy.diagnostics(world).isEmpty())
             val other = world.create("other")
             other.attach(UiSurface())
             group.reparent(other)
@@ -191,7 +257,7 @@ class UiHierarchyTest : UiSceneFixture() {
             Scene(context).use { scene ->
                 val root = scene.create("Restored")
                 ScenePrefab.read(bytes.inputStream()).applyTo(root)
-                assertTrue(UiHierarchy.diagnostics(root).isEmpty())
+                assertTrue(ComponentHierarchy.diagnostics(root).isEmpty())
                 val icon = requireNotNull(root.child("Icon"))
                 assertEquals(
                     width,
@@ -226,7 +292,7 @@ class UiHierarchyTest : UiSceneFixture() {
             val text = assertIs<UiText>(label.component(textId))
             assertFalse(text.isActive)
             assertTrue(label.componentEnabled(textId))
-            assertTrue(UiHierarchy.diagnostics(root).single().message.contains("Panel/Label"))
+            assertTrue(ComponentHierarchy.diagnostics(root).single().message.contains("Panel/Label"))
             assertTrue(ScenePrefab.capture(root).ops.filterIsInstance<PrefabOp.SetComponent>().any { it.id == textId })
             val surface = root.attach(UiSurface())
             assertTrue(text.isActive)

@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import ru.hollowhorizon.hollowengine.api.Registerable
 import java.lang.annotation.Inherited
 import kotlin.reflect.KClass
 
@@ -9,102 +8,130 @@ internal interface ComponentValidation {
     fun configurationProblem(node: SceneObject): String?
 }
 
-/** Components whose owner transform is expressed in world units. */
-@Inherited
-@Target(AnnotationTarget.CLASS)
-@Retention(AnnotationRetention.RUNTIME)
-annotation class WorldSpace
-
 /**
  * Allows attaching more than one instance of this component class to the same [ComponentOwner].
  * Without this annotation, at most one instance of the component class may exist on an owner.
  */
+@Inherited
 @Retention(AnnotationRetention.RUNTIME)
 @Target(AnnotationTarget.CLASS)
 annotation class AllowMultiple
 
 /** Restricts this component class to a root [SceneObject] (`parent == null`). */
+@Inherited
 @Retention(AnnotationRetention.RUNTIME)
 @Target(AnnotationTarget.CLASS)
 annotation class RootOnly
 
 /**
- * Requires the owning [ComponentOwner] or its [SceneContext] to provide all listed [capabilities].
- *
- * Capabilities assignable to [ComponentOwner] (for example [Scene], [SceneObject], [ComponentOwner])
- * are checked directly against the owner and default to `[SceneObject::class]` when omitted.
- * All other capabilities (such as `Entity`, `Player`, `BlockEntity`, `MinecraftServer`, or custom
- * interfaces) are resolved via [SceneContext.capability] when [SceneContext.enforcesCapabilities] is enabled.
+ * The owner itself provides its [ComponentOwner] types, defaulting to [SceneObject].
+ * Other extensions come from the scene or its host when [SceneContext.enforcesExtensions] is enabled.
  */
+@Inherited
 @Retention(AnnotationRetention.RUNTIME)
 @Target(AnnotationTarget.CLASS)
-annotation class RequiresCapability(vararg val capabilities: KClass<*>)
+annotation class RequiresExtension(vararg val extensions: KClass<*>)
 
-/** Requires the listed component types to already exist on the same [ComponentOwner] in editor menus. */
+/** Search the logical node tree. A [Scene] is a separate owner, not the parent of its roots. */
+enum class ComponentSearch { SELF, PARENT, ANCESTORS, SELF_AND_ANCESTORS }
+
+enum class ComponentMatch { ALL, ANY }
+
+/**
+ * Restricts descendant components to the listed types or their subtypes.
+ * An empty list makes a leaf. A subclass can replace its inherited policy.
+ */
+@Inherited
 @Retention(AnnotationRetention.RUNTIME)
 @Target(AnnotationTarget.CLASS)
-annotation class Requires(vararg val components: KClass<*>)
+annotation class AllowsChildren(vararg val components: KClass<*>)
+
+/** The other declared components in the search range must satisfy this group. Groups are cumulative. */
+@Repeatable
+@Retention(AnnotationRetention.RUNTIME)
+@Target(AnnotationTarget.CLASS)
+annotation class RequiresComponent(
+    vararg val components: KClass<out Component>,
+    val search: ComponentSearch = ComponentSearch.SELF,
+    val match: ComponentMatch = ComponentMatch.ALL,
+)
+
+/** Reject the combination if the other components in the search range satisfy this group. */
+@Repeatable
+@Retention(AnnotationRetention.RUNTIME)
+@Target(AnnotationTarget.CLASS)
+annotation class ExcludesComponent(
+    vararg val components: KClass<out Component>,
+    val search: ComponentSearch = ComponentSearch.SELF,
+    val match: ComponentMatch = ComponentMatch.ANY,
+)
+
+data class ComponentCondition(
+    val components: List<KClass<out Component>>,
+    val search: ComponentSearch,
+    val match: ComponentMatch,
+    val excluded: Boolean,
+) {
+    init {
+        require(components.isNotEmpty()) { "A component condition must name at least one type" }
+    }
+}
 
 /** Declarative attachment and editor-filtering rules resolved from a component class's annotations. */
 data class ComponentRules(
-    val ownerCapabilities: List<KClass<*>> = DEFAULT_OWNER_CAPABILITIES,
-    val contextCapabilities: List<KClass<*>> = emptyList(),
+    val ownerTypes: List<KClass<*>> = DEFAULT_OWNER_TYPES,
+    val extensions: List<KClass<*>> = emptyList(),
     val allowMultiple: Boolean = false,
     val rootOnly: Boolean = false,
-    val requires: List<KClass<*>> = emptyList(),
-    val worldSpace: Boolean = false,
+    val conditions: List<ComponentCondition> = emptyList(),
+    val allowedChildren: List<KClass<*>>? = null,
 ) {
     val isUnique: Boolean get() = !allowMultiple
 
     fun matchesHostType(hostType: Class<*>): Boolean =
-        contextCapabilities.all { it.java.isAssignableFrom(hostType) }
+        extensions.all { it.java.isAssignableFrom(hostType) }
 
     fun acceptsOwner(candidate: ComponentOwner): Boolean {
-        if (!ownerCapabilities.all { it.java.isInstance(candidate) }) return false
+        if (!ownerTypes.all { candidate.extensionOrNull(it) != null }) return false
         if (rootOnly && (candidate !is SceneObject || candidate.parent != null)) return false
-        if (contextCapabilities.isNotEmpty() && candidate.scene.context.enforcesCapabilities) {
-            if (!contextCapabilities.all { candidate.scene.extensionOrNull(it) != null }) return false
-        }
-        return true
+        return acceptsExtensions(candidate.scene)
     }
 
+    internal fun acceptsExtensions(scene: Scene): Boolean =
+        !scene.context.enforcesExtensions || extensions.all { scene.extensionOrNull(it) != null }
+
     fun acceptsPrefabOwner(candidate: SceneObject?): Boolean {
-        if (!ownerCapabilities.all { it.java.isAssignableFrom(SceneObject::class.java) }) return false
+        if (!ownerTypes.all { it.java.isAssignableFrom(SceneObject::class.java) }) return false
         if (rootOnly && candidate != null && candidate.parent != null) return false
         return true
     }
 
     companion object {
-        private val DEFAULT_OWNER_CAPABILITIES: List<KClass<*>> = listOf(SceneObject::class)
+        private val DEFAULT_OWNER_TYPES: List<KClass<*>> = listOf(SceneObject::class)
 
         private val cache = object : ClassValue<ComponentRules>() {
             override fun computeValue(type: Class<*>): ComponentRules {
-                val target = resolveAnnotatedClass(type)
-                val declared = target.getAnnotation(RequiresCapability::class.java)?.capabilities?.toList().orEmpty()
-                val (ownerCaps, contextCaps) = declared.partition {
-                    ComponentOwner::class.java.isAssignableFrom(it.java)
-                }
+                val declared = type.getAnnotation(RequiresExtension::class.java)?.extensions?.toList().orEmpty()
+                val (owners, extensions) = declared.partition { it.isOwnerType }
                 return ComponentRules(
-                    ownerCapabilities = ownerCaps.ifEmpty { DEFAULT_OWNER_CAPABILITIES },
-                    contextCapabilities = contextCaps,
-                    allowMultiple = target.isAnnotationPresent(AllowMultiple::class.java),
-                    rootOnly = target.isAnnotationPresent(RootOnly::class.java),
-                    requires = target.getAnnotation(Requires::class.java)?.components?.toList().orEmpty(),
-                    worldSpace = target.isAnnotationPresent(WorldSpace::class.java) ||
-                        Bounded::class.java.isAssignableFrom(type) || Renderable::class.java.isAssignableFrom(type),
+                    ownerTypes = owners.ifEmpty { DEFAULT_OWNER_TYPES },
+                    extensions = extensions,
+                    allowMultiple = type.isAnnotationPresent(AllowMultiple::class.java),
+                    rootOnly = type.isAnnotationPresent(RootOnly::class.java),
+                    allowedChildren = type.getAnnotation(AllowsChildren::class.java)?.components?.toList(),
+                    conditions = buildList {
+                        var current: Class<*>? = type
+                        while (current != null && current != Component::class.java && current != Any::class.java) {
+                            for (rule in current.getDeclaredAnnotationsByType(RequiresComponent::class.java)) {
+                                add(ComponentCondition(rule.components.toList(), rule.search, rule.match, excluded = false))
+                            }
+                            for (rule in current.getDeclaredAnnotationsByType(ExcludesComponent::class.java)) {
+                                add(ComponentCondition(rule.components.toList(), rule.search, rule.match, excluded = true))
+                            }
+                            current = current.superclass
+                        }
+                    },
                 )
-            }
-
-            private fun resolveAnnotatedClass(type: Class<*>): Class<*> {
-                if (!Component::class.java.isAssignableFrom(type) || type.isAnnotationPresent(Registerable::class.java)) {
-                    return type
-                }
-                var current: Class<*>? = type.superclass
-                while (current != null && current != Component::class.java && current != Any::class.java) {
-                    if (current.isAnnotationPresent(Registerable::class.java)) return current
-                    current = current.superclass
-                }
-                return type
             }
         }
 

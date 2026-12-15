@@ -28,6 +28,9 @@ data class UiRenderTarget(
     val logicalHeight: Float,
     val scale: Float,
     val transparent: Boolean = false,
+    val originX: Float = 0f,
+    val originY: Float = 0f,
+    val layerPixelLimit: Int = Int.MAX_VALUE,
 )
 
 internal data class RenderTargetState(

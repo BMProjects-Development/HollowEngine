@@ -1,5 +1,18 @@
 @import "hollowengine:ui/styles/theme.hss";
 
+.surface-tools {
+    padding: 3px 5px;
+    gap: 3px;
+    align-items: center;
+    background: $bg-window;
+}
+
+.surface-message {
+    padding: 4px 6px;
+    foreground: $text-strong;
+    font-size: $font-size;
+}
+
 .viewport-toolbar {
     padding: 2px;
     gap: 1px;
@@ -202,4 +215,19 @@
 
 .animator-blend-coordinates {
     gap: 6px;
+}
+
+.dropdown-button.surface-mode {
+    background: $bg-raised;
+    border: 1px $border;
+    border-radius: $radius;
+}
+.dropdown-button.surface-mode:hover { background: $button-hover; }
+
+.surface-text-edit {
+    padding: 4px 6px;
+    background: $bg-field;
+    foreground: $text-strong;
+    border-radius: $radius;
+    border: 1px $accent;
 }

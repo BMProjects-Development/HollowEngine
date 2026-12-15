@@ -91,7 +91,7 @@ fun NumberField(
             if (fits != roomy) roomy = fits
         },
     ) {
-        Box(mode = UiBoxMode.STACK, tags = listOf("number-field-frame")) {
+        Box(tags = listOf("number-field-frame")) {
             if (isSlider) Box(
                 tags = listOf("number-field-fill"),
                 modifier = Modifier.size((((shown - min) / (max - min)).coerceIn(0.0, 1.0) * 100).percent, 100.percent)

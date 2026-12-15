@@ -18,7 +18,6 @@ internal fun DetachedDockSpace(
     val selected = window.stack.selectedItem ?: return
     Box(
         id = window.id,
-        mode = UiBoxMode.STACK,
         tags = listOf(DockTags.Stack, "detached-dock-window"),
         modifier = Modifier.style("hollowengine:ui/styles/docking.hss").size(100.percent, 100.percent)
             .input(hoverable = true).then(DockDropZoneMarker(DockDropTarget.Pane(DockTarget(window.stack.id)))),
@@ -36,7 +35,7 @@ internal fun DetachedDockSpace(
                 onTearOff = onTearOff,
                 titleDrag = titleDrag,
             )
-            Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 0.px).grow(1f)) {
+            Box(modifier = Modifier.size(100.percent, 0.px).grow(1f)) {
                 DockSelectedContent(window.stack.id, selected, content, Modifier.size(100.percent, 100.percent))
                 if (incoming?.target != null) DockStackDropPreview(window.id)
             }

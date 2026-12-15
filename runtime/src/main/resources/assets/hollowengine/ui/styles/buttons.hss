@@ -8,23 +8,30 @@
  */
 .button {
     height: 22px;
-    padding: 0px 10px;
+    padding: 0px 9px;
     gap: 5px;
     align-items: center center;
     border-radius: $radius;
     background: $button;
     foreground: $text-strong;
-    shadow: inset 0px 1px 0px 0px $button-highlight;
+    border: 1px $button-border;
     text-overflow: dots;
     transition: background 100ms ease-out;
 }
 
 .button:hover {
     background: $button-hover;
+    border: 1px $border-strong;
+}
+
+.button:active {
+    background: $button-pressed;
+    border: 1px $accent;
 }
 
 .button.primary {
     background: $accent-fill;
+    border: 1px $accent;
     foreground: $white;
 }
 
@@ -32,7 +39,12 @@
     background: $accent-fill-hover;
 }
 
+.button.primary:active {
+    background: $accent-fill;
+}
+
 .button.danger {
+    border: 1px alpha($danger, 0.5);
     background: $danger-soft;
     foreground: $danger;
 }
@@ -41,17 +53,29 @@
     background: alpha($danger, 0.32);
 }
 
-/* One picked out of a few, like the current tool: the selection's fill inside a thin accent ring. */
-.button.active, .button.active:hover {
-    background: $bg-selected;
-    foreground: $white;
-    shadow: inset 0px 0px 0px 1px alpha($accent, 0.7);
+.button.danger:active {
+    background: alpha($danger, 0.12);
 }
 
-.button.disabled, .button.disabled:hover {
+/* One picked out of a few, like the current tool: the selection's fill inside a thin accent ring. */
+.button.active {
+    background: $bg-selected;
+    foreground: $white;
+    border: 1px $accent;
+}
+
+.button.active:hover {
+    background: $button-hover;
+}
+
+.button.active:active {
+    background: $button-pressed;
+}
+
+.button.disabled, .button.disabled:hover, .button.disabled:active {
     background: $bg-hover;
     foreground: $text-faint;
-    shadow: none;
+    border: 1px $border;
 }
 
 .button-label {

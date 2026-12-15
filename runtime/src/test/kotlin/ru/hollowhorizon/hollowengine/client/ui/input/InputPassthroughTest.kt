@@ -31,7 +31,7 @@ class InputPassthroughTest {
         val window = BoxNode(modifiers = listOf(Modifier.size(60.px, 60.px).background(UiColor(0f, 0f, 1f, 1f))))
         val space = BoxNode(
             id = "space",
-            measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK),
+            measurePolicy = UiMeasurePolicies.Box,
             modifiers = listOf(Modifier.size(UiLength.Fill, UiLength.Fill)),
         ).also { it.children.add(window) }
         val root = BoxNode(measurePolicy = UiMeasurePolicies.Column).also { it.children.add(space) }

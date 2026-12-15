@@ -204,6 +204,7 @@ class ModelSceneComponentsTest {
             assertSame(panelLifecycle, node.uiPanels().single())
             assertEquals(2f, (node.component(panelId) as UiPanel).width)
 
+            node.attach(Mesh(BuiltInMeshIds.CUBE))
             val extrusion = node.addComponent<MeshExtrusionSpec> { thickness = 0.05f }
             val extrusionId = extrusion.componentId
             val extrusionLifecycle = node.meshExtrusions().single()
@@ -217,6 +218,7 @@ class ModelSceneComponentsTest {
             val node = serverScene.create("server_holder")
             val panel = node.addComponent<UiPanel>()
             assertFalse(panel is Renderable)
+            node.attach(Mesh(BuiltInMeshIds.CUBE))
             val extrusion = node.addComponent<MeshExtrusionSpec>()
             assertFalse(extrusion is Renderable)
             val animId = node.attach(AnimatorComponent())

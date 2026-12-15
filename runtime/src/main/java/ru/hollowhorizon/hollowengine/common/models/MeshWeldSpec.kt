@@ -9,8 +9,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Component
-import ru.hollowhorizon.hollowengine.common.scene.WorldSpace
-import ru.hollowhorizon.hollowengine.common.scene.Requires
+import ru.hollowhorizon.hollowengine.common.scene.RequiresComponent
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 
 private const val LANG = "hollowengine.gui.rig_editor.weld"
@@ -22,11 +21,12 @@ private const val LANG = "hollowengine.gui.rig_editor.weld"
 @Registerable
 @AllowMultiple
 @Syncable
-@Requires(Mesh::class)
+@RequiresComponent(Mesh::class)
 @SerialName("hollowengine:rig/mesh_weld")
 @EditorName("hollowengine.gui.rig_editor.kind_mesh_weld")
 @Runtime(ClientMeshWeld::class, LogicalSide.CLIENT)
-@WorldSpace
+@EditorCategory("hollowengine.gui.component_categories.geometry")
+@EditorIcon("hollowengine:textures/gui/icons/link.svg")
 open class MeshWeldSpec(
     @EditorName("$LANG.bone")
     @EditorDescription("$LANG.bone.hint")

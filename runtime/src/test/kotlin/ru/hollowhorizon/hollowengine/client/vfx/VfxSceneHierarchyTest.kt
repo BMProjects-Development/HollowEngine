@@ -38,6 +38,34 @@ class VfxSceneHierarchyTest {
     }
 
     @Test
+    fun `emitter restrictions cover nested groups and check both attachment orders`() {
+        Scene(SceneContext.SERVER_DATA).use { scene ->
+            val root = scene.create("root")
+            val emitter = root.create("emitter")
+            val id = emitter.attach(VfxEmitterSpec())
+            emitter.attachLocal(ChildOf())
+            val group = emitter.create("group")
+            val plane = group.create("plane")
+            plane.attach(VfxPlaneSpec())
+            plane.attach(Mesh(BuiltInMeshIds.PLANE))
+            group.create("nested").attach(VfxEmitterSpec())
+            assertFailsWith<IllegalArgumentException> { plane.attachLocal(ChildOf()) }
+            assertFalse(SceneEdit.Source(plane.address, null, SceneSource("test:model.gltf")).applyTo(root))
+            val other = root.create("other")
+            val branch = other.create("branch")
+            branch.create("child").attachLocal(ChildOf())
+            assertFailsWith<IllegalArgumentException> { other.attach(VfxEmitterSpec()) }
+            assertFailsWith<IllegalArgumentException> { branch.reparent(group) }
+            assertSame(other, branch.parent)
+            emitter.setComponentEnabled(id, false)
+            assertFailsWith<IllegalArgumentException> { group.attachLocal(ChildOf()) }
+            assertTrue(emitter.detach(id))
+            branch.reparent(group)
+            assertSame(group, branch.parent)
+        }
+    }
+
+    @Test
     fun `standalone decals apply color and opacity once and ignore the particle appearance`() {
         Scene(ClientSceneContext()).use { scene ->
             val stamp = scene.create("stamp").addComponent<Decal> {

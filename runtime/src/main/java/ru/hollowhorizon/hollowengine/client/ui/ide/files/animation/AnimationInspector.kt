@@ -5,6 +5,8 @@ import ru.hollowhorizon.hollowengine.client.ui.Column
 import ru.hollowhorizon.hollowengine.client.ui.Row
 import ru.hollowhorizon.hollowengine.client.ui.ide.ChildOfKeepPoseActions
 import ru.hollowhorizon.hollowengine.client.ui.ide.PartIcons
+import ru.hollowhorizon.hollowengine.client.ui.ide.componentItems
+import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdown
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentIcon
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
@@ -208,17 +210,16 @@ private fun NodeComponentsSection(state: AnimationEditorState, path: List<String
             val choices = sceneComponentChoices(node, syncOnly = false)
             if (choices.isNotEmpty()) {
                 var attachExpanded by remember { mutableStateOf(false) }
-                CollapsibleSection(
-                    "hollowengine.gui.rig_editor.attach".lang,
+                UiDropdown(
+                    id = "animation-component-$path",
+                    label = "hollowengine.gui.rig_editor.attach".lang,
+                    icon = PartIcons.ADD,
                     expanded = attachExpanded,
-                    onToggle = { attachExpanded = !attachExpanded },
-                ) {
-                    choices.forEach { choice ->
-                        InspectorButton(componentLabel(choice)) {
-                            session.addComponent(path, choice)?.let { state.select(path, it) }
-                        }
-                    }
-                }
+                    onExpandedChange = { attachExpanded = it },
+                    items = componentItems(choices) { choice ->
+                        session.addComponent(path, choice)?.let { state.select(path, it) }
+                    },
+                )
             }
         }
     }

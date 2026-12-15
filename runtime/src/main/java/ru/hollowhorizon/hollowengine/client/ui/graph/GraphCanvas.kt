@@ -148,7 +148,6 @@ fun GraphCanvas(
 
     Box(
         id = id,
-        mode = UiBoxMode.STACK,
         tags = listOf("graph-canvas"),
         modifier = modifier
             .style(GraphStylesheet)
@@ -267,7 +266,6 @@ fun GraphCanvas(
         )
 
         Box(
-            mode = UiBoxMode.STACK,
             modifier = Modifier
                 .position(0.px, 0.px)
                 .size(100.percent, 100.percent)
@@ -313,7 +311,6 @@ private fun GraphMiniMap(items: List<GraphMiniMapItem>, onJumpTo: (Float, Float)
     )
 
     Box(
-        mode = UiBoxMode.STACK,
         tags = listOf("graph-minimap"),
         modifier = Modifier.size(MINIMAP_WIDTH.px, MINIMAP_HEIGHT.px),
     ) {

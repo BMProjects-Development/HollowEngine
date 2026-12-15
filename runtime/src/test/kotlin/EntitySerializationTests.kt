@@ -108,7 +108,7 @@ class EntitySerializationTests {
     }
 
     @Test
-    fun `component rules enforce default uniqueness, AllowMultiple, RootOnly, RequiresCapability, and editor-only Requires`() {
+    fun `component rules enforce owner and dependency checks while loading unordered data`() {
         registerTestDescriptors()
         ensureRegistered(noAiId, NoAi::class)
         ensureRegistered(meshId, Mesh::class)
@@ -126,7 +126,7 @@ class EntitySerializationTests {
             val root = scene.create("root")
             val child = root.create("child")
 
-            // @RequiresCapability(Scene::class)
+            // @RequiresExtension(Scene::class)
             assertFalse(root.accepts(SceneOnlyComponent("nope")))
             assertTrue(scene.accepts(SceneOnlyComponent("ok")))
 
@@ -149,13 +149,17 @@ class EntitySerializationTests {
             assertEquals(2, root.componentsOfType<RepeatableComponent>().size)
             assertTrue(root.canOfferInEditor(repeatableType))
 
-            // Offline SceneContext does not enforce external capabilities (@RequiresCapability(CustomHostCapability::class))
+            // Offline SceneContext does not enforce external capabilities (@RequiresExtension(CustomHostCapability::class))
             assertTrue(root.accepts(HostCapabilityComponent("offline")))
 
-            // @Requires(Mesh::class) in editor vs arbitrary-order NBT deserialization
             assertFalse(child.canOfferInEditor(extrusionType))
-            child.attach(Mesh())
+            assertThrows<IllegalArgumentException> { child.attach(MeshExtrusionSpec()) }
+            val mesh = child.attach(Mesh())
             assertTrue(child.canOfferInEditor(extrusionType))
+            val extrusion = child.attach(MeshExtrusionSpec())
+            assertFalse(child.detach(mesh))
+            assertTrue(child.detach(extrusion))
+            assertTrue(child.detach(mesh))
 
             val extrusionFirstId = UUID.fromString("00000000-0000-0000-0000-000000000001")
             val meshSecondId = UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff")
@@ -214,12 +218,12 @@ private class LooseComponent(var value: String = "") : Component()
 @SchemaType
 private class RepeatableComponent(var value: String = "") : Component()
 
-@RequiresCapability(Scene::class)
+@RequiresExtension(Scene::class)
 @SchemaType
 private class SceneOnlyComponent(var value: String = "") : Component()
 
 private object CustomHostCapability
 
-@RequiresCapability(CustomHostCapability::class)
+@RequiresExtension(CustomHostCapability::class)
 @SchemaType
 private class HostCapabilityComponent(var value: String = "") : Component()

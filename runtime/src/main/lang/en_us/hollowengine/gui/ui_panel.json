@@ -6,8 +6,10 @@
   "offset": "Offset",
   "rotation": "Rotation",
   "scale": "Scale",
-  "width": "Width (in blocks)",
+  "width": "Width",
+  "width.hint": "Panel width in blocks.",
   "interactive": "Clickable",
-  "reach": "Reach (in blocks)",
+  "reach": "Reach",
+  "reach.hint": "Maximum distance in blocks for interacting with the panel.",
   "emissive": "Glows"
 }

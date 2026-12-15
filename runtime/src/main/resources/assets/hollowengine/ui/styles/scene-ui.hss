@@ -1,0 +1,11 @@
+@import "hollowengine:ui/styles/buttons.hss";
+
+.button.scene-button.disabled, .button.scene-button.disabled:hover, .button.scene-button.disabled:active {
+    border: 1px $button-border;
+    background: $button;
+    foreground: $text-strong;
+}
+
+.scene-button .button-label {
+    text-shadow: none;
+}

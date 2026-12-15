@@ -1,6 +1,10 @@
 package ru.hollowhorizon.hollowengine.client.ui.scene
 
 import net.minecraft.resources.ResourceLocation
+import org.joml.Quaternionf
+import org.joml.Vector3f
+import ru.hollowhorizon.hollowengine.common.utils.math.*
+import kotlin.math.*
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
@@ -55,6 +59,7 @@ internal class ClientUiSceneView : UiSceneView() {
         frame: Long = TickHandler.renderFrame,
         ticks: Long = TickHandler.currentFrame.toLong(),
         partialTick: Float = TickHandler.partialTick,
+        aspect: Float = 1f,
     ): SceneObject? {
         if (!isActive) return null
         val asset = source ?: return null
@@ -66,11 +71,32 @@ internal class ClientUiSceneView : UiSceneView() {
                 fillAnimationVariables(it, null, partialTick, ticks)
             }
         }
-        val eye = view.cameraPosition
+        val eye = view.cameraEye(target, aspect)
         target.scene.vfxEffects?.updateOffscreen(
             Vec3(eye.x.toDouble(), eye.y.toDouble(), eye.z.toDouble()), ticks + partialTick, partialTick,
         )
         preparedFrame = frame
         return target
     }
+}
+
+/** Keep the orbit center stable across animation frames. A new mount or changed hierarchy refits it. */
+private class ViewBounds(root: SceneObject) {
+    var bounds: Bounds3f? = null
+    init {
+        root.scene.onChanged.register { if (it is SceneChangedEvent.Hierarchy) bounds = null }
+    }
+}
+
+internal fun UiSceneView.cameraEye(root: SceneObject?, aspect: Float): Vec3f {
+    if (!autoFrame || root == null) return cameraPosition
+    val cache = root.scene.extension { ViewBounds(root) }
+    val bounds = cache.bounds ?: root.calculateBounds()?.also { cache.bounds = it } ?: return cameraPosition
+    val rotation = eulerRotationXyz(cameraRotation)
+    val halfAngle = fov.coerceIn(1f, 179f) * PI.toFloat() / 360f
+    val limitingAngle = atan(tan(halfAngle) * aspect.coerceIn(0.01f, 1f))
+    val distance = bounds.size.length().coerceAtLeast(0.1f) * 0.5f / sin(limitingAngle)
+    val offset = Quaternionf(rotation.x, rotation.y, rotation.z, rotation.w)
+        .transform(cameraPosition.x, cameraPosition.y, cameraPosition.z + distance, Vector3f())
+    return bounds.center + Vec3f(offset.x, offset.y, offset.z)
 }

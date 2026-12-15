@@ -34,6 +34,7 @@ import ru.hollowhorizon.hollowengine.common.files.writeProjectFile
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
+import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriver
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
@@ -332,6 +333,15 @@ internal class SceneAnimationHost(
         ) { evalContext }
     }
 
+    /** UI gestures edit the evaluated value, including when a key returns to the authored default. */
+    fun inspectorSpec(node: SceneObject, id: UUID, base: Any): Any {
+        val active = session?.takeIf { it.isRecording && document?.readOnly == false } ?: return base
+        if (base !is UiWidgetModifier && base !is UiWidget && base !is UiSurface && base !is UiProjection && base !is UiMarker)
+            return base
+        val path = PrefabOpEditor.relativePath(prefabDocument.root, node)
+        return active.shownSpec(AnimationComponentKey(path, id), base)
+    }
+
     fun drivenValue(node: SceneObject, componentId: UUID, fieldPath: String): VfxDrivenValue? {
         val activeSession = session ?: return null
         val baseSpec = node.component(componentId) ?: return null
@@ -352,13 +362,14 @@ internal class SceneAnimationHost(
      */
     fun recordSpecEditIfRecording(node: SceneObject, componentId: UUID, afterSpec: Any): SpecRecordResult {
         val activeSession = session ?: return SpecRecordResult.ApplyToPrefab(afterSpec)
-        if (!activeSession.isRecording) return SpecRecordResult.ApplyToPrefab(afterSpec)
+        if (!activeSession.isRecording || document?.readOnly == true) return SpecRecordResult.ApplyToPrefab(afterSpec)
         val beforeSpec = node.component(componentId) ?: return SpecRecordResult.ApplyToPrefab(afterSpec)
-        val changed = ComponentFields.changed(beforeSpec, afterSpec)
+        val shown = inspectorSpec(node, componentId, beforeSpec)
+        val changed = ComponentFields.changed(shown, afterSpec)
         if (changed.isEmpty()) return SpecRecordResult.HandledByAnimation
         val animatable = ComponentFields.animatable(beforeSpec).mapTo(HashSet()) { it.name }
         val (animChanges, staticChanges) = changed.partition { it in animatable }
-        if (animChanges.isEmpty()) return SpecRecordResult.ApplyToPrefab(afterSpec)
+        if (animChanges.isEmpty() && shown === beforeSpec) return SpecRecordResult.ApplyToPrefab(afterSpec)
 
         val path = PrefabOpEditor.relativePath(prefabDocument.root, node)
         val key = AnimationComponentKey(path, componentId)

@@ -1,0 +1,354 @@
+package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
+
+import androidx.compose.runtime.*
+import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.layout.*
+import ru.hollowhorizon.hollowengine.client.ui.widgets.DoubleClickTracker
+import ru.hollowhorizon.hollowengine.client.ui.widgets.TextFieldState
+import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.ui.scene.*
+import ru.hollowhorizon.hollowengine.client.ui.scene.SceneUiHost
+import kotlin.math.*
+
+internal enum class SurfaceMode { WORLD, UI, RESULT }
+
+internal data class SurfaceView(val size: SurfaceResolution, val scale: Float, val x: Float, val y: Float) {
+    val rect get() = UiRect(x, y, size.width * scale, size.height * scale)
+    fun local(px: Float, py: Float) = UiVec3((px - x) / scale, (py - y) / scale)
+    fun visibleWindow(bounds: UiRect) = UiRect(-x / scale, -y / scale, bounds.width / scale, bounds.height / scale)
+    fun canvas(point: UiVec3) = UiVec3(x + point.x * scale, y + point.y * scale)
+}
+
+internal class EditorSurfaceFrame(
+    val frame: HollowUiFrame,
+    val view: SurfaceView,
+    val layouts: Map<SceneAddress, UiLayoutNode>,
+    val parent: UiLayoutNode?,
+) {
+    fun parentOf(node: SceneObject): UiLayoutNode? = layouts[node.parent?.address] ?: parent
+
+    fun pick(point: UiVec3): SceneAddress? {
+        val x = point.x
+        val y = point.y
+        if (x < 0 || y < 0 || x >= view.size.width || y >= view.size.height) return null
+        val addresses = layouts.entries.associate { it.value.node to it.key }
+        return UiHitTester().findTopmost(frame.root, null, frame.layout, x, y, includePassive = true) { node, item ->
+            addresses[node]?.takeIf { item.inputContains(x, y) }
+        }
+    }
+}
+
+/** Only preview nodes are mounted. All edits and selections use the corresponding authored address. */
+internal class SceneUiWorkspace(private val state: SceneEditorState) {
+    var mode by mutableStateOf(SurfaceMode.WORLD)
+        private set
+    var surfaces by mutableStateOf(emptyList<SceneAddress>())
+        private set
+    var address by mutableStateOf<SceneAddress?>(null)
+        private set
+    var current by mutableStateOf<EditorSurfaceFrame?>(null)
+        private set
+    var viewport = UiRect.Zero
+    var scaling by mutableStateOf(false)
+    var orbit by mutableStateOf(false)
+    var checker by mutableStateOf(true)
+    var snapping by mutableStateOf(true)
+    var keep by mutableStateOf(false)
+    var targeting by mutableStateOf(false)
+    var warning by mutableStateOf<String?>(null)
+    var manual by mutableStateOf<SurfaceResolution?>(null)
+    var viewportSize by mutableStateOf(false)
+    var pan = UiVec3.Zero
+    private val zoomSpring = SpringZoom(1f, 0.05f, 64f, ModelZoomPerNotch)
+    private var zoomOrigin = UiVec3.Zero
+    var zoom: Float
+        get() = zoomSpring.value
+        set(value) = zoomSpring.snapTo(value)
+    val hoverRadius = SpringFloat(3f)
+    var bounds = UiRect.Zero
+    var pointer = UiVec3(Float.NaN, Float.NaN)
+    private var revision = -1
+    private var widgets = emptyList<Pair<SceneAddress, SceneObject>>()
+    private var indexedRoot: SceneObject? = null
+    private var host: SceneUiHost? = null
+    val runtime get() = host?.runtime
+    val edits = SurfaceEdits(state)
+    private val clicks = DoubleClickTracker()
+    var textEdit by mutableStateOf<TextFieldState?>(null)
+        private set
+    private var editing: SceneAddress? = null
+
+    fun finishText(commit: Boolean) {
+        val draft = textEdit ?: return
+        val node = editing?.let(state.vfxDocument::node)
+        textEdit = null
+        editing = null
+        if (!commit || node == null || state.prefabDocument.readOnly) return
+        val widget = node.componentOfType<UiWidget>() ?: return
+        val current = state.animations.inspectorSpec(node, widget.componentId, widget)
+        val next = when (current) {
+            is UiText -> current.edited { text = draft.text }
+            is UiButton -> current.edited { label = draft.text }
+            else -> return
+        }
+        edits.change(node, widget.componentId, next)
+    }
+
+    private fun beginText(address: SceneAddress): Boolean {
+        val node = state.vfxDocument.node(address) ?: return false
+        val widget = node.componentOfType<UiWidget>() ?: return false
+        val value = when (val shown = state.animations.inspectorSpec(node, widget.componentId, widget)) {
+            is UiText -> shown.text
+            is UiButton -> shown.label
+            else -> return false
+        }
+        editing = address
+        textEdit = TextFieldState(initialText = value, multiline = widget is UiText).also { it.selectAll() }
+        return true
+    }
+
+    var gesture: SurfaceGesture? = null
+        private set
+    private var panning: UiVec3? = null
+
+    fun fit() {
+        pan = UiVec3.Zero
+        zoom = 1f
+    }
+
+    fun actual() {
+        val scale = current?.view?.scale ?: return
+        pan = UiVec3.Zero
+        zoom /= scale
+    }
+
+    fun focusSelected() {
+        val frame = current ?: return
+        val rect = frame.layouts[state.selectedAddress]?.shownRect() ?: return
+        if (rect.width <= 0f || rect.height <= 0f) return
+        val ratio = min(bounds.width / rect.width, bounds.height / rect.height)
+        val scale = min(max(frame.view.scale, 1f), ratio * 0.75f)
+        zoom *= scale / frame.view.scale
+        pan = UiVec3((frame.view.size.width * 0.5f - rect.x - rect.width * 0.5f) * scale,
+            (frame.view.size.height * 0.5f - rect.y - rect.height * 0.5f) * scale)
+    }
+
+    fun switch(next: SurfaceMode, surface: SceneAddress? = address) {
+        if (next == mode && surface == address) return
+        finishText(true)
+        state.gizmo.settle()
+        cancel()
+        if (mode == SurfaceMode.RESULT) state.preview.invalidateSource()
+        host?.close()
+        host = null
+        current = null
+        indexedRoot = null
+        widgets = emptyList()
+        warning = null
+        if (address != surface) {
+            fit()
+            address = surface
+        }
+        mode = next
+    }
+
+    fun select(next: SceneAddress?): Boolean {
+        val node = next?.let(state.vfxDocument::node) ?: state.root
+        if (targeting) {
+            targeting = false
+            edits.retarget(node)
+            return true
+        }
+        if (next != state.selectedAddress) {
+            finishText(true)
+            cancel()
+            orbit = false
+        }
+        val surface = UiHierarchy.surfaceOf(node) ?: node.componentOfType<UiProjection>(true)?.resolveSurface()?.sceneObject
+        if (surface != null) switch(mode, surface.address)
+        return false
+    }
+
+    private fun refreshSources() {
+        val index = surfaces.indexOf(address)
+        surfaces = buildList {
+            fun visit(node: SceneObject) {
+                if (node.componentOfType<UiSurface>(true) != null ||
+                    node === state.root && node.componentOfType<UiWidget>(true) != null
+                ) add(node.address)
+                else node.children.forEach(::visit)
+            }
+            visit(state.root)
+        }
+        if (address !in surfaces) {
+            val nearest = surfaces.getOrNull(index.coerceAtMost(surfaces.lastIndex).coerceAtLeast(0))
+            switch(if (nearest == null) SurfaceMode.WORLD else mode, nearest)
+        }
+    }
+
+    fun update(time: Long) {
+        if (revision != state.prefabDocument.revision) {
+            revision = state.prefabDocument.revision
+            indexedRoot = null
+            refreshSources()
+        }
+        if (mode == SurfaceMode.WORLD || bounds.width < 1f || bounds.height < 1f) return
+        val editor = address?.let(state.vfxDocument::node)
+        val root = address?.let(state.preview::node)
+        val carrier = if (root?.componentOfType<UiWidget>(true) != null) root.parent else root
+        val source = carrier?.componentOfType<UiSurface>()
+        if (editor == null || root == null || source == null) {
+            cancel()
+            current = null
+            return
+        }
+        val available = viewport.takeIf { it.width >= 1 && it.height >= 1 } ?: bounds
+        val window = SurfaceResolution(available.width.roundToInt(), available.height.roundToInt())
+        val size = manual ?: source.resolution?.takeIf { !viewportSize && it.valid() } ?: window
+        if (!size.valid()) return
+        val fitScale = min(bounds.width / size.width, bounds.height / size.height)
+        val before = zoom
+        zoomSpring.advance(time)
+        hoverRadius.advance(time)
+        if (before != zoom) {
+            val delta = fitScale * (zoom - before)
+            pan = UiVec3(pan.x - (zoomOrigin.x - size.width / 2f) * delta,
+                pan.y - (zoomOrigin.y - size.height / 2f) * delta)
+        }
+        val scale = fitScale * zoom
+        val view = SurfaceView(size, scale, (bounds.width - size.width * scale) / 2 + pan.x,
+            (bounds.height - size.height * scale) / 2 + pan.y)
+        val preview = host ?: SceneUiHost().also { host = it }
+        val interactive = mode == SurfaceMode.RESULT
+        val mount = preview.show("editor", source, interactive = interactive)
+        val mouse = if (interactive) view.local(pointer.x, pointer.y) else UiVec3(Float.NaN, Float.NaN)
+        val frame = preview.frame(size.width.toFloat(), size.height.toFloat(), mouse.x, mouse.y, time)
+        if (indexedRoot !== root) {
+            indexedRoot = root
+            widgets = buildList {
+                fun visit(node: SceneObject, path: SceneAddress) {
+                    add(path to node)
+                    for (child in node.children) visit(child, path.child(child.name))
+                }
+                visit(root, editor.address)
+            }
+        }
+        val layouts = buildMap {
+            for ((path, display) in widgets) mount.layoutOf(frame, display)?.let { put(path, it) }
+        }
+        current = EditorSurfaceFrame(frame, view, layouts, mount.layoutOf(frame, carrier))
+        if (gesture?.let { it.address !in layouts || !it.valid() } == true) cancel()
+    }
+
+    fun handleAt(image: EditorSurfaceFrame, point: UiVec3, handles: List<SurfaceKnob>): SurfaceHandle? {
+        if (targeting) return null
+        return handles.minByOrNull {
+            hypot(it.point.x - point.x, it.point.y - point.y)
+        }?.takeIf {
+            hypot(it.point.x - point.x, it.point.y - point.y) * image.view.scale < 5f
+        }?.kind
+    }
+
+    fun pick(image: EditorSurfaceFrame, point: UiVec3): SceneAddress? {
+        val selected = state.selectedAddress
+        val size = image.view.size
+        val outside = point.x < 0f || point.y < 0f || point.x >= size.width || point.y >= size.height
+        if (!targeting && outside && image.layouts[selected]?.inputContains(point.x, point.y) == true) return selected
+        return image.pick(point)
+    }
+
+    fun press(event: UiEvent) {
+        finishText(true)
+        val image = current ?: return
+        val point = image.view.local(event.localX, event.localY)
+        if (mode == SurfaceMode.RESULT) {
+            runtime?.mouseClicked(point.x, point.y, event.button, event.modifiers)
+        } else if (event.button != 0) {
+            zoomSpring.snapTo(zoom)
+            panning = pan
+        } else {
+            zoomSpring.snapTo(zoom)
+            warning = null
+            val handle = handleAt(image, point, edits.handles(image))
+            val hit = if (handle != null) state.selectedAddress else pick(image, point)
+            if (hit == null || !targeting && image.layouts[hit] === image.parent) {
+                state.clearSelection()
+                return
+            }
+            val pick = targeting
+            if (pick || hit != state.selectedAddress) {
+                var parent = state.vfxDocument.node(hit)?.parent
+                while (parent != null) {
+                    state.revealNode(parent.address.takeUnless { parent === state.root })
+                    parent = parent.parent
+                }
+                state.selectNode(hit)
+            }
+            if (!pick && !state.prefabDocument.readOnly) {
+                if (handle == null && clicks.isDoubleClick(hit) && beginText(hit)) return
+                gesture = edits.begin(image, hit, point, handle ?: if (orbit) SurfaceHandle.ORBIT else SurfaceHandle.MOVE)
+                if (gesture != null) state.beginGesture()
+            }
+        }
+    }
+
+    fun drag(event: UiEvent) {
+        clicks.reset()
+        val view = current?.view ?: return
+        val point = view.local(event.localX, event.localY)
+        if (mode == SurfaceMode.RESULT) {
+            runtime?.mouseDragged(point.x, point.y, event.button, event.deltaX / view.scale,
+                event.deltaY / view.scale, event.modifiers)
+        } else panning?.let { pan = UiVec3(it.x + event.dragTotalX, it.y + event.dragTotalY) }
+            ?: gesture?.drag(event.dragTotalX, event.dragTotalY, event.isAltDown() || event.isCtrlDown(), event.isShiftDown())
+    }
+
+    fun release(event: UiEvent) {
+        current?.view?.local(event.localX, event.localY)?.let {
+            if (mode == SurfaceMode.RESULT) runtime?.mouseReleased(it.x, it.y, event.button, event.modifiers)
+        }
+        panning = null
+        gesture?.let {
+            gesture = null
+            if (it.valid()) state.endGesture() else state.prefabDocument.history.rollback()
+        }
+    }
+
+    fun scroll(event: UiEvent) {
+        val view = current?.view ?: return
+        val point = view.local(event.localX, event.localY)
+        if (mode == SurfaceMode.RESULT) {
+            runtime?.mouseScrolled(point.x, point.y, event.rawScrollX, event.rawScrollY, event.modifiers)
+        } else if (orbit && gesture == null) {
+            val node = state.selectedAddress?.let(state.vfxDocument::node) ?: return
+            val camera = node.componentOfType<UiSceneView>() ?: return
+            edits.change(node, camera.componentId, camera.edited { fov = (fov + event.scrollY * 2f).coerceIn(1f, 179f) })
+        } else if (gesture == null && panning == null) {
+            zoomOrigin = point
+            zoomSpring.scroll(event.scrollY)
+        }
+    }
+
+    fun cancel(): Boolean {
+        val active = gesture != null || panning != null || targeting || textEdit != null
+        clicks.reset()
+        finishText(false)
+        panning = null
+        targeting = false
+        if (gesture != null) {
+            gesture = null
+            state.prefabDocument.history.rollback()
+        }
+        runtime?.cancelPointerInput()
+        return active
+    }
+
+    fun close() {
+        cancel()
+        host?.close()
+        host = null
+        current = null
+        widgets = emptyList()
+        indexedRoot = null
+    }
+}

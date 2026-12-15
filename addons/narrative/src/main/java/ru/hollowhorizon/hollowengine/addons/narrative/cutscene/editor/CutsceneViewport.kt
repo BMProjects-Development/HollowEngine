@@ -100,7 +100,6 @@ internal fun CutsceneViewport(
         Box(
             id = "${file.id}-camera-viewport",
             tags = listOf("cutscene-camera-viewport"),
-            mode = UiBoxMode.STACK,
             modifier = Modifier.size(100.percent, 0.px).grow(1f).worldCameraPreview {
                     input.pollFlight(window, ready && inputActive && keyMenu == null && !modesOpen)
                     val frame = session.previewFrame
@@ -150,7 +149,6 @@ internal fun CutsceneViewport(
 @Composable
 internal fun CutscenePreviewMessage(message: String) {
     Box(
-        mode = UiBoxMode.STACK,
         modifier = Modifier.size(100.percent, 100.percent).style(STYLE).inputTransparent(),
     ) {
         Text(

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.asset
 
+import ru.hollowhorizon.hollowengine.client.ui.widgets.DoubleClickTracker
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -19,7 +20,7 @@ internal fun AssetGrid(
     entries: List<AssetGridEntry>,
     state: LazyListState,
     selectedEntryKey: String?,
-    clicks: AssetClickTracker,
+    clicks: DoubleClickTracker,
     onSelect: (AssetGridEntry) -> Unit,
     onOpen: (AssetGridEntry) -> Unit,
     onContext: (AssetGridEntry, Float, Float) -> Unit,
@@ -205,21 +206,7 @@ internal val AssetGridEntry.entryKey: String
 
 internal data class AssetContextMenu(val entry: AssetGridEntry, val x: Float, val y: Float)
 
-internal class AssetClickTracker {
-    private var lastKey = ""
-    private var lastClickAt = 0L
-
-    fun isDoubleClick(key: String): Boolean {
-        val now = System.currentTimeMillis()
-        val doubleClick = key == lastKey && now - lastClickAt <= DoubleClickMillis
-        lastKey = if (doubleClick) "" else key
-        lastClickAt = now
-        return doubleClick
-    }
-}
-
 private const val TileWidth = 70f
 private const val TileHeight = 86f
 private const val GridGap = 5f
 private const val GridOverscanRows = 2
-private const val DoubleClickMillis = 350L

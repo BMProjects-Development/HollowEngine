@@ -34,6 +34,8 @@ fun CollapsibleSection(
     id: String? = null,
     icon: String? = null,
     trailing: HollowUiContent? = null,
+    iconTint: UiColor? = null,
+    collapsible: Boolean = true,
     onToggle: () -> Unit,
     content: HollowUiContent,
 ) {
@@ -42,17 +44,17 @@ fun CollapsibleSection(
             id = id?.let { "$it-head" },
             tags = listOf("insp-section-head"),
             attributes = mapOf("expanded" to expanded.toString()),
-            modifier = Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND).onClick { event ->
+            modifier = if (!collapsible) Modifier else Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND).onClick { event ->
                     if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) onToggle()
                     event.consume()
                 },
         ) {
-            icon?.let { Image(it, tags = listOf("insp-section-icon")) }
+            icon?.let { Image(it, tags = listOf("insp-section-icon"), modifier = iconTint?.let { tint -> Modifier.tint(tint) } ?: Modifier) }
             Text(title, tags = listOf("insp-section-title"))
             trailing?.invoke()
-            DisclosureArrow(expanded)
+            if (collapsible) DisclosureArrow(expanded)
         }
-        if (expanded) Column(tags = listOf("insp-section-body"), content = content)
+        if (collapsible && expanded) Column(tags = listOf("insp-section-body"), content = content)
     }
 }
 

@@ -594,7 +594,6 @@ fun EditableTextField(
     Box(
         id = id,
         tags = listOf("text-field", "editable-text-field") + tags,
-        mode = UiBoxMode.STACK,
         attributes = attributes,
         modifier = Modifier.focus().input(hoverable = true, clickable = true, draggable = true)
             .cursor(UiCursorShape.TEXT).whitespace(UiWhitespace.PRESERVE).fontSize(fontSize)
@@ -690,7 +689,6 @@ fun EditableTextField(
             if (multiline) base.position(gutterWidth.px, 0.px) else base.align(UiAlign.START, UiAlign.CENTER)
         }
         Box(
-            mode = UiBoxMode.STACK,
             modifier = contentModifier,
         ) {
             if (text.isEmpty() && placeholder.isNotEmpty()) {
@@ -983,7 +981,6 @@ private fun InlayHint(
                     is UiInlayContent.Label -> Text(part.text, tags = InlayLabelTags)
                     is UiInlayContent.Icon -> Image(part.source, tags = InlayIconTags)
                     is UiInlayContent.Swatch -> Box(
-                        mode = UiBoxMode.STACK,
                         tags = InlaySwatchTags,
                         modifier = Modifier.checkerboard(3f).clip(true),
                     ) {

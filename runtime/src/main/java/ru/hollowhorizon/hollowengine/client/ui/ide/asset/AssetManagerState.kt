@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.asset
 
+import ru.hollowhorizon.hollowengine.client.ui.widgets.DoubleClickTracker
 import androidx.compose.runtime.*
 import net.minecraft.server.packs.resources.ResourceManager
 import ru.hollowhorizon.hollowengine.client.ui.LazyListState
@@ -25,8 +26,8 @@ internal class AssetManagerState {
     var contextMenu by mutableStateOf<AssetContextMenu?>(null)
     var recipeFilter by mutableStateOf(AssetRecipeFilter.ALL)
     var recipeFilterExpanded by mutableStateOf(false)
-    val treeClicks = AssetClickTracker()
-    val gridClicks = AssetClickTracker()
+    val treeClicks = DoubleClickTracker()
+    val gridClicks = DoubleClickTracker()
     val treeFilter = UiTreeFilterState("asset-tree-filter")
     val gridFilter = UiTreeFilterState("asset-grid-filter")
 

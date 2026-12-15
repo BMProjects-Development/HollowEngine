@@ -165,7 +165,6 @@ fun ViewAxes(turn: OrbitCameraTurn, modifier: Modifier = Modifier) {
     val ends = axisEnds(camera)
     Box(
         id = "view-axes",
-        mode = UiBoxMode.STACK,
         modifier = modifier.size(Size.px, Size.px).input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
             .tooltipOnHover(viewHint).onHover { event -> hovered = endAt(ends, event.localX, event.localY)?.axis }
             .onExit { hovered = null }.onClick { event ->
@@ -192,7 +191,6 @@ fun ViewAxes(turn: OrbitCameraTurn, modifier: Modifier = Modifier) {
         ends.forEach { end ->
             val label = end.label ?: return@forEach
             Box(
-                mode = UiBoxMode.STACK,
                 modifier = Modifier.position((end.x - LabelHalf).px, (end.y - LabelHalf).px)
                     .size((LabelHalf * 2f).px, (LabelHalf * 2f).px).inputTransparent(),
             ) {

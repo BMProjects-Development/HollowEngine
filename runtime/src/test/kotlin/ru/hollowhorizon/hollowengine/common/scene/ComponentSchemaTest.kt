@@ -34,7 +34,7 @@ class ComponentSchemaTest {
     @Registerable
     @Serializable
     @AllowMultiple
-    @RequiresCapability(ComponentOwner::class)
+    @RequiresExtension(ComponentOwner::class)
     @SerialName("test:schema_behavior")
     data class Behavior(
         @Syncable @SerialName("weight") var factor: Float = 0f,
@@ -46,7 +46,7 @@ class ComponentSchemaTest {
 
     @Registerable
     @AllowMultiple
-    @RequiresCapability(ComponentOwner::class)
+    @RequiresExtension(ComponentOwner::class)
     @SerialName("test:live_behavior")
     class LiveBehavior : Component() {
         @Syncable @SerialName("weight") var factor = 0f

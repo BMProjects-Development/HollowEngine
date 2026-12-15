@@ -21,9 +21,14 @@ internal interface ComponentDataUpgrade {
 class ComponentCodec<T : Any>(
     serialName: String,
     val fields: List<SchemaField>,
-    private val create: (() -> T)? = null,
+    classAnnotations: List<Annotation>,
+    private val create: (() -> T)?,
 ) : KSerializer<T> {
+    constructor(serialName: String, fields: List<SchemaField>, create: (() -> T)? = null) :
+        this(serialName, fields, emptyList(), create)
+
     override val descriptor = buildClassSerialDescriptor(serialName) {
+        annotations = classAnnotations
         for (field in fields) {
             element(field.key, checkNotNull(field.codec).descriptor, annotations = field.annotations, isOptional = true)
         }
@@ -80,7 +85,7 @@ class ComponentCodec<T : Any>(
         operator fun <T : Any> invoke(type: Class<T>): ComponentCodec<T> {
             val schema = ComponentSchema.forClass(type)
             val ctor = type.getDeclaredConstructor().apply { isAccessible = true }
-            return ComponentCodec(type.name, schema.configuration) { ctor.newInstance() }
+            return ComponentCodec(type.name, schema.configuration, schema.annotations) { ctor.newInstance() }
         }
     }
 }

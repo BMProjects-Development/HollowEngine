@@ -41,7 +41,6 @@ fun ColorPicker(
         modifier = Modifier.size(ColorPickerWidth.px, 154.px).gap(4.px).then(modifier ?: Modifier),
     ) {
         Box(
-            mode = UiBoxMode.STACK,
             tags = listOf("color-picker-saturation-value"),
             modifier = Modifier.size(100.percent, 112.px)
                 .background(HsvColor(hsv.hue, 1f, 1f, 1f).toUiColor())
@@ -81,7 +80,6 @@ fun ColorPicker(
         }
 
         Box(
-            mode = UiBoxMode.STACK,
             tags = listOf("color-picker-hue"),
             modifier = Modifier.size(100.percent, 14.px)
                 .background(90f, HueStops)
@@ -102,7 +100,6 @@ fun ColorPicker(
         if (showAlpha) {
             Row(modifier = Modifier.size(100.percent, 20.px).alignItems(vertical = UiAlign.CENTER)) {
                 Box(
-                    mode = UiBoxMode.STACK,
                     tags = listOf("color-picker-preview"),
                     modifier = Modifier.size(18.px, 18.px)
                         .checkerboard(4f)
@@ -113,7 +110,6 @@ fun ColorPicker(
                     Box(modifier = Modifier.size(100.percent, 100.percent).background(hsv.toUiColor()))
                 }
                 Box(
-                    mode = UiBoxMode.STACK,
                     tags = listOf("color-picker-alpha"),
                     modifier = Modifier.size(0.px, 14.px).grow(1f)
                         .margin(6.px, 0.px, 0.px, 0.px)

@@ -7,12 +7,6 @@ import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.client.ui.UiLength.*
 
 @Serializable
-enum class UiBoxMode {
-    FREE,
-    STACK
-}
-
-@Serializable
 enum class UiAlign {
     AUTO,
     START,

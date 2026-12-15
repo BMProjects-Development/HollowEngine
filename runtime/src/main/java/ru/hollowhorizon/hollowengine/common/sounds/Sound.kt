@@ -6,7 +6,6 @@ import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Component
-import ru.hollowhorizon.hollowengine.common.scene.WorldSpace
 
 private const val LANG = "hollowengine.gui.sound_attachment"
 
@@ -20,7 +19,7 @@ private const val LANG = "hollowengine.gui.sound_attachment"
 @SerialName("hollowengine:rig/sound")
 @EditorName("hollowengine.gui.rig_editor.kind_sound")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_sound.svg")
-@WorldSpace
+@EditorCategory("hollowengine.gui.component_categories.effects")
 class Sound(
     @EditorName("$LANG.source")
     @EditorWidget(EditorWidgets.SOUND_SOURCE)

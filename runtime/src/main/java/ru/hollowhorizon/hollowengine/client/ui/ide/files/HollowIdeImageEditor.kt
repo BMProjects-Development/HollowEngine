@@ -193,7 +193,6 @@ internal fun HollowIdeImageEditor(
                 },
             )
             Box(
-                mode = UiBoxMode.STACK,
                 tags = listOf("image-editor-canvas-content"),
                 modifier = stageModifier,
             ) {
@@ -332,7 +331,6 @@ private fun ToolButton(
 @Composable
 private fun RecentColor(color: UiColor, onClick: () -> Unit) {
     Box(
-        mode = UiBoxMode.STACK,
         tags = listOf("image-editor-recent-color"),
         modifier = Modifier.size(24.px, 24.px).checkerboard(4f).cursor(UiCursorShape.HAND)
             .border(1.px, PaletteBorderColor, 3f).borderRadius(3f).clip(true)

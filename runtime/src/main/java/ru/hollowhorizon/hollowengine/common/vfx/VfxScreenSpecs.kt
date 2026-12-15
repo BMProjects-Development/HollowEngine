@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
@@ -19,6 +20,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 @EditorName("hollowengine.gui.vfx.node_post_effect")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_post_effect.svg")
 @SerialName("hollowengine:vfx/post_effect")
+@EditorCategory("hollowengine.gui.component_categories.environment")
 class VfxPostEffectSpec(
     /**
      * `namespace:path` of `assets/namespace/shaders/core/path.json`, or the location of a post effect
@@ -42,6 +44,7 @@ class VfxPostEffectSpec(
 @EditorName("hollowengine.gui.vfx.node_camera_shake")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_camera_shake.svg")
 @SerialName("hollowengine:vfx/camera_shake")
+@EditorCategory("hollowengine.gui.component_categories.environment")
 class VfxCameraShakeSpec(
     var strength: VfxValue = VfxValue.ONE,
     /** Shakes per second. */
@@ -61,6 +64,7 @@ class VfxCameraShakeSpec(
 @EditorName("hollowengine.gui.vfx.node_sky")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_sky.svg")
 @SerialName("hollowengine:vfx/sky")
+@EditorCategory("hollowengine.gui.component_categories.environment")
 class VfxSkySpec(
     /** `namespace:path` of `assets/namespace/shaders/core/path.json`. */
     var shader: String = "hollowengine:vfx/sky/shockwave",

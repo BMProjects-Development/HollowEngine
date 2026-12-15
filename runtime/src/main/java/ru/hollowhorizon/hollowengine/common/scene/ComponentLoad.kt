@@ -24,10 +24,10 @@ internal class ComponentLoad {
     private val sections = linkedMapOf<Component, CompoundTag>()
 
     private val placements = linkedSetOf<SceneObject>()
-    private val scopes = linkedSetOf<SceneObject>()
+    private val scopes = linkedMapOf<ComponentOwner, Boolean>()
 
-    fun scopeChanged(node: SceneObject) {
-        scopes.add(node)
+    fun scopeChanged(owner: ComponentOwner, recursive: Boolean) {
+        scopes[owner] = recursive || scopes[owner] == true
     }
 
     fun restoreWorld(root: SceneObject) {
@@ -67,10 +67,10 @@ internal class ComponentLoad {
                     entry.owner.refreshChildrenActivity(failures)
                 }
             }
-            for (node in scopes) {
-                if (!node.isRemoved && generateSequence(node.parent) { it.parent }.none { it in scopes }) {
-                    node.refreshComponentScope(failures)
-                }
+            for ((owner, recursive) in scopes) {
+                if (owner.isRemoved) continue
+                if (owner is SceneObject && generateSequence(owner.parent) { it.parent }.any { scopes[it] == true }) continue
+                owner.refreshComponentScope(failures, recursive)
             }
             failures.throwIfAny()
         }

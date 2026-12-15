@@ -34,6 +34,7 @@ abstract class UiSceneFixture {
                 UiBox::class, UiRow::class, UiColumn::class, UiSceneView::class, UiInlineFlow::class, UiImage::class,
                 UiText::class, UiButton::class, UiScriptPanel::class, UiAction::class, UiAnchor::class,
                 UiTextStyle::class, UiSize::class, UiLayer::class, UiMargin::class, UiPadding::class,
+                UiBoxShadow::class, UiCorners::class, UiTextEffects::class,
                 UiBackground::class, UiBorder::class, UiOpacity::class, UiStyle::class, UiAlign::class,
                 UiScroll::class, UiFocus::class, UiInput::class, UiInputTransparent::class,
                 UiPivot::class, UiClip::class, UiFilter::class, UiGap::class,

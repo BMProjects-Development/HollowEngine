@@ -11,7 +11,6 @@ import net.minecraft.client.renderer.RenderType
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.joml.Vector3f
-import org.joml.Vector4f
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
@@ -26,7 +25,9 @@ import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.sounds.sounds
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.render.canvasPixelSize
 import ru.hollowhorizon.hollowengine.client.ui.render.withOwnRenderTarget
+import ru.hollowhorizon.hollowengine.client.ui.scene.cameraEye
 import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
 import ru.hollowhorizon.hollowengine.common.models.modelSource
@@ -40,8 +41,6 @@ import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import kotlin.math.hypot
-import kotlin.math.roundToInt
 
 /**
  * Shared offscreen 3D viewport renderer for scenes, VFX, models, and animations: renders a scene
@@ -73,7 +72,7 @@ internal class SceneViewportRenderer {
         stack: PoseStack,
         local: UiSceneView? = null,
     ) {
-        val size = pixelSize(rect, stack) ?: return
+        val size = canvasPixelSize(rect, stack, MAX_SIZE) ?: return
         if (local == null) viewport.tickAutoRotate()
 
         withOwnRenderTarget {
@@ -87,7 +86,8 @@ internal class SceneViewportRenderer {
             offscreen.bindWrite(true)
 
             RenderSystem.depthFunc(GL33.GL_LEQUAL)
-            val view = local?.viewMatrix() ?: viewport.viewMatrix(shake)
+            val view = local?.viewMatrix(local.cameraEye(sceneRoot, rect.width / rect.height))
+                ?: viewport.viewMatrix(shake)
             val projection = if (local == null) viewport.perspective(size.first.toFloat(), size.second.toFloat())
             else viewport.perspective(size.first.toFloat(), size.second.toFloat(), local.fov)
             RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN)
@@ -263,24 +263,6 @@ internal class SceneViewportRenderer {
         target?.destroyBuffers()
         target = null
         texture = 0
-    }
-
-    private fun pixelSize(rect: UiRect, stack: PoseStack): Pair<Int, Int>? {
-        val toClip =
-            Matrix4f(RenderSystem.getProjectionMatrix()).mul(RenderSystem.getModelViewMatrix()).mul(stack.last().pose())
-        val from = toClip.transform(Vector4f(0f, 0f, 0f, 1f))
-        val viewport = IntArray(4).also { GL33.glGetIntegerv(GL33.GL_VIEWPORT, it) }
-        fun edge(x: Float, y: Float): Int {
-            val to = toClip.transform(Vector4f(x, y, 0f, 1f))
-            val dx = (to.x / to.w - from.x / from.w) * viewport[2]
-            val dy = (to.y / to.w - from.y / from.w) * viewport[3]
-            val pixels = hypot(dx, dy) * 0.5f
-            return if (pixels.isFinite()) pixels.roundToInt() else 0
-        }
-        val width = edge(rect.width, 0f)
-        val height = edge(0f, rect.height)
-        if (width < 2 || height < 2) return null
-        return width.coerceAtMost(MAX_SIZE) to height.coerceAtMost(MAX_SIZE)
     }
 
     private fun targetOf(width: Int, height: Int): TextureTarget {

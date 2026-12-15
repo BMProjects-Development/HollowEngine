@@ -129,7 +129,7 @@ class SceneUiPresentation internal constructor(
             fun visit(node: SceneObject): PresentedNode? {
                 if (!node.isActive || !node.isVisible) return null
                 val widget = node.componentOfType<UiWidget>() ?: return null
-                if (!UiHierarchy.permitsActivation(node, widget)) return null
+                if (!ComponentHierarchy.permitsActivation(node, widget)) return null
                 stale.remove(node)
                 val view = nodes.getOrPut(node) {
                     moved.add(node)
@@ -194,6 +194,7 @@ class SceneUiPresentation internal constructor(
         for ((key, component) in node.components) {
             if (!node.componentEnabled(key)) continue
             when (component) {
+                is UiInputTransparent -> modifier = modifier.inputTransparent()
                 is UiStyleModifier -> modifier = SceneStyleModifiers.apply(component.cloneConfig(), modifier)
                 is UiStyle -> tags = component.tags.toList()
                 is UiFilter -> effects.add(component.cloneConfig())
@@ -224,7 +225,7 @@ class SceneUiPresentation internal constructor(
             val style = filters.entries.fold(modifier) { base, (backdrop, chain) ->
                 if (backdrop) base.backdropFilter(*chain.toTypedArray()) else base.filter(*chain.toTypedArray())
             }
-            val content = if (copy is UiImage && texture != null) UiImage(texture, copy.fit) else copy
+            val content = if (copy is UiImage && texture != null) UiImage(texture, copy.fit, copy.slice) else copy
             WidgetFrame(content, tags, style, scroll, click, panel, viewport)
         }
         if (inputs.dynamic) images[node] = inputs else images.remove(node)

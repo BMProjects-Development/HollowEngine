@@ -101,7 +101,6 @@ internal fun StoryGraphPreview(context: HollowIdePreviewContext) {
     PublishStorySelection(context, state, model)
 
     Box(
-        mode = UiBoxMode.STACK,
         tags = listOf("ide-file-panel", "story-editor-root"),
         modifier = Modifier.size(100.percent, 100.percent).style(InspectorStylesheet).style(StoryEditorStylesheet)
             .style(GraphNodesStylesheet).style(StoryGraphStylesheet).focusScope().onPlaced { state.canvas = it },

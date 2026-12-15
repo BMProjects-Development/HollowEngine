@@ -161,7 +161,6 @@ internal fun ModelEditorPanel(path: String) {
         Box(
             id = "model-viewport-$path",
             tags = listOf("ide-file-viewport"),
-            mode = UiBoxMode.STACK,
             modifier = Modifier.size(100.percent, 0.px).grow(1f).clip().onPlaced { rect ->
                     viewer.viewport.viewportWidth = rect.width
                     viewer.viewport.viewportHeight = rect.height
@@ -408,7 +407,6 @@ private fun ModelAnimationDropdown(state: ModelEditorState, loaded: AssetModel) 
 private fun ModelNoAnimationTimelineBody() {
     Box(
         id = "model-timeline-empty",
-        mode = UiBoxMode.STACK,
         modifier = Modifier.size(100.percent, 0.px).grow(1f).background(TimelineColors.Background),
     ) {
         Text(

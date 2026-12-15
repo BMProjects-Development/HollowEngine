@@ -108,7 +108,6 @@ private fun AnimatedField(animated: AnimatedFields?, name: String, editor: @Comp
 fun KeyedField(id: String, animated: Boolean, onToggle: () -> Unit, editor: @Composable () -> Unit) {
     Row(tags = listOf("insp-animated-field")) {
         Box(
-            mode = UiBoxMode.STACK,
             tags = listOf("insp-animated-value"),
             modifier = Modifier.grow(1f),
         ) {
@@ -274,7 +273,7 @@ internal fun ValueEditor(
         }
 
         PolymorphicKind.SEALED, PolymorphicKind.OPEN -> PolymorphicField(
-            label, owner, descriptor, value, path, onChange
+            label, owner, descriptor, value, path, hints.enumKey, onChange
         )
 
         else -> UnsupportedField(label, descriptor)
@@ -294,6 +293,20 @@ private fun NullableEditor(
 ) {
     val present = value !is JsonNull
     val inner = descriptor.nonNullOriginal
+    if (inner.kind == PrimitiveKind.BOOLEAN && hints.widget == null) {
+        var open by remember(path) { mutableStateOf(false) }
+        val choices = listOf(JsonNull to InspectorLang.notSet, JsonPrimitive(true) to "gui.yes".lang,
+            JsonPrimitive(false) to "gui.no".lang)
+        Row(tags = listOf("insp-input-row")) {
+            if (label != null) Text(label, tags = listOf("insp-label"), modifier = Modifier.size(0.px).grow(1f))
+            FieldHelp(description)
+            UiDropdown("insp-optional$path", choices.firstOrNull { it.first == value }?.second ?: InspectorLang.notSet,
+                open, { open = it }, choices.map { (item, title) ->
+                    UiDropdownItem(title, mark = UiMenuParts.radio(value == item)) { onChange(item) }
+                })
+        }
+        return
+    }
 
     Column(tags = listOf("insp-field")) {
         Row(tags = listOf("insp-field-head")) {
@@ -315,8 +328,6 @@ private fun NullableEditor(
         }
         if (present) {
             ValueEditor(null, null, owner, inner, hints, value, path, onChange)
-        } else {
-            Text(InspectorLang.notSet, tags = listOf("insp-hint"))
         }
     }
 }
@@ -453,6 +464,20 @@ private fun EnumField(
     onChange: (JsonElement) -> Unit,
 ) {
     val current = (value as? JsonPrimitive)?.contentOrNull
+    if (descriptor.elementsCount > MaxKindPills) {
+        var open by remember(path) { mutableStateOf(false) }
+        val choices = descriptor.elementNames.mapIndexed { i, name ->
+            UiDropdownItem(ComponentLabels.enumValueName(descriptor, i, fieldKey), mark = UiMenuParts.radio(name == current)) {
+                onChange(JsonPrimitive(name))
+            }
+        }
+        val selected = current?.let(descriptor::getElementIndex) ?: -1
+        Column(tags = listOf("insp-field")) {
+            FieldLabel(label, description)
+            UiDropdown("insp-enum$path", choices.getOrNull(selected)?.label.orEmpty(), open, { open = it }, choices)
+        }
+        return
+    }
     Column(tags = listOf("insp-field")) {
         FieldLabel(label, description)
         PillFlow {
@@ -807,8 +832,10 @@ private fun PolymorphicField(
     descriptor: SerialDescriptor,
     value: JsonElement,
     path: String,
+    fieldKey: String?,
     onChange: (JsonElement) -> Unit,
 ) {
+    fun title(kind: SerialDescriptor) = ComponentLabels.typeName(kind, fieldKey)
     val alternatives = ComponentJson.subclassDescriptors(descriptor)
     val body = value as? JsonObject ?: JsonObject(emptyMap())
     val current = ComponentJson.discriminatorOf(body)
@@ -820,12 +847,12 @@ private fun PolymorphicField(
             var expanded by remember { mutableStateOf(false) }
             UiDropdown(
                 id = "insp-kind$path",
-                label = selected?.let(ComponentLabels::typeName).orEmpty(),
+                label = selected?.let(::title).orEmpty(),
                 expanded = expanded,
                 onExpandedChange = { expanded = it },
                 items = alternatives.map { alternative ->
                     UiDropdownItem(
-                        ComponentLabels.typeName(alternative),
+                        title(alternative),
                         mark = UiMenuParts.radio(alternative.serialName == current)
                     ) {
                         if (alternative.serialName != current) onChange(ComponentJson.defaultOfSubclass(alternative))
@@ -835,12 +862,12 @@ private fun PolymorphicField(
         } else PillFlow {
             alternatives.forEach { alternative ->
                 val name = alternative.serialName
-                Pill(ComponentLabels.typeName(alternative), name == current, id = "insp-choice$path/$name") {
+                Pill(title(alternative), name == current, id = "insp-choice$path/$name") {
                     if (name != current) onChange(ComponentJson.defaultOfSubclass(alternative))
                 }
             }
         }
-        if (selected != null) Column(tags = listOf("insp-nested-body")) {
+        if (selected != null && selected.elementsCount > 0) Column(tags = listOf("insp-nested-body")) {
             AutoFields(owner, selected, body, path, onChange = { edited ->
                 onChange(ComponentJson.withDiscriminator(edited, selected.serialName))
             })
