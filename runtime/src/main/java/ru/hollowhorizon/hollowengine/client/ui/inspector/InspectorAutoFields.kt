@@ -98,7 +98,7 @@ private class PrefixedAnimatedFields(private val parent: AnimatedFields, private
 val LocalAnimatedFields = compositionLocalOf<AnimatedFields?> { null }
 
 @Composable
-private fun AnimatedField(animated: AnimatedFields?, name: String, editor: @Composable () -> Unit) {
+internal fun AnimatedField(animated: AnimatedFields?, name: String, editor: @Composable () -> Unit) {
     val state = animated?.isAnimated(name) ?: return editor()
     KeyedField(name, state, onToggle = { animated.toggle(name) }, editor = editor)
 }

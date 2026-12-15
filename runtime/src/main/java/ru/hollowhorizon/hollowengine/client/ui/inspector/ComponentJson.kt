@@ -17,10 +17,7 @@ import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import kotlin.reflect.KClass
 
 /**
- * Editor edits JSON, not objects.
- *
- * A component is encoded once with its own serializer, every field the UI shows is a path into that
- * tree, and a changed tree is decoded back into a component.
+ * JSON adapter for descriptor-based fields. Typed editors can edit their values directly.
  */
 internal object ComponentJson {
     @Volatile

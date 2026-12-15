@@ -3,10 +3,16 @@ package ru.hollowhorizon.hollowengine.client.ui.entity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateMapOf
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneComponentScope
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.registerSurfaceEditors
 import ru.hollowhorizon.hollowengine.client.ui.inspector.withField
+import ru.hollowhorizon.hollowengine.common.scene.Component
+import kotlin.reflect.KClass
 
 internal val LocalEntityEditorSession: ProvidableCompositionLocal<EntityEditorSession?> = compositionLocalOf { null }
 
@@ -26,6 +32,12 @@ class ComponentEditorScope internal constructor(
 
 typealias ComponentEditorContent = @Composable (ComponentEditorScope) -> Unit
 
+/** Replaces the scene inspector body. Call Fields() for any automatically generated controls. */
+fun interface SceneComponentEditor<T : Component> {
+    @Composable
+    fun SceneComponentScope<T>.Content()
+}
+
 internal class ComponentEditorRegistration(
     val content: ComponentEditorContent,
     val replacesFields: Boolean,
@@ -37,6 +49,27 @@ internal class ComponentEditorRegistration(
  */
 object ComponentEditors {
     private val registry = LinkedHashMap<ResourceLocation, ComponentEditorRegistration>()
+    private val sceneEditors = mutableStateMapOf<KClass<out Component>, SceneComponentEditor<*>>()
+
+    init {
+        registerSurfaceEditors()
+    }
+
+    /** A more specific class can override a base editor, including for a sided implementation. */
+    fun <T : Component> register(type: KClass<T>, editor: SceneComponentEditor<T>): ExtensionHandle {
+        sceneEditors[type] = editor
+        return ExtensionHandle { if (sceneEditors[type] === editor) sceneEditors.remove(type) }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun <T : Component> sceneEditor(value: T): SceneComponentEditor<T>? {
+        var type: Class<*>? = value.javaClass
+        while (type != null && Component::class.java.isAssignableFrom(type)) {
+            sceneEditors[type.asSubclass(Component::class.java).kotlin]?.let { return it as SceneComponentEditor<T> }
+            type = type.superclass
+        }
+        return null
+    }
 
     /**
      * @param before draws the extra UI above the generated fields instead of below them.

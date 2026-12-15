@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.scene.findEnclosingModelMount
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.entity.ComponentEditors
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
@@ -50,6 +51,7 @@ internal fun sceneComponentInspector(
     fieldFocus: (String) -> Unit = {},
     fieldDriven: (String) -> VfxDrivenValue? = { null },
     headerExtra: (@Composable () -> Unit)? = null,
+    fields: (@Composable (Component) -> Unit)? = null,
     footerExtra: (@Composable (Any) -> Unit)? = null,
     change: (Any) -> Unit,
 ): InspectorTarget? {
@@ -58,7 +60,7 @@ internal fun sceneComponentInspector(
     val serializer = ComponentJson.serializerOf(value, syncOnly) ?: return null
     return InspectorTarget(key, componentLabel(value), componentIcon(value), history = history) {
         val current = read() ?: return@InspectorTarget
-        if (current is VfxNodeSpec) {
+        if (current is VfxNodeSpec && (fields == null || ComponentEditors.sceneEditor(current) == null)) {
             val state = remember { VfxInspectorState() }
             DisposableEffect(state) {
                 onDispose { RenderSystem.recordRenderCall { state.materialPreview.close() } }
@@ -76,7 +78,6 @@ internal fun sceneComponentInspector(
             }
             return@InspectorTarget
         }
-        val json = ComponentJson.encode(current, serializer) ?: return@InspectorTarget
         val bones = editorBonesFor(owner)
         CompositionLocalProvider(
             LocalInspectorSceneOwner provides owner,
@@ -87,8 +88,13 @@ internal fun sceneComponentInspector(
             Column(tags = listOf("insp-section")) {
                 ComponentLabels.componentDescription(serializer.descriptor)?.let { Hint(it) }
                 headerExtra?.invoke()
-                AutoFields(descriptor.id, serializer.descriptor, json, "/$key") { changed ->
-                    ComponentJson.decode(serializer, changed)?.let(change)
+                if (fields != null && current is Component) {
+                    fields(current)
+                } else {
+                    val json = ComponentJson.encode(current, serializer) ?: return@Column
+                    AutoFields(descriptor.id, serializer.descriptor, json, "/$key") { changed ->
+                        ComponentJson.decode(serializer, changed)?.let(change)
+                    }
                 }
                 footerExtra?.invoke(current)
             }
