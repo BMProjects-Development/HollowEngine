@@ -15,6 +15,8 @@ import ru.hollowhorizon.hollowengine.common.scene.Bounded
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.componentRef
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -119,6 +121,9 @@ open class Mesh(
     @EditorName("hollowengine.gui.scene_mesh.material")
     var material: MaterialRef = MaterialRef.Default,
 ) : Component(), Bounded {
+    /** When set, supplies the material's base color texture. */
+    var surface: UiSurface? by componentRef()
+
     constructor(
         meshId: ResourceLocation,
         segments: Int = 24,

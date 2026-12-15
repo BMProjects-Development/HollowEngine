@@ -4,8 +4,9 @@ import com.mojang.blaze3d.systems.RenderSystem
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.resources.ResourceLocation
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.player.Player
 import org.lwjgl.glfw.GLFW
-import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.SceneComponentKey
 import ru.hollowhorizon.hollowengine.client.scene.SceneComponentSystem
 import ru.hollowhorizon.hollowengine.client.ui.UiHudInput
@@ -18,11 +19,14 @@ import ru.hollowhorizon.hollowengine.common.ui.hud.HudLayerRegistry
 import ru.hollowhorizon.hollowengine.common.ui.hud.VanillaHudLayers
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 
-/** Per-scene bindings. Only the local player's context is asked to present its owner HUD. */
-internal class SceneUiHud : SceneComponentSystem {
+/** A viewport combines the active bindings of all observed scenes at each HUD insertion point. */
+internal class SceneUiHud(private val localViewport: Boolean = false) : SceneComponentSystem {
     private data class Slot(val layer: ResourceLocation?, val placement: HudPlacement)
     internal class Output : AutoCloseable {
-        val host = SceneUiHost { SceneUiEvent.post(it) }
+        val host = SceneUiHost { event ->
+            val binding = views.entries.firstOrNull { it.value.id == event.presentation }?.key
+            (binding?.value as? ScreenProjection)?.let { routeSceneUiEvent(it, event) }
+        }
         val input = UiHudInput(host.runtime) { acceptsInput(Minecraft.getInstance()) }
         private val renderer = lazy { MinecraftUiRenderer() }
         val views = mutableMapOf<SceneComponentKey, SceneUiPresentation>()
@@ -33,8 +37,32 @@ internal class SceneUiHud : SceneComponentSystem {
             val height = client.window.guiScaledHeight.toFloat()
             if (width <= 0f || height <= 0f) return
             val (x, y) = if (acceptsInput(client)) input.currentPointer(width, height) else -1f to -1f
+            for ((binding, view) in views) {
+                val projection = binding.value as? ScreenProjection ?: continue
+                view.place(placement(client, projection, view.source, width, height))
+            }
             graphics.flush()
             renderer.value.render(host.frame(width, height, x, y, now))
+        }
+
+        private fun placement(
+            client: Minecraft, projection: ScreenProjection, source: UiSurface, width: Float, height: Float,
+        ): HudPlacementFrame? {
+            val node = projection.sceneObject ?: return null
+            val marker = node.componentOfType<UiMarker>()
+            val influence = projection.influence
+            if (marker == null && influence == ViewInfluence.Unrestricted) return full
+            val target = if (marker == null) node else marker.resolveTarget() ?: return null
+            val point = target.worldPoint()
+            val viewer = client.cameraEntity ?: return null
+            val opacity = influence.visibility(viewer, client.gameRenderer.mainCamera.position, point) {
+                HudCamera.contains(point)
+            }
+            if (opacity <= 0f) return null
+            if (marker == null) return HudPlacementFrame(opacity = opacity)
+            val rect = HudCamera.marker(HudCamera.clip(point) ?: return null, width, height,
+                source.resolution ?: return null, marker.clampToEdge, marker.edgeInset) ?: return null
+            return HudPlacementFrame(rect, opacity)
         }
 
         override fun close() {
@@ -46,27 +74,48 @@ internal class SceneUiHud : SceneComponentSystem {
     }
 
     private val bindings = linkedSetOf<SceneComponentKey>()
+    private val observed = mutableSetOf<SceneComponentKey>()
     private val outputs = mutableMapOf<Slot, Output>()
     private val drawn = mutableListOf<Output>()
-    private var subscription: EventSubscription? = null
+    private val subscriptions = mutableMapOf<Scene, EventSubscription>()
+    private var viewer: Player? = null
     private var visibility: EventSubscription? = null
     private var dirty = false
     private var inputEnabled = false
 
-    override fun onStateChanged(binding: SceneComponentKey, state: ComponentActivity) {
+    /** A referenced surface may arrive after the projection, in a different entity's scene. */
+    val sources = object : SceneComponentSystem {
+        override fun onStateChanged(binding: SceneComponentKey, state: ComponentActivity) = observe(binding, state)
+        override fun onHostChanged() = this@SceneUiHud.onHostChanged()
+    }
+
+    override fun onHostChanged() {
+        dirty = true
+    }
+
+    private fun observe(binding: SceneComponentKey, state: ComponentActivity) {
+        val scene = binding.owner.scene
         if (state == ComponentActivity.ACTIVE) {
-            bindings.add(binding)
-            if (subscription == null) subscription = binding.owner.scene.onChanged.register { event ->
+            observed.add(binding)
+            if (scene !in subscriptions) subscriptions[scene] = scene.onChanged.register { event ->
                 if (event is SceneChangedEvent.Hierarchy || event is SceneChangedEvent.Component &&
                     event.change !is ComponentChange.Properties
                 ) dirty = true
             }
-        } else {
-            bindings.remove(binding)
+        } else if (observed.remove(binding) && observed.none { it.owner.scene === scene }) {
+            subscriptions.remove(scene)?.close()
+        }
+        dirty = true
+    }
+
+    override fun onStateChanged(binding: SceneComponentKey, state: ComponentActivity) {
+        observe(binding, state)
+        if (state == ComponentActivity.ACTIVE) {
+            bindings.add(binding)
+        } else if (bindings.remove(binding)) {
             for (output in outputs.values) output.views.remove(binding)?.close()
             if (bindings.isEmpty()) {
-                subscription?.close()
-                subscription = null
+                viewer = null
                 visibility?.close()
                 visibility = null
                 drawn.clear()
@@ -74,7 +123,6 @@ internal class SceneUiHud : SceneComponentSystem {
                 outputs.clear()
             }
         }
-        dirty = true
     }
 
     override fun onValueChanged(binding: SceneComponentKey, value: Any) {
@@ -91,7 +139,14 @@ internal class SceneUiHud : SceneComponentSystem {
         for (binding in bindings) {
             val projection = binding.value as? ScreenProjection ?: continue
             val owner = binding.owner
-            if (!owner.isVisible || projection.audience != SurfaceAudience.OWNER || owner.hasEnabledComponent<UiMarker>()) continue
+            if (!owner.isVisible) continue
+            val entity = owner.scene.extensionOrNull<Entity>()
+            if (localViewport) {
+                val player = viewer ?: continue
+                if (entity == null || entity.isRemoved || entity.level() !== player.level()) continue
+                if (entity.sceneObjectOrNull?.scene !== owner.scene) continue
+                if (!projection.accepts(entity.uuid, player.uuid)) continue
+            } else if (projection.audience != SurfaceAudience.OWNER) continue
             val id = projection.hudId
             if (HudLayerRegistry.isHidden(id)) continue
             val source = projection.resolveSurface() ?: continue
@@ -113,6 +168,12 @@ internal class SceneUiHud : SceneComponentSystem {
     }
 
     fun beginFrame(client: Minecraft) {
+        HudCamera.reset()
+        val player = client.player?.takeIf { !it.isRemoved && it.level() === client.level }
+        if (viewer !== player) {
+            viewer = player
+            dirty = true
+        }
         val enabled = acceptsInput(client)
         if (inputEnabled && !enabled) outputs.values.toList().forEach { it.input.cancel() }
         inputEnabled = enabled
@@ -154,12 +215,8 @@ internal class SceneUiHud : SceneComponentSystem {
     companion object {
         private fun acceptsInput(client: Minecraft) = client.screen == null && !client.mouseHandler.isMouseGrabbed
 
-        fun current(): SceneUiHud? {
-            val client = Minecraft.getInstance()
-            val player = client.player?.takeIf { !it.isRemoved && it.level() === client.level } ?: return null
-            val context = player.sceneObjectOrNull?.scene?.context as? ClientSceneContext ?: return null
-            if (context.hostEntity !== player) return null
-            return context.systemFor(ScreenProjection::class) as? SceneUiHud
-        }
+        private val full = HudPlacementFrame()
+        val primary = SceneUiHud(localViewport = true)
+        fun current(): SceneUiHud? = primary.takeIf { it.bindings.isNotEmpty() }
     }
 }

@@ -54,7 +54,10 @@ internal fun UiLayoutPipeline.placeNodeNow(
     val scrollOffset = style.scroll?.state?.offset ?: UiScrollOffset.Zero
     val textLayout = (node as? SpanNode)?.lineLayout
     val overflowClip = overflowClipRect(rect, style, boxes.content)
-    val clip = if (style.clip || style.scrollable) parentClip.intersect(overflowClip) else parentClip
+    val clip = if (style.clip || style.scrollable) {
+        val local = overflowClip.copy(x = overflowClip.x - rect.x, y = overflowClip.y - rect.y)
+        parentClip.intersect(transformedLocalRect(local, inputTransform))
+    } else parentClip
     val opacityNeedsLayer = style.opacity < 1f && node.children.isNotEmpty()
     val needsFramebuffer = style.opacity > 0f && (
         opacityNeedsLayer ||

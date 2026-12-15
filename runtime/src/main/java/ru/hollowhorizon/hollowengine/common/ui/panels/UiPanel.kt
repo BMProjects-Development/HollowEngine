@@ -10,8 +10,19 @@ import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.WorldSpace
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
+import ru.hollowhorizon.hollowengine.common.ui.scene.ViewInfluence
 
 private const val LANG = "hollowengine.gui.ui_panel"
+
+/** Geometry and input settings shared by script panels and scene surfaces. Distances are in blocks. */
+interface WorldPanelSpec {
+    val width: Float
+    val interactive: Boolean
+    val reach: Float
+    val emissive: Boolean
+    val doubleSided: Boolean get() = false
+    val influence: ViewInfluence get() = ViewInfluence.Unrestricted
+}
 
 /**
  * A panel declared in a `.ui.kts` script, hung on a scene node: a flat screen facing along +Z of its
@@ -31,16 +42,16 @@ open class UiPanel(
     var panel: String = "",
     @EditorName("$LANG.width")
     @EditorRange(min = 0.05)
-    var width: Float = 1f,
+    override var width: Float = 1f,
     @EditorName("$LANG.interactive")
     @EditorNotAnimated
-    var interactive: Boolean = true,
+    override var interactive: Boolean = true,
     @EditorName("$LANG.reach")
     @EditorRange(min = 0.5)
-    var reach: Float = 5f,
+    override var reach: Float = 5f,
     @EditorName("$LANG.emissive")
-    var emissive: Boolean = true,
-) : Component() {
+    override var emissive: Boolean = true,
+) : Component(), WorldPanelSpec {
     companion object {
         const val TYPE_ID = "hollowengine:rig/ui_panel"
     }

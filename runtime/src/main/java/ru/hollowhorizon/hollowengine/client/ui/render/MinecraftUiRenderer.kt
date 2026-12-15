@@ -24,6 +24,7 @@ import ru.hollowhorizon.hollowengine.client.render.render
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutResult
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.layout.transformedLocalRect
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.text.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
@@ -1212,7 +1213,7 @@ class MinecraftUiRenderer {
         if (isBackfaceHidden(command.rect.width, command.rect.height, transform, command.backfaceVisibility)) return
         val target = currentTarget()
         if (target.logicalWidth <= 0f || target.logicalHeight <= 0f) return
-        val insideLayer = layerStack.isNotEmpty()
+        val insideLayer = layerStack.isNotEmpty() || renderTarget?.transparent == true
         val local = localRect(command.rect)
         val scaleX = target.width / target.logicalWidth
         val scaleY = target.height / target.logicalHeight
@@ -2408,7 +2409,7 @@ class MinecraftUiRenderer {
     }
 
     private fun bindRootTarget() {
-        uiWriteAlpha(false)
+        uiWriteAlpha(renderTarget?.transparent == true)
         val target = renderTarget
         if (target == null) {
             Minecraft.getInstance().mainRenderTarget.bindWrite(true)
@@ -2450,18 +2451,6 @@ class MinecraftUiRenderer {
             y = rect.y - it.rect.y + it.padding,
         )
     } ?: rect
-
-    private fun transformedLocalRect(rect: UiRect, transform: UiMatrix4): UiRect {
-        val topLeft = transform.transform(rect.x, rect.y)
-        val bottomLeft = transform.transform(rect.x, rect.y + rect.height)
-        val bottomRight = transform.transform(rect.x + rect.width, rect.y + rect.height)
-        val topRight = transform.transform(rect.x + rect.width, rect.y)
-        val left = minOf(topLeft.x, bottomLeft.x, bottomRight.x, topRight.x)
-        val top = minOf(topLeft.y, bottomLeft.y, bottomRight.y, topRight.y)
-        val right = maxOf(topLeft.x, bottomLeft.x, bottomRight.x, topRight.x)
-        val bottom = maxOf(topLeft.y, bottomLeft.y, bottomRight.y, topRight.y)
-        return UiRect(left, top, (right - left).coerceAtLeast(0f), (bottom - top).coerceAtLeast(0f))
-    }
 
     private fun layerScale(): Float {
         return (renderTarget?.scale ?: Minecraft.getInstance().window.guiScale.toFloat()) * LayerSupersampling

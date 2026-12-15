@@ -8,10 +8,11 @@ import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
+import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelPicking
+import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelRaycast
 
 /**
- * The panels shown in the world: drawn into their textures at the start of a frame, outside of drawing the world,
- * and given the pointer of the crosshair, the mouse buttons and, while the player types into one, the keyboard.
+ * The last primary world view owns pointer capture. Extra cameras never participate in picking.
  */
 @ClientOnly
 internal object UiPanels {
@@ -29,14 +30,13 @@ internal object UiPanels {
         if (hovered === panel) hovered = null
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(-1)
     fun onRenderTick(event: RenderTickEvent.Pre) {
         if (live.isEmpty()) return
-        val frame = TickHandler.renderFrame
-        val now = System.nanoTime()
         point()
-        live.forEach { panel -> if (frame - panel.seenFrame <= SEEN_FRAMES) panel.render(now) }
     }
+
+    fun resetTextures() = live.forEach { it.resetTexture() }
 
     /** Points the crosshair at the nearest reachable panel, unless a block or entity hides it. */
     private fun point() {
@@ -52,16 +52,20 @@ internal object UiPanels {
         var nearest: UiPanelInstance? = null
         var nearestDistance = Double.MAX_VALUE
         var nearestPoint: Pair<Float, Float>? = null
+        val captured = hovered?.takeIf { playing && it.captured && it.interactive }
         if (playing) live.forEach { panel ->
-            if (!panel.interactive || frame - panel.seenFrame > SEEN_FRAMES) return@forEach
+            if (captured != null && panel !== captured) return@forEach
+            if (!panel.interactive || panel.seenFrame < frame - 1) return@forEach
             val placement = panel.worldPlacement ?: return@forEach
-            val hit = UiPanelPicking.hitOf(placement, eye.x, eye.y, eye.z, look) ?: return@forEach
+            val relative = eye.subtract(panel.origin)
+            val hit = UiPanelPicking.hitOf(placement, relative.x, relative.y, relative.z, look, panel.doubleSided,
+                captured === panel) ?: return@forEach
             val (distance, at) = hit
-            if (distance > panel.reach || distance >= nearestDistance) return@forEach
+            if (!panel.reach.isFinite() || distance > panel.reach || distance >= nearestDistance) return@forEach
             if (ray == null || ray.isOccluded(distance)) return@forEach
             nearest = panel
             nearestDistance = distance
-            nearestPoint = at.first * panel.definition.width to at.second * panel.definition.height
+            nearestPoint = at.first * panel.size.width to at.second * panel.size.height
         }
 
         val previous = hovered
@@ -92,6 +96,5 @@ internal object UiPanels {
 
     fun handleChar(codePoint: Int, modifiers: Int): Boolean = hovered?.char(codePoint, modifiers) == true
 
-    /** How many frames a panel stays drawn and usable after the world last drew it. */
-    private const val SEEN_FRAMES = 2L
+    fun releaseCaptured(button: Int): Boolean = hovered?.release(button) == true
 }

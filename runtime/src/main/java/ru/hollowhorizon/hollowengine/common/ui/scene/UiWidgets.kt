@@ -53,8 +53,10 @@ class UiText(
 class UiImage(
     var texture: String = "",
     var fit: UiImageFit = UiImageFit.CONTAIN,
-) : UiWidget() {
+) : UiWidget(), ComponentValidation {
     var surface: UiSurface? by componentRef()
+
+    override fun configurationProblem(node: SceneObject) = SurfaceImages.problem(node, this)
 }
 
 @Registerable
@@ -68,7 +70,7 @@ class UiButton(
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/script_panel")
-class UiScriptPanel(var panel: String = "") : UiWidget()
+class UiScriptPanel(var panel: String = "", var server: Boolean = false) : UiWidget()
 
 @Registerable
 @Syncable
@@ -76,6 +78,7 @@ class UiScriptPanel(var panel: String = "") : UiWidget()
 class UiAction(
     var action: SurfaceAction = SurfaceAction.TOGGLE,
     var event: String = "",
+    var server: Boolean = false,
 ) : UiWidgetModifier() {
     var target: SceneObject? by nodeRef()
 }

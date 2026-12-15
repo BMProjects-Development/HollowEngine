@@ -112,6 +112,11 @@ object UiHierarchy {
     fun diagnostics(root: SceneObject): List<PrefabDiagnostic> = buildList {
         fun visit(node: SceneObject, scope: Scope) {
             val types = node.types()
+            for (value in node.components.values) {
+                SurfaceImages.problem(node, value)?.let {
+                    add(PrefabDiagnostic("<editor>", -1, null, PrefabDiagnosticKind.INVALID_DATA, it))
+                }
+            }
             problem(node, scope, types, false)?.let {
                 add(PrefabDiagnostic("<editor>", -1, null, PrefabDiagnosticKind.INVALID_DATA, it))
             }

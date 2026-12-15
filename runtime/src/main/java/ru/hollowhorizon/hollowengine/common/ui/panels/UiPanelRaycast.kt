@@ -1,4 +1,4 @@
-package ru.hollowhorizon.hollowengine.client.ui.panels
+package ru.hollowhorizon.hollowengine.common.ui.panels
 
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.projectile.ProjectileUtil

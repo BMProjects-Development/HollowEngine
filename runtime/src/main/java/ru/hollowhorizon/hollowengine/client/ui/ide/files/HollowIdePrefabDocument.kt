@@ -107,6 +107,7 @@ internal class HollowIdePrefabDocument(
     fun setComponent(node: SceneObject, id: UUID, value: Any, enabled: Boolean = true): Boolean {
         if (readOnly || !belongsToRoot(node)) return false
         if (UiHierarchy.attachmentProblem(node, value.javaClass, id) != null) return false
+        if ((value as? ComponentValidation)?.configurationProblem(node) != null) return false
         val encoded = SceneComponentData.encode(value, enabled, syncOnly = false) ?: return false
         val wrapped = SceneComponentData.Value(value, enabled)
         SceneComponentData.validatePrefab(node, id, wrapped)

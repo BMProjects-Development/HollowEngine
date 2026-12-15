@@ -3,11 +3,10 @@ package ru.hollowhorizon.hollowengine.client.ui.scene
 import androidx.compose.runtime.*
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.world.entity.Entity
-import ru.hollowhorizon.hollowengine.client.ui.Modifier
-import ru.hollowhorizon.hollowengine.client.ui.backdropFilter
-import ru.hollowhorizon.hollowengine.client.ui.filter
-import ru.hollowhorizon.hollowengine.client.ui.UiTransform
-import ru.hollowhorizon.hollowengine.client.ui.UiVec3
+import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.panels.SceneImageRequest
+import ru.hollowhorizon.hollowengine.client.ui.panels.SceneUiImages
+import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
@@ -45,10 +44,12 @@ class SceneUiPresentation internal constructor(
     private var rebuild = true
     private val changed = linkedSetOf<SceneObject>()
     private val moved = linkedSetOf<SceneObject>()
+    private val images = mutableMapOf<SceneObject, ImageInputs>()
     private var surface by mutableStateOf<UiSurface?>(null)
     private var children by mutableStateOf<List<PresentedNode>>(emptyList())
     private var layer by mutableIntStateOf(layer)
     private var interactive by mutableStateOf(interactive)
+    private var placement by mutableStateOf<HudPlacementFrame?>(HudPlacementFrame())
     private var closed = false
     private val removal = root.onRemoval(::close)
     private val subscription = root.scene.onChanged.register { event ->
@@ -59,22 +60,23 @@ class SceneUiPresentation internal constructor(
                 if (node !in nodes && !node.isInBranch(root) && !root.isInBranch(node)) return@register
                 rebuild = true
             }
+
             is SceneChangedEvent.Component -> {
                 if (node !== root && node !in nodes && !node.isInBranch(root)) return@register
-                if (node === root && event.id == source.componentId &&
-                    (event.change == ComponentChange.Removed || node.component(event.id) !== source)
+                if (node === root && event.id == source.componentId && (event.change == ComponentChange.Removed || node.component(
+                        event.id
+                    ) !== source)
                 ) {
                     close()
                     return@register
                 }
                 if (event.change is ComponentChange.Properties) {
                     if (node === root && event.id != source.componentId) return@register
-                    if (node !== root && node.component(event.id) !is UiWidget &&
-                        node.component(event.id) !is UiWidgetModifier
-                    ) return@register
+                    if (node !== root && node.component(event.id) !is UiWidget && node.component(event.id) !is UiWidgetModifier) return@register
                 } else rebuild = true
                 changed.add(node)
             }
+
             is SceneChangedEvent.Transform, is SceneChangedEvent.RemovedDefaults -> return@register
         }
         host.invalidate(this)
@@ -82,14 +84,21 @@ class SceneUiPresentation internal constructor(
 
     fun nodeId(node: SceneObject): String? = nodes[node]?.id
 
+    internal fun place(next: HudPlacementFrame?) {
+        if (placement != null && next == null) host.runtime.releaseSubtree(rootId)
+        placement = next
+    }
+
     internal fun configure(layer: Int, interactive: Boolean) {
         this.layer = layer
         if (this.interactive && !interactive) host.runtime.releaseSubtree(rootId)
         this.interactive = interactive
     }
 
-    private fun available(): Boolean = !closed && root.isActive && root.isVisible &&
-        root.component(source.componentId) === source && root.componentEnabled(source.componentId)
+    private fun available(): Boolean =
+        !closed && root.isActive && root.isVisible && root.component(source.componentId) === source && root.componentEnabled(
+            source.componentId
+        )
 
     internal fun publish() {
         if (closed) return
@@ -116,6 +125,7 @@ class SceneUiPresentation internal constructor(
             children = if (surface != null) root.children.mapNotNull(::visit) else emptyList()
             stale.forEach { node ->
                 val view = nodes.remove(node) ?: return@forEach
+                images.remove(node)
                 host.runtime.releaseSubtree(view.id)
                 view.subscription.close()
             }
@@ -154,27 +164,89 @@ class SceneUiPresentation internal constructor(
                 is UiAction -> click = { activate(node, component) }
             }
         }
-        if (effects.isNotEmpty()) {
-            val (back, front) = effects.sortedBy { it.order }.partition { it.backdrop }
-            if (front.isNotEmpty()) modifier = modifier.filter(*front.map { it.effect }.toTypedArray())
-            if (back.isNotEmpty()) modifier = modifier.backdropFilter(*back.map { it.effect }.toTypedArray())
-        }
         val panel = if (widget is UiScriptPanel) {
             ScriptPanelContent(widget.panel, node.scene.extensionOrNull<Entity>(), host) { payload ->
-                if (canInteract(node) && node.component(widget.componentId) === widget)
-                    onEvent(SceneUiEvent(id, node.address, widget.panel, payload))
+                if (canInteract(node) && node.component(widget.componentId) === widget) onEvent(
+                    SceneUiEvent(
+                        id,
+                        node.address,
+                        widget.panel,
+                        payload,
+                        widget.componentId.takeIf { widget.server })
+                )
             }
         } else null
-        return WidgetFrame(widget.cloneConfig(), tags, modifier, scroll, click, panel)
+        val copy = widget.cloneConfig()
+        val image = (copy as? UiImage)?.refAddress("surface")
+        if (image == null && effects.isEmpty()) {
+            images.remove(node)
+            return WidgetFrame(copy, tags, modifier, scroll, click, panel)
+        }
+        val inputs = ImageInputs(node, image, effects.sortedBy { it.order }) { texture, filters ->
+            val style = filters.entries.fold(modifier) { base, (backdrop, chain) ->
+                if (backdrop) base.backdropFilter(*chain.toTypedArray()) else base.filter(*chain.toTypedArray())
+            }
+            val content = if (copy is UiImage && texture != null) UiImage(texture, copy.fit) else copy
+            WidgetFrame(content, tags, style, scroll, click, panel)
+        }
+        if (inputs.dynamic) images[node] = inputs else images.remove(node)
+        return inputs.frame
     }
 
-    private fun canInteract(node: SceneObject) = interactive && available() && node.isActive &&
-        node.isVisible && node.isInBranch(root) && node in nodes && node.hasEnabledComponent<UiWidget>()
+    internal fun prepareImages() {
+        if (placement == null) return
+        for ((node, inputs) in images) nodes[node]?.frame = inputs.resolve(host)
+    }
+
+    private class ImageInputs(
+        val node: SceneObject,
+        val image: SceneAddress?,
+        val filters: List<UiFilter>,
+        val create: (String?, Map<Boolean, List<UiFilterEffect>>) -> WidgetFrame,
+    ) {
+        private val links = buildSet {
+            image?.let(::add)
+            for (filter in filters) addAll(filter.surfaces.values)
+        }
+        val dynamic get() = links.isNotEmpty()
+        private val textures = mutableMapOf<SceneAddress, String>()
+        var frame = build()
+            private set
+
+        fun resolve(host: SceneUiHost): WidgetFrame {
+            var changed = false
+            for (address in links) {
+                val target = node.surfaceAt(address)?.takeIf { it.availableTo(node.scene) }
+                val location = (target?.resolution?.takeIf { it.valid() }?.let {
+                    host.images(target).image(SceneImageRequest(it))
+                } ?: SceneUiImages.missing).toString()
+                if (textures.put(address, location) != location) changed = true
+            }
+            if (changed) frame = build()
+            return frame
+        }
+
+        private fun build() = create(image?.let(textures::get), filters.groupBy({ it.backdrop }) { filter ->
+            val effect = filter.effect
+            if (effect !is UiFilterEffect.Shader || filter.surfaces.isEmpty()) effect
+            else effect.copy(textures = effect.textures + filter.surfaces.mapValues { textures[it.value].orEmpty() })
+        })
+    }
+
+    private fun canInteract(node: SceneObject) =
+        interactive && placement != null && available() && node.isActive && node.isVisible && node.isInBranch(root) && node in nodes && node.hasEnabledComponent<UiWidget>()
 
     private fun activate(node: SceneObject, action: UiAction) {
         if (!canInteract(node) || node.componentOfType<UiAction>() !== action) return
         if (action.action == SurfaceAction.EVENT) {
-            onEvent(SceneUiEvent(id, node.address, action.event, CompoundTag()))
+            onEvent(
+                SceneUiEvent(
+                    id,
+                    node.address,
+                    action.event,
+                    CompoundTag(),
+                    action.componentId.takeIf { action.server })
+            )
             return
         }
         val target = action.target ?: return
@@ -190,7 +262,7 @@ class SceneUiPresentation internal constructor(
     @Composable
     internal fun Content() {
         val current = surface ?: return
-        SurfaceContent(rootId, current, layer, interactive, children)
+        SurfaceContent(rootId, current, layer, interactive, children, placement ?: return)
     }
 
     override fun close() {
@@ -200,6 +272,7 @@ class SceneUiPresentation internal constructor(
         removal.close()
         nodes.values.forEach { it.subscription.close() }
         nodes.clear()
+        images.clear()
         surface = null
         children = emptyList()
         changed.clear()

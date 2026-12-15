@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.*
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
+import ru.hollowhorizon.hollowengine.client.ui.panels.surfaceTexture
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.models.TexturePresets
@@ -196,17 +197,18 @@ class VfxPrimitiveNode<S>(
         }
 
         val batch = batch(placement, tint) ?: return
+        val drawMaterial = attached.surfaceTexture()?.let { material.copy(texture = it.toString()) } ?: material
         val planeSpec = spec as? VfxPlaneSpec
         if (geometry.id == BuiltInMeshIds.PLANE) {
             into.quads += VfxQuadDraw(
-                material,
+                drawMaterial,
                 planeSpec?.facing ?: VfxFacing.NONE,
                 planeSpec?.facingAxis ?: Vec3f.Y_AXIS,
                 batch,
                 uniforms(),
             )
         } else {
-            into.meshes += VfxMeshDraw(material, geometry, batch, uniforms(), (spec as? VfxMeshSpec)?.alignToVelocity == true)
+            into.meshes += VfxMeshDraw(drawMaterial, geometry, batch, uniforms(), (spec as? VfxMeshSpec)?.alignToVelocity == true)
         }
     }
 

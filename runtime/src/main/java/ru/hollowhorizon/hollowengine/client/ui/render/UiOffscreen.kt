@@ -1,12 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.ui.render
 
+import com.mojang.blaze3d.platform.GlStateManager
 import com.mojang.blaze3d.systems.RenderSystem
 import org.joml.Matrix4f
 import org.lwjgl.opengl.GL33
+import org.lwjgl.system.MemoryStack
 
 /**
- * Runs [draw], which renders into a target of its own from inside a UI draw, with UI-state was
- * drawing in set aside and put back afterward.
+ * Preserve the enclosing world or UI pass while drawing to a separate attachment.
  */
 internal inline fun withOwnRenderTarget(draw: () -> Unit) {
     val read = GL33.glGetInteger(GL33.GL_READ_FRAMEBUFFER_BINDING)
@@ -16,6 +17,21 @@ internal inline fun withOwnRenderTarget(draw: () -> Unit) {
     val scissor = GL33.glIsEnabled(GL33.GL_SCISSOR_TEST)
     val clearColor = FloatArray(4).also { GL33.glGetFloatv(GL33.GL_COLOR_CLEAR_VALUE, it) }
     val alpha = uiBlendWritesAlpha
+    val depth = GL33.glIsEnabled(GL33.GL_DEPTH_TEST)
+    val blend = GL33.glIsEnabled(GL33.GL_BLEND)
+    val srcRgb = GL33.glGetInteger(GL33.GL_BLEND_SRC_RGB)
+    val dstRgb = GL33.glGetInteger(GL33.GL_BLEND_DST_RGB)
+    val srcAlpha = GL33.glGetInteger(GL33.GL_BLEND_SRC_ALPHA)
+    val dstAlpha = GL33.glGetInteger(GL33.GL_BLEND_DST_ALPHA)
+    val shader = RenderSystem.getShader()
+    val shaderColor = RenderSystem.getShaderColor().copyOf()
+    val texture = RenderSystem.getShaderTexture(0)
+    val cull = GL33.glIsEnabled(GL33.GL_CULL_FACE)
+    val colorMask = MemoryStack.stackPush().use { stack ->
+        val mask = stack.malloc(4)
+        GL33.glGetBooleanv(GL33.GL_COLOR_WRITEMASK, mask)
+        BooleanArray(4) { mask.get(it).toInt() != 0 }
+    }
     val projection = Matrix4f(RenderSystem.getProjectionMatrix())
     val sorting = RenderSystem.getVertexSorting()
     val modelView = RenderSystem.getModelViewStack()
@@ -23,6 +39,7 @@ internal inline fun withOwnRenderTarget(draw: () -> Unit) {
     try {
         disableScissor()
         RenderSystem.colorMask(true, true, true, true)
+        RenderSystem.setShaderColor(1f, 1f, 1f, 1f)
         draw()
     } finally {
         RenderSystem.setProjectionMatrix(projection, sorting)
@@ -35,5 +52,13 @@ internal inline fun withOwnRenderTarget(draw: () -> Unit) {
         if (scissor) GL33.glEnable(GL33.GL_SCISSOR_TEST)
         GL33.glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3])
         uiWriteAlpha(alpha)
+        RenderSystem.setShader { shader }
+        RenderSystem.setShaderColor(shaderColor[0], shaderColor[1], shaderColor[2], shaderColor[3])
+        RenderSystem.setShaderTexture(0, texture)
+        GlStateManager._blendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha)
+        RenderSystem.colorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3])
+        if (depth) RenderSystem.enableDepthTest() else RenderSystem.disableDepthTest()
+        if (blend) RenderSystem.enableBlend() else RenderSystem.disableBlend()
+        if (cull) RenderSystem.enableCull() else RenderSystem.disableCull()
     }
 }

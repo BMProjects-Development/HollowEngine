@@ -60,6 +60,7 @@ import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.*
 import net.minecraft.world.phys.shapes.VoxelShape
 import org.joml.Matrix4f
+import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.ConsoleAppender
 import ru.hollowhorizon.hollowengine.LOGGER
 import ru.hollowhorizon.hollowengine.api.*
@@ -97,6 +98,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlayPoint
 import ru.hollowhorizon.hollowengine.client.ui.notification.NotificationOverlay
 import ru.hollowhorizon.hollowengine.client.ui.panels.UiPanels
+import ru.hollowhorizon.hollowengine.client.ui.panels.SceneUiImages
 import ru.hollowhorizon.hollowengine.client.ui.scene.SceneUiHud
 import ru.hollowhorizon.hollowengine.client.ui.screen.WorldRegistryWarningClient
 import ru.hollowhorizon.hollowengine.client.ui.script.UiScriptHudHost
@@ -672,6 +674,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onClientRenderTickPost(client: Minecraft) {
         RenderTickEvent.Post.post { RenderTickEvent.Post(client) }
+        SceneUiImages.finishFrame()
     }
 
     override fun onClientStopping(client: Minecraft) {
@@ -1156,6 +1159,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         modifiers: Int,
     ): Boolean {
         val (x, y) = mainTargetPointer(minecraft, windowX, windowY)
+        if (action == GLFW.GLFW_RELEASE && UiPanels.releaseCaptured(button)) return true
         if (NotificationOverlay.handleMouseButton(x, y, button, action)) return true
         if (HollowIdeOverlay.handleMouseButton(x, y, button, action)) return true
         val world = HollowIdeOverlay.worldPointer(x, y) ?: return true

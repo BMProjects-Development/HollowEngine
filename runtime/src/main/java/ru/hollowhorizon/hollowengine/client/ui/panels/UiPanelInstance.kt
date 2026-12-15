@@ -1,82 +1,90 @@
 package ru.hollowhorizon.hollowengine.client.ui.panels
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import com.mojang.blaze3d.pipeline.TextureTarget
-import net.minecraft.client.Minecraft
-import net.minecraft.client.renderer.texture.AbstractTexture
+import androidx.compose.runtime.*
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
-import net.minecraft.server.packs.resources.ResourceManager
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiSurface
-import ru.hollowhorizon.hollowengine.client.ui.render.MinecraftUiRenderer
-import ru.hollowhorizon.hollowengine.client.ui.render.UiRenderTarget
-import ru.hollowhorizon.hollowengine.client.ui.render.withOwnRenderTarget
+import ru.hollowhorizon.hollowengine.client.ui.scene.SceneUiEvent
+import ru.hollowhorizon.hollowengine.client.ui.scene.SceneUiHost
 import ru.hollowhorizon.hollowengine.common.ui.UiPanelDefinition
 import ru.hollowhorizon.hollowengine.common.ui.UiPanelScope
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelEventPacket
-import java.util.concurrent.atomic.AtomicInteger
+import ru.hollowhorizon.hollowengine.common.ui.scene.SurfaceResolution
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
 
-/**
- * One panel shown in the world: its composition, drawn into a texture of its own as often as its frame rate allows
- * while someone sees it, and the pointer and keys the player gives it while pointing at it.
- */
-internal class UiPanelInstance(val definition: UiPanelDefinition, override val entity: Entity) : UiPanelScope, AutoCloseable {
-    private val surface = HollowUiSurface()
-    private val renderer = MinecraftUiRenderer()
-    private var target: TextureTarget? = null
+/** One independent composition, input session and texture for either kind of panel. */
+internal class UiPanelInstance private constructor(
+    val size: SurfaceResolution,
+    private val scale: Int,
+    private val definition: UiPanelDefinition?,
+    private val source: UiSurface?,
+    onEvent: (SceneUiEvent) -> Unit,
+) : AutoCloseable {
+    private val script = if (definition != null) HollowUiSurface() else null
+    private val host = if (source != null) SceneUiHost(onEvent) else null
+    private val runtime = script?.runtime ?: requireNotNull(host).runtime
+    private val keyboard = definition?.keyboard ?: true
+    private var texture: UiPanelTexture? = null
+    private var closed = false
+    private val cadence = PanelCadence()
+    private var isHovered by mutableStateOf(false)
 
-    /** What the world draws the panel with; it shows the last frame drawn into [target]. */
-    val texture: ResourceLocation = ResourceLocation.fromNamespaceAndPath("hollowengine", "ui_panel/${Ids.incrementAndGet()}")
-    private val textureView = PanelTexture()
+    constructor(definition: UiPanelDefinition, entity: Entity) :
+        this(SurfaceResolution(definition.width, definition.height), 2, definition, null, {}) {
+        val scope = object : UiPanelScope {
+            override val entity = entity
+            override val isHovered get() = this@UiPanelInstance.isHovered
+            override fun send(payload: CompoundTag) {
+                UiPanelEventPacket(entity.id, definition.id.toString(), payload).send()
+            }
+        }
+        requireNotNull(script).setContent { definition.content(scope) }
+    }
 
-    override var isHovered by mutableStateOf(false)
-        private set
+    constructor(
+        source: UiSurface, size: SurfaceResolution, scale: Int, id: String, interactive: Boolean,
+        onEvent: (SceneUiEvent) -> Unit,
+    ) : this(size, scale, null, source, onEvent) {
+        requireNotNull(host).show(id, source, interactive = interactive)
+    }
 
-    /** Where the panel was in the world the last time it was drawn there: its plane, from its own corner. */
     var worldPlacement: Matrix4f? = null
-
-    /** The frame the world last drew the panel in, and the attachment settings it was drawn with then. */
+    var origin = Vec3.ZERO
     var seenFrame = Long.MIN_VALUE
     var reach = 5f
     var interactive = true
-
+    var doubleSided = false
     private var pointerX = -1f
     private var pointerY = -1f
     private var activeButton: Int? = null
-    private var drawnAt = NEVER
-
-    init {
-        surface.setContent { definition.content(this@UiPanelInstance) }
-        Minecraft.getInstance().textureManager.register(texture, textureView)
-    }
-
-    override fun send(payload: CompoundTag) {
-        UiPanelEventPacket(entity.id, definition.id.toString(), payload).send()
-    }
+    val captured get() = activeButton != null
+    private fun invalidate() { cadence.invalidate() }
 
     /** Whether text the player types goes to the panel. */
-    val isTyping: Boolean get() = surface.runtime.isAnyFocused
+    private val isTyping: Boolean get() = runtime.isAnyFocused
 
     /** Points the player at [x], [y] of the panel, in its pixels, or nowhere when null. */
     fun point(at: Pair<Float, Float>?) {
         val hovered = at != null
-        if (isHovered != hovered) isHovered = hovered
+        if (isHovered != hovered || at != null && (at.first != pointerX || at.second != pointerY)) {
+            isHovered = hovered
+            invalidate()
+        }
         if (at == null) {
-            if (activeButton != null) release(activeButton!!)
+            activeButton = null
+            runtime.releaseSubtree()
             pointerX = -1f
             pointerY = -1f
-            if (isTyping) surface.runtime.unfocus()
             return
         }
         val (x, y) = at
         val button = activeButton
         if (button != null && (x != pointerX || y != pointerY)) {
-            surface.runtime.mouseDragged(x, y, button, x - pointerX, y - pointerY, 0)
+            runtime.mouseDragged(x, y, button, x - pointerX, y - pointerY, 0)
         }
         pointerX = x
         pointerY = y
@@ -84,112 +92,95 @@ internal class UiPanelInstance(val definition: UiPanelDefinition, override val e
 
     fun press(button: Int): Boolean {
         if (!isHovered) return false
+        invalidate()
         activeButton = button
-        surface.runtime.mouseClicked(pointerX, pointerY, button, 0)
-        if (!definition.keyboard && isTyping) surface.runtime.unfocus()
+        runtime.mouseClicked(pointerX, pointerY, button, 0)
+        if (!keyboard && isTyping) runtime.unfocus()
         return true
     }
 
     fun release(button: Int): Boolean {
         if (activeButton != button) return false
+        invalidate()
         activeButton = null
-        surface.runtime.mouseReleased(pointerX, pointerY, button, 0)
+        runtime.mouseReleased(pointerX, pointerY, button, 0)
         return true
     }
 
     fun scroll(scrollX: Double, scrollY: Double): Boolean {
         if (!isHovered) return false
-        surface.runtime.mouseScrolled(pointerX, pointerY, scrollX.toFloat(), scrollY.toFloat(), 0)
+        invalidate()
+        runtime.mouseScrolled(pointerX, pointerY, scrollX.toFloat(), scrollY.toFloat(), 0)
         return true
     }
 
     /** Takes a key while the player types into the panel, when it takes keys at all; Escape stops typing. */
     fun key(key: Int, scanCode: Int, action: Int, modifiers: Int): Boolean {
-        if (!definition.keyboard || !isTyping) return false
+        if (!keyboard || !isTyping) return false
         if (action != GLFW.GLFW_PRESS && action != GLFW.GLFW_REPEAT) return true
+        invalidate()
         if (key == GLFW.GLFW_KEY_ESCAPE) {
-            surface.runtime.unfocus()
+            runtime.unfocus()
             return true
         }
-        surface.runtime.keyPressed(key, scanCode, modifiers, repeat = action == GLFW.GLFW_REPEAT)
+        runtime.keyPressed(key, scanCode, modifiers, repeat = action == GLFW.GLFW_REPEAT)
         return true
     }
 
     fun char(codePoint: Int, modifiers: Int): Boolean {
-        if (!definition.keyboard || !isTyping) return false
-        surface.runtime.charTyped(codePoint.toChar(), modifiers)
+        if (!keyboard || !isTyping) return false
+        invalidate()
+        runtime.charTyped(codePoint.toChar(), modifiers)
         return true
     }
 
-    /** Draws the panel again when its frame rate allows; on the render thread, outside of drawing the world. */
-    fun render(nowNanos: Long) {
-        if (drawnAt != NEVER && nowNanos - drawnAt < NANOS_PER_SECOND / definition.frameRate) return
-        drawnAt = nowNanos
-        val width = definition.width
-        val height = definition.height
-        val drawn = target?.takeIf { it.width == width * SCALE && it.height == height * SCALE }
-            ?: TextureTarget(width * SCALE, height * SCALE, false, Minecraft.ON_OSX).also {
-                target?.destroyBuffers()
-                target = it
-            }
-        textureView.show(drawn.colorTextureId)
 
-        if (definition.rebuildEveryFrame) surface.advanceFrameTime(nowNanos)
-        val frame = surface.frame(width.toFloat(), height.toFloat(), pointerX, pointerY, nowNanos)
-        withOwnRenderTarget {
-            val background = definition.background
-            drawn.setClearColor(
-                (background shr 16 and 0xFF) / 255f, (background shr 8 and 0xFF) / 255f, (background and 0xFF) / 255f, 1f,
-            )
-            drawn.clear(Minecraft.ON_OSX)
-            renderer.render(
-                frame,
-                UiRenderTarget(
-                    framebufferId = drawn.frameBufferId,
-                    x = 0,
-                    y = 0,
-                    width = drawn.width,
-                    height = drawn.height,
-                    logicalWidth = width.toFloat(),
-                    logicalHeight = height.toFloat(),
-                    scale = SCALE.toFloat(),
-                ),
-            )
+    fun render(frameId: Long, now: Long): ResourceLocation? {
+        if (closed || !UiPanelTexture.supported(size, scale)) return null
+        val rate = definition?.frameRate?.toFloat() ?: source?.refreshRate
+        if (cadence.due(frameId, now, rate)) {
+            val width = size.width.toFloat()
+            val height = size.height.toFloat()
+            if (definition?.rebuildEveryFrame == true) script?.advanceFrameTime(now)
+            val frame = script?.frame(width, height, pointerX, pointerY, now)
+                ?: requireNotNull(host).frame(width, height, pointerX, pointerY, now)
+            if (closed) return null
+            val output = texture ?: UiPanelTexture().also { texture = it }
+            output.draw(frame, size, scale, definition?.background)
         }
+        return texture?.location
+    }
+
+    fun resetTexture() {
+        texture?.let(UiPanelTexture::retire)
+        texture = null
+        cadence.invalidate()
     }
 
     override fun close() {
-        Minecraft.getInstance().textureManager.release(texture)
-        renderer.close()
-        surface.close()
-        target?.destroyBuffers()
-        target = null
+        if (closed) return
+        closed = true
+        runtime.releaseSubtree()
+        script?.close()
+        host?.close()
+        resetTexture()
     }
+}
 
-    /** The texture manager's view of [target]: it neither loads nor frees it, the panel does. */
-    private class PanelTexture : AbstractTexture() {
-        init {
-            id = 0
-        }
+internal class PanelCadence {
+    private var frame: Long? = null
+    private var drawnAt: Long? = null
 
-        fun show(texture: Int) {
-            id = texture
-        }
+    fun invalidate() { drawnAt = null }
 
-        override fun load(resourceManager: ResourceManager) = Unit
-
-        override fun releaseId() = Unit
-    }
-
-    private companion object {
-        /** How many texels a pixel of the panel gets, so its text stays sharp up close. */
-        const val SCALE = 2
-
-        const val NANOS_PER_SECOND = 1_000_000_000L
-
-        /** When a panel that was never drawn was drawn: a mark, not a time to subtract from. */
-        const val NEVER = Long.MIN_VALUE
-
-        val Ids = AtomicInteger()
+    fun due(id: Long, now: Long, rate: Float?): Boolean {
+        if (frame == id) return false
+        frame = id
+        val last = drawnAt
+        if (last != null && rate != null && rate.isFinite() && rate > 0f &&
+            now >= last && now - last < 1_000_000_000.0 / rate
+        ) return false
+        drawnAt = now
+        return true
     }
 }
