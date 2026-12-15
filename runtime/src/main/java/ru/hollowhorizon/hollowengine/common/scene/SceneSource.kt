@@ -8,6 +8,7 @@ import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 
 /**
@@ -17,7 +18,9 @@ import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
  * them into saves; only the source reference and instance overrides are persisted.
  */
 @Serializable(with = SceneSourceSerializer::class)
-data class SceneSource(val location: String) {
+data class SceneSource(val location: String) : SchemaCopyable {
+    override fun copyForSchema(): SceneSource = this
+
     val isModelAsset: Boolean
         get() = ResourceLocation.tryParse(location)?.let(ModelPrefabImporter::isModelAsset)
             ?: ModelPrefabImporter.isModelPath(location)

@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.GameRenderer
 import net.minecraft.client.renderer.LightTexture
 import net.minecraft.client.renderer.MultiBufferSource
+import net.minecraft.client.renderer.RenderType
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.joml.Vector3f
@@ -27,6 +28,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.render.withOwnRenderTarget
 import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.client.vfx.render.*
@@ -38,7 +40,7 @@ import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
@@ -48,6 +50,13 @@ import kotlin.math.roundToInt
  */
 internal class SceneViewportRenderer {
     private var target: TextureTarget? = null
+    private class ViewportBuffers : AutoCloseable {
+        private val storage = ByteBufferBuilder(RenderType.SMALL_BUFFER_SIZE)
+        val source = MultiBufferSource.immediate(storage)
+        override fun close() = storage.close()
+    }
+
+    private var viewportBuffers: ViewportBuffers? = null
     private val renderFrame = RenderFrame(isPreview = true)
     private val vfxFrame = VfxDrawList()
     private val started = System.nanoTime()
@@ -62,28 +71,34 @@ internal class SceneViewportRenderer {
         externalVfxUpdate: Boolean,
         rect: UiRect,
         stack: PoseStack,
+        local: UiSceneView? = null,
     ) {
         val size = pixelSize(rect, stack) ?: return
-        viewport.tickAutoRotate()
+        if (local == null) viewport.tickAutoRotate()
 
         withOwnRenderTarget {
             val offscreen = targetOf(size.first, size.second)
             texture = offscreen.colorTextureId
-            offscreen.setClearColor(Background.red, Background.green, Background.blue, 1f)
+            RenderSystem.colorMask(true, true, true, true)
+            RenderSystem.depthMask(true)
+            if (local?.transparent == true) offscreen.setClearColor(0f, 0f, 0f, 0f)
+            else offscreen.setClearColor(Background.red, Background.green, Background.blue, 1f)
             offscreen.clear(Minecraft.ON_OSX)
             offscreen.bindWrite(true)
 
-            GL33.glDepthFunc(GL33.GL_LEQUAL)
-            val view = viewport.viewMatrix(shake)
-            val projection = viewport.perspective(size.first.toFloat(), size.second.toFloat())
+            RenderSystem.depthFunc(GL33.GL_LEQUAL)
+            val view = local?.viewMatrix() ?: viewport.viewMatrix(shake)
+            val projection = if (local == null) viewport.perspective(size.first.toFloat(), size.second.toFloat())
+            else viewport.perspective(size.first.toFloat(), size.second.toFloat(), local.fov)
             RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN)
             RenderSystem.getModelViewStack().set(view)
             RenderSystem.applyModelViewMatrix()
             RenderSystem.setShaderLights(PREVIEW_LIGHT_0, PREVIEW_LIGHT_1)
 
-            val buffers = Minecraft.getInstance().renderBuffers().bufferSource()
-            val eye = viewport.cameraBasis().eye
-            val time = (System.nanoTime() - started) / NANOS_PER_SECOND
+            val buffers = (viewportBuffers ?: ViewportBuffers().also { viewportBuffers = it }).source
+            val eye = if (local == null) viewport.cameraBasis().eye else view.originAffine(Vector3f())
+            val time = if (local == null) (System.nanoTime() - started) / NANOS_PER_SECOND
+            else TickHandler.gameTime / TICKS_PER_SECOND
             val vfxView = VfxView(
                 modelView = view,
                 projection = projection,
@@ -97,7 +112,7 @@ internal class SceneViewportRenderer {
             renderFrame.clear()
             vfxFrame.clear()
             try {
-                if (viewport.showFloor) {
+                if (local == null && viewport.showFloor) {
                     drawFloor(DebugLines.batch(buffers, PoseStack(), DebugLines.PANEL_DEPTH))
                     buffers.endBatch(DebugLines.PANEL_DEPTH)
                 }
@@ -108,17 +123,19 @@ internal class SceneViewportRenderer {
 
                 var sceneDecals: List<DecalDraw> = emptyList()
                 if (sceneRoot != null && !sceneRoot.isRemoved && !sceneRoot.scene.isClosed) {
-                    sceneRoot.ensureModelsReady()
-                    (sceneRoot.scene.context as? ClientSceneContext)?.sounds?.updateAudition(viewport.playsSounds)
-                    if (!externalVfxUpdate) {
-                        sceneRoot.scene.vfxEffects?.updatePreview(
-                            viewport.effectClock?.invoke(),
-                            Vec3(eye.x.toDouble(), eye.y.toDouble(), eye.z.toDouble()),
-                        )
-                    } else {
-                        sceneRoot.scene.vfxEffects?.let { vfx ->
-                            vfx.camera.set(eye.x, eye.y, eye.z)
-                            vfx.updateFrame()
+                    if (local == null) {
+                        sceneRoot.ensureModelsReady()
+                        (sceneRoot.scene.context as? ClientSceneContext)?.sounds?.updateAudition(viewport.playsSounds)
+                        sceneRoot.scene.vfxEffects?.let { effects ->
+                            if (externalVfxUpdate) {
+                                effects.camera.set(eye.x, eye.y, eye.z)
+                                effects.updateFrame()
+                            } else {
+                                effects.updatePreview(
+                                    viewport.effectClock?.invoke(),
+                                    Vec3(eye.x.toDouble(), eye.y.toDouble(), eye.z.toDouble()),
+                                )
+                            }
                         }
                     }
                     sceneRoot.scene.collectDraws(renderFrame, Matrix4f(), LightTexture.FULL_BRIGHT)
@@ -129,7 +146,9 @@ internal class SceneViewportRenderer {
                             modelView = Matrix4f(view),
                             projection = Matrix4f(projection),
                             isPreview = true,
-                        ).with(MODEL_RENDER_PARAMS_KEY, ModelRenderParams(wireframe = viewport.showWireframe))
+                            target = offscreen,
+                        ).with(VIEW_BUFFERS, buffers)
+                            .with(MODEL_RENDER_PARAMS_KEY, ModelRenderParams(wireframe = viewport.showWireframe))
                         renderFrame.execute(opaqueView) { it == RenderPasses.OPAQUE }
                         buffers.endBatch()
                     } finally {
@@ -160,7 +179,7 @@ internal class SceneViewportRenderer {
                             )
                         }
                     }
-                    drawDebugOverlays(viewport, sceneRoot, buffers)
+                    if (local == null) drawDebugOverlays(viewport, sceneRoot, buffers)
                 }
 
                 if (externalVfxUpdate) {
@@ -169,7 +188,7 @@ internal class SceneViewportRenderer {
                     shake.fill(0f)
                 }
 
-                if (vfxFrame.decals.isNotEmpty() || sceneDecals.isNotEmpty()) drawFloorDepth()
+                if (local == null && (vfxFrame.decals.isNotEmpty() || sceneDecals.isNotEmpty())) drawFloorDepth()
                 if (sceneDecals.isNotEmpty()) DecalRenderer.render(sceneDecals, vfxView)
                 if (!vfxFrame.isEmpty) VfxFrameRenderer.render(vfxFrame, vfxView, offscreen)
 
@@ -178,7 +197,8 @@ internal class SceneViewportRenderer {
                 if (remainingPasses.isNotEmpty()) {
                     val sceneTime = TickHandler.gameTime / TICKS_PER_SECOND
                     renderFrame.execute(
-                        RenderView(view, projection, sceneTime, isPreview = true).with(VFX_VIEW_KEY, vfxView),
+                        RenderView(view, projection, sceneTime, isPreview = true, target = offscreen)
+                            .with(VIEW_BUFFERS, buffers).with(VFX_VIEW_KEY, vfxView),
                     ) { it.order > RenderPasses.OPAQUE.order }
                 }
                 VfxPostProcessor.apply(vfxFrame.posts, offscreen, vfxView)
@@ -238,6 +258,8 @@ internal class SceneViewportRenderer {
     }
 
     fun close() {
+        viewportBuffers?.close()
+        viewportBuffers = null
         target?.destroyBuffers()
         target = null
         texture = 0
@@ -247,10 +269,16 @@ internal class SceneViewportRenderer {
         val toClip =
             Matrix4f(RenderSystem.getProjectionMatrix()).mul(RenderSystem.getModelViewMatrix()).mul(stack.last().pose())
         val from = toClip.transform(Vector4f(0f, 0f, 0f, 1f))
-        val to = toClip.transform(Vector4f(rect.width, rect.height, 0f, 1f))
         val viewport = IntArray(4).also { GL33.glGetIntegerv(GL33.GL_VIEWPORT, it) }
-        val width = (abs(to.x / to.w - from.x / from.w) * 0.5f * viewport[2]).roundToInt()
-        val height = (abs(to.y / to.w - from.y / from.w) * 0.5f * viewport[3]).roundToInt()
+        fun edge(x: Float, y: Float): Int {
+            val to = toClip.transform(Vector4f(x, y, 0f, 1f))
+            val dx = (to.x / to.w - from.x / from.w) * viewport[2]
+            val dy = (to.y / to.w - from.y / from.w) * viewport[3]
+            val pixels = hypot(dx, dy) * 0.5f
+            return if (pixels.isFinite()) pixels.roundToInt() else 0
+        }
+        val width = edge(rect.width, 0f)
+        val height = edge(0f, rect.height)
         if (width < 2 || height < 2) return null
         return width.coerceAtMost(MAX_SIZE) to height.coerceAtMost(MAX_SIZE)
     }

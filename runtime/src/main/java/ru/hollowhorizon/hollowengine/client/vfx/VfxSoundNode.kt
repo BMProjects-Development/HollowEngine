@@ -43,6 +43,7 @@ class VfxSoundNode(
 
     override fun onBind() {
         val host = runtime ?: return
+        if (host.offscreen) return
         boundSource = spec.source
         volume = VfxSamplers.scalar(spec.volume, expressions, 1f, VfxRangeMode.PER_PARTICLE)
         pitch = VfxSamplers.scalar(spec.pitch, expressions, 1f, VfxRangeMode.PER_PARTICLE)

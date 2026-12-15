@@ -233,6 +233,7 @@ class HollowUiRuntime(
      * content has to carry the state itself.
      */
     var isClosing: Boolean = false
+    internal var closingRoots: Set<String> = emptySet()
 
     fun frame(
         root: UiNode,
@@ -252,7 +253,7 @@ class HollowUiRuntime(
         nowMillis: Long,
         profile: UiProfileFrame?,
     ): HollowUiFrame {
-        input.prepareRoot(root, isClosing)
+        input.prepareRoot(root, isClosing, closingRoots)
         if (preparedAtMillis == nowMillis) {
             preparedAtMillis = null
         } else {
@@ -560,7 +561,7 @@ class HollowUiRuntime(
     /** Ends a pointer gesture handed to the OS without generating a click or changing keyboard focus. */
     fun cancelPointerInput() {
         input.clearInteraction(clearFocus = false)
-        lastFrame?.root?.let { input.prepareRoot(it, isClosing) }
+        lastFrame?.root?.let { input.prepareRoot(it, isClosing, closingRoots) }
     }
 
     internal fun releaseSubtree(id: String? = null) {

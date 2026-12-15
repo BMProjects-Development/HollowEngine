@@ -18,7 +18,7 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeReloadListener
 import ru.hollowhorizon.hollowengine.client.sounds.SceneSounds
 import ru.hollowhorizon.hollowengine.client.ui.ide.recipe.RecipeEditorsReloadListener
 import ru.hollowhorizon.hollowengine.client.ui.render.UiPathTileResources
-import ru.hollowhorizon.hollowengine.client.ui.scene.SceneUiHud
+import ru.hollowhorizon.hollowengine.client.ui.scene.UiHudHost
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneUiImages
 import ru.hollowhorizon.hollowengine.client.ui.screen.HollowUiDemoScreen
 import ru.hollowhorizon.hollowengine.client.ui.text.UiFontResources
@@ -52,8 +52,8 @@ object HollowCoreClient {
     init {
         RenderSystem.recordRenderCall(RenderManager::onInitialize)
         ClientSceneContext.registerSystem(Sound::class, ::SceneSounds)
-        ClientSceneContext.registerSystem(ScreenProjection::class) { SceneUiHud.primary }
-        ClientSceneContext.registerSystem(UiSurface::class) { SceneUiHud.primary.sources }
+        ClientSceneContext.registerSystem(ScreenProjection::class) { UiHudHost.primary }
+        ClientSceneContext.registerSystem(UiSurface::class) { UiHudHost.primary.sources }
         ScenePrefabs.onCatalogChanged(::invalidateCreativeTabs)
     }
 

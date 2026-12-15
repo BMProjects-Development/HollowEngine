@@ -167,6 +167,10 @@ public interface RuntimeBridge extends AutoCloseable {
 
     boolean onRenderItemInHand(Camera camera, float partialTick, Matrix4f projectionMatrix);
 
+    default boolean hideFirstPersonHand(InteractionHand hand) {
+        return false;
+    }
+
     void onRegisterParticles(ParticleEngine particleEngine);
 
     boolean onClientUseItemOn(Player player, InteractionHand hand, BlockHitResult hitResult);

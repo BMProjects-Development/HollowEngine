@@ -6,12 +6,12 @@ import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.ui.UiColor
-import ru.hollowhorizon.hollowengine.client.ui.panels.ClientWorldProjection
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
-import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidgets
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.HudPlacement
-import ru.hollowhorizon.hollowengine.common.ui.panels.WorldPanelSpec
 import java.util.UUID
 
 /** A null resolution follows the viewport. Logical dimensions are independent of the world scale. */
@@ -33,37 +33,28 @@ class UiSurface(
 abstract class UiProjection : Component() {
     var source: UiSurface? by componentRef()
 
-    fun resolveSurface(): UiSurface? {
+    open fun resolveSurface(): UiSurface? {
         val surface = if (refAddress("source") == null) sceneObject?.componentOfType<UiSurface>() else source
         return surface?.takeIf { it.availableTo(scene) }
     }
 }
 
-@Registerable
-@Syncable
-@SerialName("hollowengine:ui/world_projection")
-@Runtime(ClientWorldProjection::class, LogicalSide.CLIENT)
-open class WorldProjection(
-    override var width: Float = 1f,
-    override var emissive: Boolean = true,
-    override var doubleSided: Boolean = false,
-    override var interactive: Boolean = false,
-    override var reach: Float = 5f,
-    override var influence: ViewInfluence = ViewInfluence(),
-) : UiProjection(), WorldPanelSpec
-
+/** Draw the source in one HUD slot. Larger layers cover lower ones within that slot. */
 @Registerable
 @Syncable
 @AllowMultiple
 @SerialName("hollowengine:ui/screen_projection")
 class ScreenProjection(
-    var audience: SurfaceAudience = SurfaceAudience.OWNER,
+    var audience: SurfaceAudience = SurfaceAudience.Owner,
     var hudLayer: String? = null,
     var placement: HudPlacement = HudPlacement.AFTER,
     var layer: Int = 0,
+    /** Suppression lasts only while this projection is visible in the local player's view. */
+    @EditorWidget(EditorWidgets.HUD_LAYERS)
+    @EditorNotAnimated
+    var hiddenLayers: Set<ResourceLocation> = emptySet(),
     var interactive: Boolean = false,
     var influence: ViewInfluence = ViewInfluence(),
-    var viewers: List<UUID> = emptyList(),
 ) : UiProjection()
 
 /** HUD suppression key for one attached projection, including repeated instances of a prefab. */
@@ -75,6 +66,7 @@ val ScreenProjection.hudId: ResourceLocation
         return ResourceLocation.fromNamespaceAndPath("hollowengine", "ui/projection/$key")
     }
 
+/** Places the fixed-size HUD surface at the projected target, defaulting to this node. */
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/marker")

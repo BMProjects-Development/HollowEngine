@@ -101,7 +101,7 @@ object UiHierarchy {
     }
 
     fun placementProblem(node: SceneObject, parent: SceneObject): String? =
-        problem(node, scopeBelow(parent), node.types(), true)
+        problem(node, scopeBelow(parent), node.types(), true) ?: SurfaceImages.placementProblem(node, parent)
 
     fun allowsWorldChildren(node: SceneObject): Boolean = scopeBelow(node) == Scope.WORLD
 

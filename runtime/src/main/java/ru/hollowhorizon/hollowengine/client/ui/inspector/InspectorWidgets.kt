@@ -6,7 +6,9 @@ import kotlinx.serialization.json.*
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
 import ru.hollowhorizon.hollowengine.client.ui.Column
+import ru.hollowhorizon.hollowengine.client.ui.ide.SceneSourceSection
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.ExpressionField
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidgets
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -32,6 +34,17 @@ object InspectorWidgets {
     val point = ExtensionPoints.create<InspectorWidget>("hollowengine:inspector/widgets".rl)
 
     init {
+        register(EditorWidgets.HUD_LAYERS, HudLayersField)
+        register(EditorWidgets.SCENE_SOURCE, object : InspectorWidget {
+            @Composable
+            override fun Content(field: InspectorWidgetField) = SceneSourceSection(
+                id = "scene-source/${field.path}",
+                title = field.label ?: "hollowengine.gui.ide.objects.scene_source".lang,
+                placeholder = "hollowengine.gui.ide.objects.scene_source_placeholder".lang,
+                clearTooltip = "hollowengine.gui.ide.objects.scene_source_clear".lang,
+                current = (field.value as? JsonPrimitive)?.contentOrNull.orEmpty(),
+            ) { field.onChange(JsonPrimitive(it)) }
+        })
         register(EditorWidgets.COLLIDERS, object : InspectorWidget {
             @Composable
             override fun Content(field: InspectorWidgetField) =

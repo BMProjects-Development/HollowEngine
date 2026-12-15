@@ -4,8 +4,14 @@ import kotlinx.serialization.SerialName
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.ui.UiBoxMode
+import ru.hollowhorizon.hollowengine.client.ui.scene.ClientUiSceneView
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidgets
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.reflect.KClass
 
 /** Restricts a modifier to any one of these widget families. */
@@ -37,6 +43,21 @@ class UiColumn : UiContainer()
 @Syncable
 @SerialName("hollowengine:ui/inline_flow")
 class UiInlineFlow : UiContainer()
+
+/** A leaf showing a model or prefab through a perspective camera looking down -Z. */
+@Registerable
+@Syncable
+@SerialName("hollowengine:ui/scene_view")
+@Runtime(ClientUiSceneView::class, LogicalSide.CLIENT)
+open class UiSceneView(
+    @EditorWidget(EditorWidgets.SCENE_SOURCE)
+    @EditorNotAnimated
+    var source: SceneSource? = null,
+    var fov: Float = 50f,
+    var transparent: Boolean = true,
+    var cameraPosition: Vec3f = Vec3f.ZERO,
+    var cameraRotation: Vec3f = Vec3f.ZERO,
+) : UiWidget()
 
 @Registerable
 @Syncable

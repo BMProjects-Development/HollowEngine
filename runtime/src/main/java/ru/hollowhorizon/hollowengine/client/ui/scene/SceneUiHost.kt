@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.ui.HollowUiFrame
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiSurface
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneImageSource
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneUiImages
+import ru.hollowhorizon.hollowengine.client.ui.script.UiOverlaySession
 import ru.hollowhorizon.hollowengine.common.events.ClientEvent
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
@@ -38,13 +39,22 @@ class SceneUiHost(
     val runtime get() = surface.runtime
     private val mounts = sortedMapOf<String, SceneUiPresentation>()
     private var content by mutableStateOf<List<SceneUiPresentation>>(emptyList())
+    internal var sceneInput by mutableStateOf(true)
+    private var overlays by mutableStateOf<List<UiOverlaySession>>(emptyList())
     private val dirty = linkedSetOf<SceneUiPresentation>()
     private var closed = false
 
     init {
         surface.setContent {
             for (mount in content) key(mount) { mount.Content() }
+            for (overlay in overlays) key(overlay) { overlay.Content(this@SceneUiHost) }
         }
+    }
+
+    internal fun setOverlays(next: List<UiOverlaySession>) {
+        for (old in overlays) if (old !in next) runtime.releaseSubtree(old.rootId)
+        overlays = next
+        runtime.closingRoots = next.filter { it.isClosing }.mapTo(hashSetOf()) { it.rootId }
     }
 
     /** Reusing an id with the same source updates the placement without losing remembered state. */
@@ -86,7 +96,9 @@ class SceneUiHost(
         }
         for (mount in mounts.values) mount.prepareImages()
         frameTime.longValue = nowNanos
-        return surface.frame(width, height, x, y, nowNanos)
+        val frame = surface.frame(width, height, x, y, nowNanos)
+        for (overlay in overlays) overlay.exit.markDrawn()
+        return frame
     }
 
     override fun close() {
@@ -94,6 +106,7 @@ class SceneUiHost(
         closed = true
         mounts.values.toList().forEach { it.close() }
         content = emptyList()
+        setOverlays(emptyList())
         runtime.reset()
         surface.close()
     }

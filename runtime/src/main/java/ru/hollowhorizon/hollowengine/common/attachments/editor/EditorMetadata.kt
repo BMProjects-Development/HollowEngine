@@ -74,6 +74,9 @@ annotation class EditorWidget(val id: String)
 
 /** The field editors the engine registers, by the id [EditorWidget] names them with. */
 object EditorWidgets {
+    const val HUD_LAYERS = "hollowengine:hud_layers"
+    const val SCENE_SOURCE = "hollowengine:scene_source"
+
     /** A list of names of the colliders on the same bone as the attachment, ticked off among those there are. */
     const val COLLIDERS = "hollowengine:colliders"
 
