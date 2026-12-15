@@ -76,8 +76,15 @@ class UiOverlayDefinition(
     val input: OverlayInput,
     val rebuildEveryFrame: Boolean,
     val exitDuration: Long,
+    /** Relative to other overlays and scene projections at the same anchor. */
+    val layer: Int,
     val content: UiContent,
 ) {
+    constructor(
+        id: ResourceLocation, anchors: List<OverlayAnchor>, autoShow: Boolean, input: OverlayInput,
+        rebuildEveryFrame: Boolean, exitDuration: Long, content: UiContent,
+    ) : this(id, anchors, autoShow, input, rebuildEveryFrame, exitDuration, 0, content)
+
     init {
         require(anchors.isNotEmpty()) { "UI overlay '$id' has no anchor" }
         require(anchors.count { it is OverlayAnchor.HudLayer } <= 1) { "UI overlay '$id' has more than one HUD anchor" }

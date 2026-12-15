@@ -12,6 +12,7 @@ import org.joml.Matrix4fc
 import org.joml.Quaternionf
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.RenderPasses
+import ru.hollowhorizon.hollowengine.client.render.buffers
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.common.models.ItemSlot
 import ru.hollowhorizon.hollowengine.common.models.RigItemSlot
@@ -34,11 +35,11 @@ internal class ClientItemSlot : ItemSlot(), Renderable {
 
         val placement = Matrix4f(sceneToView).mul(owner.worldTransform.asMatrix4f())
         frame.viewToPreview?.let { placement.mulLocal(it) }
-        frame.submit(RenderPasses.SURFACE) {
+        frame.submit(RenderPasses.SURFACE) { view ->
             val pose = PoseStack()
             pose.mulPose(placement)
             pose.mulPose(Quaternionf().rotateX(-90 * Mth.DEG_TO_RAD))
-            val buffers = Minecraft.getInstance().renderBuffers().bufferSource()
+            val buffers = view.buffers
             Minecraft.getInstance().itemRenderer.renderStatic(
                 holder,
                 stack,

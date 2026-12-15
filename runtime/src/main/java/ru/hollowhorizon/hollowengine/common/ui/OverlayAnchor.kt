@@ -11,7 +11,11 @@ sealed interface OverlayAnchor {
      * Next to a vanilla HUD layer. The game draws the HUD under an open screen, and the overlay with it; there it
      * takes no input, and with no screen its pointer is the center of the screen.
      */
-    data class HudLayer(val layer: ResourceLocation, val placement: HudPlacement) : OverlayAnchor
+    data class HudLayer(val layer: ResourceLocation?, val placement: HudPlacement) : OverlayAnchor {
+        init {
+            require(layer != null || placement == HudPlacement.AFTER) { "The HUD end has no before slot" }
+        }
+    }
 
     /** On top of an open screen that [screens] accepts, at [level]. The overlay takes the cursor of that screen. */
     data class OnScreen(val screens: ScreenMatch, val level: ScreenLevel) : OverlayAnchor

@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.scene
 
 import androidx.compose.runtime.*
+import com.mojang.blaze3d.systems.RenderSystem
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
@@ -9,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
 import ru.hollowhorizon.hollowengine.client.ui.widgets.Button
+import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportState
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.ui.UiDefinitionRegistry
 import ru.hollowhorizon.hollowengine.common.ui.UiPanelScope
@@ -110,6 +112,25 @@ private fun WidgetContent(node: PresentedNode) {
             id = id, tags = tags, modifier = modifier, enabled = click != null,
         ) { click?.invoke() }
         is UiScriptPanel -> frame.panel?.Content(id, tags, modifier)
+        is UiSceneView -> frame.viewport?.Content(id, tags, modifier)
+    }
+}
+
+/** Only the deferred GL draw reads the live scene. Each presentation owns its render target. */
+internal class SceneViewportContent(private val instance: ClientUiSceneView?, private val view: UiSceneView) {
+    @Composable
+    fun Content(id: String, tags: List<String>, modifier: Modifier) {
+        if (instance == null || view.source?.location.isNullOrBlank()) {
+            Box(id, UiBoxMode.STACK, tags, modifier)
+            return
+        }
+        val viewport = remember { SceneViewportState() }
+        DisposableEffect(viewport) {
+            onDispose { RenderSystem.recordRenderCall { viewport.close() } }
+        }
+        Box(id, UiBoxMode.STACK, tags, modifier.drawBehind(key = this) {
+            viewport.drawScene(this, local = view) { instance.prepare(view) }
+        })
     }
 }
 

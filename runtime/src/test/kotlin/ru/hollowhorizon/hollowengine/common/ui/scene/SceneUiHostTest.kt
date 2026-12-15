@@ -6,12 +6,14 @@ import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.scene.SceneUiHost
-import ru.hollowhorizon.hollowengine.client.ui.scene.SceneUiHud
+import ru.hollowhorizon.hollowengine.client.ui.scene.UiHudHost
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.HudPlacement
+import ru.hollowhorizon.hollowengine.common.ui.UiData
+import ru.hollowhorizon.hollowengine.common.scripting.ui.UiOverlayBuilder
 import ru.hollowhorizon.hollowengine.common.ui.UiDefinitionRegistry
 import ru.hollowhorizon.hollowengine.common.ui.UiPanelBuilder
 import ru.hollowhorizon.hollowengine.common.ui.hud.HudLayerRegistry
@@ -23,6 +25,66 @@ class SceneUiHostTest : UiSceneFixture() {
     private var time = 0L
     private fun SceneUiHost.draw() = frame(320f, 180f, 10f, 10f, time.also { time += 16_000_000L })
 
+    @Test
+    fun `overlapping scene views composite each texture in UI layer order`() {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("display")
+            val surface = root.addComponent<UiSurface>()
+            fun add(name: String, layer: Int) = root.create(name).apply {
+                attach(UiSceneView(SceneSource("test:$name.prefab")))
+                addComponent<UiSize>().apply {
+                    SceneStyleModifiers.write(this, UiProps.Width, 90.px)
+                    SceneStyleModifiers.write(this, UiProps.Height, 60.px)
+                }
+                SceneStyleModifiers.write(addComponent<UiLayer>(), UiProps.Layer, layer)
+            }
+            val character = add("character", 2)
+            val particles = add("particles", 1)
+            SceneUiHost().use { host ->
+                val mount = host.show("display", surface)
+                val frame = host.draw()
+                val commands = UiCommandRenderer().collect(frame.root, frame.layout)
+                val order = commands.mapNotNull { command ->
+                    when (command) {
+                        is DrawCanvasGlCommand -> "draw ${command.node.id}"
+                        is DrawRawTextureCommand -> "texture ${command.node.id}"
+                        else -> null
+                    }
+                }
+                val back = assertNotNull(mount.nodeId(particles))
+                val front = assertNotNull(mount.nodeId(character))
+                assertEquals(listOf("draw $back", "texture $back", "draw $front", "texture $front"), order)
+            }
+        }
+    }
+
+    @Test
+    fun `a scene view participates in layout as a leaf widget`() {
+        Scene(SceneContext.CLIENT_DATA).use { scene ->
+            val root = scene.create("display")
+            val surface = root.addComponent<UiSurface>()
+            val view = root.create("view")
+            val widget = view.addComponent<UiSceneView>()
+            view.addComponent<UiSize>().apply {
+                SceneStyleModifiers.write(this, UiProps.Width, 90.px)
+                SceneStyleModifiers.write(this, UiProps.Height, 60.px)
+            }
+            assertFailsWith<IllegalArgumentException> { view.create("part") }
+            SceneUiHost().use { host ->
+                val mount = host.show("display", surface)
+                val frame = host.draw()
+                val id = assertNotNull(mount.nodeId(view))
+                val node = assertNotNull(frame.nodeByIdentifier(id))
+                assertEquals(90.px, node.resolvedSnapshot[UiProps.Width])
+                view.setComponentEnabled(widget.componentId, false)
+                assertNull(host.draw().nodeByIdentifier(id))
+                view.setComponentEnabled(widget.componentId, true)
+                val restored = host.draw()
+                assertNotNull(restored.nodeByIdentifier(assertNotNull(mount.nodeId(view))))
+            }
+        }
+    }
+
     private fun SceneObject.control(name: String): SceneObject = create(name).also { control ->
         control.attach(UiButton(name))
         control.addComponent<UiSize>().apply {
@@ -31,6 +93,83 @@ class SceneUiHostTest : UiSceneFixture() {
         }
         SceneStyleModifiers.write(control.addComponent<UiFocus>(), UiProps.Focusable, true)
         control.attach(UiAction(SurfaceAction.EVENT, name))
+    }
+
+    @Test
+    fun `script and prefab share their HUD slot focus layer order and independent exit states`() {
+        val hud = UiHudHost()
+        val clicks = mutableListOf<String>()
+        val hotbar = VanillaHudLayers.HOTBAR
+        val script = UiOverlayBuilder(ResourceLocation.parse("test:above")).apply {
+            anchor(after("hotbar"))
+            layer = 3
+            interactive()
+            exitDuration = 150
+            content {
+                Box(
+                    id = "target",
+                    modifier = Modifier.size(100.px, 32.px).focus().onClick { clicks.add("overlay") },
+                )
+            }
+        }.build()
+        ClientSceneContext.registerSystem(ScreenProjection::class) { hud }.use {
+            Scene(ClientSceneContext()).use { scene ->
+                val root = scene.create("hud")
+                root.addComponent<UiSurface>()
+                val button = root.control("button")
+                val projection = root.addComponent<ScreenProjection> {
+                    interactive = true
+                    hudLayer = "hotbar"
+                    layer = 5
+                }
+                val overlay = hud.overlays.mount(script, null, UiData())
+                fun output() = assertNotNull(hud.output(hotbar, HudPlacement.AFTER))
+                val host = output().host
+                val frame = host.draw()
+                val buttonId = requireNotNull(output().views.values.single().nodeId(button))
+                val original = assertNotNull(frame.nodeByIdentifier(buttonId))
+                assertSame(original, frame.hitTest(5f, 5f)?.node)
+                projection.layer = 1
+                assertSame(host, output().host)
+                val top = assertNotNull(host.draw().hitTest(5f, 5f)?.node)
+                assertEquals("target", top.id)
+                host.runtime.mouseClicked(5f, 5f, 0)
+                host.runtime.mouseReleased(5f, 5f, 0)
+                assertEquals(listOf("overlay"), clicks)
+                assertEquals("${overlay.rootId}/target", host.runtime.focusedKey)
+                hud.overlays.beginExit(overlay)
+                assertNull(host.runtime.focusedKey)
+                assertSame(original, output().host.draw().hitTest(5f, 5f)?.node)
+                assertTrue(top.hasEffectiveState(UiState.CLOSING))
+                assertFalse(original.hasEffectiveState(UiState.CLOSING))
+                hud.overlays.finishExits(Long.MAX_VALUE)
+                assertSame(original, output().host.draw().nodeByIdentifier(buttonId))
+                assertFalse(hud.overlays.isShown(script.id))
+            }
+        }
+    }
+
+    @Test
+    fun `script-only HUD keeps its document on replacement and ignores stale exits`() {
+        val hud = UiHudHost()
+        val definition = UiOverlayBuilder(ResourceLocation.parse("test:only")).apply {
+            anchor(afterHud())
+            content {
+                Box(id = "decorative", modifier = Modifier.size(80.px, 40.px).focus())
+            }
+        }.build()
+        val document = UiData()
+        val first = hud.overlays.mount(definition, 1, document)
+        fun output() = hud.output(null, HudPlacement.AFTER)
+        val host = assertNotNull(output()).host
+        assertNull(host.draw().hitTest(5f, 5f))
+        val replacement = hud.overlays.mount(definition, 2, document)
+        hud.overlays.beginExit(first)
+        assertSame(host, output()?.host)
+        assertSame(document, output()?.scripts?.single()?.data)
+        assertEquals(2, output()?.scripts?.single()?.sessionId)
+        hud.overlays.beginExit(replacement)
+        assertNull(output())
     }
 
     @Test
@@ -135,7 +274,7 @@ class SceneUiHostTest : UiSceneFixture() {
 
     @Test
     fun `owner projections share a HUD slot and move with their declared insertion point`() {
-        val system = SceneUiHud()
+        val system = UiHudHost()
         ClientSceneContext.registerSystem(ScreenProjection::class) { system }.use {
             Scene(ClientSceneContext()).use { scene ->
                 val a = scene.create("A")

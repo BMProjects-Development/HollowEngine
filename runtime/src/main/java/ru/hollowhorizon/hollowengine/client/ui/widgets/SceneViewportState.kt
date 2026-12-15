@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
+import org.joml.Quaternionf
 import org.joml.Vector3f
 import org.joml.Vector4f
 import ru.hollowhorizon.hollowengine.client.editor.GizmoProjector
@@ -18,6 +19,8 @@ import ru.hollowhorizon.hollowengine.client.ui.SpringZoom
 import ru.hollowhorizon.hollowengine.client.ui.UiCanvasDrawScope
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -26,6 +29,13 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.tan
+
+/** Inverse of the camera's local translation and XYZ rotation in degrees. */
+internal fun UiSceneView.viewMatrix(): Matrix4f {
+    val rotation = eulerRotationXyz(cameraRotation)
+    return Matrix4f().rotation(Quaternionf(rotation.x, rotation.y, rotation.z, rotation.w).conjugate())
+        .translate(-cameraPosition.x, -cameraPosition.y, -cameraPosition.z)
+}
 
 /** The vertical field of view of a 3D scene viewport camera, in degrees. */
 internal const val SceneViewportFieldOfView = 50f
@@ -318,6 +328,11 @@ class SceneViewportState(
     fun perspective(width: Float, height: Float): Matrix4f =
         Matrix4f().setPerspective(FIELD_OF_VIEW, (width / height.coerceAtLeast(1f)).coerceAtLeast(0.01f), NEAR, FAR)
 
+    internal fun perspective(width: Float, height: Float, degrees: Float): Matrix4f {
+        val safeFov = if (degrees.isFinite()) degrees.coerceIn(1f, 179f) else SceneViewportFieldOfView
+        return Matrix4f().setPerspective(Math.toRadians(safeFov.toDouble()).toFloat(), width / height, NEAR, FAR)
+    }
+
     private fun pixels(rect: UiRect): Matrix4f {
         val halfWidth = rect.width / 2f
         val halfHeight = rect.height / 2f
@@ -371,15 +386,23 @@ class SceneViewportState(
 
     /** Renders [root] into the offscreen target and blits it. */
     fun drawScene(scope: UiCanvasDrawScope, root: SceneObject?, externalVfxUpdate: Boolean = false) {
-        if (root == null) return
+        if (root != null) drawScene(scope, externalVfxUpdate) { root }
+    }
+
+    internal fun drawScene(
+        scope: UiCanvasDrawScope,
+        externalVfxUpdate: Boolean = false,
+        local: UiSceneView? = null,
+        root: () -> SceneObject?,
+    ) {
         scope.drawGl {
             if (rect.width > 1f && rect.height > 1f) {
                 viewportWidth = rect.width
                 viewportHeight = rect.height
-                renderer.render(this@SceneViewportState, root, externalVfxUpdate, rect, poseStack)
+                renderer.render(this@SceneViewportState, root(), externalVfxUpdate, rect, poseStack, local)
             }
         }
-        scope.drawTexture(scope.bounds, { renderer.texture }, flipY = true, opaque = true, radius = scope.cornerRadius)
+        scope.drawTexture(scope.bounds, { renderer.texture }, flipY = true, opaque = local?.transparent != true, radius = scope.cornerRadius)
     }
 
     /** Releases the offscreen GPU render target held by this viewport. */

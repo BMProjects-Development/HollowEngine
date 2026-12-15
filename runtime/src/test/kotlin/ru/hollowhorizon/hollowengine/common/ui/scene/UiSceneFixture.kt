@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.ui.scene
 
+import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
@@ -13,8 +14,8 @@ abstract class UiSceneFixture {
         @JvmStatic
         fun register() {
             val types = listOf(
-                UiSurface::class, WorldProjection::class, ScreenProjection::class, UiMarker::class,
-                UiBox::class, UiRow::class, UiColumn::class, UiInlineFlow::class, UiImage::class,
+                UiSurface::class, UiPanel::class, ScreenProjection::class, UiMarker::class,
+                UiBox::class, UiRow::class, UiColumn::class, UiSceneView::class, UiInlineFlow::class, UiImage::class,
                 UiText::class, UiButton::class, UiScriptPanel::class, UiAction::class, UiAnchor::class,
                 UiTextStyle::class, UiSize::class, UiLayer::class, UiMargin::class, UiPadding::class,
                 UiBackground::class, UiBorder::class, UiOpacity::class, UiStyle::class, UiAlign::class,

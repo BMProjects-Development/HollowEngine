@@ -2,6 +2,9 @@ package ru.hollowhorizon.hollowengine.client.ui.scene
 
 import androidx.compose.runtime.*
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.resources.ResourceLocation
+import java.util.UUID
+import ru.hollowhorizon.hollowengine.common.ui.hud.HudLayerRegistry
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneImageRequest
@@ -21,6 +24,7 @@ internal class WidgetFrame(
     val scroll: UiScroll?,
     val click: (() -> Unit)?,
     val panel: ScriptPanelContent?,
+    val viewport: SceneViewportContent?,
 )
 
 internal class PresentedNode(val id: String, val subscription: AutoCloseable) {
@@ -84,7 +88,16 @@ class SceneUiPresentation internal constructor(
 
     fun nodeId(node: SceneObject): String? = nodes[node]?.id
 
-    internal fun place(next: HudPlacementFrame?) {
+    private var suppressed = emptySet<ResourceLocation>()
+    private val suppressionOwner = "projection/${UUID.randomUUID()}"
+
+    internal fun place(next: HudPlacementFrame?, hiddenLayers: Set<ResourceLocation> = emptySet()) {
+        val requested = if (next != null && next.opacity > 0f) hiddenLayers else emptySet()
+        if (suppressed !== requested && suppressed != requested) {
+            for (layer in suppressed) if (layer !in requested) HudLayerRegistry.show(layer, suppressionOwner)
+            for (layer in requested) if (layer !in suppressed) HudLayerRegistry.hide(layer, suppressionOwner)
+            suppressed = requested
+        }
         if (placement != null && next == null) host.runtime.releaseSubtree(rootId)
         placement = next
     }
@@ -117,7 +130,7 @@ class SceneUiPresentation internal constructor(
                     })
                 }
                 if (view.frame == null || node in changed) view.frame = snapshot(node, widget)
-                view.children = node.children.mapNotNull(::visit)
+                view.children = if (widget is UiContainer) node.children.mapNotNull(::visit) else emptyList()
                 return view
             }
             if (!available()) surface = null
@@ -177,17 +190,18 @@ class SceneUiPresentation internal constructor(
             }
         } else null
         val copy = widget.cloneConfig()
+        val viewport = if (copy is UiSceneView) SceneViewportContent(widget as? ClientUiSceneView, copy) else null
         val image = (copy as? UiImage)?.refAddress("surface")
         if (image == null && effects.isEmpty()) {
             images.remove(node)
-            return WidgetFrame(copy, tags, modifier, scroll, click, panel)
+            return WidgetFrame(copy, tags, modifier, scroll, click, panel, viewport)
         }
         val inputs = ImageInputs(node, image, effects.sortedBy { it.order }) { texture, filters ->
             val style = filters.entries.fold(modifier) { base, (backdrop, chain) ->
                 if (backdrop) base.backdropFilter(*chain.toTypedArray()) else base.filter(*chain.toTypedArray())
             }
             val content = if (copy is UiImage && texture != null) UiImage(texture, copy.fit) else copy
-            WidgetFrame(content, tags, style, scroll, click, panel)
+            WidgetFrame(content, tags, style, scroll, click, panel, viewport)
         }
         if (inputs.dynamic) images[node] = inputs else images.remove(node)
         return inputs.frame
@@ -234,7 +248,7 @@ class SceneUiPresentation internal constructor(
     }
 
     private fun canInteract(node: SceneObject) =
-        interactive && placement != null && available() && node.isActive && node.isVisible && node.isInBranch(root) && node in nodes && node.hasEnabledComponent<UiWidget>()
+        interactive && host.sceneInput && placement != null && available() && node.isActive && node.isVisible && node.isInBranch(root) && node in nodes && node.hasEnabledComponent<UiWidget>()
 
     private fun activate(node: SceneObject, action: UiAction) {
         if (!canInteract(node) || node.componentOfType<UiAction>() !== action) return
@@ -262,12 +276,13 @@ class SceneUiPresentation internal constructor(
     @Composable
     internal fun Content() {
         val current = surface ?: return
-        SurfaceContent(rootId, current, layer, interactive, children, placement ?: return)
+        SurfaceContent(rootId, current, layer, interactive && host.sceneInput, children, placement ?: return)
     }
 
     override fun close() {
         if (closed) return
         closed = true
+        place(null)
         subscription.close()
         removal.close()
         nodes.values.forEach { it.subscription.close() }

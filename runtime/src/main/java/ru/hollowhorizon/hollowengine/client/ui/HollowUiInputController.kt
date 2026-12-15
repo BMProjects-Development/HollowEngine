@@ -87,9 +87,9 @@ class HollowUiInputController {
         }
     }
 
-    fun prepareRoot(root: UiNode, closing: Boolean = false) {
+    fun prepareRoot(root: UiNode, closing: Boolean = false, closingRoots: Set<String> = emptySet()) {
         remapTrackedNodes(root)
-        applyRuntimeStates(root, closing)
+        applyRuntimeStates(root, closing, closingRoots)
     }
 
     /** Re-binds interaction tracking (hover/active/focus/drag) to the current tree by id.*/
@@ -603,7 +603,7 @@ class HollowUiInputController {
     }
 
     /** Only the nodes the pointer or the focus is on hold states, so the whole tree is walked just to close it. */
-    private fun applyRuntimeStates(root: UiNode, closing: Boolean) {
+    private fun applyRuntimeStates(root: UiNode, closing: Boolean, closingRoots: Set<String>) {
         hoverChain.clear()
 
         var ancestor = hoveredNode
@@ -618,14 +618,16 @@ class HollowUiInputController {
         draggingNode?.let { engagedNodes += it }
         engagedNodes += focusByScope.values
 
-        if (closing || closingApplied) {
-            runtimeStack.clear()
-            runtimeStack.add(root)
-            while (runtimeStack.isNotEmpty()) {
-                val current = runtimeStack.removeLast()
-                current.setRuntimeStates(runtimeStatesOf(current, closing))
-                for (index in current.children.indices.reversed()) {
-                    runtimeStack.add(current.children[index])
+        val anyClosing = closing || closingRoots.isNotEmpty()
+        if (anyClosing || closingApplied) {
+            root.setRuntimeStates(runtimeStatesOf(root, closing))
+            for (child in root.children) {
+                val branchClosing = closing || child.id in closingRoots
+                runtimeStack.add(child)
+                while (runtimeStack.isNotEmpty()) {
+                    val current = runtimeStack.removeLast()
+                    current.setRuntimeStates(runtimeStatesOf(current, branchClosing))
+                    for (index in current.children.indices.reversed()) runtimeStack.add(current.children[index])
                 }
             }
         } else {
@@ -636,7 +638,7 @@ class HollowUiInputController {
                 if (node !is ScrollbarNode && node !is ScrollbarThumbNode) node.setRuntimeStates(runtimeStatesOf(node, false))
             }
         }
-        closingApplied = closing
+        closingApplied = anyClosing
         statedNodes.clear()
         statedNodes += engagedNodes
     }

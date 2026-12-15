@@ -200,8 +200,8 @@ private fun ConeKotlinType.ownershipProblem(session: FirSession, stack: Set<Clas
     if (this is ConeErrorType) return null
     val symbol = toRegularClassSymbol(session) ?: return "$this has no supported concrete schema type"
     val qualified = symbol.classId.asSingleFqName().asString()
-    if (qualified in scalars || symbol.classKind == ClassKind.ENUM_CLASS) return null
-    if (key) return "$this is not a stable collection key; use a scalar or enum"
+    if (qualified in scalars || qualified in immutableTypes || symbol.classKind == ClassKind.ENUM_CLASS) return null
+    if (key) return "$this is not a stable collection key; use an immutable value or enum"
     if (qualified in collectionTypes) {
         return typeArguments.withIndex().firstNotNullOfOrNull { (index, projection) ->
             val item = (projection as? ConeKotlinTypeProjection)?.type
@@ -209,7 +209,7 @@ private fun ConeKotlinType.ownershipProblem(session: FirSession, stack: Set<Clas
             item.ownershipProblem(session, stack, key = qualified in sets || qualified in maps && index == 0)
         }
     }
-    if (qualified in immutableTypes || qualified in fieldCopies) return null
+    if (qualified in fieldCopies) return null
     if (!symbol.hasSchema(session) || !symbol.rawStatus.isData || symbol.classKind != ClassKind.CLASS) {
         if (symbol.classId == copyable || symbol.isSubtypeOf(copyable, session)) return null
         return "no copy strategy for $this. Use @SchemaType on a data class or implement SchemaCopyable"

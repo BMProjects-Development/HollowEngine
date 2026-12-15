@@ -1,7 +1,11 @@
 package ru.hollowhorizon.hollowengine.common.ui.scene
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
+import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
+import java.util.UUID
 
 @Serializable
 @SchemaType
@@ -11,9 +15,10 @@ data class SurfaceResolution(val width: Int, val height: Int)
 @SchemaType
 data class AnchorPoint(val x: Float = 0.5f, val y: Float = 0.5f)
 
+/** Distances are measured from the camera in blocks. A missing limit leaves distance unrestricted. */
 @Serializable
 @SchemaType
-data class ViewInfluence(
+data class  ViewInfluence(
     val maxDistance: Float? = null,
     val fadeStart: Float? = null,
     val requireInView: Boolean = false,
@@ -24,8 +29,29 @@ data class ViewInfluence(
     }
 }
 
+/** Selects viewers of a tracked scene. Visibility tests apply independently to every audience. */
 @Serializable
-enum class SurfaceAudience { OWNER, VIEWERS, SPATIAL }
+sealed interface SurfaceAudience : SchemaCopyable {
+    /** Only the player whose entity carries the projection. */
+    @Serializable
+    @SerialName("owner")
+    data object Owner : SurfaceAudience
+
+    /** An explicit allowlist. Empty means nobody. */
+    @Serializable
+    @SerialName("viewers")
+    data class Viewers(val players: Set<@Serializable(ForUuid::class) UUID> = emptySet()) : SurfaceAudience
+
+    /** Everyone tracking the source. Configure [ViewInfluence.maxDistance] to restrict range. */
+    @Serializable
+    @SerialName("spatial")
+    data object Spatial : SurfaceAudience
+
+    override fun copyForSchema(): SurfaceAudience = when (this) {
+        Owner, Spatial -> this
+        is Viewers -> copy(players = players.toSet())
+    }
+}
 
 @Serializable
 enum class SurfaceAction { SHOW, HIDE, TOGGLE, EVENT }

@@ -1,12 +1,19 @@
 package ru.hollowhorizon.hollowengine.client.render
 
 import com.mojang.blaze3d.pipeline.RenderTarget
+import net.minecraft.client.Minecraft
+import net.minecraft.client.renderer.MultiBufferSource
 import org.joml.Matrix4fc
 
 /** Typed attribute key attached to a [RenderView] without coupling [RenderView] to any specific subsystem. */
 class RenderViewKey<T : Any>(val name: String) {
     override fun toString(): String = "RenderViewKey($name)"
 }
+
+/** Offscreen draws must never flush the surrounding level's pending vertices. */
+internal val VIEW_BUFFERS = RenderViewKey<MultiBufferSource.BufferSource>("view_buffers")
+internal val RenderView.buffers: MultiBufferSource.BufferSource
+    get() = this[VIEW_BUFFERS] ?: Minecraft.getInstance().renderBuffers().bufferSource()
 
 /**
  * View parameters shared across every [RenderPass] executed for a single frame or preview panel.

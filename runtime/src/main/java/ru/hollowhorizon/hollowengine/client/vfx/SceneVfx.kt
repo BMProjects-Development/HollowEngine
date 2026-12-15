@@ -29,7 +29,7 @@ internal val Scene.vfxEffects: SceneVfxEffects?
 /**
  * Per-scene standalone VFX simulation host.
  */
-class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
+class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, WorldSceneSystem {
     private val registered = LinkedHashSet<VfxBehaviorComponent<*>>()
     private val activeBehaviors = LinkedHashSet<VfxBehaviorComponent<*>>()
     private var orderedBehaviors: List<VfxBehaviorComponent<*>> = emptyList()
@@ -71,7 +71,7 @@ class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
     internal var isClosed: Boolean = false
         private set
 
-    private var lastWorldTime = Float.NaN
+    private var lastGameTime = Float.NaN
     private var worldSimFrame = Long.MIN_VALUE
     private var lastPreviewTime = Float.NaN
     private var previewPlayed = 0f
@@ -126,7 +126,7 @@ class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
         } else {
             behavior.runtime = this
         }
-        if (wasInactive) ActiveSceneVfx.register(behavior.owner.scene, this)
+        if (!offscreen && wasInactive) ActiveSceneVfx.register(behavior.owner.scene, this)
     }
 
     internal fun onBehaviorSuspended(behavior: VfxBehaviorComponent<*>) {
@@ -305,15 +305,23 @@ class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
     fun updateWorld(sceneToWorld: Matrix4dc, viewCamera: Vec3) {
         val frame = TickHandler.renderFrame
         if (worldSimFrame == frame) return
-        worldSimFrame = frame
-
         val level = Minecraft.getInstance().level ?: return
+        worldSimFrame = frame
         environment = VfxWorldEnvironment(level)
         val nextOrigin = Vec3(sceneToWorld.m30(), sceneToWorld.m31(), sceneToWorld.m32())
-        val now = TickHandler.gameTime
+        advance(nextOrigin, viewCamera, TickHandler.gameTime, TickHandler.partialTick)
+    }
+
+    /** The owner advances the scene once per frame, independently of how often it is drawn. */
+    internal fun updateOffscreen(viewCamera: Vec3, ticks: Float, partialTick: Float) {
+        check(offscreen)
+        advance(Vec3.ZERO, viewCamera, ticks, partialTick)
+    }
+
+    private fun advance(nextOrigin: Vec3, viewCamera: Vec3, now: Float, partial: Float) {
         val dt = when {
-            lastWorldTime.isNaN() -> 0f
-            else -> ((now - lastWorldTime) / TICKS_PER_SECOND).coerceIn(0f, MAX_STEP_SECONDS)
+            lastGameTime.isNaN() -> 0f
+            else -> ((now - lastGameTime) / TICKS_PER_SECOND).coerceIn(0f, MAX_STEP_SECONDS)
         }
         if (dt > 0f && hasAnchoredWorld) {
             setVelocity(
@@ -322,10 +330,10 @@ class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
                 ((nextOrigin.z - origin.z) / dt).toFloat(),
             )
         }
-        lastWorldTime = now
+        lastGameTime = now
         moveTo(nextOrigin)
         setCamera(viewCamera)
-        partialTick = TickHandler.partialTick
+        partialTick = partial
         gameTime = now
         budget = VfxBudget.share(1)
         update(dt)
@@ -367,7 +375,7 @@ class SceneVfxEffects : AutoCloseable, WorldSceneSystem {
         if (isClosed) return
         isClosed = true
         ActiveSceneVfx.unregister(this)
-        orderedBehaviors.forEach { it.stop(immediate = true); it.close() }
+        registered.forEach { it.stop(immediate = true); it.close() }
         activeBehaviors.clear()
         registered.clear()
         orderedBehaviors = emptyList()

@@ -5,6 +5,7 @@ import net.minecraft.resources.ResourceLocation
 import org.joml.Matrix4f
 import org.joml.Vector3f
 import org.joml.Vector4f
+import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.panels.PanelCadence
@@ -26,6 +27,25 @@ import kotlin.test.*
 
 class SceneProjectionUiTest : UiSceneFixture() {
     @Test
+    fun `a scene view cannot accept spatial children even by reparenting`() {
+        val registration = if (ComponentRegistry.ofOrNull(Mesh::class) == null)
+            ComponentRegistry.registerAnnotated(Mesh::class.java) else null
+        registration.use {
+            Scene(SceneContext.SERVER_DATA).use { scene ->
+                val host = scene.create("host")
+                val display = host.create("screen")
+                display.addComponent<UiSurface>()
+                val viewport = display.create("view")
+                viewport.addComponent<UiSceneView>()
+                val model = host.create("model")
+                model.create("part").addComponent<Mesh>()
+                assertFailsWith<IllegalArgumentException> { model.reparent(viewport) }
+                assertSame(host, model.parent)
+            }
+        }
+    }
+
+    @Test
     fun `a world panel uses the source aspect ratio and excludes pixel children from its bounds`() {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("host")
@@ -35,7 +55,7 @@ class SceneProjectionUiTest : UiSceneFixture() {
             label.localTransform.translate(500f, 20f, 0f)
             val panel = scene.create("display")
             panel.localTransform.translate(8f, 3f, 0f)
-            val plane = panel.addComponent<WorldProjection> { width = 4f }
+            val plane = panel.addComponent<UiPanel> { width = 4f }
             plane.source = source
             assertIs<Renderable>(plane)
             val bounds = assertNotNull(panel.calculateBounds())
@@ -257,8 +277,7 @@ class SceneProjectionUiTest : UiSceneFixture() {
         Scene(SceneContext.CLIENT_DATA).use { scene ->
             val root = scene.create("source")
             root.addComponent<ScreenProjection> {
-                audience = SurfaceAudience.VIEWERS
-                viewers = listOf(viewer)
+                audience = SurfaceAudience.Viewers(setOf(viewer))
                 influence = ViewInfluence(10f, 5f)
             }
             val copy = scene.create("copy")
@@ -278,7 +297,7 @@ class SceneProjectionUiTest : UiSceneFixture() {
         Scene(SceneContext.SERVER_DATA).use { scene ->
             val root = scene.create("panel")
             val source = root.addComponent<UiSurface>()
-            val projection = root.addComponent<WorldProjection> { interactive = true }
+            val projection = root.addComponent<UiPanel> { interactive = true }
             val node = root.create("button")
             node.addComponent<UiButton>()
             val action = node.addComponent<UiAction> {

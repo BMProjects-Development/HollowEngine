@@ -31,7 +31,7 @@ object VfxFrameRenderer {
      * which has to hold the same view.
      */
     fun render(list: VfxDrawList, view: VfxView, target: RenderTarget) {
-        renderModels(list.models)
+        renderModels(list.models, allowInstancing = false)
         renderSurfaces(list, view, target)
     }
 
@@ -103,13 +103,12 @@ object VfxFrameRenderer {
     private val particleMatrix = Matrix4f()
     private val particleSpin = Quaternionf()
 
-    fun renderModels(draws: List<VfxModelDraw>) {
+    fun renderModels(draws: List<VfxModelDraw>, allowInstancing: Boolean = true) {
         if (draws.isEmpty()) return
-        val source = Minecraft.getInstance().renderBuffers().bufferSource()
         val view = RenderView(
             modelView = Matrix4f(RenderSystem.getModelViewMatrix()),
             projection = Matrix4f(RenderSystem.getProjectionMatrix()),
-        ).with(MODEL_RENDER_PARAMS_KEY, ModelRenderParams(allowInstancing = true))
+        ).with(MODEL_RENDER_PARAMS_KEY, ModelRenderParams(allowInstancing = allowInstancing))
 
         draws.forEach { draw ->
             val mount = draw.model
@@ -158,9 +157,11 @@ object VfxFrameRenderer {
             }
         }
 
-        source.endBatch()
-        InstanceBatchManager.flush()
-        InstanceBatchManager.clear()
+        if (allowInstancing) {
+            Minecraft.getInstance().renderBuffers().bufferSource().endBatch()
+            InstanceBatchManager.flush()
+            InstanceBatchManager.clear()
+        }
     }
 }
 

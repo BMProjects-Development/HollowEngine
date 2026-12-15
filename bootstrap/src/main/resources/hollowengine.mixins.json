@@ -45,6 +45,7 @@
     "client.EntityRendererMixin",
     "client.GameRendererMixin",
     "client.GuiMixin",
+    "client.ItemInHandRendererMixin",
     "client.LibraryMixin",
     "client.LayerDefinitionsMixin",
     "client.MinecraftMixin",

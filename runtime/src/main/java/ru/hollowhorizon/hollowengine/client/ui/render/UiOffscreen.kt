@@ -17,6 +17,8 @@ internal inline fun withOwnRenderTarget(draw: () -> Unit) {
     val scissor = GL33.glIsEnabled(GL33.GL_SCISSOR_TEST)
     val clearColor = FloatArray(4).also { GL33.glGetFloatv(GL33.GL_COLOR_CLEAR_VALUE, it) }
     val alpha = uiBlendWritesAlpha
+    val depthMask = GL33.glGetBoolean(GL33.GL_DEPTH_WRITEMASK)
+    val depthFunc = GL33.glGetInteger(GL33.GL_DEPTH_FUNC)
     val depth = GL33.glIsEnabled(GL33.GL_DEPTH_TEST)
     val blend = GL33.glIsEnabled(GL33.GL_BLEND)
     val srcRgb = GL33.glGetInteger(GL33.GL_BLEND_SRC_RGB)
@@ -24,6 +26,7 @@ internal inline fun withOwnRenderTarget(draw: () -> Unit) {
     val srcAlpha = GL33.glGetInteger(GL33.GL_BLEND_SRC_ALPHA)
     val dstAlpha = GL33.glGetInteger(GL33.GL_BLEND_DST_ALPHA)
     val shader = RenderSystem.getShader()
+    val lights = RenderSystem.shaderLightDirections.copyOf()
     val shaderColor = RenderSystem.getShaderColor().copyOf()
     val texture = RenderSystem.getShaderTexture(0)
     val cull = GL33.glIsEnabled(GL33.GL_CULL_FACE)
@@ -53,10 +56,13 @@ internal inline fun withOwnRenderTarget(draw: () -> Unit) {
         GL33.glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3])
         uiWriteAlpha(alpha)
         RenderSystem.setShader { shader }
+        lights.copyInto(RenderSystem.shaderLightDirections)
         RenderSystem.setShaderColor(shaderColor[0], shaderColor[1], shaderColor[2], shaderColor[3])
         RenderSystem.setShaderTexture(0, texture)
         GlStateManager._blendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha)
         RenderSystem.colorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3])
+        RenderSystem.depthMask(depthMask)
+        RenderSystem.depthFunc(depthFunc)
         if (depth) RenderSystem.enableDepthTest() else RenderSystem.disableDepthTest()
         if (blend) RenderSystem.enableBlend() else RenderSystem.disableBlend()
         if (cull) RenderSystem.enableCull() else RenderSystem.disableCull()

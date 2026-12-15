@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelPicking
+import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelRaycast
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
@@ -100,7 +101,7 @@ private fun UiProjection.reachable(sender: ServerPlayer, entity: Entity, source:
             if (marker != null && !marker.clampToEdge && target.worldPoint().subtract(eye).dot(look) <= 0.0) return false
             visible(target, influence)
         }
-        is WorldProjection -> {
+        is UiPanel -> {
             if (!interactive || !reach.isFinite() || reach <= 0f || !visible(node, influence)) return false
             val height = source.resolution?.panelHeight(width) ?: return false
             if (height <= 0f || !height.isFinite()) return false

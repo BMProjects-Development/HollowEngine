@@ -12,6 +12,11 @@ import kotlinx.serialization.encoding.encodeStructure
 import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 
+/** Converts older field layouts before decoding. The supplied tag may be shared by multiple instances. */
+internal interface ComponentDataUpgrade {
+    fun upgradeFields(data: CompoundTag): CompoundTag
+}
+
 /** A projection of the same cells. Decode all fields before modifying a live instance. */
 class ComponentCodec<T : Any>(
     serialName: String,
@@ -56,10 +61,11 @@ class ComponentCodec<T : Any>(
     }
 
     fun restore(target: Any, tag: CompoundTag) {
+        val fields = (target as? ComponentDataUpgrade)?.upgradeFields(tag) ?: tag
         NBTFormat.deserialize(object : DeserializationStrategy<Unit> {
             override val descriptor = this@ComponentCodec.descriptor
             override fun deserialize(decoder: Decoder) = decode(decoder, target)
-        }, tag)
+        }, fields)
     }
 
     fun save(value: T, selected: Set<String>?, source: SchemaValues? = null, format: NBTFormat = NBTFormat): CompoundTag =

@@ -171,6 +171,9 @@ class UiScreenBuilder internal constructor(id: ResourceLocation) : UiHostBuilder
 sealed class UiOverlayHostBuilder(id: ResourceLocation) : UiHostBuilder(id) {
     private var anchors: List<OverlayAnchor> = listOf(after(VanillaHudLayers.HOTBAR.toString()))
 
+    /** Larger values draw above other scripted and scene content at the same anchor. */
+    var layer: Int = 0
+
     /**
      * Whether this overlay takes pointer/keyboard input. Draw-only ([OverlayInput.NONE]) is the
      * default; set [OverlayInput.INTERACTIVE] for an overlay the player clicks.
@@ -200,6 +203,9 @@ sealed class UiOverlayHostBuilder(id: ResourceLocation) : UiHostBuilder(id) {
     /** In the HUD after the vanilla [layer]; see [VanillaHudLayers]. Bare names such as `"crosshair"` are accepted. */
     fun after(layer: String) = OverlayAnchor.HudLayer(VanillaHudLayers.parse(layer), HudPlacement.AFTER)
 
+    /** Shares the final HUD slot with screen projections that have no named vanilla anchor. */
+    fun afterHud() = OverlayAnchor.HudLayer(null, HudPlacement.AFTER)
+
     /** In the HUD before the vanilla [layer]; see [after]. */
     fun before(layer: String) = OverlayAnchor.HudLayer(VanillaHudLayers.parse(layer), HudPlacement.BEFORE)
 
@@ -217,6 +223,7 @@ sealed class UiOverlayHostBuilder(id: ResourceLocation) : UiHostBuilder(id) {
     protected fun overlayDefinition(content: UiContent, autoShow: Boolean) = UiOverlayDefinition(
         id = id,
         anchors = anchors,
+        layer = layer,
         autoShow = autoShow,
         input = input,
         rebuildEveryFrame = rebuildEveryFrame,
