@@ -101,7 +101,23 @@ object UiHierarchy {
     }
 
     fun placementProblem(node: SceneObject, parent: SceneObject): String? =
-        problem(node, scopeBelow(parent), node.types(), true) ?: SurfaceImages.placementProblem(node, parent)
+        problem(node, scopeBelow(parent), node.types(), true) ?: anchorMoveProblem(node, parent)
+            ?: SurfaceImages.placementProblem(node, parent)
+
+    internal fun surfaceOf(node: SceneObject?): SceneObject? =
+        generateSequence(node) { it.parent }.firstOrNull { it.componentOfType<UiSurface>(true) != null }
+
+    private fun anchorMoveProblem(branch: SceneObject, parent: SceneObject): String? {
+        val source = surfaceOf(branch.parent) ?: return null
+        if (source === surfaceOf(parent)) return null
+        fun check(node: SceneObject): String? {
+            val target = node.componentOfType<UiAnchor>(true)?.target
+            if (target != null && node.isInBranch(branch) != target.isInBranch(branch))
+                return "Moving this branch would split an anchor across UI surfaces"
+            return node.children.firstNotNullOfOrNull(::check)
+        }
+        return check(source)
+    }
 
     fun allowsWorldChildren(node: SceneObject): Boolean = scopeBelow(node) == Scope.WORLD
 
@@ -113,7 +129,8 @@ object UiHierarchy {
         fun visit(node: SceneObject, scope: Scope) {
             val types = node.types()
             for (value in node.components.values) {
-                SurfaceImages.problem(node, value)?.let {
+                val issue = if (value is UiAnchor) value.configurationProblem(node) else SurfaceImages.problem(node, value)
+                issue?.let {
                     add(PrefabDiagnostic("<editor>", -1, null, PrefabDiagnosticKind.INVALID_DATA, it))
                 }
             }

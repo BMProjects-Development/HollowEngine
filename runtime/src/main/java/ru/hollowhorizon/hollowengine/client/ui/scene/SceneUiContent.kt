@@ -9,6 +9,7 @@ import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
+import ru.hollowhorizon.hollowengine.client.ui.text.UiFontResources
 import ru.hollowhorizon.hollowengine.client.ui.widgets.Button
 import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportState
 import ru.hollowhorizon.hollowengine.client.utils.lang
@@ -64,7 +65,7 @@ internal fun SurfaceContent(
             LocalUiViewport provides UiRect(0f, 0f, width, height),
             LocalOverlayManager provides remember { OverlayManager() },
         ) {
-            Box(mode = UiBoxMode.STACK, modifier = inner.clip()) {
+            Box(id = "$id/content", mode = UiBoxMode.STACK, modifier = inner.clip()) {
                 WidgetChildren(children)
                 OverlayHost()
             }
@@ -78,12 +79,17 @@ private fun WidgetChildren(children: List<PresentedNode>) {
 }
 
 @Composable
+private fun sceneText(value: String, translate: Boolean): String =
+    if (translate) remember(value, UiFontResources.generation) { value.lang } else value
+
+@Composable
 private fun WidgetContent(node: PresentedNode) {
     val frame = node.frame ?: return
     val id = node.id
     val tags = frame.tags
     val click = frame.click
     var modifier = node.pose?.let(frame.modifier::scenePose) ?: frame.modifier
+    node.anchor?.let { modifier = modifier.anchor(it) }
     frame.scroll?.let { modifier = modifier.scrollable(it.vertical, it.horizontal) }
     if (click != null && frame.widget !is UiButton) {
         modifier = modifier.input(hoverable = true, clickable = true).onClick {
@@ -102,13 +108,13 @@ private fun WidgetContent(node: PresentedNode) {
             modifier = modifier, id = id, tags = tags, measurePolicy = UiMeasurePolicies.InlineFlow,
         )
         is UiText -> {
-            val value = if (widget.translate) widget.text.lang else widget.text
+            val value = sceneText(widget.text, widget.translate)
             if (widget.formatted) FormattedText(value, id, tags, modifier)
             else Text(value, id, tags, modifier)
         }
         is UiImage -> Image(widget.texture, id, tags, modifier.imageFit(widget.fit))
         is UiButton -> Button(
-            label = if (widget.translate) widget.label.lang else widget.label,
+            label = sceneText(widget.label, widget.translate),
             id = id, tags = tags, modifier = modifier, enabled = click != null,
         ) { click?.invoke() }
         is UiScriptPanel -> frame.panel?.Content(id, tags, modifier)

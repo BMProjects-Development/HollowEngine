@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.style
 
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutAnchor
 import ru.hollowhorizon.hollowengine.client.ui.shape.Shape
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextEffect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCheckboxStyle
@@ -132,6 +133,7 @@ object UiProps {
     val ShapeStrokeWidth = prop<UiLength?>("shape-stroke-width", null)
     /** Placement supplied by the host or scene timeline, outside HSS transitions. */
     internal val ScenePose = prop<UiTransform?>("scene-pose", null, fingerprint = true)
+    internal val Anchor = prop<UiLayoutAnchor?>("anchor", null, fingerprint = true)
     val Translate = prop(
         "translate",
         UiVec3(),

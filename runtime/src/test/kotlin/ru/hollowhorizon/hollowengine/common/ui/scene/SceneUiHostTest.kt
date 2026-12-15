@@ -22,9 +22,6 @@ import ru.hollowhorizon.hollowengine.common.ui.send
 import kotlin.test.*
 
 class SceneUiHostTest : UiSceneFixture() {
-    private var time = 0L
-    private fun SceneUiHost.draw() = frame(320f, 180f, 10f, 10f, time.also { time += 16_000_000L })
-
     @Test
     fun `overlapping scene views composite each texture in UI layer order`() {
         Scene(ClientSceneContext()).use { scene ->
@@ -83,16 +80,6 @@ class SceneUiHostTest : UiSceneFixture() {
                 assertNotNull(restored.nodeByIdentifier(assertNotNull(mount.nodeId(view))))
             }
         }
-    }
-
-    private fun SceneObject.control(name: String): SceneObject = create(name).also { control ->
-        control.attach(UiButton(name))
-        control.addComponent<UiSize>().apply {
-            SceneStyleModifiers.write(this, UiProps.Width, 100.px)
-            SceneStyleModifiers.write(this, UiProps.Height, 32.px)
-        }
-        SceneStyleModifiers.write(control.addComponent<UiFocus>(), UiProps.Focusable, true)
-        control.attach(UiAction(SurfaceAction.EVENT, name))
     }
 
     @Test

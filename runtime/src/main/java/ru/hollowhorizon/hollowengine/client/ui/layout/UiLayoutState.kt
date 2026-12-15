@@ -236,10 +236,14 @@ class UiNodeLayoutState internal constructor() {
     internal val parentNode: UiNode?
         get() = parent
 
+    internal var anchorPlan: UiAnchorPlan? = null
+
     internal fun attachTo(nextParent: UiNode?) {
         if (parent === nextParent) return
+        parent?.layoutState?.markSubtreeLayoutChanged(UiLayoutRevision.next(), structure = true)
         parent = nextParent
-        invalidateLayout()
+        localLayoutRevision = UiLayoutRevision.next()
+        markSubtreeLayoutChanged(localLayoutRevision, structure = true)
     }
 
     internal fun updateResolvedLayoutFingerprint(fingerprint: Int) {
@@ -266,10 +270,11 @@ class UiNodeLayoutState internal constructor() {
         markSubtreeInputChanged(nextRevision)
     }
 
-    private fun markSubtreeLayoutChanged(nextRevision: Long) {
+    private fun markSubtreeLayoutChanged(nextRevision: Long, structure: Boolean = false) {
         if (subtreeLayoutRevisionValue == nextRevision) return
+        if (structure) anchorPlan?.invalidate()
         subtreeLayoutRevisionValue = nextRevision
-        parent?.layoutState?.markSubtreeLayoutChanged(nextRevision)
+        parent?.layoutState?.markSubtreeLayoutChanged(nextRevision, structure)
     }
 
     private fun markSubtreeDrawChanged(nextRevision: Long) {

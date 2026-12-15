@@ -484,7 +484,7 @@ class HollowUiRuntime(
             for (index in modifiers.indices) {
                 val modifier = modifiers[index]
                 if (modifier is UiDropTargetModifier) {
-                    modifier.target.bounds = placed.rect
+                    modifier.target.bounds = placed.shownRect()
                     modifier.target.clip = placed.outerClip ?: placed.clip
                     continue
                 }

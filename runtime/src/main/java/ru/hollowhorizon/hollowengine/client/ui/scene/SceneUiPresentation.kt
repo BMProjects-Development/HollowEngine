@@ -7,6 +7,8 @@ import java.util.UUID
 import ru.hollowhorizon.hollowengine.common.ui.hud.HudLayerRegistry
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutAnchor
+import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutNode
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneImageRequest
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneUiImages
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
@@ -30,6 +32,7 @@ internal class WidgetFrame(
 internal class PresentedNode(val id: String, val subscription: AutoCloseable) {
     var frame by mutableStateOf<WidgetFrame?>(null)
     var pose by mutableStateOf<UiTransform?>(null)
+    var anchor by mutableStateOf<UiLayoutAnchor?>(null)
     var children by mutableStateOf<List<PresentedNode>>(emptyList())
 }
 
@@ -86,7 +89,13 @@ class SceneUiPresentation internal constructor(
         host.invalidate(this)
     }
 
-    fun nodeId(node: SceneObject): String? = nodes[node]?.id
+    fun nodeId(node: SceneObject): String? = if (node === root) "$rootId/content" else nodes[node]?.id
+
+    /** Geometry from this presentation, including its surface fit, clipping and anchor diagnostics. */
+    fun layoutOf(frame: HollowUiFrame, node: SceneObject): UiLayoutNode? {
+        val widget = nodeId(node)?.let(frame::nodeByIdentifier) ?: return null
+        return frame.layout.nodes[widget]
+    }
 
     private var suppressed = emptySet<ResourceLocation>()
     private val suppressionOwner = "projection/${UUID.randomUUID()}"
@@ -142,16 +151,31 @@ class SceneUiPresentation internal constructor(
                 host.runtime.releaseSubtree(view.id)
                 view.subscription.close()
             }
+            for ((node, view) in nodes) publishAnchor(node, view)
             rebuild = false
         } else {
             for (node in changed) {
                 if (node === root && available()) surface = source.cloneConfig()
-                else nodes[node]?.frame = node.componentOfType<UiWidget>()?.let { snapshot(node, it) }
+                else nodes[node]?.let { view ->
+                    view.frame = node.componentOfType<UiWidget>()?.let { snapshot(node, it) }
+                    publishAnchor(node, view)
+                }
             }
         }
         for (node in moved) nodes[node]?.pose = poseOf(node)
         moved.clear()
         changed.clear()
+    }
+
+    private fun publishAnchor(node: SceneObject, view: PresentedNode) {
+        view.anchor = node.componentOfType<UiAnchor>()?.let { anchor ->
+            val target = if (anchor.refAddress("target") == null) node.parent else anchor.target
+            val targetId = target?.let(::nodeId)
+            UiLayoutAnchor(
+                targetId, anchor.targetPoint, anchor.selfPoint,
+                anchor.inheritPosition, anchor.inheritRotation, anchor.inheritScale,
+            )
+        }
     }
 
     private fun poseOf(node: SceneObject): UiTransform? {

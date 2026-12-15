@@ -62,6 +62,7 @@ data class UiLayoutNode(
     val textLayout: UiTextLayout? = null,
     val inlineDecoration: InlineGroupDecoration? = null,
     val subtreeRevision: Long = 0L,
+    val anchor: UiAnchorPlacement? = null,
 )
 
 data class UiLayoutResult(
@@ -72,6 +73,8 @@ data class UiLayoutResult(
     val scrollbars: Map<UiNode, List<ScrollbarNode>> = emptyMap(),
     /** Child edges captured by the layout pass. Completed frames never traverse the live Compose tree. */
     val childrenByNode: Map<UiNode, List<UiNode>> = snapshotVisibleChildren(nodes),
+    /** Containers whose descendants can escape their layout slots. */
+    val anchorAncestors: Set<UiNode> = emptySet(),
 ) {
     operator fun get(node: UiNode): UiLayoutNode = nodes.getValue(node)
 
@@ -143,8 +146,5 @@ internal data class ResolvedUiInsets(
 }
 
 /** Where the node is on the screen. */
-internal fun UiLayoutNode.shownRect(): UiRect {
-    val from = inputTransform.transform(0f, 0f)
-    val to = inputTransform.transform(rect.width, rect.height)
-    return UiRect(minOf(from.x, to.x), minOf(from.y, to.y), abs(to.x - from.x), abs(to.y - from.y))
-}
+fun UiLayoutNode.shownRect(): UiRect =
+    transformedLocalRect(UiRect(0f, 0f, rect.width, rect.height), inputTransform)

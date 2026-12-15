@@ -108,8 +108,18 @@ class UiAnchor(
     var inheritPosition: Boolean = true,
     var inheritRotation: Boolean = false,
     var inheritScale: Boolean = false,
-) : UiWidgetModifier() {
+) : UiWidgetModifier(), ComponentValidation {
+    /** An unset reference uses the parent's content box. A broken reference keeps the normal layout. */
     var target: SceneObject? by nodeRef()
+
+    override fun configurationProblem(node: SceneObject): String? {
+        val address = refAddress("target") ?: return null
+        if (address.owner != null) return "An anchor must target the same UI surface"
+        val target = node.resolveAddress(address) ?: return null
+        if (UiHierarchy.surfaceOf(node) !== UiHierarchy.surfaceOf(target))
+            return "An anchor must target the same UI surface"
+        return null
+    }
 }
 
 @Registerable
