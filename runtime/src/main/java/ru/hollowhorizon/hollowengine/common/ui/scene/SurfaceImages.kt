@@ -27,8 +27,8 @@ internal object SurfaceImages {
         if (value is UiImage || value is UiFilter) cycle(node, inputs(value)) else null
 
     fun placementProblem(branch: SceneObject, parent: SceneObject): String? {
-        val surface = containingSurface(parent) ?: return null
-        if (surface === containingSurface(branch.parent)) return null
+        val surface = UiHierarchy.surfaceOf(parent) ?: return null
+        if (surface === UiHierarchy.surfaceOf(branch.parent)) return null
         fun check(node: SceneObject): String? {
             for (value in node.components.values) {
                 cycle(node, inputs(value), surface)?.let { return it }
@@ -38,15 +38,12 @@ internal object SurfaceImages {
         return check(branch)
     }
 
-    private fun containingSurface(start: SceneObject?): SceneObject? =
-        generateSequence(start) { it.parent }.firstOrNull { it.componentOfType<UiSurface>(true) != null }
-
     /** Follow only outgoing links of the proposed target. The owner has not been mutated yet. */
     fun cycle(
         node: SceneObject, inputs: Collection<SceneAddress>, destination: SceneObject? = null,
     ): String? {
         if (inputs.isEmpty()) return null
-        val owner = destination ?: containingSurface(node.parent) ?: return null
+        val owner = destination ?: UiHierarchy.surfaceOf(node.parent) ?: return null
         val visited = hashSetOf<SceneObject>()
         val path = mutableListOf(owner)
         fun visit(surface: SceneObject): String? {

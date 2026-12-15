@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui
 import androidx.compose.runtime.Composable
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.item.ItemStack
+import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutAnchor
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.layout.copyToStableSet
 import ru.hollowhorizon.hollowengine.client.ui.layout.readOnlyIterator
@@ -388,6 +389,7 @@ fun Modifier.tint(color: UiColor) = prop(UiProps.Tint, color)
 fun Modifier.translate(x: Float = 0f, y: Float = 0f, z: Float = 0f) = prop(UiProps.Translate, UiVec3(x, y, z))
 
 internal fun Modifier.scenePose(value: UiTransform) = prop(UiProps.ScenePose, value)
+internal fun Modifier.anchor(value: UiLayoutAnchor) = prop(UiProps.Anchor, value)
 
 fun Modifier.rotate(x: Float = 0f, y: Float = 0f, z: Float = 0f) = prop(UiProps.Rotate, UiVec3(x, y, z))
 

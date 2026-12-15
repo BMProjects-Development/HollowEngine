@@ -4,6 +4,43 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollOffset
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 
+internal fun UiComputedStyle.placedTransform(
+    rect: UiRect, parentRect: UiRect, parent: UiMatrix4, anchor: UiAnchorPlacement? = null,
+): UiMatrix4 {
+    val localX = if (anchor == null) rect.x - parentRect.x else 0f
+    val localY = if (anchor == null) rect.y - parentRect.y else 0f
+    val base = if (anchor == null) parent else parent * anchor.matrix
+    val style = transform
+    val pose = this[UiProps.ScenePose]
+    if (style.isTranslationOnly && pose?.isTranslationOnly != false) {
+        return base.translated(
+            localX + style.translate.x + (pose?.translate?.x ?: 0f),
+            localY + style.translate.y + (pose?.translate?.y ?: 0f),
+            position.z + style.translate.z + (pose?.translate?.z ?: 0f),
+        )
+    }
+    val pivot = style.pivot.resolve(rect.width, rect.height)
+    val local = if (pose == null) style.matrix(pivot, localX, localY, position.z)
+    else pose.matrix(pivot, localX, localY, position.z) * style.matrix(pivot)
+    return base * local
+}
+
+internal fun UiComputedStyle.placedClip(
+    rect: UiRect, overflow: UiRect, parent: UiRect?, transform: UiMatrix4,
+): UiRect? {
+    if (!clip && !scrollable) return parent
+    val local = overflow.copy(x = overflow.x - rect.x, y = overflow.y - rect.y)
+    return parent.intersect(transformedLocalRect(local, transform))
+}
+
+internal fun UiComputedStyle.needsLayer(node: UiNode, matrix: UiMatrix4, inside: Boolean): Boolean =
+    opacity > 0f && (
+        opacity < 1f && node.children.isNotEmpty() ||
+            (transform.needsFramebuffer || this[UiProps.ScenePose]?.needsFramebuffer == true) && !node.drawsInSpace() ||
+            !inside && node.requiresTextLayer(matrix) ||
+            filter.requiresLayer || backdropFilter.requiresLayer || clipShape != null && clip
+        )
+
 internal fun UiLayoutPipeline.placeNodeNow(
     node: UiNode,
     resolved: UiNode,
@@ -11,42 +48,21 @@ internal fun UiLayoutPipeline.placeNodeNow(
     parentRect: UiRect,
     parentClip: UiRect?,
     parentTransform: UiMatrix4,
-    parentInputTransform: UiMatrix4,
     insideFramebuffer: Boolean,
     scrollbarReserves: Map<UiNode, UiScrollbarReserve>,
     layouts: MutableMap<UiNode, UiLayoutNode>,
 ) {
     val profile = activeProfile
+    val deferred = resolved.layoutState.anchorPlan?.affects(node) == true
     if (profile != null) {
         profile.placedNodes++
-        profile.matrixCalculations++
+        if (!deferred) profile.matrixCalculations++
     }
     val style = resolved[node]
-    val localX = rect.x - parentRect.x
-    val localY = rect.y - parentRect.y
-    val nodeTransform = style.transform
-    val pose = style[UiProps.ScenePose]
-    val transform: UiMatrix4
-    val inputTransform: UiMatrix4
-    if (nodeTransform.isTranslationOnly && pose?.isTranslationOnly != false) {
-        val tx = localX + nodeTransform.translate.x + (pose?.translate?.x ?: 0f)
-        val ty = localY + nodeTransform.translate.y + (pose?.translate?.y ?: 0f)
-        val tz = style.position.z + nodeTransform.translate.z + (pose?.translate?.z ?: 0f)
-        transform = parentTransform.translated(tx, ty, tz)
-        inputTransform =
-            if (parentInputTransform === parentTransform) transform
-            else parentInputTransform.translated(tx, ty, tz)
-    } else {
-        val pivot = nodeTransform.pivot.resolve(rect.width, rect.height)
-        val localTransform = if (pose == null) nodeTransform.matrix(pivot, localX, localY, style.position.z)
-        else pose.matrix(pivot, localX, localY, style.position.z) * nodeTransform.matrix(pivot)
-        transform = parentTransform * localTransform
-        inputTransform =
-            if (parentInputTransform === parentTransform) transform
-            else parentInputTransform * localTransform
-    }
+    val transform = if (deferred) UiMatrix4.identity() else style.placedTransform(rect, parentRect, parentTransform)
+    val inputTransform = transform.plane()
     val placed = reusableLayout?.nodes?.get(node)
-    if (placed != null && placed.isValidFor(node, rect, parentClip, transform, inputTransform, insideFramebuffer)) {
+    if (placed != null && placed.isValidFor(node, rect, parentClip, transform, insideFramebuffer, deferred)) {
         reusePlacedSubtree(node, reusableLayout!!, layouts)
         return
     }
@@ -54,19 +70,8 @@ internal fun UiLayoutPipeline.placeNodeNow(
     val scrollOffset = style.scroll?.state?.offset ?: UiScrollOffset.Zero
     val textLayout = (node as? SpanNode)?.lineLayout
     val overflowClip = overflowClipRect(rect, style, boxes.content)
-    val clip = if (style.clip || style.scrollable) {
-        val local = overflowClip.copy(x = overflowClip.x - rect.x, y = overflowClip.y - rect.y)
-        parentClip.intersect(transformedLocalRect(local, inputTransform))
-    } else parentClip
-    val opacityNeedsLayer = style.opacity < 1f && node.children.isNotEmpty()
-    val needsFramebuffer = style.opacity > 0f && (
-        opacityNeedsLayer ||
-            (nodeTransform.needsFramebuffer || pose?.needsFramebuffer == true) && !node.drawsInSpace() ||
-            !insideFramebuffer && node.requiresTextLayer(transform) ||
-            style.filter.requiresLayer ||
-            style.backdropFilter.requiresLayer ||
-            style.clipShape != null && style.clip
-        )
+    val clip = if (deferred) null else style.placedClip(rect, overflowClip, parentClip, inputTransform)
+    val needsFramebuffer = !deferred && style.needsLayer(node, transform, insideFramebuffer)
     if (profile != null) {
         if (needsFramebuffer) profile.framebufferNodes++
         if (textLayout != null) profile.recordTextLayout(textLayout)
@@ -107,7 +112,6 @@ internal fun UiLayoutPipeline.placeNodeNow(
             content = viewport,
             parentRect = rect,
             transform = transform,
-            inputTransform = inputTransform,
             clip = clip,
             insideFramebuffer = insideFramebuffer || needsFramebuffer,
             scrollbarReserves = scrollbarReserves,
@@ -125,16 +129,14 @@ private fun UiLayoutNode.isValidFor(
     rect: UiRect,
     parentClip: UiRect?,
     transform: UiMatrix4,
-    inputTransform: UiMatrix4,
     insideFramebuffer: Boolean,
+    deferred: Boolean,
 ): Boolean = subtreeRevision == node.layoutState.subtreeLayoutRevision &&
         node !is SpanNode &&
         (node.measurePolicy as? UiBuiltInMeasurePolicy)?.kind != UiBuiltInMeasurePolicyKind.INLINE_FLOW &&
         this.rect == rect &&
-        this.insideFramebuffer == insideFramebuffer &&
-        outerClip == parentClip &&
-        worldTransform.sameAs(transform) &&
-        this.inputTransform.sameAs(inputTransform)
+        (deferred || this.insideFramebuffer == insideFramebuffer &&
+            outerClip == parentClip && worldTransform.sameAs(transform))
 
 private fun UiLayoutPipeline.reusePlacedSubtree(
     node: UiNode,
@@ -169,7 +171,6 @@ internal fun UiLayoutPipeline.placeScopedNode(
         parentRect = scope.parentRect,
         parentClip = clip,
         parentTransform = scope.transform,
-        parentInputTransform = scope.inputTransform,
         insideFramebuffer = scope.insideFramebuffer,
         scrollbarReserves = scope.scrollbarReserves,
         layouts = scope.layouts,

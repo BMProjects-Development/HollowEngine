@@ -362,6 +362,25 @@ class UiMatrix4(private val values: FloatArray) {
     internal val hasPlanarPerspective: Boolean
         get() = values[12] != 0f || values[13] != 0f
 
+    /** Restrict the projection to local z = 0 before inverting it for a screen-space point. */
+    internal fun plane(): UiMatrix4 {
+        val m = values
+        if (m[2] == 0f && m[6] == 0f && m[8] == 0f && m[9] == 0f &&
+            m[10] == 1f && m[11] == 0f && m[14] == 0f) return this
+        return UiMatrix4(floatArrayOf(
+            m[0], m[1], 0f, m[3],
+            m[4], m[5], 0f, m[7],
+            0f, 0f, 1f, 0f,
+            m[12], m[13], 0f, m[15],
+        ))
+    }
+
+    internal fun project(x: Float, y: Float): UiVec3? {
+        val w = values[12] * x + values[13] * y + values[15]
+        if (w == 0f || !w.isFinite()) return null
+        return transform(x, y).takeIf { it.x.isFinite() && it.y.isFinite() }
+    }
+
     /** X of the transformed point without allocating a [UiVec3]; valid when [isAxisAligned]. */
     fun transformX(x: Float): Float = values[0] * x + values[3]
 

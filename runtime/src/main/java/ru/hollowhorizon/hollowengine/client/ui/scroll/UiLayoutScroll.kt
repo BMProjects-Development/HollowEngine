@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutNode
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiScrollbarReserve
 import ru.hollowhorizon.hollowengine.client.ui.layout.intersect
+import ru.hollowhorizon.hollowengine.client.ui.layout.shownRect
 import ru.hollowhorizon.hollowengine.client.ui.style.ResolvedUiScrollbarStyle
 import ru.hollowhorizon.hollowengine.client.ui.style.UiComputedStyle
 import ru.hollowhorizon.hollowengine.client.ui.style.scrollPinned
@@ -75,11 +76,12 @@ private fun scrollbarPartLayout(node: UiNode, relativeRect: UiRect, container: U
         relativeRect.width,
         relativeRect.height,
     )
+    val visible = container.shownRect()
     return UiLayoutNode(
         node = node,
         rect = absolute,
         content = absolute,
-        clip = container.outerClip?.intersect(container.rect) ?: container.rect,
+        clip = container.outerClip.intersect(visible),
         outerClip = container.outerClip,
         worldTransform = container.worldTransform * offset,
         inputTransform = container.inputTransform * offset,

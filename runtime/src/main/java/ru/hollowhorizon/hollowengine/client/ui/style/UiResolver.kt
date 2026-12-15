@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.style
 
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.layout.UiAnchorPlan
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollbarThumbType
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollbarType
 
@@ -87,6 +88,8 @@ class UiModifierResolver(
         stylesheetChanged: Boolean,
     ): Boolean {
         var requiresRefresh = false
+        var hasAnchors = false
+        val plan = root.layoutState.anchorPlan
         val observed = ArrayList<UiNode>()
         stylesheetReferences.clear()
         val stack = resolveStack
@@ -125,6 +128,12 @@ class UiModifierResolver(
             }
             nodes += node
             if (resolved.observed) observed += node
+            val anchor = finalStyle[UiProps.Anchor]
+            if (anchor != null) hasAnchors = true
+            if (plan != null && node.resolvedSnapshot !== finalStyle) {
+                val old = node.resolvedSnapshot[UiProps.Anchor]
+                if ((old == null) != (anchor == null) || old?.dependencyId != anchor?.dependencyId) plan.invalidate()
+            }
             node.resolvedModifiers = resolved.modifiers.flat
             node.resolvedSnapshot = finalStyle
             // Fingerprint the transitioned + animated style, not the base: an animation on a
@@ -145,6 +154,11 @@ class UiModifierResolver(
             }
         }
         observedNodes = observed
+        root.layoutState.anchorPlan = when {
+            !hasAnchors -> null
+            plan == null || plan.invalid -> UiAnchorPlan(nodes)
+            else -> plan
+        }
         return requiresRefresh
     }
 

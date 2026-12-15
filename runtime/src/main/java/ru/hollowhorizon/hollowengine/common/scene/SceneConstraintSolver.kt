@@ -9,10 +9,10 @@ import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableQuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.stronglyConnectedComponents
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.UUID
-import kotlin.collections.ArrayDeque
 
 /** One explicit cycle detected among [ChildOf] and hierarchy dependencies. */
 data class ChildOfCycle(val nodes: List<SceneObject>) {
@@ -153,7 +153,7 @@ object SceneConstraintSolver {
             adjacency[node] = deps
         }
 
-        val sccs = tarjanSccs(activeNodes, adjacency)
+        val sccs = stronglyConnectedComponents(activeNodes, adjacency)
         val detectedCycles = ArrayList<ChildOfCycle>()
         var evaluatedCount = 0
 
@@ -189,7 +189,7 @@ object SceneConstraintSolver {
                     collectAncestorDeps(member.physicalParent, subSet, deps)
                     subAdj[member] = deps
                 }
-                for (sub in tarjanSccs(remaining, subAdj)) {
+                for (sub in stronglyConnectedComponents(remaining, subAdj)) {
                     if (sub.size != 1) continue
                     val member = sub[0]
                     if (applyConstraint(member, safeByMember.getValue(member))) evaluatedCount++
@@ -267,53 +267,6 @@ object SceneConstraintSolver {
             cursor = cursor.physicalParent
         }
         return false
-    }
-
-    private fun tarjanSccs(
-        nodes: List<SceneObject>,
-        adjacency: Map<SceneObject, Set<SceneObject>>,
-    ): List<List<SceneObject>> {
-        var nextIndex = 0
-        val indexByNode = IdentityHashMap<SceneObject, Int>(nodes.size)
-        val lowLinkByNode = IdentityHashMap<SceneObject, Int>(nodes.size)
-        val onStack = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
-        val stack = ArrayDeque<SceneObject>()
-        val result = ArrayList<List<SceneObject>>(nodes.size)
-
-        fun strongConnect(v: SceneObject) {
-            val vIndex = nextIndex++
-            indexByNode[v] = vIndex
-            lowLinkByNode[v] = vIndex
-            stack.addLast(v)
-            onStack += v
-
-            for (w in adjacency[v].orEmpty()) {
-                val wIndex = indexByNode[w]
-                if (wIndex == null) {
-                    strongConnect(w)
-                    val lowW = lowLinkByNode.getValue(w)
-                    if (lowW < lowLinkByNode.getValue(v)) lowLinkByNode[v] = lowW
-                } else if (w in onStack && wIndex < lowLinkByNode.getValue(v)) {
-                    lowLinkByNode[v] = wIndex
-                }
-            }
-
-            if (lowLinkByNode.getValue(v) == vIndex) {
-                val component = ArrayList<SceneObject>()
-                while (true) {
-                    val w = stack.removeLast()
-                    onStack.remove(w)
-                    component += w
-                    if (w === v) break
-                }
-                result += component
-            }
-        }
-
-        for (node in nodes) {
-            if (node !in indexByNode) strongConnect(node)
-        }
-        return result
     }
 
     private fun applyConstraint(node: SceneObject, bound: BoundConstraint): Boolean {

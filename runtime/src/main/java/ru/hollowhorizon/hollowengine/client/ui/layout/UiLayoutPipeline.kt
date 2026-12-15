@@ -49,6 +49,8 @@ class UiLayoutPipeline {
                 computeLayouts(resolved, width, height, reserves)
             }
             applyScrollRanges(finalLayout, scrollState) { it.children }
+            val anchors = resolved.layoutState.anchorPlan
+            anchors?.place(finalLayout, previous, profile)
             val scrollbars = placeScrollbarNodes(finalLayout)
             val traversalOrder = finalLayout.keys.toList()
             val childrenByNode = snapshotVisibleChildren(finalLayout, known = reusedChildren)
@@ -58,6 +60,7 @@ class UiLayoutPipeline {
                 traversalOrder = traversalOrder,
                 scrollbars = scrollbars,
                 childrenByNode = childrenByNode,
+                anchorAncestors = anchors?.ancestors.orEmpty(),
             )
         } finally {
             reusableLayout = null
@@ -91,6 +94,8 @@ class UiLayoutPipeline {
             }
             for (container in moved) replaceScrolledSubtree(container, resolved, layouts)
             applyScrollRanges(layouts, scrollState) { node -> previous.childrenOf(node) }
+            val anchors = resolved.layoutState.anchorPlan
+            anchors?.place(layouts, previous, profile)
             val scrollbars = placeScrollbarNodes(layouts)
             return UiLayoutResult(
                 root = resolved,
@@ -98,6 +103,7 @@ class UiLayoutPipeline {
                 traversalOrder = layouts.keys.toList(),
                 scrollbars = scrollbars,
                 childrenByNode = previous.childrenByNode,
+                anchorAncestors = anchors?.ancestors.orEmpty(),
             )
         } finally {
             activeProfile = previousProfile
@@ -151,7 +157,6 @@ class UiLayoutPipeline {
                 content = content.copy(x = content.x - offset.x, y = content.y - offset.y),
                 parentRect = existing.rect,
                 transform = existing.worldTransform,
-                inputTransform = existing.inputTransform,
                 clip = existing.clip,
                 insideFramebuffer = existing.insideFramebuffer || existing.needsFramebuffer,
                 scrollbarReserves = lastScrollbarReserves,
@@ -186,7 +191,6 @@ class UiLayoutPipeline {
             parentRect = viewport,
             parentClip = null,
             parentTransform = UiMatrix4.identity(),
-            parentInputTransform = UiMatrix4.identity(),
             insideFramebuffer = false,
             scrollbarReserves = scrollbarReserves,
             layouts = layouts,

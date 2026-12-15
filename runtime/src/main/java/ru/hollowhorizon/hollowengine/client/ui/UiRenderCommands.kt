@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.InlineGroupDecoration
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutNode
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutResult
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.layout.shownRect
 import ru.hollowhorizon.hollowengine.client.ui.scroll.ScrollbarNode
 import ru.hollowhorizon.hollowengine.client.ui.scroll.ScrollbarThumbNode
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollOffset
@@ -385,13 +386,13 @@ class UiCommandRenderer {
         val localOpacity = if (isFramebuffer) 1f else style.opacity
         val visibleShadows = style.shadows.outer()
         val nodeLayoutBoundsMatchVisualBounds =
-            layoutBoundsMatchVisualBounds && style[UiProps.ScenePose] == null && style.transform == DirectLayoutTransform
-        val canCullNode =
-            activeClip != null && nodeLayoutBoundsMatchVisualBounds && !isFramebuffer && visibleShadows.isEmpty() && style.backdropFilter.effects.isEmpty() && style.filter == UiFilterChain.Empty
-        val cullNodeCommands = activeClip?.let { canCullNode && !layoutNode.rect.touches(it) } == true
+            layoutBoundsMatchVisualBounds && layoutNode.anchor == null &&
+                style[UiProps.ScenePose] == null && style.transform == DirectLayoutTransform
         val pushedClip = (style.clip && style.clipShape == null) || style.scrollable
-
-        if (cullNodeCommands && pushedClip) return
+        val canCullNode = nodeLayoutBoundsMatchVisualBounds && !isFramebuffer && visibleShadows.isEmpty() &&
+                style.backdropFilter.effects.isEmpty() && style.filter == UiFilterChain.Empty
+        val cullNodeCommands = activeClip != null && canCullNode && !layoutNode.rect.touches(activeClip)
+        if (cullNodeCommands && (pushedClip || node !in layout.anchorAncestors)) return
 
         if (!cullNodeCommands && style.backdropFilter.effects.isNotEmpty()) {
             commands += DrawBackdropFilterCommand(
@@ -430,22 +431,20 @@ class UiCommandRenderer {
             )
         }
 
-        if (!cullNodeCommands) {
-            drawNodeBody(
-                node,
-                resolved,
-                style,
-                layoutNode,
-                layout,
-                commands,
-                activeClip,
-                localOpacity,
-                baseFilter,
-                pushedClip,
-                nodeLayoutBoundsMatchVisualBounds,
-            )
-            if (isFramebuffer) commands += EndLayerCommand(node)
-        }
+        drawNodeBody(
+            node,
+            resolved,
+            style,
+            layoutNode,
+            layout,
+            commands,
+            activeClip,
+            localOpacity,
+            baseFilter,
+            pushedClip,
+            nodeLayoutBoundsMatchVisualBounds,
+        )
+        if (isFramebuffer) commands += EndLayerCommand(node)
     }
 
     private fun drawNodeBody(
@@ -504,14 +503,15 @@ class UiCommandRenderer {
                 var end = if (sorted[sorted.size - 1].resolvedSnapshot.layer == groupLayer) sorted.size else start + 1
                 while (end < sorted.size && sorted[end].resolvedSnapshot.layer == groupLayer) end++
                 if (start > 0) commands += FlushBarrierCommand(node)
-                val groupSink = if (end - start > 1 && node.childrenCanOverlap()) {
+                val anchored = node in layout.anchorAncestors
+                val groupSink = if (end - start > 1 && (anchored || node.childrenCanOverlap())) {
                     OverlapOrderingSink(commands, node)
                 } else {
                     null
                 }
                 for (index in start until end) {
                     val child = sorted[index]
-                    groupSink?.beginChild(layout[child].rect)
+                    groupSink?.beginChild(if (anchored) layout[child].shownRect() else layout[child].rect)
                     collectNode(
                         child,
                         resolved,
