@@ -212,6 +212,10 @@ internal class HollowIdeEditorSession(
         return shiftEditorStructureThroughEdit(current.text, text, current.structure)
     }
 
+    fun isAnalysisPending(text: String): Boolean {
+        return !snapshot.matchesText(text, currentAnalyzer())
+    }
+
     val canFormat: Boolean get() = currentAnalyzer().canFormat
 
     /**

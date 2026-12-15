@@ -1381,6 +1381,7 @@ object HollowIdeOverlay {
         val analysisRevision = editorAnalysisRevision.toLong() + editorSession.revision
         val diagnostics = editorSession.diagnostics(file.text)
         val structure = editorSession.structure(file.text)
+        val preserveGutterCapacity = editorSession.isAnalysisPending(file.text)
         val gutterMarkers = ideGutterMarkers(file, structure, { model.save(file.path) }) { offset ->
             editorSession.resolveGutterTargets(file.text, offset) { targets ->
                 if (targets.size == 1) openDefinition(targets.single().location, file)
@@ -1439,7 +1440,11 @@ object HollowIdeOverlay {
                         completionRevision = analysisRevision,
                         inlayRevision = analysisRevision,
                     ),
-                    view = UiCodeView(folds = structure.folds, markers = gutterMarkers),
+                    view = UiCodeView(
+                        folds = structure.folds,
+                        markers = gutterMarkers,
+                        preserveGutterCapacity = preserveGutterCapacity,
+                    ),
                     search = UiTextSearch(matches, find?.let { matches.getOrNull(it.currentIndex) }),
                     syntax = KotlinCodeSyntax.takeIf { (remotePath ?: file.path).isKotlinSource() },
                     readOnly = file.readOnly,
