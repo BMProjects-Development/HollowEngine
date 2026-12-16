@@ -21,7 +21,7 @@ internal data class SceneModelRef(
 /** Collects every [ModelArmature] reference in this [SceneObject] subtree. */
 internal fun SceneObject.sceneModels(includeDisabled: Boolean = false): List<SceneModelRef> = buildList {
     fun visit(node: SceneObject) {
-        if (!includeDisabled && !node.isActive) return
+        if (!sharesSpaceWith(node) || !includeDisabled && !node.isActive) return
         for ((id, component) in node.components) {
             if (!includeDisabled && !node.componentEnabled(id)) continue
             if (component is ModelArmature) {

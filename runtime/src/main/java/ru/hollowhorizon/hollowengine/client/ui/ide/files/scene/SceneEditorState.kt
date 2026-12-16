@@ -159,10 +159,13 @@ internal class SceneEditorState(
         return vfxDocument.setNodeEnabled(address, enabled)
     }
 
+    val viewportRoot: SceneObject?
+        get() = if (ui.mode == SurfaceMode.VIEW) ui.viewAddress?.let(preview::node) else preview.previewRoot
+
     fun frameIfNeeded() {
-        if (isVfxFile || framedRoot === root) return
-        val display = preview.previewRoot ?: return
-        if (preview.frameBounds(display)) framedRoot = root
+        if (!ui.mode.spatial || isVfxFile) return
+        val display = viewportRoot ?: return
+        if (framedRoot !== display && preview.frameBounds(display)) framedRoot = display
     }
 
     private inner class EditorGizmoHost(

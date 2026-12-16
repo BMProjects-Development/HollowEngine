@@ -1,13 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelSpace
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
-import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorAssetRequest
 import ru.hollowhorizon.hollowengine.client.ui.px
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
-import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.client.ui.UiAlign as Alignment
 
 internal fun SceneObject.isUiNode() = componentOfType<UiWidget>(true) != null || UiHierarchy.surfaceOf(this) != null
@@ -18,6 +18,7 @@ internal fun Any.isUiComponent() = this is UiWidget || this is UiWidgetModifier 
 /** Author defaults on the new branch so preview, save and undo have the same values. */
 internal fun insertWidget(
     state: SceneEditorState, parent: SceneObject, name: String, widget: UiWidget, label: String,
+    content: SceneSource? = null,
 ): Boolean {
     val prefab = Scene(SceneContext.SERVER_DATA).use { scene ->
         val surface = scene.create("surface").apply { attach(UiSurface()) }
@@ -25,9 +26,13 @@ internal fun insertWidget(
         when (widget) {
             is UiText -> widget.text = label
             is UiButton -> widget.label = label
-            is UiSceneView -> widget.autoFrame = true
+            is UiSceneView -> {
+                widget.autoFrame = true
+                widget.cameraRotation = Vec3f(0f, ModelSpace.FRONT_CAMERA_YAW, 0f)
+            }
         }
         node.attach(widget)
+        if (content != null) node.create("content").setSceneSource(content)
         if (parent.hasEnabledComponent<UiSurface>() || parent.hasEnabledComponent<UiBox>()) {
             val align = node.addComponent<UiAlign>()
             SceneStyleModifiers.write(align, UiProps.AlignHorizontal, Alignment.CENTER)
@@ -55,18 +60,9 @@ internal fun canDropSceneAsset(target: SceneObject, file: HollowIdeFileDrag): Bo
     if (!target.isUiNode()) return SceneAssetDrop.accepts(file, target)
     val widget = target.componentOfType<UiWidget>(true)
     if (widget is UiImage) return file.texture()
-    if (widget is UiSceneView) return SceneAssetDrop.accepts(file)
+    if (widget is UiSceneView) return SceneAssetDrop.accepts(file, target)
     return (widget is UiContainer || target.hasEnabledComponent<UiSurface>()) &&
         (SceneAssetDrop.accepts(file) || file.texture())
-}
-
-internal fun setViewSource(state: SceneEditorState, target: SceneObject, view: UiSceneView, source: String?) {
-    state.ui.edits.change(target, view.componentId, view.edited {
-        this.source = source?.let(::SceneSource)
-        autoFrame = true
-    })
-    state.selectNode(target.address)
-    state.ui.switch(SurfaceMode.UI)
 }
 
 internal fun dropUiAsset(state: SceneEditorState, target: SceneObject, file: HollowIdeFileDrag): Boolean {
@@ -79,7 +75,7 @@ internal fun dropUiAsset(state: SceneEditorState, target: SceneObject, file: Hol
             texture = asset
             setRefAddress("surface", null)
         })
-        is UiSceneView -> setViewSource(state, target, widget, asset)
+        is UiSceneView -> return insertBranch(state, target, SceneAssetDrop.mountInsertion(file, target) ?: return false)
         else -> {
             if (file.path.endsWith(ScenePrefab.EXTENSION, true)) {
                 val prefab = SceneAssetDrop.read(file.path) ?: return false
@@ -89,24 +85,9 @@ internal fun dropUiAsset(state: SceneEditorState, target: SceneObject, file: Hol
                     return insertBranch(state, target, edit)
                 }
             }
-            val content = if (image) UiImage(asset) else UiSceneView(SceneSource(asset))
-            return insertWidget(state, target, name, content, name)
+            return if (image) insertWidget(state, target, name, UiImage(asset), name)
+            else insertWidget(state, target, name, UiSceneView(), name, SceneSource(asset))
         }
     }
     return true
-}
-
-internal fun viewSourceItems(state: SceneEditorState, node: SceneObject, view: UiSceneView): List<UiDropdownItem> {
-    val current = view.source?.location
-    return buildList {
-        add(UiDropdownItem(surfaceText("view_asset")) {
-            val extensions = listOf("model", "prefab", "vfx").flatMap(EditorAssetRegistry::extensionsOf)
-            IdeInspectorHost.pickAsset(InspectorAssetRequest(surfaceText("view_asset"),
-                IdeInspectorHost.assets(extensions), current.orEmpty()) { setViewSource(state, node, view, it) })
-        })
-        if (current != null) {
-            add(UiDropdownItem(surfaceText("open_asset")) { IdeInspectorHost.openAsset(current) })
-            add(UiDropdownItem(surfaceText("unlink")) { setViewSource(state, node, view, null) })
-        }
-    }
 }

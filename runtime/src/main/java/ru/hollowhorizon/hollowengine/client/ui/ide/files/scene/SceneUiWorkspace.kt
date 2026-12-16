@@ -10,7 +10,11 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.client.ui.scene.SceneUiHost
 import kotlin.math.*
 
-internal enum class SurfaceMode { WORLD, UI, RESULT }
+internal enum class SurfaceMode {
+    WORLD, UI, RESULT, VIEW;
+
+    val spatial get() = this == WORLD || this == VIEW
+}
 
 internal data class SurfaceView(val size: SurfaceResolution, val scale: Float, val x: Float, val y: Float) {
     val rect get() = UiRect(x, y, size.width * scale, size.height * scale)
@@ -133,8 +137,19 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
             (frame.view.size.height * 0.5f - rect.y - rect.height * 0.5f) * scale)
     }
 
-    fun switch(next: SurfaceMode, surface: SceneAddress? = address) {
-        if (next == mode && surface == address) return
+    private fun viewOf(node: SceneObject): SceneObject? =
+        if (node.childScope is UiSceneView) node else (node.spatialScope as? UiSceneView)?.sceneObject
+
+    val selectedView get() = viewOf(state.selectedAddress?.let(state.vfxDocument::node) ?: state.root)
+
+    var viewAddress by mutableStateOf<SceneAddress?>(null)
+        private set
+
+    fun switch(next: SurfaceMode, surface: SceneAddress? = address, view: SceneObject? = selectedView) {
+        if (next == SurfaceMode.VIEW && view == null) return
+        val target = if (next == SurfaceMode.VIEW) view?.address else null
+        if (next == mode && surface == address && viewAddress == target) return
+        viewAddress = target
         finishText(true)
         state.gizmo.settle()
         cancel()
@@ -165,7 +180,15 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
             orbit = false
         }
         val surface = UiHierarchy.surfaceOf(node) ?: node.componentOfType<UiProjection>(true)?.resolveSurface()?.sceneObject
-        if (surface != null) switch(mode, surface.address)
+        if (next == null && mode == SurfaceMode.VIEW) return false
+        val view = (node.spatialScope as? UiSceneView)?.sceneObject
+        when {
+            view != null && surface == null -> switch(SurfaceMode.VIEW, UiHierarchy.surfaceOf(view)?.address ?: address, view)
+            mode == SurfaceMode.VIEW -> switch(
+                if (surface != null) SurfaceMode.UI else SurfaceMode.WORLD, surface?.address ?: address
+            )
+            surface != null -> switch(mode, surface.address)
+        }
         return false
     }
 
@@ -176,10 +199,12 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
                 if (node.componentOfType<UiSurface>(true) != null ||
                     node === state.root && node.componentOfType<UiWidget>(true) != null
                 ) add(node.address)
-                else node.children.forEach(::visit)
+                node.children.forEach(::visit)
             }
             visit(state.root)
         }
+        if (mode == SurfaceMode.VIEW && viewAddress?.let(state.vfxDocument::node)?.childScope !is UiSceneView)
+            switch(SurfaceMode.WORLD)
         if (address !in surfaces) {
             val nearest = surfaces.getOrNull(index.coerceAtMost(surfaces.lastIndex).coerceAtLeast(0))
             switch(if (nearest == null) SurfaceMode.WORLD else mode, nearest)
@@ -192,7 +217,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
             indexedRoot = null
             refreshSources()
         }
-        if (mode == SurfaceMode.WORLD || bounds.width < 1f || bounds.height < 1f) return
+        if (mode.spatial || bounds.width < 1f || bounds.height < 1f) return
         val editor = address?.let(state.vfxDocument::node)
         val root = address?.let(state.preview::node)
         val carrier = if (root?.componentOfType<UiWidget>(true) != null) root.parent else root
@@ -228,6 +253,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
             widgets = buildList {
                 fun visit(node: SceneObject, path: SceneAddress) {
                     add(path to node)
+                    if (node.childScope is UiSceneView) return
                     for (child in node.children) visit(child, path.child(child.name))
                 }
                 visit(root, editor.address)

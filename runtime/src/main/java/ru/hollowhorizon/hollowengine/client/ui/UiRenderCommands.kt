@@ -166,7 +166,7 @@ data class DrawRawTextureCommand(
     val texture: (() -> Int)? = null,
     val opacity: Float,
     val flipY: Boolean,
-    val opaque: Boolean,
+    val alpha: UiTextureAlpha,
     val radius: Float = 0f,
     val transform: UiMatrix4,
     val filter: UiFilterChain,

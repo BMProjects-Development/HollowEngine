@@ -41,7 +41,13 @@ class ChildOf(
     @EditorName("$LANG.scaleOffset")
     @EditorDescription("$LANG.scaleOffset.hint")
     var scaleOffset: Vec3f = Vec3f.ONES,
-) : Component() {
+) : Component(), ComponentValidation {
+    override fun configurationProblem(node: SceneObject): String? {
+        val address = targetAddress ?: return null
+        val target = node.resolveAddress(address) ?: return null
+        return if (node.sharesSpaceWith(target)) null else "Child Of requires a target in the same coordinate space"
+    }
+
     @EditorName("$LANG.target")
     @EditorDescription("$LANG.target.hint")
     var target: SceneObject? by nodeRef(target)

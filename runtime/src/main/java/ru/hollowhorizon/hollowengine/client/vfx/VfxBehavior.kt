@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.spatialScope
 import ru.hollowhorizon.hollowengine.common.scene.extension
 import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.*
@@ -126,8 +127,14 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
     open val readsLight: Boolean get() = false
 
     open fun activate() {
+        val scope = owner.spatialScope
+        val host = if (scope == null) owner.scene.extension(::SceneVfxEffects)
+            else scope.extensionOrNull(SceneVfxEffects::class) ?: return
+        if (runtime !== host) {
+            runtime?.unregister(this)
+            bound = false
+        }
         active = true
-        val host = owner.scene.extension(::SceneVfxEffects)
         runtime = host
         compileExpressions(spec)
         host.register(this)
@@ -162,13 +169,13 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
         active = false
         pause()
         if (rendersDraws) SceneRenderables.unregister(owner, componentId)
-        owner.scene.extensionOrNull<SceneVfxEffects>()?.onBehaviorSuspended(this)
+        runtime?.onBehaviorSuspended(this)
     }
 
     open fun remove() {
         active = false
         if (rendersDraws) SceneRenderables.unregister(owner, componentId)
-        owner.scene.extensionOrNull<SceneVfxEffects>()?.unregister(this)
+        runtime?.unregister(this)
         close()
         runtime = null
         bound = false

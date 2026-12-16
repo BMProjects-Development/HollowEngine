@@ -151,7 +151,7 @@ private fun SceneEdit.Component.applyComponent(node: SceneObject, syncOnly: Bool
         return SceneComponentData.set(node, id, data, syncOnly = syncOnly)
     }
     val value = SceneComponentData.readPrefab(data, side = node.scene.context.side)
-    if (ComponentHierarchy.attachmentProblem(node, value.data.javaClass, id) != null) return false
+    if (ComponentHierarchy.attachmentProblem(node, value.data.javaClass, id, value.data as? SceneScope) != null) return false
     SceneComponentData.validatePrefab(node, id, value)
     SceneComponentData.put(node, id, value)
     return true
@@ -160,8 +160,7 @@ private fun SceneEdit.Component.applyComponent(node: SceneObject, syncOnly: Bool
 private fun SceneEdit.Pose.applyPose(node: SceneObject): Boolean {
     if (node.editPoseData() != before) return false
     val pose = after?.let { SceneTransformSerializer.readPose(it) ?: return false }
-    node.localTransform.set(pose ?: node.baseTransform())
-    node.transformChanged()
+    node.applyAuthoredPose(pose ?: node.baseTransform())
     return true
 }
 

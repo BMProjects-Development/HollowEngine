@@ -34,11 +34,16 @@ internal class SceneRenderables {
 
         fun register(owner: SceneObject, id: UUID, renderable: Renderable) {
             if (owner.scene.isClosed) return
-            owner.scene.extension(::SceneRenderables).register(owner, id, renderable)
+            val scope = owner.spatialScope
+            val registry = if (scope == null) owner.scene.extension(::SceneRenderables)
+                else scope.extensionOrNull(SceneRenderables::class) ?: return
+            registry.register(owner, id, renderable)
         }
 
         fun unregister(owner: SceneObject, id: UUID) {
-            owner.scene.extensionOrNull<SceneRenderables>()?.unregister(owner, id)
+            val scope = owner.spatialScope
+            val registry = if (scope == null) ofOrNull(owner.scene) else scope.extensionOrNull(SceneRenderables::class)
+            registry?.unregister(owner, id)
         }
     }
 }

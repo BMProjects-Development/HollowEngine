@@ -12,6 +12,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
+import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 private const val LANG = "hollowengine.gui.rig_editor.collider"
@@ -82,6 +84,7 @@ enum class ColliderContact {
 @EditorName("hollowengine.gui.rig_editor.kind_collider")
 @EditorIcon("hollowengine:textures/gui/icons/rig/colliders.svg")
 @EditorCategory("hollowengine.gui.component_categories.physics")
+@RequiresExtension(SceneWorldSpace::class)
 class Collider(
     @EditorName("$LANG.name")
     @EditorDescription("$LANG.name.hint")

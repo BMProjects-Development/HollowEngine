@@ -1,4 +1,5 @@
 {
+  "view": "3D View",
   "world": "World",
   "ui": "Interface",
   "result": "Result",
@@ -40,9 +41,6 @@
   "height": "Height",
   "components": "Components",
   "camera": "Camera",
-  "view_asset": "Model or prefab",
-  "open_asset": "Open source",
-  "unlink": "Unlink",
   "advanced": "Advanced",
   "fixed": "Fixed resolution",
   "background": "Background",

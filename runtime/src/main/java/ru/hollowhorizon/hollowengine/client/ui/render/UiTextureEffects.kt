@@ -9,6 +9,7 @@ import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.UiInsets
 import ru.hollowhorizon.hollowengine.client.ui.UiMatrix4
+import ru.hollowhorizon.hollowengine.client.ui.UiTextureAlpha
 import ru.hollowhorizon.hollowengine.client.ui.shape.Shape
 import ru.hollowhorizon.hollowengine.client.ui.shape.UiPathPoint
 import ru.hollowhorizon.hollowengine.client.ui.style.*
@@ -35,11 +36,11 @@ internal object UiTextureEffects {
     /** Convert the composited layer to straight alpha and top-left UVs in one pass. */
     fun publishImage(texture: Int, width: Float, height: Float) {
         RenderSystem.setShaderTexture(0, texture)
-        setTextureShader(UiFilterChain.Empty, width, height, premultiplied = true)
+        setTextureShader(UiFilterChain.Empty, width, height, premultiplied = true, straightOutput = true)
         RenderSystem.disableBlend()
         val buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR)
         addTexturedQuad(buffer, UiMatrix4.identity(), ImagePlacement(0f, 0f, width, height), false, UiColor.White)
-        BufferUploader.drawWithShader(buffer.buildOrThrow())
+        drawBuffer(buffer)
     }
 
     fun drawTexture(
@@ -58,7 +59,7 @@ internal object UiTextureEffects {
         blurDirectionX: Float = 0f,
         blurDirectionY: Float = 0f,
         tint: UiColor = UiColor.White,
-        opaqueSource: Boolean = false,
+        alpha: UiTextureAlpha = UiTextureAlpha.STRAIGHT,
     ) {
         GlStateManager._bindTexture(texture)
         RenderSystem.setShaderTexture(0, texture)
@@ -77,7 +78,8 @@ internal object UiTextureEffects {
             blurDirectionX = blurDirectionX,
             blurDirectionY = blurDirectionY,
             tint = tint,
-            opaqueSource = opaqueSource,
+            opaqueSource = alpha == UiTextureAlpha.OPAQUE,
+            premultiplied = alpha == UiTextureAlpha.PREMULTIPLIED,
         )
     }
 
@@ -102,6 +104,7 @@ internal object UiTextureEffects {
         alphaMask: Boolean = false,
         uv: UiImageUv = UiImageUv.Full,
         opaqueSource: Boolean = false,
+        premultiplied: Boolean = false,
     ) {
         setTextureShader(
             filter,
@@ -115,6 +118,7 @@ internal object UiTextureEffects {
             blurDirectionY = blurDirectionY,
             opaqueSource = opaqueSource,
             alphaMask = alphaMask,
+            premultiplied = premultiplied,
         )
         val tessellator = Tesselator.getInstance()
         val buffer = tessellator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR)
@@ -123,11 +127,11 @@ internal object UiTextureEffects {
         val quadTransform = transform.translated(placement.x, placement.y)
         if (fit.isSliced) {
             addSlicedTexturedQuad(buffer, quadTransform, placement, texture, fit, slice, flipY, finalTint)
-            BufferUploader.drawWithShader(buffer.buildOrThrow())
+            drawBuffer(buffer)
             return
         }
         addTexturedQuad(buffer, quadTransform, placement, flipY, finalTint, subdivisions)
-        BufferUploader.drawWithShader(buffer.buildOrThrow())
+        drawBuffer(buffer)
     }
 
     fun drawTexturedQuads(
@@ -161,7 +165,7 @@ internal object UiTextureEffects {
                 addTexturedQuad(buffer, quadTransform, placement, quad.flipY, finalTint)
             }
         }
-        BufferUploader.drawWithShader(buffer.buildOrThrow())
+        drawBuffer(buffer)
     }
 
     fun drawTexturedRegion(
@@ -224,7 +228,7 @@ internal object UiTextureEffects {
             finalTint,
             subdivisions,
         )
-        BufferUploader.drawWithShader(buffer.buildOrThrow())
+        drawBuffer(buffer)
     }
 
     fun drawTexturedShapeRegion(
@@ -272,7 +276,15 @@ internal object UiTextureEffects {
                 addShapeVertex(buffer, transform, width, height, triangle.second, u0, v0, u1, v1, flipY, finalTint)
                 addShapeVertex(buffer, transform, width, height, triangle.third, u0, v0, u1, v1, flipY, finalTint)
             }
+            drawBuffer(buffer)
+        }
+    }
+
+    private fun drawBuffer(buffer: BufferBuilder) {
+        try {
             BufferUploader.drawWithShader(buffer.buildOrThrow())
+        } finally {
+            configureUiBlend()
         }
     }
 
@@ -298,6 +310,7 @@ internal object UiTextureEffects {
         opaqueSource: Boolean = false,
         alphaMask: Boolean = false,
         premultiplied: Boolean = false,
+        straightOutput: Boolean = false,
     ) {
         val effectShader = ModShaders.UI_EFFECT
         // Vanilla's position_tex_color discards alpha below 0.1, even for an unfiltered image.
@@ -307,7 +320,8 @@ internal object UiTextureEffects {
             return
         }
         RenderSystem.setShader { effectShader }
-        configureUiBlend()
+        configureUiBlend(premultiplied = true)
+        effectShader.getUniform("StraightOutput")?.set(if (straightOutput) 1f else 0f)
         effectShader.getUniform("Grayscale")?.set(filter.grayscaleAmount())
         val blurRadius = filter.blurRadius()
         effectShader.getUniform("BlurRadius")?.set(blurRadius)

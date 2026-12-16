@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.scene
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.common.events.Event
 import ru.hollowhorizon.hollowengine.common.events.factory.post
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.UUID
 import kotlin.reflect.KClass
 
@@ -29,9 +30,7 @@ sealed interface SceneChangedEvent : Event {
 
     class Hierarchy(override val owner: ComponentOwner, override val replicate: Boolean) : SceneChangedEvent
 
-    class Transform(override val owner: SceneObject) : SceneChangedEvent {
-        override val replicate = true
-    }
+    class Transform(override val owner: SceneObject, override val replicate: Boolean = true) : SceneChangedEvent
 
     class Component(
         override val owner: ComponentOwner,
@@ -50,8 +49,11 @@ internal fun ComponentOwner.hierarchyChanged(replicate: Boolean) {
     scene.onChanged.post { SceneChangedEvent.Hierarchy(this, replicate) }
 }
 
-internal fun SceneObject.transformChanged() {
-    scene.onChanged.post { SceneChangedEvent.Transform(this) }
+/** Publish authored changes to pose caches. Animation writes use the pose engine's own version. */
+internal fun SceneObject.applyAuthoredPose(pose: TrsTransformF, replicate: Boolean = true) {
+    if (localTransform.hasSamePoseAs(pose)) return
+    localTransform.set(pose)
+    scene.onChanged.post { SceneChangedEvent.Transform(this, replicate) }
 }
 
 internal inline fun SceneObject.removedDefaultsChanged(ids: () -> Set<UUID>) {

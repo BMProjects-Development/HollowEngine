@@ -159,28 +159,14 @@ object AnimationClipConverter {
         val ys = ArrayList<CurveKey>(times.size)
         val zs = ArrayList<CurveKey>(times.size)
         val ctx = BedrockContext.EMPTY
-        var prevX = 0f
-        var prevY = 0f
-        var prevZ = 0f
+        var previous = Vec3f.ZERO
         for (i in times.indices) {
             val t = times[i]
-            val euler = sampleQuat(t, ctx).eulerDegreesXyz()
-            val primaryX = unwrapAngle(prevX, euler.x)
-            val primaryY = unwrapAngle(prevY, euler.y)
-            val primaryZ = unwrapAngle(prevZ, euler.z)
-            val altX = unwrapAngle(prevX, euler.x + 180f)
-            val altY = unwrapAngle(prevY, 180f - euler.y)
-            val altZ = unwrapAngle(prevZ, euler.z + 180f)
-            val primaryDist = distSq(prevX, prevY, prevZ, primaryX, primaryY, primaryZ)
-            val altDist = distSq(prevX, prevY, prevZ, altX, altY, altZ)
-            val (x, y, z) = if (altDist + 1e-3f < primaryDist) {
-                Triple(altX, altY, altZ)
-            } else {
-                Triple(primaryX, primaryY, primaryZ)
-            }
-            prevX = x
-            prevY = y
-            prevZ = z
+            val euler = sampleQuat(t, ctx).eulerDegreesXyz(previous)
+            previous = euler
+            val x = euler.x
+            val y = euler.y
+            val z = euler.z
             val keyMode = mode(i)
             xs += CurveKey(t, x, keyMode)
             ys += CurveKey(t, y, keyMode)
@@ -191,20 +177,6 @@ object AnimationClipConverter {
             TrackCurve(1, keys = ys),
             TrackCurve(2, keys = zs),
         )
-    }
-
-    private fun distSq(x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float): Float {
-        val dx = x1 - x0
-        val dy = y1 - y0
-        val dz = z1 - z0
-        return dx * dx + dy * dy + dz * dz
-    }
-
-    private fun unwrapAngle(previous: Float, next: Float): Float {
-        var result = next
-        while (result - previous > 180f) result -= 360f
-        while (result - previous < -180f) result += 360f
-        return result
     }
 
     private fun extractWeightsCurves(

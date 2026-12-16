@@ -12,11 +12,13 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
+import ru.hollowhorizon.hollowengine.client.ui.widgets.viewMatrix
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSize
+import ru.hollowhorizon.hollowengine.common.vfx.keyString
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
@@ -52,6 +54,42 @@ abstract class SceneEditorFixture : UiSceneFixture() {
 }
 
 class SceneUiEditorTest : SceneEditorFixture() {
+    @Test
+    fun `node name keeps focus until enter or blur and escape cancels the draft`() = editor {
+        val node = root.child("target")!!
+        selectNode(node.address)
+        val before = prefabDocument.history.position
+        HollowUiSurface().use { panel ->
+            panel.setContent { sceneEditorInspectorTarget(this@editor, "scene")?.headerContent?.invoke() }
+            fun redraw() = panel.frame(360f, 90f, -1f, -1f, time.also { time += 16_000_000 })
+            fun type(text: String) {
+                redraw()
+                panel.runtime.focus("scene-node-name-${node.address.keyString()}")
+                panel.runtime.keyPressed(GLFW.GLFW_KEY_END, 0, 0)
+                for (char in text) {
+                    assertTrue(panel.runtime.charTyped(char, 0))
+                    redraw()
+                }
+            }
+            type("abc")
+            assertEquals("target", node.name)
+            assertEquals(before, prefabDocument.history.position)
+            panel.runtime.keyPressed(GLFW.GLFW_KEY_ESCAPE, 0, 0)
+            panel.runtime.unfocus()
+            assertEquals("target", node.name)
+            type("123")
+            panel.runtime.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0)
+            assertEquals("target123", node.name)
+            assertEquals(before + 1, prefabDocument.history.position)
+            type("я")
+            panel.runtime.unfocus()
+            assertEquals("target123я", node.name)
+            assertEquals(node.address, selectedAddress)
+            assertTrue(prefabDocument.history.undo())
+            assertEquals("target123", node.name)
+        }
+    }
+
     private fun SceneEditorState.frame() {
         preview.sync(vfxDocument, "")
         ui.bounds = UiRect(0f, 0f, 640f, 360f)
@@ -360,9 +398,17 @@ class SceneUiEditorTest : SceneEditorFixture() {
         assertTrue(canDropSceneAsset(root, asset))
         assertTrue(dropUiAsset(this, root, asset))
         val view = root.child("robot")!!
-        assertEquals("test:models/robot.gltf", view.componentOfType<UiSceneView>()?.source?.location)
+        assertEquals("test:models/robot.gltf", view.children.single().sceneSource?.location)
         assertTrue(view.componentOfType<UiSceneView>()!!.autoFrame)
+        val camera = view.componentOfType<UiSceneView>()!!.viewMatrix()
+        assertTrue(camera.m22() < 0f)
         assertNull(view.sceneSource)
+        selectNode(view.children.single().address)
+        assertEquals(SurfaceMode.VIEW, ui.mode)
+        assertEquals(view.address, ui.viewAddress)
+        selectNode(view.address)
+        assertEquals(SurfaceMode.UI, ui.mode)
+        assertNull(ui.viewAddress)
         assertTrue(prefabDocument.history.undo())
         assertNull(root.child("robot"))
     }
@@ -417,6 +463,7 @@ class SceneUiEditorTest : SceneEditorFixture() {
         assertTrue(insertWidget(this, root, "view", UiSceneView(), "View"))
         val node = root.child("view")!!
         val id = node.componentOfType<UiSceneView>()!!.componentId
+        val initialRotation = (node.component(id) as UiSceneView).cameraRotation
         val position = prefabDocument.history.position
         for (angle in 1..30) {
             val view = node.component(id) as UiSceneView
@@ -424,7 +471,7 @@ class SceneUiEditorTest : SceneEditorFixture() {
         }
         assertEquals(position + 1, prefabDocument.history.position)
         assertTrue(prefabDocument.history.undo())
-        assertEquals(0f, (node.component(id) as UiSceneView).cameraRotation.y)
+        assertEquals(initialRotation, (node.component(id) as UiSceneView).cameraRotation)
     }
 
     @Test

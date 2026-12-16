@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.hasMountedModel
+import ru.hollowhorizon.hollowengine.common.scene.sharesSpaceWith
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import kotlin.math.sqrt
 
@@ -36,7 +37,7 @@ internal fun SceneObject.placeSceneColliders(
     if (isRemoved || !isActive) return emptyList()
     val placed = ArrayList<EntityCollider>()
     fun visit(node: SceneObject, modelScale: Mat4f) {
-        if (node.isRemoved || !node.isActive) return
+        if (node.isRemoved || !node.isActive || !sharesSpaceWith(node)) return
         val nextModelScale = if ((node.hasMountedModel || node.hasModelArmature()) && modelScale === toEntity) {
             toEntity.mul(node.worldTransform, MutableMat4f())
         } else {
@@ -64,7 +65,7 @@ internal fun SceneObject.hasActiveColliders(): Boolean {
     if (isRemoved || !isActive) return false
     for (ref in scene.activeBindings(Collider::class)) {
         val node = ref.owner as? SceneObject ?: continue
-        if (!node.isRemoved && (node.modelSource == null || node.acceptsPose) && node.isInBranch(this)) return true
+        if (!node.isRemoved && sharesSpaceWith(node) && (node.modelSource == null || node.acceptsPose) && node.isInBranch(this)) return true
     }
     return false
 }
@@ -76,7 +77,7 @@ internal fun SceneObject.collectSceneColliderSpecs(): List<Pair<String?, Collide
     if (isRemoved || !isActive) return emptyList()
     val specs = ArrayList<Pair<String?, Collider>>()
     fun visit(node: SceneObject) {
-        if (node.isRemoved || !node.isActive) return
+        if (node.isRemoved || !node.isActive || !sharesSpaceWith(node)) return
         if (node.modelSource == null || node.acceptsPose) {
             val boneName = if (node.modelSource != null) node.poseName else null
             for ((id, component) in node.components) {

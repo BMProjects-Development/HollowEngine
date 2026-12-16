@@ -19,6 +19,9 @@ import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.extension
+import ru.hollowhorizon.hollowengine.common.scene.LocalSceneScope
+import ru.hollowhorizon.hollowengine.common.scene.forEachSpatialRoot
+import ru.hollowhorizon.hollowengine.common.scene.sharesSpaceWith
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.sounds.outline
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
@@ -185,7 +188,7 @@ internal object SceneDebugOverlays {
         crossinline visit: (node: SceneObject, bindingId: UUID, spec: T, holder: Mat4f) -> Unit,
     ) {
         val inverseRoot = MutableMat4f()
-        val hasInverse = root.worldTransform.invert(inverseRoot)
+        val hasInverse = root.childScope !is LocalSceneScope && root.worldTransform.invert(inverseRoot)
         visitActive(root) { node ->
             if (node.modelSource != null && !node.acceptsPose) return@visitActive
             var holder: Mat4f? = null
@@ -201,13 +204,13 @@ internal object SceneDebugOverlays {
 
     private inline fun visitActive(root: SceneObject, crossinline visit: (SceneObject) -> Unit) {
         if (root.isRemoved || !root.isActive) return
-        walkActive(root) { visit(it) }
+        root.forEachSpatialRoot { branch -> walkActive(branch) { visit(it) } }
     }
 
     private fun walkActive(node: SceneObject, visit: (SceneObject) -> Unit) {
         if (node.isRemoved || !node.isActive) return
         visit(node)
-        for (child in node.physicalChildren) walkActive(child, visit)
+        for (child in node.physicalChildren) if (node.sharesSpaceWith(child)) walkActive(child, visit)
     }
 
     private fun cross(lines: DebugLines.Batch, center: Vec3f, color: Int) {

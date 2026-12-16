@@ -4,6 +4,7 @@ import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.parentTransform
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 /**
@@ -69,7 +70,7 @@ internal class SceneNodeGizmo(
     override val label: String get() = node.name
     override val canEditTransform: Boolean get() = !SceneConstraintSolver.hasEffectiveConstraint(node)
     override fun local(): Mat4f = node.worldTransform
-    override fun parent(): Mat4f = node.parent?.worldTransform ?: Mat4f.IDENTITY
+    override fun parent(): Mat4f = node.parentTransform ?: Mat4f.IDENTITY
     override fun place(relative: TrsTransformF) {
         if (!canEditTransform) return
         write(relative)

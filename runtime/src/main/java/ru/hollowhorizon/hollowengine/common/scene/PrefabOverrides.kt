@@ -79,7 +79,7 @@ internal object PrefabOverrides {
                 }
                 if (node.sceneSource != null && !node.sourceReady) node.mountSceneSource()
             }
-            node.localTransform.set(prefab.placements.poses[path] ?: node.baseTransform())
+            node.applyAuthoredPose(prefab.placements.poses[path] ?: node.baseTransform(), replicate = false)
             node.enabled = prefab.placements.switches[path] ?: node.defaultEnabled
             val data = CompoundTag()
             val removals = linkedSetOf<UUID>()
@@ -207,14 +207,14 @@ internal object PrefabOverrides {
                 if (op.name.isBlank()) return
                 val child = authoredByPath[op.parent + op.name] ?: target.child(op.name)?.takeUnless { it.isImported }
                     ?: target.create(target.uniqueChildName(op.name))
-                child.localTransform.set(op.pose?.let(SceneTransformSerializer::readPose) ?: child.baseTransform())
+                child.applyAuthoredPose(op.pose?.let(SceneTransformSerializer::readPose) ?: child.baseTransform(), replicate = false)
                 child.enabled = op.enabled
                 val source = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)
                 if (child.sceneSource != source && (source == null || !child.hasSourceCycle(source))) child.setSceneSource(source)
                 if (child.sceneSource != null && !child.sourceReady) child.mountSceneSource()
                 authoredByPath[op.parent + op.name] = child
             }
-            is PrefabOp.SetPose -> SceneTransformSerializer.readPose(op.pose)?.let(target.localTransform::set)
+            is PrefabOp.SetPose -> SceneTransformSerializer.readPose(op.pose)?.let { target.applyAuthoredPose(it, replicate = false) }
             is PrefabOp.SetEnabled -> target.enabled = op.enabled
             is PrefabOp.SetSource -> {
                 val src = op.source?.takeIf(String::isNotBlank)?.let(::SceneSource)

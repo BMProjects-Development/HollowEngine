@@ -18,6 +18,7 @@ uniform vec4 GradientAlphas;
 uniform float OpaqueSource;
 uniform float AlphaMask;
 uniform float PremultipliedSource;
+uniform float StraightOutput;
 
 in vec2 texCoord0;
 in vec4 vertexColor;
@@ -82,18 +83,9 @@ vec4 samplePremultiplied(vec2 uv) {
     return color;
 }
 
-vec4 unpremultiply(vec4 color) {
-    if (OpaqueSource > 0.5) {
-        return vec4(color.rgb, 1.0);
-    }
-    return color.a > 0.0 ? vec4(color.rgb / color.a, color.a) : vec4(0.0);
-}
-
 vec4 sampleBlurred(vec2 uv) {
     if (BlurRadius <= 0.001) {
-        vec4 color = texture(Sampler0, clampSampleUv(uv));
-        if (OpaqueSource > 0.5) return vec4(color.rgb, 1.0);
-        return PremultipliedSource > 0.5 ? unpremultiply(color) : color;
+        return samplePremultiplied(uv);
     }
 
     vec2 direction = BlurDirection;
@@ -124,17 +116,21 @@ vec4 sampleBlurred(vec2 uv) {
         total += pairWeight * 2.0;
     }
 
-    color /= max(total, 0.0001);
-    return unpremultiply(color);
+    return color / max(total, 0.0001);
 }
 
 void main() {
-    vec4 color = sampleBlurred(texCoord0) * vertexColor * ColorModulator;
-    color.a *= roundedMask(texCoord0) * gradientMask(texCoord0);
-    if (AlphaMask > 0.5) {
-        color.rgb = vertexColor.rgb * ColorModulator.rgb;
-    }
+    // Keep emitted light independent of coverage, including through masks and blur.
+    vec4 color = sampleBlurred(texCoord0);
+    vec4 tint = vertexColor * ColorModulator;
+    color.rgb = (AlphaMask > 0.5 ? vec3(color.a) : color.rgb) * tint.rgb;
+    color *= tint.a * roundedMask(texCoord0) * gradientMask(texCoord0);
     float luminance = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
     color.rgb = mix(color.rgb, vec3(luminance), clamp(Grayscale, 0.0, 1.0));
+    if (StraightOutput > 0.5) {
+        // A straight RGBA image needs enough coverage to encode any excess light.
+        color.a = max(color.a, max(color.r, max(color.g, color.b)));
+        if (color.a > 0.0) color.rgb /= color.a;
+    }
     fragColor = color;
 }

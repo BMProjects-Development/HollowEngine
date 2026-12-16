@@ -24,11 +24,12 @@ interface ComponentOwner {
     fun setComponentEnabled(id: UUID, enabled: Boolean)
     fun detach(id: UUID): Boolean
 
-    /** Owner types are local to the attachment. All other extensions belong to its scene. */
+    /** Owner lookup stays local. Entering a scope replaces the scene's service provider. */
     fun <T : Any> extensionOrNull(type: KClass<T>): T? =
         if (type.isOwnerType) {
             if (type.java.isInstance(this)) type.java.cast(this) else null
-        } else scene.extensionOrNull(type)
+        } else if (this is SceneObject && scope != null) scope?.extensionOrNull(type)
+        else scene.extensionOrNull(type)
 }
 
 inline fun <reified T : Any> ComponentOwner.extensionOrNull(): T? = extensionOrNull(T::class)
@@ -89,7 +90,7 @@ internal fun ComponentOwner.attachmentProblem(
 ): String? {
     if (!ComponentRules.of(value.javaClass).acceptsOwner(this) || !local && ComponentRegistry.ofOrNull(value::class) == null)
         return "Component ${value::class.simpleName} is unavailable on this owner"
-    ComponentHierarchy.attachmentProblem(this, value.javaClass, replacing)?.let { return it }
+    ComponentHierarchy.attachmentProblem(this, value.javaClass, replacing, value as? SceneScope)?.let { return it }
     if (this is SceneObject && value is ComponentValidation && scene.extensionOrNull<ComponentLoad>() == null)
         return value.configurationProblem(this)
     return null
@@ -99,5 +100,7 @@ internal fun ComponentOwner.attachmentProblem(
 fun ComponentOwner.canOfferInEditor(type: ComponentType<*>): Boolean {
     val rules = type.rules
     if (!rules.acceptsOwner(this)) return false
-    return ComponentHierarchy.attachmentProblem(this, type.type.java) == null
+    val scope = if (this is SceneObject && children.isNotEmpty() && SceneScope::class.java.isAssignableFrom(type.type.java))
+        type.create() as SceneScope else null
+    return ComponentHierarchy.attachmentProblem(this, type.type.java, scope = scope) == null
 }

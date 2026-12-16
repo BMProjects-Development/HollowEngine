@@ -16,6 +16,8 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
@@ -190,7 +192,7 @@ internal fun sceneNodeInspector(
                 }
             },
             onRename = { name ->
-                if (name.isNotBlank() && name != node.name) {
+                if (!node.isRemoved && name != node.name && node.parent?.child(name) == null) {
                     change(SceneEdit.Rename(node.address, node.name, name), null)
                 }
             },
@@ -236,12 +238,24 @@ internal fun sceneNodeInspector(
         VfxFloat3Row(vfxText("position"), liveTransform.position, "position") {
             applyTransform(liveTransform.copy(position = it), "pos")
         }
-        VfxFloat3Row(vfxText("rotation"), liveTransform.rotation, "rotation", step = 1.0) {
+        SceneRotationRow(node) {
             applyTransform(liveTransform.copy(rotation = it), "rot")
         }
         VfxScaleRow(vfxText("scale"), liveTransform.scale, key = key, property = "scale") {
             applyTransform(liveTransform.copy(scale = it), "scale")
         }
+    }
+}
+
+@Composable
+internal fun SceneRotationRow(node: SceneObject, change: (Vec3f) -> Unit) {
+    // Keep the user's choice of equivalent angles when crossing a pole or completing a turn.
+    var reference by remember(node) { mutableStateOf(Vec3f.ZERO) }
+    val angles = node.localTransform.rotation.eulerDegreesXyz(reference)
+    SideEffect { reference = angles }
+    VfxFloat3Row(vfxText("rotation"), angles, "rotation", step = 1.0) {
+        reference = it
+        change(it)
     }
 }
 

@@ -98,7 +98,7 @@ internal class HollowIdePrefabDocument(
     fun setPose(node: SceneObject, pose: TrsTransformF): Boolean {
         if (readOnly || !belongsToRoot(node)) return false
         val path = PrefabOpEditor.relativePath(root, node)
-        node.localTransform.set(pose)
+        node.applyAuthoredPose(pose)
         commitDirectOp(PrefabOpEditor.setPose(prefab, path, pose))
         return true
     }

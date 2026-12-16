@@ -167,7 +167,7 @@ data class ScenePrefab private constructor(
 
         internal fun readTag(tag: CompoundTag): ScenePrefab {
             require(tag.allKeys.all { it == "base" || it == "ops" }) { "Unsupported prefab format" }
-            return NBTFormat.deserialize(serializer(), tag)
+            return NBTFormat.deserialize(serializer(), tag).upgradeSceneViews()
         }
 
         fun capture(owner: SceneObject): ScenePrefab {
@@ -248,8 +248,8 @@ data class ScenePrefab private constructor(
             fun updatePose(node: SceneObject, raw: CompoundTag) {
                 val pose = requireNotNull(SceneTransformSerializer.readPose(raw)) { "Invalid prefab pose" }
                 val previous = TrsTransformF().set(node.localTransform)
-                rollback.addFirst { node.localTransform.set(previous) }
-                node.localTransform.set(pose)
+                rollback.addFirst { node.applyAuthoredPose(previous, replicate = false) }
+                node.applyAuthoredPose(pose, replicate = false)
             }
 
             fun updateEnabled(node: SceneObject, enabled: Boolean) {

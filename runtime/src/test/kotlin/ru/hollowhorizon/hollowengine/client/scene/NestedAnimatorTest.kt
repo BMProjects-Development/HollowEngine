@@ -12,6 +12,10 @@ import ru.hollowhorizon.hollowengine.common.animation.fadingOut
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseEngine
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
+import ru.hollowhorizon.hollowengine.client.ui.scene.ClientUiSceneView
+import ru.hollowhorizon.hollowengine.client.render.SkeletonLayout
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.test.Test
@@ -46,6 +50,33 @@ class NestedAnimatorTest {
                 animator.layers = listOf(wave)
                 node.detach(animator.componentId)
                 ServerSceneAnimator.expireLayers(scene, 21L)
+            }
+        }
+    }
+
+    @Test
+    fun rootAnimatorDrivesViewContentWithoutMovingTheWorldSkeleton() {
+        TestComponentTypes().use { types ->
+            types.register(AnimatorComponent::class)
+            types.register(UiSurface::class)
+            types.register(UiSceneView::class)
+            Scene(ClientSceneContext()).use { scene ->
+                val root = scene.create("actor")
+                val screen = root.create("screen")
+                screen.addComponent<UiSurface>()
+                val view = screen.create("view")
+                view.localTransform.translate(200f, 90f, 0f)
+                val camera = view.addComponent<UiSceneView>() as ClientUiSceneView
+                val actor = view.create("character")
+                mountModelFlow(model(5f), root = actor).use { mount ->
+                    val joint = checkNotNull(mount.findNode("joint"))
+                    val clip = ClipAnimationLayerSpec(id = "move", animation = "move", playMode = AnimationPlayMode.Loop)
+                    root.attach(AnimatorComponent(target = root.targetAddressOf(actor), layers = listOf(clip)))
+                    camera.prepare(camera, 1, 0, 0f)
+                    assertEquals(5f, joint.worldTransform.m03, 1e-4f)
+                    assertEquals(listOf(joint), SkeletonLayout.of(view).map { it.node })
+                    assertEquals(emptyList(), SkeletonLayout.of(root))
+                }
             }
         }
     }

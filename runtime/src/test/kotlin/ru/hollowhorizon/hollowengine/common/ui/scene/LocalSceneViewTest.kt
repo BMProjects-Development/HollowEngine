@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.common.ui.scene
 import net.minecraft.world.InteractionHand
 import org.joml.Vector3f
 import org.junit.jupiter.api.Test
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.bytes
+import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.render.hasDraws
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.scene.ClientUiSceneView
@@ -21,6 +23,26 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
 import kotlin.test.*
 
 class LocalSceneViewTest : UiSceneFixture() {
+    @Test
+    fun `an older view source becomes one ordinary mount on read`() {
+        Scene(SceneContext.SERVER_DATA).use { scene ->
+            val screen = scene.create("screen")
+            screen.addComponent<UiSurface>()
+            val camera = screen.create("view").addComponent<UiSceneView>()
+            val prefab = ScenePrefab.capture(screen)
+            val op = prefab.ops.filterIsInstance<PrefabOp.SetComponent>().single { it.id == camera.componentId }
+            val location = "test:models/character.glb"
+            op.component.getCompound("data").putString("source", location)
+            val copy = scene.create("copy")
+            ScenePrefab.read(prefab.bytes()).applyTo(copy)
+            val view = assertNotNull(copy.child("view"))
+            assertEquals(location, view.children.single().sceneSource?.location)
+            assertSame(view.childScope, view.children.single().scope)
+            assertFalse(ScenePrefab.capture(copy).ops.filterIsInstance<PrefabOp.SetComponent>()
+                .any { it.component.getCompound("data").contains("source") })
+        }
+    }
+
     @Test
     fun `one widget shares its scene across presentations and sibling layers play independently`() {
         val registrations = registerVfxDescriptorsForTest(Mesh::class.java)
@@ -47,46 +69,64 @@ class LocalSceneViewTest : UiSceneFixture() {
                 fun layer(name: String): ClientUiSceneView {
                     val node = screen.create(name)
                     node.localTransform.translate(180f, 70f, 0f)
-                    return assertIs<ClientUiSceneView>(node.addComponent<UiSceneView> { source = character })
+                    val view = assertIs<ClientUiSceneView>(node.addComponent<UiSceneView>())
+                    node.create("character").setSceneSource(character)
+                    return view
                 }
                 val front = layer("front")
                 val back = layer("back")
                 val root = assertNotNull(front.prepare(front, 1, 10, 0f))
-                assertNotSame(scene, root.scene)
-                assertEquals(1f, assertNotNull(root.child("part")).worldTransform.m03)
+                assertSame(scene, root.scene)
+                val mount = assertNotNull(root.child("character"))
+                val part = assertNotNull(mount.child("part"))
+                assertEquals(1f, part.worldTransform.m03)
+                assertSame(part, screen.resolveAddress(part.address))
                 assertNull(screen.calculateBounds())
-                assertNotNull(root.calculateBounds())
+                assertNotNull(root.calculateBounds(front))
                 assertFalse(scene.hasDraws)
-                assertTrue(root.scene.hasDraws)
+                val draws = assertNotNull(front.extensionOrNull(SceneRenderables::class))
+                assertTrue(draws.hasDraws)
                 assertNull(scene.vfxEffects)
-                val effects = assertNotNull(root.scene.vfxEffects)
+                val effects = assertNotNull(front.extensionOrNull(SceneVfxEffects::class))
                 assertTrue(effects.hasDraws)
                 assertSame(root, front.prepare(front, 2, 11, 0f))
                 assertSame(root, front.prepare(front, 2, 12, 0f))
                 assertEquals(0.05f, effects.time, 0.0001f)
                 val other = assertNotNull(back.prepare(back, 2, 12, 0f))
-                assertNotSame(root.scene, other.scene)
-                assertNotSame(effects, other.scene.vfxEffects)
-                front.fov = 70f
-                assertSame(root, front.prepare(front, 3, 13, 0f))
-                front.source = replacement
-                assertTrue(root.scene.isClosed)
-                assertTrue(effects.isClosed)
-                val next = assertNotNull(front.prepare(front, 4, 14, 0f))
-                assertNotNull(next.child("other"))
-                assertNull(next.child("part"))
-                val node = requireNotNull(front.sceneObject)
-                node.setComponentEnabled(front.componentId, false)
-                assertTrue(next.scene.isClosed)
+                assertSame(root.scene, other.scene)
+                val backEffects = assertNotNull(back.extensionOrNull(SceneVfxEffects::class))
+                assertNotSame(effects, backEffects)
+                root.setComponentEnabled(front.componentId, false)
+                assertFalse(draws.hasDraws)
+                assertFalse(scene.hasDraws)
+                assertNull(front.prepare(front, 3, 13, 0f))
+                root.setComponentEnabled(front.componentId, true)
+                assertTrue(draws.hasDraws)
+                assertSame(root, front.prepare(front, 4, 14, 0f))
+                val emitter = screen.scene.create("world").create("emitter")
+                val spec = emitter.addComponent<VfxEmitterSpec>()
+                emitter.setComponentEnabled(spec.componentId, false)
+                emitter.create("mesh").addComponent<Mesh>()
+                assertTrue(scene.hasDraws)
+                emitter.reparent(root)
+                assertFalse(scene.hasDraws)
+                mount.setSceneSource(replacement)
+                assertNotNull(mount.child("other"))
+                assertNull(mount.child("part"))
+                assertTrue(draws.hasDraws)
+                root.setComponentEnabled(front.componentId, false)
+                assertFalse(draws.hasDraws)
+                root.setComponentEnabled(front.componentId, true)
+                assertTrue(draws.hasDraws)
+                emitter.remove()
+                assertFalse(draws.hasDraws)
+                mount.remove()
                 assertNull(front.prepare(front, 5, 15, 0f))
-                node.setComponentEnabled(front.componentId, true)
-                val restored = assertNotNull(front.prepare(front, 6, 16, 0f))
-                front.source = null
-                assertTrue(restored.scene.isClosed)
-                assertNull(front.prepare(front, 7, 17, 0f))
-                assertFalse(other.scene.isClosed)
+                root.remove()
+                assertTrue(effects.isClosed)
+                assertFalse(backEffects.isClosed)
                 screen.remove()
-                assertTrue(other.scene.isClosed)
+                assertTrue(backEffects.isClosed)
             }
         } finally {
             ScenePrefabs.unregister(assets.namespace)
@@ -95,29 +135,25 @@ class LocalSceneViewTest : UiSceneFixture() {
     }
 
     @Test
-    fun `a prefab cannot recursively render itself through another surface`() {
-        val assets = TestPrefabSource("test_recursive_view")
-        val source = SceneSource("test_recursive_view:terminal.prefab")
-        ScenePrefabs.register(assets)
-        try {
-            Scene(SceneContext.SERVER_DATA).use { author ->
-                val screen = author.create("display")
-                screen.addComponent<UiSurface>()
-                screen.create("nested").attach(UiSceneView(source))
-                assets.files[requireNotNull(ScenePrefabs.parse(source.location))] = ScenePrefab.capture(screen)
+    fun `a nested terminal uses its own surface and cannot recursively draw the outer view`() {
+        Scene(ClientSceneContext()).use { scene ->
+            val display = scene.create("display")
+            display.addComponent<UiSurface>()
+            val outer = assertIs<ClientUiSceneView>(display.create("outer").addComponent<UiSceneView>())
+            val terminal = outer.sceneObject!!.create("terminal")
+            terminal.addComponent<UiSurface>()
+            val inner = terminal.create("inner")
+            val view = assertIs<ClientUiSceneView>(inner.addComponent<UiSceneView>())
+            assertSame(terminal, UiHierarchy.surfaceOf(inner))
+            assertSame(view, inner.create("mesh").scope)
+            var draws = 0
+            outer.render {
+                view.render {
+                    draws++
+                    outer.render { fail("recursive draw") }
+                }
             }
-            Scene(ClientSceneContext()).use { scene ->
-                val screen = scene.create("display")
-                screen.addComponent<UiSurface>()
-                val node = screen.create("outer")
-                node.attach(UiSceneView(source))
-                val outer = assertNotNull(node.componentOfType<ClientUiSceneView>())
-                val root = assertNotNull(outer.prepare(outer, 1, 1, 0f))
-                val nested = assertNotNull(root.child("nested")?.componentOfType<ClientUiSceneView>())
-                assertNull(nested.prepare(nested, 1, 1, 0f))
-            }
-        } finally {
-            ScenePrefabs.unregister(assets.namespace)
+            assertEquals(1, draws)
         }
     }
 
@@ -128,7 +164,8 @@ class LocalSceneViewTest : UiSceneFixture() {
             screen.addComponent<UiSurface>()
             val view = screen.create("view")
             val asset = SceneSource("test:models/character.glb")
-            view.attach(UiSceneView(asset, cameraPosition = Vec3f(2f, 0f, 0f), cameraRotation = Vec3f(0f, 90f, 0f)))
+            view.attach(UiSceneView(cameraPosition = Vec3f(2f, 0f, 0f), cameraRotation = Vec3f(0f, 90f, 0f)))
+            view.create("content").setSceneSource(asset)
             val copy = scene.create("copy")
             ScenePrefab.capture(screen).applyTo(copy)
             val restored = assertNotNull(copy.child("view"))
@@ -136,11 +173,11 @@ class LocalSceneViewTest : UiSceneFixture() {
             val center = camera.viewMatrix().transformPosition(Vector3f())
             assertEquals(0f, center.x, 0.0001f)
             assertEquals(-2f, center.z, 0.0001f)
-            assertEquals(asset, camera.source)
+            assertEquals(asset, restored.child("content")?.sceneSource)
             val packet = assertNotNull(SceneComponentData.encode(camera, true, syncOnly = true))
-            camera.source = null
+            camera.fov = 70f
             assertTrue(SceneComponentData.set(restored, camera.componentId, packet, syncOnly = true))
-            assertEquals(asset, camera.source)
+            assertEquals(50f, camera.fov)
         }
     }
 

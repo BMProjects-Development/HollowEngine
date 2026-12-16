@@ -29,7 +29,7 @@ import kotlin.test.*
 
 class SceneProjectionUiTest : UiSceneFixture() {
     @Test
-    fun `a scene view cannot accept spatial children even by reparenting`() {
+    fun `reparenting a spatial branch under a view resets transform inheritance`() {
         val registration = if (ComponentRegistry.ofOrNull(Mesh::class) == null)
             ComponentRegistry.registerAnnotated(Mesh::class.java) else null
         registration.use {
@@ -41,8 +41,16 @@ class SceneProjectionUiTest : UiSceneFixture() {
                 viewport.addComponent<UiSceneView>()
                 val model = host.create("model")
                 model.create("part").addComponent<Mesh>()
-                assertFailsWith<IllegalArgumentException> { model.reparent(viewport) }
-                assertSame(host, model.parent)
+                host.localTransform.translate(3f, 0f, 0f)
+                viewport.localTransform.translate(180f, 0f, 0f)
+                model.localTransform.translate(2f, 0f, 0f)
+                assertEquals(5f, model.worldTransform.m03)
+                model.reparent(viewport)
+                assertSame(viewport.childScope, model.child("part")!!.scope)
+                assertEquals(2f, model.worldTransform.m03)
+                model.reparent(host)
+                assertNull(model.scope)
+                assertEquals(5f, model.worldTransform.m03)
             }
         }
     }

@@ -30,7 +30,7 @@ class UiSurface(
     var stylesheet: String? = null,
     var background: UiColor? = null,
     var refreshRate: Float? = null,
-) : Component()
+) : Component(), SceneScope
 
 /** An unset source refers to the surface on the projection's own node. */
 abstract class UiProjection : Component() {
@@ -50,6 +50,7 @@ abstract class UiProjection : Component() {
 @SerialName("hollowengine:ui/screen_projection")
 @EditorCategory("hollowengine.gui.component_categories.interface")
 @EditorIcon("hollowengine:textures/gui/icons/view/preview.svg")
+@RequiresExtension(SceneWorldSpace::class)
 class ScreenProjection(
     var audience: SurfaceAudience = SurfaceAudience.Owner,
     var hudLayer: String? = null,

@@ -72,7 +72,7 @@ internal object SceneWorldData {
         root.scene.loadComponents {
             state.load(root, tag.getCompound("state"))
             SceneConstraintSolver.restore(root)
-            if (pose == null) root.localTransform.setIdentity() else root.localTransform.set(pose)
+            root.applyAuthoredPose(pose ?: IDENTITY_TRANSFORM, replicate = false)
             root.enabled = !tag.contains("enabled") || tag.getBoolean("enabled")
             root.worldVariant = variant
             if (variant == null) root.setSceneSource(tag.getString("prefab").takeIf { it.isNotEmpty() }?.let(::SceneSource))

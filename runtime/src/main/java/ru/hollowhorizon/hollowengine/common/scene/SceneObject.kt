@@ -20,6 +20,10 @@ class SceneObject internal constructor(
 
     internal var physicalParent: SceneObject? = physicalParent
         private set
+    /** Nearest structural boundary. Disabling a component never transfers its children to the world. */
+    var scope: SceneScope? = physicalParent?.let { it.childScope ?: it.scope }
+        internal set
+    internal val childScope: SceneScope? get() = componentState?.childScope
     private var ownChildren: MutableList<SceneObject>? = null
     internal val physicalChildren: List<SceneObject> get() = ownChildren ?: emptyList()
 
@@ -104,7 +108,8 @@ class SceneObject internal constructor(
 
     /** Links or clears an external [SceneSource] (`.prefab` or model asset) on this node. */
     fun setSceneSource(source: SceneSource?) {
-        require(source?.isModelAsset != true || ComponentHierarchy.allowsModelSource(this)) {
+        require(source?.isModelAsset != true || scene.extensionOrNull<ComponentLoad>() != null ||
+            ComponentHierarchy.allowsModelSource(this)) {
             "This branch does not allow model sources"
         }
         updateSceneSource(source)
@@ -134,7 +139,7 @@ class SceneObject internal constructor(
         fun get(): Mat4f {
             if (scene.hasExternalTransformParent) scene.syncExternalTransformParent()
             if (!dirty) return matrix
-            val parentTransform = physicalParent?.worldTransform ?: scene.transformParent?.matrix
+            val parentTransform = this@SceneObject.parentTransform
             if (parentTransform == null) matrix.set(localTransform.matrixF)
             else matrix.set(parentTransform).mul(localTransform.matrixF)
             dirty = false
@@ -249,12 +254,15 @@ class SceneObject internal constructor(
         checkNotNull(physicalParent).forgetChild(this)
         physicalParent = newParent
         parent = newParent
+        val failures = SceneFailures()
+        val inherited = newParent.childScope ?: newParent.scope
+        val scopeChanged = scope !== inherited
+        inheritScope(inherited, failures)
         scene.extensionOrNull<SceneWorldState>()?.moved(this, previousRoot)
         newParent.addChild(this)
         worldTransformCache.markChanged()
-        val failures = SceneFailures()
         refreshActivity(failures)
-        if (scene.context.runsLifecycles) refreshComponentScope(failures)
+        if (scene.context.runsLifecycles || scopeChanged) refreshComponentScope(failures)
         failures.throwIfAny()
     }
 
@@ -288,6 +296,7 @@ class SceneObject internal constructor(
      */
     fun resolveAddressInOwnSpace(address: SceneAddress, out: MutableMat4f = MutableMat4f()): Pair<SceneObject, Mat4f>? {
         val target = resolveAddress(address) ?: return null
+        if (!sharesSpaceWith(target)) return null
         if (target.scene === scene) {
             return target to out.set(target.worldTransform)
         }

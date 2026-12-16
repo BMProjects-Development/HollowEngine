@@ -22,14 +22,14 @@ internal class AnimationBoneGizmoTarget(
 ) : GizmoTarget {
     private val startPose = session.bonePose(nodeAddress)
     private val startLocal = TrsTransformF().set(boneNode.localTransform)
-    private val parentWorldRotation = boneNode.parent?.let(::worldRotationOf) ?: QuatF.IDENTITY
-    private val worldToParent = boneNode.parent?.worldTransform?.let { parentMatrix ->
+    private val parentWorldRotation = boneNode.parentRotation
+    private val worldToParent = boneNode.parentTransform?.let { parentMatrix ->
         MutableMat4f().takeIf(parentMatrix::invert)
     }
 
     override val values = GizmoTransformValues(
         Vec3f(boneNode.worldTransform.getTranslation()),
-        worldRotationOf(boneNode),
+        parentWorldRotation * startLocal.rotation,
         Vec3f(startPose.scale),
     )
 
@@ -46,7 +46,8 @@ internal class AnimationBoneGizmoTarget(
             GizmoEditMode.ROTATE -> {
                 val localRot = parentWorldRotation.conjugate() * values.rotation
                 val deltaRot = startLocal.rotation.conjugate() * localRot
-                val nextRot = MutableQuatF(startPose.rotation).mul(deltaRot).norm().eulerDegreesXyz()
+                val current = session.boneValue(nodeAddress, NodeTrackProperty.ROTATION)
+                val nextRot = MutableQuatF(startPose.rotation).mul(deltaRot).norm().eulerDegreesXyz(current)
                 session.editBone(nodeAddress, NodeTrackProperty.ROTATION, nextRot)
             }
 
@@ -74,14 +75,6 @@ internal class AnimationBoneGizmoTarget(
 
     override fun endEdit() = session.endEditGesture()
 
-    private fun worldRotationOf(target: SceneObject): QuatF {
-        var combined = QuatF.IDENTITY
-        val chain = generateSequence(target) { it.parent }.toList().asReversed()
-        for (item in chain) {
-            combined *= item.localTransform.rotation
-        }
-        return combined
-    }
 }
 
 /**

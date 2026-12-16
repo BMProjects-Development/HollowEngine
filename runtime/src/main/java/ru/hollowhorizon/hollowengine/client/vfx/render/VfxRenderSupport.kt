@@ -81,12 +81,18 @@ internal object VfxMaterialStates {
 
             VfxBatchBlend.BLEND -> {
                 RenderSystem.enableBlend()
-                RenderSystem.defaultBlendFunc()
+                RenderSystem.blendFuncSeparate(
+                    GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+                    GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+                )
             }
 
             VfxBatchBlend.ADDITIVE -> {
                 RenderSystem.enableBlend()
-                RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE)
+                RenderSystem.blendFuncSeparate(
+                    GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE,
+                    GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE,
+                )
             }
 
             VfxBatchBlend.MULTIPLY -> {

@@ -270,7 +270,7 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                 subtitle = liveSubtitle,
                 onEnabled = { next -> state.setNodeEnabled(address, next) },
                 onRename = { next ->
-                    state.relocate(live, address.withLastSegment(next.trim())) {
+                    if (!live.isRemoved && live.address == address) state.relocate(live, address.withLastSegment(next)) {
                         vfxDocument.renameNode(address, next)
                     }
                 },
@@ -368,12 +368,7 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                                         )
                                     }
 
-                                    NodeTrackProperty.ROTATION -> VfxFloat3Row(
-                                        vfxText("rotation"),
-                                        liveTransform.rotation,
-                                        "rotation",
-                                        step = 1.0
-                                    ) {
+                                    NodeTrackProperty.ROTATION -> SceneRotationRow(live) {
                                         vfxDocument.editNodePose(
                                             address,
                                             liveTransform.copy(rotation = it),
@@ -414,7 +409,7 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                     VfxFloat3Row(vfxText("position"), liveTransform.position, "position") {
                         vfxDocument.editNodePose(address, liveTransform.copy(position = it), mergeKey = "pose-pos:$key")
                     }
-                    VfxFloat3Row(vfxText("rotation"), liveTransform.rotation, "rotation", step = 1.0) {
+                    SceneRotationRow(live) {
                         vfxDocument.editNodePose(address, liveTransform.copy(rotation = it), mergeKey = "pose-rot:$key")
                     }
                     VfxScaleRow(vfxText("scale"), liveTransform.scale, key = key, property = "scale") {

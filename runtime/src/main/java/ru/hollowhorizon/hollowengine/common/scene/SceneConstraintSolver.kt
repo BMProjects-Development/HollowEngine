@@ -77,6 +77,24 @@ object SceneConstraintSolver {
     /** True when [node] has at least one active, enabled [ChildOf] resolving to an active target. */
     fun hasEffectiveConstraint(node: SceneObject): Boolean = collectResolvedConstraints(node).isNotEmpty()
 
+    /** Check both ends, including disabled constraints and data-only editor components. */
+    internal fun splitProblem(branch: SceneObject, descendantsOnly: Boolean): String? {
+        if (!branch.scene.dependencies.hasConstraints || descendantsOnly && branch.children.isEmpty()) return null
+        val space = branch.spatialScope
+        fun moves(node: SceneObject) = (!descendantsOnly || node !== branch) && node.isInBranch(branch)
+        fun split(node: SceneObject): Boolean {
+            if (node.spatialScope === space) {
+                for (value in node.components.values) {
+                    if (value !is ChildOf) continue
+                    val target = value.target ?: continue
+                    if (target.spatialScope === space && moves(node) != moves(target)) return true
+                }
+            }
+            return node.children.any(::split)
+        }
+        return if (branch.scene.children.any(::split)) "Child Of cannot span coordinate spaces" else null
+    }
+
     /**
      * Re-evaluates remaining [ChildOf] constraints on [node], or restores [node]'s local transform back to its
      * pre-constraint pose when no effective [ChildOf] remains, and notifies mounted models so cached static
@@ -142,7 +160,7 @@ object SceneConstraintSolver {
         val selfCyclic = IdentityHashMap<SceneObject, MutableSet<UUID>>()
         for (node in activeNodes) {
             val deps = LinkedHashSet<SceneObject>()
-            collectAncestorDeps(node.physicalParent, activeSet, deps)
+            collectAncestorDeps(node.transformParent, activeSet, deps)
             for (bound in activeMap.getValue(node)) {
                 if (touchesNode(bound.target, node)) {
                     selfCyclic.getOrPut(node) { HashSet() } += bound.id
@@ -186,7 +204,7 @@ object SceneConstraintSolver {
                 val subAdj = IdentityHashMap<SceneObject, LinkedHashSet<SceneObject>>(remaining.size)
                 for (member in remaining) {
                     val deps = LinkedHashSet<SceneObject>()
-                    collectAncestorDeps(member.physicalParent, subSet, deps)
+                    collectAncestorDeps(member.transformParent, subSet, deps)
                     subAdj[member] = deps
                 }
                 for (sub in stronglyConnectedComponents(remaining, subAdj)) {
@@ -232,7 +250,7 @@ object SceneConstraintSolver {
             if (component !is ChildOf || !node.componentEnabled(id)) continue
             val address = component.targetAddress ?: continue
             val target = component.target ?: continue
-            if (target.isRemoved || target.scene.isClosed || !target.isActive) continue
+            if (target.isRemoved || target.scene.isClosed || !target.isActive || !node.sharesSpaceWith(target)) continue
             val list = result ?: ArrayList<BoundConstraint>(1).also { result = it }
             list += BoundConstraint(id, component, address, target)
         }
@@ -247,7 +265,7 @@ object SceneConstraintSolver {
         var cursor = start
         while (cursor != null) {
             if (cursor in activeSet) out += cursor
-            cursor = cursor.physicalParent
+            cursor = cursor.transformParent
         }
     }
 
@@ -255,7 +273,7 @@ object SceneConstraintSolver {
         var cursor = start
         while (cursor != null) {
             if (cursor === target) return true
-            cursor = cursor.physicalParent
+            cursor = cursor.transformParent
         }
         return false
     }
@@ -264,13 +282,13 @@ object SceneConstraintSolver {
         var cursor = start
         while (cursor != null) {
             if (cursor in targets) return true
-            cursor = cursor.physicalParent
+            cursor = cursor.transformParent
         }
         return false
     }
 
     private fun applyConstraint(node: SceneObject, bound: BoundConstraint): Boolean {
-        val parentWorld = node.physicalParent?.worldTransform ?: node.scene.transformParent?.matrix
+        val parentWorld = node.parentTransform
         val targetWorld = node.resolveAddressInOwnSpace(bound.address)?.second ?: return false
         val desiredWorld = MutableMat4f().set(targetWorld).mul(bound.constraint.localOffsetMatrix())
         val desiredLocal = if (parentWorld != null) {

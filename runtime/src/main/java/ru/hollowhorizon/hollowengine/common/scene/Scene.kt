@@ -272,7 +272,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
                 if (type.java.isInstance(value)) return value as T
             }
         }
-        return context.extensionOrNull(type)
+        return if (type == SceneWorldSpace::class) context.worldSpace() as T else context.extensionOrNull(type)
     }
 
     private fun extensionMap() = extensions ?: HashMap<KClass<*>, Any>().also { extensions = it }

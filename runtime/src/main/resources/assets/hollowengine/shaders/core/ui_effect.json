@@ -1,7 +1,7 @@
 {
   "blend": {
     "func": "add",
-    "srcrgb": "srcalpha",
+    "srcrgb": "one",
     "dstrgb": "1-srcalpha"
   },
   "vertex": "hollowengine:ui_effect",
@@ -33,6 +33,7 @@
     { "name": "GradientAlphas", "type": "float", "count": 4, "values": [ 1.0, 1.0, 1.0, 1.0 ] },
     { "name": "OpaqueSource", "type": "float", "count": 1, "values": [ 0.0 ] },
     { "name": "PremultipliedSource", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "StraightOutput", "type": "float", "count": 1, "values": [ 0.0 ] },
     { "name": "AlphaMask", "type": "float", "count": 1, "values": [ 0.0 ] }
   ]
 }

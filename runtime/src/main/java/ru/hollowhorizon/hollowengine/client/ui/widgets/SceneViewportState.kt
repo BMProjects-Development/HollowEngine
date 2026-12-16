@@ -17,12 +17,15 @@ import ru.hollowhorizon.hollowengine.client.render.DebugShapes
 import ru.hollowhorizon.hollowengine.client.render.SkeletonLayout
 import ru.hollowhorizon.hollowengine.client.ui.SpringZoom
 import ru.hollowhorizon.hollowengine.client.ui.UiCanvasDrawScope
+import ru.hollowhorizon.hollowengine.client.ui.UiTextureAlpha
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
+import ru.hollowhorizon.hollowengine.client.ui.scene.ClientUiSceneView
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
-import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
+import ru.hollowhorizon.hollowengine.common.scene.LocalSceneScope
+import ru.hollowhorizon.hollowengine.common.scene.spatialScope
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.*
 import kotlin.math.cos
@@ -51,7 +54,6 @@ class SceneViewportState(
     initialYaw: Float = 35f,
     initialPitch: Float = 22f,
     initialTargetY: Float = 0.7f,
-    initialAxesFrame: QuatF = QuatF.IDENTITY,
 ) : OrbitCamera {
     var viewRevision by mutableIntStateOf(0)
         private set
@@ -73,7 +75,6 @@ class SceneViewportState(
             viewRevision++
         }
     override val pitchLimit: Float get() = PITCH_LIMIT
-    override var axesFrame: QuatF = initialAxesFrame
 
     private val zoomSpring = SpringZoom(initialDistance, MIN_DISTANCE, MAX_DISTANCE, perNotch = ZOOM_PER_NOTCH)
     val distance: Float get() = zoomSpring.value
@@ -215,7 +216,7 @@ class SceneViewportState(
 
     /** Frames [root] by centering on its bounds and snapping camera distance to fill [share] vertically. */
     fun frameBounds(root: SceneObject, share: Float = DEFAULT_FRAME_SHARE): Boolean {
-        val bounds = root.calculateBounds() ?: return false
+        val bounds = root.calculateBounds(root.childScope as? LocalSceneScope ?: root.spatialScope) ?: return false
         focus(bounds.center)
         val span = bounds.span.coerceAtLeast(MIN_FRAME_SPAN)
         val halfFov = tan(FIELD_OF_VIEW * 0.5f)
@@ -361,7 +362,6 @@ class SceneViewportState(
         val height = viewportHeight
         if (width <= 1f || height <= 1f) return
         val eye = cameraBasis().eye
-        projector.axesFrame = axesFrame
         projector.capture(
             view = viewMatrix().setTranslation(0f, 0f, 0f),
             projection = perspective(width, height),
@@ -399,10 +399,14 @@ class SceneViewportState(
             if (rect.width > 1f && rect.height > 1f) {
                 viewportWidth = rect.width
                 viewportHeight = rect.height
-                renderer.render(this@SceneViewportState, root(), externalVfxUpdate, rect, poseStack, local)
+                val target = root()
+                val view = target?.childScope as? ClientUiSceneView
+                val draw = { renderer.render(this@SceneViewportState, target, externalVfxUpdate, rect, poseStack, local) }
+                if (view == null) draw() else view.render(draw)
             }
         }
-        scope.drawTexture(scope.bounds, { renderer.texture }, flipY = true, opaque = local?.transparent != true, radius = scope.cornerRadius)
+        val alpha = if (local?.transparent == true) UiTextureAlpha.PREMULTIPLIED else UiTextureAlpha.OPAQUE
+        scope.drawTexture(scope.bounds, { renderer.texture }, alpha, flipY = true, radius = scope.cornerRadius)
     }
 
     /** Releases the offscreen GPU render target held by this viewport. */
