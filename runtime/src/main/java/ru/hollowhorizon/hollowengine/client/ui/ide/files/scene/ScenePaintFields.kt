@@ -59,11 +59,10 @@ internal fun PaintFields(state: SceneEditorState, node: SceneObject, id: UUID, s
             surfaceHint(surfaceText("graph_pending"))
         }
         is UiPaint.LinearGradient -> {
-            NumberField(paint.angleDegrees.toDouble(), "angle-$id", surfaceText("rotation"), step = 1.0,
-                onGestureStart = state::beginGesture, onGestureEnd = state::endGesture) {
+            NumberField(paint.angleDegrees.toDouble(), "angle-$id", surfaceText("rotation"), step = 1.0) {
                 set(paint.copy(angleDegrees = it.toFloat()))
             }
-            ColorStops(state, id, stops) { set(paint.copy(stops = it)) }
+            ColorStops(id, stops) { set(paint.copy(stops = it)) }
         }
         is UiPaint.RadialGradient -> {
             val gradient = paint.gradient
@@ -74,7 +73,7 @@ internal fun PaintFields(state: SceneEditorState, node: SceneObject, id: UUID, s
                     "Y" -> rect?.height
                     else -> rect?.let { minOf(it.width, it.height) }
                 }
-                LengthField(state, "gradient-$id-$key", if (key == "radius") surfaceText(key) else key,
+                LengthField("gradient-$id-$key", if (key == "radius") surfaceText(key) else key,
                     value, null, reference, contentSizing = false) { length ->
                     val next = length ?: 50.percent
                     set(UiPaint.RadialGradient(when (key) {
@@ -84,20 +83,19 @@ internal fun PaintFields(state: SceneEditorState, node: SceneObject, id: UUID, s
                     }))
                 }
             }
-            ColorStops(state, id, stops) { set(UiPaint.RadialGradient(gradient.copy(stops = it))) }
+            ColorStops(id, stops) { set(UiPaint.RadialGradient(gradient.copy(stops = it))) }
         }
     }
 }
 
 @Composable
-private fun ColorStops(state: SceneEditorState, id: UUID, stops: List<UiGradientStop>, change: (List<UiGradientStop>) -> Unit) {
+private fun ColorStops(id: UUID, stops: List<UiGradientStop>, change: (List<UiGradientStop>) -> Unit) {
     for ((i, stop) in stops.withIndex()) {
         fun update(next: UiGradientStop) = change(stops.toMutableList().apply { set(i, next) })
         Row(tags = listOf("insp-input-row")) {
             NumberField(stop.offset * 100.0, "offset-$id-$i", "%", min = (stops.getOrNull(i - 1)?.offset ?: 0f) * 100.0,
                 max = (stops.getOrNull(i + 1)?.offset ?: 1f) * 100.0, step = 1.0,
-                modifier = Modifier.size(0.px).grow(1f), onGestureStart = state::beginGesture,
-                onGestureEnd = state::endGesture) { update(stop.copy(offset = it.toFloat() / 100f)) }
+                modifier = Modifier.size(0.px).grow(1f)) { update(stop.copy(offset = it.toFloat() / 100f)) }
             if (stops.size > 2) InspectorIconButton(InspectorIcons.REMOVE, surfaceText("remove_stop"), "remove-$id-$i") {
                 change(stops.toMutableList().apply { removeAt(i) })
             }
@@ -129,8 +127,7 @@ internal fun ShadowFields(state: SceneEditorState, node: SceneObject, id: UUID, 
         fun change(next: UiShadow) = set(shadows.toMutableList().apply { set(i, next) })
         Row(tags = listOf("insp-input-row")) {
             for ((axis, value) in listOf("X" to shadow.offset.x, "Y" to shadow.offset.y)) {
-                NumberField(value.toDouble(), "$id-$i-$axis", axis, step = 1.0, modifier = Modifier.size(0.px).grow(1f),
-                    onGestureStart = state::beginGesture, onGestureEnd = state::endGesture) {
+                NumberField(value.toDouble(), "$id-$i-$axis", axis, step = 1.0, modifier = Modifier.size(0.px).grow(1f)) {
                     val offset = if (axis == "X") shadow.offset.copy(x = it.toFloat()) else shadow.offset.copy(y = it.toFloat())
                     change(shadow.copy(offset = offset))
                 }
@@ -139,10 +136,8 @@ internal fun ShadowFields(state: SceneEditorState, node: SceneObject, id: UUID, 
                 set(shadows.toMutableList().apply { removeAt(i) })
             }
         }
-        NumberField(shadow.blur.toDouble(), "blur-$id-$i", surfaceText("blur"), step = 0.5, min = 0.0,
-            onGestureStart = state::beginGesture, onGestureEnd = state::endGesture) { change(shadow.copy(blur = it.toFloat())) }
-        NumberField(shadow.spread.toDouble(), "spread-$id-$i", surfaceText("spread"), step = 0.5,
-            onGestureStart = state::beginGesture, onGestureEnd = state::endGesture) { change(shadow.copy(spread = it.toFloat())) }
+        NumberField(shadow.blur.toDouble(), "blur-$id-$i", surfaceText("blur"), step = 0.5, min = 0.0) { change(shadow.copy(blur = it.toFloat())) }
+        NumberField(shadow.spread.toDouble(), "spread-$id-$i", surfaceText("spread"), step = 0.5) { change(shadow.copy(spread = it.toFloat())) }
         ColorSwatch("shadow-$id-$i", surfaceText("color"), shadow.color, clearable = false) { it?.let { change(shadow.copy(color = it)) } }
         ToggleRow(surfaceText("inset"), shadow.inset) { change(shadow.copy(inset = it)) }
     }
@@ -156,7 +151,7 @@ internal fun SliceFields(state: SceneEditorState, node: SceneObject, id: UUID, s
     for ((key, length) in listOf("left" to insets.left, "right" to insets.right, "top" to insets.top, "bottom" to insets.bottom)) {
         val horizontal = key == "left" || key == "right"
         if (horizontal && spec.fit == UiImageFit.THREE_SLICE_VERTICAL || !horizontal && spec.fit == UiImageFit.THREE_SLICE_HORIZONTAL) continue
-        LengthField(state, "slice-$id-$key", surfaceText(key), length, null,
+        LengthField("slice-$id-$key", surfaceText(key), length, null,
             if (horizontal) item?.rect?.width else item?.rect?.height, contentSizing = false) { value ->
             state.ui.edits.change(node, id, spec.edited {
                 slice = if (value == null) null else when (key) {

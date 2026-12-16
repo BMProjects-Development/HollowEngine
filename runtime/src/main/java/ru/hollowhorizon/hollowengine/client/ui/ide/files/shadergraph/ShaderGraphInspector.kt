@@ -26,27 +26,34 @@ internal fun shaderGraphInspectorTarget(
     state: ShaderGraphEditorState,
 ): InspectorTarget {
     selection.group?.let(document.graph::group)?.let { group ->
-        return InspectorTarget(id = "shadergraph-group-${group.id}", title = graphEditorText("group"), subtitle = group.id, icon = GroupIcon) {
+        return InspectorTarget(
+            id = "shadergraph-group-${group.id}", title = graphEditorText("group"), subtitle = group.id,
+            icon = GroupIcon, history = document.history,
+        ) {
             document.graph.group(group.id)?.let { GroupFields(document, it) }
         }
     }
     val selected = selection.single?.let(document.graph::node)
     val selectedKind = selected?.let { ShaderNodeTypes.of(it.type) }
     if (selected != null && selectedKind?.id == ShaderNodeLibrary.REROUTE) {
-        return InspectorTarget(id = "shadergraph-node-${selected.id}", title = graphEditorText("reroute"), subtitle = selected.id, icon = GraphIcon) {
+        return InspectorTarget(
+            id = "shadergraph-node-${selected.id}", title = graphEditorText("reroute"), subtitle = selected.id,
+            icon = GraphIcon, history = document.history,
+        ) {
             Hint(graphText("reroute_hint"))
         }
     }
     if (selected != null && selectedKind != null) {
         return InspectorTarget(
-            id = "shadergraph-node-${selected.id}", title = selectedKind.title(), subtitle = selected.id, icon = GraphIcon
+            id = "shadergraph-node-${selected.id}", title = selectedKind.title(), subtitle = selected.id, icon = GraphIcon,
+            history = document.history,
         ) {
             val node = document.graph.node(selected.id)
             val kind = node?.let { ShaderNodeTypes.of(it.type) }
             if (node != null && kind != null) NodeFields(document, node, kind)
         }
     }
-    return InspectorTarget(id = "shadergraph", title = graphText("graph"), icon = GraphIcon) {
+    return InspectorTarget(id = "shadergraph", title = graphText("graph"), icon = GraphIcon, history = document.history) {
         GraphFields(document, state.diagnostics)
     }
 }

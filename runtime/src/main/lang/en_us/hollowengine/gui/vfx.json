@@ -65,9 +65,9 @@
   "scale": "Scale",
 
   "rate": "Rate",
-  "rate_hint": "How many particles appear per second.",
+  "rate_hint": "Particles per second. At zero, existing particles keep moving. Set burst to zero too to stop all regular emission.",
   "burst": "Burst",
-  "burst_hint": "How many particles are released at once when each loop starts.",
+  "burst_hint": "Particles released at the start of each loop, even at zero rate. Zero disables future bursts.",
   "duration": "Duration",
   "duration_hint": "Seconds the emitter keeps emitting. 0 means forever.",
   "loop": "Loop",

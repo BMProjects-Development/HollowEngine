@@ -79,22 +79,19 @@ internal fun FilterSection(state: SceneEditorState, node: SceneObject, id: UUID,
     }
     when (val value = filter.effect) {
         is UiFilterEffect.Grayscale -> NumberField(value.amount.toDouble(), "amount-$id", surfaceText("amount"),
-            slider = true, min = 0.0, max = 1.0, step = 0.01,
-            onGestureStart = state::beginGesture, onGestureEnd = state::endGesture) { set(value.copy(amount = it.toFloat())) }
+            slider = true, min = 0.0, max = 1.0, step = 0.01) { set(value.copy(amount = it.toFloat())) }
         is UiFilterEffect.Blur -> NumberField(value.radius.toDouble(), "blur-$id", surfaceText("radius"),
-            min = 0.0, step = 0.25, onGestureStart = state::beginGesture, onGestureEnd = state::endGesture) {
+            min = 0.0, step = 0.25) {
             set(value.copy(radius = it.toFloat()))
         }
         is UiFilterEffect.LinearMask -> {
-            NumberField(value.angle.toDouble(), "angle-$id", surfaceText("rotation"), step = 1.0,
-                onGestureStart = state::beginGesture, onGestureEnd = state::endGesture) { set(value.copy(angle = it.toFloat())) }
+            NumberField(value.angle.toDouble(), "angle-$id", surfaceText("rotation"), step = 1.0) { set(value.copy(angle = it.toFloat())) }
             value.stops.forEachIndexed { i, stop ->
                 Row(tags = listOf("insp-input-row")) {
                     for (position in listOf(true, false)) {
                         NumberField((if (position) stop.position else stop.alpha).toDouble(), "stop-$id-$i-$position",
                             if (position) surfaceText("stop") else surfaceText("alpha"),
-                            min = 0.0, max = 1.0, step = 0.01, modifier = Modifier.size(0.px).grow(1f),
-                            onGestureStart = state::beginGesture, onGestureEnd = state::endGesture) { next ->
+                            min = 0.0, max = 1.0, step = 0.01, modifier = Modifier.size(0.px).grow(1f)) { next ->
                             val updated = if (position) stop.copy(position = next.toFloat()) else stop.copy(alpha = next.toFloat())
                             set(value.copy(stops = value.stops.toMutableList().apply { set(i, updated) }))
                         }
@@ -150,11 +147,7 @@ internal fun FilterSection(state: SceneEditorState, node: SceneObject, id: UUID,
             val field = if (vector == null) "effect.arguments.$key"
             else "effect.vectors.${ComponentFields.mapSegment(key, vector)}.$channel"
             NumberField(value.toDouble(), "filter-$id-$field", step = 0.01,
-                onGestureStart = {
-                    state.animations.focusField(node, id, field)
-                    state.beginGesture()
-                },
-                onGestureEnd = state::endGesture,
+                onGestureStart = { state.animations.focusField(node, id, field) },
             ) {
                 val next = it.toFloat()
                 if (vector == null) set(effect.copy(arguments = effect.arguments + (key to next)))

@@ -300,11 +300,17 @@ fun VfxIntRow(
     hint: String? = null,
     min: Int = Int.MIN_VALUE,
     max: Int = Int.MAX_VALUE,
+    property: String? = null,
     onChange: (Int) -> Unit,
 ) {
+    val driven = property?.let { LocalVfxDriven.current(it) }?.takeIf { it.drives(0) }
     Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER)) {
         VfxFieldLabel(label, hint)
-        NumberCell(value.toFloat(), null, whole = true) { onChange(it.toInt().coerceIn(min, max)) }
+        NumberCell(driven?.value(0) ?: value.toFloat(), property, whole = true) {
+            val next = it.toInt().coerceIn(min, max)
+            if (driven != null) driven.write(mapOf(0 to next.toFloat())) else onChange(next)
+        }
+        if (driven != null) DrivenMark(property)
     }
 }
 

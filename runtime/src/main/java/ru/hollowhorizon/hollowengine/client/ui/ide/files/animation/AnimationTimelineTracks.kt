@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
 
 internal fun SceneAddress.displayName(): String = path.lastOrNull().orEmpty()
 
@@ -98,7 +99,8 @@ internal class AnimationTimelineTracks(
             }
             val enabled = ComponentFields.ENABLED_PROPERTY
             add(enabled, AnimProperty(
-                fieldId(key, enabled), animationText("component_enabled"), TogglePropertyType, entry.enabled.channel(),
+                fieldId(key, enabled), animationText(if (entry.spec is VfxEmitterSpec) "emitter_enabled" else "component_enabled"),
+                TogglePropertyType, entry.enabled.channel(),
             ))
             for (field in ComponentFields.animatable(entry.spec)) {
                 add(field.name, buildProperty(fieldId(key, field.name), field))

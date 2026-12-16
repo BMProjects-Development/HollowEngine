@@ -3,6 +3,7 @@
   "snap": "Snap to frames",
   "snap.fps": "Frames per second the timeline snaps to",
   "snap.unit": "fps",
+  "key_time": "%s s",
   "tracks": "Tracks",
   "tracks.listing": "Filter and pin tracks",
   "tracks.only_selected": "Only the selected",

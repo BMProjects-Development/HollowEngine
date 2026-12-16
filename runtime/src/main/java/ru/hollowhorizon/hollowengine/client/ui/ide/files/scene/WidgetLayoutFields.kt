@@ -34,7 +34,7 @@ internal fun WidgetLayout(state: SceneEditorState, node: SceneObject) {
             val length = shown?.let { SceneStyleModifiers.read(it, prop) }
             val measured = if (horizontal) item?.rect?.width else item?.rect?.height
             val reference = if (horizontal) available?.width else available?.height
-            LengthField(state, "$key-${prop.name}", surfaceText(if (horizontal) "width" else "height"),
+            LengthField("$key-${prop.name}", surfaceText(if (horizontal) "width" else "height"),
                 length, measured, reference) { value ->
                 val next = (shown?.cloneConfig() ?: UiSize()).apply { SceneStyleModifiers.write(this, prop, value) }
                 state.ui.edits.write(node, sizeId, next)
@@ -73,7 +73,7 @@ private fun PoseFields(state: SceneEditorState, node: SceneObject, property: Nod
                 }
                 val value = when (axis) { "X" -> v.x; "Y" -> v.y; else -> v.z }
                 NumberField(value.toDouble(), "$key-$axis", label, step = if (scale) 0.01 else 1.0,
-                    modifier = Modifier.size(0.px).grow(1f), onGestureStart = state::beginGesture, onGestureEnd = state::endGesture) {
+                    modifier = Modifier.size(0.px).grow(1f)) {
                     val next = when (axis) {
                         "X" -> Vec3f(it.toFloat(), v.y, v.z)
                         "Y" -> Vec3f(v.x, it.toFloat(), v.z)
@@ -99,7 +99,7 @@ private fun PoseFields(state: SceneEditorState, node: SceneObject, property: Nod
 
 @Composable
 internal fun LengthField(
-    state: SceneEditorState, id: String, label: String, value: UiLength?, measured: Float?, reference: Float?,
+    id: String, label: String, value: UiLength?, measured: Float?, reference: Float?,
     contentSizing: Boolean = true, showMeasured: Boolean = true, onChange: (UiLength?) -> Unit,
 ) {
     var open by remember(id) { mutableStateOf(false) }
@@ -119,8 +119,7 @@ internal fun LengthField(
         Text(label, tags = listOf("insp-label"), modifier = Modifier.size(49.px))
         val number = percent?.value?.times(100f) ?: px?.value ?: pixels?.takeIf { showMeasured }
         if (number != null) {
-            NumberField(number.toDouble(), "$id-value", step = 1.0, min = 0.0, modifier = Modifier.size(0.px).grow(1f),
-                onGestureStart = state::beginGesture, onGestureEnd = state::endGesture) {
+            NumberField(number.toDouble(), "$id-value", step = 1.0, min = 0.0, modifier = Modifier.size(0.px).grow(1f)) {
                 onChange(if (percent != null) it.percent else it.px)
             }
         } else Box(modifier = Modifier.size(0.px).grow(1f))
@@ -194,7 +193,7 @@ internal fun GapField(state: SceneEditorState, node: SceneObject, id: UUID, gap:
     val item = state.ui.current?.layouts?.get(node.address)
     val reference = if (node.componentOfType<UiColumn>(true) != null) item?.content?.height else item?.content?.width
     val measured = item?.node?.resolvedSnapshot?.get(UiProps.Gap)?.resolve(reference ?: 0f)
-    LengthField(state, "$id-gap", surfaceText("gap"), value, measured ?: 0f, reference, contentSizing = false) {
+    LengthField("$id-gap", surfaceText("gap"), value, measured ?: 0f, reference, contentSizing = false) {
         val next = gap?.cloneConfig() ?: UiGap()
         SceneStyleModifiers.write(next, UiProps.Gap, it)
         state.ui.edits.write(node, id, next)
@@ -212,7 +211,7 @@ internal fun SizeLimits(state: SceneEditorState, node: SceneObject, id: UUID, si
         val horizontal = prop == UiProps.MinWidth || prop == UiProps.MaxWidth
         val reference = if (horizontal) parent?.content?.width else parent?.content?.height
         val measured = if (length != null) length.resolve(reference ?: 0f) else if (horizontal) rect?.width else rect?.height
-        LengthField(state, "$id-$label", surfaceText(label), length, measured, reference, contentSizing = false, showMeasured = false) {
+        LengthField("$id-$label", surfaceText(label), length, measured, reference, contentSizing = false, showMeasured = false) {
             state.ui.edits.change(node, id, size.edited { SceneStyleModifiers.write(this, prop, it) })
         }
     }
@@ -228,7 +227,7 @@ internal fun FontSizeField(state: SceneEditorState, node: SceneObject, id: UUID,
         null -> null
     }
     val parent = state.ui.current?.parentOf(node)?.node?.resolvedSnapshot?.get(UiProps.FontSize)?.px
-    LengthField(state, "$id-font", surfaceText("font_size"), unit, pixels ?: UiFontSize.Default.px, parent,
+    LengthField("$id-font", surfaceText("font_size"), unit, pixels ?: UiFontSize.Default.px, parent,
         contentSizing = false) {
         val value = when (it) {
             is UiLength.Percent -> UiFontSize.scaled(it.value)

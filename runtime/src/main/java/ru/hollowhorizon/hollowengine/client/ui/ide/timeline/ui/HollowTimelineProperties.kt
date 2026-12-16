@@ -7,6 +7,8 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 
+internal fun keyTimeLabel(time: Float): String = TimelineLang.KEY_TIME.lang(formatSeconds(time))
+
 /**
  * What is selected on a timeline: the keys and their curve, or the work area.
  */
@@ -65,6 +67,7 @@ private fun KeyframeSection(
     Section(title) {
         if (keysRevision < 0) return@Section
         Readonly(TimelineLang.CHANNEL.lang, channelPath(controller, curve))
+        Text(keyTimeLabel(keyframe.time), modifier = Modifier.fontSize(9f).foreground(TimelineColors.Muted))
         NumberRow(TimelineLang.TIME.lang, keyframe.time) { time ->
             controller.nudgeSelectedKeyframes(snapTimelineTime(time) - keyframe.time)
             refresh()

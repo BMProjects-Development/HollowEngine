@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.history.UndoKeys
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.scroll.rememberScrollState
+import ru.hollowhorizon.hollowengine.client.ui.widgets.LocalNumberFieldHistory
 
 /** The one stylesheet every inspector pulls in; editors add their own chrome on top. */
 const val InspectorStylesheet = "hollowengine:ui/styles/inspector.hss"
@@ -100,7 +101,7 @@ fun InspectorPanel(
                 leading?.invoke()
                 val customHeader = target?.headerContent
                 if (customHeader != null) {
-                    customHeader()
+                    CompositionLocalProvider(LocalNumberFieldHistory provides target.history) { customHeader() }
                 } else {
                     target?.icon?.let { Image(it, tags = listOf("insp-icon")) }
                     target?.let { Text(it.title, tags = listOf("insp-title")) }
@@ -120,7 +121,9 @@ fun InspectorPanel(
             return@Column
         }
 
-        Column(tags = listOf("insp-body")) { target.content() }
+        CompositionLocalProvider(LocalNumberFieldHistory provides target.history) {
+            Column(tags = listOf("insp-body")) { target.content() }
+        }
     }
 }
 

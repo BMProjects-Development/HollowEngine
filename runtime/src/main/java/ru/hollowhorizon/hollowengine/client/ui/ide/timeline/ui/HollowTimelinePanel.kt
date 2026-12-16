@@ -42,14 +42,19 @@ fun HollowTimelineEditor(
     val bump = refresh
     val scroll = rememberScrollState()
     DisposableEffect(controller) {
-        onDispose { controller.viewStart = 0f }
+        onDispose {
+            controller.finishPlacement(false)
+            controller.viewStart = 0f
+        }
     }
     val zoomGlide = remember(controller) { TimelineZoomGlide() }
     val curveTransforms = remember(controller) { CurveTransformHost() }
     val segmentTransforms = remember(controller) { SegmentTransformHost() }
+    var copyOrigin by remember(controller) { mutableStateOf(UiPointer.Unknown) }
     val playheadHold = remember(controller) { TimelinePlayheadHold() }
     val headerScroll = rememberScrollState()
     val isCurveView = controller.viewMode == TimelineViewMode.CURVES
+    val trackScroll = if (isCurveView) headerScroll else scroll
     val rows = timelineRows(controller, curveEditorOnly = isCurveView, readOnly = features.readOnly)
     val rowsHeight = rows.sumOf { it.height.toDouble() }.toFloat()
     val pxPerSec = controller.pixelsPerSecond
@@ -66,6 +71,7 @@ fun HollowTimelineEditor(
 
     // Keep the moving focus (playhead while playing, or a dragged keyframe) in view by panning.
     val focusContentX = when {
+        controller.placement != null -> controller.timeX(controller.placement!!.time, pxPerSec)
         controller.dragFocusKeyframe != null ->
             controller.timeX(controller.dragFocusKeyframe!!.time, pxPerSec)
 
@@ -108,6 +114,25 @@ fun HollowTimelineEditor(
         bump()
     }
 
+    val recording = controller.pendingRecording
+    if (recording != null && laneViewport.height > 0f) {
+        val row = rows.firstOrNull { row ->
+            val property = row.property
+            property != null && property.id == recording.propertyId &&
+                property.curves.indexOf(row.curve) in recording.channels
+        }
+        SideEffect {
+            if (controller.consumeRecording(recording) && row != null) {
+                val top = row.y - TimelineRulerHeight
+                val height = laneViewport.height - TimelineScrollbarClearance
+                if (top < trackScroll.offsetY || top + row.height > trackScroll.offsetY + height) {
+                    trackScroll.scrollTo(y = (top - (height - row.height) / 2f).coerceAtLeast(0f))
+                }
+                if (!controller.isPlaying) autoPanToContentX(scroll, laneViewport, controller.timeX(recording.time))
+            }
+        }
+    }
+
     Column(
         id = "cutscene-timeline-root",
         tags = listOf("timeline-root"),
@@ -115,6 +140,15 @@ fun HollowTimelineEditor(
             .style(TimelineStylesheet)
             .focusScope()
             .onKeyInput { input ->
+                if (controller.placement != null) {
+                    if (!input.repeat) when (input.key) {
+                        GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> controller.finishPlacement(true)
+                        GLFW.GLFW_KEY_ESCAPE -> controller.finishPlacement(false)
+                    }
+                    input.consume()
+                    bump()
+                    return@onKeyInput
+                }
                 if (!features.readOnly && keyboardActive && !input.repeat &&
                     (curveTransforms.key(controller, input.key, input.modifiers) ||
                         (!isCurveView && segmentTransforms.key(controller, input.key, input.modifiers, pxPerSec)))
@@ -124,6 +158,10 @@ fun HollowTimelineEditor(
                     return@onKeyInput
                 }
                 if (keyboardActive && !input.repeat && onKeyInput(input.key, input.modifiers)) {
+                    if (controller.placement?.followsPointer == true) {
+                        copyOrigin = if (isCurveView) UiPointer(curveTransforms.pointerX, curveTransforms.pointerY)
+                        else UiPointer(segmentTransforms.pointerX, segmentTransforms.pointerY)
+                    }
                     input.consume()
                     playheadHold.press(controller, input.key, input.modifiers)
                 }
@@ -150,11 +188,9 @@ fun HollowTimelineEditor(
                 controller = controller,
                 rows = rows,
                 scroll = headerScroll,
-                verticalOffset = if (isCurveView) headerScroll.offsetY else scroll.offsetY,
                 viewportHeight = laneViewport.height,
-                ownsVerticalScroll = isCurveView,
                 contentHeight = scrollContentHeight,
-                trackScroll = if (isCurveView) headerScroll else scroll,
+                trackScroll = trackScroll,
                 refresh = bump,
                 readOnly = features.readOnly,
             )
@@ -214,6 +250,11 @@ fun HollowTimelineEditor(
                             segmentTransforms = segmentTransforms,
                             refresh = bump,
                         )
+                    }
+                    controller.placement?.let { copy ->
+                        KeyPlacementOverlay(controller, copy, rows, contentWidth,
+                            if (isCurveView) laneViewport.height else maxOf(scrollContentHeight, laneViewport.height),
+                            scroll.offsetX, scroll.offsetY, laneViewport, copyOrigin, bump)
                     }
                 }
             }

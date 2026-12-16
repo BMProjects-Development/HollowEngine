@@ -20,6 +20,7 @@ object TimelineLang {
 
     const val SNAP = ROOT + "snap"
     const val SNAP_UNIT = ROOT + "snap.unit"
+    const val KEY_TIME = ROOT + "key_time"
     const val SNAP_FPS = ROOT + "snap.fps"
 
     const val VIEW_DOPE_SHEET = ROOT + "view.dope_sheet"

@@ -215,6 +215,23 @@ class SceneViewportState(
 
     override val selectionCenter: Vec3f? get() = selection()
 
+    internal data class Viewpoint(val yaw: Float, val pitch: Float, val target: Vec3f, val distance: Float)
+
+    internal fun viewpoint() = Viewpoint(yaw, pitch, Vec3f(targetX, targetY, targetZ), distance)
+
+    internal fun restore(view: Viewpoint) {
+        yaw = view.yaw
+        pitch = view.pitch
+        focus(view.target)
+        snapDistance(view.distance)
+    }
+
+    private fun snapDistance(value: Float) {
+        val before = distance
+        zoomSpring.snapTo(value.coerceIn(MIN_DISTANCE, MAX_DISTANCE))
+        if (distance != before) viewRevision++
+    }
+
     /** Frames [root] by centering on its bounds and snapping camera distance to fill [share] vertically. */
     fun frameBounds(root: SceneObject, share: Float = DEFAULT_FRAME_SHARE): Boolean {
         val bounds = root.calculateBounds(root.childScope as? LocalSceneScope ?: root.spatialScope) ?: return false
@@ -222,9 +239,7 @@ class SceneViewportState(
         val span = bounds.span.coerceAtLeast(MIN_FRAME_SPAN)
         val halfFov = tan(FIELD_OF_VIEW * 0.5f)
         val idealDistance = (span * 0.5f) / (share.coerceAtLeast(0.1f) * halfFov)
-        val before = zoomSpring.value
-        zoomSpring.snapTo(idealDistance.coerceIn(MIN_DISTANCE, MAX_DISTANCE))
-        if (zoomSpring.value != before) viewRevision++
+        snapDistance(idealDistance)
         return true
     }
 

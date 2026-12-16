@@ -13,6 +13,8 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackPreview
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitCameraTurn
+import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportState
+import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
@@ -67,7 +69,9 @@ internal class SceneEditorState(
     var pointerY = 0f
     var readout by mutableStateOf<GizmoReadout?>(null)
 
-    private var framedRoot: SceneObject? = null
+    private val initialView = preview.viewport.viewpoint()
+    private val viewpoints = mutableMapOf<SceneAddress?, SceneViewportState.Viewpoint>()
+    private var needsFrame = true
 
     init {
         preview.viewport.effectClock = { animations.session?.timeline?.currentTime ?: preview.time }
@@ -174,16 +178,44 @@ internal class SceneEditorState(
 
     fun setNodeEnabled(address: SceneAddress, enabled: Boolean): Boolean {
         if (vfxDocument.readOnly) return false
+        val node = vfxDocument.node(address) ?: return false
+        val session = animations.session
+        if (node !== root && session != null && animations.document?.readOnly != true) {
+            val target = session.addressFor(node, root)
+            if (session.isRecording || session.isBoneAnimated(target, NodeTrackProperty.ENABLED)) {
+                session.editBoneShown(target, enabled, node.enabled)
+                return session.isBoneShown(target, node.enabled) == enabled
+            }
+        }
         return vfxDocument.setNodeEnabled(address, enabled)
     }
 
     val viewportRoot: SceneObject?
         get() = if (ui.mode == SurfaceMode.VIEW) ui.viewAddress?.let(preview::node) else preview.previewRoot
 
+    fun changeView(next: SurfaceMode, view: SceneAddress?) {
+        if (ui.mode.spatial) viewpoints[ui.viewAddress] = preview.viewport.viewpoint()
+        cameraTurn.cancel()
+        if (!next.spatial) return
+        val saved = viewpoints[view]
+        preview.viewport.restore(saved ?: initialView)
+        needsFrame = saved == null
+    }
+
     fun frameIfNeeded() {
-        if (!ui.mode.spatial || isVfxFile) return
+        if (!needsFrame || !ui.mode.spatial || isVfxFile) return
         val display = viewportRoot ?: return
-        if (framedRoot !== display && preview.frameBounds(display)) framedRoot = display
+        if (preview.frameBounds(display)) needsFrame = false
+    }
+
+    fun frameSelection(): Boolean {
+        val selected = selectedAddress?.let(::displayNode) ?: viewportRoot ?: return false
+        val root = viewportRoot ?: return false
+        val space = root.childScope as? LocalSceneScope ?: root.spatialScope
+        val node = selected.takeIf { it.spatialScope === space } ?: root
+        if (!preview.frameBounds(node)) preview.focus(node.worldTransform.getTranslation())
+        needsFrame = false
+        return true
     }
 
     private inner class EditorGizmoHost(

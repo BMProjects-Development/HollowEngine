@@ -83,6 +83,23 @@ class VfxSubEmitterTest {
     }
 
     @Test
+    fun `zero count suppresses new events without removing existing particles`() {
+        withSubEmitter(VfxParticleEvent.ALIVE, 60f, rocketLifetime = 2f) { instance ->
+            instance.run(0.25f)
+            val sparks = instance.emitters[1]
+            val count = sparks.particles.count
+            assertTrue(count > 0)
+            val initial = assertNotNull(sparks.spec.subEmission)
+            sparks.spec.subEmission = initial.copy(count = VfxValue.ZERO)
+            instance.run(0.5f)
+            assertEquals(count, sparks.particles.count)
+            sparks.spec.subEmission = initial
+            instance.run(0.25f)
+            assertTrue(sparks.particles.count - count in 56..64)
+        }
+    }
+
+    @Test
     fun `a living particle spawns its count per second`() {
         withSubEmitter(VfxParticleEvent.ALIVE, 60f, rocketLifetime = 1f) { instance ->
             instance.run(0.5f)

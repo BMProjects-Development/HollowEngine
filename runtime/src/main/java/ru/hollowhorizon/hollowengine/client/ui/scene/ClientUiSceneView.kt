@@ -53,6 +53,12 @@ internal class ClientUiSceneView : UiSceneView() {
         if (target.children.isEmpty()) return null
         if (preparedFrame == frame) return target
         target.ensureModelsReady()
+        if (effects.timelineDriven) {
+            val eye = view.cameraPosition
+            effects.setCamera(Vec3(eye.x.toDouble(), eye.y.toDouble(), eye.z.toDouble()))
+            preparedFrame = frame
+            return target
+        }
         target.scene.evaluatePoses(frame = frame, scopeRoot = target) {
             AnimatorEvaluationContext().also {
                 fillAnimationVariables(it, null, partialTick, ticks)

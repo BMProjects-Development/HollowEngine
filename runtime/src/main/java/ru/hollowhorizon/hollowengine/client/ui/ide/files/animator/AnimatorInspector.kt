@@ -19,6 +19,7 @@ internal fun animatorInspectorTarget(
         id = "animator-layer-${selection.layerId}",
         title = selection.layerId,
         icon = AnimatorIcon,
+        history = document.history,
         subtitle = animatorText("section_layer"),
     ) { LayerSection(document, selection.layerId) { renamed -> onSelect(AnimatorSelection.Layer(renamed)) } }
 
@@ -26,6 +27,7 @@ internal fun animatorInspectorTarget(
         id = "animator-state-${selection.layerId}-${selection.stateId}",
         title = selection.stateId,
         icon = AnimatorIcon,
+        history = document.history,
         subtitle = animatorText("section_state"),
     ) { StateSection(document, selection, onSelect) }
 
@@ -36,6 +38,7 @@ internal fun animatorInspectorTarget(
             ?.let { "${it.from} → ${it.to}" }
             ?: animatorText("section_link"),
         icon = AnimatorIcon,
+        history = document.history,
         subtitle = animatorText("section_transition"),
     ) { TransitionSection(document, selection, onSelect) }
 }

@@ -363,9 +363,7 @@ internal fun TimelineHeaders(
     controller: TimelineController,
     rows: List<TimelineRow>,
     scroll: UiScrollHandle,
-    verticalOffset: Float,
     viewportHeight: Float,
-    ownsVerticalScroll: Boolean,
     contentHeight: Float,
     trackScroll: UiScrollHandle,
     refresh: () -> Unit,
@@ -374,7 +372,8 @@ internal fun TimelineHeaders(
     val width = controller.headerWidth
     val labelWidth = maxOf(width, rows.maxOfOrNull { headerLabelWidth(it) } ?: width)
     var menu by remember { mutableStateOf<TrackMenu?>(null) }
-    val drawnRows = visibleRows(rows, verticalOffset, viewportHeight)
+    val ownsVerticalScroll = scroll === trackScroll
+    val drawnRows = visibleRows(rows, trackScroll.offsetY, viewportHeight)
 
     Column(
         id = "timeline-headers",
@@ -389,12 +388,8 @@ internal fun TimelineHeaders(
             val scopeLabel = listing?.scopes
                 ?.firstOrNull { it.id == listing.activeScope && it.id != TrackListing.ALL_SCOPE }
                 ?.labelKey?.lang
-            val title = if (scopeLabel != null) "${TimelineLang.TRACKS.lang} · $scopeLabel" else TimelineLang.TRACKS.lang
-            Text(
-                title,
-                tags = listOf("timeline-corner-label"),
-                modifier = Modifier.align(vertical = UiAlign.CENTER),
-            )
+            val title = if (scopeLabel != null) "${TimelineLang.TRACKS.lang}: $scopeLabel" else TimelineLang.TRACKS.lang
+            Text(title, tags = listOf("timeline-corner-label"), modifier = Modifier.align(vertical = UiAlign.CENTER))
             if (listing != null) {
                 TrackListingButton(controller, listing, refresh, Modifier.align(horizontal = UiAlign.END, vertical = UiAlign.CENTER))
             }
@@ -410,7 +405,7 @@ internal fun TimelineHeaders(
             ).onScroll { event -> scrollTrackList(event, trackScroll, scroll) },
         ) {
             Box(
-                modifier = Modifier.position((-scroll.offsetX).px, (-verticalOffset).px)
+                modifier = Modifier.position(0.px, if (ownsVerticalScroll) 0.px else (-trackScroll.offsetY).px)
                     .size(labelWidth.px, contentHeight.coerceAtLeast(1f).px),
             ) {
                 drawnRows.forEach { row ->
