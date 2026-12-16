@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
@@ -257,6 +258,12 @@ class VfxEmitter(
         repeat(4) { context.variables["emitter_random_${it + 1}"] = random.nextFloat() }
     }
 
+    override val placementAxes: Mat4f
+        get() = when (spec.space) {
+            VfxSimulationSpace.WORLD -> runtime?.sceneAxes ?: Mat4f.IDENTITY
+            VfxSimulationSpace.LOCAL -> Mat4f.IDENTITY
+        }
+
     override fun onPlaced() {
         when (spec.space) {
             VfxSimulationSpace.LOCAL -> {
@@ -268,7 +275,7 @@ class VfxEmitter(
 
             VfxSimulationSpace.WORLD -> {
                 val offset = runtime?.originMinusAnchor ?: Vec3f.ZERO
-                simToRender.setIdentity().translate(-offset.x, -offset.y, -offset.z)
+                simToRender.set(runtime?.inverseSceneAxes ?: Mat4f.IDENTITY).translate(-offset.x, -offset.y, -offset.z)
                 spawnOrigin.set(position).add(offset)
                 spawnRotation = rotation
                 spawnScale.set(scale)
@@ -562,6 +569,15 @@ class VfxEmitter(
     fun toEffectSpace(slot: Int, into: MutableVec3f): MutableVec3f {
         into.set(particles.positionX[slot], particles.positionY[slot], particles.positionZ[slot])
         return simToRender.transform(into, 1f)
+    }
+
+    /** Convert a simulated point to world axes relative to the current host origin. */
+    internal fun toWorldOffset(x: Float, y: Float, z: Float, into: MutableVec3f): MutableVec3f {
+        into.set(x, y, z)
+        val host = runtime ?: return simToRender.transform(into, 1f)
+        if (spec.space == VfxSimulationSpace.WORLD) return into.subtract(host.originMinusAnchor)
+        simToRender.transform(into, 1f)
+        return host.sceneAxes.transform(into, 0f)
     }
 
     fun nodeToSimPoint(point: Vec3f, into: MutableVec3f): MutableVec3f {

@@ -402,6 +402,9 @@ interface SceneGizmoHost {
     val sceneToWorld: Mat4f get() = Mat4f.IDENTITY
     val showComponentHandles: Boolean get() = true
 
+    /** The evaluated pose may live on a preview copy. Edits still target the authored node. */
+    fun poseOf(node: SceneObject): SceneObject = node
+
     fun beginEdit()
     fun endEdit()
     fun restoreEdit(restore: () -> Unit) = restore()

@@ -16,6 +16,7 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngine
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
+import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.*
 import kotlin.math.ceil
@@ -47,6 +48,8 @@ class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, 
     var anchor: Vec3 = Vec3.ZERO
         private set
     val originMinusAnchor = MutableVec3f()
+    internal val sceneAxes = MutableMat4f().setIdentity()
+    internal val inverseSceneAxes = MutableMat4f().setIdentity()
     val camera = MutableVec3f()
 
     var time: Float = 0f
@@ -293,7 +296,8 @@ class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, 
 
     fun lightAt(emitter: VfxEmitter, slot: Int): Int {
         if (!readsLightFlag) return LightTexture.FULL_BRIGHT
-        val point = emitter.toEffectSpace(slot, lightCursor)
+        val point = emitter.toWorldOffset(emitter.particles.positionX[slot], emitter.particles.positionY[slot],
+            emitter.particles.positionZ[slot], lightCursor)
         return environment.lightAt(origin.x + point.x, origin.y + point.y, origin.z + point.z)
     }
 
@@ -302,12 +306,24 @@ class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, 
         return environment.lightAt(origin.x + point.x, origin.y + point.y, origin.z + point.z)
     }
 
+    /** WorldSceneSystems supplies a rigid transform. Keep the double-precision origin separate. */
+    internal fun orient(sceneToWorld: Matrix4dc) {
+        sceneAxes.set(
+            sceneToWorld.m00().toFloat(), sceneToWorld.m10().toFloat(), sceneToWorld.m20().toFloat(), 0f,
+            sceneToWorld.m01().toFloat(), sceneToWorld.m11().toFloat(), sceneToWorld.m21().toFloat(), 0f,
+            sceneToWorld.m02().toFloat(), sceneToWorld.m12().toFloat(), sceneToWorld.m22().toFloat(), 0f,
+            0f, 0f, 0f, 1f,
+        )
+        sceneAxes.transpose(inverseSceneAxes)
+    }
+
     fun updateWorld(sceneToWorld: Matrix4dc, viewCamera: Vec3) {
         val frame = TickHandler.renderFrame
         if (worldSimFrame == frame) return
         val level = Minecraft.getInstance().level ?: return
         worldSimFrame = frame
         environment = VfxWorldEnvironment(level)
+        orient(sceneToWorld)
         val nextOrigin = Vec3(sceneToWorld.m30(), sceneToWorld.m31(), sceneToWorld.m32())
         advance(nextOrigin, viewCamera, TickHandler.gameTime, TickHandler.partialTick)
     }

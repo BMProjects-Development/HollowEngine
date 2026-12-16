@@ -26,18 +26,25 @@ internal object VfxSpace {
 
     fun extractScenePose(
         node: SceneObject,
+        spec: VfxNodeSpec,
         matrix: MutableMat4f,
-        position: MutableVec3f,
-        rotation: MutableQuatF,
-        scale: MutableVec3f,
+        placement: Mat4f = Mat4f.IDENTITY,
+        position: MutableVec3f = MutableVec3f(),
+        rotation: MutableQuatF = MutableQuatF(),
+        scale: MutableVec3f = MutableVec3f(),
     ) {
-        val world = node.worldTransform
-        matrix.set(world)
+        val world = if (placement === Mat4f.IDENTITY) matrix.set(node.worldTransform)
+            else placement.mul(node.worldTransform, matrix)
         world.getTranslation(position)
         val sx = sqrt(world.m00 * world.m00 + world.m10 * world.m10 + world.m20 * world.m20)
         val sy = sqrt(world.m01 * world.m01 + world.m11 * world.m11 + world.m21 * world.m21)
         val sz = sqrt(world.m02 * world.m02 + world.m12 * world.m12 + world.m22 * world.m22)
         scale.set(sx, sy, sz)
+        if (spec is VfxEmitterSpec && spec.space == VfxSimulationSpace.WORLD && !spec.inheritRotation) {
+            rotation.set(node.localTransform.rotation)
+            matrix.setIdentity().compose(position, rotation, scale)
+            return
+        }
         val rotMatrix = MutableMat3f(
             if (sx > 1e-6f) world.m00 / sx else 1f,
             if (sy > 1e-6f) world.m01 / sy else 0f,
@@ -264,9 +271,11 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
 
     fun place() {
         if (owner.isRemoved || owner.scene.isClosed) return
-        VfxSpace.extractScenePose(owner, worldMatrix, position, rotation, scale)
+        VfxSpace.extractScenePose(owner, spec, worldMatrix, placementAxes, position, rotation, scale)
         onPlaced()
     }
+
+    protected open val placementAxes: Mat4f get() = Mat4f.IDENTITY
 
     fun fillContext(host: SceneVfxEffects) {
         val cam = host.camera

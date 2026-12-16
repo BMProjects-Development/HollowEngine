@@ -257,8 +257,7 @@ private class VfxCollisionModule(private val spec: VfxCollisionSpec) : VfxModule
 
     private fun isSolidAt(emitter: VfxEmitter, x: Float, y: Float, z: Float, scratch: MutableVec3f): Boolean {
         val host = emitter.runtime ?: return false
-        scratch.set(x, y, z)
-        emitter.simToRender.transform(scratch, 1f)
+        emitter.toWorldOffset(x, y, z, scratch)
         val origin = host.origin
         val radius = spec.radius
         return host.environment.isSolid(

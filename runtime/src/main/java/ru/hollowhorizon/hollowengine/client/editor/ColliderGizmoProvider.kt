@@ -24,7 +24,7 @@ internal object ColliderGizmoProvider : ComponentGizmoProvider<Collider> {
     ) {
         val colliderBase = MutableMat4f()
             .set(host.sceneToWorld)
-            .mul(node.worldTransform)
+            .mul(host.poseOf(node).worldTransform)
             .translate(component.offset)
             .rotate(component.orientation)
         val half = Vec3f(component.size.x * 0.5f, component.size.y * 0.5f, component.size.z * 0.5f)

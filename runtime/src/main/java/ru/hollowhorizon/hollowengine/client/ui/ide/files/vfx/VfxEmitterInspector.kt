@@ -93,10 +93,13 @@ internal fun EmitterFields(
         Pills(VfxSimulationSpace.entries, emitter.space, { vfxText("space_${it.name.lowercase()}") }) {
             document.replace(emitter.edited { space = it })
         }
-        if (emitter.space == VfxSimulationSpace.LOCAL) {
-            ToggleRow(vfxText("inherit_rotation"), emitter.inheritRotation) {
-                document.replace(emitter.edited { inheritRotation = it })
-            }
+        val local = emitter.space == VfxSimulationSpace.LOCAL
+        ToggleRow(
+            vfxText(if (local) "inherit_rotation" else "inherit_parent_rotation"),
+            emitter.inheritRotation,
+            help = if (local) null else vfxText("inherit_parent_rotation_hint"),
+        ) { document.replace(emitter.edited { inheritRotation = it }) }
+        if (local) {
             ToggleRow(vfxText("inherit_scale"), emitter.inheritScale) {
                 document.replace(emitter.edited { inheritScale = it })
             }

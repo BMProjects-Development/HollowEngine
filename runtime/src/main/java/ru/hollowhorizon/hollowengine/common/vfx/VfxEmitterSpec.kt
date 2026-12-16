@@ -17,10 +17,10 @@ import ru.hollowhorizon.hollowengine.common.vfx.modules.VfxModuleSpec
 /** Where an emitter keeps the positions and velocities of its particles. */
 @Serializable
 enum class VfxSimulationSpace {
-    /** The emitter space, that particles follows. */
+    /** Particles follow the emitter after birth. */
     LOCAL,
 
-    /** The world space. Particles stay where they were born. */
+    /** Particles move independently of the emitter after birth. */
     WORLD,
 }
 
@@ -156,6 +156,7 @@ data class VfxSubEmission(
 class VfxEmitterSpec(
     var emission: VfxEmission = VfxEmission(),
     var space: VfxSimulationSpace = VfxSimulationSpace.WORLD,
+    /** In world space, inherit the parent's rotation at birth. In local space, follow rotation after birth. */
     var inheritRotation: Boolean = true,
     var inheritScale: Boolean = false,
     var shape: VfxShape = VfxShape(),

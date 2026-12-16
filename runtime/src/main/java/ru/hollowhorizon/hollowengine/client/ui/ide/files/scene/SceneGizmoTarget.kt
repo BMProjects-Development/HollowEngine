@@ -15,18 +15,19 @@ import ru.hollowhorizon.hollowengine.common.utils.math.*
 internal class SceneObjectGizmoTarget(
     private val document: HollowIdePrefabDocument,
     private val node: SceneObject,
+    pose: SceneObject = node,
 ) : GizmoTarget {
     private val startLocal = TrsTransformF().set(node.localTransform)
-    private val parentWorldRotation = node.parentRotation
-    private val worldToParent = node.parentTransform?.let { parentMatrix ->
+    private val parentWorldRotation = pose.parentRotation
+    private val worldToParent = pose.parentTransform?.let { parentMatrix ->
         MutableMat4f().takeIf(parentMatrix::invert)
     }
 
     val isConstrained: Boolean get() = SceneConstraintSolver.hasEffectiveConstraint(node)
 
     override val values = GizmoTransformValues(
-        Vec3f(node.worldTransform.getTranslation()),
-        parentWorldRotation * startLocal.rotation,
+        Vec3f(pose.worldTransform.getTranslation()),
+        parentWorldRotation * pose.localTransform.rotation,
         Vec3f(startLocal.scale),
     )
 
@@ -35,14 +36,14 @@ internal class SceneObjectGizmoTarget(
         val next = TrsTransformF().set(startLocal)
         when (mode) {
             GizmoEditMode.TRANSLATE -> {
-                val localPos =
-                    worldToParent?.transform(values.translation, 1f, MutableVec3f()) ?: Vec3f(values.translation)
-                next.setCompositionOf(localPos, startLocal.rotation, startLocal.scale)
+                val delta = values.translation - this.values.translation
+                val localDelta = worldToParent?.transform(delta, 0f, MutableVec3f()) ?: delta
+                next.setCompositionOf(startLocal.translation + localDelta, startLocal.rotation, startLocal.scale)
             }
 
             GizmoEditMode.ROTATE -> next.setCompositionOf(
                 startLocal.translation,
-                parentWorldRotation.conjugate() * values.rotation,
+                (startLocal.rotation * this.values.rotation.conjugate() * values.rotation).normed(),
                 startLocal.scale,
             )
 

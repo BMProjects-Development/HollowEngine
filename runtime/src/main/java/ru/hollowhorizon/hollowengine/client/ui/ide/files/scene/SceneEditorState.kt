@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.editor.*
 import ru.hollowhorizon.hollowengine.client.ui.UiPointer
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationBoneGizmoTarget
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackPreview
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
@@ -15,6 +16,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitCameraTurn
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiWidget
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
@@ -68,6 +70,7 @@ internal class SceneEditorState(
     private var framedRoot: SceneObject? = null
 
     init {
+        preview.viewport.effectClock = { animations.session?.timeline?.currentTime ?: preview.time }
         preview.viewport.debugDraw = { lines ->
             val selected = selectedAddress?.let(preview::node) ?: preview.previewRoot
             if (selected != null) lines.surfaceGuides(selected)
@@ -91,6 +94,21 @@ internal class SceneEditorState(
         val address = selected ?: return null
         val node = vfxDocument.node(address) ?: return null
         return EditorGizmoHost(node)
+    }
+
+    fun gizmoTarget(address: SceneAddress): GizmoTarget? {
+        val node = vfxDocument.node(address) ?: return null
+        if (node === root || node.componentOfType<UiWidget>(true) != null) return null
+        val pose = preview.node(address) ?: return null
+        if (SceneConstraintSolver.hasEffectiveConstraint(pose)) return null
+        val session = animations.session
+        if (session != null && animations.document?.readOnly != true) {
+            val path = PrefabOpEditor.relativePath(root, node)
+            val target = session.addressFor(path, node.name)
+            if (session.isRecording || session.isBoneAnimated(target) || session.hasHeldBone(target))
+                return AnimationBoneGizmoTarget(session, pose, target)
+        }
+        return SceneObjectGizmoTarget(prefabDocument, node, pose)
     }
 
     fun beginGesture() {
@@ -174,6 +192,7 @@ internal class SceneEditorState(
         override val root: SceneObject get() = this@SceneEditorState.root
         override val selectedComponentId: UUID? get() = this@SceneEditorState.selectedComponent
         override val showComponentHandles: Boolean get() = preview.showShape
+        override fun poseOf(node: SceneObject): SceneObject = preview.node(node.address) ?: node
 
         override fun beginEdit() = beginGesture()
 
