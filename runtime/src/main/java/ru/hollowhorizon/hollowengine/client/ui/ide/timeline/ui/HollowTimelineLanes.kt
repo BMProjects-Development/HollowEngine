@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.shape.GenericShape
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
+import ru.hollowhorizon.hollowengine.client.ui.widgets.DoubleClickTracker
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
@@ -295,7 +296,8 @@ private fun TimelineLane(
         val curve = row.curve ?: return@Box
 
         val keys = visibleKeys(row, visibleTimes.start, visibleTimes.endInclusive)
-        KeyConnections(controller, row, pxPerSec, keys)
+        if (curve.spec.isToggle) ToggleIntervals(controller, row, curve, pxPerSec, visibleTimes)
+        else KeyConnections(controller, row, pxPerSec, keys)
         keys.forEachIndexed { index, keyframe ->
             val halfSize = TimelineKeyframeSize * 0.5f
             val leftHalfWidth = keys.getOrNull(index - 1)?.let { previous ->
@@ -335,6 +337,7 @@ private fun TimelineKeyframe(
     val x = controller.timeX(keyframe.time, pxPerSec) - leftHalfWidth
     val y = row.height * 0.5f - halfSize
     val press = remember { KeyPressGesture() }
+    val clicks = remember { DoubleClickTracker() }
     Box(
         id = "key-${System.identityHashCode(curve)}-${System.identityHashCode(keyframe)}",
         tags = buildList {
@@ -355,6 +358,7 @@ private fun TimelineKeyframe(
                 if (!event.isLeftButton()) return@onPress
                 event.consume()
                 press.begin(keyframe, event.modifiers, controller) { stackedOnLane(keys, keyframe, pxPerSec) }
+                if (event.modifiers == 0 && clicks.isDoubleClick(keyframe)) controller.cycleKeyValue(curve, keyframe)
                 refresh()
             }.onDrag { event ->
                 if (row.locked) return@onDrag
@@ -428,6 +432,22 @@ internal class KeyPressGesture {
 internal fun keyframeColor(base: UiColor, selected: Boolean, visible: Boolean): UiColor {
     val lifted = if (selected) base.interpolate(UiColor.White, 0.45f) else base
     return lifted.withAlpha(if (visible) 1f else 0.4f)
+}
+
+@Composable
+private fun ToggleIntervals(
+    controller: TimelineController, row: TimelineRow, curve: ChannelCurve, pxPerSec: Float, visible: ClosedFloatingPointRange<Float>,
+) {
+    val keys = curve.keyframes
+    val color = row.color?.toUiColor() ?: TimelineColors.Accent
+    keys.forEachIndexed { index, key ->
+        if (key.value < 0.5f) return@forEachIndexed
+        val start = maxOf(visible.start, if (index == 0) 0f else key.time)
+        val end = minOf(visible.endInclusive, keys.getOrNull(index + 1)?.time ?: controller.workAreaEnd)
+        if (end > start) Box(modifier = Modifier.position(controller.timeX(start, pxPerSec).px, 3.px)
+            .size(((end - start) * pxPerSec).px, (row.height - 6f).px)
+            .background(color.withAlpha(if (row.visible) 0.32f else 0.12f)).borderRadius(2f).inputTransparent())
+    }
 }
 
 @Composable

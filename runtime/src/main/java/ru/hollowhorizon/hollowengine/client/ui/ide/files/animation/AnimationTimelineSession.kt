@@ -274,21 +274,22 @@ internal class AnimationTimelineSession(
     }
 
     /** Whether [address] is enabled in the animation at the playhead. */
-    fun isBoneShown(address: SceneAddress): Boolean {
+    fun isBoneShown(address: SceneAddress, baseEnabled: Boolean = true): Boolean {
         timeline.observeKeys()
         preview.visibility(address)?.let { return it }
-        val track = tracks.propertyOf(boneId(address, NodeTrackProperty.ENABLED)) ?: return true
+        val track = tracks.propertyOf(boneId(address, NodeTrackProperty.ENABLED))?.takeIf { it.isKeyed() }
+            ?: return baseEnabled
         @Suppress("UNCHECKED_CAST") return (track as AnimProperty<Float>).valueAt(timeline.currentTime) >= 0.5f
     }
 
-    fun keyBoneShown(address: SceneAddress, shown: Boolean) {
+    fun keyBoneShown(address: SceneAddress, shown: Boolean, baseEnabled: Boolean = true) {
         if (!isRecording) return
         listing.touchBone(address)
         val id = boneId(address, NodeTrackProperty.ENABLED)
         val track = tracks.propertyOf(id) ?: return
         if (timeline.isLocked(track)) return
         preview.releaseVisibility(address)
-        recorder.record(id, floatArrayOf(shown.channel()), floatArrayOf(isBoneShown(address).channel()))
+        recorder.record(id, floatArrayOf(shown.channel()), floatArrayOf(isBoneShown(address, baseEnabled).channel()))
     }
 
     /** Whether [field] of [key] has keys. */
@@ -451,8 +452,8 @@ internal class AnimationTimelineSession(
     }
 
     /** Shows or hides [address]: keyed while the timeline records, held until the playhead moves otherwise. */
-    fun editBoneShown(address: SceneAddress, shown: Boolean) {
-        if (timeline.isRecording) return keyBoneShown(address, shown)
+    fun editBoneShown(address: SceneAddress, shown: Boolean, baseEnabled: Boolean = true) {
+        if (timeline.isRecording) return keyBoneShown(address, shown, baseEnabled)
         listing.touchBone(address)
         preview.holdVisibility(address, shown)
     }

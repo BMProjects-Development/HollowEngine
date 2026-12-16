@@ -399,8 +399,8 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                         animated = editableSession.isBoneAnimated(nodeAddress, NodeTrackProperty.ENABLED),
                         onToggle = { editableSession.toggleBone(nodeAddress, NodeTrackProperty.ENABLED) },
                     ) {
-                        ToggleRow(animationText("bone_enabled"), editableSession.isBoneShown(nodeAddress)) { enabled ->
-                            editableSession.editBoneShown(nodeAddress, enabled)
+                        ToggleRow(animationText("bone_enabled"), editableSession.isBoneShown(nodeAddress, live.enabled)) { enabled ->
+                            state.setNodeEnabled(address, enabled)
                         }
                     }
                 }
@@ -420,6 +420,9 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
 
             if (liveSpec != null) {
                 Box(tags = listOf("insp-divider"))
+                if (liveSpec is VfxEmitterSpec && settingsId != null) {
+                    EmitterSwitch(state, live, settingsId, editableSession)
+                }
                 val underEmitter = live.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true
                 VfxNodeSpecFields(adapter, state, liveSpec, underEmitter = underEmitter)
             }

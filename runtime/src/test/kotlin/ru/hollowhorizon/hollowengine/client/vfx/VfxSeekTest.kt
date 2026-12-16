@@ -49,6 +49,31 @@ class VfxSeekTest {
     }
 
     @Test
+    fun `zero rate and burst let a loop drain and resume without a backlog`() {
+        val looping = VfxEmitterSpec(
+            emission = VfxEmission(rate = VfxValue.Const(30f), burst = 3, duration = 0.25f),
+            spawn = VfxSpawn(lifetime = VfxValue.Const(1f), speed = VfxValue.ZERO),
+        )
+        withEmitter(looping) { instance ->
+            val emitter = instance.emitters.single()
+            val spec = emitter.spec
+            val active = spec.emission
+            val stopped = active.copy(rate = VfxValue.ZERO, burst = 0)
+            instance.update(0.1f)
+            val count = instance.particleCount
+            assertTrue(count >= 5)
+            spec.emission = stopped
+            instance.update(0.4f)
+            assertEquals(count, instance.particleCount)
+            repeat(10) { instance.update(0.1f) }
+            assertEquals(0, instance.particleCount)
+            spec.emission = active.copy(burst = 0)
+            instance.update(0.1f)
+            assertTrue(instance.particleCount in 2..4)
+        }
+    }
+
+    @Test
     fun `an effect held before its stretch starts plays from its start when let go`() {
         withEmitter(flash) { instance ->
             instance.seek(0f, 2.5f, emittingAt = { it >= 2f })

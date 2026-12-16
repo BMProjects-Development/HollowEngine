@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.widgets
 
 import androidx.compose.runtime.*
 import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiTextOverflow
 import java.math.BigDecimal
@@ -9,6 +10,9 @@ import java.math.RoundingMode
 import kotlin.math.abs
 import kotlin.math.round
 import kotlin.math.roundToLong
+
+/** History of the document whose fields are being edited, including custom inspector widgets. */
+val LocalNumberFieldHistory = staticCompositionLocalOf<UndoHistory?> { null }
 
 /**
  * A number to drag, step with the arrows at its sides, or type. What is typed may be arithmetic, `20 * 60`, which
@@ -35,7 +39,8 @@ fun NumberField(
     onChange: (Double) -> Unit,
 ) {
     val fieldId = id ?: remember { "number-field-${NumberFieldIds.next()}" }
-    val gesture = NumberFieldGesture
+    val history = LocalNumberFieldHistory.current
+    val gesture = remember(fieldId, history) { NumberFieldGesture() }
     val focus = LocalUiFocusRequester.current
     val wrap = LocalUiPointerWrap.current
     val viewport = LocalUiViewport.current
@@ -59,22 +64,42 @@ fun NumberField(
 
     fun commit(next: Double) {
         if (next == value) return
-        onGestureStart()
-        onChange(next)
-        onGestureEnd()
+        history?.begin()
+        try {
+            onGestureStart()
+            onChange(next)
+            onGestureEnd()
+        } finally {
+            history?.commit()
+        }
     }
 
-    if (gesture.editing == fieldId) {
-        // A field taken away while typed into does not open typed into when it comes back.
-        DisposableEffect(fieldId) { onDispose { if (gesture.editing == fieldId) gesture.editing = null } }
+    val finish by rememberUpdatedState(onGestureEnd)
+    fun finishDrag() {
+        if (!gesture.dragging) return
+        gesture.dragging = false
+        gesture.dragged = null
+        wrap?.release(gesture.onWrap)
+        try {
+            finish()
+        } finally {
+            history?.commit()
+        }
+    }
+
+    DisposableEffect(gesture) {
+        onDispose { finishDrag() }
+    }
+
+    if (gesture.editing) {
         NumberFieldEditor("$fieldId-edit", value, whole, tags, modifier) { typed ->
-            if (gesture.editing == fieldId) gesture.editing = null
+            gesture.editing = false
             typed?.let(UiArithmetic::evaluate)?.let { commit(limit(it)) }
         }
         return
     }
 
-    val shown = gesture.dragged?.takeIf { it.first == fieldId }?.second ?: value
+    val shown = gesture.dragged ?: value
     val rootTags = buildList {
         add("number-field")
         if (isSlider) add("slider")
@@ -105,13 +130,15 @@ fun NumberField(
                     .cursor(UiCursorShape.RESIZE_HORIZONTAL)
                     .onPress { event ->
                         if (event.button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return@onPress
-                        gesture.press(fieldId, value)
+                        finishDrag()
+                        gesture.press(value)
                         event.consume()
                     }.onDrag { event ->
-                        if (gesture.pressed != fieldId) return@onDrag
+                        if (!gesture.pressed) return@onDrag
                         val total = event.dragTotalX + gesture.shiftX
                         if (!gesture.dragging && abs(total) >= DRAG_THRESHOLD) {
                             gesture.dragging = true
+                            history?.begin()
                             onGestureStart()
                             wrap?.hold(viewport, event.x, event.y, gesture.onWrap)
                         }
@@ -125,7 +152,7 @@ fun NumberField(
                                 stepped / PIXELS_PER_STEP
                             }
                             if (gesture.pace != 0.0 && perPixel != gesture.pace) {
-                                gesture.start = gesture.dragged?.second ?: gesture.start
+                                gesture.start = gesture.dragged ?: gesture.start
                                 gesture.base = gesture.last
                             }
                             gesture.pace = perPixel
@@ -133,24 +160,21 @@ fun NumberField(
                             var next = gesture.start + (total - gesture.base) * perPixel
                             if (snap) next = round(next / stepped) * stepped
                             next = limit(next)
-                            if (next != gesture.dragged?.second) {
-                                gesture.dragged = fieldId to next
+                            if (next != gesture.dragged) {
+                                gesture.dragged = next
                                 onChange(next)
                             }
                         }
                         event.consume()
                     }.onRelease { event ->
-                        if (gesture.pressed != fieldId) return@onRelease
-                        gesture.pressed = null
+                        if (!gesture.pressed) return@onRelease
+                        gesture.pressed = false
                         if (gesture.dragging) {
-                            gesture.dragging = false
-                            wrap?.release(gesture.onWrap)
-                            gesture.dragged = null
-                            onGestureEnd()
+                            finishDrag()
                         } else if (onEdit != null) {
                             onEdit()
                         } else {
-                            gesture.editing = fieldId
+                            gesture.editing = true
                             focus.request("$fieldId-edit")
                         }
                         event.consume()
@@ -227,8 +251,8 @@ private fun NumberFieldArrow(id: String, icon: String, side: UiAlign, onStep: (I
     }
 }
 
-private object NumberFieldGesture {
-    var pressed: String? = null
+private class NumberFieldGesture {
+    var pressed = false
     var dragging = false
 
     /** The value the drag counts from, the drag distance it counts from, and how much a pixel is worth since. */
@@ -243,14 +267,11 @@ private object NumberFieldGesture {
     var shiftX = 0f
     val onWrap: (Float, Float) -> Unit = { dx, _ -> shiftX += dx }
 
-    /** The field being dragged and the value it shows meanwhile. */
-    var dragged by mutableStateOf<Pair<String, Double>?>(null)
+    var dragged by mutableStateOf<Double?>(null)
+    var editing by mutableStateOf(false)
 
-    /** The field being typed into. */
-    var editing by mutableStateOf<String?>(null)
-
-    fun press(id: String, value: Double) {
-        pressed = id
+    fun press(value: Double) {
+        pressed = true
         dragging = false
         start = value
         base = 0f

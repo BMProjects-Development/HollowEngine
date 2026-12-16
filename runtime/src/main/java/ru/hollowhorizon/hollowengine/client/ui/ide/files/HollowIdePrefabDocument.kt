@@ -32,8 +32,12 @@ internal class HollowIdePrefabDocument(
     private var scene = Scene(context)
     var root = scene.create("prefab")
         private set
-    var prefab: ScenePrefab = ScenePrefab.empty()
-        private set
+    private var saved = ScenePrefab.empty()
+    var prefab: ScenePrefab = saved
+        private set(value) {
+            field = value
+            isModified = value != saved
+        }
     var diagnostics by mutableStateOf<List<PrefabDiagnostic>>(emptyList())
         private set
     var error: String? = null
@@ -51,7 +55,8 @@ internal class HollowIdePrefabDocument(
     val revision: Int get() = changes.version
 
     override val readOnly: Boolean get() = error != null
-    override val isModified: Boolean get() = !history.isAtSaved
+    override var isModified by mutableStateOf(false)
+        private set
 
     init {
         root.customSourceReloader = ::reloadFromBase
@@ -327,9 +332,15 @@ internal class HollowIdePrefabDocument(
         changes.markChanged()
     }
 
-    override fun markSaved() {
+    internal fun markSnapshotSaved() {
+        saved = prefab
+        isModified = false
         history.breakMerge()
         history.markSaved()
+    }
+
+    override fun markSaved() {
+        markSnapshotSaved()
         ScenePrefabs.notifyCatalogChanged()
         Scene.reloadAll(LogicalSide.CLIENT)
     }
@@ -346,6 +357,7 @@ internal class HollowIdePrefabDocument(
                 diagnostics = PrefabOpApplier.mountForEditing(root, loaded)
             }
         }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
+        markSnapshotSaved()
     }
 
     private inner class PrefabEditStep(

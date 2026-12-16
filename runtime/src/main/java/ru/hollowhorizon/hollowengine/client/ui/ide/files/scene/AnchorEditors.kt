@@ -81,8 +81,7 @@ private fun PointGrid(state: SceneEditorState, id: String, kind: SurfaceHandle, 
                     NumberField(
                         (if (axis == "X") value.x else value.y).toDouble(), "$id-$axis", axis,
                         min = 0.0, max = 1.0, step = 0.01, modifier = Modifier.size(0.px).grow(1f),
-                        onGestureStart = { ui.edits.preferred = kind; state.beginGesture() },
-                        onGestureEnd = state::endGesture,
+                        onGestureStart = { ui.edits.preferred = kind },
                     ) {
                         change(if (axis == "X") value.copy(x = it.toFloat()) else value.copy(y = it.toFloat()))
                     }

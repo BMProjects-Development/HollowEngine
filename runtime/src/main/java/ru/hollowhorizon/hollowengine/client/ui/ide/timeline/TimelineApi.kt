@@ -51,6 +51,10 @@ data class ChannelSpec(
     }
 }
 
+internal val ChannelSpec.isToggle: Boolean
+    get() = sampling == ChannelSampling.DISCRETE && valueOptions.size == 2 &&
+        valueOptions.any { it.value == 0f } && valueOptions.any { it.value == 1f }
+
 /** A scalar keyframe on one channel curve. */
 class Keyframe(
     var time: Float,

@@ -56,6 +56,91 @@ abstract class SceneEditorFixture : UiSceneFixture() {
 
 class SceneUiEditorTest : SceneEditorFixture() {
     @Test
+    fun `returning to each spatial view and canvas restores its own framing`() = editor {
+        assertTrue(dropUiAsset(this, root, HollowIdeFileDrag("assets/test/models/robot.gltf")))
+        val view = assertNotNull(root.child("robot"))
+        val camera = assertNotNull(view.componentOfType<UiSceneView>())
+        val original = camera.cameraPosition
+        ui.zoom = 2f
+        ui.switch(SurfaceMode.RESULT)
+        ui.zoom = 0.75f
+        ui.switch(SurfaceMode.WORLD)
+        preview.yaw = 75f
+        preview.targetX = 12f
+        val world = preview.viewport.viewpoint()
+        ui.switch(SurfaceMode.VIEW, view = view)
+        preview.yaw = -20f
+        preview.targetY = 4f
+        val local = preview.viewport.viewpoint()
+        ui.switch(SurfaceMode.UI)
+        assertEquals(2f, ui.zoom)
+        ui.switch(SurfaceMode.RESULT)
+        assertEquals(0.75f, ui.zoom)
+        ui.switch(SurfaceMode.WORLD)
+        assertEquals(world, preview.viewport.viewpoint())
+        ui.switch(SurfaceMode.VIEW, view = view)
+        assertEquals(local, preview.viewport.viewpoint())
+        assertEquals(original, camera.cameraPosition)
+    }
+
+    @Test
+    fun `the hierarchy records node switches without changing the prefab`(@TempDir dir: Path) = editor {
+        frame()
+        val node = assertNotNull(root.child("label"))
+        val path = dir.resolve("switch.anim")
+        Files.write(path, AnimationFormat.write(AnimationAsset(duration = 2f)))
+        val option = SceneAnimOption("switch", path.toString(), "test:switch.anim", true)
+        animations.select(option)
+        val session = assertNotNull(animations.session)
+        session.timeline.isRecording = true
+        session.timeline.applyCurrentTime(0.6f)
+        val before = prefabDocument.encode()
+        assertTrue(setNodeEnabled(node.address, false))
+        assertTrue(assertNotNull(animations.document).isModified)
+        assertFalse(prefabDocument.isModified)
+        assertFalse(vfxDocument.isModified)
+        val track = assertNotNull(animations.document).animation.nodes.single()
+        assertEquals(NodeTrackProperty.ENABLED, track.property)
+        assertEquals(listOf(0f to 1f, 0.6f to 0f), track.curves.single().keys.map { it.time to it.value })
+        assertTrue(setNodeEnabled(node.address, true))
+        assertEquals(2, animations.document!!.animation.nodes.single().curves.single().keys.size)
+        assertTrue(session.timeline.history.undo())
+        assertFalse(session.isBoneShown(session.addressFor(node, root)))
+        animations.saveIfModified()
+        assertFalse(prefabDocument.isModified)
+        assertTrue(session.timeline.history.redo())
+        assertFalse(prefabDocument.isModified)
+        assertTrue(session.timeline.history.undo())
+        animations.select(option)
+        val reopened = assertNotNull(animations.session)
+        reopened.timeline.applyCurrentTime(0.7f)
+        assertFalse(reopened.isBoneShown(reopened.addressFor(node, root)))
+        assertContentEquals(before, prefabDocument.encode())
+    }
+
+    @Test
+    fun `prefab edits and animation edits have independent save points in one history`() = editor {
+        val history = prefabDocument.history
+        val anim = HollowIdeAnimationDocument(AnimationFormat.write(AnimationAsset(duration = 2f)), history = history)
+        val node = assertNotNull(root.child("label"))
+        assertTrue(vfxDocument.setNodeEnabled(node.address, false))
+        anim.edit { it.copy(duration = 4f) }
+        anim.markSaved()
+        assertTrue(prefabDocument.isModified)
+        assertTrue(history.undo())
+        assertTrue(anim.isModified)
+        assertTrue(prefabDocument.isModified)
+        vfxDocument.markSaved()
+        assertTrue(history.undo())
+        assertTrue(prefabDocument.isModified)
+        assertTrue(history.redo())
+        assertFalse(prefabDocument.isModified)
+        assertTrue(history.redo())
+        assertFalse(anim.isModified)
+        assertFalse(prefabDocument.isModified)
+    }
+
+    @Test
     fun `node name keeps focus until enter or blur and escape cancels the draft`() = editor {
         val node = root.child("target")!!
         selectNode(node.address)

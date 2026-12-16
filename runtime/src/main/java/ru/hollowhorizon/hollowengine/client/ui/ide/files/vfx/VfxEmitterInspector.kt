@@ -35,7 +35,7 @@ internal fun EmitterFields(
         VfxValueRow(vfxText("rate"), emission.rate, "emission.rate", vfxText("rate_hint")) {
             document.replace(emitter.edited { this.emission = emission.copy(rate = it) })
         }
-        VfxIntRow(vfxText("burst"), emission.burst, vfxText("burst_hint"), min = 0, max = 4096) {
+        VfxIntRow(vfxText("burst"), emission.burst, vfxText("burst_hint"), min = 0, max = 4096, property = "emission.burst") {
             document.replace(emitter.edited { this.emission = emission.copy(burst = it) })
         }
         VfxNumberRow(vfxText("duration"), emission.duration, vfxText("duration_hint"), min = 0f) {
@@ -126,8 +126,10 @@ private fun SubEmissionFields(document: VfxNodeEditing, state: VfxInspectorState
             update(sub.copy(event = it))
         }
         val countHint = if (sub.event == VfxParticleEvent.ALIVE) "sub_count_alive_hint" else "sub_count_hint"
-        VfxValueRow(vfxText("sub_count"), sub.count, hint = vfxText(countHint)) { update(sub.copy(count = it)) }
-        VfxValueRow(vfxText("inherit_velocity"), sub.inheritVelocity, hint = vfxText("sub_inherit_velocity_hint")) {
+        VfxValueRow(vfxText("sub_count"), sub.count, "subEmission.count", vfxText(countHint)) {
+            update(sub.copy(count = it))
+        }
+        VfxValueRow(vfxText("inherit_velocity"), sub.inheritVelocity, "subEmission.inheritVelocity", vfxText("sub_inherit_velocity_hint")) {
             update(sub.copy(inheritVelocity = it))
         }
     }

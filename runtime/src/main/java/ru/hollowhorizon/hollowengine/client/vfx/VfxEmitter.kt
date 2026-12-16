@@ -188,6 +188,8 @@ class VfxEmitter(
     }
 
     override fun onParametersChanged() {
+        // A key at time zero can override the burst before the first simulation step.
+        if (age == 0f && born == 0) spawnDebt = spec.emission.burst.toFloat()
         rebuildSamplersAndModules()
     }
 

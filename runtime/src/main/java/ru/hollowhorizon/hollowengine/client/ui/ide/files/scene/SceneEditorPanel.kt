@@ -145,11 +145,8 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
                     state.playbackPreview.values.let { if (state.preview.data !== it) state.preview.data = it }
                     val delta = state.preview.deltaSinceLastFrame(frameNanos)
                     state.animations.stepPreview(if (state.gizmo.isBusy) 0f else delta)
-                    val sought = state.preview.applyPendingSeek()
-                    if (!sought) {
-                        if (activePlaying && !state.gizmo.isBusy && delta > 0f) state.preview.advanceBy(delta)
-                        else if (activeSession != null) state.preview.repose()
-                    }
+                    if (activeSession == null && activePlaying && !state.gizmo.isBusy && delta > 0f)
+                        state.preview.advanceBy(delta)
                 }
                 state.ui.update(frameNanos)
             }
@@ -327,6 +324,8 @@ private fun SceneToolbar(state: SceneEditorState, hasLivePreview: Boolean, posit
             }
         }
         if (!state.ui.mode.spatial) return@Row
+        IconButton("hollowengine:textures/gui/icons/zoom_in.svg", HollowKeys.VIEW_SELECTED.hint(surfaceText("focus")),
+            iconSize = 12f) { state.frameSelection() }
         IconButton(ShapeIcon, vfxText("toggle_shape"), iconSize = 12f, active = preview.showShape) {
             preview.showShape = !preview.showShape
         }
@@ -475,7 +474,8 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
                 prefabDoc.history,
                 input.key,
                 input.modifiers,
-            ) || idle && state.cameraTurn.handleKey(input.key, input.modifiers) || session.key(
+            ) || idle && HollowKeys.VIEW_SELECTED.matches(input.key, input.modifiers) && state.frameSelection()
+                || idle && state.cameraTurn.handleKey(input.key, input.modifiers) || session.key(
                 target(),
                 input.key,
                 input.modifiers,

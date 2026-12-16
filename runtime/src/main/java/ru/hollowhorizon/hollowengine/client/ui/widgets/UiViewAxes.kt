@@ -57,6 +57,10 @@ fun OrbitCamera.anglesAround(back: Vec3f, yawSign: Float, yawOffset: Float): Pai
 class OrbitCameraTurn(val camera: OrbitCamera) {
     private var target by mutableStateOf<Pair<Float, Float>?>(null)
 
+    internal fun cancel() {
+        target = null
+    }
+
     /** Looks at the target from [back]; from the opposite side when it already does. */
     fun lookFrom(back: Vec3f) {
         val view = camera.toView(back)

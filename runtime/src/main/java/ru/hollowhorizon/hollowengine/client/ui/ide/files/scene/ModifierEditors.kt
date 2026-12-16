@@ -80,7 +80,7 @@ private fun <C : UiStyleModifier> SceneComponentScope<C>.Insets(prop: UiStylePro
     val labels = if (separate) listOf("left", "top", "right", "bottom") else listOf("all_sides")
     for ((index, key) in labels.withIndex()) {
         val reference = if (index % 2 == 0) referenceRect?.width else referenceRect?.height
-        LengthField(state, "$id-$index", surfaceText(key), values[index], null, reference, contentSizing = false) { next ->
+        LengthField("$id-$index", surfaceText(key), values[index], null, reference, contentSizing = false) { next ->
             if (!separate) set(prop, next?.let(UiInsets::all))
             else {
                 val all = values.toMutableList()
@@ -105,7 +105,7 @@ internal fun ComponentEditors.registerPaintEditors() {
     }
     register(UiCorners::class) {
         NumberField((get(UiProps.BorderRadius) ?: 0f).toDouble(), "radius-$id", surfaceText("radius"),
-            min = 0.0, onGestureStart = ::beginGesture, onGestureEnd = ::endGesture) {
+            min = 0.0) {
             set(UiProps.BorderRadius, it.toFloat())
         }
     }

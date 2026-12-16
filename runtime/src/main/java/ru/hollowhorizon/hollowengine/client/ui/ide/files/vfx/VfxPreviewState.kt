@@ -20,9 +20,18 @@ import ru.hollowhorizon.hollowengine.client.vfx.VfxPlaneEnvironment
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiWidget
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+
+internal inline fun Scene.forEachPreviewEffect(action: (SceneVfxEffects) -> Unit) {
+    vfxEffects?.let(action)
+    for (binding in activeBindings(UiSceneView::class)) {
+        val view = binding.owner.component(binding.id) as? UiSceneView ?: continue
+        view.extensionOrNull(SceneVfxEffects::class)?.let(action)
+    }
+}
 
 /**
  * Playback state and offscreen preview controller for a scene with standalone VFX components,
@@ -111,12 +120,13 @@ class VfxPreviewState(
     /** Bumped whenever the preview scene changes or refreshes, so observers know to look again. */
     val revision: Int get() = changes.version
 
-    /** Particles alive, refreshed by the editor clock rather than read from the runtime by the UI. */
+    /** Particles in active emitters across all preview views, excluding suspended groups. */
     var liveParticles by mutableStateOf(0)
         private set
 
-    val runtime: SceneVfxEffects?
-        get() = runtimeRoot?.takeUnless { it.isRemoved || it.scene.isClosed }?.scene?.vfxEffects
+    private val runtimeScene: Scene?
+        get() = runtimeRoot?.takeUnless { it.isRemoved || it.scene.isClosed }?.scene
+    val runtime: SceneVfxEffects? get() = runtimeScene?.vfxEffects
 
     /** Places standalone VFX components again after external pose edits. */
     fun repose() {
@@ -124,7 +134,6 @@ class VfxPreviewState(
     }
 
     private var lastFrameNanos = 0L
-    private var pendingSeek = Float.NaN
     private var sourceRoot: SceneObject? = null
     private var sourceRevision = -1
 
@@ -132,6 +141,7 @@ class VfxPreviewState(
     internal fun invalidateSource() {
         sourceRevision = -1
     }
+    internal var onSourceChanged: (() -> Unit)? = null
     internal var previewRoot: SceneObject? = null
         private set
     private var runtimeRoot: SceneObject? = null
@@ -168,10 +178,14 @@ class VfxPreviewState(
             }.also {
                 previewRoot?.scene?.close()
                 previewRoot = it
+                scene.onChanged.register { event ->
+                    if (event is SceneChangedEvent.Hierarchy) changes.markChanged()
+                }
             }
         }
         sourceRoot = root
         sourceRevision = docRevision
+        onSourceChanged?.invoke()
         if (sync(next, asset)) return true
         runtime?.repose()
         changes.markChanged()
@@ -202,6 +216,7 @@ class VfxPreviewState(
     }
 
     fun restart() {
+        onSourceChanged?.invoke()
         runtime?.restart()
         time = 0f
         lastFrameNanos = 0L
@@ -224,18 +239,9 @@ class VfxPreviewState(
         refreshCount()
     }
 
-    /** Asks for [seek] on the next frame. */
-    fun requestSeek(seconds: Float) {
-        pendingSeek = seconds
-    }
-
-    /** Runs the seek asked for since the last frame, if any; returns whether there was one. */
-    fun applyPendingSeek(): Boolean {
-        val target = pendingSeek
-        if (target.isNaN()) return false
-        pendingSeek = Float.NaN
-        seek(target)
-        return true
+    internal fun timelineAdvanced(seconds: Float) {
+        time = seconds
+        refreshCount()
     }
 
     /** Advances standalone VFX components by [dt] seconds. */
@@ -257,7 +263,10 @@ class VfxPreviewState(
     }
 
     private fun refreshCount() {
-        val count = runtime?.particleCount ?: 0
+        var count = 0
+        runtimeScene?.forEachPreviewEffect { effects ->
+            count += effects.emitters.sumOf { if (it.isNodeActive) it.particles.count else 0 }
+        }
         if (count != liveParticles) liveParticles = count
     }
 
@@ -282,6 +291,7 @@ class VfxPreviewState(
     /** Releases the viewport GPU target and closes the preview scene. */
     fun close() {
         runtimeRoot = null
+        liveParticles = 0
         previewRoot?.scene?.close()
         previewRoot = null
         sourceRoot = null

@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorButton
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorStylesheet
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorTarget
 import ru.hollowhorizon.hollowengine.client.ui.inspector.PublishInspector
+import ru.hollowhorizon.hollowengine.client.ui.widgets.LocalNumberFieldHistory
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.utils.rl
 
@@ -256,7 +257,9 @@ fun EmbeddedTimelineEditor(
                         .scrollable(horizontal = false),
                 ) {
                     revision.value
-                    TimelineSelectionFields(controller, refresh)
+                    CompositionLocalProvider(LocalNumberFieldHistory provides controller.history) {
+                        TimelineSelectionFields(controller, refresh)
+                    }
                 }
             }
         }

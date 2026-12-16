@@ -158,6 +158,23 @@ class AnimationTimelineSessionTest {
     }
 
     @Test
+    fun lockedRecordingPreservesHeldComponentValues() = withChildOf { session, doc ->
+        val key = assertNotNull(session.addComponent(emptyList(), ChildOf()))
+        session.sync()
+        session.toggle(key, "positionOffset")
+        val entry = assertNotNull(session.componentEntry(key))
+        val held = Vec3f(3f, 0f, 0f)
+        session.editComponentSpec(key, entry, ChildOf(positionOffset = held))
+        val track = session.timeline.allProperties().single { it.id == fieldId(key, "positionOffset") }
+        track.isLocked = true
+        session.timeline.isRecording = true
+        val stored = doc.animation
+        session.editComponentSpec(key, entry, ChildOf(positionOffset = Vec3f(5f, 0f, 0f)))
+        assertSame(stored, doc.animation)
+        assertEquals(held, (session.shownSpec(key, entry.spec) as ChildOf).positionOffset)
+    }
+
+    @Test
     fun previewFieldOverridesKeysWithoutChangingAttachmentOrDocument() = withChildOf { session, doc ->
         val key = assertNotNull(session.addComponent(emptyList(), ChildOf()))
         session.sync()

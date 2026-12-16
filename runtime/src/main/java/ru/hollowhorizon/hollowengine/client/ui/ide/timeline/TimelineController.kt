@@ -33,9 +33,6 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     companion object {
         const val KEYFRAME_TIME_EPSILON = ChannelCurve.KEY_TIME_EPSILON
         private const val DEFAULT_CURVE_SPAN = 20f
-
-        /** How near the playhead, in seconds, a key is changed by recording instead of getting one beside it. */
-        private const val RECORD_REUSE = 1f / 60f
     }
 
     val groups = mutableStateListOf<TrackGroup>()
@@ -75,6 +72,16 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
      * a gizmo as keys at the playhead through [recordKeys], instead of into the value the tracks start from.
      */
     var isRecording by mutableStateOf(false)
+
+    internal class RecordedKeys(val propertyId: String, val channels: Set<Int>, val time: Float)
+    internal var pendingRecording by mutableStateOf<RecordedKeys?>(null)
+        private set
+
+    internal fun consumeRecording(request: RecordedKeys): Boolean {
+        if (pendingRecording !== request) return false
+        pendingRecording = null
+        return isRecording && (isPlaying || currentTime == request.time)
+    }
 
     /** The tracks as they were when the transaction under way began. */
     private var transactionStart: TimelineSnapshot? = null
@@ -518,6 +525,14 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         return key
     }
 
+    internal fun cycleKeyValue(curve: ChannelCurve, key: Keyframe) {
+        val options = curve.spec.valueOptions
+        if (options.size < 2 || isLocked(propertyOf(curve) ?: return)) return
+        val index = options.indexOfFirst { it.value == key.value }
+        select(listOf(key), additive = false)
+        setSelectedKeyframeValue(key, options[(index + 1) % options.size].value)
+    }
+
     fun setSelectedKeyframeValue(reference: Keyframe, value: Float) {
         val referenceCurve = curveOf(reference) ?: return
         val delta = value - reference.value
@@ -575,9 +590,12 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
                 if (curve.keyframes.isEmpty() && time > KEYFRAME_TIME_EPSILON) {
                     setKey(curve, 0f, before, selectKey = false)
                 }
-                val at = curve.keyframes.minByOrNull { abs(it.time - time) }?.time?.takeIf { abs(it - time) <= RECORD_REUSE } ?: time
-                setKey(curve, at, curve.spec.unwrap(value, curve.valueAt(at, before)), selectKey = false)
+                setKey(curve, time, curve.spec.unwrap(value, curve.valueAt(time, before)), selectKey = false)
             }
+        }
+        if (isRecording) {
+            generateSequence(groupOf(property), ::parentOf).forEach { it.isCollapsed = false }
+            pendingRecording = RecordedKeys(property.id, values.keys.toSet(), time)
         }
     }
 
@@ -616,13 +634,16 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     fun pasteKeyframes(time: Float = currentTime) {
         if (clipboard.isEmpty()) return
         val live = allCurves()
+        val lastStart = workAreaEnd - clipboard.maxOf { it.offset }
+        if (lastStart < 0f) return
+        val start = time.coerceIn(0f, lastStart)
         edit(TimelineEdits.PASTE_KEYS) {
             val created = mutableListOf<Keyframe>()
             clipboard.forEach { clip ->
                 if (live.none { it === clip.curve }) return@forEach
                 val owner = propertyOf(clip.curve)
                 if (owner != null && isLocked(owner)) return@forEach
-                val target = time + clip.offset
+                val target = start + clip.offset
                 clip.curve.keyframes.removeAll { abs(it.time - target) <= KEYFRAME_TIME_EPSILON }
                 val key = clip.state.toKeyframe().also {
                     it.time = target
@@ -644,25 +665,19 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         return property.bounds(channel)
     }
 
-    fun duplicateSelectedKeyframes() {
+    internal var placement by mutableStateOf<KeyPlacement?>(null)
+        private set
 
-        val originals = selectedKeyframes.toList()
-        if (originals.isEmpty()) return
-        edit(TimelineEdits.DUPLICATE_KEYS) {
-            val created = mutableListOf<Keyframe>()
-            originals.forEach { original ->
-                val curve = curveOf(original) ?: return@forEach
-                val owner = propertyOf(original) ?: return@forEach
-                if (isLocked(owner)) return@forEach
-                val target = findFreeTime(curve, original.time + KEYFRAME_TIME_EPSILON * 2f)
-                if (curve.keyAt(target) != null) return@forEach
-                val copy = original.copy(target)
-                curve.keyframes.add(copy)
-                curve.sort()
-                created += copy
-            }
-            select(created, additive = false)
-        }
+    fun duplicateSelectedKeyframes() {
+        if (placement != null || dragDriver != null) return
+        placement = KeyPlacement.start(this, null, viewMode == TimelineViewMode.CURVES)
+    }
+
+    internal fun finishPlacement(confirm: Boolean) {
+        val pending = placement ?: return
+        placement = null
+        if (!pending.followsPointer) clearDrag()
+        if (confirm) pending.commit()
     }
 
     var dragStartTimes: Map<Keyframe, Float>? = null
@@ -685,30 +700,11 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     fun beginCloneDrag(driver: Keyframe, withValues: Boolean): Boolean {
-        val originals = selectedKeyframes.toList().ifEmpty { listOf(driver) }
-        beginHistoryTransaction(TimelineEdits.CLONE_KEYS)
-        val clones = LinkedHashMap<Keyframe, Keyframe>()
-        originals.forEach { original ->
-            val curve = curveOf(original) ?: return@forEach
-            val owner = propertyOf(original) ?: return@forEach
-            if (isLocked(owner)) return@forEach
-            val target = findFreeTime(curve, original.time + KEYFRAME_TIME_EPSILON * 2f)
-            if (curve.keyAt(target) != null) return@forEach
-            val copy = original.copy(target)
-            curve.keyframes.add(copy)
-            curve.sort()
-            clones[original] = copy
-        }
-        if (clones.isEmpty()) {
-            commitHistoryTransaction()
-            return false
-        }
-        select(clones.values.toList(), additive = false)
-        dragStartTimes = clones.values.associateWith { it.time }
-        if (withValues) dragStartValues = clones.values.associateWith { it.value }
-        dragFocusKeyframe = clones[driver] ?: clones.values.first()
+        val pending = KeyPlacement.start(this, driver, withValues) ?: return false
+        placement = pending
         dragDriver = driver
-        notifyKeysChanged()
+        dragFocusKeyframe = pending.focus
+        dragStartTimes = pending.items.associate { it.copy to it.original.time }
         return true
     }
 
@@ -718,11 +714,13 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     fun applyKeyframeDrag(deltaSeconds: Float) {
+        placement?.let { return it.move(deltaSeconds) }
         val starts = dragStartTimes ?: return
         if (moveKeyframesFromStarts(starts, deltaSeconds)) notifyKeysChanged()
     }
 
     fun applyCurveDrag(deltaSeconds: Float, deltaValue: Float) {
+        placement?.let { return it.move(deltaSeconds, deltaValue) }
         val starts = dragStartTimes ?: return
         var changed = moveKeyframesFromStarts(starts, deltaSeconds)
         dragStartValues?.forEach { (keyframe, startValue) ->
@@ -736,11 +734,17 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     fun endKeyframeDrag() {
+        if (placement != null) return finishPlacement(true)
+        if (dragDriver == null) return
+        clearDrag()
+        commitHistoryTransaction()
+    }
+
+    private fun clearDrag() {
         dragStartTimes = null
         dragFocusKeyframe = null
         dragDriver = null
         dragStartValues = null
-        commitHistoryTransaction()
     }
 
     fun nudgeSelectedKeyframes(deltaSeconds: Float) {
@@ -912,6 +916,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     private fun restoreFromHistory(snapshot: TimelineSnapshot) {
+        pendingRecording = null
         restoreSnapshot(snapshot)
         notifyKeysChanged()
         onTimeChanged?.invoke()
@@ -970,11 +975,6 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         return result as T
     }
 
-    private fun findFreeTime(curve: ChannelCurve, requestedTime: Float): Float {
-        var time = requestedTime
-        while (curve.keyAt(time) != null) time += KEYFRAME_TIME_EPSILON * 2f
-        return time
-    }
 }
 
 

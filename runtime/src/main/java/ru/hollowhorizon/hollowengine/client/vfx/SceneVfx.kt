@@ -88,6 +88,29 @@ class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, 
         }
 
     val hasDraws: Boolean get() = !isClosed && activeBehaviors.isNotEmpty()
+    internal val hasEmitters: Boolean get() = registered.any { it is VfxEmitter }
+    internal var timelineDriven = false
+        private set
+
+    internal fun advanceTimeline(seconds: Float, dt: Float) {
+        timelineDriven = true
+        environment = PreviewFloor
+        gameTime = seconds * TICKS_PER_SECOND
+        partialTick = gameTime.mod(1f)
+        update(dt)
+    }
+
+    internal fun finishTimelineFrame(seconds: Float) {
+        advanceTimeline(seconds, 0f)
+        updateFrame()
+    }
+
+    internal fun releaseTimeline() {
+        timelineDriven = false
+        lastGameTime = Float.NaN
+        lastPreviewTime = Float.NaN
+        previewPlayed = time
+    }
 
     val readsLight: Boolean
         get() {
@@ -357,6 +380,10 @@ class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, 
     }
 
     fun updatePreview(seconds: Float?, viewCamera: Vec3 = Vec3.ZERO) {
+        if (timelineDriven) {
+            setCamera(viewCamera)
+            return
+        }
         environment = PreviewFloor
         if (seconds == null) {
             val now = PreviewEpoch.elapsedNow().toDouble(DurationUnit.SECONDS).toFloat() * TICKS_PER_SECOND

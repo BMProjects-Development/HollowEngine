@@ -63,6 +63,8 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
     var manual by mutableStateOf<SurfaceResolution?>(null)
     var viewportSize by mutableStateOf(false)
     var pan = UiVec3.Zero
+    private data class CanvasView(val pan: UiVec3, val zoom: Float)
+    private val canvases = mutableMapOf<Pair<SurfaceMode, SceneAddress?>, CanvasView>()
     private val zoomSpring = SpringZoom(1f, 0.05f, 64f, ModelZoomPerNotch)
     private var zoomOrigin = UiVec3.Zero
     var zoom: Float
@@ -149,10 +151,12 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         if (next == SurfaceMode.VIEW && view == null) return
         val target = if (next == SurfaceMode.VIEW) view?.address else null
         if (next == mode && surface == address && viewAddress == target) return
-        viewAddress = target
         finishText(true)
         state.gizmo.settle()
         cancel()
+        if (mode != next || viewAddress != target) state.changeView(next, target)
+        viewAddress = target
+        if (!mode.spatial) canvases[mode to address] = CanvasView(pan, zoom)
         if (mode == SurfaceMode.RESULT) state.preview.invalidateSource()
         host?.close()
         host = null
@@ -160,10 +164,12 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         indexedRoot = null
         widgets = emptyList()
         warning = null
-        if (address != surface) {
-            fit()
-            address = surface
+        if (!next.spatial) {
+            val saved = canvases[next to surface]
+            pan = saved?.pan ?: UiVec3.Zero
+            zoom = saved?.zoom ?: 1f
         }
+        address = surface
         mode = next
     }
 

@@ -85,8 +85,15 @@ internal class SceneAnimationHost(
     private var boundPreviewRoot: SceneObject? = null
     private val evalContext = AnimatorEvaluationContext()
     private var frameCounter = 0L
+    private val effects = SceneEffectPlayback(preview)
+    private var sampleTime = 0f
+
+    init {
+        preview.onSourceChanged = effects::invalidate
+    }
 
     private fun detachPreviewAnimator() {
+        effects.release()
         val previous = boundPreviewRoot ?: return
         boundPreviewRoot = null
         if (!previous.isRemoved && !previous.scene.isClosed) {
@@ -175,12 +182,10 @@ internal class SceneAnimationHost(
                 evalContext.data = preview.data
                 AnimatorExpressionEvaluator.condition(source, evalContext)
             }
-            val prevTimeChanged = timeline.onTimeChanged
-            timeline.onTimeChanged = {
-                prevTimeChanged?.invoke()
-                if (!timeline.isPlaying) {
-                    preview.requestSeek(timeline.currentTime)
-                }
+            val commit = timeline.onChanged
+            timeline.onChanged = {
+                commit?.invoke()
+                effects.invalidate()
             }
             sync(prefabDocument.revision)
         }
@@ -326,11 +331,14 @@ internal class SceneAnimationHost(
             boundPreviewRoot = displayRoot
         }
         evalContext.data = preview.data
-        displayRoot.scene.evaluatePoses(
-            frame = ++frameCounter,
-            scopeRoot = displayRoot,
-            extraTargets = listOf(displayRoot),
-        ) { evalContext }
+        effects.seek(displayRoot.scene, activeSession.timeline.currentTime) { time ->
+            sampleTime = time
+            displayRoot.scene.evaluatePoses(
+                frame = ++frameCounter,
+                scopeRoot = displayRoot,
+                extraTargets = listOf(displayRoot),
+            ) { evalContext }
+        }
     }
 
     /** UI gestures edit the evaluated value, including when a key returns to the authored default. */
@@ -384,6 +392,7 @@ internal class SceneAnimationHost(
 
     fun close() {
         saveIfModified()
+        preview.onSourceChanged = null
         detachPreviewAnimator()
     }
 
@@ -430,7 +439,7 @@ internal class SceneAnimationHost(
                 }
             }
             val animation = activeSession.withHeldAnimation(doc.animation)
-            val time = activeSession.timeline.currentTime.coerceIn(0f, animation.duration)
+            val time = sampleTime.coerceIn(0f, animation.duration)
             AnimationNla.collectMoments(animation, time, 1f, target, context.isClientSide, context.animations)
             return LayerPose(
                 AuthoredAnimationClip("preview", animation).samplePose(target, time, target.poseNodesByIndex.keys),

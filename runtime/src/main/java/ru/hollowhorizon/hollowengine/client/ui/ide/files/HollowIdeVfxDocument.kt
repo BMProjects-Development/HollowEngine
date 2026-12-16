@@ -43,7 +43,7 @@ class HollowIdeVfxDocument private constructor(
     private var original = ByteArray(0)
     override val readOnly: Boolean get() = error != null || prefabDocument.readOnly
     override val history get() = prefabDocument.history
-    override val isModified: Boolean get() = !history.isAtSaved
+    override val isModified: Boolean get() = prefabDocument.isModified
     private var editorState: Any? = null
 
     @Suppress("UNCHECKED_CAST")
@@ -305,10 +305,7 @@ class HollowIdeVfxDocument private constructor(
         load(bytes)
     }
 
-    override fun markSaved() {
-        history.breakMerge()
-        history.markSaved()
-    }
+    override fun markSaved() = prefabDocument.markSnapshotSaved()
 
     override fun close() {
         if (ownsDocument) prefabDocument.close()
@@ -320,7 +317,7 @@ class HollowIdeVfxDocument private constructor(
             val prefab = ScenePrefab.read(bytes)
             prefabDocument.reload(prefab.bytes())
             history.clear()
-            history.markSaved()
+            markSaved()
         }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
     }
 }
