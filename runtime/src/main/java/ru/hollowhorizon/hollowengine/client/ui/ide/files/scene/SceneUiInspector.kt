@@ -31,7 +31,6 @@ internal fun DebugLines.Batch.surfaceGuides(node: SceneObject) {
         val tip = point(0f, 0f, w)
         line(center, tip, color)
         for (sign in listOf(-1f, 1f)) line(tip, point(sign * w * 0.1f, 0f, w * 0.8f), color)
-        if (panel.interactive && panel.reach > 0) sphere(center, panel.reach, 0xffe6ad54.toInt())
     }
 }
 
