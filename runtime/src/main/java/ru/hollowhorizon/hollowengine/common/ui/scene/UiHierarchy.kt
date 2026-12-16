@@ -15,16 +15,17 @@ object UiHierarchy {
         anchorMoveProblem(node, parent) ?: SurfaceImages.placementProblem(node, parent)
 
     internal fun surfaceOf(node: SceneObject?): SceneObject? =
-        generateSequence(node) { it.parent }.firstOrNull { it.componentOfType<UiSurface>(true) != null }
+        if (node?.childScope is UiSurface) node else (node?.scope as? UiSurface)?.sceneObject
 
     private fun anchorMoveProblem(branch: SceneObject, parent: SceneObject): String? {
+        if (branch.parent?.childScope is LocalSceneScope) return null
         val source = surfaceOf(branch.parent) ?: return null
         if (source === surfaceOf(parent)) return null
         fun check(node: SceneObject): String? {
             val target = node.componentOfType<UiAnchor>(true)?.target
             if (target != null && node.isInBranch(branch) != target.isInBranch(branch))
                 return "Moving this branch would split an anchor across UI surfaces"
-            return node.children.firstNotNullOfOrNull(::check)
+            return if (node.childScope is LocalSceneScope) null else node.children.firstNotNullOfOrNull(::check)
         }
         return check(source)
     }

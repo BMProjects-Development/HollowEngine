@@ -28,7 +28,7 @@ internal fun SceneSurfaceToolbar(ui: SceneUiWorkspace) {
     var open by remember(ui) { mutableStateOf(false) }
     Column {
         UiDropdown("surface-mode", surfaceText(ui.mode.name.lowercase()), open, { open = it },
-            SurfaceMode.entries.map { mode ->
+            SurfaceMode.entries.filter { it != SurfaceMode.VIEW || ui.selectedView != null }.map { mode ->
                 UiDropdownItem(surfaceText(mode.name.lowercase()), mark = UiMenuParts.radio(mode == ui.mode)) {
                     ui.switch(mode)
                 }
@@ -99,7 +99,7 @@ private class CanvasTexture {
     fun render(image: EditorSurfaceFrame, scope: UiGlDrawScope) {
         if (closed) return
         val pixels = canvasPixelSize(scope.rect, scope.poseStack, RenderSystem.maxSupportedTextureSize()) ?: return
-        val target = texture ?: UiPanelTexture().also { texture = it }
+        val target = texture ?: UiPanelTexture(publish = false).also { texture = it }
         target.draw(image.frame, image.view.visibleWindow(scope.rect), pixels.first, pixels.second, null,
             layerPixelLimit = max(pixels.first, pixels.second))
     }
@@ -173,7 +173,7 @@ internal fun SceneUiCanvas(state: SceneEditorState) {
                 val view = image.view
                 if (checker) drawCheckerboard(view.rect, 12f, gridLight, gridDark)
                 drawGl { texture.render(image, this) }
-                drawTexture(bounds, { texture.id })
+                drawTexture(bounds, { texture.id }, UiTextureAlpha.PREMULTIPLIED, flipY = true)
                 if (edit) {
                     if (hovered != null && hovered !== item) outline(hovered, view, emptyList(), null, null, hoverPaint)
                     if (item != null && item !== image.parent) {

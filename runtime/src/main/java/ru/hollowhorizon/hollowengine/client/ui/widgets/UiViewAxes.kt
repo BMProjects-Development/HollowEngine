@@ -3,15 +3,12 @@ package ru.hollowhorizon.hollowengine.client.ui.widgets
 import androidx.compose.runtime.*
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.editor.GizmoColors
-import ru.hollowhorizon.hollowengine.client.editor.ModelPreviewAxes
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeyAction
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.shape.GenericShape
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
-import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
-import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.math.*
 
@@ -25,9 +22,6 @@ interface OrbitCamera {
 
     /** How far [pitch] goes either way. */
     val pitchLimit: Float get() = 90f
-
-    /** How the view names the world's axes, turned from the plain X, Y and Z; see [ModelPreviewAxes]. */
-    val axesFrame: QuatF get() = QuatF.IDENTITY
 
     /** [world] in the camera's frame: x to the right of the view, y up it, z toward the viewer. */
     fun toView(world: Vec3f): Vec3f
@@ -78,7 +72,7 @@ class OrbitCameraTurn(val camera: OrbitCamera) {
     /** The views and orbits of the numpad; true when [key] was one of them. */
     fun handleKey(key: Int, modifiers: Int): Boolean {
         Views.firstOrNull { (action, _) -> action.matches(key, modifiers) }?.let { (_, back) ->
-            lookFrom(back.rotateBy(camera.axesFrame))
+            lookFrom(back)
             return true
         }
         when {
@@ -128,15 +122,12 @@ class OrbitCameraTurn(val camera: OrbitCamera) {
         const val GlideRate = 14f
         const val SnapDegrees = 0.05f
 
-        /**
-         * In the axes the view shows: front is the model's face, which looks along +Z there, and its right side is
-         * then toward -X, the way it is for an entity in the world.
-         */
+        /** Camera positions in model space, where the model faces -Z. */
         val Views: List<Pair<HollowKeyAction, Vec3f>> = listOf(
-            HollowKeys.VIEW_FRONT to Vec3f(0f, 0f, 1f),
-            HollowKeys.VIEW_BACK to Vec3f(0f, 0f, -1f),
-            HollowKeys.VIEW_RIGHT to Vec3f(-1f, 0f, 0f),
-            HollowKeys.VIEW_LEFT to Vec3f(1f, 0f, 0f),
+            HollowKeys.VIEW_FRONT to Vec3f(0f, 0f, -1f),
+            HollowKeys.VIEW_BACK to Vec3f(0f, 0f, 1f),
+            HollowKeys.VIEW_RIGHT to Vec3f(1f, 0f, 0f),
+            HollowKeys.VIEW_LEFT to Vec3f(-1f, 0f, 0f),
             HollowKeys.VIEW_TOP to Vec3f(0f, 1f, 0f),
             HollowKeys.VIEW_BOTTOM to Vec3f(0f, -1f, 0f),
         )
@@ -207,7 +198,7 @@ private val viewHint: String
 
 private fun axisEnds(camera: OrbitCamera): List<AxisEnd> = Axes.flatMap { (axis, color, label) ->
     listOf(1f, -1f).map { sign ->
-        val world = Vec3f(axis.x * sign, axis.y * sign, axis.z * sign).rotateBy(camera.axesFrame)
+        val world = Vec3f(axis.x * sign, axis.y * sign, axis.z * sign)
         val view = camera.toView(world)
         AxisEnd(
             axis = world,

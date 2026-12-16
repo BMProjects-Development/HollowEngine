@@ -111,7 +111,7 @@ internal object PrefabOpApplier {
             staleNodes.remove(target)
             mount.imported.add(target)
             val pose = node.pose?.let(SceneTransformSerializer::readPose)
-            if (pose != null) target.localTransform.set(pose) else target.localTransform.setIdentity()
+            target.applyAuthoredPose(pose ?: IDENTITY_TRANSFORM, replicate = false)
             target.enabled = node.enabled ?: true
 
             target.setDefaultSceneSource(node.source?.let(::SceneSource), node.mountedOps.takeIf { it.isNotEmpty() }?.toList())

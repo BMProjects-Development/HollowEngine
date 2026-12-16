@@ -57,6 +57,7 @@ internal fun SceneEditorState.branchShortcut(key: Int, modifiers: Int, repeat: B
         val snapshot = clipboard ?: return false
         val parent = when {
             selected == null -> if (ui.mode == SurfaceMode.UI) ui.address?.let(vfxDocument::node) ?: root else root
+            selected.childScope is LocalSceneScope -> selected
             selected.componentOfType<UiContainer>(true) != null || selected.componentOfType<UiSurface>(true) != null -> selected
             selected.componentOfType<UiWidget>(true) != null -> selected.parent ?: return false
             else -> selected

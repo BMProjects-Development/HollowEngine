@@ -137,7 +137,8 @@ internal class EntityEditorSession(
                     return@filter false
                 }
                 if (ComponentLabels.isHidden(descriptor.codec.descriptor)) return@filter false
-                if (!descriptor.rules.matchesHostType(ownerType)) return@filter false
+                if (descriptor.rules.extensions.any { !it.java.isAssignableFrom(ownerType) && node.extensionOrNull(it) == null })
+                    return@filter false
                 node.canOfferInEditor(descriptor)
             }.sortedBy { it.id.toString() }
         }

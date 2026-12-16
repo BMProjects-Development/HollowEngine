@@ -1526,7 +1526,7 @@ class MinecraftUiRenderer {
             flipY = command.flipY,
             filter = command.filter,
             maskRadius = command.radius,
-            opaqueSource = command.opaque,
+            alpha = command.alpha,
         )
     }
 

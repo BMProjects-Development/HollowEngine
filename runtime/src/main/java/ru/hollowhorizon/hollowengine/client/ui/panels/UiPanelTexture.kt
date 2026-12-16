@@ -12,8 +12,8 @@ import ru.hollowhorizon.hollowengine.client.ui.render.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.SurfaceResolution
 import ru.hollowhorizon.hollowengine.common.ui.scene.valid
 
-/** A color attachment published in normal image coordinates, including when sampled by a material. */
-internal class UiPanelTexture : AutoCloseable {
+/** Materials sample a published straight-alpha image. UI previews can composite the native framebuffer directly. */
+internal class UiPanelTexture(private val publish: Boolean = true) : AutoCloseable {
     private val renderer = MinecraftUiRenderer()
     private var target: UiFramebuffer? = null
     val textureId get() = target?.texture ?: 0
@@ -33,11 +33,13 @@ internal class UiPanelTexture : AutoCloseable {
             val previous = target
             val result = previous?.takeIf { it.width == width && it.height == height } ?: pool.acquire(width, height).also {
                 target = it
-                view.show(it.texture)
-                if (previous == null) Minecraft.getInstance().textureManager.register(location, view)
-                else pool.release(previous)
+                if (publish) {
+                    view.show(it.texture)
+                    if (previous == null) Minecraft.getInstance().textureManager.register(location, view)
+                }
+                if (previous != null) pool.release(previous)
             }
-            val canvas = pool.acquire(width, height)
+            val canvas = if (publish) pool.acquire(width, height) else result
             try {
                 canvas.bind()
                 val color = background ?: 0
@@ -54,13 +56,14 @@ internal class UiPanelTexture : AutoCloseable {
                         layerPixelLimit = layerPixelLimit,
                     )
                 )
+                if (!publish) return@withOwnRenderTarget
                 result.bind()
                 uiWriteAlpha(true)
                 GL30.glClearColor(0f, 0f, 0f, 0f)
                 GL30.glClear(GL30.GL_COLOR_BUFFER_BIT)
                 UiTextureEffects.publishImage(canvas.texture, window.width, window.height)
             } finally {
-                pool.release(canvas)
+                if (publish) pool.release(canvas)
             }
         }
     }
@@ -68,7 +71,7 @@ internal class UiPanelTexture : AutoCloseable {
     override fun close() {
         renderer.close()
         target?.let {
-            Minecraft.getInstance().textureManager.release(location)
+            if (publish) Minecraft.getInstance().textureManager.release(location)
             pool.release(it)
         }
         target = null

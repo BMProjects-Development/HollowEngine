@@ -17,8 +17,8 @@ internal class SceneObjectGizmoTarget(
     private val node: SceneObject,
 ) : GizmoTarget {
     private val startLocal = TrsTransformF().set(node.localTransform)
-    private val parentWorldRotation = node.parent?.let(::worldRotationOf) ?: QuatF.IDENTITY
-    private val worldToParent = node.parent?.worldTransform?.let { parentMatrix ->
+    private val parentWorldRotation = node.parentRotation
+    private val worldToParent = node.parentTransform?.let { parentMatrix ->
         MutableMat4f().takeIf(parentMatrix::invert)
     }
 
@@ -26,7 +26,7 @@ internal class SceneObjectGizmoTarget(
 
     override val values = GizmoTransformValues(
         Vec3f(node.worldTransform.getTranslation()),
-        worldRotationOf(node),
+        parentWorldRotation * startLocal.rotation,
         Vec3f(startLocal.scale),
     )
 
@@ -102,12 +102,4 @@ internal class SceneObjectGizmoTarget(
         )
     }
 
-    private fun worldRotationOf(target: SceneObject): QuatF {
-        var combined = QuatF.IDENTITY
-        val chain = generateSequence(target) { it.parent }.toList().asReversed()
-        for (item in chain) {
-            combined *= item.localTransform.rotation
-        }
-        return combined
-    }
 }

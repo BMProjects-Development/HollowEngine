@@ -121,7 +121,7 @@ class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, 
         if (registered.add(behavior)) {
             behavior.runtime = this
             behavior.seed = computeNodeSeed(behavior.owner, registered.size)
-            behavior.owner.scene.poseEngine.hasLiveEffects = { hasDraws }
+            if (!offscreen) behavior.owner.scene.poseEngine.hasLiveEffects = { hasDraws }
             topologyDirty = true
         } else {
             behavior.runtime = this

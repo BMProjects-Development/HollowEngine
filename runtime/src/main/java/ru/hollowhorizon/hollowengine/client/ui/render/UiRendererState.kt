@@ -175,10 +175,10 @@ internal fun uiWriteAlpha(enabled: Boolean) {
     RenderSystem.colorMask(true, true, true, enabled)
 }
 
-internal fun configureUiBlend() {
+internal fun configureUiBlend(premultiplied: Boolean = false) {
     RenderSystem.enableBlend()
     RenderSystem.blendFuncSeparate(
-        GlStateManager.SourceFactor.SRC_ALPHA,
+        if (premultiplied) GlStateManager.SourceFactor.ONE else GlStateManager.SourceFactor.SRC_ALPHA,
         GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
         GlStateManager.SourceFactor.ONE,
         GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,

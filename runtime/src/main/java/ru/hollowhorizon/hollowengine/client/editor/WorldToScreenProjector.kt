@@ -5,9 +5,6 @@ import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.joml.Vector4f
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeScale
-import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.utils.math.deg
 import kotlin.math.tan
 
 private const val NEAR_PLANE_EPSILON = 0.05f
@@ -27,12 +24,6 @@ data class WorldRay(
     val origin: Vec3,
     val direction: Vec3,
 )
-
-/**
- * How the model previews name the axes. As the model stands in the world, facing +Z, which is half a turn around Y
- * from how its file keeps it. Only what is shown turns; the values written stay in the file's own space.
- */
-val ModelPreviewAxes: QuatF = QuatF.rotation(180f.deg, Vec3f.Y_AXIS)
 
 /**
  * Projects points of one camera into the logical pixels of the surface it is shown on, and back into
@@ -73,9 +64,6 @@ open class GizmoProjector {
         logicalWidth = width.coerceAtLeast(1f)
         logicalHeight = height.coerceAtLeast(1f)
     }
-
-    /** How this view names the world's axes: the global arrows point along these, turned from the plain X, Y and Z. */
-    var axesFrame: QuatF = QuatF.IDENTITY
 
     val width: Float get() = logicalWidth
     val height: Float get() = logicalHeight

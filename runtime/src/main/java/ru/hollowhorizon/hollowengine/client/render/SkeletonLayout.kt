@@ -6,7 +6,10 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.models.poseIndex
 import ru.hollowhorizon.hollowengine.common.models.poseName
+import ru.hollowhorizon.hollowengine.common.scene.forEachSpatialRoot
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.parentTransform
+import ru.hollowhorizon.hollowengine.common.scene.sharesSpaceWith
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
@@ -34,7 +37,7 @@ class SkeletonBone(
 object SkeletonLayout {
     fun of(root: SceneObject): List<SkeletonBone> {
         val layout = ArrayList<SkeletonBone>()
-        collectFrom(root, layout)
+        root.forEachSpatialRoot { collectFrom(it, layout) }
         return layout
     }
 
@@ -42,11 +45,11 @@ object SkeletonLayout {
         if (node.isRemoved || !node.isActive) return
         if (node.modelSource is NodeDefinition) {
             val bones = boneNodes(listOf(node))
-            val parentRest = node.physicalParent?.worldTransform ?: Mat4f.IDENTITY
+            val parentRest = node.parentTransform ?: Mat4f.IDENTITY
             trace(node, parentRest, parent = null, bones, into)
             return
         }
-        val activeChildren = node.physicalChildren.filter { !it.isRemoved && it.isActive }
+        val activeChildren = node.physicalChildren.filter { !it.isRemoved && it.isActive && it.sharesSpaceWith(node) }
         val poseRoots = activeChildren.filter { it.modelSource is NodeDefinition }
         val extraChildren = activeChildren.filter { it.modelSource !is NodeDefinition }
         if (poseRoots.isNotEmpty()) {
@@ -78,7 +81,7 @@ object SkeletonLayout {
     ) {
         if (node.isRemoved || !node.isActive) return
         val rest = parentRest.mul(node.definition.baseTransform.matrixF, MutableMat4f())
-        val activeChildren = node.physicalChildren.filter { !it.isRemoved && it.isActive }
+        val activeChildren = node.physicalChildren.filter { !it.isRemoved && it.isActive && it.sharesSpaceWith(node) }
         val nodeChildren = activeChildren.filter { it.modelSource is NodeDefinition }
         val extraChildren = activeChildren.filter { it.modelSource !is NodeDefinition }
         if (bones != null && node.poseIndex !in bones) {

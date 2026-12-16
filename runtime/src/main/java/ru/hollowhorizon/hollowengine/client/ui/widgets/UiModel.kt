@@ -6,9 +6,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import net.minecraft.client.Minecraft
 import org.lwjgl.glfw.GLFW
-import ru.hollowhorizon.hollowengine.client.editor.ModelPreviewAxes
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelSpace
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
@@ -40,10 +40,9 @@ class ModelViewerState(
     model: String,
     val viewport: SceneViewportState = SceneViewportState(
         initialDistance = INITIAL_DISTANCE,
-        initialYaw = INITIAL_YAW,
+        initialYaw = ModelSpace.FRONT_CAMERA_YAW,
         initialPitch = INITIAL_PITCH,
         initialTargetY = INITIAL_TARGET_Y,
-        initialAxesFrame = ModelPreviewAxes,
     ),
 ) : OrbitCamera by viewport {
     var model: String by mutableStateOf(model)
@@ -305,7 +304,6 @@ class ModelViewerState(
 
     companion object {
         private const val INITIAL_DISTANCE = 3.2f
-        private const val INITIAL_YAW = 180f
         private const val INITIAL_PITCH = 15f
         private const val INITIAL_TARGET_Y = 0.8f
         private const val FRAME_SHARE = 0.78f

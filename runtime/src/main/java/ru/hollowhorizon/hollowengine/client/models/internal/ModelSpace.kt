@@ -8,6 +8,9 @@ import ru.hollowhorizon.hollowengine.common.utils.math.deg
  * The space a loaded model lives in: Y up, one unit per block, front facing -Z, like in vanilla models.
  */
 object ModelSpace {
+    /** A camera looking at the model from its front sits on the negative Z axis. */
+    const val FRONT_CAMERA_YAW = 180f
+
     /**
      * Index of the node a loader adds to hold the correction;
      */

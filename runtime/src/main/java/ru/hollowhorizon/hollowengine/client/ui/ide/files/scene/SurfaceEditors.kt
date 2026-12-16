@@ -9,7 +9,6 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import net.minecraft.resources.ResourceLocation
-import ru.hollowhorizon.hollowengine.client.ui.ide.SceneSourceSection
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxAssetRow
 import ru.hollowhorizon.hollowengine.client.ui.render.isSliced
 import ru.hollowhorizon.hollowengine.common.ui.HudPlacement
@@ -74,12 +73,8 @@ internal fun ComponentEditors.registerSurfaceEditors() {
         Fields(exclude = setOf("panel"))
     }
     register(UiSceneView::class) {
-        SceneSourceSection("view-$id", surfaceText("view_asset"), surfaceText("view_asset"),
-            surfaceText("unlink"), current.source?.location.orEmpty()) { path ->
-            change(current.edited { source = path?.let(::SceneSource); autoFrame = true })
-        }
         val camera = setOf("cameraPosition", "cameraRotation")
-        Fields(exclude = camera + setOf("source", "transparent"))
+        Fields(exclude = camera + "transparent")
         Details("camera") { Fields(only = camera) }
     }
     register(UiImage::class) {

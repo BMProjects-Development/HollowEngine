@@ -33,6 +33,8 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.client.vfx.render.*
+import ru.hollowhorizon.hollowengine.client.vfx.SceneVfxEffects
+import ru.hollowhorizon.hollowengine.common.scene.LocalSceneScope
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.client.vfx.vfxOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.placeSceneColliders
@@ -123,11 +125,13 @@ internal class SceneViewportRenderer {
 
                 var sceneDecals: List<DecalDraw> = emptyList()
                 if (sceneRoot != null && !sceneRoot.isRemoved && !sceneRoot.scene.isClosed) {
+                    val space = sceneRoot.childScope as? LocalSceneScope
                     if (local == null) {
                         sceneRoot.ensureModelsReady()
                         (sceneRoot.scene.context as? ClientSceneContext)?.sounds?.updateAudition(viewport.playsSounds)
-                        sceneRoot.scene.vfxEffects?.let { effects ->
-                            if (externalVfxUpdate) {
+                        val simulation = if (space == null) sceneRoot.scene.vfxEffects else space.extensionOrNull(SceneVfxEffects::class)
+                        simulation?.let { effects ->
+                            if (externalVfxUpdate && space == null) {
                                 effects.camera.set(eye.x, eye.y, eye.z)
                                 effects.updateFrame()
                             } else {
@@ -138,7 +142,9 @@ internal class SceneViewportRenderer {
                             }
                         }
                     }
-                    sceneRoot.scene.collectDraws(renderFrame, Matrix4f(), LightTexture.FULL_BRIGHT)
+                    if (space == null) sceneRoot.scene.collectDraws(renderFrame, Matrix4f(), LightTexture.FULL_BRIGHT)
+                    else space.extensionOrNull(SceneRenderables::class)
+                        ?.collect(renderFrame, Matrix4f(), LightTexture.FULL_BRIGHT)
 
                     if (viewport.showWireframe) GL33.glPolygonMode(GL33.GL_FRONT_AND_BACK, GL33.GL_LINE)
                     try {
@@ -170,7 +176,7 @@ internal class SceneViewportRenderer {
                     }
 
                     if (viewport.showBoundingBox) {
-                        sceneRoot.calculateBounds()?.let { (minCorner, maxCorner) ->
+                        sceneRoot.calculateBounds(space)?.let { (minCorner, maxCorner) ->
                             OpenGLUtils.renderBoundingBox(
                                 PoseStack(),
                                 minCorner,

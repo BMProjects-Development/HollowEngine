@@ -341,13 +341,13 @@ internal class AnimationTimelineSession(
         if (preview.visibility(address) != null) return true
         val held = preview.bone(address) ?: return false
         return PoseParts.any { property ->
+            val keyed = keyedValue(address, property)
             val heldValue = when (property) {
                 NodeTrackProperty.POSITION -> held.position
-                NodeTrackProperty.ROTATION -> held.rotation.eulerDegreesXyz()
+                NodeTrackProperty.ROTATION -> held.rotation.eulerDegreesXyz(keyed)
                 NodeTrackProperty.SCALE -> held.scale
                 NodeTrackProperty.ENABLED, NodeTrackProperty.WEIGHTS -> Vec3f.ZERO
             }
-            val keyed = keyedValue(address, property)
             abs(heldValue.x - keyed.x) > EPSILON || abs(heldValue.y - keyed.y) > EPSILON || abs(heldValue.z - keyed.z) > EPSILON
         }
     }
@@ -401,7 +401,7 @@ internal class AnimationTimelineSession(
         val held = preview.bone(address)
         if (held != null) when (property) {
             NodeTrackProperty.POSITION -> return held.position
-            NodeTrackProperty.ROTATION -> return held.rotation.eulerDegreesXyz()
+            NodeTrackProperty.ROTATION -> return held.rotation.eulerDegreesXyz(keyedValue(address, property))
             NodeTrackProperty.SCALE -> return held.scale
             else -> Unit
         }
@@ -440,9 +440,10 @@ internal class AnimationTimelineSession(
         if (!isRecording) return
         document.history.transaction {
             keyBone(address, NodeTrackProperty.POSITION, pose.position)
-            val turned = eulerRotationXyz(keyedValue(address, NodeTrackProperty.ROTATION))
+            val keyedRotation = keyedValue(address, NodeTrackProperty.ROTATION)
+            val turned = eulerRotationXyz(keyedRotation)
             if (abs(turned.dot(pose.rotation)) < SAME_TURN) {
-                keyBone(address, NodeTrackProperty.ROTATION, pose.rotation.eulerDegreesXyz())
+                keyBone(address, NodeTrackProperty.ROTATION, pose.rotation.eulerDegreesXyz(keyedRotation))
             }
             keyBone(address, NodeTrackProperty.SCALE, pose.scale)
         }

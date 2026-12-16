@@ -28,7 +28,8 @@ class SceneUiHostTest : UiSceneFixture() {
             val root = scene.create("display")
             val surface = root.addComponent<UiSurface>()
             fun add(name: String, layer: Int) = root.create(name).apply {
-                attach(UiSceneView(SceneSource("test:$name.prefab")))
+                attach(UiSceneView())
+                create("content")
                 addComponent<UiSize>().apply {
                     SceneStyleModifiers.write(this, UiProps.Width, 90.px)
                     SceneStyleModifiers.write(this, UiProps.Height, 60.px)
@@ -41,6 +42,8 @@ class SceneUiHostTest : UiSceneFixture() {
                 val mount = host.show("display", surface)
                 val frame = host.draw()
                 val commands = UiCommandRenderer().collect(frame.root, frame.layout)
+                assertEquals(listOf(UiTextureAlpha.PREMULTIPLIED, UiTextureAlpha.PREMULTIPLIED),
+                    commands.filterIsInstance<DrawRawTextureCommand>().map { it.alpha })
                 val order = commands.mapNotNull { command ->
                     when (command) {
                         is DrawCanvasGlCommand -> "draw ${command.node.id}"
@@ -66,11 +69,12 @@ class SceneUiHostTest : UiSceneFixture() {
                 SceneStyleModifiers.write(this, UiProps.Width, 90.px)
                 SceneStyleModifiers.write(this, UiProps.Height, 60.px)
             }
-            assertFailsWith<IllegalArgumentException> { view.create("part") }
+            val part = view.create("part")
             SceneUiHost().use { host ->
                 val mount = host.show("display", surface)
                 val frame = host.draw()
                 val id = assertNotNull(mount.nodeId(view))
+                assertTrue(mount.nodeId(part)?.let { frame.nodeByIdentifier(it) } == null)
                 val node = assertNotNull(frame.nodeByIdentifier(id))
                 assertEquals(90.px, node.resolvedSnapshot[UiProps.Width])
                 view.setComponentEnabled(widget.componentId, false)

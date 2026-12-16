@@ -13,6 +13,9 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+/** Premultiplied targets may also carry additive light at zero coverage. */
+enum class UiTextureAlpha { STRAIGHT, PREMULTIPLIED, OPAQUE }
+
 /** Geometry coverage applied to a canvas draw operation. */
 sealed interface UiDrawStyle {
     data object Fill : UiDrawStyle
@@ -83,7 +86,10 @@ interface UiCanvasDrawScope {
     fun drawTexture(textureId: Int, flipY: Boolean = false, opaque: Boolean = false) =
         drawTexture(bounds, textureId, flipY, opaque)
 
-    fun drawTexture(rect: UiRect, texture: () -> Int, flipY: Boolean = false, opaque: Boolean = false, radius: Float = 0f)
+    fun drawTexture(rect: UiRect, texture: () -> Int, flipY: Boolean = false, opaque: Boolean = false, radius: Float = 0f) =
+        drawTexture(rect, texture, if (opaque) UiTextureAlpha.OPAQUE else UiTextureAlpha.STRAIGHT, flipY, radius)
+
+    fun drawTexture(rect: UiRect, texture: () -> Int, alpha: UiTextureAlpha, flipY: Boolean = false, radius: Float = 0f)
 
     /** Draws world-independent Minecraft sprite particles, clipped to the given local rectangle. */
     fun drawParticles(system: UiParticleSystem, rect: UiRect = bounds)
@@ -210,11 +216,11 @@ internal class UiCommandCanvasScope(
 
     override fun drawTexture(rect: UiRect, textureId: Int, flipY: Boolean, opaque: Boolean, radius: Float) {
         if (textureId == 0) return
-        rawTexture(rect, textureId, null, flipY, opaque, radius)
+        rawTexture(rect, textureId, null, flipY, if (opaque) UiTextureAlpha.OPAQUE else UiTextureAlpha.STRAIGHT, radius)
     }
 
-    override fun drawTexture(rect: UiRect, texture: () -> Int, flipY: Boolean, opaque: Boolean, radius: Float) {
-        rawTexture(rect, 0, texture, flipY, opaque, radius)
+    override fun drawTexture(rect: UiRect, texture: () -> Int, alpha: UiTextureAlpha, flipY: Boolean, radius: Float) {
+        rawTexture(rect, 0, texture, flipY, alpha, radius)
     }
 
     private fun rawTexture(
@@ -222,7 +228,7 @@ internal class UiCommandCanvasScope(
         textureId: Int,
         texture: (() -> Int)?,
         flipY: Boolean,
-        opaque: Boolean,
+        alpha: UiTextureAlpha,
         radius: Float,
     ) {
         if (!rect.isDrawable() || opacity <= 0f) return
@@ -233,7 +239,7 @@ internal class UiCommandCanvasScope(
             texture = texture,
             opacity = opacity,
             flipY = flipY,
-            opaque = opaque,
+            alpha = alpha,
             radius = radius.coerceAtLeast(0f),
             transform = layoutNode.worldTransform.translated(rect.x, rect.y),
             filter = filter,

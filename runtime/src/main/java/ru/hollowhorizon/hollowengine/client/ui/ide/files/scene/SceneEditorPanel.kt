@@ -37,6 +37,7 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiWidget
 import ru.hollowhorizon.hollowengine.common.scene.componentOfType
+import ru.hollowhorizon.hollowengine.common.scene.spatialScope
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val AutoSaveDelayMillis = 900L
@@ -259,10 +260,10 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
                 id = "scene-viewport-focus-${System.identityHashCode(state)}",
                 modifier = Modifier.size(100.percent, 100.percent).focusScope(),
             ) {
-                if (state.ui.mode == SurfaceMode.WORLD) SceneViewport(state, selected, hasLivePreview)
+                if (state.ui.mode.spatial) SceneViewport(state, selected, hasLivePreview)
                 else SceneUiCanvas(state)
             }
-            if (state.ui.mode != SurfaceMode.WORLD) SurfaceViewControls(state)
+            if (!state.ui.mode.spatial) SurfaceViewControls(state)
             SceneOverlayTools(state, hasLivePreview)
             KeyInsertMenu(
                 state.keyMenu,
@@ -281,7 +282,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
 @Composable
 internal fun SceneOverlayTools(state: SceneEditorState, hasLivePreview: Boolean) {
     val mode = state.ui.mode
-    val hasTools = mode == SurfaceMode.WORLD || mode == SurfaceMode.UI && hasLivePreview
+    val hasTools = mode.spatial || mode == SurfaceMode.UI && hasLivePreview
     var toolbar by remember(state) { mutableStateOf(UiRect.Zero) }
     var rightEdgeStart by remember(state) { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
     if (hasTools) SceneToolbar(state, hasLivePreview, Modifier.position(8.px, 8.px).onPlaced { toolbar = it })
@@ -290,7 +291,7 @@ internal fun SceneOverlayTools(state: SceneEditorState, hasLivePreview: Boolean)
     Row(modifier = Modifier.align(UiAlign.END, UiAlign.START).margin(0.px, top.px, 8.px, 0.px)
         .gap(6.px).alignItems(vertical = UiAlign.START).onPlaced { rightEdgeStart = it.x }) {
         SceneSurfaceToolbar(state.ui)
-        if (mode == SurfaceMode.WORLD) ViewAxes(state.cameraTurn, Modifier.focusScope())
+        if (mode.spatial) ViewAxes(state.cameraTurn, Modifier.focusScope())
     }
 }
 
@@ -327,7 +328,7 @@ private fun SceneToolbar(state: SceneEditorState, hasLivePreview: Boolean, posit
                 }
             }
         }
-        if (state.ui.mode != SurfaceMode.WORLD) return@Row
+        if (!state.ui.mode.spatial) return@Row
         IconButton(ShapeIcon, vfxText("toggle_shape"), iconSize = 12f, active = preview.showShape) {
             preview.showShape = !preview.showShape
         }
@@ -416,13 +417,14 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
     GizmoPointerWrap(session, state.viewportBounds, state.pointerX, state.pointerY)
 
     val activeSession = state.animations.session
-    val sceneHost = state.gizmoHost(selected)
+    val inViewport = selected?.let(vfxDoc::node)?.spatialScope === state.ui.viewAddress?.let(vfxDoc::node)?.childScope
+    val sceneHost = if (inViewport) state.gizmoHost(selected) else null
     val target: () -> GizmoTarget? = {
         val selectedNode = selected?.let(vfxDoc::node)
         if (
             selected == null ||
             selectedNode == null ||
-            selectedNode === state.root ||
+            !inViewport || selectedNode === state.root ||
             selectedNode.componentOfType<UiWidget>(true) != null ||
             SceneConstraintSolver.hasEffectiveConstraint(selectedNode) ||
             preview.viewportWidth <= 1f
@@ -516,7 +518,7 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
             pressY = event.localY
             pressButton = event.button
             preview.captureProjector(session.projector)
-            if (session.press(target(), event.localX, event.localY, event.button, state.gizmoHost(selected))) {
+            if (session.press(target(), event.localX, event.localY, event.button, sceneHost)) {
                 event.consume()
                 return@onPress
             }
@@ -540,7 +542,7 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
                 val dx = event.localX - pressX
                 val dy = event.localY - pressY
                 if (dx * dx + dy * dy <= BONE_PICK_DRAG_THRESHOLD_SQ) {
-                    val displayRoot = preview.previewRoot ?: return@onRelease
+                    val displayRoot = state.viewportRoot ?: return@onRelease
                     val hits = preview.viewport.bonesAt(displayRoot, event.localX, event.localY)
                     val picked = if (hits.isEmpty()) {
                         null
@@ -569,7 +571,7 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
             if (session.moveTo(event.localX, event.localY, event.modifiers)) {
                 state.readout = session.readout()
             } else {
-                session.hover(target(), event.localX, event.localY, state.gizmoHost(selected))
+                session.hover(target(), event.localX, event.localY, sceneHost)
             }
         }.onExit {
             session.clearHover()
@@ -577,8 +579,8 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
             preview.zoom(event.scrollY)
             event.consume()
         }
-            .drawBehind(key = "${preview.revision}-$sceneChanges-$hasLivePreview-${preview.showSkeleton}-${preview.showColliders}-${state.animations.document?.revision}-${activeSession?.timeline?.currentTime}-${session.drawRevision}") {
-                preview.previewRoot?.let { preview.drawScene(this, it, externalVfxUpdate = hasLivePreview) }
+            .drawBehind(key = "${state.ui.viewAddress}-${preview.revision}-$sceneChanges-$hasLivePreview-${preview.showSkeleton}-${preview.showColliders}-${state.animations.document?.revision}-${activeSession?.timeline?.currentTime}-${session.drawRevision}") {
+                state.viewportRoot?.let { preview.drawScene(this, it, externalVfxUpdate = hasLivePreview) }
             },
     ) {
         Box(

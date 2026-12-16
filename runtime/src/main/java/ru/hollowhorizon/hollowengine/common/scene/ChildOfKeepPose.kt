@@ -53,7 +53,7 @@ object ChildOfKeepPose {
      */
     fun computeDetachLocalTransform(node: SceneObject): TrsTransformF? {
         if (node.isRemoved || node.scene.isClosed) return null
-        val parentWorld = node.physicalParent?.worldTransform ?: node.scene.transformParent?.matrix
+        val parentWorld = node.parentTransform
         val desiredLocal = if (parentWorld != null) {
             val invParent = MutableMat4f()
             if (!parentWorld.invert(invParent)) return null

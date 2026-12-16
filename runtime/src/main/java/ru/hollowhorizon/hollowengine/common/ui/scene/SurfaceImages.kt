@@ -27,13 +27,14 @@ internal object SurfaceImages {
         if (value is UiImage || value is UiFilter) cycle(node, inputs(value)) else null
 
     fun placementProblem(branch: SceneObject, parent: SceneObject): String? {
+        if (parent.childScope is LocalSceneScope) return null
         val surface = UiHierarchy.surfaceOf(parent) ?: return null
         if (surface === UiHierarchy.surfaceOf(branch.parent)) return null
         fun check(node: SceneObject): String? {
             for (value in node.components.values) {
                 cycle(node, inputs(value), surface)?.let { return it }
             }
-            return node.children.firstNotNullOfOrNull(::check)
+            return if (node.childScope == null) node.children.firstNotNullOfOrNull(::check) else null
         }
         return check(branch)
     }
@@ -55,7 +56,7 @@ internal object SurfaceImages {
                     val target = widget.surfaceAt(ref)?.sceneObject ?: continue
                     visit(target)?.let { return it }
                 }
-                return widget.children.firstNotNullOfOrNull(::scan)
+                return if (widget.childScope == null) widget.children.firstNotNullOfOrNull(::scan) else null
             }
             if (visited.add(surface)) surface.children.firstNotNullOfOrNull(::scan)?.let { return it }
             path.removeAt(path.lastIndex)

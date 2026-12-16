@@ -25,7 +25,8 @@ annotation class RootOnly
 
 /**
  * The owner itself provides its [ComponentOwner] types, defaulting to [SceneObject].
- * Other extensions come from the scene or its host when [SceneContext.enforcesExtensions] is enabled.
+ * The nearest [SceneScope] supplies services for its descendants. Outside a scope
+ * the scene host checks services when [SceneContext.enforcesExtensions] is enabled.
  */
 @Inherited
 @Retention(AnnotationRetention.RUNTIME)
@@ -33,7 +34,7 @@ annotation class RootOnly
 annotation class RequiresExtension(vararg val extensions: KClass<*>)
 
 /** Search the logical node tree. A [Scene] is a separate owner, not the parent of its roots. */
-enum class ComponentSearch { SELF, PARENT, ANCESTORS, SELF_AND_ANCESTORS }
+enum class ComponentSearch { SELF, PARENT, ANCESTORS, SELF_AND_ANCESTORS, SCOPE }
 
 enum class ComponentMatch { ALL, ANY }
 
@@ -88,17 +89,17 @@ data class ComponentRules(
 ) {
     val isUnique: Boolean get() = !allowMultiple
 
-    fun matchesHostType(hostType: Class<*>): Boolean =
-        extensions.all { it.java.isAssignableFrom(hostType) }
-
     fun acceptsOwner(candidate: ComponentOwner): Boolean {
         if (!ownerTypes.all { candidate.extensionOrNull(it) != null }) return false
         if (rootOnly && (candidate !is SceneObject || candidate.parent != null)) return false
-        return acceptsExtensions(candidate.scene)
+        val scope = (candidate as? SceneObject)?.scope
+        return acceptsExtensions(candidate.scene, scope) ||
+            scope != null && candidate.scene.extensionOrNull<ComponentLoad>() != null
     }
 
-    internal fun acceptsExtensions(scene: Scene): Boolean =
-        !scene.context.enforcesExtensions || extensions.all { scene.extensionOrNull(it) != null }
+    internal fun acceptsExtensions(scene: Scene, scope: SceneScope?): Boolean =
+        if (scope != null) extensions.all { scope.extensionOrNull(it) != null }
+        else !scene.context.enforcesExtensions || extensions.all { scene.extensionOrNull(it) != null }
 
     fun acceptsPrefabOwner(candidate: SceneObject?): Boolean {
         if (!ownerTypes.all { it.java.isAssignableFrom(SceneObject::class.java) }) return false

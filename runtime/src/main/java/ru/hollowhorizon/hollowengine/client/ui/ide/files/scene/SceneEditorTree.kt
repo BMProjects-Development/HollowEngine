@@ -63,15 +63,8 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
                 null -> state.clearSelection()
                 SceneRootId -> state.selectNode(null)
                 else -> {
-                    val viewOwner = nodesByKey[id]?.takeIf { id.endsWith("/view-source") }
-                    val view = viewOwner?.componentOfType<UiSceneView>(true)
                     val comp = componentsByKey[id]
-                    if (viewOwner != null && view != null) {
-                        state.selectNode(viewOwner.address)
-                        val asset = view.source?.location
-                        if (asset == null) viewSourceItems(state, viewOwner, view).first().onClick()
-                        else IdeInspectorHost.openAsset(asset)
-                    } else if (comp != null) {
+                    if (comp != null) {
                         val (owner, compId) = comp
                         state.selectComponent(owner.address, compId)
                     } else {
@@ -90,25 +83,20 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
             when (id) {
                 null, SceneRootId -> nodeMenu(state, document.root)
                 else -> {
-                    val viewOwner = nodesByKey[id]?.takeIf { id.endsWith("/view-source") }
-                    val view = viewOwner?.componentOfType<UiSceneView>(true)
                     val comp = componentsByKey[id]
-                    if (viewOwner != null && view != null) viewSourceItems(state, viewOwner, view)
-                    else if (comp != null) componentMenu(state, comp.first, comp.second)
+                    if (comp != null) componentMenu(state, comp.first, comp.second)
                     else nodesByKey[id]?.let { nodeMenu(state, it) }.orEmpty()
                 }
             }
         },
         onKey = { input -> handleKey(state, input.key, input.modifiers, input.repeat) },
         onMove = { dragged, destination ->
-            if (dragged.endsWith("/view-source")) return@SceneTarget false
             val draggedNode = nodesByKey[dragged] ?: return@SceneTarget false
             val targetNode =
                 if (destination == SceneRootId) document.root else nodesByKey[destination] ?: return@SceneTarget false
             moveNode(state, draggedNode, targetNode)
         },
         canMove = { dragged, destination ->
-            if (dragged.endsWith("/view-source")) return@SceneTarget false
             val draggedNode = nodesByKey[dragged] ?: return@SceneTarget false
             val targetNode =
                 if (destination == SceneRootId) document.root else nodesByKey[destination] ?: return@SceneTarget false
@@ -131,10 +119,8 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
         },
         addMenu = {
             val selected = state.selectedAddress?.let(state.vfxDocument::node) ?: document.root
-            val widget = selected.componentOfType<UiWidget>(true)
             if (ComponentHierarchy.childProblem(selected) != null) {
-                val siblings = selected.parent?.let { addNodeItems(state, it) }.orEmpty()
-                if (widget is UiSceneView) viewSourceItems(state, selected, widget) + siblings else siblings
+                selected.parent?.let { addNodeItems(state, it) }.orEmpty()
             } else addNodeItems(state, selected)
         },
     )
@@ -151,7 +137,7 @@ internal fun visibleTreeComponents(node: SceneObject, isRoot: Boolean): List<Map
 }
 
 private fun hasVisibleTreeChildren(node: SceneObject, isRoot: Boolean): Boolean =
-    node.componentOfType<UiSceneView>(true) != null || visibleTreeComponents(node, isRoot).isNotEmpty() || node.children.isNotEmpty()
+    visibleTreeComponents(node, isRoot).isNotEmpty() || node.children.isNotEmpty()
 
 private fun MutableList<UiTreeItem<Any?>>.appendTreeNode(
     node: SceneObject,
@@ -163,16 +149,6 @@ private fun MutableList<UiTreeItem<Any?>>.appendTreeNode(
     componentsByKey: MutableMap<String, Pair<SceneObject, UUID>>,
 ) {
     val nodeKey = if (isRoot) SceneRootId else node.address.keyString()
-    node.componentOfType<UiSceneView>(true)?.let { view ->
-        val source = view.source?.location
-        val id = "$nodeKey/view-source"
-        nodesByKey[id] = node
-        add(UiTreeItem(
-            id = id, label = source?.substringAfterLast('/') ?: surfaceText("view_asset"),
-            icon = if (source == null) PartIcons.ADD else PartIcons.NODE,
-            depth = depth, payload = null, selected = false,
-        ))
-    }
     for ((componentId, value) in visibleTreeComponents(node, isRoot)) {
         val compKey = "$nodeKey/$componentId"
         componentsByKey[compKey] = node to componentId
@@ -231,10 +207,6 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
     val isRoot = node === document.root
     val address = if (isRoot) null else node.address
 
-    node.componentOfType<UiSceneView>(true)?.let {
-        addAll(viewSourceItems(state, node, it))
-        return@buildList
-    }
     val path = ComponentPath.of(node)
     if (path.childProblem() != null) return@buildList
     if (isRoot && path.canCreateChild(UiSurface::class.java)) {
@@ -268,21 +240,24 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
                 }
                 insertBranch(state, node, prefab.insertion(node, key))
             }
-        attachments.add(UiDropdownItem(surfaceText("surface"), mark = UiMenuParts.icon(componentIcon(UiSurface())), children = listOf(
-            preset("panel", componentIcon(UiPanel())) {
+        val surfaces = buildList {
+            add(preset("panel", componentIcon(UiPanel())) {
                 attach(UiSurface(SurfaceResolution(640, 360)))
                 attach(UiPanel())
-            },
-            preset("hud", componentIcon(ScreenProjection())) {
-                attach(UiSurface())
-                attach(ScreenProjection())
-            },
-            preset("marker", componentIcon(UiMarker())) {
-                attach(UiSurface(SurfaceResolution(128, 64)))
-                attach(ScreenProjection(audience = SurfaceAudience.Spatial))
-                attach(UiMarker())
-            },
-        )))
+            })
+            if (path.canCreateChild(ScreenProjection::class.java)) {
+                add(preset("hud", componentIcon(ScreenProjection())) {
+                    attach(UiSurface())
+                    attach(ScreenProjection())
+                })
+                add(preset("marker", componentIcon(UiMarker())) {
+                    attach(UiSurface(SurfaceResolution(128, 64)))
+                    attach(ScreenProjection(audience = SurfaceAudience.Spatial))
+                    attach(UiMarker())
+                })
+            }
+        }
+        attachments.add(UiDropdownItem(surfaceText("surface"), mark = UiMenuParts.icon(componentIcon(UiSurface())), children = surfaces))
     } else if (node.isUiNode()) {
         val widgets = ComponentRegistry.map { it.value }.filter {
             UiWidget::class.java.isAssignableFrom(it.type.java) && path.canCreateChild(it.type.java)
@@ -455,9 +430,6 @@ internal fun removeNode(state: SceneEditorState, node: SceneObject): Boolean {
 }
 
 private fun canMoveNode(node: SceneObject, targetParent: SceneObject): Boolean {
-    if (targetParent.hasEnabledComponent<UiSceneView>()) {
-        return node.sceneSource != null && !node.isUiNode() && !targetParent.isInBranch(node)
-    }
     if (node.isImported || node.parent == null || node.parent === targetParent) return false
     if (generateSequence(targetParent) { it.parent }.any { it === node }) return false
     return targetParent.children.none { it.name == node.name } && ComponentHierarchy.placementProblem(node, targetParent) == null
@@ -465,10 +437,6 @@ private fun canMoveNode(node: SceneObject, targetParent: SceneObject): Boolean {
 
 private fun moveNode(state: SceneEditorState, node: SceneObject, targetParent: SceneObject): Boolean {
     if (!canMoveNode(node, targetParent)) return false
-    targetParent.componentOfType<UiSceneView>()?.let { view ->
-        setViewSource(state, targetParent, view, node.sceneSource?.location)
-        return true
-    }
     val parentAddress = node.parent?.address ?: return false
     val address = node.address
     val nextAddress = targetParent.address.child(node.name)

@@ -136,9 +136,7 @@ class GizmoGeometry(private val projector: GizmoProjector) {
 
     /** The three axes [orientation] gives an object turned by [rotation], or null while the camera is unknown. */
     fun axes(orientation: GizmoOrientation, rotation: QuatF): Triple<Vec3f, Vec3f, Vec3f>? = when (orientation) {
-        GizmoOrientation.GLOBAL -> projector.axesFrame.let { frame ->
-            Triple(Vec3f.X_AXIS.rotateBy(frame), Vec3f.Y_AXIS.rotateBy(frame), Vec3f.Z_AXIS.rotateBy(frame))
-        }
+        GizmoOrientation.GLOBAL -> Triple(Vec3f.X_AXIS, Vec3f.Y_AXIS, Vec3f.Z_AXIS)
 
         GizmoOrientation.LOCAL -> Triple(
             Vec3f.X_AXIS.rotateBy(rotation),

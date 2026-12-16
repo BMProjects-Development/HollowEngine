@@ -303,7 +303,7 @@ private inline fun <T : Any> SceneObject.inherited(
     return result
 }
 
-private val IDENTITY_TRANSFORM = TrsTransformF()
+internal val IDENTITY_TRANSFORM = TrsTransformF()
 
 internal val SceneObject.defaultEnabled: Boolean
     get() = inherited { it.switches } ?: true

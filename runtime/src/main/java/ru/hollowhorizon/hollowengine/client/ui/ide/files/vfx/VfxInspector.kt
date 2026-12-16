@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
 import androidx.compose.runtime.*
+import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.client.ui.widgets.TextFieldState
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.CollapsibleSection
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ToggleRow
@@ -70,7 +72,13 @@ internal fun NodeHead(
     onEnabled: (Boolean) -> Unit,
     onRename: (String) -> Unit,
 ) {
-    var draft by remember(fieldKey, name) { mutableStateOf(name) }
+    val draft = remember(fieldKey, name) { TextFieldState(initialText = name) }
+    fun finish(commit: Boolean) {
+        if (draft.text == name || !canRename) return
+        val next = draft.text.trim()
+        draft.setText(name)
+        if (commit && next.isNotEmpty() && next != name) onRename(next)
+    }
     Row(tags = listOf("vfx-node-head")) {
         if (icon != null) {
             Image(icon, tags = listOf("insp-icon"))
@@ -83,17 +91,22 @@ internal fun NodeHead(
             onCheckedChange = onEnabled,
         )
         TextField(
-            value = draft,
+            state = draft,
             readOnly = !canRename,
             id = "scene-node-name-$fieldKey",
             fontSize = 9f,
             placeholder = vfxText("name"),
             tags = listOf("insp-input", "insp-inline-input"),
-            modifier = Modifier.size(0.px, 22.px).grow(1f),
-            onChange = { typed ->
-                draft = typed
-                onRename(typed)
-            },
+            modifier = Modifier.size(0.px, 22.px).grow(1f)
+                .onUnfocus { finish(true) }
+                .onKeyInput { input ->
+                    when (input.key) {
+                        GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> finish(true)
+                        GLFW.GLFW_KEY_ESCAPE -> finish(false)
+                        else -> return@onKeyInput
+                    }
+                    input.consume()
+                },
         )
         if (!subtitle.isNullOrBlank()) {
             Text(subtitle, tags = listOf("insp-subtitle"))

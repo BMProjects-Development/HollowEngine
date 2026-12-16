@@ -9,6 +9,9 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     var defaults: MutableMap<UUID, ComponentDefinition>? = null
     var removedDefaults: MutableSet<UUID>? = null
     private val entries = linkedMapOf<UUID, ComponentEntry>()
+    var childScope: SceneScope? = null
+        private set
+
     private var localIds: MutableSet<UUID>? = null
     private var snapshot: Map<UUID, Any>? = null
     val components: Map<UUID, Any>
@@ -49,6 +52,11 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     val isolatesChildrenWhenActive: Boolean
         get() = entries.values.any { it.enabled && (it.data as? TemplateChildrenOwner)?.isolatesChildren == true }
 
+    private fun publishScope(next: SceneScope?, failures: SceneFailures) {
+        childScope = next
+        if (owner is SceneObject) owner.refreshChildScopes(failures)
+    }
+
     private fun updateTemplateIsolation(wasIsolated: Boolean, failures: SceneFailures) {
         if (owner is SceneObject && wasIsolated != isolatesChildren) {
             owner.refreshChildrenActivity(failures)
@@ -56,12 +64,12 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     }
 
     private fun updateScope(value: Any, failures: SceneFailures) {
-        if (!owner.scene.context.runsLifecycles) return
+        if (!owner.scene.context.runsLifecycles && value !is SceneScope) return
         val dependencies = owner.scene.dependencies
         val recursive = owner is SceneObject && dependencies.affectsChildren(value.javaClass)
         if (!recursive && !dependencies.affectsOwner(value.javaClass)) return
         val batch = owner.scene.extensionOrNull<ComponentLoad>()
-        if (batch != null) batch.scopeChanged(owner, recursive)
+        if (batch != null && owner.scene.context.runsLifecycles) batch.scopeChanged(owner, recursive)
         else owner.refreshComponentScope(failures, recursive)
     }
 
@@ -108,6 +116,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             }
             val authored = !local && defaults?.containsKey(id) != true
             changed(id, ComponentChange.Added, authored)
+            if (value is SceneScope) publishScope(value, failures)
             if (!entry.waitingForLoad && failures.capture { entry.attach() }) entry.refresh(owner.isActive, failures)
             updateScope(value, failures)
             updateTemplateIsolation(wasIsolated, failures)
@@ -118,6 +127,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
                 entries.remove(id)
                 localIds?.remove(id)
                 changed(id, ComponentChange.Removed, authored)
+                if (value is SceneScope) publishScope(null, failures)
                 entry.finish(failures)
                 updateScope(value, failures)
                 updateTemplateIsolation(isolatedOnRollback, failures)
@@ -145,8 +155,10 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             val failures = SceneFailures()
             entry.replaceUnbound(promoteForSide(value), failures)
             changed(id, ComponentChange.Replaced, replicate)
+            if (value is SceneScope) publishScope(entry.data as SceneScope, failures)
             if (!failures.capture { entry.attach() }) entry.enabled = false
             entry.refresh(owner.isActive, failures)
+            updateScope(value, failures)
             updateTemplateIsolation(wasIsolated, failures)
             failures.throwIfAny()
         }
@@ -205,6 +217,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         val wasIsolated = isolatesChildren
         val existing = entries.remove(id) ?: return false
         changed(id, ComponentChange.Removed, localIds?.remove(id) != true)
+        if (existing.data is SceneScope) publishScope(null, failures)
         existing.finish(failures)
         updateScope(existing.data, failures)
         updateTemplateIsolation(wasIsolated, failures)
@@ -224,6 +237,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     fun finish(failures: SceneFailures) {
         entries.values.toList().asReversed().forEach { entry -> entry.finish(failures) }
         entries.clear()
+        childScope = null
         localIds = null
         defaults = null
         removedDefaults = null

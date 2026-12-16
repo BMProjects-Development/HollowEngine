@@ -10,8 +10,6 @@ import ru.hollowhorizon.hollowengine.client.ui.scene.ClientUiSceneView
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidgets
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -20,7 +18,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 interface UiCompatible
 
 /** A scene node may supply one widget. Only containers accept child widgets. */
-@RequiresComponent(UiSurface::class, search = ComponentSearch.ANCESTORS)
+@RequiresComponent(UiSurface::class, search = ComponentSearch.SCOPE)
 @RequiresComponent(UiSurface::class, UiContainer::class, search = ComponentSearch.PARENT, match = ComponentMatch.ANY)
 @ExcludesComponent(UiWidget::class)
 @AllowsChildren
@@ -60,17 +58,17 @@ class UiColumn : UiContainer()
 @EditorIcon("hollowengine:textures/gui/icons/auto_scroll.svg")
 class UiInlineFlow : UiContainer()
 
-/** A leaf showing a model or prefab through a perspective camera looking down -Z. */
+internal const val SCENE_VIEW_ID = "hollowengine:ui/scene_view"
+
+/** A layout leaf whose children use a local 3D camera looking down -Z. */
+@AllowsChildren(Component::class)
 @Registerable
 @Syncable
-@SerialName("hollowengine:ui/scene_view")
+@SerialName(SCENE_VIEW_ID)
 @Runtime(ClientUiSceneView::class, LogicalSide.CLIENT)
 @EditorCategory("hollowengine.gui.component_categories.embedded")
 @EditorIcon("hollowengine:textures/gui/icons/file_model.svg")
 open class UiSceneView(
-    @EditorWidget(EditorWidgets.SCENE_SOURCE)
-    @EditorNotAnimated
-    var source: SceneSource? = null,
     var fov: Float = 50f,
     var transparent: Boolean = true,
     var cameraPosition: Vec3f = Vec3f.ZERO,
@@ -78,7 +76,7 @@ open class UiSceneView(
     /** Frame the asset bounds and apply camera offsets relative to their center. */
     @EditorNotAnimated
     var autoFrame: Boolean = false,
-) : UiWidget()
+) : UiWidget(), LocalSceneScope
 
 @Registerable
 @Syncable

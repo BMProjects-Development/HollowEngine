@@ -143,7 +143,7 @@ private fun WidgetContent(node: PresentedNode) {
 internal class SceneViewportContent(private val instance: ClientUiSceneView?, private val view: UiSceneView) {
     @Composable
     fun Content(id: String, tags: List<String>, modifier: Modifier) {
-        if (instance == null || view.source?.location.isNullOrBlank()) {
+        if (instance == null) {
             Box(id, tags, modifier)
             return
         }

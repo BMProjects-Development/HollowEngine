@@ -10,10 +10,14 @@ internal class ComponentPath private constructor(
     val parent: ComponentPath?,
     val members: List<Member>,
 ) {
-    class Member(val type: Class<*>, val enabled: Boolean, val id: UUID? = null) {
+    class Member(val type: Class<*>, val enabled: Boolean, val id: UUID? = null, val scope: SceneScope? = null) {
         var checking = false
         var available = false
     }
+
+    private val boundary = members.firstOrNull { SceneScope::class.java.isAssignableFrom(it.type) }
+    private val enclosing: ComponentPath? = parent?.let { if (it.boundary != null) it else it.enclosing }
+    val scope: SceneScope? get() = enclosing?.boundary?.scope
 
     fun childProblem(type: Class<*>? = null): String? {
         if (type != null && ComponentRules.of(type).rootOnly) return "${type.simpleName} requires a root node"
@@ -25,6 +29,7 @@ internal class ComponentPath private constructor(
                 if (type != null && allowed.none { it.java.isAssignableFrom(type) })
                     return "${member.type.simpleName} does not allow ${type.simpleName} in its descendants"
             }
+            if (current.boundary != null) break
             current = current.parent
         }
         return null
@@ -33,7 +38,8 @@ internal class ComponentPath private constructor(
     /** Preview a new child with one initial component, without creating an object or running its lifecycle. */
     fun canCreateChild(type: Class<*>): Boolean {
         val rules = ComponentRules.of(type)
-        if (!rules.acceptsPrefabOwner(null) || !rules.acceptsExtensions(scene) || childProblem(type) != null) return false
+        if (!rules.acceptsPrefabOwner(null) || !rules.acceptsExtensions(scene, boundary?.scope ?: scope) ||
+            childProblem(type) != null) return false
         val candidate = Member(type, true)
         return ComponentPath(scene, this, listOf(candidate)).violation(candidate) == null
     }
@@ -42,6 +48,10 @@ internal class ComponentPath private constructor(
     fun available(member: Member): Boolean {
         if (member.available) return true
         if (!member.enabled || member.checking || parent?.childProblem(member.type) != null) return false
+        if (!ComponentRules.of(member.type).acceptsExtensions(scene, scope)) return false
+        var host = enclosing
+        while (host?.boundary?.scope is TemplateChildrenOwner) host = host.enclosing
+        if (host != null && !host.available(checkNotNull(host.boundary))) return false
         member.checking = true
         member.available = violation(member, active = true) == null
         member.checking = false
@@ -52,6 +62,11 @@ internal class ComponentPath private constructor(
         val enabledOnly = active && !rule.excluded
         fun found(type: Class<*>): Boolean {
             var current = when (rule.search) {
+                ComponentSearch.SCOPE -> {
+                    val host = enclosing ?: return false
+                    val provider = host.boundary ?: return false
+                    return type.isAssignableFrom(provider.type) && (!enabledOnly || host.available(provider))
+                }
                 ComponentSearch.SELF, ComponentSearch.SELF_AND_ANCESTORS -> this
                 ComponentSearch.PARENT, ComponentSearch.ANCESTORS -> parent
             }
@@ -87,12 +102,14 @@ internal class ComponentPath private constructor(
             parent: ComponentPath? = (owner as? SceneObject)?.parent?.let { of(it) },
             omit: UUID? = null,
             add: Class<*>? = null,
+            scope: SceneScope? = null,
         ): ComponentPath {
             val members = buildList {
                 for ((id, value) in owner.components) {
-                    if (value is Component && id != omit) add(Member(value.javaClass, owner.componentEnabled(id), id))
+                    if (value is Component && id != omit)
+                        add(Member(value.javaClass, owner.componentEnabled(id), id, value as? SceneScope))
                 }
-                if (add != null) add(Member(add, true))
+                if (add != null) add(Member(add, true, scope = scope))
             }
             val inherited = parent ?: UiHierarchy.previewParent(owner, members)?.let {
                 ComponentPath(owner.scene, null, listOf(Member(it, true)))
@@ -109,15 +126,19 @@ internal class ComponentDependencies {
 
     var hasChildRestrictions = false
         private set
+    var hasConstraints = false
+        private set
 
     private val providers = mutableMapOf<Class<*>, Set<Class<*>>>()
 
     fun observe(type: Class<*>) {
+        if (type == ChildOf::class.java) hasConstraints = true
         val rules = ComponentRules.of(type)
-        if (type in providers || (rules.conditions.isEmpty() && rules.allowedChildren == null)) return
+        val boundary = SceneScope::class.java.isAssignableFrom(type)
+        if (type in providers || (rules.conditions.isEmpty() && rules.allowedChildren == null && !boundary)) return
         providers[type] = rules.conditions.filterNot { it.excluded }
             .flatMapTo(mutableSetOf()) { rule -> rule.components.map { it.java } }
-        if (rules.allowedChildren != null) hasChildRestrictions = true
+        if (rules.allowedChildren != null || boundary) hasChildRestrictions = true
         for (rule in rules.conditions) for (component in rule.components) {
             if (rule.search != ComponentSearch.SELF) inherited.add(component.java)
             if (rule.search == ComponentSearch.SELF || rule.search == ComponentSearch.SELF_AND_ANCESTORS)
@@ -132,7 +153,8 @@ internal class ComponentDependencies {
     }
 
     fun affectsOwner(type: Class<*>) = local.any { it.isAssignableFrom(type) }
-    fun affectsChildren(type: Class<*>) = inherited.any { it.isAssignableFrom(type) } || ComponentRules.of(type).allowedChildren != null
+    fun affectsChildren(type: Class<*>) = SceneScope::class.java.isAssignableFrom(type) ||
+        inherited.any { it.isAssignableFrom(type) } || ComponentRules.of(type).allowedChildren != null
 }
 
 internal object ComponentHierarchy {
@@ -146,7 +168,8 @@ internal object ComponentHierarchy {
         if (value !is Component) return false
         val rules = ComponentRules.of(value.javaClass)
         if (owner is SceneObject && rules.allowedChildren?.isEmpty() == true && owner.children.isNotEmpty()) return false
-        if (rules.conditions.isEmpty() && !owner.scene.dependencies.hasChildRestrictions) return true
+        if (rules.conditions.isEmpty() && !owner.scene.dependencies.hasChildRestrictions)
+            return rules.acceptsExtensions(owner.scene, null)
         val path = ComponentPath.of(owner)
         val member = path.members.firstOrNull { it.id == value.componentId } ?: return false
         return path.available(member)
@@ -160,7 +183,7 @@ internal object ComponentHierarchy {
         val source = if (node?.sceneSource?.isModelAsset == true) ModelArmature::class.java else null
         path.parent?.childProblem(source)?.let { return issue(it) }
         for (member in path.members) {
-            if (owner.scene !== path.scene && !ComponentRules.of(member.type).acceptsExtensions(path.scene))
+            if (!ComponentRules.of(member.type).acceptsExtensions(path.scene, path.scope))
                 return issue("${member.type.simpleName} requires an extension missing from the destination scene")
             path.parent?.childProblem(member.type)?.let { return issue(it) }
             val rule = path.violation(member, editing = if (editing) owner else null) ?: continue
@@ -175,8 +198,11 @@ internal object ComponentHierarchy {
         return null
     }
 
-    fun attachmentProblem(owner: ComponentOwner, type: Class<*>, replacing: UUID? = null): String? {
+    fun attachmentProblem(owner: ComponentOwner, type: Class<*>, replacing: UUID? = null, scope: SceneScope? = null): String? {
         if (!Component::class.java.isAssignableFrom(type)) return null
+        if (SceneScope::class.java.isAssignableFrom(type) &&
+            (owner !is SceneObject || owner.components.any { (id, value) -> id != replacing && value is SceneScope })
+        ) return "Only one scope can be attached to a scene object"
         val rules = ComponentRules.of(type)
         if (rules.isUnique) {
             val canonical = ComponentRegistry.canonicalType(type.kotlin)
@@ -191,8 +217,11 @@ internal object ComponentHierarchy {
         if (!recursive && rules.conditions.isEmpty() && !dependencies.hasChildRestrictions &&
             !dependencies.affectsOwner(type)
         ) return null
-        val path = ComponentPath.of(owner, omit = replacing, add = type)
-        return problem(owner, path, recursive, editing = true)
+        val path = ComponentPath.of(owner, omit = replacing, add = type, scope = scope)
+        problem(owner, path, recursive, editing = true)?.let { return it }
+        if (owner is SceneObject && scope != null && scope !is TemplateChildrenOwner && owner.childScope == null)
+            return SceneConstraintSolver.splitProblem(owner, descendantsOnly = true)
+        return null
     }
 
     fun removalProblem(owner: ComponentOwner, id: UUID): String? {
@@ -203,9 +232,15 @@ internal object ComponentHierarchy {
         return problem(owner, ComponentPath.of(owner, omit = id), recursive, editing = true)
     }
 
-    fun placementProblem(node: SceneObject, parent: SceneObject?): String? =
-        problem(node, ComponentPath.of(node, parent?.let { ComponentPath.of(it) }), true)
-            ?: parent?.let { UiHierarchy.referenceProblem(node, it) }
+    fun placementProblem(node: SceneObject, parent: SceneObject?): String? {
+        val path = ComponentPath.of(node, parent?.let { ComponentPath.of(it) })
+        problem(node, path, true)?.let { return it }
+        val destination = parent?.childScope?.takeUnless { it is TemplateChildrenOwner } ?: parent?.spatialScope
+        if (node.spatialScope !== destination) {
+            SceneConstraintSolver.splitProblem(node, descendantsOnly = false)?.let { return it }
+        }
+        return parent?.let { UiHierarchy.referenceProblem(node, it) }
+    }
 
     fun diagnostics(root: SceneObject): List<PrefabDiagnostic> = buildList {
         fun visit(node: SceneObject, path: ComponentPath) {
