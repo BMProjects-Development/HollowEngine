@@ -1,13 +1,11 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
-import ru.hollowhorizon.hollowengine.client.models.internal.ModelSpace
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.client.ui.px
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.client.ui.UiAlign as Alignment
 
 internal fun SceneObject.isUiNode() = componentOfType<UiWidget>(true) != null || UiHierarchy.surfaceOf(this) != null
@@ -26,10 +24,6 @@ internal fun insertWidget(
         when (widget) {
             is UiText -> widget.text = label
             is UiButton -> widget.label = label
-            is UiSceneView -> {
-                widget.autoFrame = true
-                widget.cameraRotation = Vec3f(0f, ModelSpace.FRONT_CAMERA_YAW, 0f)
-            }
         }
         node.attach(widget)
         if (content != null) node.create("content").setSceneSource(content)

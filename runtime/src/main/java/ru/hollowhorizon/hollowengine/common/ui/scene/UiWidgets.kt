@@ -5,10 +5,10 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelSpace
 import ru.hollowhorizon.hollowengine.client.ui.UiInsets
 import ru.hollowhorizon.hollowengine.client.ui.scene.ClientUiSceneView
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -60,7 +60,7 @@ class UiInlineFlow : UiContainer()
 
 internal const val SCENE_VIEW_ID = "hollowengine:ui/scene_view"
 
-/** A layout leaf whose children use a local 3D camera looking down -Z. */
+/** A layout leaf with a local 3D camera. Zero rotation looks down -Z, the default faces the model. */
 @AllowsChildren(Component::class)
 @Registerable
 @Syncable
@@ -71,12 +71,14 @@ internal const val SCENE_VIEW_ID = "hollowengine:ui/scene_view"
 open class UiSceneView(
     var fov: Float = 50f,
     var transparent: Boolean = true,
-    var cameraPosition: Vec3f = Vec3f.ZERO,
-    var cameraRotation: Vec3f = Vec3f.ZERO,
-    /** Frame the asset bounds and apply camera offsets relative to their center. */
-    @EditorNotAnimated
-    var autoFrame: Boolean = false,
-) : UiWidget(), LocalSceneScope
+    var cameraPosition: Vec3f = DEFAULT_CAMERA_POSITION,
+    var cameraRotation: Vec3f = DEFAULT_CAMERA_ROTATION,
+) : UiWidget(), LocalSceneScope {
+    companion object {
+        internal val DEFAULT_CAMERA_POSITION = Vec3f(0f, 1f, -3f)
+        internal val DEFAULT_CAMERA_ROTATION = Vec3f(0f, ModelSpace.FRONT_CAMERA_YAW, 0f)
+    }
+}
 
 @Registerable
 @Syncable

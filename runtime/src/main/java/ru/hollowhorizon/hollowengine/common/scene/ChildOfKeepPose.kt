@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import ru.hollowhorizon.hollowengine.common.models.modelRestPose
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import java.util.*
 import kotlin.math.abs
@@ -80,7 +82,8 @@ object ChildOfKeepPose {
     fun computeRestRelativeOffset(
         node: SceneObject,
         desiredLocal: TrsTransformF,
-        restTransform: TrsTransformF = node.baseTransformOrNull()
+        restTransform: TrsTransformF = node.modelRestPose()
+            ?: node.scene.poseEngineOrNull?.animatedRestPose(node)
             ?: SceneConstraintSolver.unconstrainedPose(node),
     ): RestRelativePoseOffset {
         val posDelta = Vec3f(

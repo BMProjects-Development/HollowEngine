@@ -152,7 +152,7 @@ internal class SceneViewportContent(private val instance: ClientUiSceneView?, pr
             onDispose { RenderSystem.recordRenderCall { viewport.close() } }
         }
         Box(id, tags, modifier.drawBehind(key = this) {
-            viewport.drawScene(this, local = view) { instance.prepare(view, aspect = viewport.viewportWidth / viewport.viewportHeight) }
+            viewport.drawScene(this, local = view) { instance.prepare(view) }
         })
     }
 }

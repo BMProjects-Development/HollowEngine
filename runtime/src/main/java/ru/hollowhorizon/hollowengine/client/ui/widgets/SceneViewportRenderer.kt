@@ -27,7 +27,6 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.render.canvasPixelSize
 import ru.hollowhorizon.hollowengine.client.ui.render.withOwnRenderTarget
-import ru.hollowhorizon.hollowengine.client.ui.scene.cameraEye
 import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
 import ru.hollowhorizon.hollowengine.common.models.modelSource
@@ -88,8 +87,7 @@ internal class SceneViewportRenderer {
             offscreen.bindWrite(true)
 
             RenderSystem.depthFunc(GL33.GL_LEQUAL)
-            val view = local?.viewMatrix(local.cameraEye(sceneRoot, rect.width / rect.height))
-                ?: viewport.viewMatrix(shake)
+            val view = local?.viewMatrix() ?: viewport.viewMatrix(shake)
             val projection = if (local == null) viewport.perspective(size.first.toFloat(), size.second.toFloat())
             else viewport.perspective(size.first.toFloat(), size.second.toFloat(), local.fov)
             RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN)

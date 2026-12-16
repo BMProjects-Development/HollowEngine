@@ -34,7 +34,8 @@ import kotlin.math.sin
 import kotlin.math.tan
 
 /** Inverse of the camera's local translation and XYZ rotation in degrees. */
-internal fun UiSceneView.viewMatrix(eye: Vec3f = cameraPosition): Matrix4f {
+internal fun UiSceneView.viewMatrix(): Matrix4f {
+    val eye = cameraPosition
     val rotation = eulerRotationXyz(cameraRotation)
     return Matrix4f().rotation(Quaternionf(rotation.x, rotation.y, rotation.z, rotation.w).conjugate())
         .translate(-eye.x, -eye.y, -eye.z)

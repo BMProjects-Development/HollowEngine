@@ -11,7 +11,6 @@
   "scene_view.cameraPosition": "Camera position",
   "scene_view.cameraRotation": "Camera rotation XYZ (deg)",
   "scene_view.fov": "FOV",
-  "scene_view.autoFrame": "Frame automatically",
   "scene_view.transparent": "Transparent background",
   "screen_projection.hiddenLayers": "Hidden HUD elements",
   "screen_projection": "Screen projection",
