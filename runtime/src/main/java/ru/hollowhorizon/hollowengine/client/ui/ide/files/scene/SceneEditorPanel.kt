@@ -14,9 +14,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
-import ru.hollowhorizon.hollowengine.common.scene.PrefabOpEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationBoneGizmoTarget
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.animationText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorStylesheet
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
@@ -34,9 +32,6 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.PrefabDiagnostic
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
-import ru.hollowhorizon.hollowengine.common.ui.scene.UiWidget
-import ru.hollowhorizon.hollowengine.common.scene.componentOfType
 import ru.hollowhorizon.hollowengine.common.scene.spatialScope
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -149,9 +144,12 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
                 if (state.hasLivePreview) {
                     state.playbackPreview.values.let { if (state.preview.data !== it) state.preview.data = it }
                     val delta = state.preview.deltaSinceLastFrame(frameNanos)
-                    state.animations.stepPreview(delta)
+                    state.animations.stepPreview(if (state.gizmo.isBusy) 0f else delta)
                     val sought = state.preview.applyPendingSeek()
-                    if (!sought && activePlaying && delta > 0f) state.preview.advanceBy(delta)
+                    if (!sought) {
+                        if (activePlaying && !state.gizmo.isBusy && delta > 0f) state.preview.advanceBy(delta)
+                        else if (activeSession != null) state.preview.repose()
+                    }
                 }
                 state.ui.update(frameNanos)
             }
@@ -420,34 +418,10 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
     val inViewport = selected?.let(vfxDoc::node)?.spatialScope === state.ui.viewAddress?.let(vfxDoc::node)?.childScope
     val sceneHost = if (inViewport) state.gizmoHost(selected) else null
     val target: () -> GizmoTarget? = {
-        val selectedNode = selected?.let(vfxDoc::node)
-        if (
-            selected == null ||
-            selectedNode == null ||
-            !inViewport || selectedNode === state.root ||
-            selectedNode.componentOfType<UiWidget>(true) != null ||
-            SceneConstraintSolver.hasEffectiveConstraint(selectedNode) ||
-            preview.viewportWidth <= 1f
-        ) {
-            null
-        } else {
+        if (selected == null || !inViewport || preview.viewportWidth <= 1f) null
+        else {
             preview.captureProjector(session.projector)
-            if (activeSession != null && state.animations.document?.readOnly != true) {
-                val relPath = PrefabOpEditor.relativePath(state.root, selectedNode)
-                val nodeAddress = activeSession.addressFor(relPath, selectedNode.name)
-                val drivenByTimeline = activeSession.isRecording ||
-                    activeSession.isBoneAnimated(nodeAddress) ||
-                    activeSession.hasHeldBone(nodeAddress)
-                if (drivenByTimeline) {
-                    preview.previewRoot?.resolveRelative(relPath)?.let {
-                        AnimationBoneGizmoTarget(activeSession, it, nodeAddress)
-                    }
-                } else {
-                    SceneObjectGizmoTarget(prefabDoc, selectedNode)
-                }
-            } else {
-                SceneObjectGizmoTarget(prefabDoc, selectedNode)
-            }
+            state.gizmoTarget(selected)
         }
     }
 

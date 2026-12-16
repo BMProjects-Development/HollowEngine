@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
+import org.joml.Matrix4d
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
@@ -18,6 +19,9 @@ import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.utils.math.deg
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import kotlin.test.*
 
@@ -196,6 +200,60 @@ class VfxSceneHierarchyTest {
             runtime.update(0.1f)
             assertEquals(9f, emitter.worldMatrix.m03, 1e-4f)
             assertEquals(2f, emitter.worldMatrix.m13, 1e-4f)
+        }
+    }
+
+    @Test
+    fun `turning an entity moves the nozzle but leaves world particles at their previous position`() {
+        Scene(ClientSceneContext()).use { scene ->
+            val node = scene.create("emitter")
+            node.localTransform.translate(1f, 0f, 0f)
+            node.addComponent<VfxEmitterSpec> {
+                emission = VfxEmission(rate = VfxValue.ZERO, burst = 1)
+                spawn = VfxSpawn(speed = VfxValue.ZERO)
+            }
+            val runtime = assertNotNull(scene.vfxEffects)
+            val emitter = assertNotNull(node.vfxEmitter())
+            runtime.orient(Matrix4d().rotationY(Math.PI / 2))
+            runtime.update(0.01f)
+            assertEquals(1, emitter.particles.count)
+            assertEquals(-1f, emitter.particles.positionZ[0], 0.0001f)
+            assertEquals(1f, emitter.toEffectSpace(0, MutableVec3f()).x, 0.0001f)
+            runtime.orient(Matrix4d())
+            runtime.repose()
+            assertEquals(1f, emitter.position.x, 0.0001f)
+            assertEquals(-1f, emitter.toEffectSpace(0, MutableVec3f()).z, 0.0001f)
+        }
+    }
+
+    @Test
+    fun `world emission can stay upright while the attachment point turns with the hand`() {
+        Scene(ClientSceneContext()).use { scene ->
+            val hand = scene.create("hand")
+            hand.localTransform.rotate(90f.deg, Vec3f.Z_AXIS)
+            val node = hand.create("flame")
+            node.localTransform.translate(1f, 0f, 0f)
+            val spec = node.addComponent<VfxEmitterSpec> {
+                space = VfxSimulationSpace.WORLD
+                emission = VfxEmission(rate = VfxValue.ZERO, burst = 1)
+            }
+            val runtime = assertNotNull(scene.vfxEffects)
+            val emitter = assertNotNull(node.vfxEmitter())
+            runtime.update(0.01f)
+            assertEquals(-1f, emitter.particles.velocityX[0], 0.0001f)
+            spec.inheritRotation = false
+            runtime.restart()
+            runtime.update(0.01f)
+            assertEquals(0f, emitter.position.x, 0.0001f)
+            assertEquals(1f, emitter.position.y, 0.0001f)
+            assertEquals(0f, emitter.particles.velocityX[0], 0.0001f)
+            assertEquals(1f, emitter.particles.velocityY[0], 0.0001f)
+            node.localTransform.rotate(-90f.deg, Vec3f.Z_AXIS)
+            runtime.repose()
+            runtime.repose()
+            assertEquals(1f, emitter.worldMatrix.m13, 0.0001f)
+            assertEquals(1f, emitter.worldMatrix.m01, 0.0001f)
+            assertEquals(1f, emitter.particles.velocityY[0], 0.0001f)
         }
     }
 

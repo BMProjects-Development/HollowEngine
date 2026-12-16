@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.editor
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxDrivenValue
+import ru.hollowhorizon.hollowengine.client.vfx.VfxSpace
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
@@ -29,7 +30,8 @@ internal object VfxEmitterGizmoProvider : ComponentGizmoProvider<VfxEmitterSpec>
         componentId: UUID,
         component: VfxEmitterSpec,
     ) {
-        val nodeMatrix = MutableMat4f().set(host.sceneToWorld).mul(node.worldTransform)
+        val nodeMatrix = MutableMat4f()
+        VfxSpace.extractScenePose(host.poseOf(node), component, nodeMatrix, host.sceneToWorld)
         val driven = host as? VfxDrivenLookup
 
         fun current(fieldPath: String, channel: Int, value: VfxValue, fallback: Float): Float {

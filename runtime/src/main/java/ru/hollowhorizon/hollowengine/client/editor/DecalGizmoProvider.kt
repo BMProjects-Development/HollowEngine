@@ -29,7 +29,7 @@ internal object DecalGizmoProvider : ComponentGizmoProvider<Decal> {
         componentId: UUID,
         component: Decal,
     ) {
-        val nodeMatrix = MutableMat4f().set(host.sceneToWorld).mul(node.worldTransform)
+        val nodeMatrix = MutableMat4f().set(host.sceneToWorld).mul(host.poseOf(node).worldTransform)
         val placement = nodeMatrix.asMatrix4f()
         val ground = if (host.sceneToWorld === Mat4f.IDENTITY) DecalGround.floor() else DecalGround.world(Vec3.ZERO)
         val extent = DecalExtents.of(component, placement, ground)

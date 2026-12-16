@@ -81,6 +81,8 @@
   "space_local": "Local",
   "space_world": "World",
   "inherit_rotation": "Follow rotation",
+  "inherit_parent_rotation": "Inherit parent rotation",
+  "inherit_parent_rotation_hint": "When off, the emitter follows its parent's position and keeps its own rotation relative to the world axes. This lets a flame point upward as a hand turns. Existing particles move independently.",
   "inherit_scale": "Follow scale",
 
   "shape_point": "Point",
