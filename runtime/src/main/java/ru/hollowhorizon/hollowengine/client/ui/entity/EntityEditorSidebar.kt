@@ -5,6 +5,7 @@ package ru.hollowhorizon.hollowengine.client.ui.entity
 import androidx.compose.runtime.*
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.JsonObject
+import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextFieldMode
@@ -145,7 +146,6 @@ private fun ComponentCard(session: EntityEditorSession, entry: ComponentEntry, q
     var expanded by remember(entryKey) { mutableStateOf(false) }
     var draft by remember(entryKey) { mutableStateOf<JsonObject?>(null) }
 
-    val document = draft ?: entry.json ?: return
     val name = ComponentLabels.componentName(entry.id, descriptor)
     val icon = ComponentLabels.componentIcon(descriptor) ?: EntityEditorIcons.COMPONENT
     val nameMatches = query.isBlank() || name.contains(query, ignoreCase = true) || entry.id.toString()
@@ -197,19 +197,17 @@ private fun ComponentCard(session: EntityEditorSession, entry: ComponentEntry, q
         ComponentLabels.componentDescription(descriptor)?.let { Text(it, tags = listOf("insp-hint")) }
 
         val extras = ComponentEditors.of(entry.id)
-        val scope = remember(entryKey, document) { ComponentEditorScope(entry, document, apply) }
+        val scope = ComponentEditorScope(entry, draft, { session.update(entry, it) }, apply)
 
         Column(tags = listOf("ee-card-body")) {
             if (extras != null && extras.before) extras.content(scope)
             if (extras == null || !extras.replacesFields) {
-                AutoFields(
-                    owner = entry.id,
-                    descriptor = descriptor,
-                    value = document,
-                    path = "/$entryKey",
-                    query = if (nameMatches) "" else query,
-                    onChange = apply,
-                )
+                val filter = if (nameMatches) "" else query
+                if (entry.value is GeneratedAccess && draft == null) {
+                    AutoFields(entry.id, descriptor, entry.value, "/$entryKey", query = filter, onChange = scope::change)
+                } else {
+                    AutoFields(entry.id, descriptor, scope.json, "/$entryKey", query = filter, onChange = apply)
+                }
             }
             if (extras != null && !extras.before) extras.content(scope)
         }

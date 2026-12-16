@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.docking
 
 import androidx.compose.runtime.compositionLocalOf
 import ru.hollowhorizon.hollowengine.client.ui.Modifier
+import ru.hollowhorizon.hollowengine.client.utils.lang
 
 data class DockItem(
     val id: String,
@@ -13,7 +14,10 @@ data class DockItem(
     val dirty: Boolean = false,
     val pinnable: Boolean = false,
     val titleInToolbar: Boolean = false,
-)
+    val titleOverride: (() -> String?)? = null,
+) {
+    val displayTitle: String get() = (titleOverride?.invoke() ?: title).lang
+}
 
 /** Which edge of the dock space a pinned item's stripe button sits on. */
 enum class DockSide {

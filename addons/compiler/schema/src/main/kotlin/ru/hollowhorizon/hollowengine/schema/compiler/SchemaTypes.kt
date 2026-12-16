@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.schema.compiler
 
 internal val fieldCopies = mapOf(
     "ru.hollowhorizon.hollowengine.common.utils.math.Vec3f" to "copySchemaVec3f",
+    "ru.hollowhorizon.hollowengine.common.utils.math.Vec3d" to "copySchemaVec3d",
     "ru.hollowhorizon.hollowengine.common.utils.math.QuatF" to "copySchemaQuatF",
     "ru.hollowhorizon.hollowengine.common.utils.Color" to "copySchemaColor",
     "net.minecraft.core.BlockPos" to "copySchemaBlockPos",

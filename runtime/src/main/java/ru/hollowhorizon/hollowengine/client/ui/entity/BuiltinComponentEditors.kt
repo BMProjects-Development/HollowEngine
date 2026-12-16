@@ -53,7 +53,7 @@ private fun BodyExtras(scope: ComponentEditorScope) {
         label = "${EntityEditorComponentLang.fitBody}  ${formatSize(fit.first)} × ${formatSize(fit.second)}",
         modifier = Modifier.size(100.percent, 24.px).tooltipOnHover(EntityEditorComponentLang.fitBodyHint),
     ) {
-        ComponentJson.encode(body.edited { width = fit.first; height = fit.second })?.let(scope::replace)
+        scope.change(body.edited { width = fit.first; height = fit.second })
     }
 }
 
@@ -91,7 +91,7 @@ private fun AnimatorExtras(scope: ComponentEditorScope) {
                         )
                     )
                 }
-                ComponentJson.encode(next)?.let(scope::replace)
+                scope.change(next)
             }
         }
     }

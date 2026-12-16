@@ -476,6 +476,10 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
         }.input(hoverable = true, draggable = true).cursor(UiCursorShape.HAND).focus().onKeyInput { input ->
             if (input.repeat) return@onKeyInput
             val idle = !session.isBusy
+            if (idle && state.branchShortcut(input.key, input.modifiers, input.repeat)) {
+                input.consume()
+                return@onKeyInput
+            }
             if (idle && activeSession != null && HollowKeys.INSERT_KEY.matches(input)) {
                 state.keyMenu = state.pointerMenuRect(currentPointer)
                 input.consume()

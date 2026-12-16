@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import androidx.compose.runtime.*
+import kotlinx.serialization.descriptors.elementNames
 import ru.hollowhorizon.hollowengine.client.ui.entity.ComponentEditors
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationComponentKey
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.LocalVfxDriven
@@ -22,20 +23,13 @@ class SceneComponentScope<T : Component> internal constructor(
     fun beginGesture() = state.beginGesture()
     fun endGesture() = state.endGesture()
 
-    private val document by lazy(LazyThreadSafetyMode.NONE) { ComponentJson.encode(current) }
-
     /** Generate only the requested portion of the default inspector. */
     @Composable
     fun Fields(exclude: Set<String> = emptySet(), only: Set<String>? = null) {
-        val codec = ComponentJson.serializerOf(current) ?: return
-        val data = document ?: return
-        val hidden = if (only == null) exclude else exclude + (data.keys - only)
-        AutoFields(ComponentJson.idOf(current), codec.descriptor, data, "/$id", excluded = hidden) {
-            ComponentJson.decode(codec, it)?.let { value ->
-                @Suppress("UNCHECKED_CAST")
-                change(value as T)
-            }
-        }
+        val type = ComponentRegistry.ofOrNull(current::class) ?: return
+        val descriptor = type.codec.descriptor
+        val hidden = if (only == null) exclude else exclude + (descriptor.elementNames.toSet() - only)
+        AutoFields(type.id, descriptor, current, "/$id", excluded = hidden) { change(it) }
     }
 }
 

@@ -28,9 +28,7 @@ internal object TextEffectTypes {
 
     fun edit(effect: UiTextEffect, field: SchemaField, value: Any?): UiTextEffect {
         val data = effect as GeneratedData
-        return data.heCopy { i ->
-            data.heCopyField(i, if (i == field.index) value else data.heRead(i))
-        } as UiTextEffect
+        return data.withInspectorValue(field, value) as UiTextEffect
     }
 }
 

@@ -1,8 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.entity
 
 import kotlinx.serialization.KSerializer
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import net.minecraft.SharedConstants
 import net.minecraft.server.Bootstrap
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiFrame
@@ -88,8 +86,8 @@ class EntityAttributesEditorTest {
             defaults = mapOf("minecraft:generic.movement_speed" to 0.23))
         val serializer = EntityAttributes.serializer()
         val entry = ComponentEntry("hollowengine:editor/attributes".rl, values, serializer as KSerializer<Any>, true)
-        val scope = ComponentEditorScope(entry, Json.encodeToJsonElement(serializer, values).jsonObject) {
-            onChange(Json.decodeFromJsonElement(serializer, it))
+        val scope = ComponentEditorScope(entry, null, { onChange(it as EntityAttributes) }) {
+            error("A typed attributes edit should submit the updated value")
         }
         return HollowUiSurface(stylesheet = compileHss(source)).also { surface ->
             surface.setContent { EntityAttributesEditor(scope) }

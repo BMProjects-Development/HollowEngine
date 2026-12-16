@@ -12,26 +12,6 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.UiImage
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSize
 import kotlin.math.*
 
-internal fun snapAxis(delta: Float, points: List<Float>, guides: List<Float>, tolerance: Float): Float {
-    var best = tolerance
-    var result = delta
-    for (point in points) for (guide in guides) {
-        val correction = guide - point - delta
-        if (abs(correction) < best) {
-            best = abs(correction)
-            result = guide - point
-        }
-    }
-    return result
-}
-
-private fun List<UiVec3>.guides(axis: (UiVec3) -> Float): List<Float> {
-    if (isEmpty()) return emptyList()
-    val a = minOf(axis)
-    val b = maxOf(axis)
-    return listOf(a, (a + b) / 2f, b)
-}
-
 internal class SurfaceGesture(
     private val state: SceneEditorState,
     private val node: SceneObject,
@@ -49,9 +29,9 @@ internal class SurfaceGesture(
     private val local = item.inputTransform.inverse()
     private val pivot = geometry.pivot.let { item.inputTransform.project(it.x, it.y) }
     private val resizing = kind.resize
-    var guideX: Float? = null
+    var guideX: AxisSnap? = null
         private set
-    var guideY: Float? = null
+    var guideY: AxisSnap? = null
         private set
     private val component: Component? = when (kind) {
         SurfaceHandle.SLICE_LEFT, SurfaceHandle.SLICE_RIGHT, SurfaceHandle.SLICE_TOP, SurfaceHandle.SLICE_BOTTOM ->
@@ -64,20 +44,24 @@ internal class SurfaceGesture(
     private val id = component?.componentId ?: if (resizing) UUID.randomUUID() else null
     private val start = component?.let { (state.animations.inspectorSpec(node, it.componentId, it) as Component).cloneConfig() }
         ?: if (resizing) UiSize() else null
-    private val corners = item.corners()
-    private val guides = buildList {
+    private val handle = if (resizing) item.inputTransform.project(
+        item.rect.width * (kind.horizontal + 1) / 2f, item.rect.height * (kind.vertical + 1) / 2f,
+    ) else null
+    private val xGuides: SurfaceSnapAxis
+    private val yGuides: SurfaceSnapAxis
+
+    init {
         val parent = geometry.parent
         val content = parent.content
-        val x = content.x - parent.rect.x
-        val y = content.y - parent.rect.y
-        add(listOfNotNull(parent.inputTransform.project(x, y), parent.inputTransform.project(x + content.width, y),
-            parent.inputTransform.project(x, y + content.height), parent.inputTransform.project(x + content.width, y + content.height)))
-        for (sibling in node.parent?.children.orEmpty()) {
-            if (sibling !== node) image.layouts[sibling.address]?.let { add(it.corners()) }
+        val bounds = transformedLocalRect(content.copy(x = content.x - parent.rect.x, y = content.y - parent.rect.y),
+            parent.inputTransform)
+        val siblings = node.parent?.children.orEmpty().mapNotNull { sibling ->
+            if (sibling === node) null else image.layouts[sibling.address]?.shownRect()
         }
+        val subject = item.shownRect()
+        xGuides = SurfaceSnapAxis(bounds, subject, siblings, horizontal = true)
+        yGuides = SurfaceSnapAxis(bounds, subject, siblings, horizontal = false)
     }
-    private val xGuides = guides.flatMap { it.guides(UiVec3::x) }
-    private val yGuides = guides.flatMap { it.guides(UiVec3::y) }
 
     fun valid() = !node.isRemoved && node.address == address && session === state.animations.session &&
         (component == null || id != null && node.componentEnabled(id))
@@ -94,19 +78,16 @@ internal class SurfaceGesture(
         guideY = null
         val snapping = state.ui.snapping && !bypassSnap
         if (snapping && (kind == SurfaceHandle.MOVE || resizing)) {
-            val points = if (resizing) listOfNotNull(item.inputTransform.project(
-                item.rect.width * (kind.horizontal + 1) / 2f, item.rect.height * (kind.vertical + 1) / 2f))
-            else corners
-            val xs = points.guides(UiVec3::x)
-            val ys = points.guides(UiVec3::y)
+            val acrossX = if (resizing && kind.vertical == 0) 0f else dy
+            val acrossY = if (resizing && kind.horizontal == 0) 0f else dx
             if (!resizing || kind.horizontal != 0) {
-                dx = snapAxis(dx, xs, xGuides, 5f / scale)
-                guideX = xGuides.firstOrNull { guide -> xs.any { abs(it + dx - guide) < 0.001f } }
+                guideX = xGuides.snap(dx, acrossX, kind.horizontal, kind.vertical, 5f / scale, handle?.x)
             }
             if (!resizing || kind.vertical != 0) {
-                dy = snapAxis(dy, ys, yGuides, 5f / scale)
-                guideY = yGuides.firstOrNull { guide -> ys.any { abs(it + dy - guide) < 0.001f } }
+                guideY = yGuides.snap(dy, acrossY, kind.vertical, kind.horizontal, 5f / scale, handle?.y)
             }
+            dx = guideX?.delta ?: dx
+            dy = guideY?.delta ?: dy
         }
         val end = UiVec3(press.x + dx, press.y + dy)
         when (kind) {
@@ -159,6 +140,8 @@ internal class SurfaceGesture(
                 var dh = dy * kind.vertical
                 if (uniform && rect.width > 0 && rect.height > 0) {
                     val factor = if (abs(dw / rect.width) > abs(dh / rect.height)) dw / rect.width else dh / rect.height
+                    if (abs(dw - rect.width * factor) > 0.001f) guideX = null
+                    if (abs(dh - rect.height * factor) > 0.001f) guideY = null
                     dw = rect.width * factor
                     dh = rect.height * factor
                 }

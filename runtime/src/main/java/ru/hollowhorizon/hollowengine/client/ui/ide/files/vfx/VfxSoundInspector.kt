@@ -1,9 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
 import androidx.compose.runtime.Composable
-import kotlinx.serialization.json.JsonObject
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AutoFields
-import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentJson
 import ru.hollowhorizon.hollowengine.client.ui.inspector.SoundSourceField
 import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
@@ -30,11 +28,8 @@ internal fun SoundFields(document: VfxNodeEditing, state: VfxInspectorState, sou
         }
     }
     Folding(state, "sound_playback", vfxText("section_sound_playback"), VfxIcons.SOUND) {
-        val format = ComponentJson.format
-        val json = format.encodeToJsonElement(SoundPlayback.serializer(), sound.playback) as JsonObject
-        AutoFields(null, SoundPlayback.serializer().descriptor, json, "/vfx-sound-${document.fieldKey}") { edited ->
-            runCatching { format.decodeFromJsonElement(SoundPlayback.serializer(), edited) }.getOrNull()
-                ?.let { document.replace(sound.edited { playback = it }) }
+        AutoFields(null, SoundPlayback.serializer().descriptor, sound.playback, "/vfx-sound-${document.fieldKey}") { edited ->
+            document.replace(sound.edited { playback = edited })
         }
     }
 }

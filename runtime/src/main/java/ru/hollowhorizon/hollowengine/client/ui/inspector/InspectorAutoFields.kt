@@ -18,9 +18,6 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.VectorDescriptors
 import kotlin.math.abs
 
-/**
- * The generic component editor. One composable per serial kind, recursing the way the descriptor does.
- */
 @Composable
 internal fun AutoFields(
     owner: ResourceLocation?,
@@ -30,47 +27,46 @@ internal fun AutoFields(
     query: String = "",
     excluded: Set<String> = emptySet(),
     onChange: (JsonObject) -> Unit,
+) = FieldRows(owner, descriptor, query, excluded) { index, name, label, hints ->
+    val element = descriptor.getElementDescriptor(index)
+    ValueEditor(label, ComponentLabels.fieldDescription(descriptor, index), owner, element, hints,
+        value[name] ?: ComponentJson.defaultJson(element), "$path/$name") {
+        onChange(value.withField(name, it))
+    }
+}
+
+@Composable
+internal fun FieldRows(
+    owner: ResourceLocation?, descriptor: SerialDescriptor, query: String, excluded: Set<String>,
+    content: @Composable (Int, String, String, FieldHints) -> Unit,
 ) {
     val animated = LocalAnimatedFields.current
     for (index in 0 until descriptor.elementsCount) {
         if (ComponentLabels.isHidden(descriptor, index)) continue
-
         val name = descriptor.getElementName(index)
         if (name in excluded) continue
         val label = ComponentLabels.fieldName(owner, descriptor, index)
         if (!matchesQuery(query, label, name)) continue
-
-        val element = descriptor.getElementDescriptor(index)
-        val current = value[name] ?: ComponentJson.defaultJson(element)
-
         key(name) {
-            // What lies inside the field is animated by its path, as `playback.volume`.
             CompositionLocalProvider(LocalAnimatedFields provides animated?.nested(name)) {
                 AnimatedField(animated, name) {
-                    ValueEditor(
-                        label = label,
-                        description = ComponentLabels.fieldDescription(descriptor, index),
-                        owner = owner,
-                        descriptor = element,
-                        hints = FieldHints(
-                            range = ComponentLabels.range(descriptor, index),
-                            multiline = ComponentLabels.isMultiline(descriptor, index),
-                            asset = ComponentLabels.asset(descriptor, index),
-                            bone = ComponentLabels.isBone(descriptor, index),
-                            widget = ComponentLabels.widget(descriptor, index),
-                            initialValue = ComponentLabels.initialValue(descriptor, index),
-                            componentField = name,
-                            enumKey = ComponentLabels.fieldKey(owner, descriptor, index),
-                        ),
-                        value = current,
-                        path = "$path/$name",
-                        onChange = { onChange(value.withField(name, it)) },
-                    )
+                    content(index, name, label, fieldHints(owner, descriptor, index))
                 }
             }
         }
     }
 }
+
+internal fun fieldHints(owner: ResourceLocation?, descriptor: SerialDescriptor, index: Int) = FieldHints(
+    range = ComponentLabels.range(descriptor, index),
+    multiline = ComponentLabels.isMultiline(descriptor, index),
+    asset = ComponentLabels.asset(descriptor, index),
+    bone = ComponentLabels.isBone(descriptor, index),
+    widget = ComponentLabels.widget(descriptor, index),
+    initialValue = ComponentLabels.initialValue(descriptor, index),
+    componentField = descriptor.getElementName(index),
+    enumKey = ComponentLabels.fieldKey(owner, descriptor, index),
+)
 
 /**
  * The fields of what an inspector shows that a timeline can animate. A field it animates shows the timeline's
@@ -221,15 +217,21 @@ internal fun ValueEditor(
     }
 
     when (val kind = descriptor.kind) {
-        PrimitiveKind.BOOLEAN -> BooleanField(label, description, value, onChange)
+        PrimitiveKind.BOOLEAN -> BooleanField(label, description, (value as? JsonPrimitive)?.booleanOrNull ?: false) {
+            onChange(JsonPrimitive(it))
+        }
 
-        PrimitiveKind.STRING, PrimitiveKind.CHAR -> StringField(label, description, hints, value, path, onChange)
+        PrimitiveKind.STRING, PrimitiveKind.CHAR -> StringField(
+            label, description, hints, (value as? JsonPrimitive)?.contentOrNull.orEmpty(), path,
+        ) { onChange(JsonPrimitive(it)) }
 
         PrimitiveKind.BYTE, PrimitiveKind.SHORT, PrimitiveKind.INT, PrimitiveKind.LONG,
         PrimitiveKind.FLOAT, PrimitiveKind.DOUBLE,
-            -> AutoNumberField(label, description, kind as PrimitiveKind, hints, value, path, onChange)
+            -> AutoNumberField(label, description, kind as PrimitiveKind, hints,
+                (value as? JsonPrimitive)?.doubleOrNull ?: 0.0, path) { onChange(numberJson(kind, it)) }
 
-        SerialKind.ENUM -> EnumField(label, description, descriptor, value, path, hints.enumKey, onChange)
+        SerialKind.ENUM -> EnumField(label, description, descriptor,
+            (value as? JsonPrimitive)?.contentOrNull, path, hints.enumKey) { onChange(JsonPrimitive(it)) }
 
         StructureKind.LIST -> {
             val size = VectorDescriptors.components(descriptor)
@@ -291,12 +293,30 @@ private fun NullableEditor(
     path: String,
     onChange: (JsonElement) -> Unit,
 ) {
-    val present = value !is JsonNull
     val inner = descriptor.nonNullOriginal
-    if (inner.kind == PrimitiveKind.BOOLEAN && hints.widget == null) {
+    val boolean = inner.kind == PrimitiveKind.BOOLEAN && hints.widget == null
+    val current = if (boolean) (value as? JsonPrimitive)?.booleanOrNull else value.takeUnless { it is JsonNull }
+    OptionalField(label, description, path, current, boolean,
+        initial = { hints.componentField?.let { ComponentJson.modifierDefault(owner, it) }
+            ?: ComponentJson.initialValue(inner, hints.initialValue) },
+        onChange = { next -> onChange(when (next) {
+            is Boolean -> JsonPrimitive(next)
+            is JsonElement -> next
+            else -> JsonNull
+        }) },
+    ) { ValueEditor(null, null, owner, inner, hints, value, path, onChange) }
+}
+
+@Composable
+internal fun OptionalField(
+    label: String?, description: String?, path: String, value: Any?, boolean: Boolean,
+    initial: () -> Any?, onChange: (Any?) -> Unit, content: @Composable () -> Unit,
+) {
+    val present = value != null
+    if (boolean) {
         var open by remember(path) { mutableStateOf(false) }
-        val choices = listOf(JsonNull to InspectorLang.notSet, JsonPrimitive(true) to "gui.yes".lang,
-            JsonPrimitive(false) to "gui.no".lang)
+        val choices = listOf(null to InspectorLang.notSet, true to "gui.yes".lang,
+            false to "gui.no".lang)
         Row(tags = listOf("insp-input-row")) {
             if (label != null) Text(label, tags = listOf("insp-label"), modifier = Modifier.size(0.px).grow(1f))
             FieldHelp(description)
@@ -315,40 +335,33 @@ private fun NullableEditor(
             Checkbox(
                 id = "insp-optional$path",
                 checked = present,
-                onCheckedChange = { checked ->
-                    val next = if (!checked) JsonNull else {
-                        hints.componentField?.let { ComponentJson.modifierDefault(owner, it) }
-                            ?: ComponentJson.initialValue(inner, hints.initialValue)
-                    }
-                    onChange(next)
-                },
+                onCheckedChange = { checked -> onChange(if (checked) initial() else null) },
                 tags = listOf("insp-checkbox"),
                 modifier = Modifier.input(hoverable = true, clickable = true),
             )
         }
         if (present) {
-            ValueEditor(null, null, owner, inner, hints, value, path, onChange)
+            content()
         }
     }
 }
 
 @Composable
-private fun BooleanField(
+internal fun BooleanField(
     label: String?,
     description: String?,
-    value: JsonElement,
-    onChange: (JsonElement) -> Unit,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
 ) {
-    val checked = (value as? JsonPrimitive)?.booleanOrNull ?: false
     Column(tags = listOf("insp-field")) {
         Row(
             tags = listOf("insp-check-row"),
             modifier = Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
-                .onClick { onChange(JsonPrimitive(!checked)) },
+                .onClick { onChange(!checked) },
         ) {
             Checkbox(
                 checked = checked,
-                onCheckedChange = { onChange(JsonPrimitive(it)) },
+                onCheckedChange = onChange,
                 tags = listOf("insp-checkbox"),
             )
             if (label != null) Text(label, tags = listOf("insp-check-label"), modifier = Modifier.grow(1f))
@@ -358,16 +371,15 @@ private fun BooleanField(
 }
 
 @Composable
-private fun StringField(
+internal fun StringField(
     label: String?,
     description: String?,
     hints: FieldHints,
-    value: JsonElement,
+    text: String,
     path: String,
-    onChange: (JsonElement) -> Unit,
+    onChange: (String) -> Unit,
 ) {
-    val text = (value as? JsonPrimitive)?.contentOrNull.orEmpty()
-    if (hints.bone) return BoneField(label, description, text) { onChange(JsonPrimitive(it)) }
+    if (hints.bone) return BoneField(label, description, text) { onChange(it) }
 
     val host = LocalInspectorHost.current
     val candidates = if (hints.asset.isEmpty()) emptyList() else remember(hints.asset, host) {
@@ -386,17 +398,17 @@ private fun StringField(
                     completions = if (candidates.isEmpty()) null else assetCompletions(candidates),
                 ),
                 onChange = { typed ->
-                    onChange(JsonPrimitive(if (hints.asset.isEmpty()) typed else sanitizeAssetPath(typed)))
+                    onChange(if (hints.asset.isEmpty()) typed else sanitizeAssetPath(typed))
                 },
                 tags = listOf("insp-input"),
                 modifier = if (hints.multiline) Modifier.size(100.percent, 66.px) else Modifier.grow(1f),
             )
             hints.asset.takeIf { it.isNotEmpty() }?.let { extension ->
                 AssetPickerButton(extension, text, label ?: extension.first()) { picked ->
-                    onChange(JsonPrimitive(picked))
+                    onChange(picked)
                 }
                 AssetActionButton(extension, text) { created ->
-                    onChange(JsonPrimitive(created))
+                    onChange(created)
                 }
             }
         }
@@ -414,22 +426,20 @@ internal fun sanitizeAssetPath(text: String): String = buildString {
 }
 
 @Composable
-private fun AutoNumberField(
+internal fun AutoNumberField(
     label: String?,
     description: String?,
     kind: PrimitiveKind,
     hints: FieldHints,
-    value: JsonElement,
+    number: Double,
     path: String,
-    onChange: (JsonElement) -> Unit,
+    onChange: (Double) -> Unit,
 ) {
-    val number = (value as? JsonPrimitive)?.doubleOrNull ?: 0.0
     val whole =
         kind == PrimitiveKind.BYTE || kind == PrimitiveKind.SHORT || kind == PrimitiveKind.INT || kind == PrimitiveKind.LONG
     val range = hints.range
     val pace = remember(path) { SliderPace() }
     val pending = remember(path) { arrayOfNulls<Double>(1) }
-    fun send(next: Double) = onChange(numberJson(kind, next))
 
     NumberRow(
         label = label.orEmpty(),
@@ -441,34 +451,33 @@ private fun AutoNumberField(
         slider = range?.slider == true,
         help = description,
         onGestureEnd = {
-            pending[0]?.let(::send)
+            pending[0]?.let(onChange)
             pending[0] = null
         },
     ) { next ->
         pending[0] = next
         if (pace.due()) {
-            send(next)
+            onChange(next)
             pending[0] = null
         }
     }
 }
 
 @Composable
-private fun EnumField(
+internal fun EnumField(
     label: String?,
     description: String?,
     descriptor: SerialDescriptor,
-    value: JsonElement,
+    current: String?,
     path: String,
     fieldKey: String?,
-    onChange: (JsonElement) -> Unit,
+    onChange: (String) -> Unit,
 ) {
-    val current = (value as? JsonPrimitive)?.contentOrNull
     if (descriptor.elementsCount > MaxKindPills) {
         var open by remember(path) { mutableStateOf(false) }
         val choices = descriptor.elementNames.mapIndexed { i, name ->
             UiDropdownItem(ComponentLabels.enumValueName(descriptor, i, fieldKey), mark = UiMenuParts.radio(name == current)) {
-                onChange(JsonPrimitive(name))
+                onChange(name)
             }
         }
         val selected = current?.let(descriptor::getElementIndex) ?: -1
@@ -487,7 +496,7 @@ private fun EnumField(
                     name == current,
                     id = "insp-choice$path/$name"
                 ) {
-                    onChange(JsonPrimitive(name))
+                    onChange(name)
                 }
             }
         }
@@ -528,15 +537,18 @@ private fun ListVectorField(
     val kind = descriptor.getElementDescriptor(0).kind as? PrimitiveKind ?: return UnsupportedField(label, descriptor)
     val items = value as? JsonArray ?: JsonArray(emptyList())
     val numbers = List(size) { index -> (items.getOrNull(index) as? JsonPrimitive)?.doubleOrNull ?: 0.0 }
+    NumericVector(label, description, path, numbers, kind) { index, next ->
+        onChange(JsonArray(numbers.mapIndexed { other, old -> numberJson(kind, if (other == index) next else old) }))
+    }
+}
+
+@Composable
+internal fun NumericVector(
+    label: String?, description: String?, path: String, numbers: List<Double>, kind: PrimitiveKind,
+    onChange: (Int, Double) -> Unit,
+) {
     val components = numbers.mapIndexed { index, number ->
-        VectorComponent(VectorAxes[index], kind, number) { next ->
-            onChange(JsonArray(numbers.mapIndexed { other, old ->
-                numberJson(
-                    kind,
-                    if (other == index) next else old
-                )
-            }))
-        }
+        VectorComponent(VectorAxes[index], kind, number) { next -> onChange(index, next) }
     }
     VectorRow(label, description, path, components)
 }
@@ -589,7 +601,7 @@ internal fun Vec3Row(
     )
 }
 
-private class VectorComponent(
+internal class VectorComponent(
     val name: String,
     val kind: PrimitiveKind,
     val value: Double,
@@ -602,7 +614,7 @@ private const val VectorScaleLockIcon = "hollowengine:textures/gui/icons/timelin
 private const val VectorScaleUnlockIcon = "hollowengine:textures/gui/icons/timeline/lock_open.svg"
 
 @Composable
-private fun VectorRow(
+internal fun VectorRow(
     label: String?,
     description: String?,
     path: String,
@@ -644,8 +656,13 @@ private fun NestedField(
     path: String,
     onChange: (JsonElement) -> Unit,
 ) {
-    var expanded by remember(path) { mutableStateOf(true) }
     val body = value as? JsonObject ?: JsonObject(emptyMap())
+    NestedFields(label, descriptor, path) { AutoFields(owner, descriptor, body, path, onChange = onChange) }
+}
+
+@Composable
+internal fun NestedFields(label: String?, descriptor: SerialDescriptor, path: String, content: @Composable () -> Unit) {
+    var expanded by remember(path) { mutableStateOf(true) }
     val title = label ?: ComponentLabels.prettify(descriptor.serialName.substringAfterLast('.'))
 
     Column(tags = listOf("insp-nested")) {
@@ -658,7 +675,7 @@ private fun NestedField(
             Text(title, tags = listOf("insp-label"))
         }
         if (expanded) Column(tags = listOf("insp-nested-body")) {
-            AutoFields(owner, descriptor, body, path, onChange = onChange)
+            content()
         }
     }
 }
@@ -675,6 +692,23 @@ private fun ListField(
 ) {
     val items = value as? JsonArray ?: JsonArray(emptyList())
     val element = descriptor.getElementDescriptor(0)
+    ListRows(label, element, items, path,
+        add = { onChange(items.withItemAdded(it)) },
+        remove = { onChange(items.withoutItem(it)) },
+        summary = { item, index -> listItemSummary(element, item, index) },
+    ) { index, item, title ->
+        ValueEditor(title, null, owner, element, hints, item, "$path[$index]") {
+            onChange(items.withItem(index, it))
+        }
+    }
+}
+
+@Composable
+internal fun <T> ListRows(
+    label: String?, element: SerialDescriptor, items: List<T>, path: String,
+    add: (JsonElement) -> Unit, remove: (Int) -> Unit, summary: (T, Int) -> String,
+    content: @Composable (Int, T, String?) -> Unit,
+) {
     val animated = LocalAnimatedFields.current
 
     Column(tags = listOf("insp-nested")) {
@@ -686,14 +720,14 @@ private fun ListField(
             Box(modifier = Modifier.onPlaced { anchor = it }) {
                 InspectorIconButton(InspectorIcons.ADD, InspectorLang.add) {
                     if (kinds.size > 1) picking = true
-                    else onChange(items.withItemAdded(ComponentJson.defaultJson(element)))
+                    else add(ComponentJson.defaultJson(element))
                 }
             }
             if (picking) ContextMenu(
                 "insp-add$path", anchor,
                 kinds.map { kind ->
                     UiDropdownItem(ComponentLabels.typeName(kind)) {
-                        onChange(items.withItemAdded(ComponentJson.defaultOfSubclass(kind)))
+                        add(ComponentJson.defaultOfSubclass(kind))
                     }
                 },
                 onExpandedChange = { picking = it },
@@ -716,11 +750,11 @@ private fun ListField(
                             ) {
                                 DisclosureArrow(itemExpanded)
                                 Text(
-                                    listItemSummary(element, item, index),
+                                    summary(item, index),
                                     tags = listOf("insp-list-card-title"),
                                 )
                                 InspectorIconButton(InspectorIcons.REMOVE, InspectorLang.remove) {
-                                    onChange(items.withoutItem(index))
+                                    remove(index)
                                 }
                             }
                             if (itemExpanded) {
@@ -728,16 +762,7 @@ private fun ListField(
                                     CompositionLocalProvider(
                                         LocalAnimatedFields provides animated?.nested(index.toString()),
                                     ) {
-                                        ValueEditor(
-                                            label = null,
-                                            description = null,
-                                            owner = owner,
-                                            descriptor = element,
-                                            hints = hints,
-                                            value = item,
-                                            path = "$path[$index]",
-                                            onChange = { onChange(items.withItem(index, it)) },
-                                        )
+                                        content(index, item, null)
                                     }
                                 }
                             }
@@ -746,20 +771,11 @@ private fun ListField(
                         Row(tags = listOf("insp-list-item")) {
                             Column(modifier = Modifier.grow(1f).gap(4.px)) {
                                 CompositionLocalProvider(LocalAnimatedFields provides animated?.nested(index.toString())) {
-                                    ValueEditor(
-                                        label = "#${index + 1}",
-                                        description = null,
-                                        owner = owner,
-                                        descriptor = element,
-                                        hints = hints,
-                                        value = item,
-                                        path = "$path[$index]",
-                                        onChange = { onChange(items.withItem(index, it)) },
-                                    )
+                                    content(index, item, "#${index + 1}")
                                 }
                             }
                             InspectorIconButton(InspectorIcons.REMOVE, InspectorLang.remove) {
-                                onChange(items.withoutItem(index))
+                                remove(index)
                             }
                         }
                     }
@@ -835,10 +851,21 @@ private fun PolymorphicField(
     fieldKey: String?,
     onChange: (JsonElement) -> Unit,
 ) {
-    fun title(kind: SerialDescriptor) = ComponentLabels.typeName(kind, fieldKey)
-    val alternatives = ComponentJson.subclassDescriptors(descriptor)
     val body = value as? JsonObject ?: JsonObject(emptyMap())
-    val current = ComponentJson.discriminatorOf(body)
+    KindPicker(label, ComponentJson.subclassDescriptors(descriptor), ComponentJson.discriminatorOf(body),
+        path, fieldKey, { onChange(ComponentJson.defaultOfSubclass(it)) }) { selected ->
+        AutoFields(owner, selected, body, path, onChange = { edited ->
+            onChange(ComponentJson.withDiscriminator(edited, selected.serialName))
+        })
+    }
+}
+
+@Composable
+internal fun KindPicker(
+    label: String?, alternatives: List<SerialDescriptor>, current: String?, path: String, fieldKey: String?,
+    select: (SerialDescriptor) -> Unit, content: @Composable (SerialDescriptor) -> Unit,
+) {
+    fun title(kind: SerialDescriptor) = ComponentLabels.typeName(kind, fieldKey)
     val selected = alternatives.firstOrNull { it.serialName == current } ?: alternatives.firstOrNull()
 
     Column(tags = listOf("insp-nested")) {
@@ -855,7 +882,7 @@ private fun PolymorphicField(
                         title(alternative),
                         mark = UiMenuParts.radio(alternative.serialName == current)
                     ) {
-                        if (alternative.serialName != current) onChange(ComponentJson.defaultOfSubclass(alternative))
+                        if (alternative.serialName != current) select(alternative)
                     }
                 },
             )
@@ -863,14 +890,12 @@ private fun PolymorphicField(
             alternatives.forEach { alternative ->
                 val name = alternative.serialName
                 Pill(title(alternative), name == current, id = "insp-choice$path/$name") {
-                    if (name != current) onChange(ComponentJson.defaultOfSubclass(alternative))
+                    if (name != current) select(alternative)
                 }
             }
         }
         if (selected != null && selected.elementsCount > 0) Column(tags = listOf("insp-nested-body")) {
-            AutoFields(owner, selected, body, path, onChange = { edited ->
-                onChange(ComponentJson.withDiscriminator(edited, selected.serialName))
-            })
+            content(selected)
         }
     }
 }
@@ -883,7 +908,7 @@ private fun UnsupportedField(label: String?, descriptor: SerialDescriptor) {
     }
 }
 
-private fun singleVisibleElementIndex(descriptor: SerialDescriptor): Int? {
+internal fun singleVisibleElementIndex(descriptor: SerialDescriptor): Int? {
     var visible: Int? = null
     for (index in 0 until descriptor.elementsCount) {
         if (ComponentLabels.isHidden(descriptor, index)) continue
@@ -901,8 +926,12 @@ private fun listItemSummary(descriptor: SerialDescriptor, value: JsonElement, in
             ComponentJson.subclassDescriptors(descriptor).firstOrNull { it.serialName == serial }
         }?.let(ComponentLabels::typeName)
     } else null
+    return itemTitle(index, resolvedType) { name -> (obj[name] as? JsonPrimitive)?.contentOrNull }
+}
+
+internal fun itemTitle(index: Int, resolvedType: String?, lookup: (String) -> String?): String {
     val primary = listOf("animation", "name", "bone", "id").firstNotNullOfOrNull { key ->
-        (obj[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        lookup(key)?.trim()?.takeIf { it.isNotEmpty() }
     }
     return when {
         resolvedType != null && primary != null -> "$resolvedType: $primary"
@@ -913,7 +942,7 @@ private fun listItemSummary(descriptor: SerialDescriptor, value: JsonElement, in
 }
 
 /** A class of two to four numbers is a vector, and reads far better as one row than as four fields. */
-private fun isCompactVector(descriptor: SerialDescriptor): Boolean {
+internal fun isCompactVector(descriptor: SerialDescriptor): Boolean {
     if (descriptor.elementsCount !in 2..4) return false
     return (0 until descriptor.elementsCount).all { index ->
         val element = descriptor.getElementDescriptor(index)

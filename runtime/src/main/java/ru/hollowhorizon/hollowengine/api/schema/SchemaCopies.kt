@@ -9,6 +9,7 @@ import org.joml.Vector3d
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3d
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
 /** Return an independent value of the same type. Only immutable implementations may return themselves. */
@@ -19,6 +20,7 @@ interface SchemaCopyable {
 // The compiler selects a typed function for each field, including nested collection elements.
 fun copySchemaObject(value: SchemaCopyable?) = value?.copyForSchema()
 fun copySchemaVec3f(value: Vec3f?) = value?.let(::Vec3f)
+fun copySchemaVec3d(value: Vec3d?) = value?.let(::Vec3d)
 fun copySchemaQuatF(value: QuatF?) = value?.let(::QuatF)
 fun copySchemaColor(value: Color?) = value?.copy()
 fun copySchemaBlockPos(value: BlockPos?) = value?.immutable()
