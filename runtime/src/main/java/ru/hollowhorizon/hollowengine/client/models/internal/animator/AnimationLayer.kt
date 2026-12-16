@@ -113,7 +113,7 @@ class PoseTarget(
     }
 
     fun restTransformOf(node: SceneObject): TrsTransformF =
-        node.baseTransformOrNull() ?: initialPoses.getOrPut(node) { TrsTransformF().set(node.localTransform) }
+        node.modelRestPose() ?: initialPoses.getOrPut(node) { TrsTransformF().set(node.localTransform) }
 
     /** Resolves a clip by local model name, virtual `model#clip` reference, or authored `.anim` asset id. */
     fun resolveAnimation(id: String, client: Boolean = true): AnimationClip? {
@@ -178,7 +178,7 @@ class PoseTarget(
         for ((index, node) in poseNodesByIndex) {
             if (!acceptsPose(node)) continue
             SceneConstraintSolver.restore(node)
-            val rest = initialPoses.remove(node) ?: node.baseTransformOrNull()
+            val rest = initialPoses.remove(node) ?: node.modelRestPose()
             if (rest != null && !node.localTransform.hasSamePoseAs(rest)) {
                 node.localTransform.set(rest)
             }

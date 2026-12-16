@@ -37,6 +37,10 @@ val SceneObject.poseName: String get() = source.name ?: "Node_$poseIndex"
 val SceneObject.poseParent: SceneObject? get() = physicalParent?.takeIf { it.modelSource != null }
 val SceneObject.restTransform: TrsTransformF
     get() = baseTransformOrNull() ?: localTransform
+
+/** Only model nodes have a bind pose. Other nodes animate from their instance placement. */
+internal fun SceneObject.modelRestPose(): TrsTransformF? = if (modelSource != null) baseTransform() else null
+
 val SceneObject.acceptsPose: Boolean
     get() {
         val binding = modelBinding() ?: return false

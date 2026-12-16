@@ -24,6 +24,43 @@ import kotlin.test.*
 
 class LocalSceneViewTest : UiSceneFixture() {
     @Test
+    fun `old view offsets become fixed local positions once and manual cameras stay unchanged`() {
+        Scene(SceneContext.SERVER_DATA).use { scene ->
+            val screen = scene.create("screen")
+            screen.addComponent<UiSurface>()
+            val front = screen.create("front").addComponent<UiSceneView>()
+            front.cameraPosition = Vec3f.ZERO
+            val side = screen.create("side").addComponent<UiSceneView>()
+            side.cameraRotation = Vec3f(0f, 90f, 0f)
+            side.cameraPosition = Vec3f(1f, 2f, 3f)
+            val manual = screen.create("manual").addComponent<UiSceneView>()
+            manual.cameraPosition = Vec3f.ZERO
+            manual.cameraRotation = Vec3f.ZERO
+            val prefab = ScenePrefab.capture(screen)
+            for (op in prefab.ops.filterIsInstance<PrefabOp.SetComponent>()) {
+                if (op.component.getString("type") != SCENE_VIEW_ID) continue
+                op.component.getCompound("data").putBoolean("autoFrame", op.id != manual.componentId)
+            }
+            val upgraded = ScenePrefab.read(prefab.bytes())
+            assertFalse(upgraded.ops.filterIsInstance<PrefabOp.SetComponent>()
+                .any { it.component.getCompound("data").contains("autoFrame") })
+            val copy = scene.create("copy")
+            ScenePrefab.read(upgraded.bytes()).applyTo(copy)
+            fun camera(name: String) = assertNotNull(copy.child(name)?.componentOfType<UiSceneView>())
+            val center = camera("front").viewMatrix().transformPosition(Vector3f(0f, 1f, 0f))
+            assertEquals(0f, center.x, 0.0001f)
+            assertEquals(0f, center.y, 0.0001f)
+            assertEquals(-3f, center.z, 0.0001f)
+            val shifted = camera("side").viewMatrix().transformPosition(Vector3f(0f, 1f, 0f))
+            assertEquals(-1f, shifted.x, 0.0001f)
+            assertEquals(-2f, shifted.y, 0.0001f)
+            assertEquals(-6f, shifted.z, 0.0001f)
+            assertEquals(manual.cameraPosition, camera("manual").cameraPosition)
+            assertEquals(manual.cameraRotation, camera("manual").cameraRotation)
+        }
+    }
+
+    @Test
     fun `an older view source becomes one ordinary mount on read`() {
         Scene(SceneContext.SERVER_DATA).use { scene ->
             val screen = scene.create("screen")
@@ -89,7 +126,13 @@ class LocalSceneViewTest : UiSceneFixture() {
                 assertNull(scene.vfxEffects)
                 val effects = assertNotNull(front.extensionOrNull(SceneVfxEffects::class))
                 assertTrue(effects.hasDraws)
+                val camera = front.viewMatrix()
+                part.localTransform.translate(3f, 1f, 0f)
+                val particles = assertNotNull(mount.child("particles"))
+                particles.setComponentEnabled(assertNotNull(particles.componentOfType<VfxEmitterSpec>()).componentId, false)
                 assertSame(root, front.prepare(front, 2, 11, 0f))
+                assertEquals(camera, front.viewMatrix())
+                assertEquals(front.cameraPosition, effects.camera)
                 assertSame(root, front.prepare(front, 2, 12, 0f))
                 assertEquals(0.05f, effects.time, 0.0001f)
                 val other = assertNotNull(back.prepare(back, 2, 12, 0f))

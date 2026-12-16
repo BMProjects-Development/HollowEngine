@@ -11,7 +11,6 @@
   "scene_view.cameraPosition": "Положение камеры",
   "scene_view.cameraRotation": "Поворот камеры XYZ (в градусах)",
   "scene_view.fov": "FOV",
-  "scene_view.autoFrame": "Вписать в кадр",
   "scene_view.transparent": "Прозрачный фон",
   "screen_projection.hiddenLayers": "Скрываемые элементы",
   "screen_projection": "Проекция на экран",

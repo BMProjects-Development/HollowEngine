@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
+import org.joml.Vector3f
 import org.junit.jupiter.api.io.TempDir
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
@@ -399,9 +400,11 @@ class SceneUiEditorTest : SceneEditorFixture() {
         assertTrue(dropUiAsset(this, root, asset))
         val view = root.child("robot")!!
         assertEquals("test:models/robot.gltf", view.children.single().sceneSource?.location)
-        assertTrue(view.componentOfType<UiSceneView>()!!.autoFrame)
         val camera = view.componentOfType<UiSceneView>()!!.viewMatrix()
-        assertTrue(camera.m22() < 0f)
+        val center = camera.transformPosition(Vector3f(0f, 1f, 0f))
+        assertEquals(0f, center.x, 0.0001f)
+        assertEquals(0f, center.y, 0.0001f)
+        assertTrue(center.z < -2f)
         assertNull(view.sceneSource)
         selectNode(view.children.single().address)
         assertEquals(SurfaceMode.VIEW, ui.mode)

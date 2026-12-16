@@ -29,6 +29,15 @@ internal class ScenePoseEngine : AutoCloseable {
         return poses
     }
 
+    fun animatedRestPose(node: SceneObject): TrsTransformF? {
+        var root: SceneObject? = node
+        while (root != null) {
+            drivers[root]?.activeTarget?.animatedRestPose(node)?.let { return it }
+            root = root.physicalParent
+        }
+        return null
+    }
+
     fun resetDrivers() {
         drivers.values.toList().forEach(NodePoseDriver::reset)
     }
