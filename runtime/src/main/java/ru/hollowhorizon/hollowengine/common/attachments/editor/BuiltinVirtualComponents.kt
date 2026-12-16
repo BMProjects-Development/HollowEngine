@@ -4,6 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import net.minecraft.world.entity.LivingEntity
 import ru.hollowhorizon.hollowengine.api.Init
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
@@ -18,6 +19,7 @@ import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.math.abs
 
 @Serializable
+@SchemaType
 @SerialName("hollowengine:editor/entity")
 @EditorIcon("hollowengine:textures/gui/icons/general.svg")
 data class EntityInfo(
@@ -30,6 +32,7 @@ data class EntityInfo(
 )
 
 @Serializable
+@SchemaType
 @SerialName("hollowengine:editor/placement")
 @EditorIcon("hollowengine:textures/gui/icons/world.svg")
 data class EntityPlacement(
@@ -42,6 +45,7 @@ data class EntityPlacement(
 
 /** Where a world object is, relative to its parent or to the world. Rotation is in degrees. */
 @Serializable
+@SchemaType
 @SerialName("hollowengine:editor/object")
 @EditorIcon("hollowengine:textures/gui/icons/box.svg")
 data class ObjectPlacement(
@@ -52,6 +56,7 @@ data class ObjectPlacement(
 )
 
 @Serializable
+@SchemaType
 @SerialName("hollowengine:editor/attributes")
 @EditorIcon("hollowengine:textures/gui/icons/pulse.svg")
 data class EntityAttributes(

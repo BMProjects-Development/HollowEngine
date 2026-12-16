@@ -2,7 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
 import androidx.compose.runtime.Composable
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AutoFields
-import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentJson
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.scene.edited
@@ -18,10 +18,9 @@ internal fun DecalFields(document: VfxNodeEditing, state: VfxInspectorState, nod
         VfxValueRow("hollowengine.gui.decal.opacity".lang, node.opacity, "opacity") {
             document.replace(node.edited { opacity = it })
         }
-        val codec = ComponentJson.serializerOf(node) ?: return@Folding
-        val json = ComponentJson.encode(node, codec) ?: return@Folding
-        AutoFields(null, codec.descriptor, json, "/vfx-decal-${document.fieldKey}", excluded = customFields) { edited ->
-            (ComponentJson.decode(codec, edited) as? Decal)?.let { document.replace(it) }
+        val type = ComponentRegistry.ofOrNull(node::class) ?: return@Folding
+        AutoFields(null, type.codec.descriptor, node, "/vfx-decal-${document.fieldKey}", excluded = customFields) { edited ->
+            document.replace(edited)
         }
     }
 }

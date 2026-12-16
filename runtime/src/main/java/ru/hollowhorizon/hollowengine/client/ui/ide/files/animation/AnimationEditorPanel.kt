@@ -152,7 +152,7 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
             viewer.nodeVisibilityRevision,
         ),
     ) {
-        animationSceneTarget(state, file.path)
+        animationSceneTarget(state, file.path, document.readOnly)
     }
 
     val readOnly = document.readOnly
@@ -585,7 +585,7 @@ private const val SectionsIcon = "hollowengine:textures/gui/icons/loops.svg"
 /**
  * The scene tree of the animation editor: clips, events, sections, and the preview model's scene nodes and components.
  */
-private fun animationSceneTarget(state: AnimationEditorState, filePath: String): SceneTarget {
+private fun animationSceneTarget(state: AnimationEditorState, filePath: String, readOnly: Boolean): SceneTarget {
     val session = state.session
     val root = state.viewer.mount.sceneRoot
     val entriesByPath = session.componentEntries().groupBy { it.key.path }
@@ -647,6 +647,7 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String):
 
     return SceneTarget(
         id = "anim-scene-$filePath",
+        readOnly = readOnly,
         items = items,
         onSelect = { id ->
             when (id) {

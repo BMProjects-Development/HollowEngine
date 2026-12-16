@@ -55,6 +55,7 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
 
     return SceneTarget(
         id = "scene-${document.root.address}",
+        readOnly = document.readOnly,
         history = document.history,
         items = items,
         onSelect = { id ->
@@ -62,7 +63,7 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
                 null -> state.clearSelection()
                 SceneRootId -> state.selectNode(null)
                 else -> {
-                    val viewOwner = nodesByKey[id]?.takeIf { id?.endsWith("/view-source") == true }
+                    val viewOwner = nodesByKey[id]?.takeIf { id.endsWith("/view-source") }
                     val view = viewOwner?.componentOfType<UiSceneView>(true)
                     val comp = componentsByKey[id]
                     if (viewOwner != null && view != null) {
@@ -443,7 +444,7 @@ internal fun removeComponent(state: SceneEditorState, owner: SceneObject, compon
     return true
 }
 
-private fun removeNode(state: SceneEditorState, node: SceneObject): Boolean {
+internal fun removeNode(state: SceneEditorState, node: SceneObject): Boolean {
     state.ui.cancel()
     val parent = node.parent ?: return false
     if (node.isImported) return false
@@ -480,6 +481,7 @@ private fun moveNode(state: SceneEditorState, node: SceneObject, targetParent: S
 
 private fun handleKey(state: SceneEditorState, key: Int, modifiers: Int, repeat: Boolean): Boolean {
     if (!repeat && UndoKeys.handle(state.prefabDocument.history, key, modifiers)) return true
+    if (state.branchShortcut(key, modifiers, repeat)) return true
     val selectedAddress = state.selectedAddress ?: return false
     val node = state.vfxDocument.node(selectedAddress) ?: return false
     val componentId = state.selectedComponent
@@ -490,12 +492,6 @@ private fun handleKey(state: SceneEditorState, key: Int, modifiers: Int, repeat:
     return when {
         !repeat && HollowKeys.DELETE.matches(key, modifiers) && canEdit -> removeNode(state, node)
         HollowKeys.RENAME.matches(key, modifiers) && canEdit -> focusRename(state, selectedAddress).let { true }
-        HollowKeys.DUPLICATE.matches(
-            key,
-            modifiers
-        ) && !repeat && canEdit -> state.vfxDocument.duplicateNode(selectedAddress)?.let(state::selectNode)
-            .let { true }
-
         HollowKeys.MOVE_UP.matches(key, modifiers) && canEdit -> state.vfxDocument.shiftNode(
             selectedAddress,
             -1

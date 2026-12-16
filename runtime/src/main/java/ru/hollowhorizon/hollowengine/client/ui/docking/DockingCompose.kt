@@ -692,7 +692,7 @@ private fun DockItemLabel(item: DockItem) {
     ) {
         item.icon?.let { icon -> Image(icon, tags = listOf(DockTags.TabIcon)) }
         Text(
-            item.title.lang,
+            item.displayTitle,
             tags = listOf(DockTags.TabLabel),
             modifier = Modifier.textWrap(false).textOverflow(UiTextOverflow.DOTS),
         )

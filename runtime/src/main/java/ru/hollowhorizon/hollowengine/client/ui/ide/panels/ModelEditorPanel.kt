@@ -488,6 +488,7 @@ private fun modelSceneTarget(state: ModelEditorState, path: String): SceneTarget
 
     return SceneTarget(
         id = "model-scene-$path",
+        readOnly = true,
         items = items,
         onSelect = { id ->
             state.selectNode(if (id == ModelRootId) null else nodeById[id])

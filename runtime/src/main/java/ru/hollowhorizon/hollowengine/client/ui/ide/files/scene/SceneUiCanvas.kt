@@ -157,7 +157,9 @@ internal fun SceneUiCanvas(state: SceneEditorState) {
             .onRelease { ui.release(it); it.consume() }
             .onScroll { ui.scroll(it); it.consume() }
             .onKeyInput {
-                if (edit && it.key == GLFW.GLFW_KEY_F && it.modifiers == 0) {
+                if (edit && state.branchShortcut(it.key, it.modifiers, it.repeat)) {
+                    it.consume()
+                } else if (edit && it.key == GLFW.GLFW_KEY_F && it.modifiers == 0) {
                     ui.focusSelected()
                     it.consume()
                 }
@@ -178,8 +180,8 @@ internal fun SceneUiCanvas(state: SceneEditorState) {
                         if (parent != null && (hovered === item || active != null)) boxModel(item, parent.content, view)
                         outline(item, view, handles, target, active, selectedPaint, radius)
                     }
-                    guides?.first?.let { drawRect(UiRect(view.x + it * view.scale, 0f, 1f, size.height), anchorPaint) }
-                    guides?.second?.let { drawRect(UiRect(0f, view.y + it * view.scale, size.width, 1f), anchorPaint) }
+                    guides?.first?.let { snapGuide(view, it, horizontal = true) }
+                    guides?.second?.let { snapGuide(view, it, horizontal = false) }
                 }
             },
     )
@@ -218,6 +220,23 @@ private val hoverPaint = UiPaint.Color(UiColor(0.61f, 0.82f, 1f, 0.8f))
 private val selectedPaint = UiPaint.Color(UiColor(0.24f, 0.78f, 1f, 1f))
 private val anchorPaint = UiPaint.Color(UiColor(1f, 0.71f, 0.23f, 1f))
 private val pivotPaint = UiPaint.Color(UiColor(0.43f, 0.95f, 0.57f, 1f))
+private val spacingPaint = UiPaint.Color(UiColor(1f, 0.46f, 0.78f, 1f))
+
+private fun UiCanvasDrawScope.snapGuide(view: SurfaceView, snap: AxisSnap, horizontal: Boolean) {
+    val origin = if (horizontal) view.x else view.y
+    val cross = (if (horizontal) view.y else view.x) + snap.cross * view.scale
+    fun bar(start: Float, y: Float, length: Float, width: Float, paint: UiPaint) {
+        drawRect(if (horizontal) UiRect(start, y, length, width) else UiRect(y, start, width, length), paint)
+    }
+    snap.line?.let { bar(origin + it * view.scale, 0f, 1f, if (horizontal) size.height else size.width, anchorPaint) }
+    for (gap in snap.gaps) {
+        val start = origin + gap.start * view.scale
+        val end = origin + gap.end * view.scale
+        bar(start, cross - 0.5f, end - start, 1f, spacingPaint)
+        bar(start - 0.5f, cross - 3f, 1f, 6f, spacingPaint)
+        bar(end - 0.5f, cross - 3f, 1f, 6f, spacingPaint)
+    }
+}
 
 private fun UiCanvasDrawScope.outline(
     item: UiLayoutNode, view: SurfaceView, handles: List<SurfaceKnob>, cursor: UiVec3?, active: SurfaceHandle?, color: UiPaint,

@@ -38,6 +38,7 @@ class SceneTarget(
     val canDropAsset: (target: String, file: HollowIdeFileDrag) -> Boolean = { _, _ -> false },
     val rowTail: (@Composable (UiTreeItem<Any?>) -> Unit)? = null,
     val addMenu: (() -> List<UiDropdownItem>)? = null,
+    val readOnly: Boolean = false,
 )
 
 /**

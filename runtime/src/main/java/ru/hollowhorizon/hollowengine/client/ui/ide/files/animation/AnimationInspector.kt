@@ -239,8 +239,6 @@ private fun ComponentEditorBody(state: AnimationEditorState, entry: AnimationCom
     val key = entry.key
     val shown = session.shownSpec(key, entry.spec)
     val descriptor = ComponentRegistry.ofOrNull(shown::class) ?: return
-    val serializer = ComponentJson.serializerOf(shown) ?: return
-    val json = ComponentJson.encode(shown) ?: return
 
     AnimationKeyStatusBanner(
         isRecording = session.isRecording,
@@ -269,9 +267,8 @@ private fun ComponentEditorBody(state: AnimationEditorState, entry: AnimationCom
         override fun toggle(name: String) = session.toggle(key, name)
     }
     CompositionLocalProvider(LocalAnimatedFields provides animated) {
-        AutoFields(descriptor.id, serializer.descriptor, json, "/${key.storageKey()}") { changed ->
-            val decoded = ComponentJson.decode(serializer, changed) ?: return@AutoFields
-            session.editComponentSpec(key, entry, decoded, mergeKey = "comp-${key.storageKey()}")
+        AutoFields(descriptor.id, descriptor.codec.descriptor, shown, "/${key.storageKey()}") { changed ->
+            session.editComponentSpec(key, entry, changed, mergeKey = "comp-${key.storageKey()}")
         }
     }
     if (shown is ChildOf) {

@@ -2,7 +2,6 @@ package ru.hollowhorizon.hollowengine.client.ui.entity
 
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentJson
 import ru.hollowhorizon.hollowengine.client.ui.inspector.Hint
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
@@ -38,7 +37,7 @@ internal fun EntityAttributesEditor(scope: ComponentEditorScope) {
     }
 
     fun replace(next: EntityAttributes) {
-        ComponentJson.encode(next)?.let(scope::replace)
+        scope.change(next)
     }
 
     Column(tags = listOf("ee-attributes")) {

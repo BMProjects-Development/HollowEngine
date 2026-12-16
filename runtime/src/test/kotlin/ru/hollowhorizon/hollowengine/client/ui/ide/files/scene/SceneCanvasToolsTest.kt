@@ -1,0 +1,110 @@
+package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
+
+import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
+import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
+import ru.hollowhorizon.hollowengine.client.ui.HollowUiSurface
+import ru.hollowhorizon.hollowengine.client.ui.UiLength
+import ru.hollowhorizon.hollowengine.client.ui.UiVec3
+import ru.hollowhorizon.hollowengine.client.ui.inspector.withInspectorValue
+import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.layout.shownRect
+import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
+import ru.hollowhorizon.hollowengine.common.scene.componentOfType
+import ru.hollowhorizon.hollowengine.common.scene.refAddress
+import ru.hollowhorizon.hollowengine.common.ui.scene.*
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import kotlin.test.*
+
+class SceneCanvasToolsTest : SceneEditorFixture() {
+    @Test
+    fun `editing a widget field copies the authored reference and leaves the bound action untouched`() = editor {
+        val target = assertNotNull(root.child("target"))
+        val action = assertNotNull(target.componentOfType<UiAction>())
+        val schema = assertNotNull(ComponentSchema.of(action))
+        val access = assertIs<GeneratedAccess>(action)
+        val changed = access.withInspectorValue(schema.property("action"), SurfaceAction.EVENT)
+        assertEquals(SurfaceAction.EVENT, assertIs<UiAction>(changed).action)
+        assertEquals(SurfaceAction.TOGGLE, action.action)
+        assertEquals(assertNotNull(action.refAddress("target")), changed.refAddress("target"))
+        assertSame(root.child("label"), action.target)
+        val surface = assertNotNull(root.componentOfType<UiSurface>())
+        HollowUiSurface().use { view ->
+            view.setContent { SceneComponentFields(this@editor, root, surface.componentId, surface) }
+            val frame = view.frame(640f, 1600f, -1f, -1f, time)
+            assertNotNull(frame.nodeByIdentifier("insp-enum/${surface.componentId}/fit"))
+            assertNull(frame.nodeByIdentifier("insp-optional/${surface.componentId}/refreshRate"))
+        }
+    }
+
+    @Test
+    fun `branch shortcuts use snapshots, respect selection and undo cut and paste separately`() = editor {
+        val ctrl = GLFW.GLFW_MOD_CONTROL
+        fun command(key: Int) = branchShortcut(key, ctrl, false)
+        val label = assertNotNull(root.child("label"))
+        val target = assertNotNull(root.child("target"))
+        ui.switch(SurfaceMode.UI)
+        selectNode(label.address)
+        assertTrue(command(GLFW.GLFW_KEY_C))
+        assertTrue(command(GLFW.GLFW_KEY_V))
+        val copy = assertNotNull(selectedAddress?.let(vfxDocument::node))
+        assertNotSame(label, copy)
+        assertSame(target, copy.componentOfType<UiAnchor>()?.target)
+        assertTrue(label.components.keys.intersect(copy.components.keys).isEmpty())
+        assertTrue(command(GLFW.GLFW_KEY_X))
+        assertTrue(copy.isRemoved)
+        assertTrue(command(GLFW.GLFW_KEY_V))
+        assertEquals(3, root.children.size)
+        assertTrue(prefabDocument.history.undo())
+        assertEquals(2, root.children.size)
+        assertTrue(prefabDocument.history.undo())
+        assertEquals(3, root.children.size)
+        selectNode(label.address)
+        assertTrue(command(GLFW.GLFW_KEY_D))
+        assertEquals(4, root.children.size)
+        ui.switch(SurfaceMode.RESULT)
+        assertFalse(command(GLFW.GLFW_KEY_X))
+        assertEquals(4, root.children.size)
+    }
+
+    @Test
+    fun `symmetric resize uses the content area and respects the bypass key at double zoom`() = editor {
+        val target = assertNotNull(root.child("target"))
+        assertTrue(prefabDocument.setPose(target, TrsTransformF().apply { translate(10f, 0f, 0f) }))
+        preview.sync(vfxDocument, "")
+        ui.bounds = UiRect(0f, 0f, 640f, 360f)
+        ui.update(time)
+        ui.switch(SurfaceMode.UI)
+        ui.update(time + 16000000L)
+        assertEquals(10f, ui.current!!.layouts.getValue(target.address).shownRect().x, 0.001f)
+        val grab = assertNotNull(ui.edits.begin(ui.current!!, target.address, UiVec3(110f, 16f), SurfaceHandle.WIDTH))
+        fun width() = assertIs<UiLength.Px>(SceneStyleModifiers.read(target.componentOfType<UiSize>()!!, UiProps.Width)).value
+        grab.drag(398f, 0f)
+        assertEquals(300f, width(), 0.001f)
+        assertEquals(listOf(GuideSpan(0f, 10f), GuideSpan(310f, 320f)), grab.guideX?.gaps)
+        grab.drag(398f, 0f, bypassSnap = true)
+        assertEquals(299f, width(), 0.001f)
+        assertNull(grab.guideX)
+    }
+
+    @Test
+    fun `equal gaps work in both directions, on resize and between neighbors of different widths`() {
+        val parent = UiRect(0f, 0f, 500f, 180f)
+        fun box(x: Float, w: Float) = UiRect(x, 20f, w, 20f)
+        fun snap(x: Float, others: List<UiRect>, delta: Float, edge: Int = 0) =
+            SurfaceSnapAxis(parent, box(x, 30f), others, true).snap(delta, 0f, edge, 0, 5f)
+        val left = box(10f, 20f)
+        val middle = box(40f, 40f)
+        val right = box(90f, 20f)
+        val after = snap(100f, listOf(left, middle, box(82f, 5f).copy(y = 100f)), -8f)
+        assertEquals(-10f, after.delta)
+        assertEquals(listOf(GuideSpan(30f, 40f), GuideSpan(80f, 90f)), after.gaps)
+        assertEquals(-10f, snap(10f, listOf(middle, right), -9f).delta)
+        assertEquals(5f, snap(40f, listOf(left, right), 7f).delta)
+        assertEquals(10f, snap(40f, listOf(left, right), 8f, 1).delta)
+        assertTrue(snap(100f, listOf(left, middle), 9f).gaps.isEmpty())
+        val vertical = SurfaceSnapAxis(parent, UiRect(10f, 40f, 20f, 20f), listOf(
+            UiRect(10f, 5f, 20f, 20f), UiRect(10f, 75f, 20f, 20f)), false)
+        assertEquals(0f, vertical.snap(2f, 0f, 0, 0, 5f).delta)
+    }
+}

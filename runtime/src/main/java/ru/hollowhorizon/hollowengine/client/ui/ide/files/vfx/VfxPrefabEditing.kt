@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneBranchCopy
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -46,21 +47,9 @@ internal fun HollowIdePrefabDocument.createVfxBranch(
 
 /** Duplicate the complete branch so component order cannot affect attachment rules. */
 internal fun HollowIdePrefabDocument.cloneVfxBranch(parent: SceneObject, source: SceneObject): SceneObject {
-    val name = parent.uniqueChildName(source.name)
-    val origin = source.address
-    val destination = parent.address.child(name)
-    val branch = ScenePrefab.branch(source)
-    val copy = branch.withOps(branch.ops.map { op ->
-        if (op !is PrefabOp.SetComponent) return@map op
-        val node = source.resolveRelative(op.path) ?: return@map op
-        val tag = op.component.copy()
-        SceneAddressRewriter.remapSelfAddresses(tag, node.enclosingSourceRoot().address)
-        SceneAddressRewriter.remapAddressPrefix(tag, origin.path, destination.path)
-        val fixed = node.hasDefaultComponent(op.id) || op.id == VfxBranch.settingsId || op.id == VfxBranch.meshId
-        op.copy(id = if (fixed) op.id else UUID.randomUUID(), component = tag)
-    })
-    check(edit(SceneEdit.Branch(parent.address, name, null, copy), recorded = false))
-    return checkNotNull(parent.child(name))
+    val insertion = SceneBranchCopy(source).insertion(parent)
+    check(edit(insertion, recorded = false))
+    return checkNotNull(parent.child(insertion.name))
 }
 
 internal fun HollowIdePrefabDocument.writeTypedComponent(

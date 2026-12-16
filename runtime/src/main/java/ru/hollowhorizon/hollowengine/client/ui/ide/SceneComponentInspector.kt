@@ -57,7 +57,7 @@ internal fun sceneComponentInspector(
 ): InspectorTarget? {
     val value = read() ?: return null
     val descriptor = ComponentRegistry.ofOrNull(value::class) ?: return null
-    val serializer = ComponentJson.serializerOf(value, syncOnly) ?: return null
+    val serializer = if (syncOnly) descriptor.syncCodec else descriptor.codec
     return InspectorTarget(key, componentLabel(value), componentIcon(value), history = history) {
         val current = read() ?: return@InspectorTarget
         if (current is VfxNodeSpec && (fields == null || ComponentEditors.sceneEditor(current) == null)) {
@@ -90,12 +90,7 @@ internal fun sceneComponentInspector(
                 headerExtra?.invoke()
                 if (fields != null && current is Component) {
                     fields(current)
-                } else {
-                    val json = ComponentJson.encode(current, serializer) ?: return@Column
-                    AutoFields(descriptor.id, serializer.descriptor, json, "/$key") { changed ->
-                        ComponentJson.decode(serializer, changed)?.let(change)
-                    }
-                }
+                } else AutoFields(descriptor.id, serializer.descriptor, current, "/$key", onChange = change)
                 footerExtra?.invoke(current)
             }
         }

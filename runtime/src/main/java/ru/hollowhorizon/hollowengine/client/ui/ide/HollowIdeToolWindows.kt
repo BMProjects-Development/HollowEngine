@@ -22,6 +22,7 @@ internal class HollowIdeToolWindow(
     val closable: Boolean = true,
     val titleInToolbar: Boolean = false,
     val detachable: Boolean = true,
+    val titleOverride: (() -> String?)? = null,
 ) {
     val title: String get() = titleKey.lang
 
@@ -34,6 +35,7 @@ internal class HollowIdeToolWindow(
         minHeight = minHeight,
         pinnable = true,
         titleInToolbar = titleInToolbar,
+        titleOverride = titleOverride,
     )
 }
 
@@ -77,6 +79,7 @@ internal object HollowIdeToolWindows {
     val Scene = HollowIdeToolWindow(
         id = SceneId,
         titleKey = "hollowengine.gui.ide.windows.scene",
+        titleOverride = { "hollowengine.gui.ide.windows.scene_read_only".takeIf { IdeScenes.current?.readOnly == true } },
         icon = "hollowengine:textures/gui/icons/layers.svg",
         placement = DockPlacement.LEFT,
         anchors = listOf(HollowIdePanelAnchor.PROJECT, HollowIdePanelAnchor.EDITORS),

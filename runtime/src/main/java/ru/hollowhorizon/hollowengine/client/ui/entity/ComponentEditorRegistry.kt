@@ -18,16 +18,19 @@ internal val LocalEntityEditorSession: ProvidableCompositionLocal<EntityEditorSe
 
 class ComponentEditorScope internal constructor(
     private val entry: ComponentEntry,
-    private val document: JsonObject,
+    private val draft: JsonObject?,
+    private val submit: (Any) -> Unit,
     private val apply: (JsonObject) -> Unit,
 ) {
     val component: Any get() = entry.value
     val id: ResourceLocation get() = entry.id
-    val json: JsonObject get() = document
+    val json: JsonObject by lazy(LazyThreadSafetyMode.NONE) { draft ?: requireNotNull(entry.json) }
 
-    fun set(field: String, value: JsonElement) = apply(document.withField(field, value))
+    fun set(field: String, value: JsonElement) = apply(json.withField(field, value))
 
     fun replace(document: JsonObject) = apply(document)
+
+    fun change(value: Any) = submit(value)
 }
 
 typealias ComponentEditorContent = @Composable (ComponentEditorScope) -> Unit
