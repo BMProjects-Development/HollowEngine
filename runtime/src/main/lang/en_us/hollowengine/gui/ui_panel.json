@@ -9,7 +9,7 @@
   "width": "Width",
   "width.hint": "Panel width in blocks.",
   "interactive": "Clickable",
-  "reach": "Reach",
-  "reach.hint": "Maximum distance in blocks for interacting with the panel.",
+  "reach": "Click range",
+  "reach.hint": "Maximum distance in blocks from the camera to the point on the panel under the crosshair.",
   "emissive": "Glows"
 }
