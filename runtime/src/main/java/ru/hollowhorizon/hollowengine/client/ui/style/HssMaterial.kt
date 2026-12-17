@@ -40,7 +40,7 @@ internal fun UiFilterEffect.Shader.problems(graph: ShaderGraph): Map<String, Str
     for ((key, binding) in bindings) checkType(key, binding::accepts)
     for (key in arguments.keys) checkType(key) { it == ShaderType.FLOAT }
     for ((key, vector) in vectors) checkType(key) { it.isVector && it.width == vector.size }
-    for (key in textures.keys) checkType(key) { it == ShaderType.TEXTURE }
+    for (key in textures.keys + providers.keys) checkType(key) { it == ShaderType.TEXTURE }
     for (key in colors.keys) checkType(key) { it == ShaderType.VEC3 || it == ShaderType.VEC4 }
 }
 

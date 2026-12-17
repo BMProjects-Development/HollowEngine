@@ -222,7 +222,7 @@ class SceneUiEditorTest : SceneEditorFixture() {
         val widget = root.child("label")!!
         assertTrue(widget.samplerSources(root).isEmpty())
         val other = root.scene.create("other").apply { attach(UiSurface()) }
-        assertEquals(listOf(widget.targetAddressOf(other)), widget.samplerSources(other))
+        assertEquals(listOf(widget.textureSource(other.componentOfType<UiSurface>()!!)), widget.samplerSources(other))
     }
 
     @Test

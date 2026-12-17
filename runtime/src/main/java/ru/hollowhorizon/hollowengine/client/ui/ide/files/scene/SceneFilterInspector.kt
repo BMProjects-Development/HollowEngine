@@ -6,10 +6,8 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.render.BLUR_MATERIAL
-import ru.hollowhorizon.hollowengine.client.ui.render.GRAYSCALE_MATERIAL
-import ru.hollowhorizon.hollowengine.client.ui.render.MASK_MATERIAL
-import ru.hollowhorizon.hollowengine.client.ui.render.graphPath
+import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterPresets
+import ru.hollowhorizon.hollowengine.client.ui.style.graphPath
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
 import ru.hollowhorizon.hollowengine.client.ui.style.MaskStop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.previewStops
@@ -35,18 +33,8 @@ internal fun SceneEditorState.shiftFilter(node: SceneObject, id: UUID, direction
     }
 }
 
-private fun defaultMask() = UiFilterEffect.LinearMask(90f, listOf(MaskStop(0f, 0f), MaskStop(1f, 1f)))
-
-/** Blur needs two passes and the mask needs a generated sampler. Keep their typed authoring controls. */
-private fun preset(path: String): UiFilterEffect = when (path) {
-    GRAYSCALE_MATERIAL -> UiFilterEffect.Grayscale(1f)
-    BLUR_MATERIAL -> UiFilterEffect.Blur(4f)
-    MASK_MATERIAL -> defaultMask()
-    else -> UiFilterEffect.Shader(path)
-}
-
 internal fun UiFilterEffect.resetParameters(): UiFilterEffect =
-    if (this is UiFilterEffect.Shader) UiFilterEffect.Shader(name) else preset(graphPath)
+    if (this is UiFilterEffect.Shader) UiFilterEffect.Shader(name) else UiFilterPresets.create(graphPath)
 
 internal fun UiFilterEffect.displayName(): String =
     ShaderMaterials.read(graphPath)?.filterLabel?.takeIf(String::isNotBlank)?.lang
@@ -72,14 +60,14 @@ internal fun FilterSection(state: SceneEditorState, node: SceneObject, id: UUID,
     val value = filter.effect
     var open by remember(id) { mutableStateOf(false) }
     fun choose(path: String) {
-        if (path == value.graphPath || (filter.backdrop && path == MASK_MATERIAL)) return
-        val next = preset(path)
+        if (path == value.graphPath || (filter.backdrop && !UiFilterPresets.supportsBackdrop(path))) return
+        val next = UiFilterPresets.create(path)
         set(if (next is UiFilterEffect.Shader && value is UiFilterEffect.Shader) value.copy(name = path) else next)
     }
     val choices = if (!open) emptyList() else ShaderMaterials.graphs.entries.asSequence()
         .filter { (path, graph) -> graph.target == ShaderTarget.POST && graph.filterLabel.isNotBlank() &&
-            (!filter.backdrop || path != MASK_MATERIAL) }
-        .map { preset(it.key) }
+            (!filter.backdrop || UiFilterPresets.supportsBackdrop(path)) }
+        .map { UiFilterPresets.create(it.key) }
         .sortedBy { it.displayName() }
         .map { effect ->
             UiDropdownItem(effect.displayName(), mark = UiMenuParts.radio(value.graphPath == effect.graphPath),
@@ -106,29 +94,37 @@ internal fun FilterSection(state: SceneEditorState, node: SceneObject, id: UUID,
             min = 0.0, step = 0.25) {
             set(value.copy(radius = it.toFloat()))
         }
-        is UiFilterEffect.LinearMask -> {
-            NumberField(value.angle.toDouble(), "angle-$id", surfaceText("rotation"), step = 1.0) { set(value.copy(angle = it.toFloat())) }
-            value.stops.forEachIndexed { i, stop ->
-                Row(tags = listOf("insp-input-row")) {
-                    for (position in listOf(true, false)) {
-                        NumberField((if (position) stop.position else stop.alpha).toDouble(), "stop-$id-$i-$position",
-                            if (position) surfaceText("stop") else surfaceText("alpha"),
-                            min = 0.0, max = 1.0, step = 0.01, modifier = Modifier.size(0.px).grow(1f)) { next ->
-                            val updated = if (position) stop.copy(position = next.toFloat()) else stop.copy(alpha = next.toFloat())
-                            set(value.copy(stops = value.stops.toMutableList().apply { set(i, updated) }))
-                        }
-                    }
-                    InspectorIconButton(InspectorIcons.REMOVE, surfaceText("remove_stop"), "remove-stop-$id-$i") {
-                        set(value.copy(stops = value.stops.toMutableList().apply { removeAt(i) }))
-                    }
+        is UiFilterEffect.LinearMask -> MaskGradientFields("fade-$id", value, false, ::set)
+        is UiFilterEffect.Shader -> MaterialFields(state, node, id, value, "effect", filter, ::set)
+    }
+    ApplicationMaskFields(state, node, id, filter.mask) { mask ->
+        state.ui.edits.change(node, id, filter.edited { this.mask = mask })
+    }
+}
+
+@Composable
+internal fun MaskGradientFields(
+    id: String, value: UiFilterEffect.LinearMask, radial: Boolean, set: (UiFilterEffect.LinearMask) -> Unit,
+) {
+    if (!radial) NumberField(value.angle.toDouble(), "angle-$id", surfaceText("rotation"), step = 1.0) { set(value.copy(angle = it.toFloat())) }
+    value.stops.forEachIndexed { i, stop ->
+        Row(tags = listOf("insp-input-row")) {
+            for (position in listOf(true, false)) {
+                NumberField((if (position) stop.position else stop.alpha).toDouble(), "stop-$id-$i-$position",
+                    if (position) surfaceText("stop") else surfaceText("alpha"),
+                    min = 0.0, max = 1.0, step = 0.01, modifier = Modifier.size(0.px).grow(1f)) { next ->
+                    val updated = if (position) stop.copy(position = next.toFloat()) else stop.copy(alpha = next.toFloat())
+                    set(value.copy(stops = value.stops.toMutableList().apply { set(i, updated) }))
                 }
             }
-            if (value.stops.size < UiFilterEffect.LinearMask.MAX_STOPS) {
-                InspectorIconButton(InspectorIcons.ADD, surfaceText("add_stop"), "add-stop-$id") {
-                    set(value.copy(stops = (value.stops + MaskStop(0.5f, 0.5f)).sortedBy { it.position }))
-                }
+            InspectorIconButton(InspectorIcons.REMOVE, surfaceText("remove_stop"), "remove-stop-$id-$i") {
+                set(value.copy(stops = value.stops.toMutableList().apply { removeAt(i) }))
             }
         }
-        is UiFilterEffect.Shader -> MaterialFields(state, node, id, value, "effect", filter, ::set)
+    }
+    if (value.stops.size < UiFilterEffect.LinearMask.MAX_STOPS) {
+        InspectorIconButton(InspectorIcons.ADD, surfaceText("add_stop"), "add-stop-$id") {
+            set(value.copy(stops = (value.stops + MaskStop(0.5f, 0.5f)).sortedBy { it.position }))
+        }
     }
 }

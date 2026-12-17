@@ -206,7 +206,7 @@ internal fun visualHssProperties(): List<HssProperty> = hssProperties {
         "filter",
         summary = "Effects applied to what the node draws.",
         syntax = syntax(slot("effects", HssValueKind.FILTER)),
-        examples = listOf("none", "blur(4px)", "grayscale(1)"),
+        examples = listOf("none", "masked(blur(4px), radial-gradient(white, transparent))") + UiFilterPresets.examples,
     ) { style { it.filter = parseFilterChain(value) } }
 
     property(
@@ -221,9 +221,12 @@ internal fun visualHssProperties(): List<HssProperty> = hssProperties {
     ) {
         style { current ->
             val mask = parseMask(value)
-            val rest = (current.filter ?: UiFilterChain.Empty).effects
-                .filterNot { effect -> effect is UiFilterEffect.LinearMask }
-            current.filter = UiFilterChain(if (mask == null) rest else rest + mask)
+            val chain = current.filter ?: UiFilterChain.Empty
+            val keep = chain.effects.indices.filter { chain.effects[it] !is UiFilterEffect.LinearMask }
+            val effects = keep.map { chain.effects[it] } + listOfNotNull(mask)
+            val weights = keep.map { chain.masks.getOrNull(it) }.toMutableList()
+            if (mask != null) weights.add(null)
+            current.filter = UiFilterChain(effects, weights.takeIf { list -> list.any { it != null } }.orEmpty())
         }
     }
 

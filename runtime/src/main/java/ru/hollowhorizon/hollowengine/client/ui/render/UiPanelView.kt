@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.render
 
 import net.minecraft.client.renderer.ShaderInstance
+import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelBackdrop
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderInput
@@ -8,9 +9,11 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.depthInputs
 
 /** The view supplying pixels behind a panel. Valid only during this render pass. */
 class UiPanelView(
-    val color: Int, private val depth: Int, modelView: Matrix4fc, private val projection: Matrix4fc,
+    val color: Int, val depth: Int, modelView: Matrix4fc, private val projection: Matrix4fc,
     placement: Matrix4fc, width: Float, height: Float, doubleSided: Boolean,
+    val backdrop: UiPanelBackdrop = UiPanelBackdrop.UI_ONLY,
 ) {
+    internal val projectsWorld get() = backdrop == UiPanelBackdrop.WORLD && color > 0 && depth > 0
     private val viewProjection = Matrix4f(projection).mul(modelView)
     val toScreen: Matrix4f = panelToScreen(modelView, projection, placement, width, height, doubleSided)
 

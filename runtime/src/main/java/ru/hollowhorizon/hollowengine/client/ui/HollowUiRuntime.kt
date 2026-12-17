@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui
 
 import net.minecraft.client.gui.screens.Screen.hasShiftDown
+import net.minecraft.resources.ResourceLocation
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutNode
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutPipeline
@@ -26,6 +27,7 @@ data class HollowUiFrame(
     val layout: UiLayoutResult,
     val nowMillis: Long = 0L,
     val materialTime: Float = 0f,
+    val textureRequests: Map<String, () -> ResourceLocation?> = emptyMap(),
 ) {
     internal var profile: UiProfileFrame? = null
     internal var visibleHits = UiVisibleHitCache()

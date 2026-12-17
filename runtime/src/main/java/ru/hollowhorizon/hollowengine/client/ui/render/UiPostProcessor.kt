@@ -19,7 +19,18 @@ internal class PostOutput(val image: UiFramebuffer, val applied: Boolean)
 /** Only isolated, tightly sized textures can enter a user program, never the shared atlas. */
 internal class UiPostProcessor(private val pool: UiFramebufferPool) : AutoCloseable {
     private val profile = UiMaskProfile()
+    private val compositor = UiFilterCompositor(pool, profile, ::location)
     override fun close() = profile.close()
+
+    private var images: Map<String, ResourceLocation> = emptyMap()
+
+    fun prepareImages(requests: Map<String, () -> ResourceLocation?>) {
+        images = if (requests.isEmpty()) emptyMap() else requests.mapValues { (_, read) ->
+            read() ?: MissingTextureAtlasSprite.getLocation()
+        }
+    }
+
+    fun location(path: String): ResourceLocation? = images[path] ?: ResourceLocation.tryParse(path)
 
     var panel: UiPanelView? = null
     var seconds = 0f
@@ -34,15 +45,21 @@ internal class UiPostProcessor(private val pool: UiFramebufferPool) : AutoClosea
         var current = source
         var applied = false
         try {
-            for (effect in chain.effects) {
+            for ((index, effect) in chain.effects.withIndex()) {
                 if (!effect.requiresLayer) continue
                 val solid = opaque && !applied
-                val result = when (effect) {
+                val mask = chain.masks.getOrNull(index)
+                val filtered = when (effect) {
                     is UiFilterEffect.Shader -> shaderPass(current, effect, region, transform, solid)
-                    is UiFilterEffect.Blur -> blur(current, effect.radius, region, transform, solid)
-                    is UiFilterEffect.Grayscale -> shaderPass(current, effect.material(), region, transform, solid)
+                    is UiFilterEffect.Blur -> blur(current, effect.radius, region, transform, solid, preserve = mask != null)
+                    is UiFilterEffect.Grayscale -> shaderPass(current, UiFilterPresets.material(effect), region, transform, solid)
                     is UiFilterEffect.LinearMask -> maskPass(current, effect, region, transform, solid)
                 } ?: continue
+                val result = if (mask == null) filtered else try {
+                    compositor.blend(current, filtered, mask, region, solid) ?: continue
+                } finally {
+                    pool.release(filtered)
+                }
                 if (current !== result) pool.release(current)
                 current = result
                 applied = true
@@ -59,13 +76,13 @@ internal class UiPostProcessor(private val pool: UiFramebufferPool) : AutoClosea
         transform: UiMatrix4, opaque: Boolean, destination: UiFramebuffer? = null,
     ): UiFramebuffer? {
         if (!effect.requiresLayer) return null
-        return shaderPass(source, effect.material(), region, transform, opaque, destination,
+        return shaderPass(source, UiFilterPresets.material(effect), region, transform, opaque, destination,
             mapOf("Stops" to profile.upload(effect.stops)))
     }
 
     /** Downsample only this blur. Later materials still see the original resolution. */
     private fun blur(
-        source: UiFramebuffer, radius: Float, region: PostRegion, transform: UiMatrix4, opaque: Boolean,
+        source: UiFramebuffer, radius: Float, region: PostRegion, transform: UiMatrix4, opaque: Boolean, preserve: Boolean,
     ): UiFramebuffer? {
         val scale = max(source.width * region.extentX / region.width, source.height * region.extentY / region.height)
         val divisor = gaussianDownsampleFactor(radius * scale)
@@ -74,9 +91,11 @@ internal class UiPostProcessor(private val pool: UiFramebufferPool) : AutoClosea
         )
         try {
             if (input !== source) blit(source, input)
-            val horizontal = shaderPass(input, blurMaterial(radius, 1f, 0f), region, transform, opaque) ?: return null
+            val horizontal = shaderPass(input, UiFilterPresets.blurMaterial(radius, 1f, 0f), region, transform, opaque) ?: return null
             try {
-                shaderPass(horizontal, blurMaterial(radius, 0f, 1f), region, transform, false, input) ?: return null
+                val vertical = UiFilterPresets.blurMaterial(radius, 0f, 1f)
+                if (preserve) return shaderPass(horizontal, vertical, region, transform, false)
+                shaderPass(horizontal, vertical, region, transform, false, input) ?: return null
                 if (input !== source) blit(input, source)
                 return source
             } finally {
@@ -157,7 +176,7 @@ internal class UiPostProcessor(private val pool: UiFramebufferPool) : AutoClosea
                     }
                     val path = ((binding as? MaterialBinding.Texture)?.read?.invoke(time) ?: material.textures[name]).orEmpty()
                         .ifBlank { property.texture }
-                    val id = path.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)
+                    val id = path.takeIf(String::isNotBlank)?.let(::location)
                         ?: MissingTextureAtlasSprite.getLocation()
                     shader.setSampler(glsl, Minecraft.getInstance().textureManager.getTexture(id).id)
                 }

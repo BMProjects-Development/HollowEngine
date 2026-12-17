@@ -2,6 +2,7 @@
 
 uniform sampler2D Sampler0;
 uniform sampler2D Original;
+uniform sampler2D PanelDepth;
 uniform float ReplaceBackdrop;
 uniform float ProjectWorld;
 uniform mat4 PanelToScreen;
@@ -57,7 +58,12 @@ void main() {
         vec4 p = PanelToScreen * vec4(texCoord0, 0.0, 1.0);
         if (p.w <= 0.0) discard;
         vec2 uv = p.xy / p.w;
-        fragColor = vec4(texture(Sampler0, clampSampleUv(vec2(uv.x, 1.0 - uv.y))).rgb, 1.0);
+        vec2 screen = vec2(uv.x, 1.0 - uv.y);
+        if (any(lessThan(screen, vec2(0.0))) || any(greaterThan(screen, vec2(1.0)))) discard;
+        ivec2 size = textureSize(PanelDepth, 0);
+        ivec2 pixel = min(ivec2(screen * vec2(size)), size - 1);
+        if (p.z / p.w * 0.5 + 0.5 > texelFetch(PanelDepth, pixel, 0).r) discard;
+        fragColor = vec4(texelFetch(Sampler0, pixel, 0).rgb, 1.0);
         return;
     }
     vec4 color = samplePremultiplied(texCoord0);

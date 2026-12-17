@@ -44,7 +44,7 @@ class UiPanelDefinition(
     val height: Int,
     val frameRate: Int,
     val rebuildEveryFrame: Boolean,
-    val background: Int,
+    val background: Int?,
     val keyboard: Boolean,
     val content: UiPanelContent,
 )
@@ -59,8 +59,8 @@ class UiPanelBuilder internal constructor(private val id: ResourceLocation) {
     /** Recomposes the panel on every frame it is drawn; enable only for content that tracks live game state. */
     var rebuildEveryFrame: Boolean = false
 
-    /** What fills the panel under its content, as `0xAARRGGBB`; the alpha is ignored, panels are opaque. */
-    var background: Int = 0xFF101418.toInt()
+    /** Opaque RGB fill. Set to null for a transparent panel with optional world backdrop. */
+    var background: Int? = 0xFF101418.toInt()
 
     /**
      * Whether the panel takes the keyboard while one of its text fields is clicked into, until Escape or the player

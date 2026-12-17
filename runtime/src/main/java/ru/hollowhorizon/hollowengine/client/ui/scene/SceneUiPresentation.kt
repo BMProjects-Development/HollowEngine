@@ -12,6 +12,8 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutNode
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneImageRequest
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneUiImages
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
+import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterChain
+import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterMask
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -190,6 +192,7 @@ class SceneUiPresentation internal constructor(
     private fun snapshot(node: SceneObject, widget: UiWidget): WidgetFrame {
         var modifier: Modifier = Modifier
         val effects = mutableListOf<UiFilter>()
+        var background: UiPaint? = null
         var scroll: UiScroll? = null
         var tags = emptyList<String>()
         var click: (() -> Unit)? = null
@@ -201,8 +204,9 @@ class SceneUiPresentation internal constructor(
                     val paint = SceneStyleModifiers.read(component, UiProps.Background)
                     if (paint is UiPaint.Shader) {
                         val clock = node.componentSet.entry(key)?.clipClock
-                        modifier = modifier.background(paint.material.copy(clock = clock))
-                    } else modifier = SceneStyleModifiers.apply(component.cloneConfig(), modifier)
+                        background = UiPaint.Shader(paint.material.copy(clock = clock))
+                    } else if (paint is UiPaint.Image && paint.provider != null) background = paint
+                    else modifier = SceneStyleModifiers.apply(component.cloneConfig(), modifier)
                 }
                 is UiStyleModifier -> modifier = SceneStyleModifiers.apply(component.cloneConfig(), modifier)
                 is UiStyle -> tags = component.tags.toList()
@@ -228,14 +232,15 @@ class SceneUiPresentation internal constructor(
         } else null
         val copy = widget.cloneConfig()
         val viewport = if (copy is UiSceneView) SceneViewportContent(widget as? ClientUiSceneView, copy) else null
-        val image = (copy as? UiImage)?.refAddress("surface")
-        if (image == null && effects.isEmpty()) {
+        val image = copy as? UiImage
+        if (image == null && effects.isEmpty() && background == null) {
             images.remove(node)
             return WidgetFrame(copy, tags, modifier, scroll, click, panel, viewport)
         }
-        val inputs = ImageInputs(node, image, effects.sortedBy { it.order }) { texture, filters ->
-            val style = filters.entries.fold(modifier) { base, (backdrop, chain) ->
-                if (backdrop) base.backdropFilter(*chain.toTypedArray()) else base.filter(*chain.toTypedArray())
+        val inputs = ImageInputs(node, image, background, effects.sortedBy { it.order }) { texture, paint, filters ->
+            val base = if (paint == null) modifier else modifier.background(paint)
+            val style = filters.entries.fold(base) { result, (backdrop, chain) ->
+                if (backdrop) result.backdropFilter(chain) else result.filter(chain)
             }
             val content = if (copy is UiImage && texture != null) UiImage(texture, copy.fit, copy.slice) else copy
             WidgetFrame(content, tags, style, scroll, click, panel, viewport)
@@ -244,44 +249,93 @@ class SceneUiPresentation internal constructor(
         return inputs.frame
     }
 
-    internal fun prepareImages() {
+    internal fun prepareImages(requests: MutableMap<String, () -> ResourceLocation?>?) {
         if (placement == null) return
-        for ((node, inputs) in images) nodes[node]?.frame = inputs.resolve(host)
+        for ((node, inputs) in images) nodes[node]?.frame = inputs.resolve(host, requests)
     }
 
     private class ImageInputs(
         val node: SceneObject,
-        val image: SceneAddress?,
+        val image: UiImage?,
+        val background: UiPaint?,
         val filters: List<UiFilter>,
-        val create: (String?, Map<Boolean, List<UiFilterEffect>>) -> WidgetFrame,
+        val create: (String?, UiPaint?, Map<Boolean, UiFilterChain>) -> WidgetFrame,
     ) {
         private val links = buildSet {
-            image?.let(::add)
-            for (filter in filters) addAll(filter.surfaces.values)
+            image?.provider?.let(::add)
+            (background as? UiPaint.Shader)?.material?.providers?.values?.let(::addAll)
+            (background as? UiPaint.Image)?.provider?.let(::add)
+            for (filter in filters) {
+                (filter.effect as? UiFilterEffect.Shader)?.providers?.values?.let(::addAll)
+                filter.mask?.provider?.let(::add)
+            }
         }
-        val dynamic get() = links.isNotEmpty()
-        private val textures = mutableMapOf<SceneAddress, String>()
+        private val oldImage = image?.takeIf { it.provider == null }?.refAddress("surface")
+        private val surfaces = buildSet {
+            oldImage?.let(::add)
+            filters.forEach { addAll(it.surfaces.values) }
+        }
+        val dynamic get() = links.isNotEmpty() || surfaces.isNotEmpty()
+        private val textures = mutableMapOf<TextureSource.Output, String>()
+        private val legacy = mutableMapOf<SceneAddress, String>()
         var frame = build()
             private set
 
-        fun resolve(host: SceneUiHost): WidgetFrame {
-            var changed = false
-            for (address in links) {
-                val target = node.surfaceAt(address)?.takeIf { it.availableTo(node.scene) }
-                val location = (target?.resolution?.takeIf { it.valid() }?.let {
+        fun resolve(host: SceneUiHost, requests: MutableMap<String, () -> ResourceLocation?>?): WidgetFrame {
+            fun request(read: () -> ResourceLocation?): String {
+                if (requests == null) return (read() ?: SceneUiImages.missing).toString()
+                val slot = "hollowengine:ui_frame_image/${requests.size}"
+                requests[slot] = read
+                return slot
+            }
+            val context = TextureContext { target ->
+                target.resolution?.takeIf { it.valid() && target.availableTo(node.scene) }?.let {
                     host.images(target).image(SceneImageRequest(it))
-                } ?: SceneUiImages.missing).toString()
-                if (textures.put(address, location) != location) changed = true
+                }
+            }
+            var changed = false
+            for (link in links) {
+                val target = link.resolve(node)?.takeIf { it is Component && it.availableTexture(node.scene) }
+                val location = request {
+                    target?.takeIf { it is Component && it.availableTexture(node.scene) }?.texture(link.output, context)
+                }
+                if (textures.put(link, location) != location) changed = true
+            }
+            for (address in surfaces) {
+                val target = node.surfaceAt(address)
+                val location = request { target?.let(context::surface) }
+                if (legacy.put(address, location) != location) changed = true
             }
             if (changed) frame = build()
             return frame
         }
 
-        private fun build() = create(image?.let(textures::get), filters.groupBy({ it.backdrop }) { filter ->
-            val effect = filter.effect
-            if (effect !is UiFilterEffect.Shader || filter.surfaces.isEmpty()) effect
-            else effect.copy(textures = effect.textures + filter.surfaces.mapValues { textures[it.value].orEmpty() })
-        })
+        private fun UiFilterEffect.Shader.resolved(overrides: Map<String, SceneAddress> = emptyMap()) =
+            if (providers.isEmpty() && overrides.isEmpty()) this else copy(
+                textures = textures + overrides.mapValues { legacy[it.value].orEmpty() } +
+                    providers.mapValues { this@ImageInputs.textures[it.value].orEmpty() },
+                providers = emptyMap(),
+            )
+
+        private fun UiFilterMask.resolve(): UiFilterMask {
+            val source = provider ?: return this
+            return copy(input = (input as UiFilterMask.Input.Image).copy(source = TextureSource.Asset(textures[source].orEmpty())))
+        }
+
+        private fun paint(): UiPaint? = when (background) {
+            is UiPaint.Shader -> UiPaint.Shader(background.material.resolved())
+            is UiPaint.Image -> UiPaint.Image(textures[background.provider].orEmpty())
+            else -> background
+        }
+
+        private fun build() = create(image?.provider?.let(textures::get) ?: oldImage?.let(legacy::get),
+            paint(), filters.groupBy { it.backdrop }.mapValues { (_, group) ->
+                val effects = group.map { filter ->
+                    val effect = filter.effect
+                    if (effect is UiFilterEffect.Shader) effect.resolved(filter.surfaces) else effect
+                }
+                UiFilterChain(effects, if (group.any { it.mask != null }) group.map { it.mask?.resolve() } else emptyList())
+            })
     }
 
     private fun canInteract(node: SceneObject) =

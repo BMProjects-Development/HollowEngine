@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.scene
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiFrame
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiSurface
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneImageSource
@@ -27,11 +28,13 @@ data class SceneUiEvent(
 }
 
 /** One viewport and HUD insertion point. Mounts and frame publication run on the client owner thread. */
-class SceneUiHost(
+class SceneUiHost internal constructor(
     internal val images: (UiSurface) -> SceneImageSource,
     private val onEvent: (SceneUiEvent) -> Unit,
+    private val deferImages: Boolean,
 ) : AutoCloseable {
-    constructor(onEvent: (SceneUiEvent) -> Unit = {}) : this(SceneUiImages::source, onEvent)
+    constructor(images: (UiSurface) -> SceneImageSource, onEvent: (SceneUiEvent) -> Unit) : this(images, onEvent, false)
+    constructor(onEvent: (SceneUiEvent) -> Unit = {}) : this(SceneUiImages::source, onEvent, deferImages = true)
 
     private val surface = HollowUiSurface()
     private val frameTime = mutableLongStateOf(0L)
@@ -94,11 +97,15 @@ class SceneUiHost(
             dirty.clear()
             Snapshot.withMutableSnapshot { updates.forEach { it.publish() } }
         }
-        for (mount in mounts.values) mount.prepareImages()
+        val requests = if (deferImages) mutableMapOf<String, () -> ResourceLocation?>() else null
+        for (mount in mounts.values) mount.prepareImages(requests)
         frameTime.longValue = nowNanos
         val frame = surface.frame(width, height, x, y, nowNanos)
         for (overlay in overlays) overlay.exit.markDrawn()
-        return frame
+        return if (requests.isNullOrEmpty()) frame else frame.copy(textureRequests = requests.toMap()).also {
+            it.profile = frame.profile
+            it.visibleHits = frame.visibleHits
+        }
     }
 
     override fun close() {

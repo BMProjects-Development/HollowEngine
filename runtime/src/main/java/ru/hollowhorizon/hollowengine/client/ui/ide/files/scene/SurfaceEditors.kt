@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.common.ui.HudPlacement
 import ru.hollowhorizon.hollowengine.common.ui.UiDefinitionRegistry
 import ru.hollowhorizon.hollowengine.common.ui.hud.VanillaHudLayers
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
+import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelBackdrop
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiImage
 import java.util.UUID
 
@@ -65,7 +66,19 @@ internal fun ComponentEditors.registerSurfaceEditors() {
     }
     register(UiPanel::class) {
         Panel(current.panel) { path -> change(current.edited { panel = path }) }
-        Fields(exclude = if (current.interactive) setOf("panel", "source") else setOf("panel", "source", "reach"))
+        var open by remember(id) { mutableStateOf(false) }
+        fun label(mode: UiPanelBackdrop) = surfaceText("panel_${mode.name.lowercase()}")
+        surfaceHint(surfaceText("panel_backdrop"))
+        UiDropdown("panel-backdrop-$id", label(current.backdrop), open, { open = it },
+            UiPanelBackdrop.entries.map { mode ->
+                UiDropdownItem(label(mode), mark = UiMenuParts.radio(current.backdrop == mode)) {
+                    change(current.edited { backdrop = mode })
+                }
+            })
+        Fields(exclude = buildSet {
+            addAll(listOf("panel", "source", "backdrop"))
+            if (!current.interactive) add("reach")
+        })
         Source("source")
     }
     register(UiScriptPanel::class) {
@@ -78,14 +91,16 @@ internal fun ComponentEditors.registerSurfaceEditors() {
         Details("camera") { Fields(only = camera) }
     }
     register(UiImage::class) {
-        if (current.refAddress("surface") == null) {
-            VfxAssetRow(surfaceText("texture"), current.texture, uiImageExtensions, id = "texture-$id") {
-                change(current.edited { texture = it; setRefAddress("surface", null) })
-            }
+        TextureSourceField(state, node, "texture-$id", surfaceText("texture"),
+            current.provider ?: TextureSource.Asset(current.texture), current.refAddress("surface"), uiImageExtensions) { source ->
+            change(current.edited {
+                provider = source as? TextureSource.Output
+                texture = (source as? TextureSource.Asset)?.location.orEmpty()
+                setRefAddress("surface", null)
+            })
         }
-        Fields(exclude = setOf("texture", "slice", "surface"))
+        Fields(exclude = setOf("texture", "slice", "surface", "provider"))
         if (current.fit.isSliced && !current.texture.endsWith(".svg", true)) SliceFields(state, node, id, current)
-        Source("surface")
     }
     register(UiAction::class) {
         Fields(exclude = if (current.action == SurfaceAction.EVENT) setOf("target") else setOf("event", "server"))

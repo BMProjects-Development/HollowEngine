@@ -131,14 +131,15 @@ internal class ClientUiPanel : UiPanel(), Renderable, Bounded {
         }
         frame.viewToPreview?.let { placement.mulLocal(it) }
         val emissive = this.emissive
+        val backdrop = this.backdrop
         val doubleSided = this.doubleSided
-        val opaque = script != null && weight == 1f
+        val opaque = script?.background != null && weight == 1f
         val pass = if (opaque) RenderPasses.SURFACE else RenderPasses.TRANSLUCENT
         frame.submit(pass) { view ->
             val target = view.target ?: client.mainRenderTarget.takeIf { world }
             val projected = target?.takeIf { it.colorTextureId > 0 }?.let {
                 UiPanelView(it.colorTextureId, it.depthTextureId, view.modelView, view.projection,
-                    placement, size.width.toFloat(), size.height.toFloat(), doubleSided)
+                    placement, size.width.toFloat(), size.height.toFloat(), doubleSided, backdrop)
             }
             val texture = if (instance != null) instance.render(TickHandler.renderFrame, System.nanoTime(), projected)
                 else surface?.let { SceneUiImages.image(it, SceneImageRequest(size), projected) }
@@ -189,6 +190,7 @@ private class UnlitPanel(val texture: ResourceLocation) {
 
     private fun type(blend: Boolean): RenderType {
         val state = RenderType.CompositeState.builder()
+            .setDepthTestState(RenderStateShard.LEQUAL_DEPTH_TEST)
             .setTextureState(RenderStateShard.TextureStateShard(texture, false, false))
             .setShaderState(RenderStateShard.ShaderStateShard { ModShaders.UI_PANEL })
         if (blend) state.setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)

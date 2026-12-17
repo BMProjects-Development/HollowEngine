@@ -50,13 +50,13 @@ internal fun drawBackdrop(
                 target.x + bounds.x, top - bounds.height, target.x + bounds.x + bounds.width, top,
                 0, 0, w, h, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST,
             )
-            if (transparent && target.framebuffer == null) post.panel?.let { view ->
+            if (transparent && target.framebuffer == null) post.panel?.takeIf { it.projectsWorld }?.let { view ->
                 capture.bind()
                 uiWriteAlpha(true)
                 configureLayerProjection(w.toFloat(), h.toFloat())
                 val projection = Matrix4f(view.toScreen)
                     .translate(bounds.x / sx, bounds.y / sy, 0f).scale(w / sx, h / sy, 1f)
-                UiTextureEffects.projectWorld(view.color, w.toFloat(), h.toFloat(), projection)
+                UiTextureEffects.projectWorld(view.color, view.depth, w.toFloat(), h.toFloat(), projection)
             }
             val input = if (remap) {
                 val scale = min(pixelScale,

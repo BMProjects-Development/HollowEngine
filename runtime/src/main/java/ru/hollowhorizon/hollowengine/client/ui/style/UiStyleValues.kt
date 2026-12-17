@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.common.animation.ClipClock
+import ru.hollowhorizon.hollowengine.common.ui.scene.TextureSource
 import kotlin.math.PI
 
 /**
@@ -120,7 +121,7 @@ sealed interface UiPaint : SchemaCopyable {
 
     @Serializable
     @SchemaType
-    data class Image(val source: String) : UiPaint
+    data class Image(val source: String, val provider: TextureSource.Output? = null) : UiPaint
 
     @Serializable
     @SchemaType
@@ -168,7 +169,10 @@ data class UiShadow(
 
 data class UiFilterChain(
     val effects: List<UiFilterEffect> = emptyList(),
+    val masks: List<UiFilterMask?> = emptyList(),
 ) {
+    init { require(masks.isEmpty() || masks.size == effects.size) }
+
     val requiresLayer = effects.any { it.requiresLayer }
 
     /** The gradient mask to apply, if the chain carries one. */
@@ -177,7 +181,12 @@ data class UiFilterChain(
 
     fun interpolate(to: UiFilterChain, progress: Float): UiFilterChain {
         if (effects.size != to.effects.size) return if (progress >= 1f) to else this
-        return UiFilterChain(effects.zip(to.effects) { from, target -> from.interpolate(target, progress) })
+        val weights = if (masks.isEmpty() && to.masks.isEmpty()) emptyList() else effects.indices.map { index ->
+            val start = masks.getOrNull(index)
+            val end = to.masks.getOrNull(index)
+            if (start != null && end != null) start.interpolate(end, progress) else start
+        }
+        return UiFilterChain(effects.zip(to.effects) { from, target -> from.interpolate(target, progress) }, weights)
     }
 
     companion object {
@@ -223,7 +232,20 @@ sealed interface UiFilterEffect : SchemaCopyable {
         val colors: Map<String, UiColor> = emptyMap(),
         @Local @Transient val bindings: Map<String, MaterialBinding> = emptyMap(),
         @Local @Transient val clock: ClipClock? = null,
+        val providers: Map<String, TextureSource.Output> = emptyMap(),
     ) : UiFilterEffect {
+        init {
+            require(providers.keys.none { it in textures }) { "A sampler cannot have two texture sources" }
+        }
+
+        fun source(key: String): TextureSource? = providers[key] ?: textures[key]?.let(TextureSource::Asset)
+
+        fun withSource(key: String, source: TextureSource?) = copy(
+            textures = if (source is TextureSource.Asset) textures + (key to source.location) else textures - key,
+            providers = if (source is TextureSource.Output) providers + (key to source) else providers - key,
+            bindings = bindings - key,
+        )
+
         override val requiresLayer: Boolean get() = name.isNotBlank()
 
         override fun interpolate(to: UiFilterEffect, progress: Float): UiFilterEffect =

@@ -263,6 +263,7 @@ class MinecraftUiRenderer {
         val depthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK)
         val blendEnabled = GL11.glIsEnabled(GL11.GL_BLEND)
         try {
+            post.prepareImages(frame.textureRequests)
             UiGlyphFonts.pumpDynamicGlyphs()
             if (svgRasterGeneration != UiPathTileResources.generation) {
                 releaseSvgRasters()
@@ -301,6 +302,7 @@ class MinecraftUiRenderer {
             releasePreparedLayers()
             renderTarget = previousTarget
             post.panel = previousTarget?.panel
+            post.prepareImages(emptyMap())
             activeProfile?.let { it.imageDraws += imageShadows.draws }
             imageShadows.endFrame()
             activeProfile = null
@@ -647,7 +649,7 @@ class MinecraftUiRenderer {
         batches: MutableMap<ResourceLocation, MutableList<UiTexturedQuad>>,
     ) {
         if (command.rect.width <= 0f || command.rect.height <= 0f || command.opacity <= 0f) return
-        val location = ResourceLocation.tryParse(command.source) ?: return
+        val location = post.location(command.source) ?: return
         val transform = effective(command.transform)
         if (isBackfaceHidden(command.rect.width, command.rect.height, transform, command.backfaceVisibility)) return
         batches.getOrPut(location) { mutableListOf() } += UiTexturedQuad(
@@ -1275,7 +1277,7 @@ class MinecraftUiRenderer {
         if (ModShaders.UI_IMAGE_SHADOW == null || ModShaders.UI_EFFECT == null) return true
         if (command.opacity <= 0f || image.tintAlpha <= 0f || image.rect.width <= 0f || image.rect.height <= 0f) return true
         val svg = svgRasterQuad(image.rect.width, image.rect.height, image.source, 1f, UiMatrix4.identity(), image.fit)
-        val location = svg?.texture ?: ResourceLocation.tryParse(image.source) ?: return true
+        val location = svg?.texture ?: post.location(image.source) ?: return true
         if (svg == null && svgLocation(image.source) != null) return true
         val sourceTexture = Minecraft.getInstance().textureManager.getTexture(location)
         val placement = if (svg != null) {
@@ -2013,7 +2015,7 @@ class MinecraftUiRenderer {
             return
         }
         if (svgLocation(source) != null) return
-        val location = ResourceLocation.tryParse(source) ?: return
+        val location = post.location(source) ?: return
         RenderSystem.setShaderTexture(0, location)
         UiTextureEffects.drawTexturedQuad(
             width,
@@ -2030,7 +2032,7 @@ class MinecraftUiRenderer {
     }
 
     private fun svgLocation(source: String): ResourceLocation? {
-        val location = ResourceLocation.tryParse(source) ?: return null
+        val location = post.location(source) ?: return null
         return location.takeIf { it.path.endsWith(".svg", ignoreCase = true) }
     }
 

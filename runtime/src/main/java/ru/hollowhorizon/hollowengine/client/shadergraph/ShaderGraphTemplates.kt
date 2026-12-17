@@ -59,6 +59,10 @@ object ShaderGraphTemplates {
         available = ShaderTarget.POST.inputs,
     )
 
+    internal val filterMaskFragment by lazy {
+        readTemplate(ROOT + "filter_mask.fsh").replace("//#profile", ShaderLibrary.LINEAR_PROFILE.code.trimIndent())
+    }
+
     /** The previews of the editor: a quad over a small target per node. */
     val PREVIEW = ShaderGraphTemplate(
         name = "preview",

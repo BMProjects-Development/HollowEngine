@@ -341,16 +341,21 @@ internal fun parseShadows(value: String): List<UiShadow> {
 
 internal fun parseFilterChain(value: String): UiFilterChain {
     if (value.equals("none", ignoreCase = true)) return UiFilterChain.Empty
+    val masks = mutableListOf<UiFilterMask?>()
     val effects = parseValueFunctions(value).map { (name, args) ->
-        when (name) {
-            "grayscale" -> UiFilterEffect.Grayscale(parseFilterAmount(args))
-            "blur" -> UiFilterEffect.Blur(parseScalar(args).coerceAtLeast(0f))
-            "shader" -> parseMaterial(args)
-            "linear-gradient" -> parseLinearMask(args)
-            else -> UiFilterEffect.Shader(name)
+        if (name == "masked") {
+            val parts = splitTopLevel(args, ',').map { it.trim() }
+            require(parts.size >= 2) { "masked() needs a filter and a mask" }
+            val (effect, parameters) = parseValueFunctions(parts.first()).single()
+            require(effect != "masked") { "Use one application mask per filter" }
+            masks.add(parseApplicationMask(parts.drop(1)))
+            UiFilterPresets.parse(effect, parameters)
+        } else {
+            masks.add(null)
+            UiFilterPresets.parse(name, args)
         }
     }
-    return UiFilterChain(effects)
+    return UiFilterChain(effects, masks.takeIf { list -> list.any { it != null } }.orEmpty())
 }
 
 /** `mask: none` clears it; anything else is a gradient the node is seen through. */
@@ -369,7 +374,7 @@ internal fun parseMask(value: String): UiFilterEffect.LinearMask? {
  *
  * Only the alpha of a stop is used, so `transparent` hides and any opaque color shows.
  */
-private fun parseLinearMask(args: String): UiFilterEffect.LinearMask {
+internal fun parseLinearMask(args: String): UiFilterEffect.LinearMask {
     val parts = splitTopLevel(args, ',').map { it.trim() }.filter { it.isNotEmpty() }
     require(parts.isNotEmpty()) { "linear-gradient() needs at least one color stop" }
 
@@ -625,7 +630,7 @@ private fun parseStopOffset(value: String): Float {
     return parseScalar(cleaned).coerceIn(0f, 1f)
 }
 
-private fun parseFilterAmount(value: String): Float {
+internal fun parseFilterAmount(value: String): Float {
     val cleaned = value.trim()
     if (cleaned.endsWith("%")) return cleaned.dropLast(1).toFloat() / 100f
     return cleaned.toFloat()
