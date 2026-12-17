@@ -7,7 +7,6 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.GameRenderer
 import net.minecraft.client.renderer.LightTexture
 import net.minecraft.client.renderer.MultiBufferSource
-import net.minecraft.client.renderer.RenderType
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.joml.Vector3f
@@ -50,13 +49,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
  */
 internal class SceneViewportRenderer {
     private var target: TextureTarget? = null
-    private class ViewportBuffers : AutoCloseable {
-        private val storage = ByteBufferBuilder(RenderType.SMALL_BUFFER_SIZE)
-        val source = MultiBufferSource.immediate(storage)
-        override fun close() = storage.close()
-    }
-
-    private var viewportBuffers: ViewportBuffers? = null
+    private var viewportBuffers: ViewBuffers? = null
     private val renderFrame = RenderFrame(isPreview = true)
     private val vfxFrame = VfxDrawList()
     private val started = System.nanoTime()
@@ -95,7 +88,7 @@ internal class SceneViewportRenderer {
             RenderSystem.applyModelViewMatrix()
             RenderSystem.setShaderLights(PREVIEW_LIGHT_0, PREVIEW_LIGHT_1)
 
-            val buffers = (viewportBuffers ?: ViewportBuffers().also { viewportBuffers = it }).source
+            val buffers = (viewportBuffers ?: ViewBuffers().also { viewportBuffers = it }).source
             val eye = if (local == null) viewport.cameraBasis().eye else view.originAffine(Vector3f())
             val time = if (local == null) (System.nanoTime() - started) / NANOS_PER_SECOND
             else TickHandler.gameTime / TICKS_PER_SECOND

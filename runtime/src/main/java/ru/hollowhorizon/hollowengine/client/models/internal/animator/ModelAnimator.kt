@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerSpec
  */
 class ModelAnimator {
     private val specLayers = LinkedHashMap<String, SpecLayer>()
+    private val completed = HashMap<String, AnimatorLayerSpec>()
     private val clientLayers = LinkedHashMap<String, AnimationLayer>()
     private var model: Animator? = null
     private var configuredLayers: List<AnimatorLayerSpec> = emptyList()
@@ -26,14 +27,16 @@ class ModelAnimator {
 
     /** Configures an explicit list of [AnimatorLayerSpec]s directly, reconciling active runtime layers by id. */
     fun configureLayers(layers: List<AnimatorLayerSpec>) {
-        if (configuredLayers == layers && specLayers.size == layers.size) return
+        if (configuredLayers == layers && specLayers.size + completed.size == layers.size) return
         configuredLayers = layers
         if (layers.isNotEmpty()) AnimatorExpressionEvaluator.prepare(layers)
 
         val specs = LinkedHashMap<String, AnimatorLayerSpec>(layers.size)
         layers.forEach { specs[it.id] = it }
+        completed.entries.removeIf { (id, spec) -> specs[id] != spec }
         val rebuilt = LinkedHashMap<String, SpecLayer>(specs.size)
         specs.values.forEach { spec ->
+            if (spec.id in completed) return@forEach
             val existing = specLayers[spec.id]?.takeIf { it.reconfigure(spec) }
             rebuilt[spec.id] = existing ?: AnimatorLayerFactories.create(spec) ?: return@forEach
         }
@@ -89,7 +92,10 @@ class ModelAnimator {
             target.apply(sampled.pose, layer.blendMode, finalWeight, sampled.reference)
         }
 
-        specLayers.values.removeIf(AnimationLayer::finished)
+        specLayers.values.removeIf { layer ->
+            if (layer.finished) completed[layer.id] = layer.spec
+            layer.finished
+        }
         clientLayers.values.removeIf(AnimationLayer::finished)
     }
 

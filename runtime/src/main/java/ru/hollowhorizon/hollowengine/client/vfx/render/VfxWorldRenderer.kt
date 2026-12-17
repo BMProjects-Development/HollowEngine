@@ -29,6 +29,16 @@ object VfxWorldRenderer {
     private val frame = VfxDrawList()
     private val activePasses = RenderFrame(isPreview = false)
     private val shake = FloatArray(3)
+    private var buffers: ViewBuffers? = null
+
+    internal fun release() {
+        buffers?.close()
+        buffers = null
+        deferred = null
+        frameView = null
+        activePasses.clear()
+        frame.clear()
+    }
 
     /** The view of the frame, while its surfaces wait for the shader pack to finish. */
     private var deferred: RenderView? = null
@@ -70,9 +80,24 @@ object VfxWorldRenderer {
         if (frame.readsScene || activePasses.requiresSceneCopy(isPreview = false)) {
             VfxSceneTextures.capture(main)
         }
-        activePasses.execute(view)
-        activePasses.clear()
-        frame.posts.clear()
+        val stack = RenderSystem.getModelViewStack()
+        val projection = Matrix4f(RenderSystem.getProjectionMatrix())
+        val sorting = RenderSystem.getVertexSorting()
+        val depthWrite = GL33.glGetBoolean(GL33.GL_DEPTH_WRITEMASK)
+        stack.pushMatrix()
+        try {
+            stack.set(view.modelView)
+            RenderSystem.applyModelViewMatrix()
+            RenderSystem.setProjectionMatrix(Matrix4f(view.projection), sorting)
+            activePasses.execute(view)
+        } finally {
+            stack.popMatrix()
+            RenderSystem.applyModelViewMatrix()
+            RenderSystem.setProjectionMatrix(projection, sorting)
+            RenderSystem.depthMask(depthWrite)
+            activePasses.clear()
+            frame.posts.clear()
+        }
     }
 
     @SubscribeEvent
@@ -113,13 +138,14 @@ object VfxWorldRenderer {
         val projection = Matrix4f(RenderSystem.getProjectionMatrix())
         val vfxView = VfxView.ofCamera(modelView, projection, time, DecalGround.world(camera))
         val main = Minecraft.getInstance().mainRenderTarget
+        val immediate = buffers ?: ViewBuffers().also { buffers = it }
         val view = RenderView(
             modelView = modelView,
             projection = projection,
             timeSeconds = time,
             isPreview = false,
             target = main,
-        ).with(VFX_VIEW_KEY, vfxView)
+        ).with(VFX_VIEW_KEY, vfxView).with(VIEW_BUFFERS, immediate.source)
         VfxFrameRenderer.submitPasses(activePasses, frame, main)
         frameView = view
         val depthWrite = GL33.glGetBoolean(GL33.GL_DEPTH_WRITEMASK)

@@ -418,63 +418,37 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
         val speed = evaluator.float(clip.speed, context, 1f)
         val authored = animation.asset
 
-        val sampleTime: Float
-        val fadeOut: Float
-        if (authored != null && (clip.startGameTime != null || clip.anchorGameTime != null)) {
-            val safeSpeed = speed.coerceAtLeast(MIN_SPEED)
-            val stepped = clip.played(authored, context.gameTicks, context.partialTick, safeSpeed) {
-                evaluator.condition(it, context)
-            }?.time ?: (age * safeSpeed)
-            sampleTime = stepped.coerceIn(0f, authored.duration)
-            currentTime = sampleTime
-            fadeOut = fadeOutScaleOver(context, (stepped - authored.duration) / safeSpeed)
-            if (fadeOut <= 0f) {
-                if (!finished && clip.stopAtGameTime == null) {
-                    AnimationNla.collectMoments(
-                        authored,
-                        sampleTime,
-                        currentWeight,
-                        target,
-                        context.isClientSide,
-                        context.animations
-                    )
-                }
-                finished = true
-                return null
+        val over = when {
+            authored != null && (clip.startGameTime != null || clip.anchorGameTime != null) -> {
+                val pace = speed.coerceAtLeast(MIN_SPEED)
+                val stepped = clip.played(authored, context.gameTicks, context.partialTick, pace) {
+                    evaluator.condition(it, context)
+                }?.time ?: (age * pace)
+                currentTime = stepped.coerceIn(0f, authored.duration)
+                (stepped - authored.duration) / pace
             }
-        } else if (authored != null && authored.hasRules) {
-            sampleTime = throughSections(authored, speed, context)
-            currentTime = sampleTime
-            fadeOut = fadeOutScaleOver(
-                context,
-                if (clip.playMode == AnimationPlayMode.Once && sampleTime >= authored.duration) playback.endElapsed else 0f
-            )
-            if (fadeOut <= 0f && (clip.stopAtGameTime != null || (clip.playMode == AnimationPlayMode.Once && sampleTime >= authored.duration && clip.removeOnEnd))) {
-                finished = true
-                return null
+            authored != null && authored.hasRules -> {
+                val stepped = throughSections(authored, speed, context)
+                currentTime = stepped.coerceAtMost(authored.duration)
+                (stepped - authored.duration) / speed.coerceAtLeast(MIN_SPEED)
             }
-        } else {
-            sampleTime = playback.advance(animation.duration, clip.playMode, speed, step(context))
-            currentTime = playback.time
-            fadeOut = fadeOutScale(context)
-            if (fadeOut <= 0f && (clip.stopAtGameTime != null || (playback.ended && clip.removeOnEnd))) {
-                if (authored != null && !finished && clip.stopAtGameTime == null) {
-                    AnimationNla.collectMoments(
-                        authored,
-                        sampleTime,
-                        currentWeight,
-                        target,
-                        context.isClientSide,
-                        context.animations
-                    )
-                }
-                finished = true
-                return null
+            else -> {
+                currentTime = playback.advance(animation.duration, clip.playMode, speed, step(context))
+                if (playback.ended) playback.endElapsed else null
             }
         }
-
+        val fadeOut = fadeOutScale(context, over)
+        if (fadeOut <= 0f) {
+            // Deliver the final authored keys once. A faded layer must not jump back to full weight.
+            if (authored != null && !finished && clip.stopAtGameTime == null && clip.fadeOut <= 0f) {
+                AnimationNla.collectMoments(authored, currentTime, currentWeight, target, context.isClientSide, context.animations)
+            }
+            finished = true
+            return null
+        }
+        val sampleTime = currentTime
         if (authored != null) {
-            AnimationNla.collectMoments(authored, sampleTime,currentWeight * fadeOut, target, context.isClientSide, context.animations)
+            AnimationNla.collectMoments(authored, sampleTime, currentWeight * fadeOut, target, context.isClientSide, context.animations)
         }
 
         val allowed = mask(target)
@@ -496,7 +470,7 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
             at = if (clip.playMode == AnimationPlayMode.Loop) {
                 animation.advance(0f, (at - duration).coerceAtMost(duration), true, condition)
                     .time.coerceAtMost(duration)
-            } else duration
+            } else at
         }
         sectioned = at
         return at
@@ -509,21 +483,13 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
         return (elapsed - played).also { played = elapsed }
     }
 
-    private fun fadeOutScale(context: AnimatorEvaluationContext): Float {
-        clip.stopAtGameTime?.let { stoppedAt ->
-            if (clip.fadeOut <= 0f) return 0f
-            val elapsed = context.secondsSince(stoppedAt)
-            return (1f - elapsed / clip.fadeOut).coerceIn(0f, 1f)
-        }
-        return if (clip.playMode != AnimationPlayMode.Once || clip.fadeOut <= 0f || !playback.ended) 1f
-        else (1f - playback.endElapsed / clip.fadeOut).coerceIn(0f, 1f)
-    }
-
-    private fun fadeOutScaleOver(context: AnimatorEvaluationContext, over: Float): Float {
-        val since = clip.stopAtGameTime?.let(context::secondsSince) ?: over
-        if (since <= 0f) return 1f
+    private fun fadeOutScale(context: AnimatorEvaluationContext, over: Float?): Float {
+        val elapsed = clip.stopAtGameTime?.let(context::secondsSince)
+            ?: over?.takeIf { clip.playMode == AnimationPlayMode.Once && clip.removeOnEnd }
+            ?: return 1f
+        if (elapsed < 0f) return 1f
         if (clip.fadeOut <= 0f) return 0f
-        return (1f - since / clip.fadeOut).coerceIn(0f, 1f)
+        return (1f - elapsed / clip.fadeOut).coerceIn(0f, 1f)
     }
 
     private companion object {
@@ -581,9 +547,13 @@ class ClipPlayback {
     }
 
     fun advance(duration: Float, playMode: AnimationPlayMode, speed: Float, deltaTime: Float): Float {
-        if (duration <= 0f) return 0f
+        if (duration <= 0f) {
+            ended = playMode == AnimationPlayMode.Once
+            if (ended) endElapsed += deltaTime.coerceAtLeast(0f)
+            return 0f
+        }
         if (ended && playMode == AnimationPlayMode.Once) {
-            endElapsed += deltaTime.coerceAtLeast(0f) * if (speed < 0f) -speed else speed
+            endElapsed += deltaTime.coerceAtLeast(0f)
             return duration
         }
 
@@ -593,7 +563,7 @@ class ClipPlayback {
         reversed = result.reversed
         ended = result.ended
         endElapsed = if (playMode == AnimationPlayMode.Once && result.ended) {
-            (rawTime - duration).coerceAtLeast(0f)
+            if (speed > 0f) (rawTime - duration).coerceAtLeast(0f) / speed else 0f
         } else {
             0f
         }

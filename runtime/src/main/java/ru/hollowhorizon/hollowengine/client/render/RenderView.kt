@@ -1,8 +1,10 @@
 package ru.hollowhorizon.hollowengine.client.render
 
 import com.mojang.blaze3d.pipeline.RenderTarget
+import com.mojang.blaze3d.vertex.ByteBufferBuilder
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.MultiBufferSource
+import net.minecraft.client.renderer.RenderType
 import org.joml.Matrix4fc
 
 /** Typed attribute key attached to a [RenderView] without coupling [RenderView] to any specific subsystem. */
@@ -10,7 +12,13 @@ class RenderViewKey<T : Any>(val name: String) {
     override fun toString(): String = "RenderViewKey($name)"
 }
 
-/** Offscreen draws must never flush the surrounding level's pending vertices. */
+/** A view that must draw immediately owns its vertices independently of the level's entity batches. */
+internal class ViewBuffers : AutoCloseable {
+    private val storage = ByteBufferBuilder(RenderType.SMALL_BUFFER_SIZE)
+    val source = MultiBufferSource.immediate(storage)
+    override fun close() = storage.close()
+}
+
 internal val VIEW_BUFFERS = RenderViewKey<MultiBufferSource.BufferSource>("view_buffers")
 internal val RenderView.buffers: MultiBufferSource.BufferSource
     get() = this[VIEW_BUFFERS] ?: Minecraft.getInstance().renderBuffers().bufferSource()
