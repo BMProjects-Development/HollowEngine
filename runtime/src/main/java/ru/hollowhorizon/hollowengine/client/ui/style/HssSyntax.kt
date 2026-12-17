@@ -20,6 +20,7 @@ enum class HssValueKind(val display: String, val candidates: List<String> = empt
             "transparent",
             "none",
             "image(\"\")",
+            "shader(\"\")",
             "linear-gradient(to left, #000000, #FFFFFF)",
             "radial-gradient(#000000, #FFFFFF)",
         ),
@@ -33,7 +34,7 @@ enum class HssValueKind(val display: String, val candidates: List<String> = empt
     KEYWORD("keyword"),
     RESOURCE("resource", listOf("image(\"\")", "url(\"\")")),
     SHAPE("shape", listOf("path(\"M 0 0 L 10 0 L 10 10 Z\", 10 10)", "svg(\"hollowengine:ui/shapes/hexagon.svg\")")),
-    FILTER("filter", listOf("none", "blur(4px)", "grayscale(1)")),
+    FILTER("filter", listOf("none", "blur(4px)", "grayscale(1)", "shader(\"\")")),
     TEXT_EFFECT("effect", listOf("bold", "italic", "underline", "shadow(1, 1, 0, #000000)", "gradient(#FF0000, #0000FF)")),
 
     /** Name of a `@keyframes` block; the IDE completes it from the edited document. */

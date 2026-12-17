@@ -25,9 +25,10 @@ internal fun shaderGraphInspectorTarget(
     selection: GraphSelection,
     state: ShaderGraphEditorState,
 ): InspectorTarget {
+    fun title(value: String) = if (document.readOnly) "$value (${graphText("read_only")})" else value
     selection.group?.let(document.graph::group)?.let { group ->
         return InspectorTarget(
-            id = "shadergraph-group-${group.id}", title = graphEditorText("group"), subtitle = group.id,
+            id = "shadergraph-group-${group.id}", title = title(graphEditorText("group")), subtitle = group.id,
             icon = GroupIcon, history = document.history,
         ) {
             document.graph.group(group.id)?.let { GroupFields(document, it) }
@@ -37,7 +38,7 @@ internal fun shaderGraphInspectorTarget(
     val selectedKind = selected?.let { ShaderNodeTypes.of(it.type) }
     if (selected != null && selectedKind?.id == ShaderNodeLibrary.REROUTE) {
         return InspectorTarget(
-            id = "shadergraph-node-${selected.id}", title = graphEditorText("reroute"), subtitle = selected.id,
+            id = "shadergraph-node-${selected.id}", title = title(graphEditorText("reroute")), subtitle = selected.id,
             icon = GraphIcon, history = document.history,
         ) {
             Hint(graphText("reroute_hint"))
@@ -45,7 +46,7 @@ internal fun shaderGraphInspectorTarget(
     }
     if (selected != null && selectedKind != null) {
         return InspectorTarget(
-            id = "shadergraph-node-${selected.id}", title = selectedKind.title(), subtitle = selected.id, icon = GraphIcon,
+            id = "shadergraph-node-${selected.id}", title = title(selectedKind.title()), subtitle = selected.id, icon = GraphIcon,
             history = document.history,
         ) {
             val node = document.graph.node(selected.id)
@@ -53,7 +54,7 @@ internal fun shaderGraphInspectorTarget(
             if (node != null && kind != null) NodeFields(document, node, kind)
         }
     }
-    return InspectorTarget(id = "shadergraph", title = graphText("graph"), icon = GraphIcon, history = document.history) {
+    return InspectorTarget(id = "shadergraph", title = title(graphText("graph")), icon = GraphIcon, history = document.history) {
         GraphFields(document, state.diagnostics)
     }
 }
@@ -166,16 +167,19 @@ private fun GraphFields(document: HollowIdeShaderGraphDocument, problems: List<S
                 ToggleRow(graphText("preview_rotate"), preview.rotate) { rotate ->
                     document.edit { it.withPreviewSettings(preview.copy(rotate = rotate)) }
                 }
-                TextRow(graphText("preview_texture"), preview.texture, id = "gn-preview-texture") { texture ->
+                TextureRow(graphText("preview_texture"), preview.texture, id = "gn-preview-texture") { texture ->
                     document.edit { it.withPreviewSettings(preview.copy(texture = texture)) }
                 }
             }
 
             ShaderTarget.POST -> {
-                TextRow(graphText("preview_scene"), preview.scene, id = "gn-preview-scene") { scene ->
+                TextRow(graphText("filter_label"), document.graph.filterLabel, id = "gn-filter-label") { name ->
+                    document.edit { it.copy(filterLabel = name) }
+                }
+                TextureRow(graphText("preview_scene"), preview.scene, id = "gn-preview-scene") { scene ->
                     document.edit { it.withPreviewSettings(preview.copy(scene = scene)) }
                 }
-                TextRow(graphText("preview_scene_depth"), preview.sceneDepth, id = "gn-preview-scene-depth") { depth ->
+                TextureRow(graphText("preview_scene_depth"), preview.sceneDepth, id = "gn-preview-scene-depth") { depth ->
                     document.edit { it.withPreviewSettings(preview.copy(sceneDepth = depth)) }
                 }
             }
@@ -191,6 +195,12 @@ private fun GraphFields(document: HollowIdeShaderGraphDocument, problems: List<S
         if (problems.isEmpty()) Hint(graphText("no_problems"))
         problems.forEach { problem -> Hint(listOfNotNull(problem.node, problemText(problem)).joinToString(": ")) }
     }
+}
+
+@Composable
+private fun TextureRow(label: String, value: String, id: String, update: (String) -> Unit) {
+    Label(label)
+    AssetPathField(value, label, id, { it.assets(EditorAssetRegistry.dotExtensionsOf("texture")) }, onChange = update)
 }
 
 /**
@@ -210,7 +220,7 @@ private fun PropertyFields(document: HollowIdeShaderGraphDocument, index: Int, p
     }
     Pills(ShaderType.entries, property.type, { it.glsl }) { type -> change(property.copy(type = type)) }
     if (property.type == ShaderType.TEXTURE) {
-        TextRow(graphText("texture"), property.texture, id = "gn-property-texture-$index") { texture ->
+        TextureRow(graphText("texture"), property.texture, id = "gn-property-texture-$index") { texture ->
             change(property.copy(texture = texture))
         }
     } else {

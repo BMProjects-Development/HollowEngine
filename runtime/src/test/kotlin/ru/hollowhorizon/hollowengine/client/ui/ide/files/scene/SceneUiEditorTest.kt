@@ -176,6 +176,88 @@ class SceneUiEditorTest : SceneEditorFixture() {
         }
     }
 
+    @Test
+    fun `a rejected widget drop preserves its instance and obsolete inspector callbacks cannot edit a replacement`() = editor {
+        assertTrue(insertWidget(this, root, "view", UiSceneView(), ""))
+        assertTrue(insertWidget(this, root, "box", UiBox(), ""))
+        val box = root.child("box")!!
+        val size = box.componentOfType<UiSize>()!!
+        val id = size.componentId
+        val before = prefabDocument.encode()
+        assertFalse(vfxDocument.moveNode(box.address, root.child("view")!!.address))
+        assertSame(box, root.child("box"))
+        assertContentEquals(before, prefabDocument.encode())
+        prefabDocument.rebuildFromPrefab(prefabDocument.prefab)
+        assertTrue(box.isRemoved)
+        ui.edits.change(box, id, UiSize())
+        assertContentEquals(before, prefabDocument.encode())
+    }
+
+    @Test
+    fun `drag moves the selected box but a click selects its full size scene view`() = editor {
+        assertTrue(insertWidget(this, root, "box", UiBox(), ""))
+        assertTrue(insertWidget(this, root.child("box")!!, "view", UiSceneView(), ""))
+        val box = root.child("box")!!
+        val child = box.child("view")!!
+        selectNode(box.address)
+        ui.snapping = false
+        frame()
+        val image = assertNotNull(ui.current)
+        val press = UiEvent(UiEventKind.PRESS, image.frame.root, localX = 320f, localY = 180f)
+        assertEquals(child.address, image.pick(image.view.local(320f, 180f)))
+        ui.press(press)
+        ui.drag(press.copy(dragTotalX = 30f))
+        ui.release(press)
+        assertEquals(box.address, selectedAddress)
+        assertEquals(15f, box.localTransform.translation.x)
+        assertEquals(0f, child.localTransform.translation.x)
+        frame()
+        ui.press(press)
+        ui.release(press)
+        assertEquals(child.address, selectedAddress)
+    }
+
+    @Test
+    fun `a sampler can read other UI surfaces but not plain nodes or its own canvas`() = editor {
+        val widget = root.child("label")!!
+        assertTrue(widget.samplerSources(root).isEmpty())
+        val other = root.scene.create("other").apply { attach(UiSurface()) }
+        assertEquals(listOf(widget.targetAddressOf(other)), widget.samplerSources(other))
+    }
+
+    @Test
+    fun `resetting an effect preserves the selected material`() {
+        val effect = UiFilterEffect.Shader("test:custom.material", arguments = mapOf("Value" to 0.1f))
+        assertEquals(UiFilterEffect.Shader(effect.name), effect.resetParameters())
+    }
+
+    @Test
+    fun `shader time advances at frame resolution after long uptime and follows a paused timeline`(@TempDir dir: Path) = editor {
+        time = 2_500_000_000_000_000L
+        frame()
+        ui.switch(SurfaceMode.UI)
+        frame()
+        val start = assertNotNull(ui.current).frame.materialTime
+        for (i in 1..60) {
+            val now = time + (i - 1) * 16_666_667L
+            ui.update(now)
+            val snapshot = assertNotNull(ui.current).frame
+            assertEquals(now / 1_000_000L, snapshot.nowMillis)
+            assertEquals(start + 0.016f + (i - 1) / 60f, snapshot.materialTime, 0.000001f)
+        }
+
+        time += 1_000_000_000L
+        val path = dir.resolve("clock.anim")
+        Files.write(path, AnimationFormat.write(AnimationAsset(duration = 2f)))
+        animations.select(SceneAnimOption("clock", path.toString(), "test:clock.anim", true))
+        val timeline = assertNotNull(animations.session).timeline
+        for (at in listOf(1.5f, 1.5f, 0.25f, 0f)) {
+            timeline.applyCurrentTime(at)
+            frame()
+            assertEquals(at, assertNotNull(ui.current).frame.materialTime)
+        }
+    }
+
     private fun SceneEditorState.frame() {
         preview.sync(vfxDocument, "")
         ui.bounds = UiRect(0f, 0f, 640f, 360f)

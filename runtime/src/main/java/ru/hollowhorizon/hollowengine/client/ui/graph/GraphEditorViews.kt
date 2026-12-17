@@ -94,7 +94,7 @@ fun GraphEditorCanvas(
             },
             onEdgeClick = { link -> controller.select(GraphSelection.ofLink(link)) },
             onEdgeDoubleClick = { link, pointer ->
-                controller.select(
+                if (controller.model.editable) controller.select(
                     controller.model.addReroute(
                         link,
                         pointer.graphX,

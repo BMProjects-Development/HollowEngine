@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
+import ru.hollowhorizon.hollowengine.client.ui.render.UiPanelView
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.refAddress
@@ -30,7 +31,8 @@ internal fun Mesh.surfaceTexture(): ResourceLocation? {
 internal class SceneImageCache<T : AutoCloseable>(private val create: (UiSurface, SceneImageRequest) -> T) {
     private data class Key(val source: UiSurface, val request: SceneImageRequest, val viewer: UUID?)
     private class Entry<T>(val resource: T) {
-        var frame: Long? = null
+        var lastUsed: Long? = null
+        var cachedFrame: Long? = null
         var result: ResourceLocation? = null
     }
 
@@ -38,15 +40,18 @@ internal class SceneImageCache<T : AutoCloseable>(private val create: (UiSurface
     private val rendering = mutableSetOf<UiSurface>()
 
     fun request(
-        surface: UiSurface, request: SceneImageRequest, viewer: UUID?, frame: Long, render: (T) -> ResourceLocation?,
+        surface: UiSurface, request: SceneImageRequest, viewer: UUID?, frame: Long,
+        cacheResult: Boolean = true, render: (T) -> ResourceLocation?,
     ): ResourceLocation? {
         if (!request.size.valid() || request.scale <= 0 || !rendering.add(surface)) return null
         try {
             val key = Key(surface, request, viewer)
             val entry = cache.getOrPut(key) { Entry(create(surface, request)) }
-            if (entry.frame != frame) {
+            entry.lastUsed = frame
+            if (!cacheResult) return render(entry.resource)
+            if (entry.cachedFrame != frame) {
                 entry.result = render(entry.resource)
-                entry.frame = frame
+                entry.cachedFrame = frame
             }
             return entry.result
         } finally {
@@ -56,7 +61,7 @@ internal class SceneImageCache<T : AutoCloseable>(private val create: (UiSurface
 
     fun finishFrame(frame: Long) {
         cache.entries.removeIf { (key, entry) ->
-            if (entry.frame == frame && key.source.availableTo(key.source.scene)) return@removeIf false
+            if (entry.lastUsed == frame && key.source.availableTo(key.source.scene)) return@removeIf false
             entry.resource.close()
             true
         }
@@ -77,14 +82,14 @@ object SceneUiImages {
 
     fun source(surface: UiSurface) = SceneImageSource { request -> image(surface, request) }
 
-    fun image(surface: UiSurface, request: SceneImageRequest): ResourceLocation? {
+    fun image(surface: UiSurface, request: SceneImageRequest, view: UiPanelView? = null): ResourceLocation? {
         if (surface.sceneObject == null || surface.scene.context.side != LogicalSide.CLIENT ||
             !RenderSystem.isOnRenderThread() || !surface.availableTo(surface.scene) ||
             !UiPanelTexture.supported(request.size, request.scale)
         ) return null
         val frame = TickHandler.renderFrame
-        return cache.request(surface, request, Minecraft.getInstance().player?.uuid, frame) {
-            it.render(frame, System.nanoTime())
+        return cache.request(surface, request, Minecraft.getInstance().player?.uuid, frame, cacheResult = view == null) {
+            it.render(frame, System.nanoTime(), view)
         }
     }
 

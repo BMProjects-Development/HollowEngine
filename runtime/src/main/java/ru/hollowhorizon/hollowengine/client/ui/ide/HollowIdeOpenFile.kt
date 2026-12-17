@@ -3,9 +3,13 @@ package ru.hollowhorizon.hollowengine.client.ui.ide
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.mojang.blaze3d.systems.RenderSystem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeShaderGraphDocument
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaders
 import ru.hollowhorizon.hollowengine.client.ui.docking.DockItem
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectAnalysis
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectDocument
@@ -99,14 +103,24 @@ class HollowIdeOpenFile internal constructor(
         if (readOnly) return
         document.markSaved()
         dirtyState = false
-        if (remote == null) SceneAssetDrop.onLocalFileSaved(path)
+        if (remote == null) onLocalSave()
     }
 
     internal fun markSaved(snapshot: HollowIdeFileSnapshot, bytes: ByteArray) {
         if (readOnly) return
         document.markSaved(snapshot, bytes)
         dirtyState = false
-        if (remote == null) SceneAssetDrop.onLocalFileSaved(path)
+        if (remote == null) onLocalSave()
+    }
+
+    private fun onLocalSave() {
+        SceneAssetDrop.onLocalFileSaved(path)
+        val saved = (document as? HollowIdeShaderGraphDocument)?.graph ?: return
+        val location = ShaderMaterials.locationOf(path)
+        RenderSystem.recordRenderCall {
+            ShaderMaterials.changed(location, saved)
+            VfxShaders.invalidate(location)
+        }
     }
 
     fun markSavedIfText(savedText: String) {

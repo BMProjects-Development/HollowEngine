@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.ui.scene.ModifierBindings
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
+import ru.hollowhorizon.hollowengine.common.animation.ClipTimed
 import ru.hollowhorizon.hollowengine.common.scene.*
 
 /** Component identity and attachment rules live here. The schema plugin derives the fields below. */
@@ -69,7 +70,7 @@ class UiStyle(var tags: List<String> = emptyList()) : UiWidgetModifier()
 @SerialName("hollowengine:ui/background")
 @EditorCategory("hollowengine.gui.component_categories.appearance")
 @EditorIcon("hollowengine:textures/gui/icons/graph/color.svg")
-class UiBackground : UiStyleModifier()
+class UiBackground : UiStyleModifier(), ClipTimed
 
 @Registerable
 @Syncable
@@ -195,7 +196,7 @@ class UiFilter(
     @EditorNotAnimated
     var order: Int = 0,
     var surfaces: Map<String, SceneAddress> = emptyMap(),
-) : UiWidgetModifier(), ComponentValidation {
+) : UiWidgetModifier(), ClipTimed, ComponentValidation {
     override fun configurationProblem(node: SceneObject) = SurfaceImages.problem(node, this)
 }
 

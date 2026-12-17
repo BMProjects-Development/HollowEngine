@@ -8,6 +8,9 @@ import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiSurface
+import ru.hollowhorizon.hollowengine.client.ui.HollowUiFrame
+import ru.hollowhorizon.hollowengine.client.ui.render.UiPanelView
+import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.scene.SceneUiEvent
 import ru.hollowhorizon.hollowengine.client.ui.scene.SceneUiHost
 import ru.hollowhorizon.hollowengine.common.ui.UiPanelDefinition
@@ -29,6 +32,10 @@ internal class UiPanelInstance private constructor(
     private val runtime = script?.runtime ?: requireNotNull(host).runtime
     private val keyboard = definition?.keyboard ?: true
     private var texture: UiPanelTexture? = null
+    private var projected: UiPanelTexture? = null
+    private var lastFrame: HollowUiFrame? = null
+    private var needsView = false
+    private var redraw = false
     private var closed = false
     private val cadence = PanelCadence()
     private var isHovered by mutableStateOf(false)
@@ -135,7 +142,7 @@ internal class UiPanelInstance private constructor(
     }
 
 
-    fun render(frameId: Long, now: Long): ResourceLocation? {
+    fun render(frameId: Long, now: Long, view: UiPanelView? = null): ResourceLocation? {
         if (closed || !UiPanelTexture.supported(size, scale)) return null
         val rate = definition?.frameRate?.toFloat() ?: source?.refreshRate
         if (cadence.due(frameId, now, rate)) {
@@ -145,8 +152,24 @@ internal class UiPanelInstance private constructor(
             val frame = script?.frame(width, height, pointerX, pointerY, now)
                 ?: requireNotNull(host).frame(width, height, pointerX, pointerY, now)
             if (closed) return null
+            lastFrame = frame
+            redraw = true
+            needsView = frame.nodes.any { node ->
+                val style = node.resolvedSnapshot
+                style.backdropFilter.requiresLayer || style.background is UiPaint.Shader ||
+                    style.filter.effects.any { it is UiFilterEffect.Shader }
+            }
+        }
+        val frame = lastFrame ?: return null
+        if (view != null && needsView) {
+            val output = projected ?: UiPanelTexture().also { projected = it }
+            output.draw(frame, size, scale, definition?.background, view)
+            return output.location
+        }
+        if (redraw) {
             val output = texture ?: UiPanelTexture().also { texture = it }
             output.draw(frame, size, scale, definition?.background)
+            redraw = false
         }
         return texture?.location
     }
@@ -154,6 +177,9 @@ internal class UiPanelInstance private constructor(
     fun resetTexture() {
         texture?.let(UiPanelTexture::retire)
         texture = null
+        projected?.let(UiPanelTexture::retire)
+        projected = null
+        lastFrame = null
         cadence.invalidate()
     }
 

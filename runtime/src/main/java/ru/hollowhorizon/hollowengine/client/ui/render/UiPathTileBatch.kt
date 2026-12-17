@@ -181,7 +181,6 @@ internal class UiPathTileBatch {
         val paintIndex = paintEncoder.append(
             paint,
             command.opacity,
-            command.filter,
             width,
             height,
         )

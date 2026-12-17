@@ -2,7 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
 import androidx.compose.runtime.Composable
 import net.minecraft.client.Minecraft
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
@@ -86,16 +86,13 @@ internal fun VfxShaderRow(
  */
 internal object VfxShaderAssets {
     private const val Root = "shaders/core/"
-    private const val Materials = "materials"
 
     /** The core shaders, and before them the material graphs of [graphs], when it is given. */
     fun list(graphs: ShaderTarget?): List<String> {
         val manager = Minecraft.getInstance().resourceManager ?: return emptyList()
         return runCatching {
             val materials = if (graphs != null) {
-                manager.listResources(Materials) { it.path.endsWith(ShaderGraph.EXTENSION) }.keys.map { it.toString() }
-                    .filter { VfxShaderDeclarations.of(it)?.target == graphs }
-                    .sorted()
+                ShaderMaterials.graphs.filterValues { it.target == graphs }.keys.sorted()
             } else {
                 emptyList()
             }

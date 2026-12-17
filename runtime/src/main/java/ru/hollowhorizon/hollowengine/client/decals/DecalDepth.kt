@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.decals
 import com.mojang.blaze3d.platform.GlStateManager
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
+import ru.hollowhorizon.hollowengine.client.render.plainUnpack
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent

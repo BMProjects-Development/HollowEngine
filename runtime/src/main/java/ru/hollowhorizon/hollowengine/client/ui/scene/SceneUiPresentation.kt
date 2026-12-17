@@ -12,6 +12,8 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutNode
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneImageRequest
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneUiImages
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
+import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
@@ -195,9 +197,19 @@ class SceneUiPresentation internal constructor(
             if (!node.componentEnabled(key)) continue
             when (component) {
                 is UiInputTransparent -> modifier = modifier.inputTransparent()
+                is UiBackground -> {
+                    val paint = SceneStyleModifiers.read(component, UiProps.Background)
+                    if (paint is UiPaint.Shader) {
+                        val clock = node.componentSet.entry(key)?.clipClock
+                        modifier = modifier.background(paint.material.copy(clock = clock))
+                    } else modifier = SceneStyleModifiers.apply(component.cloneConfig(), modifier)
+                }
                 is UiStyleModifier -> modifier = SceneStyleModifiers.apply(component.cloneConfig(), modifier)
                 is UiStyle -> tags = component.tags.toList()
-                is UiFilter -> effects.add(component.cloneConfig())
+                is UiFilter -> effects.add(component.cloneConfig<UiFilter>().apply {
+                    val material = effect as? UiFilterEffect.Shader
+                    if (material != null) effect = material.copy(clock = node.componentSet.entry(key)?.clipClock)
+                })
                 is UiScroll -> scroll = component.cloneConfig()
                 is UiAction -> click = { activate(node, component) }
             }

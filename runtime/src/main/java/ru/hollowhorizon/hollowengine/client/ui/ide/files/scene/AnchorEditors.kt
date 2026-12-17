@@ -61,7 +61,7 @@ private fun PointGrid(state: SceneEditorState, id: String, kind: SurfaceHandle, 
                         id = "$id-$x-$y",
                         tags = if (point == value) listOf("insp-point", "active") else listOf("insp-point"),
                         modifier = Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
-                            .tooltipOnHover("$label · ${x * 50}% × ${y * 50}%").onClick {
+                            .tooltipOnHover("$label (${x * 50}% × ${y * 50}%)").onClick {
                                 ui.edits.preferred = kind
                                 change(point)
                                 it.consume()

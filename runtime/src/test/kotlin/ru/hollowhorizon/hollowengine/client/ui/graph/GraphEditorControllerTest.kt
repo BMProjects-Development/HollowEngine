@@ -20,6 +20,21 @@ import kotlin.test.assertTrue
 /** The controller over a material graph, the way the editor drives it. */
 class GraphEditorControllerTest {
     @Test
+    fun `resource graphs support selection without modifying nodes or history`() {
+        val fixture = Fixture(ShaderGraph(nodes = nodes), locked = true)
+        val before = fixture.document.graph
+        val node = GraphSelection.of("a")
+        fixture.controller.select(node)
+        fixture.controller.duplicateSelection()
+        fixture.controller.deleteSelection()
+        fixture.document.edit { it.copy(nodes = emptyList()) }
+        assertEquals(node, fixture.controller.selection)
+        assertEquals(before, fixture.document.graph)
+        assertFalse(fixture.document.isModified)
+        assertFalse(fixture.document.history.undo())
+    }
+
+    @Test
     fun `grab can be confirmed as a single undoable move`() {
         val fixture = Fixture(ShaderGraph(nodes = nodes))
         fixture.controller.select(GraphSelection.of("a"))
@@ -152,8 +167,8 @@ class GraphEditorControllerTest {
         UiEvent(UiEventKind.KEY_PRESSED, BoxNode(), key = code, modifiers = modifiers),
     )
 
-    private class Fixture(graph: ShaderGraph) {
-        val document = HollowIdeShaderGraphDocument(ShaderGraphFormat.write(graph).toByteArray())
+    private class Fixture(graph: ShaderGraph, locked: Boolean = false) {
+        val document = HollowIdeShaderGraphDocument(ShaderGraphFormat.write(graph).toByteArray(), locked)
         val controller = GraphEditorController("test-graph", GraphEditorState())
 
         init {

@@ -18,6 +18,7 @@ internal fun assetFileTypeId(
 ): String? = when {
     forceText && bytes.isProbablyText() -> AssetTextFileTypeId
     forceText -> null
+    scope == AssetResourceScope.CLIENT && path.endsWith(".material", true) -> "material"
     scope == AssetResourceScope.CLIENT && path.isVanillaJsonModel() -> AssetJsonModelFileTypeId
     scope == AssetResourceScope.CLIENT && HollowModelManager.supports(path) -> "model"
     scope == AssetResourceScope.CLIENT && path.isAudio() -> AssetAudioFileTypeId

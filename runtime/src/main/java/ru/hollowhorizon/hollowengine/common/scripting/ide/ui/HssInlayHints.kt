@@ -27,6 +27,7 @@ internal fun hssInlayHints(model: HssDocumentModel, project: ScriptAnalysisProje
     }
     for (variable in model.variables) {
         if (variable.valueStart < 0) continue
+        hints += locationHints(variable.value, variable.valueStart, project)
         hints += colorHints(variable.value, variable.valueStart)
         hints += variableColorHints(variable.value, variable.valueStart, model)
     }
@@ -87,9 +88,20 @@ internal fun hssColorLiteralText(argb: Int): String {
     return if (alpha == 0xFF) "#$rgb" else "#$rgb" + "%02X".format(alpha)
 }
 
+private val TextureLiteral = Regex("""\b(?:image|url)\(\s*(["'][a-z0-9_./:-]*["'])\s*\)""")
+
 /** Open buttons for every resource location inside a declaration value. */
 private fun locationHints(value: String, valueStart: Int, project: ScriptAnalysisProject?): List<InlayHint> =
-    LocationPattern.findAll(value).mapNotNull { match ->
+    TextureLiteral.findAll(value).map { match ->
+        val token = checkNotNull(match.groups[1])
+        val start = valueStart + token.range.first
+        InlayHint(
+            index = start,
+            content = listOf(InlayContent.Icon(InlayIcons.PICK_TEXTURE)),
+            tags = listOf(InlayTags.ACTION),
+            action = InlayAction.PickTexture(start, start + token.value.length, token.value),
+        )
+    }.toList() + LocationPattern.findAll(value).mapNotNull { match ->
         val location = match.value
         val target = ResourceLocationTargets.targetOf(location, project) ?: return@mapNotNull null
         InlayHint(

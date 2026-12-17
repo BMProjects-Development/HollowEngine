@@ -18,7 +18,7 @@ object ShaderNodeLibrary {
     const val REROUTE_OUTPUT = "Out"
 
     val all: List<ShaderNodeType> by lazy {
-        inputs() + uv() + texture() + output() + ShaderMathNodes.all + ShaderNormalNodes.all + ShaderRayNodes.all + reroute()
+        inputs() + uv() + texture() + postNodes + output() + ShaderMathNodes.all + ShaderNormalNodes.all + ShaderRayNodes.all + reroute()
     }
 
     /** What a new graph of [target] starts as. */
@@ -31,7 +31,7 @@ object ShaderNodeLibrary {
     fun defaultPost() = ShaderGraph(
         target = ShaderTarget.POST,
         nodes = listOf(
-            ShaderGraphNode("scene", "hollowengine:input/scene_color", x = -300f, y = 0f),
+            ShaderGraphNode("scene", "hollowengine:input/source", x = -300f, y = 0f),
             ShaderGraphNode("output", POST_OUTPUT, x = -60f, y = 0f),
         ),
         links = listOf(ShaderGraphLink("scene", "RGB", "output", PostOutputs.COLOR)),
@@ -96,6 +96,22 @@ object ShaderNodeLibrary {
             output("Fragment", FLOAT) { ShaderInput.FRAGMENT_DEPTH.glsl }
             output("Difference", FLOAT) { "${output("Scene")} - ${output("Fragment")}" }
         },
+
+        shaderNode("hollowengine:input/source", INPUT) {
+            group("scene")
+            reads(ShaderInput.SOURCE)
+            fragmentOnly()
+            icon(graphIcon("color"))
+            val uv = input("UV", type = VEC2, fallback = ShaderInput.UV)
+            output("RGBA", VEC4) { "sg_source(${uv.code})" }
+            output("RGB", VEC3) { "${output("RGBA")}.rgb" }
+            output("A", FLOAT) { "${output("RGBA")}.a" }
+        },
+        engineInput("logical_size", ShaderInput.LOGICAL_SIZE, "Size"),
+        engineInput("resolution", ShaderInput.RESOLUTION, "Size"),
+        engineInput("texel_size", ShaderInput.TEXEL_SIZE, "Size"),
+        engineInput("pixel_scale", ShaderInput.PIXEL_SCALE, "Scale"),
+        engineInput("player_health", ShaderInput.PLAYER_HEALTH, "Health"),
 
         shaderNode("hollowengine:input/scene_color", INPUT) {
             group("scene")
@@ -173,7 +189,8 @@ object ShaderNodeLibrary {
             val uv = input("UV", type = VEC2, fallback = ShaderInput.TEXTURE_UV)
             output("RGBA", VEC4) {
                 val at = sampledUv(uv.code, uv.linked, toggle("flip_x"), toggle("flip_y"))
-                if (vertex) "textureLod(${texture.code}, $at, 0.0)" else "texture(${texture.code}, $at)"
+                if (graph.target == ShaderTarget.POST && texture.code == ShaderInput.MAIN_TEXTURE.glsl) "sg_source($at)"
+                else if (vertex) "textureLod(${texture.code}, $at, 0.0)" else "texture(${texture.code}, $at)"
             }
             output("RGB", VEC3) { "${output("RGBA")}.rgb" }
             output("A", FLOAT) { "${output("RGBA")}.a" }
@@ -215,8 +232,8 @@ object ShaderNodeLibrary {
         },
         shaderNode(POST_OUTPUT, OUTPUT) {
             master(ShaderTarget.POST)
-            input(PostOutputs.COLOR, 1f, 1f, 1f, type = VEC3, color = true)
-            input(PostOutputs.ALPHA, 1f, type = FLOAT)
+            input(PostOutputs.COLOR, type = VEC3, fallback = ShaderInput.SOURCE_RGB)
+            input(PostOutputs.ALPHA, type = FLOAT, fallback = ShaderInput.SOURCE_ALPHA)
         },
     )
 
@@ -263,9 +280,12 @@ object SurfaceOutputs {
 object PostOutputs {
     const val COLOR = SurfaceOutputs.COLOR
 
-    /** How much of the frame the color replaces: 0 leaves the frame as it was. */
+    /** Output coverage. An unconnected pin keeps the alpha sampled from Source. */
     const val ALPHA = SurfaceOutputs.ALPHA
 }
 
 /** The uniform a property reads, named so it cannot clash with anything of the engine's. */
-fun propertyUniform(property: String): String = "p_" + property.filter { it.isLetterOrDigit() || it == '_' }
+fun propertyUniform(property: String): String {
+    if (property.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' }) return "p_$property"
+    return property.toCharArray().joinToString("_", "encoded_") { it.code.toString(16) }
+}

@@ -32,6 +32,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectWorkspace
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineDock
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AssetPickerDialog
 import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
+import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorAssetRequest
 import ru.hollowhorizon.hollowengine.client.ui.inspector.LocalInspectorHost
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
@@ -1975,6 +1976,20 @@ object HollowIdeOverlay {
                 val definition = ResourceLocationTargets.definition(decoded.location)
                 if (definition == null) HollowNotifications.error(EditorLang.RESOURCE_NOT_FOUND.lang(decoded.location))
                 else openDefinition(definition)
+            }
+
+            is InlayAction.PickTexture -> {
+                if (file.readOnly) return
+                val range = action.range ?: (decoded.start until decoded.end)
+                val text = file.text
+                if (range.first < 0 || range.last >= text.length || text.substring(range) != decoded.literal) return
+                val candidates = IdeInspectorHost.assets(EditorAssetRegistry.dotExtensionsOf("texture"))
+                IdeInspectorHost.pickAsset(InspectorAssetRequest("hollowengine.gui.scene_ui.texture".lang, candidates, decoded.literal.drop(1).dropLast(1)) { path ->
+                    if (model.files[file.path] === file && file.text == text && !file.readOnly) {
+                        val literal = "\"$path\""
+                        applyEditorText(file, text.replaceRange(range, literal), range.first + literal.length)
+                    }
+                })
             }
 
             is InlayAction.PickColor -> openColorPicker(file, action.range?.let {

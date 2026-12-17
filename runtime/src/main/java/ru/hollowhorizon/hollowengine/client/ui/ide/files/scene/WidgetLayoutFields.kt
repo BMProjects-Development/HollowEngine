@@ -171,7 +171,10 @@ internal fun ResolutionFields(id: String, size: SurfaceResolution, change: (Surf
 }
 
 @Composable
-internal fun ColorSwatch(id: String, label: String, color: UiColor?, clearable: Boolean = true, change: (UiColor?) -> Unit) {
+internal fun ColorSwatch(
+    id: String, label: String, color: UiColor?, clearable: Boolean = true, showAlpha: Boolean = true,
+    change: (UiColor?) -> Unit,
+) {
     var expanded by remember(id) { mutableStateOf(false) }
     Row(tags = listOf("insp-input-row")) {
         Text(label, tags = listOf("insp-label"), modifier = Modifier.grow(1f))
@@ -184,7 +187,7 @@ internal fun ColorSwatch(id: String, label: String, color: UiColor?, clearable: 
         }
         if (clearable && color != null) InspectorIconButton(PartIcons.REMOVE, surfaceText("inherit"), "$id-clear") { change(null) }
     }
-    if (expanded) ColorPicker(color ?: UiColor.White, { change(it) }, id = id, modifier = Modifier.size(100.percent))
+    if (expanded) ColorPicker(color ?: UiColor.White, { change(it) }, showAlpha, id = id, modifier = Modifier.size(100.percent))
 }
 
 @Composable

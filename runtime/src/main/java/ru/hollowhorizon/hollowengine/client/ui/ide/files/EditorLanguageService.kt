@@ -1,5 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptingEnvironment
 import ru.hollowhorizon.hollowengine.common.scripting.ide.*
 import ru.hollowhorizon.hollowengine.common.scripting.ide.ui.HssScriptingAnalyzer
@@ -39,8 +42,10 @@ object JsonEditorLanguageService : EditorLanguageService {
 }
 
 object HssEditorLanguageService : EditorLanguageService {
-    override val analyzer: ScriptingAnalyzer
-        get() = HssScriptingAnalyzer
+    override val analyzer: ScriptingAnalyzer by derivedStateOf {
+        ShaderMaterials.version
+        object : ScriptingAnalyzer by HssScriptingAnalyzer {}
+    }
 }
 
 /**

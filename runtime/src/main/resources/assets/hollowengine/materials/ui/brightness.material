@@ -1,0 +1,18 @@
+{
+    "target": "POST",
+    "filterLabel": "hollowengine.gui.shadergraph.filter.brightness",
+    "nodes": [
+        {"id": "source", "type": "hollowengine:input/source", "x": -520, "y": -260},
+        {"id": "brightness", "type": "hollowengine:input/property", "x": -520, "y": 130, "options": {"property": "Brightness"}},
+        {"id": "gain", "type": "hollowengine:math/multiply", "x": 0, "y": 0},
+        {"id": "output", "type": "hollowengine:output/post", "x": 260, "y": 0}
+    ],
+    "links": [
+        {"from": "source", "output": "RGB", "to": "gain", "input": "A"},
+        {"from": "brightness", "output": "Out", "to": "gain", "input": "B"},
+        {"from": "gain", "output": "Out", "to": "output", "input": "Color"}
+    ],
+    "properties": [
+        {"name": "Brightness", "default": [1.25]}
+    ]
+}

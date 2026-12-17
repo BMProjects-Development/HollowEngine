@@ -4,8 +4,8 @@ import com.mojang.blaze3d.platform.GlStateManager
 import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.*
 import net.minecraft.client.renderer.GameRenderer
-import net.minecraft.client.renderer.ShaderInstance
 import net.minecraft.resources.ResourceLocation
+import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.UiInsets
 import ru.hollowhorizon.hollowengine.client.ui.UiMatrix4
@@ -15,8 +15,6 @@ import ru.hollowhorizon.hollowengine.client.ui.shape.UiPathPoint
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.common.registry.ModShaders
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
 
 internal data class UiTexturedQuad(
     val width: Float,
@@ -36,7 +34,7 @@ internal object UiTextureEffects {
     /** Convert the composited layer to straight alpha and top-left UVs in one pass. */
     fun publishImage(texture: Int, width: Float, height: Float) {
         RenderSystem.setShaderTexture(0, texture)
-        setTextureShader(UiFilterChain.Empty, width, height, premultiplied = true, straightOutput = true)
+        setTextureShader(width, height, premultiplied = true, straightOutput = true)
         RenderSystem.disableBlend()
         val buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR)
         addTexturedQuad(buffer, UiMatrix4.identity(), ImagePlacement(0f, 0f, width, height), false, UiColor.White)
@@ -50,14 +48,11 @@ internal object UiTextureEffects {
         transform: UiMatrix4,
         opacity: Float,
         flipY: Boolean,
-        filter: UiFilterChain = UiFilterChain.Empty,
         textureWidth: Float = width,
         textureHeight: Float = height,
         subdivisions: Int = 1,
         maskRadius: Float = 0f,
         maskPadding: Float = 0f,
-        blurDirectionX: Float = 0f,
-        blurDirectionY: Float = 0f,
         tint: UiColor = UiColor.White,
         alpha: UiTextureAlpha = UiTextureAlpha.STRAIGHT,
     ) {
@@ -69,14 +64,11 @@ internal object UiTextureEffects {
             transform,
             opacity,
             flipY,
-            filter = filter,
             textureWidth = textureWidth,
             textureHeight = textureHeight,
             subdivisions = subdivisions,
             maskRadius = maskRadius,
             maskPadding = maskPadding,
-            blurDirectionX = blurDirectionX,
-            blurDirectionY = blurDirectionY,
             tint = tint,
             opaqueSource = alpha == UiTextureAlpha.OPAQUE,
             premultiplied = alpha == UiTextureAlpha.PREMULTIPLIED,
@@ -91,15 +83,12 @@ internal object UiTextureEffects {
         flipY: Boolean,
         fit: UiImageFit = UiImageFit.STRETCH,
         texture: ResourceLocation? = null,
-        filter: UiFilterChain = UiFilterChain.Empty,
         slice: UiInsets = UiInsets.Zero,
         textureWidth: Float = width,
         textureHeight: Float = height,
         subdivisions: Int = 1,
         maskRadius: Float = 0f,
         maskPadding: Float = 0f,
-        blurDirectionX: Float = 0f,
-        blurDirectionY: Float = 0f,
         tint: UiColor = UiColor.White,
         alphaMask: Boolean = false,
         uv: UiImageUv = UiImageUv.Full,
@@ -107,15 +96,12 @@ internal object UiTextureEffects {
         premultiplied: Boolean = false,
     ) {
         setTextureShader(
-            filter,
             textureWidth,
             textureHeight,
             width,
             height,
             maskRadius,
             maskPadding,
-            blurDirectionX = blurDirectionX,
-            blurDirectionY = blurDirectionY,
             opaqueSource = opaqueSource,
             alphaMask = alphaMask,
             premultiplied = premultiplied,
@@ -123,7 +109,7 @@ internal object UiTextureEffects {
         val tessellator = Tesselator.getInstance()
         val buffer = tessellator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR)
         val placement = imagePlacement(width, height, fit, texture, uv)
-        val finalTint = tint.withOpacity(opacity).filtered(filter)
+        val finalTint = tint.withOpacity(opacity)
         val quadTransform = transform.translated(placement.x, placement.y)
         if (fit.isSliced) {
             addSlicedTexturedQuad(buffer, quadTransform, placement, texture, fit, slice, flipY, finalTint)
@@ -137,18 +123,17 @@ internal object UiTextureEffects {
     fun drawTexturedQuads(
         texture: ResourceLocation,
         quads: List<UiTexturedQuad>,
-        filter: UiFilterChain = UiFilterChain.Empty,
     ) {
         if (quads.isEmpty()) return
         val textureSize = textureSize(texture)
         val shaderTextureSize = textureSize ?: (1f to 1f)
         RenderSystem.setShaderTexture(0, texture)
-        setTextureShader(filter, shaderTextureSize.first, shaderTextureSize.second, alphaMask = quads.any { it.alphaMask })
+        setTextureShader(shaderTextureSize.first, shaderTextureSize.second, alphaMask = quads.any { it.alphaMask })
         val tessellator = Tesselator.getInstance()
         val buffer = tessellator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR)
         for (quad in quads) {
             val placement = quad.region ?: imagePlacement(quad.width, quad.height, quad.fit, textureSize, quad.uv)
-            val finalTint = quad.tint.withOpacity(quad.opacity).filtered(filter)
+            val finalTint = quad.tint.withOpacity(quad.opacity)
             val quadTransform = quad.transform.translated(placement.x, placement.y)
             if (quad.fit.isSliced) {
                 addSlicedTexturedQuad(
@@ -168,6 +153,45 @@ internal object UiTextureEffects {
         drawBuffer(buffer)
     }
 
+    /** Unprojects a captured backdrop into the node's local axes before any material samples it. */
+    fun mapBackdrop(source: UiFramebuffer, width: Float, height: Float, toUv: UiMatrix4, opaque: Boolean) {
+        RenderSystem.setShaderTexture(0, source.texture)
+        setTextureShader(source.width.toFloat(), source.height.toFloat(),
+            premultiplied = true, opaqueSource = opaque)
+        RenderSystem.disableBlend()
+        val buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR)
+        val count = layerTextureSubdivisions(toUv)
+        fun vertex(i: Int, j: Int) {
+            val x = width * i / count
+            val y = height * j / count
+            val uv = toUv.transform(x, y)
+            buffer.addVertex(x, y, 0f).setUv(uv.x, 1f - uv.y).setColor(-1)
+        }
+        for (i in 0 until count) for (j in 0 until count) {
+            vertex(i, j)
+            vertex(i, j + 1)
+            vertex(i + 1, j + 1)
+            vertex(i + 1, j)
+        }
+        drawBuffer(buffer)
+    }
+
+    /** Fills only the uncovered part of a captured panel with the view behind it. */
+    fun projectWorld(texture: Int, width: Float, height: Float, projection: Matrix4f) {
+        val shader = ModShaders.UI_EFFECT ?: return
+        RenderSystem.setShaderTexture(0, texture)
+        setTextureShader(width, height)
+        shader.safeGetUniform("ProjectWorld").set(1f)
+        shader.safeGetUniform("PanelToScreen").set(projection)
+        RenderSystem.blendFuncSeparate(
+            GlStateManager.SourceFactor.ONE_MINUS_DST_ALPHA, GlStateManager.DestFactor.ONE,
+            GlStateManager.SourceFactor.ONE_MINUS_DST_ALPHA, GlStateManager.DestFactor.ONE,
+        )
+        val buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR)
+        addTexturedQuad(buffer, UiMatrix4.identity(), ImagePlacement(0f, 0f, width, height), false, UiColor.White)
+        drawBuffer(buffer)
+    }
+
     fun drawTexturedRegion(
         texture: Int,
         width: Float,
@@ -179,23 +203,21 @@ internal object UiTextureEffects {
         u1: Float,
         v1: Float,
         flipY: Boolean,
-        filter: UiFilterChain,
         textureWidth: Int,
         textureHeight: Int,
         subdivisions: Int = 1,
         maskRadius: Float = 0f,
         maskScale: Float = 0f,
         maskPadding: Float = 0f,
-        blurDirectionX: Float = 0f,
-        blurDirectionY: Float = 0f,
         tint: UiColor = UiColor.White,
         opaqueSource: Boolean = false,
         alphaMask: Boolean = false,
+        replaceBackdrop: Boolean = false,
+        original: Int = 0,
     ) {
         GlStateManager._bindTexture(texture)
         RenderSystem.setShaderTexture(0, texture)
         setTextureShader(
-            filter,
             textureWidth.toFloat(),
             textureHeight.toFloat(),
             logicalWidth = width,
@@ -212,11 +234,14 @@ internal object UiTextureEffects {
             sampleV = minOf(v0, v1),
             sampleWidth = abs(u1 - u0),
             sampleHeight = abs(v1 - v0),
-            blurDirectionX = blurDirectionX,
-            blurDirectionY = blurDirectionY,
             opaqueSource = opaqueSource,
             alphaMask = alphaMask,
         )
+        if (replaceBackdrop) ModShaders.UI_EFFECT?.let { shader ->
+            shader.safeGetUniform("ReplaceBackdrop").set(1f)
+            shader.setSampler("Original", original)
+            RenderSystem.disableBlend()
+        }
         val tessellator = Tesselator.getInstance()
         val buffer = tessellator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR)
         val finalTint = tint.withOpacity(opacity)
@@ -243,7 +268,6 @@ internal object UiTextureEffects {
         u1: Float,
         v1: Float,
         flipY: Boolean,
-        filter: UiFilterChain,
         textureWidth: Int,
         textureHeight: Int,
         tint: UiColor = UiColor.White,
@@ -256,7 +280,6 @@ internal object UiTextureEffects {
             GlStateManager._bindTexture(texture)
             RenderSystem.setShaderTexture(0, texture)
             setTextureShader(
-                filter,
                 textureWidth.toFloat(),
                 textureHeight.toFloat(),
                 logicalWidth = width,
@@ -289,7 +312,6 @@ internal object UiTextureEffects {
     }
 
     private fun setTextureShader(
-        filter: UiFilterChain,
         textureWidth: Float,
         textureHeight: Float,
         logicalWidth: Float = textureWidth,
@@ -305,8 +327,6 @@ internal object UiTextureEffects {
         sampleV: Float? = null,
         sampleWidth: Float? = null,
         sampleHeight: Float? = null,
-        blurDirectionX: Float = 0f,
-        blurDirectionY: Float = 0f,
         opaqueSource: Boolean = false,
         alphaMask: Boolean = false,
         premultiplied: Boolean = false,
@@ -320,13 +340,11 @@ internal object UiTextureEffects {
             return
         }
         RenderSystem.setShader { effectShader }
+        effectShader.safeGetUniform("ReplaceBackdrop").set(0f)
+        effectShader.safeGetUniform("ProjectWorld").set(0f)
+        effectShader.setSampler("Original", 0)
         configureUiBlend(premultiplied = true)
         effectShader.getUniform("StraightOutput")?.set(if (straightOutput) 1f else 0f)
-        effectShader.getUniform("Grayscale")?.set(filter.grayscaleAmount())
-        val blurRadius = filter.blurRadius()
-        effectShader.getUniform("BlurRadius")?.set(blurRadius)
-        effectShader.getUniform("BlurSampleScale")?.set(gaussianSampleScale(blurRadius))
-        effectShader.getUniform("BlurDirection")?.set(blurDirectionX, blurDirectionY)
         effectShader.getUniform("TexelSize")
             ?.set(1f / textureWidth.coerceAtLeast(1f), 1f / textureHeight.coerceAtLeast(1f))
         val radiusScale = maskScale.takeIf { it > 0f } ?: (((textureWidth / logicalWidth.coerceAtLeast(1f)) +
@@ -348,37 +366,6 @@ internal object UiTextureEffects {
         effectShader.getUniform("OpaqueSource")?.set(if (opaqueSource) 1f else 0f)
         effectShader.getUniform("PremultipliedSource")?.set(if (premultiplied) 1f else 0f)
         effectShader.getUniform("AlphaMask")?.set(if (alphaMask) 1f else 0f)
-        setGradientMask(effectShader, filter.linearMask())
-    }
-
-    /**
-     * Feeds the gradient mask to the shader. Stops are sorted and padded out to the fixed size the
-     * shader carries; the direction is the angle turned into a UV vector, with 0deg pointing up as CSS
-     * does rather than along +x.
-     */
-    private fun setGradientMask(shader: ShaderInstance, mask: UiFilterEffect.LinearMask?) {
-        if (mask == null) {
-            shader.getUniform("GradientCount")?.set(0f)
-            return
-        }
-        val stops = mask.stops
-            .sortedBy { it.position }
-            .take(UiFilterEffect.LinearMask.MAX_STOPS)
-        val radians = linearGradientRadians(mask.angle)
-        shader.getUniform("GradientCount")?.set(stops.size.toFloat())
-        shader.getUniform("GradientDirection")?.set(cos(radians).toFloat(), sin(radians).toFloat())
-        shader.getUniform("GradientStops")?.set(
-            stops.getOrNull(0)?.position ?: 0f,
-            stops.getOrNull(1)?.position ?: 1f,
-            stops.getOrNull(2)?.position ?: 1f,
-            stops.getOrNull(3)?.position ?: 1f,
-        )
-        shader.getUniform("GradientAlphas")?.set(
-            stops.getOrNull(0)?.alpha ?: 1f,
-            stops.getOrNull(1)?.alpha ?: 1f,
-            stops.getOrNull(2)?.alpha ?: 1f,
-            stops.getOrNull(3)?.alpha ?: 1f,
-        )
     }
 
     private fun addTexturedVertex(

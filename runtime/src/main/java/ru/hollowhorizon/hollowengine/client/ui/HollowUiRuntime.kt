@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextLayout
 import java.util.*
 
+internal const val NanosPerMillisecond = 1_000_000L
 private const val ScrollTargetRangeEpsilon = 0.5f
 private const val WheelNotchPixels = 32f
 private const val PendingFocusFrames = 10
@@ -24,6 +25,7 @@ data class HollowUiFrame(
     val nodes: List<UiNode>,
     val layout: UiLayoutResult,
     val nowMillis: Long = 0L,
+    val materialTime: Float = 0f,
 ) {
     internal var profile: UiProfileFrame? = null
     internal var visibleHits = UiVisibleHitCache()
@@ -212,6 +214,7 @@ class HollowUiRuntime(
     private var lastLayout: UiLayoutResult? = null
     private var lastLayoutKey: FrameLayoutKey? = null
     private var preparedAtMillis: Long? = null
+    private var materialStartNanos: Long? = null
     var lastFrame: HollowUiFrame? = null
         private set
 
@@ -242,7 +245,7 @@ class HollowUiRuntime(
         mouseX: Float,
         mouseY: Float,
         nowMillis: Long = 0L,
-    ): HollowUiFrame = frame(root, width, height, mouseX, mouseY, nowMillis, profiler.beginFrame())
+    ): HollowUiFrame = frame(root, width, height, mouseX, mouseY, nowMillis * NanosPerMillisecond, profiler.beginFrame())
 
     internal fun frame(
         root: UiNode,
@@ -250,16 +253,19 @@ class HollowUiRuntime(
         height: Float,
         mouseX: Float,
         mouseY: Float,
-        nowMillis: Long,
+        nowNanos: Long,
         profile: UiProfileFrame?,
     ): HollowUiFrame {
+        val nowMillis = nowNanos / NanosPerMillisecond
         input.prepareRoot(root, isClosing, closingRoots)
         if (preparedAtMillis == nowMillis) {
             preparedAtMillis = null
         } else {
             scrollState.update(nowMillis)
         }
-        val frame = buildFrame(root, width, height, nowMillis, profile)
+        val start = materialStartNanos ?: nowNanos.also { materialStartNanos = it }
+        val seconds = ((nowNanos - start) / 1_000_000_000.0).toFloat()
+        val frame = buildFrame(root, width, height, nowMillis, seconds, profile)
         val inputStartedAt = if (profile != null) System.nanoTime() else 0L
         input.updateHover(frame, mouseX, mouseY, ::dispatchUiEvent)
         input.dispatchHover(frame, mouseX, mouseY, ::dispatchUiEvent)
@@ -280,6 +286,7 @@ class HollowUiRuntime(
         width: Float,
         height: Float,
         nowMillis: Long,
+        materialTime: Float,
         profile: UiProfileFrame?,
     ): HollowUiFrame {
         val styleStartedAt = if (profile != null) System.nanoTime() else 0L
@@ -323,6 +330,7 @@ class HollowUiRuntime(
             nodes = nodes,
             layout = layout,
             nowMillis = nowMillis,
+            materialTime = materialTime,
         ).also { frame ->
             frame.profile = profile
             if (unchanged) lastFrame?.let { frame.visibleHits = it.visibleHits }

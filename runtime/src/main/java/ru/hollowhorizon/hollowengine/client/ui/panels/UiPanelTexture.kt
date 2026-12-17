@@ -20,14 +20,15 @@ internal class UiPanelTexture(private val publish: Boolean = true) : AutoCloseab
     private val view = TextureView()
     val location: ResourceLocation = ResourceLocation.fromNamespaceAndPath("hollowengine", "ui_panel/${++nextId}")
 
-    fun draw(frame: HollowUiFrame, size: SurfaceResolution, scale: Int, background: Int?) {
-        draw(frame, UiRect(0f, 0f, size.width.toFloat(), size.height.toFloat()), size.width * scale, size.height * scale, background)
+    fun draw(frame: HollowUiFrame, size: SurfaceResolution, scale: Int, background: Int?, panel: UiPanelView? = null) {
+        draw(frame, UiRect(0f, 0f, size.width.toFloat(), size.height.toFloat()), size.width * scale, size.height * scale, background, panel = panel)
     }
 
     /** The editor can preview a large logical viewport in a smaller physical buffer. */
     fun draw(
         frame: HollowUiFrame, window: UiRect, width: Int, height: Int, background: Int?,
         layerPixelLimit: Int = Int.MAX_VALUE,
+        panel: UiPanelView? = null,
     ) {
         withOwnRenderTarget {
             val previous = target
@@ -54,6 +55,7 @@ internal class UiPanelTexture(private val publish: Boolean = true) : AutoCloseab
                         minOf(width / window.width, height / window.height), transparent = background == null,
                         originX = window.x, originY = window.y,
                         layerPixelLimit = layerPixelLimit,
+                        panel = panel,
                     )
                 )
                 if (!publish) return@withOwnRenderTarget

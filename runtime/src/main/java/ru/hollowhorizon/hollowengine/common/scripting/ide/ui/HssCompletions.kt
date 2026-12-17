@@ -20,6 +20,7 @@ internal fun hssCompletions(text: String, offset: Int): List<CompletionItem> {
 
     VariablePrefix.find(before)?.let { reference -> return variableCompletions(reference.groupValues[1], model) }
 
+    materialCompletions(before, model)?.let { return it }
     return when (state.region) {
         HssRegion.VALUE -> valueCompletions(before, caret, state.property, state.valueStart, model)
         HssRegion.PROPERTY -> propertyCompletions(identifierPrefix(before))

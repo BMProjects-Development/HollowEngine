@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.scripting.ide.ui
 
+import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.common.scripting.ide.CompletionItem
+import ru.hollowhorizon.hollowengine.common.scripting.ide.InlayAction
 import ru.hollowhorizon.hollowengine.common.scripting.ide.Severity
 import ru.hollowhorizon.hollowengine.common.scripting.ide.TokenType
 import ru.hollowhorizon.hollowengine.common.scripting.ide.collectCompletions
@@ -14,6 +16,43 @@ class HssScriptingAnalyzerTest {
         HssScriptingAnalyzer.collectCompletions("style.hss", source, caret)
 
     private fun labels(source: String, caret: Int = source.length) = completions(source, caret).map { it.show }
+
+    @Test
+    fun `shader properties use variable paths and point diagnostics at the original argument`() {
+        val path = "test:materials/hint.material"
+        val graph = ShaderNodeLibrary.defaultPost().copy(properties = listOf(
+            ShaderGraphProperty("Strength", default = listOf(0.5f)),
+            ShaderGraphProperty("Offset", ShaderType.VEC2, listOf(1f, 0f)),
+        ))
+        ShaderMaterials.changed(path, graph)
+        try {
+            val start = "\$path: \"$path\"; \$effect: shader(\$path, Strength: 1, "
+            val item = completions(start).filterIsInstance<CompletionItem.Declaration>().single()
+            assertEquals("Offset", item.show)
+            assertEquals("vec2(1.0, 0.0)", item.tail)
+            val bad = start + "Offset: 4, Strength: 2, Imaginary: 0);"
+            val errors = hssDiagnostics(bad)
+            assertEquals(listOf("Offset: 4", "Strength: 2", "Imaginary: 0"), errors.map {
+                bad.substring(it.range.start.column, it.range.end.column)
+            })
+            val valid = start + "Offset: vec2(1, 0)); .x { filter: \$effect; }"
+            assertTrue(hssDiagnostics(valid).isEmpty(), hssDiagnostics(valid).toString())
+            ShaderMaterials.changed(path, graph.copy(target = ShaderTarget.SURFACE))
+            assertTrue(hssDiagnostics(valid).isNotEmpty())
+            assertTrue(labels(start).isEmpty())
+        } finally {
+            ShaderMaterials.changed(path, null)
+        }
+    }
+
+    @Test
+    fun `texture picker in a material variable replaces only its quoted image path`() {
+        val source = "\$fx: shader(\"test:effect.material\", Noise: image(\"\"));"
+        val hints = hssInlayHints(HssDocumentModel(source))
+        val action = hints.mapNotNull { it.action as? InlayAction.PickTexture }.single()
+        assertEquals("\"\"", source.substring(action.start, action.end))
+        assertEquals(action, InlayAction.decode(action.id))
+    }
 
     @Test
     fun `property completion carries the full signature`() {

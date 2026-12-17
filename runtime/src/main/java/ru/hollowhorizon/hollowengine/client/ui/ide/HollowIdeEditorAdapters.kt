@@ -844,7 +844,11 @@ private fun List<TextLine>.toInlayHints(lineStarts: List<Int>, textLength: Int):
                 content = hint.content.map { it.toUi() },
                 tags = hint.tags,
                 action = hint.action?.let { action ->
-                    UiInlayAction(action.id, (action as? InlayAction.PickColor)?.let { it.start until it.end })
+                    UiInlayAction(action.id, when (action) {
+                        is InlayAction.PickColor -> action.start until action.end
+                        is InlayAction.PickTexture -> action.start until action.end
+                        else -> null
+                    })
                 },
             )
         }

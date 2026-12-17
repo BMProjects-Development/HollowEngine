@@ -1,0 +1,23 @@
+{
+    "target": "POST",
+    "filterLabel": "hollowengine.gui.scene_ui.gray",
+    "nodes": [
+        {"id": "source", "type": "hollowengine:input/source", "x": -520, "y": -260},
+        {"id": "luma", "type": "hollowengine:vector/dot", "x": -260, "y": 0, "values": {"B": [0.2126, 0.7152, 0.0722]}},
+        {"id": "amount", "type": "hollowengine:input/property", "x": -260, "y": 260, "options": {"property": "Amount"}},
+        {"id": "limit", "type": "hollowengine:math/saturate", "x": 0, "y": 260},
+        {"id": "blend", "type": "hollowengine:math/lerp", "x": 260, "y": 0},
+        {"id": "output", "type": "hollowengine:output/post", "x": 520, "y": 0}
+    ],
+    "links": [
+        {"from": "source", "output": "RGB", "to": "luma", "input": "A"},
+        {"from": "amount", "output": "Out", "to": "limit", "input": "In"},
+        {"from": "source", "output": "RGB", "to": "blend", "input": "A"},
+        {"from": "luma", "output": "Out", "to": "blend", "input": "B"},
+        {"from": "limit", "output": "Out", "to": "blend", "input": "T"},
+        {"from": "blend", "output": "Out", "to": "output", "input": "Color"}
+    ],
+    "properties": [
+        {"name": "Amount", "default": [1]}
+    ]
+}

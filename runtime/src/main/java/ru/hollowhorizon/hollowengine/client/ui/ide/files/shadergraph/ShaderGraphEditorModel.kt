@@ -40,6 +40,7 @@ internal class ShaderGraphEditorModel(
         },
     )
 
+    override val editable: Boolean get() = !document.readOnly
     override val history: UndoHistory get() = document.history
 
     override fun beginGesture() = document.beginGesture()
@@ -194,6 +195,7 @@ internal class ShaderGraphEditorModel(
     override fun isCollapsed(group: String): Boolean = graph.group(group)?.collapsed == true
 
     override fun nodeItems(node: String): List<UiDropdownItem> {
+        if (!editable) return emptyList()
         val box = nodes.boxes[node] ?: return emptyList()
         if (box.isReroute) return emptyList()
         val shown = box.kind.showsPreview(box.node)

@@ -23,7 +23,15 @@ internal class AnimationScenePlayer {
         { it.owner.scene.animationRest.components.retain(it) },
         { it.owner.scene.animationRest.components.release(it) },
     )
-    private val windows = listOf(switches, fields, enabled)
+    private val clockOwner = Any()
+    private val clocks = Windows<ClipClock>({}, { it.release(clockOwner) })
+    private val windows = listOf(switches, fields, enabled, clocks)
+
+    private fun sampleClock(entry: ComponentEntry, time: Float) {
+        val clock = entry.clipClock ?: return
+        clocks += clock
+        clock.sample(clockOwner, time)
+    }
 
     val isActive get() = activeRoot != null
 
@@ -47,6 +55,7 @@ internal class AnimationScenePlayer {
             applySwitches(root, target, moments)
             switches.endFrame(failures)
             enabled.endFrame(failures)
+            clocks.endFrame(failures)
             if (activeRoot == null) {
                 activeRoot = root
                 removal = root.onRemoval(::clear)
@@ -119,6 +128,7 @@ internal class AnimationScenePlayer {
                 val entry = node.componentSet.entry(attachment.id)
                 if (entry != null && attached[entry] === attachment) {
                     active += entry
+                    sampleClock(entry, moment.time)
                     continue
                 }
                 val value = SceneComponentData.readPrefabResolvingSelf(attachment.component, scopedRoot) ?: continue
@@ -129,9 +139,11 @@ internal class AnimationScenePlayer {
                     attached[created] = attachment
                     node.scene.animationRest.attached.add(created)
                     active += created
+                    sampleClock(created, moment.time)
                     continue
                 }
                 if (entry.type != ComponentRegistry.canonicalType(value.data::class)) continue
+                sampleClock(entry, moment.time)
                 val config = value.data.schema().configuration
                 if (entry in attached) {
                     attached[entry] = attachment
@@ -161,6 +173,7 @@ internal class AnimationScenePlayer {
                 val targetNode = resolveTarget(scopedRoot, track.target) ?: continue
                 if (targetNode.isRemoved) continue
                 val entry = targetNode.componentSet.entry(componentId) ?: continue
+                sampleClock(entry, moment.time)
                 if (track.property == ComponentFields.ENABLED_PROPERTY) {
                     setEnabled(entry, ComponentFields.evaluateEnabled(track, moment.time, entry.enabled))
                 } else {

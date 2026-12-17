@@ -2,7 +2,6 @@ package ru.hollowhorizon.hollowengine.client.ui.render
 
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.render.UiShaderClip.Companion.None
-import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterChain
 import ru.hollowhorizon.hollowengine.client.ui.style.UiShadow
 import ru.hollowhorizon.hollowengine.client.ui.text.UiGlyphAtlasPage
 import java.nio.FloatBuffer
@@ -80,15 +79,15 @@ internal class UiAnalyticRectBatch {
         val paintIndex = if (command.paint == UiResolvedPaint.None) {
             NoPaint
         } else {
-            paintEncoder.append(command.paint, command.opacity, command.filter, width, height)
+            paintEncoder.append(command.paint, command.opacity, width, height)
         }
         val borderColor =
-            (borderPaint as? UiResolvedPaint.Color)?.color?.withOpacity(command.opacity)?.filtered(command.filter)
+            (borderPaint as? UiResolvedPaint.Color)?.color?.withOpacity(command.opacity)
                 ?: UiColor.Transparent
         val borderPaintIndex = if (borderPaint is UiResolvedPaint.Color || borderPaint == UiResolvedPaint.None) {
             NoPaint
         } else {
-            paintEncoder.append(borderPaint, command.opacity, command.filter, width, height)
+            paintEncoder.append(borderPaint, command.opacity, width, height)
         }
         val radius = command.border.radius.coerceIn(0f, min(width, height) * 0.5f)
         val dash = command.border.dash?.takeIf { !it.isSolid && borderWidth > 0f }
@@ -114,7 +113,6 @@ internal class UiAnalyticRectBatch {
         val paintIndex = paintEncoder.append(
             UiResolvedPaint.Color(shadow.color),
             command.opacity,
-            command.filter,
             width,
             height,
         )
@@ -184,7 +182,7 @@ internal class UiAnalyticRectBatch {
         clip: UiShaderClip,
     ) {
         if (width <= 0f || height <= 0f || color.alpha <= 0f) return
-        val paintIndex = paintEncoder.append(UiResolvedPaint.Color(color), 1f, UiFilterChain.Empty, width, height)
+        val paintIndex = paintEncoder.append(UiResolvedPaint.Color(color), 1f, width, height)
         records.add(width, height, radius.coerceIn(0f, min(width, height) * 0.5f), 0f)
         records.add(paintIndex.toFloat(), 0f, 0f, 0f)
         records.add(0f, 0f, 0f, 0f)

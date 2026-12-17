@@ -32,7 +32,7 @@ object ShaderGraphTemplates {
         name = "particle",
         vertexPath = ROOT + "particle.vsh",
         fragmentPath = ROOT + "particle.fsh",
-        available = ShaderInput.entries.toSet(),
+        available = ShaderTarget.SURFACE.inputs,
     )
 
     /** The built-in meshes, drawn with the instance attributes of the engine mesh program. */
@@ -40,7 +40,7 @@ object ShaderGraphTemplates {
         name = "mesh",
         vertexPath = ROOT + "mesh.vsh",
         fragmentPath = ROOT + "surface.fsh",
-        available = ShaderInput.entries.toSet(),
+        available = ShaderTarget.SURFACE.inputs,
     )
 
     /** Trails and beams, built on the CPU in the vanilla particle format. */
@@ -48,7 +48,7 @@ object ShaderGraphTemplates {
         name = "ribbon",
         vertexPath = ROOT + "ribbon.vsh",
         fragmentPath = ROOT + "surface.fsh",
-        available = ShaderInput.entries.toSet(),
+        available = ShaderTarget.SURFACE.inputs,
     )
 
     /** Post effects: a quad over the whole frame, reading the frame and its depth. */
@@ -101,7 +101,7 @@ object ShaderGraphTemplates {
         }
         return ShaderGraphSources(
             vertex = requireNotNull(POST.vertexSource),
-            fragment = fill(POST.fragmentSource, code.properties, code.fragmentLibraries, "//#fragment" to fragment),
+            fragment = fill(postTemplate(POST.fragmentSource, code.inputs), code.properties, code.fragmentLibraries, "//#fragment" to fragment),
         )
     }
 

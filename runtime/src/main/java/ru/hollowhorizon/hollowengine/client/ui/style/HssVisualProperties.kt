@@ -38,10 +38,15 @@ internal fun visualHssProperties(): List<HssProperty> = hssProperties {
 
     property(
         "shader",
-        summary = "Shader drawn inside the node.",
-        syntax = syntax(slot("source", HssValueKind.RESOURCE)),
-        examples = listOf("shader(\"hollowengine:ui/wave\")"),
-    ) { style { it.shader = parseBoundFunction(value, "shader") ?: unquote(value) } }
+        summary = "Apply a POST material to the node and its children.",
+        syntax = syntax(slot("source", HssValueKind.FILTER)),
+        examples = listOf("shader(\"hollowengine:materials/post/vignette.material\", Strength: 0.4)"),
+    ) {
+        style {
+            it.filter = if ('(' in value || value == "none") parseFilterChain(value)
+            else UiFilterChain(listOf(material(unquote(value))))
+        }
+    }
 
     property(
         "border",

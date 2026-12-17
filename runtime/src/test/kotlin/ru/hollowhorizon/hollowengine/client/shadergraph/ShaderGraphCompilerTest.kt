@@ -223,9 +223,36 @@ class ShaderGraphCompilerTest {
     }
 
     @Test
+    fun `unlinked post outputs read the source without allocating world dependencies`() {
+        val graph = ShaderNodeLibrary.defaultPost().copy(links = emptyList())
+        val code = ShaderGraphCompiler.compile(graph)
+        assertEquals(setOf(ShaderInput.SOURCE_RGB, ShaderInput.SOURCE_ALPHA), code.inputs)
+        val fragment = ShaderGraphTemplates.post(code).fragment
+        assertFalse("SceneDepth" in fragment)
+        assertFalse("InvViewProjMat" in fragment)
+        val missing = ShaderGraphCompiler.compile(graph, emptySet())
+        assertEquals(code.inputs.map { it.name }.toSet(), missing.diagnostics.map { it.detail }.toSet())
+    }
+
+    @Test
+    fun `world depth is required for reconstruction and absent from a plain source graph`() {
+        val graph = ShaderGraph(target = ShaderTarget.POST, nodes = listOf(
+            ShaderGraphNode("view", "hollowengine:input/view_direction"),
+            ShaderGraphNode("out", ShaderNodeLibrary.POST_OUTPUT),
+        ), links = listOf(ShaderGraphLink("view", "Direction", "out", PostOutputs.COLOR)))
+        val code = ShaderGraphCompiler.compile(graph)
+        assertTrue(code.diagnostics.isEmpty())
+        assertTrue("uniform sampler2D SceneDepth" in ShaderGraphTemplates.post(code).fragment)
+        val withoutWorld = ShaderGraphCompiler.compile(graph, ShaderTarget.POST.inputs - worldInputs)
+        assertEquals(listOf("VIEW_DIRECTION"), withoutWorld.diagnostics.map { it.detail })
+    }
+
+    @Test
     fun `every post effect the engine ships compiles into the post template`() {
-        val folder = File(requireNotNull(javaClass.getResource("/assets/hollowengine/materials/post")).toURI())
-        val files = folder.listFiles { file -> file.name.endsWith(ShaderGraph.EXTENSION) }.orEmpty()
+        val files = listOf("post", "ui").flatMap { path ->
+            val folder = File(requireNotNull(javaClass.getResource("/assets/hollowengine/materials/$path")).toURI())
+            folder.listFiles { file -> file.name.endsWith(ShaderGraph.EXTENSION) }.orEmpty().toList()
+        }
         assertTrue(files.isNotEmpty())
         files.forEach { file ->
             val graph = ShaderGraphFormat.read(file.readText())

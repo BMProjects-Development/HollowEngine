@@ -104,7 +104,6 @@ object UiProps {
     val Image = prop<String?>("image", null)
     val Item = prop<UiItem?>("item", null)
     val Entity = prop<UiEntityRef?>("entity", null)
-    val Shader = prop<String?>("shader", null)
     val Shadows = prop(
         "shadow", emptyList(), aliases = setOf("shadows", "box-shadow"),
         interpolate = ::interpolateShadows,
@@ -255,7 +254,6 @@ var UiStylePatch.foreground by UiProps.Foreground
 var UiStylePatch.image by UiProps.Image
 var UiStylePatch.item by UiProps.Item
 var UiStylePatch.entity by UiProps.Entity
-var UiStylePatch.shader by UiProps.Shader
 var UiStylePatch.shadows by UiProps.Shadows
 var UiStylePatch.opacity by UiProps.Opacity
 var UiStylePatch.tint by UiProps.Tint
@@ -385,7 +383,6 @@ val UiComputedStyle.foreground by UiProps.Foreground
 val UiComputedStyle.image by UiProps.Image
 val UiComputedStyle.item by UiProps.Item
 val UiComputedStyle.entity by UiProps.Entity
-val UiComputedStyle.shader by UiProps.Shader
 val UiComputedStyle.shadows by UiProps.Shadows
 val UiComputedStyle.opacity by UiProps.Opacity
 val UiComputedStyle.tint by UiProps.Tint

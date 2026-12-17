@@ -55,7 +55,13 @@ internal fun SceneComponentMenu(state: SceneEditorState, node: SceneObject) {
         }
         val additions = componentItems(choices, enabled = !state.prefabDocument.readOnly) { spec ->
             val id = UUID.randomUUID()
+            if (node.isRemoved) return@componentItems
             when (spec) {
+                is UiFilter -> {
+                    spec.effect = UiFilterEffect.Grayscale(1f)
+                    spec.backdrop = true
+                    spec.order = node.componentsOfType<UiFilter>().size
+                }
                 is UiBoxShadow -> SceneStyleModifiers.write(spec, UiProps.Shadows, listOf(defaultShadow))
                 is UiTextEffects -> SceneStyleModifiers.write(spec, UiProps.TextEffects, emptyList())
             }
@@ -87,13 +93,21 @@ internal fun SurfaceNodeSection(state: SceneEditorState, node: SceneObject) {
         is UiFilter -> 3
         else -> 2
     }
-    val ordered = components.sortedWith(compareBy({ rank(it.value) }, { (it.value as? UiFilter)?.order ?: 0 }))
+    val ordered = components.sortedWith(compareBy({ rank(it.value) }, { (it.value as? UiFilter)?.backdrop == false },
+        { (it.value as? UiFilter)?.order ?: 0 }))
+    val chains = ordered.mapNotNull { it.value as? UiFilter }.groupBy { it.backdrop }
     if (widget != null) {
         WidgetLayout(state, node)
         state.ui.current?.layouts?.get(node.address)?.anchor?.issue?.let { surfaceHint(surfaceText(it.name.lowercase())) }
     }
-    for ((id, spec) in ordered) key(id) {
-        val title = componentLabel(spec)
+    for ((id, spec) in ordered) key(node, id) {
+        val chain = (spec as? UiFilter)?.let { chains[it.backdrop] }.orEmpty()
+        val index = chain.indexOfFirst { it.componentId == id }
+        val title = if (spec is UiFilter) {
+            val label = surfaceText(if (spec.backdrop) "backdrop_chain" else "content_chain")
+            val number = if (chain.size > 1) " ${index + 1}" else ""
+            "$label$number · ${spec.effect.displayName()}"
+        } else componentLabel(spec)
         var expanded by remember { mutableStateOf(rank(spec) == 0 || selected == id || spec is UiTextStyle) }
         LaunchedEffect(selected) { if (selected == id) expanded = true }
         val modifier = spec is UiWidgetModifier
@@ -112,10 +126,17 @@ internal fun SurfaceNodeSection(state: SceneEditorState, node: SceneObject) {
             },
             collapsible = spec !is UiInputTransparent,
             trailing = {
+                if (index >= 0 && chain.size > 1) {
+                    if (index > 0) InspectorIconButton("hollowengine:textures/gui/icons/up.svg",
+                        surfaceText("earlier"), "filter-up-$id") { state.shiftFilter(node, id, -1) }
+                    if (index < chain.lastIndex) InspectorIconButton("hollowengine:textures/gui/icons/down.svg",
+                        surfaceText("later"), "filter-down-$id") { state.shiftFilter(node, id, 1) }
+                }
                 if (modifier || spec is UiProjection) {
                     val entry = session?.componentEntry(animKey)
                     val shown = if (entry == null) enabled else session.shownComponentEnabled(animKey, enabled)
                     InspectorIconButton(if (shown) Eye else EyeOff, surfaceText(if (shown) "disable" else "enable"), "toggle-$id") {
+                        if (node.isRemoved) return@InspectorIconButton
                         if (entry != null && (session.isRecording || session.isComponentEnabledAnimated(animKey))) {
                             session.editComponentEnabled(animKey, entry, !shown)
                         } else {
@@ -137,7 +158,7 @@ internal fun SurfaceNodeSection(state: SceneEditorState, node: SceneObject) {
             },
             onToggle = {
                 expanded = !expanded
-                if (expanded) state.selectComponent(node.address, id)
+                if (expanded && !node.isRemoved) state.selectComponent(node.address, id)
             },
         ) {
             val current = state.animations.inspectorSpec(node, id, spec)

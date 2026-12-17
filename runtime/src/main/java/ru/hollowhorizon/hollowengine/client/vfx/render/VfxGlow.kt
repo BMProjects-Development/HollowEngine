@@ -3,8 +3,8 @@ package ru.hollowhorizon.hollowengine.client.vfx.render
 import com.mojang.blaze3d.pipeline.RenderTarget
 import com.mojang.blaze3d.platform.GlStateManager
 import com.mojang.blaze3d.systems.RenderSystem
+import ru.hollowhorizon.hollowengine.client.shadergraph.drawScreenQuad
 import com.mojang.blaze3d.vertex.DefaultVertexFormat
-import com.mojang.blaze3d.vertex.Tesselator
 import com.mojang.blaze3d.vertex.VertexFormat
 import net.minecraft.client.renderer.ShaderInstance
 import org.joml.Matrix4f
@@ -181,12 +181,9 @@ internal object VfxScreenQuad {
     private val SCREEN = VfxView(Matrix4f(), Matrix4f(), Vector3f(1f, 0f, 0f), Vector3f(0f, 1f, 0f), Vector3f(), 0f)
 
     fun draw(shader: ShaderInstance, prepare: (ShaderInstance) -> Unit) {
-        val builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX)
-        builder.addVertex(-1f, -1f, 0f).setUv(0f, 0f)
-        builder.addVertex(1f, -1f, 0f).setUv(1f, 0f)
-        builder.addVertex(1f, 1f, 0f).setUv(1f, 1f)
-        builder.addVertex(-1f, 1f, 0f).setUv(0f, 1f)
-        val mesh = builder.build() ?: return
-        SCREEN.drawImmediate(mesh, shader, prepare)
+        drawScreenQuad(shader) {
+            SCREEN.setDefaultUniforms(it, VertexFormat.Mode.QUADS)
+            prepare(it)
+        }
     }
 }

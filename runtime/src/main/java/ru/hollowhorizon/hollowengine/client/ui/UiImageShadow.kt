@@ -15,7 +15,7 @@ data class UiImageShadow(
     val clipRect: UiRect?,
     val radius: Float,
     val clipShape: Shape?,
-    val filter: UiFilterChain,
+    val masks: List<UiFilterEffect.LinearMask>,
     val uv: UiImageUv = UiImageUv.Full,
 )
 
@@ -37,7 +37,7 @@ internal fun imageShadow(style: UiComputedStyle, layout: UiLayoutNode): UiImageS
         },
         radius = if (layout.needsFramebuffer) style.border.radius else 0f,
         clipShape = style.clipShape.takeIf { style.clip },
-        filter = style.filter.withoutBlur(),
+        masks = style.filter.effects.filterIsInstance<UiFilterEffect.LinearMask>().filter { it.requiresLayer },
         uv = style.imageUv,
     )
 }

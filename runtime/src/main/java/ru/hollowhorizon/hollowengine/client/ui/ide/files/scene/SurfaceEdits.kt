@@ -73,7 +73,11 @@ internal class SurfaceEdits(private val state: SceneEditorState) {
         return SurfaceGesture(state, node, image, geometry, press, kind)
     }
 
+    private fun live(node: SceneObject) = !node.isRemoved && !node.scene.isClosed &&
+        state.vfxDocument.node(node.address) === node
+
     fun write(node: SceneObject, id: UUID, next: Component) {
+        if (!live(node)) return
         if (node.component(id) != null) change(node, id, next)
         else {
             val data = SceneComponentData.encode(next, true) ?: return
@@ -107,6 +111,7 @@ internal class SurfaceEdits(private val state: SceneEditorState) {
     }
 
     fun change(node: SceneObject, id: UUID, next: Any, mergeKey: String? = "value") {
+        if (!live(node) || node.component(id) == null) return
         val image = ui.current
         val offset = if (ui.mode == SurfaceMode.UI && ui.keep && (next is UiAnchor || next is UiPivot)) {
             val delta = image?.let { geometry(it, node)?.compensation(node, next, it) }

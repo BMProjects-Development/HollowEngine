@@ -28,6 +28,8 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
  */
 internal fun registerBuiltinEditorAssetTypes() {
     EditorAssetRegistry.register(ModelAssetType)
+    EditorAssetRegistry.register(SimpleEditorAssetType("material", listOf("material"),
+        resourceRoots = listOf("materials"), supportsVirtualResourceOpen = true))
     EditorAssetRegistry.register(PrefabAssetType)
     EditorAssetRegistry.register(VfxAssetType)
     EditorAssetRegistry.register(AnimationAssetType)

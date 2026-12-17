@@ -347,7 +347,7 @@ fun Modifier.entity(entity: Entity, view: UiEntityView = UiEntityView.Portrait) 
 fun Modifier.entity(networkId: Int, view: UiEntityView = UiEntityView.Portrait) =
     prop(UiProps.Entity, UiEntityRef.ofId(networkId, view))
 
-fun Modifier.shader(name: String) = prop(UiProps.Shader, name)
+fun Modifier.shader(name: String) = filter(material(name))
 
 fun Modifier.border(width: UiLength, color: UiColor, radius: Float = 0f) =
     border(width, UiPaint.Color(color), radius)

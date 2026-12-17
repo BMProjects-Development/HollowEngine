@@ -3,7 +3,7 @@
     "nodes": [
         {
             "id": "scene",
-            "type": "hollowengine:input/scene_color",
+            "type": "hollowengine:input/source",
             "x": -780.0,
             "y": -260.0
         },
