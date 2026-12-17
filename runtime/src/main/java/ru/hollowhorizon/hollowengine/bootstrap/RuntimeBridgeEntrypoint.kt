@@ -682,6 +682,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun onClientStopping(client: Minecraft) {
         HollowIdeOverlay.flushDocumentAutosaves()
         WorldCameraPreviewRenderer.release(client)
+        VfxWorldRenderer.release()
         HollowIdeOverlay.closeDetachedWindows()
         DiscordRichPresence.stop()
         RuntimeDispatcherState.stopClient(client)

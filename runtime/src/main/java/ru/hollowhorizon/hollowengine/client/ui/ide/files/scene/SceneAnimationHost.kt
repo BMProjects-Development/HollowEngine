@@ -221,51 +221,44 @@ internal class SceneAnimationHost(
         writeProjectFile(targetFile, AnimationFormat.write(initial))
         AnimationAssets.put(animId, initial)
 
-        val existingEntry =
-            prefabDocument.root.components.entries.firstOrNull { it.value is AnimatorComponent }
-        val compId = existingEntry?.key ?: UUID.randomUUID()
-        val existingAnimator = existingEntry?.value as? AnimatorComponent
-        val animatorPath = existingAnimator?.animator?.takeIf(String::isNotBlank)
-            ?.let { EditorAssetRegistry.resolveLocalProjectFile(it, rootDir) } ?: CompanionMeta.subfilePath(
-            assetPath, "animator.animator"
-        )
-        val animatorId = SceneAssetDrop.assetPathReference(animatorPath)
-        if (animatorId != null) {
-            val animatorFile = rootDir.resolve(animatorPath)
-            val baseAnimator = if (Files.isRegularFile(animatorFile)) {
-                runCatching { AnimatorNbt.read(Files.readAllBytes(animatorFile)) }.getOrDefault(Animator())
-            } else {
-                Animator()
-            }
-            val updatedAnimator = baseAnimator.withLayer(ClipAnimationLayerSpec(id = name, animation = animId))
-            animatorFile.parent?.let { Files.createDirectories(it) }
-            writeProjectFile(animatorFile, AnimatorNbt.write(updatedAnimator))
-            ResourceLocation.tryParse(animatorId)?.let { AnimatorAssets.register(it, updatedAnimator) }
-            if (runCatching { Minecraft.getInstance() }.getOrNull() != null) {
-                HollowIdeOverlay.reloadOpenFile(animatorPath)
-            }
-
-            if (existingAnimator == null || existingAnimator.animator != animatorId) {
-                val nextAnimator = AnimatorComponent(
-                    animator = animatorId,
-                    target = existingAnimator?.targetAddress,
-                    layers = existingAnimator?.layers.orEmpty(),
-                )
-                val encoded = SceneComponentData.encode(nextAnimator, enabled = true)
-                if (encoded != null) {
-                    val beforeTag = existingEntry?.let { prefabDocument.root.editComponentData(compId, false) }
-                    prefabDocument.edit(SceneEdit.Component(prefabDocument.root.address, compId, beforeTag, encoded))
-                }
-            }
-        }
-
-        onProjectFilesChanged()
         refreshOptions()
         val created = options.firstOrNull { it.animId == animId } ?: SceneAnimOption(
             label = name, filePath = subPath, animId = animId, isCompanion = true
         )
+        if (options.singleOrNull() == created) initializeAnimator(created)
+        onProjectFilesChanged()
         select(created)
         return created
+    }
+
+    private fun initializeAnimator(first: SceneAnimOption) {
+        val root = prefabDocument.root
+        val entries = root.components.entries.filter { it.value is AnimatorComponent }
+        if (entries.size > 1) return
+        val entry = entries.singleOrNull()
+        val existing = entry?.value as? AnimatorComponent
+        if (!existing?.layers.isNullOrEmpty()) return
+        val linked = existing?.animator?.takeIf(String::isNotBlank)
+        val path = if (linked == null) CompanionMeta.subfilePath(assetPath, "animator.animator")
+            else EditorAssetRegistry.resolveLocalProjectFile(linked, rootDir) ?: return
+        val id = SceneAssetDrop.assetPathReference(path) ?: return
+        val file = rootDir.resolve(path)
+        val base = if (Files.exists(file)) {
+            runCatching { AnimatorNbt.read(Files.readAllBytes(file)) }.getOrNull() ?: return
+        } else Animator()
+        if (base.layers.isNotEmpty()) return
+
+        val animator = base.withLayer(ClipAnimationLayerSpec(id = first.label, animation = first.animId))
+        writeProjectFile(file, AnimatorNbt.write(animator))
+        ResourceLocation.tryParse(id)?.let { AnimatorAssets.register(it, animator) }
+        if (runCatching { Minecraft.getInstance() }.getOrNull() != null) HollowIdeOverlay.reloadOpenFile(path)
+
+        if (linked == null) {
+            val component = AnimatorComponent(animator = id, target = existing?.targetAddress)
+            val encoded = SceneComponentData.encode(component, enabled = entry == null || root.componentEnabled(entry.key)) ?: return
+            val before = entry?.let { root.editComponentData(it.key, false) }
+            prefabDocument.edit(SceneEdit.Component(root.address, entry?.key ?: UUID.randomUUID(), before, encoded))
+        }
     }
 
     fun saveIfModified(): Boolean {
