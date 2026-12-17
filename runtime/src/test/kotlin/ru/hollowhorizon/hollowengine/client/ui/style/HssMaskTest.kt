@@ -11,6 +11,34 @@ import kotlin.test.*
  * position spread evenly between the ones that have one.
  */
 class HssMaskTest {
+    @Test
+    fun `application masks follow their own filters through changes to content opacity`() {
+        val style = styleOf("""
+            filter: masked(grayscale(50%), source-alpha) blur(4px)
+                masked(shader("test:ghost.material", Strength: 0.4), image("test:mask.png"), red, invert, 10%, 80%);
+            mask: linear-gradient(white, transparent);
+            backdrop-filter: masked(blur(8px), radial-gradient(white, transparent));
+        """.trimIndent())
+        val chain = style.filter
+        assertEquals(4, chain.effects.size)
+        assertEquals(UiFilterEffect.Grayscale(0.5f), chain.effects.first())
+        assertEquals(UiFilterMask.Input.SourceAlpha, chain.masks[0]?.input)
+        assertNull(chain.masks[1])
+        val image = assertNotNull(chain.masks[2])
+        assertEquals(MaskChannel.RED, assertIs<UiFilterMask.Input.Image>(image.input).channel)
+        assertTrue(image.inverted)
+        assertEquals(0.1f, image.low)
+        assertEquals(0.8f, image.high)
+        assertNull(chain.masks[3])
+        assertTrue(assertIs<UiFilterMask.Input.Gradient>(style.backdropFilter.masks.single()?.input).radial)
+    }
+
+    @Test
+    fun `invalid ranges and nested application masks are rejected`() {
+        assertFailsWith<IllegalArgumentException> { parseFilterChain("masked(blur(1px), source-alpha, 0.7, 0.4)") }
+        assertFailsWith<IllegalArgumentException> { parseFilterChain("masked(masked(blur(1px), source-alpha), source-alpha)") }
+    }
+
     private fun styleOf(hss: String) =
         compileHss(".x { $hss }").rules.single().patch.modifiers().flattenModifiers().toStylePatch().resolve()
 

@@ -54,7 +54,27 @@ object ShaderMaterials {
     fun isGraph(location: String) = location.endsWith(ShaderGraph.EXTENSION)
     fun locationOf(path: String) = path.substringAfter("assets/").replaceFirst("/", ":")
 
+    private var maskProgram: Result<ShaderInstance>? = null
+
+    internal fun filterMaskProgram(): ShaderInstance? {
+        maskProgram?.let { return it.getOrNull() }
+        val name = programName("filter_mask", "post")
+        val stage = ShaderGraphPrograms.stage(name)
+        val format = DefaultVertexFormat.POSITION_TEX
+        val uniforms = listOf("SourceRect" to 4, "LogicalSize" to 2, "MaskParams" to 4,
+            "Channel" to 4, "Limits" to 2, "SourceOpaque" to 1).map { (key, width) ->
+            ShaderGraphUniform(key, "float", List(width) { 0f })
+        }
+        val json = ShaderGraphPrograms.json(stage, stage, format.elementAttributeNames,
+            listOf("Source", "Filtered", "Weight"), uniforms)
+        val stages = mapOf("vsh" to requireNotNull(ShaderGraphTemplates.POST.vertexSource),
+            "fsh" to ShaderGraphTemplates.filterMaskFragment)
+        return ShaderGraphPrograms.create(name, json, stages, format).also { maskProgram = it }.getOrNull()
+    }
+
     fun reload(manager: ResourceManager) {
+        maskProgram?.getOrNull()?.close()
+        maskProgram = null
         WorldPostInputs.clear()
         cache.values.filterNotNull().forEach(Compiled::close)
         cache.clear()

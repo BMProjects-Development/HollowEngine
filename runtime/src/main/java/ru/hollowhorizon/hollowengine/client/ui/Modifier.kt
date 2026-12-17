@@ -401,6 +401,12 @@ fun Modifier.pivot(value: UiTransformPivot) = prop(UiProps.Pivot, value)
 
 fun Modifier.pivot(x: UiLength, y: UiLength, z: UiLength = 0.px) = prop(UiProps.Pivot, UiTransformPivot(x, y, z))
 
+fun Modifier.filter(chain: UiFilterChain) = prop(UiProps.Filter, chain)
+fun Modifier.backdropFilter(chain: UiFilterChain) = prop(UiProps.BackdropFilter, chain)
+fun Modifier.filter(effect: UiFilterEffect, mask: UiFilterMask) = filter(UiFilterChain(listOf(effect), listOf(mask)))
+fun Modifier.backdropFilter(effect: UiFilterEffect, mask: UiFilterMask) =
+    backdropFilter(UiFilterChain(listOf(effect), listOf(mask)))
+
 fun Modifier.filter(vararg effects: UiFilterEffect) = prop(UiProps.Filter, UiFilterChain(effects.toList()))
 
 fun Modifier.backdropFilter(vararg effects: UiFilterEffect) =

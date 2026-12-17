@@ -4,29 +4,27 @@ import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AssetPathField
-import ru.hollowhorizon.hollowengine.client.ui.render.MASK_MATERIAL
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxAssetRow
+import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterPresets
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxTextureExtensions
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect.Shader
 import ru.hollowhorizon.hollowengine.client.ui.style.problems
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.ui.scene.SurfaceImages
+import ru.hollowhorizon.hollowengine.common.ui.scene.TextureSource
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiFilter
-import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
 import java.util.UUID
 
 private fun Shader.without(key: String) = copy(
     arguments = arguments - key, vectors = vectors - key, textures = textures - key,
-    colors = colors - key, bindings = bindings - key,
+    providers = providers - key, colors = colors - key, bindings = bindings - key,
 )
 
 private fun Shader.override(property: ShaderGraphProperty): Shader {
     val key = property.name
     val defaults = property.defaults()
     return when (property.type) {
-        ShaderType.TEXTURE -> copy(textures = textures + (key to property.texture))
+        ShaderType.TEXTURE -> withSource(key, TextureSource.Asset(property.texture))
         ShaderType.FLOAT -> copy(arguments = arguments + (key to defaults.first()))
         else -> copy(vectors = vectors + (key to defaults))
     }
@@ -36,7 +34,7 @@ private fun Shader.override(property: ShaderGraphProperty): Shader {
 internal fun MaterialPicker(id: UUID, name: String, backdrop: Boolean = false, change: (String) -> Unit) {
     val graphs = ShaderMaterials.graphs
     fun accepts(path: String, graph: ShaderGraph?) =
-        graph?.target == ShaderTarget.POST && !(backdrop && path == MASK_MATERIAL)
+        graph?.target == ShaderTarget.POST && (!backdrop || UiFilterPresets.supportsBackdrop(path))
     key(ShaderMaterials.version, backdrop) {
         AssetPathField(name, surfaceText("graph"), id = "material-$id", canOpen = true, placeholder = surfaceText("graph"),
             candidates = { graphs.filter { (path, graph) -> accepts(path, graph) }.keys.sorted() },
@@ -91,7 +89,7 @@ internal fun MaterialFields(
     for (property in graph.properties) {
         val key = property.name
         if (key in invalid) continue
-        val overridden = key in effect.arguments || key in effect.vectors || key in effect.textures || key in effect.colors || key in sources
+        val overridden = key in effect.arguments || key in effect.vectors || effect.source(key) != null || key in effect.colors || key in sources
         val vector = effect.vectors[key]
         val segment = ComponentFields.mapSegment(key, vector ?: effect.arguments[key])
         val path = if (vector == null) "$prefix.arguments.$segment" else "$prefix.vectors.$segment"
@@ -114,15 +112,10 @@ internal fun MaterialFields(
             }
         }
         if (!overridden) continue
-        if (filter != null && property.type == ShaderType.TEXTURE) {
-            SamplerSource(state.root, node, "source-$id-$key", sources[key]) { address ->
-                if (address != null) update(effect, sources + (key to address))
-                else update(if (key in effect.textures) effect else effect.override(property), sources - key)
-            }
-        }
-        if (key !in sources) effect.textures[key]?.let { texture ->
-            VfxAssetRow(key, texture, VfxTextureExtensions, id = "material-$id-$key") {
-                set(effect.copy(textures = effect.textures + (key to it)))
+        if (property.type == ShaderType.TEXTURE) {
+            TextureSourceField(state, node, "material-$id-$key", key, effect.source(key), sources[key],
+                VfxTextureExtensions) { next ->
+                update(effect.withSource(key, next), sources - key)
             }
         }
         effect.colors[key]?.let { color ->
@@ -151,31 +144,4 @@ internal fun MaterialFields(
             }
         }
     }
-}
-
-internal fun SceneObject.samplerSources(root: SceneObject): List<SceneAddress> = buildList {
-    fun visit(candidate: SceneObject) {
-        if (candidate.componentOfType<UiSurface>(true) != null) {
-            val address = targetAddressOf(candidate)
-            if (SurfaceImages.cycle(this@samplerSources, listOf(address)) == null) add(address)
-        }
-        candidate.children.forEach(::visit)
-    }
-    visit(root)
-}
-
-@Composable
-private fun SamplerSource(
-    root: SceneObject, node: SceneObject, id: String, selected: SceneAddress?, select: (SceneAddress?) -> Unit,
-) {
-    var open by remember(id) { mutableStateOf(false) }
-    val texture = surfaceText("texture")
-    fun SceneAddress.label() = path.joinToString("/").ifBlank { root.name }
-    val items = if (!open) emptyList() else buildList {
-        add(UiDropdownItem(texture, mark = UiMenuParts.radio(selected == null)) { select(null) })
-        for (address in node.samplerSources(root)) {
-            add(UiDropdownItem(address.label(), mark = UiMenuParts.radio(address == selected)) { select(address) })
-        }
-    }
-    UiDropdown(id, selected?.label() ?: texture, open, { open = it }, items)
 }

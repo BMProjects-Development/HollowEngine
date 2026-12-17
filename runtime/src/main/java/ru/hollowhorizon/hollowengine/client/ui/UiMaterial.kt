@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderType
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.common.ui.scene.TextureSource
 
 /** A code-only binding retains its closure when a style is copied. */
 sealed class MaterialBinding : SchemaCopyable {
@@ -28,6 +29,7 @@ class UiMaterialBuilder {
     private val scalars = mutableMapOf<String, Float>()
     private val vectors = mutableMapOf<String, List<Float>>()
     private val textures = mutableMapOf<String, String>()
+    private val providers = mutableMapOf<String, TextureSource.Output>()
     private val colors = mutableMapOf<String, UiColor>()
     private val bindings = mutableMapOf<String, MaterialBinding>()
 
@@ -67,9 +69,14 @@ class UiMaterialBuilder {
         vectors[key] = value
     }
 
-    fun texture(key: String, location: String) {
+    fun texture(key: String, location: String) = texture(key, TextureSource.Asset(location))
+
+    fun texture(key: String, source: TextureSource) {
         claim(key)
-        textures[key] = location
+        when (source) {
+            is TextureSource.Asset -> textures[key] = source.location
+            is TextureSource.Output -> providers[key] = source
+        }
     }
 
     fun color(key: String, value: UiColor) {
@@ -78,7 +85,7 @@ class UiMaterialBuilder {
     }
 
     internal fun build(name: String) = UiFilterEffect.Shader(name, scalars.toMap(), vectors.toMap(), textures.toMap(),
-        colors.toMap(), bindings.toMap())
+        colors.toMap(), bindings.toMap(), providers = providers.toMap())
 }
 
 fun material(name: String, init: UiMaterialBuilder.() -> Unit = {}) = UiMaterialBuilder().apply(init).build(name)

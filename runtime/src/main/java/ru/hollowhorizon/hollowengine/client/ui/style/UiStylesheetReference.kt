@@ -76,7 +76,7 @@ object MinecraftHssResourceLoader : HssResourceLoader {
     }
 
     override fun version(location: String): Long {
-        var version = HollowUiResourceAccess.version(resourceLocation(location))
+        var version = HollowUiResourceAccess.version(resourceLocation(location)) * 31L + HssFilterAlias.point.generation
         imports[location]?.forEach { imported ->
             version = version * 31L + HollowUiResourceAccess.version(resourceLocation(imported))
         }

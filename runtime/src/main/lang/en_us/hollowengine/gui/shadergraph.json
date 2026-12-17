@@ -149,6 +149,8 @@
   "target.surface.hint": "Particles, meshes and ribbons of an effect: the Shader field of a material.",
   "target.post.hint": "Processes an image. Unconnected Color and Alpha preserve the input. UV starts at the top left.",
   "filter_label": "Filter menu label",
+  "filter.dissolve": "Dissolve",
+  "filter.hologram": "Hologram",
   "filter.heat_haze": "Heat haze",
   "filter.invert": "Invert",
   "filter.sepia": "Sepia",

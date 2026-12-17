@@ -34,7 +34,7 @@ enum class HssValueKind(val display: String, val candidates: List<String> = empt
     KEYWORD("keyword"),
     RESOURCE("resource", listOf("image(\"\")", "url(\"\")")),
     SHAPE("shape", listOf("path(\"M 0 0 L 10 0 L 10 10 Z\", 10 10)", "svg(\"hollowengine:ui/shapes/hexagon.svg\")")),
-    FILTER("filter", listOf("none", "blur(4px)", "grayscale(1)", "shader(\"\")")),
+    FILTER("filter", listOf("none", "shader(\"\")", "masked(blur(4px), source-alpha)") + UiFilterPresets.examples),
     TEXT_EFFECT("effect", listOf("bold", "italic", "underline", "shadow(1, 1, 0, #000000)", "gradient(#FF0000, #0000FF)")),
 
     /** Name of a `@keyframes` block; the IDE completes it from the edited document. */
@@ -58,7 +58,11 @@ data class HssSlot(
     val keywords: List<String> = emptyList(),
 ) {
     /** Extra completion candidates offered for this slot, most specific first. */
-    fun candidates(): List<String> = (keywords + kind.candidates).distinct()
+    fun candidates(): List<String> {
+        val aliases = if (kind == HssValueKind.FILTER && name != "gradient")
+            HssFilterAlias.point.extensions.map { "${it.function}(${it.exampleArguments})" } else emptyList()
+        return (keywords + kind.candidates + aliases).distinct()
+    }
 
     fun signature(): String {
         val body = if (kind == HssValueKind.KEYWORD && keywords.size <= KeywordInlineLimit && keywords.isNotEmpty()) {

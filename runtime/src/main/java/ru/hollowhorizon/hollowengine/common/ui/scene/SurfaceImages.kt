@@ -1,9 +1,15 @@
 package ru.hollowhorizon.hollowengine.common.ui.scene
 
 import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
+import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
+import ru.hollowhorizon.hollowengine.api.schema.schema
 import ru.hollowhorizon.hollowengine.common.scene.*
 
-internal fun UiSurface.availableTo(consumer: Scene): Boolean {
+internal fun UiSurface.availableTo(consumer: Scene) = availableTexture(consumer)
+
+internal fun Component.availableTexture(consumer: Scene): Boolean {
     val node = sceneObject ?: return false
     if (!node.isActive || !node.isVisible || node.component(componentId) !== this || !node.componentEnabled(componentId)) return false
     if (node.scene === consumer) return true
@@ -17,14 +23,38 @@ internal fun SceneObject.surfaceAt(address: SceneAddress): UiSurface? =
     resolveAddress(address)?.componentOfType<UiSurface>(includeDisabled = true)
 
 internal object SurfaceImages {
-    fun inputs(value: Any): Collection<SceneAddress> = when (value) {
-        is UiImage -> listOfNotNull(value.refAddress("surface"))
-        is UiFilter -> value.surfaces.values
-        else -> emptyList()
+    private fun outputs(value: Any): List<TextureSource.Output> = buildList {
+        when (value) {
+            is UiImage -> value.provider?.let(::add)
+            is UiFilter -> {
+                (value.effect as? UiFilterEffect.Shader)?.let { addAll(it.providers.values) }
+                value.mask?.provider?.let(::add)
+            }
+            is UiBackground -> {
+                val paint = (value as GeneratedAccess).heRead(value.schema().property("background").index)
+                if (paint is UiPaint.Shader) addAll(paint.material.providers.values)
+                if (paint is UiPaint.Image) paint.provider?.let(::add)
+            }
+        }
     }
 
-    fun problem(node: SceneObject, value: Any): String? =
-        if (value is UiImage || value is UiFilter) cycle(node, inputs(value)) else null
+    private fun inputs(node: SceneObject, value: Any): Collection<SceneAddress> = buildList {
+        when (value) {
+            is UiImage -> if (value.provider == null) value.refAddress("surface")?.let(::add)
+            is UiFilter -> addAll(value.surfaces.values)
+        }
+        for (link in outputs(value)) if (link.resolve(node) is UiSurface) add(link.target.node)
+    }
+
+    fun problem(node: SceneObject, value: Any): String? {
+        for (link in outputs(value)) {
+            val component = node.resolveAddress(link.target.node)?.component(link.target.id) ?: continue
+            if (component !is TextureProvider || link.output !in component.textureOutputs) {
+                return "Invalid texture output '${link.output}' on ${link.target.node.path.joinToString("/")}"
+            }
+        }
+        return cycle(node, inputs(node, value))
+    }
 
     fun placementProblem(branch: SceneObject, parent: SceneObject): String? {
         if (parent.childScope is LocalSceneScope) return null
@@ -32,7 +62,7 @@ internal object SurfaceImages {
         if (surface === UiHierarchy.surfaceOf(branch.parent)) return null
         fun check(node: SceneObject): String? {
             for (value in node.components.values) {
-                cycle(node, inputs(value), surface)?.let { return it }
+                cycle(node, inputs(node, value), surface)?.let { return it }
             }
             return if (node.childScope == null) node.children.firstNotNullOfOrNull(::check) else null
         }
@@ -52,7 +82,7 @@ internal object SurfaceImages {
             if (surface === owner) return "Cyclic UI image dependency: " +
                 path.joinToString(" -> ") { it.address.path.joinToString("/") }
             fun scan(widget: SceneObject): String? {
-                for (value in widget.components.values) for (ref in inputs(value)) {
+                for (value in widget.components.values) for (ref in inputs(widget, value)) {
                     val target = widget.surfaceAt(ref)?.sceneObject ?: continue
                     visit(target)?.let { return it }
                 }

@@ -177,10 +177,11 @@ internal object UiTextureEffects {
     }
 
     /** Fills only the uncovered part of a captured panel with the view behind it. */
-    fun projectWorld(texture: Int, width: Float, height: Float, projection: Matrix4f) {
+    fun projectWorld(texture: Int, depth: Int, width: Float, height: Float, projection: Matrix4f) {
         val shader = ModShaders.UI_EFFECT ?: return
         RenderSystem.setShaderTexture(0, texture)
         setTextureShader(width, height)
+        shader.setSampler("PanelDepth", depth)
         shader.safeGetUniform("ProjectWorld").set(1f)
         shader.safeGetUniform("PanelToScreen").set(projection)
         RenderSystem.blendFuncSeparate(
@@ -343,6 +344,7 @@ internal object UiTextureEffects {
         effectShader.safeGetUniform("ReplaceBackdrop").set(0f)
         effectShader.safeGetUniform("ProjectWorld").set(0f)
         effectShader.setSampler("Original", 0)
+        effectShader.setSampler("PanelDepth", 0)
         configureUiBlend(premultiplied = true)
         effectShader.getUniform("StraightOutput")?.set(if (straightOutput) 1f else 0f)
         effectShader.getUniform("TexelSize")

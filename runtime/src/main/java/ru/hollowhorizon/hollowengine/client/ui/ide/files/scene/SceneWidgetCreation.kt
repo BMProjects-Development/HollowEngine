@@ -67,6 +67,7 @@ internal fun dropUiAsset(state: SceneEditorState, target: SceneObject, file: Hol
     when (val widget = target.componentOfType<UiWidget>(true)) {
         is UiImage -> state.ui.edits.change(target, widget.componentId, widget.edited {
             texture = asset
+            provider = null
             setRefAddress("surface", null)
         })
         is UiSceneView -> return insertBranch(state, target, SceneAssetDrop.mountInsertion(file, target) ?: return false)

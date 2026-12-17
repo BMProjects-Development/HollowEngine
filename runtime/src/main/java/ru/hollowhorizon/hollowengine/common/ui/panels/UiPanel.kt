@@ -15,6 +15,8 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.UiProjection
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
 import ru.hollowhorizon.hollowengine.common.ui.scene.ViewInfluence
 
+enum class UiPanelBackdrop { UI_ONLY, WORLD }
+
 private const val LANG = "hollowengine.gui.ui_panel"
 
 /** A plane facing local +Z. An explicit surface wins, then a script panel, then the carrier's surface. */
@@ -49,6 +51,8 @@ open class UiPanel(
     var doubleSided: Boolean = false,
     @EditorName("$LANG.influence")
     var influence: ViewInfluence = ViewInfluence(),
+    @EditorNotAnimated
+    var backdrop: UiPanelBackdrop = UiPanelBackdrop.UI_ONLY,
 ) : UiProjection() {
     override var source: UiSurface? by componentRef()
 

@@ -101,6 +101,7 @@ class UiImage(
     var texture: String = "",
     var fit: UiImageFit = UiImageFit.CONTAIN,
     var slice: UiInsets? = null,
+    var provider: TextureSource.Output? = null,
 ) : UiWidget(), ComponentValidation {
     var surface: UiSurface? by componentRef()
 

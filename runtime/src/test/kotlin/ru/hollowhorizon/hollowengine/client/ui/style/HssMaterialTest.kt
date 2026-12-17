@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.style
 
 import kotlinx.serialization.json.Json
+import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
@@ -16,6 +17,20 @@ class HssMaterialTest {
         ShaderGraphProperty("Tint", ShaderType.VEC4, listOf(0f, 0f, 0f, 1f)),
         ShaderGraphProperty("Noise", ShaderType.TEXTURE, texture = "test:old.png"),
     ))
+
+    @Test
+    fun `addon filter shorthand disappears from parsing and completion when unregistered`() {
+        val slot = HssSlot("effects", HssValueKind.FILTER)
+        val alias = HssFilterAlias("paint-tint", name, listOf("Strength", "Tint"), "0.5, white")
+        HssFilterAlias.point.register("test:paint-tint".rl, alias).use {
+            assertContains(slot.candidates(), "paint-tint(0.5, white)")
+            val effect = assertIs<UiFilterEffect.Shader>(parseFilterChain("paint-tint(0.25, #ffffff)").effects.single())
+            assertEquals(0.25f, effect.arguments["Strength"])
+            assertEquals(UiColor.White, effect.colors["Tint"])
+        }
+        assertFalse("paint-tint(0.5, white)" in slot.candidates())
+        assertFailsWith<IllegalArgumentException> { parseFilterChain("paint-tint(0.5)") }
+    }
 
     @Test
     fun `an imported material can paint and filter repeatedly in order`() {

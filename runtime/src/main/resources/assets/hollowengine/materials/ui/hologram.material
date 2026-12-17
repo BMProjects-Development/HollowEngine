@@ -1,0 +1,27 @@
+{
+    "target": "POST",
+    "filterLabel": "hollowengine.gui.shadergraph.filter.hologram",
+    "nodes": [
+        {"id":"source","type":"hollowengine:input/source","x":-580,"y":-160},
+        {"id":"Tint","type":"hollowengine:input/property","x":-580,"y":230,"options":{"property":"Tint"}},
+        {"id":"Lines","type":"hollowengine:input/property","x":-580,"y":530,"options":{"property":"Lines"}},
+        {"id":"Opacity","type":"hollowengine:input/property","x":-260,"y":570,"options":{"property":"Opacity"}},
+        {"id":"scan","type":"hollowengine:math/expression","x":-260,"y":-30,"options":{"type":"vec3","expression":"tint * (0.25 + dot(rgb, vec3(0.2126, 0.7152, 0.0722))) * (0.86 + 0.14 * sin(uv.y * lines * 6.2831853 - time * 4.0))"}},
+        {"id":"alpha","type":"hollowengine:math/multiply","x":28,"y":380},
+        {"id":"output","type":"hollowengine:output/post","x":314,"y":50}
+    ],
+    "links": [
+        {"from":"source","output":"RGB","to":"scan","input":"rgb"},
+        {"from":"Tint","output":"Out","to":"scan","input":"tint"},
+        {"from":"Lines","output":"Out","to":"scan","input":"lines"},
+        {"from":"source","output":"A","to":"alpha","input":"A"},
+        {"from":"Opacity","output":"Out","to":"alpha","input":"B"},
+        {"from":"scan","output":"Out","to":"output","input":"Color"},
+        {"from":"alpha","output":"Out","to":"output","input":"Alpha"}
+    ],
+    "properties": [
+        {"name":"Tint","type":"VEC3","default":[0.19,0.87,1]},
+        {"name":"Lines","type":"FLOAT","default":[48]},
+        {"name":"Opacity","type":"FLOAT","default":[0.8]}
+    ]
+}
