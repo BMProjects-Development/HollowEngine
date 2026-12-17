@@ -7,7 +7,6 @@ import ru.hollowhorizon.hollowengine.client.ui.shape.GenericShape
 import ru.hollowhorizon.hollowengine.client.ui.shape.UiPathStrokeLineCap
 import ru.hollowhorizon.hollowengine.client.ui.shape.UiPathStrokeLineJoin
 import ru.hollowhorizon.hollowengine.client.ui.style.UiBackfaceVisibility
-import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterChain
 import java.nio.FloatBuffer
 import java.nio.IntBuffer
 import kotlin.test.assertEquals
@@ -247,7 +246,6 @@ class UiPathTileBatchTest {
         strokeWidth = 0f,
         opacity = 1f,
         transform = UiMatrix4.identity(),
-        filter = UiFilterChain.Empty,
         backfaceVisibility = UiBackfaceVisibility.VISIBLE,
     )
 

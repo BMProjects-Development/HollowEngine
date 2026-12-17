@@ -6,7 +6,6 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.particles.UiParticleSystem
 import ru.hollowhorizon.hollowengine.client.ui.shape.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiBackfaceVisibility
-import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterChain
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import kotlin.math.abs
@@ -148,7 +147,6 @@ internal class UiCommandCanvasScope(
     private val node: UiNode,
     private val layoutNode: UiLayoutNode,
     private val opacity: Float,
-    private val filter: UiFilterChain,
     private val backfaceVisibility: UiBackfaceVisibility,
     private val phase: UiRenderPhase,
     private val sink: UiRenderSink,
@@ -180,7 +178,6 @@ internal class UiCommandCanvasScope(
             renderToFramebuffer = false,
             fit = fit,
             slice = slice,
-            filter = filter,
             backfaceVisibility = backfaceVisibility,
             phase = phase,
         )
@@ -206,7 +203,6 @@ internal class UiCommandCanvasScope(
             strokeWidth = (style as? UiDrawStyle.Stroke)?.width ?: 0f,
             opacity = opacity,
             transform = layoutNode.worldTransform.translated(rect.x, rect.y),
-            filter = filter,
             backfaceVisibility = backfaceVisibility,
             phase = phase,
             strokeLineCap = (style as? UiDrawStyle.Stroke)?.lineCap ?: UiPathStrokeLineCap.Round,
@@ -242,7 +238,6 @@ internal class UiCommandCanvasScope(
             alpha = alpha,
             radius = radius.coerceAtLeast(0f),
             transform = layoutNode.worldTransform.translated(rect.x, rect.y),
-            filter = filter,
             backfaceVisibility = backfaceVisibility,
             phase = phase,
         )
@@ -252,7 +247,7 @@ internal class UiCommandCanvasScope(
         if (!rect.isDrawable() || opacity <= 0f) return
         sink += DrawParticlesCommand(
             node, rect.toCommandRect(), system, opacity,
-            layoutNode.worldTransform.translated(rect.x, rect.y), filter, backfaceVisibility, phase,
+            layoutNode.worldTransform.translated(rect.x, rect.y), backfaceVisibility, phase,
         )
     }
 
@@ -263,7 +258,6 @@ internal class UiCommandCanvasScope(
             rect = rect.toCommandRect(),
             opacity = opacity,
             transform = layoutNode.worldTransform.translated(rect.x, rect.y),
-            filter = filter,
             backfaceVisibility = backfaceVisibility,
             phase = phase,
             block = block,
@@ -359,7 +353,6 @@ internal class UiCommandCanvasScope(
             strokeWidth = 0f,
             opacity = opacity,
             transform = layoutNode.worldTransform.translated(rect.x + offsetX, rect.y + offsetY),
-            filter = filter,
             backfaceVisibility = backfaceVisibility,
             phase = phase,
             blurRadius = blurRadius.coerceAtLeast(0f),

@@ -17,6 +17,17 @@ uniform float PreviewFlat;
 uniform float PreviewScreen;
 // The size of the target, in pixels.
 uniform vec2 PreviewSize;
+#define LogicalSize PreviewSize
+#define SourceSize PreviewSize
+uniform float PlayerHealth;
+uniform float PreviewPremultiplied;
+vec4 sg_source(vec2 uv) {
+    vec2 edge = 0.5 / vec2(textureSize(Sampler0, 0));
+    vec4 c = texture(Sampler0, clamp(vec2(uv.x, 1.0 - uv.y), edge, 1.0 - edge));
+    if (PreviewPremultiplied > 0.5) c.a = max(c.a, max(c.r, max(c.g, c.b)));
+    if (c.a <= 0.0) return vec4(0.0);
+    return PreviewPremultiplied > 0.5 ? vec4(c.rgb / c.a, c.a) : c;
+}
 //#uniforms
 
 in vec2 texCoord;
@@ -42,7 +53,7 @@ float sg_fragment_depth() {
 }
 
 vec3 sg_scene_color(vec2 uv) {
-    if (PreviewScreen > 0.5) return texture(PreviewScene, uv).rgb;
+    if (PreviewScreen > 0.5) return texture(PreviewScene, vec2(uv.x, 1.0 - uv.y)).rgb;
     vec2 cell = floor(uv * 8.0);
     return mix(vec3(0.16), vec3(0.3), mod(cell.x + cell.y, 2.0));
 }
@@ -57,7 +68,7 @@ vec3 sg_screen_position(vec2 uv) {
 vec3 sg_project(vec3 point) {
     float ahead = -point.z;
     vec2 ndc = point.xy / max(abs(ahead), 0.0001) / vec2(0.7 * PreviewSize.x / PreviewSize.y, 0.7);
-    return vec3(ndc * 0.5 + 0.5, ahead);
+    return vec3(ndc * vec2(0.5, -0.5) + 0.5, ahead);
 }
 
 vec2 sg_frame_uv(vec2 uv) {
@@ -107,7 +118,7 @@ vec4 sg_surface(vec3 color, float alpha, vec3 emission, float clip) {
 }
 
 vec4 sg_post(vec3 color, float alpha) {
-    return vec4(mix(sg_scene_color(texCoord), color, clamp(alpha, 0.0, 1.0)), 1.0);
+    return sg_show(vec4(color, alpha));
 }
 
 //#functions
@@ -125,6 +136,9 @@ void main() {
     // The node of a post effect stands on the floor to the right of the figure.
     vec3 sg_node_position = vec3(0.0);
     if (PreviewScreen > 0.5) {
+        sg_uv.y = 1.0 - sg_uv.y;
+        sg_texture_uv = sg_uv;
+        sg_screen_uv = sg_uv;
         sg_position = sg_screen_position(texCoord);
         sg_view_direction = normalize(-sg_position);
         sg_node_position = sg_screen_position(vec2(0.75, 0.3));

@@ -6,6 +6,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
@@ -108,7 +109,7 @@ object VfxShaderDeclarations {
     }
 
     private fun load(location: String): VfxShaderDeclaration? {
-        if (VfxGraphMaterials.isGraph(location)) return VfxGraphMaterials.read(location)?.let(VfxGraphMaterials::declaration)
+        if (VfxGraphMaterials.isGraph(location)) return ShaderMaterials.read(location)?.let(VfxGraphMaterials::declaration)
         val id = ResourceLocation.tryParse(location) ?: return null
         val file = ResourceLocation.fromNamespaceAndPath(id.namespace, "shaders/core/${id.path}.json")
         val resource = Minecraft.getInstance().resourceManager.getResource(file).orElse(null) ?: return null

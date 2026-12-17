@@ -2,6 +2,8 @@ package ru.hollowhorizon.hollowengine.client.vfx.render
 
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.ShaderInstance
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite
+import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.vfx.*
 import ru.hollowhorizon.hollowengine.common.utils.MutableColor
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
@@ -41,9 +43,14 @@ class VfxUniformValues(
 
         val textures = Minecraft.getInstance().textureManager
         val named = samplers.filter { it.name.isNotBlank() && it.texture.isNotBlank() }.associate { it.name to it.texture }
-        (declaration?.samplerDefaults.orEmpty() + named).forEach { (name, texture) ->
-            if (texture.isBlank()) return@forEach
-            program.setSampler(declaration?.glslName(name) ?: name, textures.getTexture(texture.rl).id)
+        if (VfxGraphMaterials.isGraph(shader) && declaration != null) {
+            for (name in declaration.samplers) {
+                val path = named[name] ?: declaration.samplerDefaults[name]
+                val id = path?.let(ResourceLocation::tryParse) ?: MissingTextureAtlasSprite.getLocation()
+                program.setSampler(declaration.glslName(name), textures.getTexture(id).id)
+            }
+        } else {
+            for ((name, texture) in named) program.setSampler(name, textures.getTexture(texture.rl).id)
         }
     }
 

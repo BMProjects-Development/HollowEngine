@@ -935,8 +935,8 @@ internal fun itemTitle(index: Int, resolvedType: String?, lookup: (String) -> St
     }
     return when {
         resolvedType != null && primary != null -> "$resolvedType: $primary"
-        resolvedType != null -> "#${index + 1} · $resolvedType"
-        primary != null -> "#${index + 1} · $primary"
+        resolvedType != null -> "#${index + 1}: $resolvedType"
+        primary != null -> "#${index + 1}: $primary"
         else -> "#${index + 1}"
     }
 }

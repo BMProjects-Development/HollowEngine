@@ -204,6 +204,7 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
     }
 
     private fun beginDrag(anchor: String?) {
+        if (!model.editable) return
         dragOrigins.clear()
         selection.nodes.forEach { id -> model.positionOf(id)?.let { dragOrigins[id] = it } }
         dragAnchor = anchor
@@ -255,6 +256,7 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
     fun releaseNode() = finishDrag()
 
     fun pressPin(pin: GraphPin, screenX: Float, screenY: Float) {
+        if (!model.editable) return
         menu = null
         beginGesture()
         val x = view.toCanvasX(pin.x)
@@ -275,6 +277,7 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
 
     /** A group taken by its title bar leaves the nodes; the nodes themselves go, those that cannot excepted. */
     fun deleteSelection() {
+        if (!model.editable) return
         val link = selection.link
         val group = selection.group
         when {
@@ -290,6 +293,7 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
     }
 
     fun duplicateSelection() {
+        if (!model.editable) return
         val copied = selection.nodes.filter(model::isRemovable).toSet()
         if (copied.isNotEmpty()) select(GraphSelection(model.duplicate(copied)))
     }
@@ -347,8 +351,8 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
             HollowKeys.SELECT_ALL.matches(input) ->
                 select(GraphSelection(scene.boxes.keys + scene.cards.flatMap { model.groupMembers(it.id) }))
 
-            HollowKeys.GROUP.matches(input) -> select(model.groupNodes(selection.nodes))
-            HollowKeys.UNGROUP.matches(input) -> select(model.ungroup(selection))
+            model.editable && HollowKeys.GROUP.matches(input) -> select(model.groupNodes(selection.nodes))
+            model.editable && HollowKeys.UNGROUP.matches(input) -> select(model.ungroup(selection))
             model.history?.let { UndoKeys.handle(it, input.key, input.modifiers) } == true -> Unit
             input.key == GLFW.GLFW_KEY_ESCAPE -> if (!cancelGesture()) select(GraphSelection.None)
 
@@ -361,6 +365,10 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
         if (node !in selection) select(GraphSelection.of(node))
         val chosen = selection
         val own = model.nodeItems(node)
+        if (!model.editable) {
+            menu = if (own.isEmpty()) null else GraphMenu(screenX, screenY, own)
+            return
+        }
         val edits = if (!model.isRemovable(node)) emptyList() else listOf(
             UiDropdownItem(graphEditorText("duplicate"), tail = UiMenuParts.shortcut(HollowKeys.DUPLICATE.shortcut), onClick = ::duplicateSelection),
             UiDropdownItem(graphEditorText("delete_node"), tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut), onClick = ::deleteSelection),
@@ -371,6 +379,7 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
     fun groupMenu(group: String, screenX: Float, screenY: Float) {
         val members = model.groupMembers(group)
         if (selection.group != group) select(GraphSelection(members, group = group))
+        if (!model.editable) return
         val collapsed = model.isCollapsed(group)
         menu = GraphMenu(
             screenX, screenY,
@@ -387,6 +396,7 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
 
     fun linkMenu(link: Any, pointer: GraphPointer) {
         select(GraphSelection.ofLink(link))
+        if (!model.editable) return
         menu = GraphMenu(
             pointer.screenX, pointer.screenY,
             listOf(
@@ -400,15 +410,17 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
     }
 
     fun backgroundMenu(pointer: GraphPointer) {
+        val additions = if (model.editable) model.addItems(pointer.graphX, pointer.graphY) else emptyList()
         menu = GraphMenu(
             pointer.screenX, pointer.screenY,
-            model.addItems(pointer.graphX, pointer.graphY) + graphViewItems(),
+            additions + graphViewItems(),
             search = true,
         )
     }
 
     /** The menu of what can be added, under the pointer, or in the middle of the canvas while the pointer is away. */
     fun addMenu() {
+        if (!model.editable) return
         val at = pointer ?: GraphPointer(
             canvas.x + canvas.width / 2f, canvas.y + canvas.height / 2f,
             canvas.width / 2f, canvas.height / 2f,

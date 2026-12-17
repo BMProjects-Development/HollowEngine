@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.client.ui.render
 import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.UiResolvedPaint
 import ru.hollowhorizon.hollowengine.client.ui.shape.SvgFileParser
-import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterChain
 import ru.hollowhorizon.hollowengine.client.ui.style.UiGradientStop
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import java.nio.FloatBuffer
@@ -75,7 +74,7 @@ class UiLinearGradientTest {
     private fun direction(angle: Float): Pair<Float, Float> {
         val paints = UiFloatArrayBuilder()
         UiPaintBufferEncoder(paints, UiFloatArrayBuilder()).append(
-            UiResolvedPaint.LinearGradient(angle, stops), 1f, UiFilterChain.Empty, 200f, 100f,
+            UiResolvedPaint.LinearGradient(angle, stops), 1f, 200f, 100f,
         )
         val buffer = FloatBuffer.allocate(16)
         paints.writeTo(buffer)

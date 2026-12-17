@@ -11,6 +11,9 @@ import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.text.Bold
 import ru.hollowhorizon.hollowengine.client.ui.text.Wave
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextEffect
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
+import ru.hollowhorizon.hollowengine.common.animation.AnimationMoment
+import ru.hollowhorizon.hollowengine.common.animation.AnimationScenePlayer
 import ru.hollowhorizon.hollowengine.common.animation.CurveKey
 import ru.hollowhorizon.hollowengine.common.animation.PropertyAnimationTrack
 import ru.hollowhorizon.hollowengine.common.animation.TrackCurve
@@ -26,6 +29,30 @@ import ru.hollowhorizon.hollowengine.client.ui.UiAlign as Alignment
 
 class UiHierarchyTest : UiSceneFixture() {
     private class Ordinary : Component()
+
+    @Test
+    fun `a material follows the local clip cursor through seek and releases it on stop`() {
+        Scene(SceneContext.SERVER_DATA).use { scene ->
+            val carrier = scene.create("carrier")
+            carrier.attach(UiSurface())
+            val node = carrier.create("widget")
+            node.attach(UiBox())
+            val id = UUID.randomUUID()
+            node.attach(UiFilter(material("test:a.material") { float("Speed", 0f) }), id)
+            val clock = requireNotNull(node.componentSet.entry(id)?.clipClock)
+            val track = PropertyAnimationTrack(componentId = id, property = "effect.arguments.Speed",
+                curves = listOf(TrackCurve(channel = 0, keys = listOf(CurveKey(value = 2f)))))
+            val clip = AnimationAsset(duration = 4f, properties = listOf(track))
+            val player = AnimationScenePlayer()
+            for (time in listOf(2f, 2f, 0.25f)) {
+                player.apply(node, null, listOf(AnimationMoment(clip, time, 1f)))
+                assertEquals(time, clock.seconds)
+            }
+            player.clear()
+            assertNull(clock.seconds)
+            assertEquals(0f, ComponentFields.read(node.component(id)!!, track.property)!!.single())
+        }
+    }
 
     @Test
     fun `unmarked components stay on carriers while scripts and animation can also use widget nodes`() {

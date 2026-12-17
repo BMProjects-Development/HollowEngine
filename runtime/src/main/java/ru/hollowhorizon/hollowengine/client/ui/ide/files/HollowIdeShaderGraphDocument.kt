@@ -18,7 +18,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
  * An open `.material` file: a shader graph. An empty file reads as the default surface graph, so a file made from
  * the project tree opens as something that already draws.
  */
-class HollowIdeShaderGraphDocument(bytes: ByteArray) : HollowIdeFileDocument, UndoOwner {
+class HollowIdeShaderGraphDocument(bytes: ByteArray, private val locked: Boolean = false) : HollowIdeFileDocument, UndoOwner {
     var graph by mutableStateOf(ShaderGraph())
         private set
 
@@ -28,7 +28,7 @@ class HollowIdeShaderGraphDocument(bytes: ByteArray) : HollowIdeFileDocument, Un
 
     private var original: String = ""
 
-    override val readOnly: Boolean get() = error != null
+    override val readOnly: Boolean get() = locked || error != null
 
     override var isModified by mutableStateOf(false)
         private set

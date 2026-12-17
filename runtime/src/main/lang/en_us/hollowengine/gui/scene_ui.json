@@ -24,9 +24,12 @@
   "self": "Self point",
   "target": "Target point",
   "reset": "Reset override",
-  "reset_filter": "Reset filter",
-  "graph": "POST graph",
-  "open": "Open graph",
+  "reset_filter": "Reset parameters",
+  "graph": "Shader",
+  "backdrop_chain": "Backdrop",
+  "content_chain": "Content",
+  "earlier": "Apply earlier",
+  "later": "Apply later",
   "missing_graph": "POST graph unavailable",
   "stale": "Unmatched tracks",
   "changed": "Graph parameters have changed. Check the types before updating.",
@@ -128,5 +131,5 @@
   "radial": "Radial gradient",
   "spread": "Spread",
   "inset": "Inset",
-  "graph_pending": "Graph settings are saved. UI rendering for POST graphs is not available yet."
+  "wrong_graph": "UI requires a POST graph. The selected graph is SURFACE."
 }

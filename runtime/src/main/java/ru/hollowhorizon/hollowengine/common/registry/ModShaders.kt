@@ -19,6 +19,7 @@ object ModShaders {
     var VFX_MESH: ShaderInstance? = null
     var VFX_RIBBON: ShaderInstance? = null
     var UI_EFFECT: ShaderInstance? = null
+    var UI_PANEL: ShaderInstance? = null
     var UI_IMAGE_SHADOW: ShaderInstance? = null
     var MSDF_TEXT: ShaderInstance? = null
 
@@ -59,6 +60,9 @@ object ModShaders {
             DefaultVertexFormat.POSITION_TEX_COLOR
         ) {
             UI_EFFECT = it
+        }
+        event.register("$MODID:ui_panel".rl, DefaultVertexFormat.POSITION_TEX_COLOR) {
+            UI_PANEL = it
         }
         event.register(
             "$MODID:msdf_text".rl,

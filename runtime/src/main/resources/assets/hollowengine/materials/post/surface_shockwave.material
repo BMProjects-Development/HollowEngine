@@ -87,7 +87,7 @@
         },
         {
             "id": "scene",
-            "type": "hollowengine:input/scene_color",
+            "type": "hollowengine:input/source",
             "x": -60.0,
             "y": -60.0
         },

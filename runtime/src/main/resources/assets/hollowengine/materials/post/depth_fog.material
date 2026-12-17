@@ -94,9 +94,18 @@
             }
         },
         {
+            "id": "source", "type": "hollowengine:input/source", "x": 180.0, "y": -330.0
+        },
+        {
+            "id": "limit", "type": "hollowengine:math/saturate", "x": 180.0, "y": 120.0
+        },
+        {
+            "id": "blend", "type": "hollowengine:math/lerp", "x": 470.0, "y": -60.0
+        },
+        {
             "id": "output",
             "type": "hollowengine:output/post",
-            "x": 180.0,
+            "x": 750.0,
             "y": -60.0
         }
     ],
@@ -112,8 +121,11 @@
         { "from": "density", "output": "Out", "to": "amount", "input": "density" },
         { "from": "falloff", "output": "Out", "to": "amount", "input": "falloff" },
         { "from": "amount", "output": "Out", "to": "fog", "input": "amount" },
-        { "from": "color", "output": "Out", "to": "output", "input": "Color" },
-        { "from": "fog", "output": "Out", "to": "output", "input": "Alpha" }
+        { "from": "source", "output": "RGB", "to": "blend", "input": "A" },
+        { "from": "color", "output": "Out", "to": "blend", "input": "B" },
+        { "from": "fog", "output": "Out", "to": "limit", "input": "In" },
+        { "from": "limit", "output": "Out", "to": "blend", "input": "T" },
+        { "from": "blend", "output": "Out", "to": "output", "input": "Color" }
     ],
     "properties": [
         { "name": "Color", "type": "VEC3", "default": [0.66, 0.74, 0.86] },

@@ -57,7 +57,7 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
             id = "material",
             extensions = listOf(".material"),
             priority = 285,
-            loader = { _, bytes -> HollowIdeShaderGraphDocument(bytes) },
+            loader = { path, bytes -> HollowIdeShaderGraphDocument(bytes, locked = path.startsWith("resource://")) },
             editor = shaderGraphEditor,
         ),
     )

@@ -43,6 +43,16 @@ Box(modifier = Modifier.animation("attention", durationMillis = 700, iterationCo
 
 ## 2D/3D-трансформации и фильтры
 
-`translate`, `rotate`, `scale`, `perspective` и `pivot` объединяются в трансформацию. В HSS им соответствуют `translate`, `rotate`, `scale`, `perspective`, `transform-origin` и `backface-visibility`. `filter` и `backdrop-filter` поддерживают blur, grayscale и shader-эффекты.
+`translate`, `rotate`, `scale`, `perspective` и `pivot` объединяются в трансформацию. В HSS им соответствуют `translate`, `rotate`, `scale`, `perspective`, `transform-origin` и `backface-visibility`.
+
+Для плавного изменения фильтра задайте одни и те же функции в одинаковом порядке в обоих состояниях. Сохраните исходные настройки в переменной, чтобы использовать их на нескольких элементах.
+
+```css
+$muted: grayscale(0.8) blur(2px);
+.portrait { filter: $muted; transition: filter 200ms ease-out; }
+.portrait:hover { filter: grayscale(0) blur(0px); }
+```
+
+При наведении за 200 мс портрет станет чётким и цветным. Если заменить цепочку на `none`, число фильтров изменится и переключение произойдёт в конце перехода.
 
 Анимируйте только видимые узлы и сохраняйте стабильные id элементов в списках. Для движения интерфейса используйте transition, keyframe или текстовый эффект. `rebuildEveryFrame` перекомпоновывает всю поверхность и предназначен для содержимого, которое читает игровое состояние в каждом кадре.

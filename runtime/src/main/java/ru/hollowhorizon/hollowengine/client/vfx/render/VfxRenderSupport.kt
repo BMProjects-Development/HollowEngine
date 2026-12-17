@@ -16,6 +16,7 @@ import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSources
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaders.surface
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxMaterialSpec
@@ -135,13 +136,18 @@ object VfxShaders {
 
     /** What a post effect naming [location] draws the frame with: a core shader, or a post effect graph. */
     fun post(location: String): ShaderInstance? =
-        if (VfxGraphMaterials.isGraph(location)) VfxGraphMaterials.postProgram(location) else get(location, DefaultVertexFormat.POSITION_TEX)
+        if (VfxGraphMaterials.isGraph(location)) ShaderMaterials.postProgram(location) else get(location, DefaultVertexFormat.POSITION_TEX)
+
+    fun invalidate(location: String) {
+        VfxShaderDeclarations.invalidate(location)
+        VfxQuadRenderer.invalidate()
+        VfxMeshRenderer.invalidate()
+    }
 
     /** Resource packs changed: every shader is read again the next time it is drawn. */
     fun clear() {
         loaded.values.filterNotNull().forEach(ShaderInstance::close)
         loaded.clear()
-        VfxGraphMaterials.clear()
         VfxShaderDeclarations.clear()
         VfxQuadRenderer.invalidate()
         VfxMeshRenderer.invalidate()
@@ -202,6 +208,8 @@ object VfxSceneTextures {
         if (scissor) GL33.glEnable(GL33.GL_SCISSOR_TEST)
         source.bindWrite(false)
     }
+
+    internal val colorTexture: Int get() = checkNotNull(copy).colorTextureId
 
     /** Binds the copies, and sets `ScreenSize` to their size: the preview draws into less than the window. */
     fun bind(shader: ShaderInstance) {

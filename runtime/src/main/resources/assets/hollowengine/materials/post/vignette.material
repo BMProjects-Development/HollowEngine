@@ -59,9 +59,18 @@
             }
         },
         {
+            "id": "source", "type": "hollowengine:input/source", "x": 180.0, "y": -330.0
+        },
+        {
+            "id": "limit", "type": "hollowengine:math/saturate", "x": 180.0, "y": 120.0
+        },
+        {
+            "id": "blend", "type": "hollowengine:math/lerp", "x": 470.0, "y": -60.0
+        },
+        {
             "id": "output",
             "type": "hollowengine:output/post",
-            "x": 200.0,
+            "x": 750.0,
             "y": -60.0
         }
     ],
@@ -71,8 +80,11 @@
         { "from": "distance", "output": "Out", "to": "falloff", "input": "In" },
         { "from": "falloff", "output": "Out", "to": "amount", "input": "A" },
         { "from": "strength", "output": "Out", "to": "amount", "input": "B" },
-        { "from": "color", "output": "Out", "to": "output", "input": "Color" },
-        { "from": "amount", "output": "Out", "to": "output", "input": "Alpha" }
+        { "from": "source", "output": "RGB", "to": "blend", "input": "A" },
+        { "from": "color", "output": "Out", "to": "blend", "input": "B" },
+        { "from": "amount", "output": "Out", "to": "limit", "input": "In" },
+        { "from": "limit", "output": "Out", "to": "blend", "input": "T" },
+        { "from": "blend", "output": "Out", "to": "output", "input": "Color" }
     ],
     "properties": [
         { "name": "Strength", "default": [0.75] },

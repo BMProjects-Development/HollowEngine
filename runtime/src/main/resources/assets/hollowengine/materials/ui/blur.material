@@ -1,0 +1,20 @@
+{
+    "target": "POST",
+    "filterLabel": "hollowengine.gui.scene_ui.blur",
+    "nodes": [
+        {"id": "radius", "type": "hollowengine:input/property", "x": -260, "y": 0, "options": {"property": "Radius"}},
+        {"id": "direction", "type": "hollowengine:input/property", "x": -260, "y": 260, "options": {"property": "Direction"}},
+        {"id": "gaussian", "type": "hollowengine:texture/gaussian", "x": 0, "y": 0},
+        {"id": "output", "type": "hollowengine:output/post", "x": 260, "y": 0}
+    ],
+    "links": [
+        {"from": "radius", "output": "Out", "to": "gaussian", "input": "Radius"},
+        {"from": "direction", "output": "Out", "to": "gaussian", "input": "Direction"},
+        {"from": "gaussian", "output": "RGB", "to": "output", "input": "Color"},
+        {"from": "gaussian", "output": "A", "to": "output", "input": "Alpha"}
+    ],
+    "properties": [
+        {"name": "Radius", "default": [4]},
+        {"name": "Direction", "type": "VEC2", "default": [1, 0]}
+    ]
+}

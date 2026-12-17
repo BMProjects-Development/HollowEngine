@@ -168,7 +168,12 @@ internal fun parsePaint(value: String): UiPaint {
     if (value.trim().equals("none", ignoreCase = true)) return UiPaint.None
     parseBoundFunction(value, "image")?.let { return UiPaint.Image(it) }
     parseBoundFunction(value, "url")?.let { return UiPaint.Image(it) }
-    parseBoundFunction(value, "shader")?.let { return UiPaint.Shader(it) }
+    if (value.trim().startsWith("shader(")) {
+        val call = value.trim()
+        val open = call.indexOf('(')
+        require(findFunctionClose(call, open) == call.lastIndex) { "Expected a single background shader" }
+        return UiPaint.Shader(parseMaterial(call.substring(open + 1, call.lastIndex)))
+    }
     parseLinearGradient(value)?.let { return it }
     parseRadialGradient(value)?.let { return it }
     if (looksLikeImageSource(value)) return UiPaint.Image(parseImageSource(value))
@@ -340,7 +345,7 @@ internal fun parseFilterChain(value: String): UiFilterChain {
         when (name) {
             "grayscale" -> UiFilterEffect.Grayscale(parseFilterAmount(args))
             "blur" -> UiFilterEffect.Blur(parseScalar(args).coerceAtLeast(0f))
-            "shader" -> UiFilterEffect.Shader(unquote(args))
+            "shader" -> parseMaterial(args)
             "linear-gradient" -> parseLinearMask(args)
             else -> UiFilterEffect.Shader(name)
         }
@@ -372,6 +377,9 @@ private fun parseLinearMask(args: String): UiFilterEffect.LinearMask {
     val stopParts = if (angle != null) parts.drop(1) else parts
     require(stopParts.isNotEmpty()) { "linear-gradient() needs at least one color stop" }
 
+    require(stopParts.size <= UiFilterEffect.LinearMask.MAX_STOPS) {
+        "A gradient mask supports at most ${UiFilterEffect.LinearMask.MAX_STOPS} stops"
+    }
     val positions = arrayOfNulls<Float>(stopParts.size)
     val alphas = FloatArray(stopParts.size)
     stopParts.forEachIndexed { index, part ->
@@ -575,7 +583,7 @@ internal fun parseValueFunctions(value: String): List<Pair<String, String>> {
     return result
 }
 
-private fun findFunctionClose(value: String, open: Int): Int {
+internal fun findFunctionClose(value: String, open: Int): Int {
     var depth = 0
     var inString = false
     var quote = '\u0000'

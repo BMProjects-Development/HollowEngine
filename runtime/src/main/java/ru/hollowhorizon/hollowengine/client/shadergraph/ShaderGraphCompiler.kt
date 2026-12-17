@@ -105,12 +105,11 @@ object ShaderGraphCompiler {
 
         val vertex = resolved.emit(resolved.reachableFrom(vertexRoots), vertex = true)
         val fragment = resolved.emit(resolved.reachableFrom(fragmentRoots), vertex = false)
-        val used = vertex.inputs + fragment.inputs
-        (used - available).forEach { diagnostics += ShaderDiagnostic(ShaderProblem.UNAVAILABLE_INPUT, detail = it.name) }
-
+        val used = (vertex.inputs + fragment.inputs).toMutableSet()
         val outputs = masterInputs.associate { pin ->
-            pin.name to resolved.inputCode(master, pin, vertex = pin.name in vertexOutputs, sink = ArrayList())
+            pin.name to resolved.inputCode(master, pin, vertex = pin.name in vertexOutputs, sink = used)
         }
+        (used - available).forEach { diagnostics += ShaderDiagnostic(ShaderProblem.UNAVAILABLE_INPUT, detail = it.name) }
         return ShaderGraphCode(
             vertexLibraries = ShaderLibrary.ordered(vertex.libraries),
             fragmentLibraries = ShaderLibrary.ordered(fragment.libraries),

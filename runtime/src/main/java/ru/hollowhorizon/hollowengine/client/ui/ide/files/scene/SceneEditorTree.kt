@@ -430,6 +430,7 @@ internal fun removeNode(state: SceneEditorState, node: SceneObject): Boolean {
 }
 
 private fun canMoveNode(node: SceneObject, targetParent: SceneObject): Boolean {
+    if (node.isRemoved || targetParent.isRemoved || node.scene.isClosed || node.scene !== targetParent.scene) return false
     if (node.isImported || node.parent == null || node.parent === targetParent) return false
     if (generateSequence(targetParent) { it.parent }.any { it === node }) return false
     return targetParent.children.none { it.name == node.name } && ComponentHierarchy.placementProblem(node, targetParent) == null

@@ -11,7 +11,6 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeShaderGraphDoc
 import ru.hollowhorizon.hollowengine.client.ui.inspector.PublishInspector
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxGraphMaterials
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val AutoSaveDelayMillis = 900L
@@ -25,7 +24,7 @@ internal fun ShaderGraphEditor(file: HollowIdeOpenFile) {
     val document = file.document as HollowIdeShaderGraphDocument
     val state = remember(document) { document.editorState { ShaderGraphEditorState() } }
     val controller = remember(document) { GraphEditorController(ShaderGraphCanvasId, state.editor) }
-    val previews = remember(document) { ShaderGraphPreviews() }
+    val previews = remember(document, ShaderNodeTypes.revision) { ShaderGraphPreviews() }
     DisposableEffect(previews) { onDispose { RenderSystem.recordRenderCall(previews::release) } }
 
     var previewError by remember(document) { mutableStateOf<ShaderDiagnostic?>(null) }
@@ -35,11 +34,6 @@ internal fun ShaderGraphEditor(file: HollowIdeOpenFile) {
         if (!document.isModified) return@LaunchedEffect
         delay(AutoSaveDelayMillis.milliseconds)
         if (document.isModified) file.save()
-    }
-    LaunchedEffect(document, document.isModified) {
-        if (document.isModified || file.isRemote) return@LaunchedEffect
-        val location = VfxGraphMaterials.locationOf(file.path)
-        RenderSystem.recordRenderCall { VfxGraphMaterials.changed(location) }
     }
     LaunchedEffect(previews) {
         while (true) {
@@ -54,7 +48,7 @@ internal fun ShaderGraphEditor(file: HollowIdeOpenFile) {
     val code = remember(document.revision, kinds) { ShaderGraphCompiler.compile(graph) }
     val diagnostics = code.diagnostics + listOfNotNull(previewError)
     val problems = diagnostics.filter { it.node != null }.groupBy { it.node!! }
-    previews.show(graph, document.revision to kinds)
+    previews.show(graph, document.revision to kinds, code.inputs)
 
     // A group taken apart, from the inspector or by undo, leaves its nodes selected on their own.
     val selection = state.editor.selection.let { current ->

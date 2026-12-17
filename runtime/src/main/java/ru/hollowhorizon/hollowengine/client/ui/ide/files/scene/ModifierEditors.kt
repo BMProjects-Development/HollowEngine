@@ -118,8 +118,7 @@ internal fun ComponentEditors.registerPaintEditors() {
     }
     register(UiTextEffects::class) { TextEffectFields(id, current, ::change) }
     register(UiFilter::class) {
-        Fields(exclude = if (current.effect is UiFilterEffect.Shader) setOf("effect", "order")
-            else setOf("effect", "order", "surfaces"))
+        if (current.effect !is UiFilterEffect.LinearMask || current.backdrop) Fields(only = setOf("backdrop"))
         FilterSection(state, node, id, current)
     }
 }

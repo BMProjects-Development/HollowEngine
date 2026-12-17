@@ -3,9 +3,25 @@ package ru.hollowhorizon.hollowengine.client.ui.panels
 import org.joml.Matrix4f
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelPicking
+import ru.hollowhorizon.hollowengine.client.ui.render.panelToScreen
 import kotlin.test.*
 
 class UiPanelPickingTest {
+    @Test
+    fun `panel backdrop projects both faces into top left screen coordinates`() {
+        val projection = Matrix4f().perspective(1.5707964f, 1f, 0.1f, 10f)
+        for (facing in listOf(1f, -1f)) {
+            val model = Matrix4f().translation(0f, 0f, -2f).scale(facing * 2f, 1f, facing)
+            val uv = panelToScreen(Matrix4f(), projection, model, 200f, 100f, true)
+            val left = uv.transformProject(Vector3f(0f, 0f, 0f))
+            val right = uv.transformProject(Vector3f(200f, 100f, 0f))
+            assertEquals(0.25f, left.x, 0.00001f)
+            assertEquals(0.375f, left.y, 0.00001f)
+            assertEquals(0.75f, right.x, 0.00001f)
+            assertEquals(0.625f, right.y, 0.00001f)
+        }
+    }
+
     @Test
     fun `entity in front of panel blocks interaction even beyond vanilla reach`() {
         assertTrue(UiPanelPicking.isOccluded(10.0, null, 8.0))

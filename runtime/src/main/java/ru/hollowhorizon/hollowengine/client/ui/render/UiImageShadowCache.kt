@@ -13,7 +13,7 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.ui.UiImageShadow
 import ru.hollowhorizon.hollowengine.client.ui.UiMatrix4
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
-import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterChain
+import ru.hollowhorizon.hollowengine.client.shadergraph.PostRegion
 import ru.hollowhorizon.hollowengine.client.utils.popPose
 import ru.hollowhorizon.hollowengine.client.utils.pushPose
 import ru.hollowhorizon.hollowengine.client.utils.setIdentity
@@ -43,7 +43,7 @@ internal fun imageShadowBounds(bounds: UiRect, blur: Float, spread: Float): UiRe
 }
 
 /** Cached white RGB + source alpha masks; color, opacity, placement and offsets do not invalidate them. */
-internal class UiImageShadowCache : AutoCloseable {
+internal class UiImageShadowCache(private val post: UiPostProcessor) : AutoCloseable {
     private class Entry(
         val mask: UiImageShadowMask,
         val texture: MaskTexture,
@@ -97,7 +97,7 @@ internal class UiImageShadowCache : AutoCloseable {
             return previous.mask
         }
         val bounds = imageShadowBounds(key.sourceBounds, key.blur, key.spread)
-        val needsFiltering = key.blur > 0f || key.spread != 0f || key.image.clipRect != null || key.image.filter != UiFilterChain.Empty
+        val needsFiltering = key.blur > 0f || key.spread != 0f || key.image.clipRect != null || key.image.masks.isNotEmpty()
         val pixelBudget = MaxCachedPixels / if (!cacheAcrossFrames && needsFiltering) 3 else 1
         val scale = min(key.scale, min(
             min(deviceLimit / bounds.width, deviceLimit / bounds.height),
@@ -150,10 +150,10 @@ internal class UiImageShadowCache : AutoCloseable {
             var source = first
             var scratch = workspace.second
             val image = key.image
-            if (image.clipRect != null || image.filter != UiFilterChain.Empty) {
+            if (image.clipRect != null) {
                 scratch.bind()
                 GL11.glClear(GL11.GL_COLOR_BUFFER_BIT)
-                val clipBounds = image.clipRect ?: UiRect(0f, 0f, key.width, key.height)
+                val clipBounds = image.clipRect
                 val transform = UiMatrix4.translation(clipBounds.x - bounds.x, clipBounds.y - bounds.y, 0f)
                 val u0 = (clipBounds.x - bounds.x) / bounds.width
                 val v0 = 1f - (clipBounds.y - bounds.y) / bounds.height
@@ -162,19 +162,28 @@ internal class UiImageShadowCache : AutoCloseable {
                 if (image.clipShape != null) {
                     UiTextureEffects.drawTexturedShapeRegion(
                         source.texture, clipBounds.width, clipBounds.height, image.clipShape,
-                        transform, 1f, u0, v0, u1, v1, false, image.filter, source.width, source.height,
+                        transform, 1f, u0, v0, u1, v1, false, source.width, source.height,
                         alphaMask = true,
                     )
                 } else {
                     UiTextureEffects.drawTexturedRegion(
                         source.texture, clipBounds.width, clipBounds.height, transform, 1f,
-                        u0, v0, u1, v1, false, image.filter, source.width, source.height,
+                        u0, v0, u1, v1, false, source.width, source.height,
                         maskRadius = image.radius, maskScale = source.width / bounds.width, alphaMask = true,
                     )
                 }
                 draws++
                 source = workspace.second
                 scratch = first
+            }
+            for (mask in image.masks) {
+                val region = PostRegion(key.width, key.height, -bounds.x / bounds.width, -bounds.y / bounds.height,
+                    key.width / bounds.width, key.height / bounds.height)
+                post.maskPass(source, mask, region, UiMatrix4.identity(), false, scratch) ?: continue
+                val previous = source
+                source = scratch
+                scratch = previous
+                draws++
             }
             if (key.spread != 0f) {
                 UiImageShadowFilter.draw(source, scratch, key.spread * target.width / bounds.width, true, true)

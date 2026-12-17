@@ -1,9 +1,11 @@
 package ru.hollowhorizon.hollowengine.client.ui.panels
 
 import com.mojang.blaze3d.systems.RenderSystem
+import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import com.mojang.blaze3d.vertex.PoseStack
+import com.mojang.blaze3d.vertex.VertexFormat
 import net.minecraft.client.Minecraft
-import net.minecraft.client.renderer.LightTexture
+import net.minecraft.client.renderer.RenderStateShard
 import net.minecraft.client.renderer.MultiBufferSource
 import net.minecraft.client.renderer.RenderType
 import net.minecraft.client.renderer.texture.OverlayTexture
@@ -17,9 +19,11 @@ import ru.hollowhorizon.hollowengine.client.render.RenderManager
 import ru.hollowhorizon.hollowengine.client.render.RenderPasses
 import ru.hollowhorizon.hollowengine.client.render.buffers
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
+import ru.hollowhorizon.hollowengine.client.ui.render.UiPanelView
 import ru.hollowhorizon.hollowengine.client.ui.scene.HudCamera
 import ru.hollowhorizon.hollowengine.client.ui.scene.routeSceneUiEvent
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
+import ru.hollowhorizon.hollowengine.common.registry.ModShaders
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.UiDefinitionRegistry
 import ru.hollowhorizon.hollowengine.common.ui.UiPanelDefinition
@@ -32,6 +36,7 @@ import java.util.*
 
 internal class ClientUiPanel : UiPanel(), Renderable, Bounded {
     private var current: UiPanelInstance? = null
+    private var unlit: UnlitPanel? = null
     private var definition: UiPanelDefinition? = null
     private var content: UiSurface? = null
     private var host: Entity? = null
@@ -62,7 +67,10 @@ internal class ClientUiPanel : UiPanel(), Renderable, Bounded {
         return instance
     }
 
-    override fun onDisable() = drop()
+    override fun onDisable() {
+        unlit = null
+        drop()
+    }
 
     private fun drop() {
         val previous = current ?: return
@@ -105,13 +113,12 @@ internal class ClientUiPanel : UiPanel(), Renderable, Bounded {
             }
         } else 1f
         if (weight <= 0f) return
-        val texture = if (surface != null && !interactive) {
+        val instance = if (surface != null && !interactive) {
             drop()
-            SceneUiImages.image(surface, SceneImageRequest(size))
+            null
         } else {
             val entity = owner.scene.extensionOrNull<Entity>() ?: client.player
             val panel = instance(script, surface, size, entity) ?: return
-            val image = panel.render(TickHandler.renderFrame, System.nanoTime()) ?: return
             if (main && owner.scene.extensionOrNull<Entity>()?.level() === client.level) {
                 panel.seenFrame = TickHandler.renderFrame
                 panel.reach = this.reach
@@ -120,30 +127,47 @@ internal class ClientUiPanel : UiPanel(), Renderable, Bounded {
                 panel.origin = camera.position
                 panel.worldPlacement = Matrix4f(placement)
             }
-            image
-        } ?: return
+            panel
+        }
         frame.viewToPreview?.let { placement.mulLocal(it) }
-        val brightness = if (this.emissive) LightTexture.FULL_BRIGHT else light
+        val emissive = this.emissive
         val doubleSided = this.doubleSided
         val opaque = script != null && weight == 1f
         val pass = if (opaque) RenderPasses.SURFACE else RenderPasses.TRANSLUCENT
-        frame.submit(pass) { draw(it.buffers, placement, texture, brightness, doubleSided, weight, opaque) }
+        frame.submit(pass) { view ->
+            val target = view.target ?: client.mainRenderTarget.takeIf { world }
+            val projected = target?.takeIf { it.colorTextureId > 0 }?.let {
+                UiPanelView(it.colorTextureId, it.depthTextureId, view.modelView, view.projection,
+                    placement, size.width.toFloat(), size.height.toFloat(), doubleSided)
+            }
+            val texture = if (instance != null) instance.render(TickHandler.renderFrame, System.nanoTime(), projected)
+                else surface?.let { SceneUiImages.image(it, SceneImageRequest(size), projected) }
+            if (texture != null) draw(view.buffers, placement, texture, light, doubleSided, weight, opaque, emissive)
+        }
     }
 
     private fun draw(
         buffers: MultiBufferSource.BufferSource, matrix: Matrix4f, texture: ResourceLocation,
-        light: Int, both: Boolean, alpha: Float, opaque: Boolean,
+        light: Int, both: Boolean, alpha: Float, opaque: Boolean, emissive: Boolean,
     ) {
         val pose = PoseStack()
         pose.mulPose(matrix)
         val entry = pose.last()
-        val renderType = if (opaque) RenderType.entitySolid(texture) else RenderType.entityTranslucentCull(texture)
+        val renderType = when {
+            emissive -> {
+                val panel = unlit?.takeIf { it.texture == texture } ?: UnlitPanel(texture).also { unlit = it }
+                if (opaque) panel.solid else panel.translucent
+            }
+            opaque -> RenderType.entitySolid(texture)
+            else -> RenderType.entityTranslucentCull(texture)
+        }
         val buffer = buffers.getBuffer(renderType)
         val mirrored = matrix.determinant3x3() < 0f
         fun face(sign: Float) {
             fun corner(x: Float, y: Float, u: Float, v: Float) {
-                buffer.addVertex(entry, sign * x, y, 0f).setColor(255, 255, 255, (255f * alpha).toInt()).setUv(u, v)
-                    .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry, 0f, 0f, sign)
+                val vertex = buffer.addVertex(entry, sign * x, y, 0f).setUv(u, v)
+                    .setColor(255, 255, 255, (255f * alpha).toInt())
+                if (!emissive) vertex.setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry, 0f, 0f, sign)
             }
 
             val start = if (mirrored) 0.5f else -0.5f
@@ -155,6 +179,24 @@ internal class ClientUiPanel : UiPanel(), Renderable, Bounded {
         face(1f)
         if (both) face(-1f)
         buffers.endBatch(renderType)
+    }
+}
+
+/** Full block light still shades entity vertices by their normal. An emissive UI must preserve RGB. */
+private class UnlitPanel(val texture: ResourceLocation) {
+    val solid = type(false)
+    val translucent = type(true)
+
+    private fun type(blend: Boolean): RenderType {
+        val state = RenderType.CompositeState.builder()
+            .setTextureState(RenderStateShard.TextureStateShard(texture, false, false))
+            .setShaderState(RenderStateShard.ShaderStateShard { ModShaders.UI_PANEL })
+        if (blend) state.setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
+            .setWriteMaskState(RenderStateShard.COLOR_WRITE)
+        return RenderType.create(
+            "hollowengine:ui_panel", DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS,
+            256, false, false, state.createCompositeState(false),
+        )
     }
 }
 

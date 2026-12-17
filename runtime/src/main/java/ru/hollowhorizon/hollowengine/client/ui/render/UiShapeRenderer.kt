@@ -25,17 +25,14 @@ internal fun UiTriangleBatch.appendGradientQuad(
     stops: List<UiGradientStop>,
     opacity: Float,
     transform: UiMatrix4,
-    filter: UiFilterChain,
 ) {
     appendGradientQuad(
         width = width,
         height = height,
-        topLeft = gradientColorAt(0f, 0f, width, height, angleDegrees, stops).withOpacity(opacity).filtered(filter),
-        bottomLeft = gradientColorAt(0f, height, width, height, angleDegrees, stops).withOpacity(opacity)
-            .filtered(filter),
-        bottomRight = gradientColorAt(width, height, width, height, angleDegrees, stops).withOpacity(opacity)
-            .filtered(filter),
-        topRight = gradientColorAt(width, 0f, width, height, angleDegrees, stops).withOpacity(opacity).filtered(filter),
+        topLeft = gradientColorAt(0f, 0f, width, height, angleDegrees, stops).withOpacity(opacity),
+        bottomLeft = gradientColorAt(0f, height, width, height, angleDegrees, stops).withOpacity(opacity),
+        bottomRight = gradientColorAt(width, height, width, height, angleDegrees, stops).withOpacity(opacity),
+        topRight = gradientColorAt(width, 0f, width, height, angleDegrees, stops).withOpacity(opacity),
         transform = transform,
     )
 }
@@ -46,14 +43,12 @@ internal fun UiTriangleBatch.appendLocalPaint(
     radius: Float,
     color: UiColor,
     transform: UiMatrix4,
-    filter: UiFilterChain,
 ) {
-    val filtered = color.filtered(filter)
     if (radius <= 0f) {
-        appendSolidQuad(width, height, filtered, transform)
+        appendSolidQuad(width, height, color, transform)
         return
     }
-    appendRoundedFill(width, height, radius, transform) { _, _ -> filtered }
+    appendRoundedFill(width, height, radius, transform) { _, _ -> color }
 }
 
 internal fun UiTriangleBatch.appendLocalGradient(
@@ -64,14 +59,13 @@ internal fun UiTriangleBatch.appendLocalGradient(
     stops: List<UiGradientStop>,
     opacity: Float,
     transform: UiMatrix4,
-    filter: UiFilterChain,
 ) {
     if (radius <= 0f) {
-        appendGradientQuad(width, height, angleDegrees, stops, opacity, transform, filter)
+        appendGradientQuad(width, height, angleDegrees, stops, opacity, transform)
         return
     }
     appendRoundedFill(width, height, radius, transform) { x, y ->
-        gradientColorAt(x, y, width, height, angleDegrees, stops).withOpacity(opacity).filtered(filter)
+        gradientColorAt(x, y, width, height, angleDegrees, stops).withOpacity(opacity)
     }
 }
 
@@ -82,24 +76,21 @@ internal fun UiTriangleBatch.appendLocalRadialGradient(
     gradient: UiRadialGradient,
     opacity: Float,
     transform: UiMatrix4,
-    filter: UiFilterChain,
 ) {
     if (radius <= 0f) {
         appendGradientQuad(
             width = width,
             height = height,
-            topLeft = radialGradientColorAt(0f, 0f, width, height, gradient).withOpacity(opacity).filtered(filter),
-            bottomLeft = radialGradientColorAt(0f, height, width, height, gradient).withOpacity(opacity)
-                .filtered(filter),
-            bottomRight = radialGradientColorAt(width, height, width, height, gradient).withOpacity(opacity)
-                .filtered(filter),
-            topRight = radialGradientColorAt(width, 0f, width, height, gradient).withOpacity(opacity).filtered(filter),
+            topLeft = radialGradientColorAt(0f, 0f, width, height, gradient).withOpacity(opacity),
+            bottomLeft = radialGradientColorAt(0f, height, width, height, gradient).withOpacity(opacity),
+            bottomRight = radialGradientColorAt(width, height, width, height, gradient).withOpacity(opacity),
+            topRight = radialGradientColorAt(width, 0f, width, height, gradient).withOpacity(opacity),
             transform = transform,
         )
         return
     }
     appendRoundedFill(width, height, radius, transform) { x, y ->
-        radialGradientColorAt(x, y, width, height, gradient).withOpacity(opacity).filtered(filter)
+        radialGradientColorAt(x, y, width, height, gradient).withOpacity(opacity)
     }
 }
 
@@ -133,7 +124,6 @@ internal fun UiTriangleBatch.appendLocalShape(
     strokeLineJoin: UiPathStrokeLineJoin,
     opacity: Float,
     transform: UiMatrix4,
-    filter: UiFilterChain,
 ): Boolean {
     if (!fill.canDrawAsShapePaint() || !stroke.canDrawAsShapePaint()) return false
     val mesh = UiShapeMeshCache.mesh(
@@ -148,12 +138,12 @@ internal fun UiTriangleBatch.appendLocalShape(
     )
     if (fill != UiResolvedPaint.None) {
         mesh.fill.forEach { triangle ->
-            appendColoredTriangle(triangle, fill, width, height, opacity, transform, filter)
+            appendColoredTriangle(triangle, fill, width, height, opacity, transform)
         }
     }
     if (stroke != UiResolvedPaint.None && strokeWidth > 0f) {
         mesh.stroke.forEach { triangle ->
-            appendColoredTriangle(triangle, stroke, width, height, opacity, transform, filter)
+            appendColoredTriangle(triangle, stroke, width, height, opacity, transform)
         }
     }
     return true
@@ -410,11 +400,9 @@ internal fun drawLocalPaint(
     radius: Float,
     color: UiColor,
     transform: UiMatrix4,
-    filter: UiFilterChain,
 ) {
-    val filtered = color.filtered(filter)
     if (radius > 0f) {
-        drawRoundedFan(width, height, radius, transform) { _, _ -> filtered }
+        drawRoundedFan(width, height, radius, transform) { _, _ -> color }
         return
     }
     withCullStatePreserved {
@@ -424,7 +412,7 @@ internal fun drawLocalPaint(
         RenderSystem.setShader(GameRenderer::getPositionColorShader)
         val tessellator = Tesselator.getInstance()
         val buffer = tessellator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR)
-        buffer.addColoredQuad(localCorners(width, height, transform), filtered)
+        buffer.addColoredQuad(localCorners(width, height, transform), color)
         BufferUploader.drawWithShader(buffer.buildOrThrow())
     }
 }
@@ -437,10 +425,9 @@ internal fun drawLocalGradient(
     stops: List<UiGradientStop>,
     opacity: Float,
     transform: UiMatrix4,
-    filter: UiFilterChain,
 ) {
     drawRoundedFan(width, height, radius, transform) { x, y ->
-        gradientColorAt(x, y, width, height, angleDegrees, stops).withOpacity(opacity).filtered(filter)
+        gradientColorAt(x, y, width, height, angleDegrees, stops).withOpacity(opacity)
     }
 }
 
@@ -451,10 +438,9 @@ internal fun drawLocalRadialGradient(
     gradient: UiRadialGradient,
     opacity: Float,
     transform: UiMatrix4,
-    filter: UiFilterChain,
 ) {
     drawRoundedFan(width, height, radius, transform) { x, y ->
-        radialGradientColorAt(x, y, width, height, gradient).withOpacity(opacity).filtered(filter)
+        radialGradientColorAt(x, y, width, height, gradient).withOpacity(opacity)
     }
 }
 
@@ -465,9 +451,8 @@ internal fun drawShadow(
     shadow: UiShadow,
     opacity: Float,
     transform: UiMatrix4,
-    filter: UiFilterChain,
 ) {
-    drawProjectedShadow(width, height, radius, shadow, opacity, transform, filter)
+    drawProjectedShadow(width, height, radius, shadow, opacity, transform)
 }
 
 internal fun drawProjectedShadow(
@@ -477,7 +462,6 @@ internal fun drawProjectedShadow(
     shadow: UiShadow,
     opacity: Float,
     transform: UiMatrix4,
-    filter: UiFilterChain,
 ) {
     val perimeter = roundedPerimeter(width, height, radius)
     val outline = ArrayList<UiVec3>(perimeter.size)
@@ -495,7 +479,7 @@ internal fun drawProjectedShadow(
     val castX = shadow.offset.x
     val castY = shadow.offset.y
     val alpha = opacity * (0.78f + facing * 0.42f) / distanceFactor
-    drawProjectedShadowGradient(outline, spread, blur, castX, castY, shadow.color.withOpacity(alpha).filtered(filter))
+    drawProjectedShadowGradient(outline, spread, blur, castX, castY, shadow.color.withOpacity(alpha))
 }
 
 internal fun isBackfaceHidden(
@@ -776,18 +760,17 @@ internal fun UiResolvedPaint.localColorAt(
     width: Float,
     height: Float,
     opacity: Float,
-    filter: UiFilterChain,
 ): ((Float, Float) -> UiColor)? = when (this) {
-    is UiResolvedPaint.Color -> color.withOpacity(opacity).filtered(filter).let { resolved ->
+    is UiResolvedPaint.Color -> color.withOpacity(opacity).let { resolved ->
         { _: Float, _: Float -> resolved }
     }
 
     is UiResolvedPaint.LinearGradient -> { x, y ->
-        gradientColorAt(x, y, width, height, angleDegrees, stops).withOpacity(opacity).filtered(filter)
+        gradientColorAt(x, y, width, height, angleDegrees, stops).withOpacity(opacity)
     }
 
     is UiResolvedPaint.RadialGradient -> { x, y ->
-        radialGradientColorAt(x, y, width, height, gradient).withOpacity(opacity).filtered(filter)
+        radialGradientColorAt(x, y, width, height, gradient).withOpacity(opacity)
     }
 
     UiResolvedPaint.None,
@@ -826,11 +809,10 @@ private fun UiTriangleBatch.appendColoredTriangle(
     height: Float,
     opacity: Float,
     transform: UiMatrix4,
-    filter: UiFilterChain,
 ) {
-    val firstColor = triangle.first.colorAt(paint, width, height, opacity, filter)
-    val secondColor = triangle.second.colorAt(paint, width, height, opacity, filter)
-    val thirdColor = triangle.third.colorAt(paint, width, height, opacity, filter)
+    val firstColor = triangle.first.colorAt(paint, width, height, opacity)
+    val secondColor = triangle.second.colorAt(paint, width, height, opacity)
+    val thirdColor = triangle.third.colorAt(paint, width, height, opacity)
     addTriangle(
         transform,
         triangle.first.x,
@@ -850,8 +832,7 @@ private fun UiPathPoint.colorAt(
     width: Float,
     height: Float,
     opacity: Float,
-    filter: UiFilterChain,
-): UiColor = paint.colorAt(x, y, width, height).withOpacity(opacity).filtered(filter)
+): UiColor = paint.colorAt(x, y, width, height).withOpacity(opacity)
 
 private fun UiResolvedPaint.colorAt(x: Float, y: Float, width: Float, height: Float): UiColor = when (this) {
     UiResolvedPaint.None -> UiColor.Transparent
@@ -873,16 +854,4 @@ private fun UiResolvedPaint.canDrawAsShapePaint(): Boolean = when (this) {
     is UiResolvedPaint.Image,
     is UiResolvedPaint.Shader,
         -> false
-}
-
-internal fun UiColor.filtered(filter: UiFilterChain): UiColor {
-    val grayscale = filter.grayscaleAmount()
-    if (grayscale <= 0f) return this
-    val luminance = red * 0.2126f + green * 0.7152f + blue * 0.0722f
-    return UiColor(
-        red = red + (luminance - red) * grayscale,
-        green = green + (luminance - green) * grayscale,
-        blue = blue + (luminance - blue) * grayscale,
-        alpha = alpha,
-    )
 }

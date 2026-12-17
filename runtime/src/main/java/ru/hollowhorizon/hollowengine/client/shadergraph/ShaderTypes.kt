@@ -152,9 +152,19 @@ enum class ShaderInput(
      * A function of a point in the space of [POSITION]: where it lands on the screen, 0 to 1, and how
      * far ahead of the eye it is, negative behind it.
      */
-    SCREEN_PROJECTION("sg_project", ShaderType.VEC3);
+    SCREEN_PROJECTION("sg_project", ShaderType.VEC3),
+
+    SOURCE("sg_source", ShaderType.VEC4, fragmentOnly = true),
+    SOURCE_RGB("sg_source(sg_uv).rgb", ShaderType.VEC3, fragmentOnly = true),
+    SOURCE_ALPHA("sg_source(sg_uv).a", ShaderType.FLOAT, fragmentOnly = true),
+    LOGICAL_SIZE("LogicalSize", ShaderType.VEC2),
+    RESOLUTION("SourceSize", ShaderType.VEC2),
+    TEXEL_SIZE("(1.0 / SourceSize)", ShaderType.VEC2),
+    PIXEL_SCALE("(SourceSize / LogicalSize)", ShaderType.VEC2),
+    PLAYER_HEALTH("PlayerHealth", ShaderType.FLOAT);
 
     companion object {
+        val postInputs = setOf(SOURCE, SOURCE_RGB, SOURCE_ALPHA, LOGICAL_SIZE, RESOLUTION, TEXEL_SIZE, PIXEL_SCALE, PLAYER_HEALTH)
         fun forExpression(name: String): ShaderInput? = entries.firstOrNull { it.expressionName == name }
     }
 }

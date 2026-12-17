@@ -142,6 +142,33 @@ class SceneProjectionUiTest : UiSceneFixture() {
     }
 
     @Test
+    fun `projected panels retain their presentation without reusing pixels from a different camera`() {
+        Scene(SceneContext.CLIENT_DATA).use { scene ->
+            val surface = scene.create("A").addComponent<UiSurface>()
+            val request = SceneImageRequest(SurfaceResolution(80, 40))
+            var created = 0
+            var closed = 0
+            var draws = 0
+            val cache = SceneImageCache { _, _ ->
+                created++
+                AutoCloseable { closed++ }
+            }
+            fun image(frame: Long, shared: Boolean) = cache.request(surface, request, null, frame, shared) {
+                ResourceLocation.parse("test:panel/${++draws}")
+            }
+            assertNotEquals(image(1, false), image(1, false))
+            cache.finishFrame(1)
+            assertEquals(0, closed)
+            val flat = image(2, true)
+            assertNotEquals(flat, image(2, false))
+            assertEquals(flat, image(2, true))
+            assertEquals(1, created)
+            cache.finishFrame(3)
+            assertEquals(1, closed)
+        }
+    }
+
+    @Test
     fun `image cache shares within a frame isolates viewers and holds old sizes until the last read`() {
         Scene(SceneContext.CLIENT_DATA).use { scene ->
             val surface = scene.create("A").addComponent<UiSurface>()

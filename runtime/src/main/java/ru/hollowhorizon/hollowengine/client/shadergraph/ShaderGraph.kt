@@ -7,7 +7,7 @@ import kotlinx.serialization.json.Json
 @Serializable
 enum class ShaderTarget(val inputs: Set<ShaderInput>) {
     /** The surface of a particle, a mesh or a ribbon of an effect. */
-    SURFACE(ShaderInput.entries.toSet() - ShaderInput.NODE_POSITION - ShaderInput.SCREEN_PROJECTION),
+    SURFACE(ShaderInput.entries.toSet() - ShaderInput.postInputs - ShaderInput.NODE_POSITION - ShaderInput.SCREEN_PROJECTION),
 
     POST(
         setOf(
@@ -15,7 +15,7 @@ enum class ShaderTarget(val inputs: Set<ShaderInput>) {
             ShaderInput.POSITION, ShaderInput.VIEW_DIRECTION, ShaderInput.MAIN_TEXTURE, ShaderInput.SCENE_DEPTH,
             ShaderInput.FRAGMENT_DEPTH, ShaderInput.SCENE_COLOR, ShaderInput.NODE_POSITION,
             ShaderInput.SCREEN_PROJECTION,
-        )
+        ) + ShaderInput.postInputs
     ),
 }
 
@@ -50,7 +50,7 @@ data class ShaderGraphPreview(
     val mesh: ShaderPreviewMesh = ShaderPreviewMesh.SPHERE,
     val rotate: Boolean = true,
     val texture: String = DEFAULT_TEXTURE,
-    val scene: String = DEFAULT_SCENE,
+    val scene: String = "",
     val sceneDepth: String = DEFAULT_SCENE_DEPTH,
 ) {
     companion object {
@@ -109,6 +109,7 @@ data class ShaderGraph(
     val properties: List<ShaderGraphProperty> = emptyList(),
     val preview: ShaderGraphPreview = ShaderGraphPreview(),
     val groups: List<ShaderGraphGroup> = emptyList(),
+    val filterLabel: String = "",
 ) {
     fun node(id: String): ShaderGraphNode? = nodes.firstOrNull { it.id == id }
 

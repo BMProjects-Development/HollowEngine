@@ -80,6 +80,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
     val runtime get() = host?.runtime
     val edits = SurfaceEdits(state)
     private val clicks = DoubleClickTracker()
+    private var clickTarget: SceneAddress? = null
     var textEdit by mutableStateOf<TextFieldState?>(null)
         private set
     private var editing: SceneAddress? = null
@@ -253,7 +254,8 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         val interactive = mode == SurfaceMode.RESULT
         val mount = preview.show("editor", source, interactive = interactive)
         val mouse = if (interactive) view.local(pointer.x, pointer.y) else UiVec3(Float.NaN, Float.NaN)
-        val frame = preview.frame(size.width.toFloat(), size.height.toFloat(), mouse.x, mouse.y, time)
+        val live = preview.frame(size.width.toFloat(), size.height.toFloat(), mouse.x, mouse.y, time)
+        val frame = state.animations.session?.timeline?.let { live.copy(materialTime = it.currentTime) } ?: live
         if (indexedRoot !== root) {
             indexedRoot = root
             widgets = buildList {
@@ -289,7 +291,18 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         return image.pick(point)
     }
 
+    private fun selectHit(hit: SceneAddress) {
+        val node = state.vfxDocument.node(hit) ?: return
+        var parent = node.parent
+        while (parent != null) {
+            state.revealNode(parent.address.takeUnless { parent === state.root })
+            parent = parent.parent
+        }
+        state.selectNode(hit)
+    }
+
     fun press(event: UiEvent) {
+        clickTarget = null
         finishText(true)
         val image = current ?: return
         val point = image.view.local(event.localX, event.localY)
@@ -307,24 +320,29 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
                 state.clearSelection()
                 return
             }
-            val pick = targeting
-            if (pick || hit != state.selectedAddress) {
-                var parent = state.vfxDocument.node(hit)?.parent
-                while (parent != null) {
-                    state.revealNode(parent.address.takeUnless { parent === state.root })
-                    parent = parent.parent
-                }
-                state.selectNode(hit)
+            if (targeting || state.prefabDocument.readOnly) {
+                selectHit(hit)
+                return
             }
-            if (!pick && !state.prefabDocument.readOnly) {
-                if (handle == null && clicks.isDoubleClick(hit) && beginText(hit)) return
-                gesture = edits.begin(image, hit, point, handle ?: if (orbit) SurfaceHandle.ORBIT else SurfaceHandle.MOVE)
-                if (gesture != null) state.beginGesture()
+            val selected = state.selectedAddress
+            val keepParent = selected != null && selected != hit && !orbit &&
+                image.layouts[selected]?.inputContains(point.x, point.y) == true &&
+                generateSequence(state.vfxDocument.node(hit)?.parent) { it.parent }.any { it.address == selected }
+            val dragTarget = if (keepParent) {
+                clickTarget = hit
+                checkNotNull(selected)
+            } else {
+                if (hit != selected) selectHit(hit)
+                hit
             }
+            if (handle == null && !keepParent && clicks.isDoubleClick(hit) && beginText(hit)) return
+            gesture = edits.begin(image, dragTarget, point, handle ?: if (orbit) SurfaceHandle.ORBIT else SurfaceHandle.MOVE)
+            if (gesture != null) state.beginGesture()
         }
     }
 
     fun drag(event: UiEvent) {
+        clickTarget = null
         clicks.reset()
         val view = current?.view ?: return
         val point = view.local(event.localX, event.localY)
@@ -343,6 +361,12 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         gesture?.let {
             gesture = null
             if (it.valid()) state.endGesture() else state.prefabDocument.history.rollback()
+        }
+        val hit = clickTarget
+        clickTarget = null
+        if (hit != null) {
+            clicks.isDoubleClick(hit)
+            selectHit(hit)
         }
     }
 
@@ -363,6 +387,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
 
     fun cancel(): Boolean {
         val active = gesture != null || panning != null || targeting || textEdit != null
+        clickTarget = null
         clicks.reset()
         finishText(false)
         panning = null

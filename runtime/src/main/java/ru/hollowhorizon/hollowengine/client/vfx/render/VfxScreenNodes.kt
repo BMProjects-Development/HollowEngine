@@ -5,9 +5,11 @@ import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import com.mojang.blaze3d.vertex.Tesselator
 import com.mojang.blaze3d.vertex.VertexFormat
+import net.minecraft.client.Minecraft
 import org.joml.Matrix4f
 import org.joml.Vector3f
 import org.lwjgl.opengl.GL33
+import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.vfx.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.vfx.VfxCameraShakeSpec
@@ -172,12 +174,18 @@ object VfxPostProcessor {
         RenderSystem.disableBlend()
         RenderSystem.disableCull()
         try {
+            val main = target === Minecraft.getInstance().mainRenderTarget
+            var opaque = main
             posts.forEach { post ->
                 val shader = VfxShaders.post(post.shader) ?: return@forEach
                 VfxSceneTextures.capture(target)
 
                 VfxScreenQuad.draw(shader) { bound ->
                     VfxSceneTextures.bind(bound)
+                    if (ShaderMaterials.isGraph(post.shader)) {
+                        bound.bindSource(VfxSceneTextures.colorTexture, target.width, target.height,
+                            PostRegion(target.width.toFloat(), target.height.toFloat()), opaque, !main, Matrix4f())
+                    }
                     bound.safeGetUniform("ScreenSize").set(target.width.toFloat(), target.height.toFloat())
                     bound.safeGetUniform("SceneProjMat").set(view.projection)
                     bound.safeGetUniform("InvViewProjMat").set(toView)
@@ -188,6 +196,7 @@ object VfxPostProcessor {
                     bound.safeGetUniform("ShaderTime").set(view.time)
                     post.uniforms.apply(bound)
                 }
+                opaque = main && !ShaderMaterials.isGraph(post.shader)
             }
         } finally {
             RenderSystem.enableDepthTest()

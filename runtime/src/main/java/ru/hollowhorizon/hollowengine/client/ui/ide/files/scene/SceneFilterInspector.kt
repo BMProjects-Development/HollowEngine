@@ -1,24 +1,28 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import androidx.compose.runtime.*
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.IdeInspectorHost
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
+import ru.hollowhorizon.hollowengine.client.ui.render.BLUR_MATERIAL
+import ru.hollowhorizon.hollowengine.client.ui.render.GRAYSCALE_MATERIAL
+import ru.hollowhorizon.hollowengine.client.ui.render.MASK_MATERIAL
+import ru.hollowhorizon.hollowengine.client.ui.render.graphPath
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
 import ru.hollowhorizon.hollowengine.client.ui.style.MaskStop
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.previewStops
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIcons
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaderDeclaration
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaderDeclarations
-import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiFilter
 import java.util.UUID
 
 internal fun SceneEditorState.shiftFilter(node: SceneObject, id: UUID, direction: Int) {
-    val filters = node.componentsOfType<UiFilter>().sortedBy { it.order }.toMutableList()
+    val selected = node.component(id) as? UiFilter ?: return
+    val filters = node.componentsOfType<UiFilter>().filter { it.backdrop == selected.backdrop }.sortedBy { it.order }.toMutableList()
     val index = filters.indexOfFirst { it.componentId == id }
     if (index < 0 || index + direction !in filters.indices) return
     filters.add(index + direction, filters.removeAt(index))
@@ -31,53 +35,71 @@ internal fun SceneEditorState.shiftFilter(node: SceneObject, id: UUID, direction
     }
 }
 
-internal fun UiFilterEffect.Shader.aligned(declaration: VfxShaderDeclaration): UiFilterEffect.Shader {
-    val scalars = declaration.uniforms.filter { it.count == 1 }
-    val arrays = declaration.uniforms.filter { it.count > 1 }
-    return copy(
-        arguments = scalars.associate { it.name to (arguments[it.name] ?: it.defaults.firstOrNull() ?: 0f) },
-        vectors = arrays.associate { uniform ->
-            uniform.name to (vectors[uniform.name]?.takeIf { it.size == uniform.count }
-                ?: List(uniform.count) { uniform.defaults.getOrNull(it) ?: 0f })
-        },
-        textures = declaration.samplers.associateWith { textures[it] ?: declaration.samplerDefaults[it].orEmpty() },
-    )
+private fun defaultMask() = UiFilterEffect.LinearMask(90f, listOf(MaskStop(0f, 0f), MaskStop(1f, 1f)))
+
+/** Blur needs two passes and the mask needs a generated sampler. Keep their typed authoring controls. */
+private fun preset(path: String): UiFilterEffect = when (path) {
+    GRAYSCALE_MATERIAL -> UiFilterEffect.Grayscale(1f)
+    BLUR_MATERIAL -> UiFilterEffect.Blur(4f)
+    MASK_MATERIAL -> defaultMask()
+    else -> UiFilterEffect.Shader(path)
+}
+
+internal fun UiFilterEffect.resetParameters(): UiFilterEffect =
+    if (this is UiFilterEffect.Shader) UiFilterEffect.Shader(name) else preset(graphPath)
+
+internal fun UiFilterEffect.displayName(): String =
+    ShaderMaterials.read(graphPath)?.filterLabel?.takeIf(String::isNotBlank)?.lang
+        ?: graphPath.substringAfterLast('/').removeSuffix(ShaderGraph.EXTENSION).ifBlank { surfaceText("graph") }
+
+@Composable
+private fun FilterSample(effect: UiFilterEffect) {
+    Box(modifier = Modifier.size(42.px, 17.px).borderRadius(3f).clip().inputTransparent()) {
+        Box(modifier = Modifier.size(100.percent, 100.percent).background(90f, previewStops)
+            .filter(effect).inputTransparent()) {
+            Text("Aa", modifier = Modifier.align(UiAlign.CENTER, UiAlign.CENTER).fontSize(11f).foreground(UiColor.White).inputTransparent())
+        }
+    }
 }
 
 @Composable
 internal fun FilterSection(state: SceneEditorState, node: SceneObject, id: UUID, filter: UiFilter) {
     state.prefabDocument.revision
-    val filters = node.componentsOfType<UiFilter>().sortedBy { it.order }
-    val index = filters.indexOfFirst { it.componentId == id }
-    fun set(effect: UiFilterEffect) = state.ui.edits.change(node, id, filter.edited { this.effect = effect })
-    val kind = when (filter.effect) {
-        is UiFilterEffect.Grayscale -> "gray"
-        is UiFilterEffect.Blur -> "blur"
-        is UiFilterEffect.LinearMask -> "mask"
-        is UiFilterEffect.Shader -> "graph"
-    }
+    fun set(effect: UiFilterEffect) = state.ui.edits.change(node, id, filter.edited {
+        this.effect = effect
+        if (effect !is UiFilterEffect.Shader) surfaces = emptyMap()
+    })
+    val value = filter.effect
     var open by remember(id) { mutableStateOf(false) }
+    fun choose(path: String) {
+        if (path == value.graphPath || (filter.backdrop && path == MASK_MATERIAL)) return
+        val next = preset(path)
+        set(if (next is UiFilterEffect.Shader && value is UiFilterEffect.Shader) value.copy(name = path) else next)
+    }
+    val choices = if (!open) emptyList() else ShaderMaterials.graphs.entries.asSequence()
+        .filter { (path, graph) -> graph.target == ShaderTarget.POST && graph.filterLabel.isNotBlank() &&
+            (!filter.backdrop || path != MASK_MATERIAL) }
+        .map { preset(it.key) }
+        .sortedBy { it.displayName() }
+        .map { effect ->
+            UiDropdownItem(effect.displayName(), mark = UiMenuParts.radio(value.graphPath == effect.graphPath),
+                tail = { FilterSample(effect) }) { choose(effect.graphPath) }
+        }.toList()
     Row(tags = listOf("insp-input-row")) {
-        UiDropdown("filter-type-$id", surfaceText(kind), open, { open = it }, listOf(
-            UiDropdownItem(surfaceText("gray")) { if (kind != "gray") set(UiFilterEffect.Grayscale(1f)) },
-            UiDropdownItem(surfaceText("blur")) { if (kind != "blur") set(UiFilterEffect.Blur(1f)) },
-            UiDropdownItem(surfaceText("mask")) {
-                if (kind != "mask") set(UiFilterEffect.LinearMask(0f, listOf(MaskStop(0f, 0f), MaskStop(1f, 1f))))
-            },
-            UiDropdownItem(surfaceText("graph")) { if (kind != "graph") set(UiFilterEffect.Shader("")) },
-        ))
+        UiDropdown("filter-type-$id", value.displayName(), open, { open = it }, choices)
         Box(modifier = Modifier.size(0.px).grow(1f))
-        if (filters.size > 1) {
-            IconButton("hollowengine:textures/gui/icons/up.svg", vfxText("move_up"), "filter-up-$id",
-                enabled = index > 0, iconSize = 11f) { state.shiftFilter(node, id, -1) }
-            IconButton("hollowengine:textures/gui/icons/down.svg", vfxText("move_down"), "filter-down-$id",
-                enabled = index < filters.lastIndex, iconSize = 11f) { state.shiftFilter(node, id, 1) }
-        }
-        InspectorIconButton("hollowengine:textures/gui/icons/gizmo_rotate.svg", surfaceText("reset_filter"), "filter-reset-$id") {
-            set(UiFilterEffect.Grayscale(0f))
+        val defaults = value.resetParameters()
+        if (defaults != value || filter.surfaces.isNotEmpty()) {
+            InspectorIconButton("hollowengine:textures/gui/icons/gizmo_rotate.svg", surfaceText("reset_filter"), "filter-reset-$id") {
+                state.ui.edits.change(node, id, filter.edited {
+                    effect = defaults
+                    surfaces = emptyMap()
+                }, null)
+            }
         }
     }
-    when (val value = filter.effect) {
+    MaterialPicker(id, value.graphPath, filter.backdrop, ::choose)
+    when (value) {
         is UiFilterEffect.Grayscale -> NumberField(value.amount.toDouble(), "amount-$id", surfaceText("amount"),
             slider = true, min = 0.0, max = 1.0, step = 0.01) { set(value.copy(amount = it.toFloat())) }
         is UiFilterEffect.Blur -> NumberField(value.radius.toDouble(), "blur-$id", surfaceText("radius"),
@@ -107,57 +129,6 @@ internal fun FilterSection(state: SceneEditorState, node: SceneObject, id: UUID,
                 }
             }
         }
-        is UiFilterEffect.Shader -> Unit
-    }
-    val effect = filter.effect as? UiFilterEffect.Shader ?: return
-    VfxAssetRow(surfaceText("graph"), effect.name, id = "filter-graph-$id",
-        candidates = { VfxShaderAssets.list(ShaderTarget.POST).filter { VfxShaderDeclarations.of(it)?.target == ShaderTarget.POST } },
-        exists = { VfxShaderDeclarations.of(it)?.target == ShaderTarget.POST },
-    ) { name ->
-        val shader = UiFilterEffect.Shader(name)
-        val declaration = VfxShaderDeclarations.of(name)?.takeIf { it.target == ShaderTarget.POST }
-        set(if (declaration == null) shader else shader.aligned(declaration))
-    }
-    surfaceHint(surfaceText("graph_pending"))
-    if (effect.name.isBlank()) return
-    val declaration = VfxShaderDeclarations.of(effect.name)?.takeIf { it.target == ShaderTarget.POST }
-    Button(surfaceText("open"), "filter-open-$id", enabled = declaration != null) { IdeInspectorHost.openAsset(effect.name) }
-    if (declaration == null) {
-        surfaceHint(surfaceText("missing_graph"))
-        return
-    }
-    val aligned = effect.aligned(declaration)
-    val path = PrefabOpEditor.relativePath(state.root, node)
-    val stale = state.animations.document?.animation?.properties.orEmpty().filter {
-        it.componentId == id && it.target?.path.orEmpty() == path &&
-            it.property.startsWith("effect.") && ComponentFields.read(filter, it.property) == null
-    }
-    if (stale.isNotEmpty()) surfaceHint(surfaceText("stale") + " " + stale.joinToString { it.property })
-    if (aligned != effect) {
-        surfaceHint(surfaceText("changed"))
-        Button(surfaceText("align"), "filter-align-$id") { set(aligned) }
-        return
-    }
-    for (uniform in declaration.uniforms) {
-        val key = uniform.name
-        val vector = effect.vectors[key]
-        val values = vector ?: listOf(effect.arguments.getValue(key))
-        surfaceHint(key)
-        for ((channel, value) in values.withIndex()) {
-            val field = if (vector == null) "effect.arguments.$key"
-            else "effect.vectors.${ComponentFields.mapSegment(key, vector)}.$channel"
-            NumberField(value.toDouble(), "filter-$id-$field", step = 0.01,
-                onGestureStart = { state.animations.focusField(node, id, field) },
-            ) {
-                val next = it.toFloat()
-                if (vector == null) set(effect.copy(arguments = effect.arguments + (key to next)))
-                else set(effect.copy(vectors = effect.vectors + (key to vector.toMutableList().apply { set(channel, next) })))
-            }
-        }
-    }
-    for ((name, value) in effect.textures) {
-        VfxAssetRow(name, value, VfxTextureExtensions, id = "filter-$id-$name") {
-            set(effect.copy(textures = effect.textures + (name to it)))
-        }
+        is UiFilterEffect.Shader -> MaterialFields(state, node, id, value, "effect", filter, ::set)
     }
 }

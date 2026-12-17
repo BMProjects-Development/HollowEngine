@@ -5,7 +5,6 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.shape.GenericShape
 import ru.hollowhorizon.hollowengine.client.ui.style.UiBackfaceVisibility
-import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterChain
 import ru.hollowhorizon.hollowengine.client.ui.style.UiShadow
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -46,7 +45,6 @@ class UiRenderSegmentTest {
         shadows = listOf(UiShadow(offset = UiVec3(0f, 0f, 0f), blur = 2f, color = UiColor.White)),
         opacity = 1f,
         transform = UiMatrix4.identity(),
-        filter = UiFilterChain.Empty,
         backfaceVisibility = UiBackfaceVisibility.VISIBLE,
     )
 }

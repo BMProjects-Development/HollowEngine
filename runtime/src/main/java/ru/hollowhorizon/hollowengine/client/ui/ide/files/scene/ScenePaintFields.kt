@@ -1,13 +1,11 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import androidx.compose.runtime.*
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaderDeclarations
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import java.util.UUID
@@ -51,12 +49,8 @@ internal fun PaintFields(state: SceneEditorState, node: SceneObject, id: UUID, s
         is UiPaint.Image -> VfxAssetRow(surfaceText("texture"), paint.source, uiImageExtensions, id = "fill-$id") {
             set(UiPaint.Image(it))
         }
-        is UiPaint.Shader -> {
-            VfxAssetRow(surfaceText("graph"), paint.name, id = "fill-$id",
-                candidates = { VfxShaderAssets.list(ShaderTarget.POST) },
-                exists = { VfxShaderDeclarations.of(it)?.target == ShaderTarget.POST },
-            ) { set(UiPaint.Shader(it)) }
-            surfaceHint(surfaceText("graph_pending"))
+        is UiPaint.Shader -> MaterialFields(state, node, id, paint.material, "background.material") {
+            set(UiPaint.Shader(it))
         }
         is UiPaint.LinearGradient -> {
             NumberField(paint.angleDegrees.toDouble(), "angle-$id", surfaceText("rotation"), step = 1.0) {

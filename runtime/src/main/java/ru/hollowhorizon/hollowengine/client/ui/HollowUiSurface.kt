@@ -76,17 +76,12 @@ class HollowUiSurface(
         val profile = profiler.beginFrame()
         pointer = UiPointer(x, y)
         if (viewport.width != width || viewport.height != height) viewport = UiRect(0f, 0f, width, height)
-        val nowMillis = nowNanos / NanosPerMillisecond
-        runtime.prepareFrame(nowMillis)
+        runtime.prepareFrame(nowNanos / NanosPerMillisecond)
         val root = composition.frameRoot(nowNanos, profile)
-        return runtime.frame(root, width, height, x, y, nowMillis, profile)
+        return runtime.frame(root, width, height, x, y, nowNanos, profile)
     }
 
     override fun close() {
         composition.close()
-    }
-
-    private companion object {
-        const val NanosPerMillisecond = 1_000_000L
     }
 }

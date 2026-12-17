@@ -268,6 +268,33 @@
     text-overflow: dots;
 }
 
+.insp-shader-name {
+    size: 0px fit;
+    grow: 2;
+    foreground: #9dc9fc;
+    wrap: false;
+    text-overflow: dots;
+}
+
+.insp-shader-type {
+    size: 34px fit;
+    foreground: #c8a4ed;
+    font-size: $font-size-small;
+    wrap: false;
+    text-overflow: dots;
+}
+
+.insp-shader-type.with-samplers { size: 52px fit; }
+
+.insp-shader-value {
+    size: 0px fit;
+    grow: 3;
+    foreground: $text-faint;
+    font-size: $font-size-small;
+    wrap: false;
+    text-overflow: dots;
+}
+
 .insp-input-row {
     size: 100% fit;
     gap: 3px;

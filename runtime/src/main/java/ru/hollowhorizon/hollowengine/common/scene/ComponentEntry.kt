@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
+import ru.hollowhorizon.hollowengine.common.animation.ClipClock
+import ru.hollowhorizon.hollowengine.common.animation.ClipTimed
 import java.util.UUID
 
 /** Owns one attachment and its lifecycle. Editor scenes bind the owner without running callbacks. */
@@ -12,6 +14,7 @@ internal class ComponentEntry(
     var enabled: Boolean,
     val unknown: Boolean,
 ) : ComponentHandle {
+    val clipClock = if (initial is ClipTimed) ClipClock() else null
     var data = initial
         private set
     val component: Component?

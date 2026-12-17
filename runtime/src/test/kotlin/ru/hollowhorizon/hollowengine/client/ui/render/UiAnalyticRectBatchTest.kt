@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiBackfaceVisibility
-import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterChain
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
 import ru.hollowhorizon.hollowengine.client.ui.style.UiShadow
 import ru.hollowhorizon.hollowengine.client.ui.text.UiGlyphAtlasPage
@@ -225,7 +224,6 @@ class UiAnalyticRectBatchTest {
             shadows = emptyList(),
             opacity = 0.8f,
             transform = UiMatrix4.identity(),
-            filter = UiFilterChain.Empty,
             backfaceVisibility = UiBackfaceVisibility.VISIBLE,
         )
 
@@ -248,7 +246,6 @@ class UiAnalyticRectBatchTest {
             shadows = emptyList(),
             opacity = 1f,
             transform = UiMatrix4.identity(),
-            filter = UiFilterChain.Empty,
             backfaceVisibility = UiBackfaceVisibility.VISIBLE,
             borderWidth = 1f,
         )
@@ -284,7 +281,6 @@ class UiAnalyticRectBatchTest {
         renderToFramebuffer = false,
         fit = UiImageFit.STRETCH,
         slice = UiInsets.Zero,
-        filter = UiFilterChain.Empty,
         backfaceVisibility = UiBackfaceVisibility.VISIBLE,
     )
 }

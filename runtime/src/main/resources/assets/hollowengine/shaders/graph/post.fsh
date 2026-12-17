@@ -1,70 +1,45 @@
 #version 150
 
-#moj_import <hollowengine_vfx.glsl>
-
-uniform sampler2D SceneColor;
-uniform sampler2D SceneDepth;
-
-// The main texture of a post effect is the frame itself.
-#define Sampler0 SceneColor
-
-// The projection of the level, and the way back from the screen to the space it was drawn in.
-uniform mat4 SceneProjMat;
-uniform mat4 InvViewProjMat;
-uniform mat4 ViewProjMat;
-// The eye in that space: the origin in the world, somewhere else in the preview of an effect.
-uniform vec3 ViewEye;
-uniform vec3 NodeOffset;
+uniform sampler2D Source;
+uniform vec2 SourceSize;
+uniform vec2 LogicalSize;
+uniform vec4 SourceRect;
+uniform float SourceOpaque;
+uniform float Premultiplied;
 uniform float ShaderTime;
+uniform float PlayerHealth;
+#define Sampler0 Source
 //#uniforms
 
 in vec2 texCoord;
-
 out vec4 fragColor;
 
-float sg_scene_depth() {
-    return hollowengine_view_depth(SceneProjMat, texture(SceneDepth, texCoord).r);
-}
-
-// The screen is at the eye.
-float sg_fragment_depth() {
-    return 0.0;
-}
-
-vec3 sg_scene_color(vec2 uv) {
-    return texture(SceneColor, uv).rgb;
+vec4 sg_source(vec2 uv) {
+    vec2 p = SourceRect.xy + uv * SourceRect.zw;
+    vec2 edge = 0.5 / vec2(textureSize(Source, 0));
+    vec4 c = texture(Source, clamp(vec2(p.x, 1.0 - p.y), edge, 1.0 - edge));
+    if (SourceOpaque > 0.5) return vec4(c.rgb, 1.0);
+    if (Premultiplied > 0.5) c.a = max(c.a, max(c.r, max(c.g, c.b)));
+    if (c.a <= 0.0) return vec4(0.0);
+    return Premultiplied > 0.5 ? vec4(c.rgb / c.a, c.a) : c;
 }
 
 vec2 sg_frame_uv(vec2 uv) {
     return uv;
 }
 
-vec3 sg_project(vec3 point) {
-    vec4 clip = ViewProjMat * vec4(point + ViewEye, 1.0);
-    return vec3(clip.xy / max(abs(clip.w), 0.0001) * 0.5 + 0.5, clip.w);
-}
-
-vec3 sg_pixel_position() {
-    float depth = texture(SceneDepth, texCoord).r;
-    vec4 at = InvViewProjMat * vec4(texCoord * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-    return at.xyz / at.w - ViewEye;
-}
-
+//#view
 //#functions
 
 void main() {
-    vec2 sg_uv = texCoord;
-    vec2 sg_texture_uv = texCoord;
-    vec2 sg_screen_uv = texCoord;
+    vec2 sg_uv = (vec2(texCoord.x, 1.0 - texCoord.y) - SourceRect.xy) / SourceRect.zw;
+    vec2 sg_texture_uv = sg_uv;
     float sg_time = ShaderTime;
-    vec3 sg_position = sg_pixel_position();
-    vec3 sg_view_direction = normalize(-sg_position);
-    vec3 sg_node_position = NodeOffset;
-
-    vec3 sg_out_color = sg_scene_color(texCoord);
-    float sg_out_alpha = 1.0;
-
+    //#coordinates
+    vec3 sg_out_color;
+    float sg_out_alpha;
     //#fragment
 
-    fragColor = vec4(mix(sg_scene_color(texCoord), sg_out_color, clamp(sg_out_alpha, 0.0, 1.0)), 1.0);
+    float a = clamp(sg_out_alpha, 0.0, 1.0);
+    fragColor = a <= 0.0 ? vec4(0.0) : vec4(sg_out_color * (Premultiplied > 0.5 ? a : 1.0), a);
 }

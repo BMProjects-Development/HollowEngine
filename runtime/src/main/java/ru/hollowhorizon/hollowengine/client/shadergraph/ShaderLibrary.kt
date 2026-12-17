@@ -4,6 +4,68 @@ package ru.hollowhorizon.hollowengine.client.shadergraph
  * GLSL functions nodes share. A shader gets each one it needs once, after the ones it depends on.
  */
 enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
+    GAUSSIAN(
+        """
+        vec4 sg_weighted_source(vec2 uv) {
+            vec4 value = sg_source(uv);
+            return vec4(value.rgb * value.a, value.a);
+        }
+
+        vec4 sg_gaussian(vec2 uv, float radius, vec2 axis, vec2 size, vec2 pixels) {
+            if (radius <= 0.0 || dot(axis, axis) == 0.0) return sg_source(uv);
+            vec2 physical = normalize(axis) * pixels / size;
+            float span = radius * length(physical);
+            float stride = max(1.0, span / 8.0);
+            float sigma = max(0.5 * span / stride, 0.0001);
+            vec2 stepUv = normalize(physical) * stride / pixels;
+            float ratio = exp(-0.5 / (sigma * sigma));
+            float decay = ratio * ratio;
+            float weight = 1.0;
+            float total = 1.0;
+            vec4 sum = sg_weighted_source(uv);
+            for (int i = 1; i < 12; i += 2) {
+                float first = weight * ratio;
+                ratio *= decay;
+                weight = first * ratio;
+                ratio *= decay;
+                float pair = first + weight;
+                if (pair < 0.000001) break;
+                vec2 delta = stepUv * (float(i) + weight / pair);
+                sum += (sg_weighted_source(uv - delta) + sg_weighted_source(uv + delta)) * pair;
+                total += 2.0 * pair;
+            }
+            return sum.a > 0.0 ? vec4(sum.rgb / sum.a, sum.a / total) : vec4(0.0);
+        }
+        """
+    ),
+
+    LINEAR_PROFILE(
+        """
+        float sg_gradient_position(vec2 uv, float degrees, vec2 size) {
+            float angle = radians(degrees - 90.0);
+            vec2 axis = vec2(cos(angle), sin(angle)) * size;
+            return clamp(0.5 + dot(uv - 0.5, axis) / max(abs(axis.x) + abs(axis.y), 0.00001), 0.0, 1.0);
+        }
+
+        float sg_profile(sampler2D profile, float count, float t) {
+            if (count < 0.0) return t;
+            int n = clamp(int(count), 0, textureSize(profile, 0).x);
+            if (n == 0) return 1.0;
+            int lo = 0;
+            int hi = n;
+            while (lo < hi) {
+                int mid = (lo + hi) / 2;
+                if (texelFetch(profile, ivec2(mid, 0), 0).r <= t) lo = mid + 1;
+                else hi = mid;
+            }
+            vec2 a = texelFetch(profile, ivec2(max(0, lo - 1), 0), 0).rg;
+            if (lo == 0 || lo == n) return a.y;
+            vec2 b = texelFetch(profile, ivec2(lo, 0), 0).rg;
+            return mix(a.y, b.y, (t - a.x) / (b.x - a.x));
+        }
+        """
+    ),
+
     HASH(
         """
         float sg_hash12(vec2 p) {

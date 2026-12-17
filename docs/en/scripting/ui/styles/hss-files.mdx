@@ -46,6 +46,36 @@ $card {
 
 Imported rules come before the current file's rules. Local variables and sets override imported names; each import is read once, including imports in a cycle. Variables can refer to other variables and be used inside sets. Unknown names and recursive substitutions produce an error where the value is used. The built-in HSS editor reports diagnostics for imports, variables, and `@apply`.
 
+A variable can hold an entire filter chain. For example, add a frosted glass effect to `shop.hss` and reuse it for the shop panel and the product card.
+
+```css
+$radius: 6px;
+$glass: blur($radius) grayscale(0.25);
+
+.shop-panel { backdrop-filter: $glass; }
+.product-card { backdrop-filter: $glass; }
+```
+
+Place both elements over a colorful image and give them translucent backgrounds. The image behind them will look softer and less saturated, while the text stays sharp. Change `$radius` to adjust the blur in both places. To filter the element itself, including its text, use `filter: $glass;`.
+
+Set `Strength` to control how much the vignette darkens the edges. Store the entire `shader(...)` call in a variable to reuse the material on several images. Other properties use the graph’s defaults.
+
+```css
+$vignette: shader("hollowengine:materials/post/vignette.material", Strength: 0.4);
+
+.portrait { filter: $vignette; }
+.preview { filter: $vignette; transition: filter 200ms ease-out; }
+.preview:hover {
+    filter: shader("hollowengine:materials/post/vignette.material", Strength: 0.8);
+}
+```
+
+Hover over the second image to darken its edges. For a smooth transition, keep the same graph in the same position in the chain. Numbers, vectors, and colors interpolate. Textures switch at the end of the transition.
+
+Choose a graph with a `POST` output. In `filter`, `Source` contains the element and its children. In `backdrop-filter`, it contains the pixels already drawn behind the element. In `background`, it starts as opaque white. Effects run from left to right. To preserve text transparency, leave the output’s `Alpha` pin disconnected.
+
+Property names are case-sensitive. Use `vec2(1, 0)`, `vec3(0, 0, 1)`, or `vec4(1, 0, 0, 1)` for vectors. RGB and RGBA properties also accept colors such as `Color: #182035`. Use `image("namespace:textures/noise.png")` for a texture. You can import the material variable with your theme.
+
 ## Selectors
 
 | Selector                                                             | Matches                                                                                  |
@@ -152,7 +182,37 @@ Alignment values are `auto`, `start`/`flex-start`, `center`, `end`/`flex-end`, `
 | `pivot` or `transform-origin`                    | named pivot or `<x> <y> [z]`                             | Transform origin; names include `top-left`, `center`, and `bottom-right` |
 | `perspective`                                    | number                                                   | 3D perspective distance                                                  |
 | `backface-visibility`                            | `visible` or `hidden`                                    | Back side of a rotated node                                              |
-| `filter`, `backdrop-filter`                      | `grayscale(amount)`, `blur(radius)`, `shader(name)`      | Filter the node or the pixels behind it; `none` clears the chain         |
+| `filter`, `backdrop-filter`                      | `grayscale(amount)`, `blur(radius)`, `shader(...)`      | Filter the node or the pixels behind it. `none` clears the chain         |
+| `mask`, `mask-image` | `linear-gradient(...)`, `none` | Vary the opacity of the element along a gradient |
+
+### Filter presets
+
+You can find the built-in graphs in `hollowengine:materials/ui/`. For an old photo effect, soften the image first, then add sepia.
+
+```css
+.photo {
+    filter: blur(2px) shader("hollowengine:materials/ui/sepia.material", Amount: 0.8);
+}
+```
+
+| Effect | File | Properties |
+| --- | --- | --- |
+| Grayscale | `grayscale.material` | `Amount` |
+| Inversion | `invert.material` | `Amount` |
+| Sepia | `sepia.material` | `Amount` |
+| Brightness | `brightness.material` | `Brightness` |
+| Contrast | `contrast.material` | `Contrast` |
+| Saturation | `saturation.material` | `Saturation` |
+| Tint | `tint.material` | `Tint`, `Amount` |
+| Pixelation | `pixelate.material` | `BlockSize` |
+| Directional blur | `blur.material` | `Radius`, `Direction` |
+| Linear fade | `linear_mask.material` | `Angle` |
+
+Use `blur(4px)` to blur the image horizontally and vertically. For a single vertical pass, use `shader("hollowengine:materials/ui/blur.material", Radius: 4, Direction: vec2(0, 1))`.
+
+To fade text at both edges, set `mask: linear-gradient(transparent, white 20%, white 80%, transparent)`. Only the alpha of each color matters. You can use up to 1,024 stops. Place two stops at the same position for a sharp edge.
+
+To add a custom `POST` graph to **Filter presets**, fill in **Filter menu label** in the graph inspector and save the file. The `filterLabel` property in the `.material` file accepts a label or a translation key.
 
 ### Input and scrollbars
 

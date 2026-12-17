@@ -2,9 +2,11 @@ package ru.hollowhorizon.hollowengine.client.ui.style
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import ru.hollowhorizon.hollowengine.api.Local
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.common.animation.ClipClock
 import kotlin.math.PI
 
 /**
@@ -122,7 +124,9 @@ sealed interface UiPaint : SchemaCopyable {
 
     @Serializable
     @SchemaType
-    data class Shader(val name: String) : UiPaint
+    data class Shader(val material: UiFilterEffect.Shader) : UiPaint {
+        constructor(name: String) : this(UiFilterEffect.Shader(name))
+    }
 }
 
 /** Converts a CSS gradient angle to radians in the UI's rightward-X, downward-Y coordinates. */
@@ -165,29 +169,7 @@ data class UiShadow(
 data class UiFilterChain(
     val effects: List<UiFilterEffect> = emptyList(),
 ) {
-    val requiresLayer: Boolean
-    private val grayscale: Float
-    private val blur: Float
-
-    init {
-        var layer = false
-        var grayscaleAmount = 0f
-        var blurRadius = 0f
-        for (effect in effects) {
-            if (effect.requiresLayer) layer = true
-            if (effect is UiFilterEffect.Grayscale) grayscaleAmount += effect.amount
-            if (effect is UiFilterEffect.Blur) blurRadius += effect.radius
-        }
-        requiresLayer = layer
-        grayscale = grayscaleAmount.coerceIn(0f, 1f)
-        blur = blurRadius.coerceAtLeast(0f)
-    }
-
-    fun grayscaleAmount(): Float = grayscale
-
-    fun blurRadius(): Float = blur
-
-    fun withoutBlur(): UiFilterChain = UiFilterChain(effects.filterNot { it is UiFilterEffect.Blur })
+    val requiresLayer = effects.any { it.requiresLayer }
 
     /** The gradient mask to apply, if the chain carries one. */
     fun linearMask(): UiFilterEffect.LinearMask? =
@@ -238,10 +220,14 @@ sealed interface UiFilterEffect : SchemaCopyable {
         val arguments: Map<String, Float> = emptyMap(),
         val vectors: Map<String, List<Float>> = emptyMap(),
         val textures: Map<String, String> = emptyMap(),
+        val colors: Map<String, UiColor> = emptyMap(),
+        @Local @Transient val bindings: Map<String, MaterialBinding> = emptyMap(),
+        @Local @Transient val clock: ClipClock? = null,
     ) : UiFilterEffect {
-        override val requiresLayer: Boolean get() = true
+        override val requiresLayer: Boolean get() = name.isNotBlank()
 
-        override fun interpolate(to: UiFilterEffect, progress: Float): UiFilterEffect = if (progress >= 1f) to else this
+        override fun interpolate(to: UiFilterEffect, progress: Float): UiFilterEffect =
+            if (to is Shader) interpolateMaterial(this, to, progress) else if (progress >= 1f) to else this
     }
 
     /**
@@ -251,6 +237,10 @@ sealed interface UiFilterEffect : SchemaCopyable {
     @Serializable
     @SchemaType
     data class LinearMask(val angle: Float, val stops: List<MaskStop>) : UiFilterEffect {
+        init {
+            require(stops.size <= MAX_STOPS) { "A gradient mask supports at most $MAX_STOPS stops" }
+        }
+
         override val requiresLayer: Boolean get() = stops.isNotEmpty()
 
         override fun interpolate(to: UiFilterEffect, progress: Float): UiFilterEffect {
@@ -262,8 +252,8 @@ sealed interface UiFilterEffect : SchemaCopyable {
         }
 
         companion object {
-            /** The shader carries this many stops; more are sampled down to it when compiled. */
-            const val MAX_STOPS = 4
+            /** Maximum width of the one-row profile shared with the renderer. */
+            const val MAX_STOPS = 1024
         }
     }
 }
@@ -364,6 +354,9 @@ data class ResolvedUiScrollbarStyle(
 }
 
 internal fun interpolatePaint(from: UiPaint, to: UiPaint, progress: Float): UiPaint {
+    if (from is UiPaint.Shader && to is UiPaint.Shader) {
+        return UiPaint.Shader(interpolateMaterial(from.material, to.material, progress))
+    }
     if (from is UiPaint.Color && to is UiPaint.Color) {
         return UiPaint.Color(from.color.interpolate(to.color, progress))
     }

@@ -235,12 +235,13 @@ class HollowIdeVfxDocument private constructor(
         if (readOnly) return false
         val target = node(address)?.takeIf { it !== root && !it.isImported } ?: return false
         val oldParent = target.parent ?: return false
-        val nextParent = targetParent?.let(::node) ?: root
+        val nextParent = if (targetParent == null) root else node(targetParent) ?: return false
         var ancestor: SceneObject? = nextParent
         while (ancestor != null) {
             if (ancestor === target) return false
             ancestor = ancestor.parent
         }
+        if (oldParent !== nextParent && ComponentHierarchy.placementProblem(target, nextParent) != null) return false
         val beforePrefab = prefabDocument.prefab
         try {
             prefabDocument.batch {

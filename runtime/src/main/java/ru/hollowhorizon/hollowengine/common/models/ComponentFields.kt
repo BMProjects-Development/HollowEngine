@@ -104,16 +104,17 @@ object ComponentFields {
 
     /** Names survive reordering. Include vector arity so a changed declaration cannot reuse old channels. */
     internal fun mapSegment(key: Any?, entry: Any?): String? {
-        if (key !is String || key.isEmpty() || '.' in key || '#' in key) return null
+        if (key !is String || key.isEmpty()) return null
+        val escaped = key.replace("%", "%25").replace(".", "%2E").replace("#", "%23")
         return when (entry) {
-            is Number -> key
-            is List<*> if entry.all { it is Number } -> "$key#${entry.size}"
+            is Number -> escaped
+            is List<*> if entry.all { it is Number } -> "$escaped#${entry.size}"
             else -> null
         }
     }
 
     private fun Map<*, *>.parameter(segment: String): String? {
-        val key = segment.substringBefore('#')
+        val key = segment.substringBefore('#').replace("%23", "#").replace("%2E", ".").replace("%25", "%")
         return key.takeIf { mapSegment(it, this[it]) == segment }
     }
 
