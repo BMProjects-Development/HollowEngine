@@ -111,7 +111,6 @@ object ShaderNodeLibrary {
         engineInput("resolution", ShaderInput.RESOLUTION, "Size"),
         engineInput("texel_size", ShaderInput.TEXEL_SIZE, "Size"),
         engineInput("pixel_scale", ShaderInput.PIXEL_SCALE, "Scale"),
-        engineInput("player_health", ShaderInput.PLAYER_HEALTH, "Health"),
 
         shaderNode("hollowengine:input/scene_color", INPUT) {
             group("scene")

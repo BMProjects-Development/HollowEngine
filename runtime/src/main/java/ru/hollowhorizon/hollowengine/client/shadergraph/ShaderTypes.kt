@@ -108,7 +108,7 @@ enum class ShaderInput(
     /** The particle color, tint and light already multiplied in. */
     COLOR("sg_color", ShaderType.VEC4, expressionName = "color"),
 
-    /** Seconds; in game they run on as long as the game does, in the editor from when it opened. */
+    /** Seconds on the clock supplied by the UI, animation clip, or rendering view. */
     TIME("sg_time", ShaderType.FLOAT, expressionName = "time"),
 
     /** Where the point is, relative to the camera, in blocks. */
@@ -160,11 +160,10 @@ enum class ShaderInput(
     LOGICAL_SIZE("LogicalSize", ShaderType.VEC2),
     RESOLUTION("SourceSize", ShaderType.VEC2),
     TEXEL_SIZE("(1.0 / SourceSize)", ShaderType.VEC2),
-    PIXEL_SCALE("(SourceSize / LogicalSize)", ShaderType.VEC2),
-    PLAYER_HEALTH("PlayerHealth", ShaderType.FLOAT);
+    PIXEL_SCALE("(SourceSize / LogicalSize)", ShaderType.VEC2);
 
     companion object {
-        val postInputs = setOf(SOURCE, SOURCE_RGB, SOURCE_ALPHA, LOGICAL_SIZE, RESOLUTION, TEXEL_SIZE, PIXEL_SCALE, PLAYER_HEALTH)
+        val postInputs = setOf(SOURCE, SOURCE_RGB, SOURCE_ALPHA, LOGICAL_SIZE, RESOLUTION, TEXEL_SIZE, PIXEL_SCALE)
         fun forExpression(name: String): ShaderInput? = entries.firstOrNull { it.expressionName == name }
     }
 }

@@ -63,6 +63,7 @@ class ShaderPreviewCode(
     val properties: List<ShaderGraphProperty>,
     val statements: ShaderStageCode,
     val statementNodes: List<String>,
+    val inputs: Set<ShaderInput>,
     val previewIndex: Map<String, Int>,
     val spatial: Set<String>,
     val values: List<ShaderValueSlot>,
@@ -131,6 +132,7 @@ object ShaderGraphCompiler {
         val nodes = resolved.order.filter { resolved.typeOf(it).master == null }
         val emitted = resolved.emit(nodes, vertex = false)
 
+        val inputs = emitted.inputs.toMutableSet()
         val previewIndex = LinkedHashMap<String, Int>()
         val branches = ArrayList<String>()
         nodes.filter { resolved.typeOf(it).showsPreview(it) }.forEach { node ->
@@ -151,7 +153,7 @@ object ShaderGraphCompiler {
         }
         resolved.master?.takeIf { resolved.typeOf(it).showsPreview(it) }?.let { master ->
             val code = resolved.typeOf(master).inputs(master).associate { pin ->
-                pin.name to resolved.inputCode(master, pin, vertex = false, sink = ArrayList())
+                pin.name to resolved.inputCode(master, pin, vertex = false, sink = inputs)
             }
             previewIndex[master.id] = previewIndex.size
             val shown = when (graph.target) {
@@ -176,6 +178,7 @@ object ShaderGraphCompiler {
             properties = graph.properties,
             statements = ShaderStageCode(emitted.statements),
             statementNodes = emitted.owners,
+            inputs = inputs + vertex.inputs,
             previewIndex = previewIndex,
             spatial = resolved.spatial(),
             values = values.slots,

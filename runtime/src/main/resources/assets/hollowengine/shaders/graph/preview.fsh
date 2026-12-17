@@ -19,7 +19,6 @@ uniform float PreviewScreen;
 uniform vec2 PreviewSize;
 #define LogicalSize PreviewSize
 #define SourceSize PreviewSize
-uniform float PlayerHealth;
 uniform float PreviewPremultiplied;
 vec4 sg_source(vec2 uv) {
     vec2 edge = 0.5 / vec2(textureSize(Sampler0, 0));

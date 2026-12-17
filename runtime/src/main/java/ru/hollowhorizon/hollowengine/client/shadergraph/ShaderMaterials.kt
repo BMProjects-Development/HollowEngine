@@ -151,7 +151,6 @@ object ShaderMaterials {
                 }
                 uniform("Premultiplied", 0f)
                 if (inputs.needsSource) uniform("SourceOpaque", 0f)
-                if (PLAYER_HEALTH in inputs) uniform("PlayerHealth", 0f)
                 addAll(ShaderGraphPrograms.propertyUniforms(graph.properties))
             },
         )

@@ -248,6 +248,13 @@ class ShaderGraphCompilerTest {
     }
 
     @Test
+    fun `a disconnected scrolling UV animates its preview without adding time to the final pass`() {
+        val graph = ShaderNodeLibrary.defaultPost().withNode(ShaderGraphNode("scroll", "hollowengine:uv/scroll"))
+        assertTrue(ShaderInput.TIME in ShaderGraphCompiler.compilePreview(graph).inputs)
+        assertFalse(ShaderInput.TIME in ShaderGraphCompiler.compile(graph).inputs)
+    }
+
+    @Test
     fun `every post effect the engine ships compiles into the post template`() {
         val files = listOf("post", "ui").flatMap { path ->
             val folder = File(requireNotNull(javaClass.getResource("/assets/hollowengine/materials/$path")).toURI())

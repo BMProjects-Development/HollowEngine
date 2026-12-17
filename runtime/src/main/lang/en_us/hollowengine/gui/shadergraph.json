@@ -87,7 +87,6 @@
   "node.input.resolution": "Resolution",
   "node.input.texel_size": "Texel Size",
   "node.input.pixel_scale": "Pixel Scale",
-  "node.input.player_health": "Player Health",
   "node.input.scene_color": "Scene Color",
   "node.input.main_texture": "Main Texture",
   "node.input.property": "Property",

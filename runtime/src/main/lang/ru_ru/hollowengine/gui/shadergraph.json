@@ -87,7 +87,6 @@
   "node.input.resolution": "Разрешение",
   "node.input.texel_size": "Размер текселя",
   "node.input.pixel_scale": "Масштаб пикселей",
-  "node.input.player_health": "Здоровье игрока",
   "node.input.scene_color": "Цвет сцены",
   "node.input.main_texture": "Основная текстура",
   "node.input.property": "Свойство",
