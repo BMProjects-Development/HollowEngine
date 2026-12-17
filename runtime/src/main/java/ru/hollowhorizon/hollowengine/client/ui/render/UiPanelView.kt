@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.client.ui.render
 
-import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.ShaderInstance
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
@@ -18,7 +17,6 @@ class UiPanelView(
     internal fun available(inputs: Set<ShaderInput>) = inputs.filterTo(mutableSetOf()) {
         when (it) {
             ShaderInput.NODE_POSITION -> false
-            ShaderInput.PLAYER_HEALTH -> Minecraft.getInstance().player != null
             ShaderInput.SCENE_COLOR -> color > 0
             in depthInputs -> depth > 0
             else -> true

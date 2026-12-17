@@ -7,7 +7,6 @@ uniform vec4 SourceRect;
 uniform float SourceOpaque;
 uniform float Premultiplied;
 uniform float ShaderTime;
-uniform float PlayerHealth;
 #define Sampler0 Source
 //#uniforms
 

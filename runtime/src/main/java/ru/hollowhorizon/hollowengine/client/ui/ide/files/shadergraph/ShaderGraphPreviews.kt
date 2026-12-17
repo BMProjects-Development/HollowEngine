@@ -85,7 +85,8 @@ internal class ShaderGraphPreviews {
                     useSample -> sample.texture()
                     else -> scene.texture(preview.scene.ifBlank { ShaderGraphPreview.DEFAULT_SCENE })
                 }
-                val depthTexture = if (screen) sceneDepth.texture(preview.sceneDepth) else texture
+                val needsDepth = compiled.inputs.any { it in depthInputs || it == ShaderInput.NODE_POSITION }
+                val depthTexture = if (screen && needsDepth) sceneDepth.texture(preview.sceneDepth) else texture
                 val images = PreviewImages(mainTexture, depthTexture, useSample)
                 RenderSystem.disableBlend()
                 RenderSystem.disableDepthTest()
@@ -133,7 +134,6 @@ internal class ShaderGraphPreviews {
         shader.safeGetUniform("PreviewModel").set(camera.model)
         shader.safeGetUniform("PreviewNode").set(index)
         shader.safeGetUniform("PreviewTime").set(seconds)
-        shader.safeGetUniform("PlayerHealth").set(Minecraft.getInstance().player?.health ?: 0f)
         shader.safeGetUniform("PreviewPremultiplied").set(if (images.premultiplied) 1f else 0f)
         shader.safeGetUniform("PreviewFlat").set(if (flat) 1f else 0f)
         shader.safeGetUniform("PreviewSize").set(width.toFloat(), height.toFloat())
@@ -208,8 +208,7 @@ internal class ShaderGraphPreviews {
         code = compiled
         val turning = graph.target == ShaderTarget.SURFACE && graph.preview.rotate &&
                 graph.preview.mesh != ShaderPreviewMesh.QUAD && compiled.spatial.any { it in compiled.previewIndex }
-        animated = ShaderInput.PLAYER_HEALTH.glsl in compiled.statements.text ||
-            ShaderInput.TIME.glsl in compiled.statements.text || ShaderInput.TIME.glsl in compiled.vertex.text || turning
+        animated = turning || ShaderInput.TIME in compiled.inputs
         (targets.keys - compiled.previewIndex.keys).forEach { targets.remove(it)?.destroyBuffers() }
         if (vertexSource + source == programSource) return
 
@@ -230,7 +229,6 @@ internal class ShaderGraphPreviews {
                     ShaderGraphUniform("PreviewModel", "matrix4x4", IDENTITY),
                     ShaderGraphUniform("PreviewNode", "int", listOf(0f)),
                     ShaderGraphUniform("PreviewTime", "float", listOf(0f)),
-                    ShaderGraphUniform("PlayerHealth", "float", listOf(0f)),
                     ShaderGraphUniform("PreviewPremultiplied", "float", listOf(0f)),
                     ShaderGraphUniform("PreviewFlat", "float", listOf(1f)),
                     ShaderGraphUniform("PreviewScreen", "float", listOf(0f)),

@@ -4,7 +4,6 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import com.mojang.blaze3d.vertex.Tesselator
 import com.mojang.blaze3d.vertex.VertexBuffer
 import com.mojang.blaze3d.vertex.VertexFormat
-import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.ShaderInstance
 import org.joml.Matrix4f
 
@@ -37,7 +36,6 @@ internal fun ShaderInstance.bindSource(
     safeGetUniform("SourceOpaque").set(if (opaque) 1f else 0f)
     safeGetUniform("Premultiplied").set(if (premultiplied) 1f else 0f)
     safeGetUniform("SourceToScreen").set(toScreen)
-    safeGetUniform("PlayerHealth").set(Minecraft.getInstance().player?.health ?: 0f)
 }
 
 /** The caller supplies all scene and material uniforms before applying the shader. */

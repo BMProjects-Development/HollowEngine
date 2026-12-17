@@ -75,11 +75,10 @@ object WorldPostInputs {
     }
 
     internal fun available(inputs: Set<ShaderInput>): Set<ShaderInput> {
-        if (inputs.none { it in worldInputs || it == ShaderInput.PLAYER_HEALTH || it == ShaderInput.NODE_POSITION }) return inputs
+        if (inputs.none { it in worldInputs || it == ShaderInput.NODE_POSITION }) return inputs
         val mc = Minecraft.getInstance()
         val available = ShaderTarget.POST.inputs.toMutableSet()
         available.remove(ShaderInput.NODE_POSITION)
-        if (mc.player == null) available.remove(ShaderInput.PLAYER_HEALTH)
         if (mc.level == null) available.removeAll(worldInputs)
         else if (inputs.any { it in worldInputs }) {
             if (ShaderInput.SCENE_COLOR in inputs) requested = requested or GL33.GL_COLOR_BUFFER_BIT
