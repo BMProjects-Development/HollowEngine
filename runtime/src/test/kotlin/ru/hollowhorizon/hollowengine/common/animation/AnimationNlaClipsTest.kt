@@ -33,6 +33,7 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseModel
+import ru.hollowhorizon.hollowengine.common.scene.pose.SceneAnimationSample
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngine
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -718,6 +719,14 @@ class AnimationNlaClipsTest {
             )
             rootTarget.apply(movedPose, LayerBlendMode.Override, 1f)
             assertEquals(2f, char2.localTransform.translation.x, 1e-3f)
+            rootTarget.resetPose()
+            val frame = SceneAnimationSample(root, AuthoredAnimationClip("test", doc.animation), 0.5f)
+            repeat(2) {
+                frame.evaluate()
+                assertEquals(2f, char2.localTransform.translation.x, 1e-3f)
+                assertTrue(abs(QuatF(head2Node.localTransform.rotation).dot(expectedRot)) > 0.999f)
+                assertTrue(abs(QuatF(head1Node.localTransform.rotation).dot(QuatF.IDENTITY)) > 0.999f)
+            }
         }
     }
 

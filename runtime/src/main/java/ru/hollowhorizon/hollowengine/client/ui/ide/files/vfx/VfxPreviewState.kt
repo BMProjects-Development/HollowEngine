@@ -21,18 +21,10 @@ import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.models.SceneModelIndex
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
-import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
+import ru.hollowhorizon.hollowengine.client.scene.forEachSceneEffect
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiWidget
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-
-internal inline fun Scene.forEachPreviewEffect(action: (SceneVfxEffects) -> Unit) {
-    vfxEffects?.let(action)
-    for (binding in activeBindings(UiSceneView::class)) {
-        val view = binding.owner.component(binding.id) as? UiSceneView ?: continue
-        view.extensionOrNull(SceneVfxEffects::class)?.let(action)
-    }
-}
 
 /**
  * Playback state and offscreen preview controller for a scene with standalone VFX components,
@@ -276,7 +268,7 @@ class VfxPreviewState(
 
     private fun refreshCount() {
         var count = 0
-        runtimeScene?.forEachPreviewEffect { effects ->
+        runtimeScene?.forEachSceneEffect { effects ->
             count += effects.emitters.sumOf { if (it.isNodeActive) it.particles.count else 0 }
         }
         if (count != liveParticles) liveParticles = count

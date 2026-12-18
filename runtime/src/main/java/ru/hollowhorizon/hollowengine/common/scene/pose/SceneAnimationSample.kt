@@ -1,0 +1,33 @@
+package ru.hollowhorizon.hollowengine.common.scene.pose
+
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.sampleAt
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+
+/** An explicit frame of an owned subtree. Nested models use the root's NLA instead of advancing their own animators. */
+internal class SceneAnimationSample(
+    val root: SceneObject,
+    private val animation: AnimationClip,
+    seconds: Float,
+    private val data: Map<String, Float> = emptyMap(),
+) {
+    val seconds = seconds.coerceIn(0f, animation.duration)
+    val client = root.scene.context.side == LogicalSide.CLIENT
+
+    fun evaluate() {
+        if (root.isRemoved || root.scene.isClosed) return
+        root.scene.evaluatePoses(scopeRoot = root, extraTargets = listOf(root)) {
+            // The engine prepares all participants before applying any of their moments.
+            AnimatorEvaluationContext().also { it.sample(this, data) }
+        }
+    }
+
+    fun apply(target: PoseTarget, context: AnimatorEvaluationContext) {
+        val pose = animation.sampleAt(target, context, seconds, target.poseNodesByIndex.keys, 1f)
+        target.apply(pose, LayerBlendMode.Override, 1f)
+    }
+}

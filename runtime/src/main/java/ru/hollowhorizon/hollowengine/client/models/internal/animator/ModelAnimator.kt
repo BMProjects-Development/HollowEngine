@@ -62,7 +62,7 @@ class ModelAnimator {
     /** Exposes this animator as an extensible stage in a [PosePipeline]. */
     fun asContributor(priority: Int): PoseContributor =
         poseContributor(priority, isActive = { !isEmpty }) { target, context ->
-            applyTo(target, context, prepareContext = false)
+            if (context.sceneSample == null) applyTo(target, context, prepareContext = false)
         }
 
     /**

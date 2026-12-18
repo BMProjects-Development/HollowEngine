@@ -9,7 +9,7 @@ import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.editor.*
 import ru.hollowhorizon.hollowengine.client.history.UndoKeys
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
-import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
+import ru.hollowhorizon.hollowengine.client.scene.SceneAnimationPlayback
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
@@ -33,9 +33,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
-import ru.hollowhorizon.hollowengine.common.animation.AnimationNla
 import ru.hollowhorizon.hollowengine.common.decals.Decal
-import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
@@ -79,7 +77,7 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
         }
     }
 
-    LaunchedEffect(document) {
+    LaunchedEffect(document, viewer) {
         var last = 0L
         while (isActive) {
             withFrameNanos { now ->
@@ -87,6 +85,7 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
                 last = now
                 viewer.viewport.advanceCamera(now)
                 if (session.timeline.isPlaying) session.timeline.onUpdate(delta)
+                state.evaluatePreview()
                 state.frame++
             }
         }
@@ -315,7 +314,7 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
                         viewer.nodeVisibilityRevision,
                     ),
                 ) {
-                    viewer.draw(this)
+                    viewer.viewport.drawScene(this, viewer.mount.sceneRoot, externalVfxUpdate = true)
                 },
         ) {
             GizmoPointerWrap(gizmo, state.viewportRect, state.pointerX, state.pointerY)
@@ -442,6 +441,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
     var readout by mutableStateOf<GizmoReadout?>(null)
     val gizmo = GizmoSession(GizmoProjector(), GizmoSnapping.MODEL)
     private var framedModel: String? = null
+    private val playback = SceneAnimationPlayback()
 
     var selectedPath by mutableStateOf<List<String>>(emptyList())
         private set
@@ -473,6 +473,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
             AnimatorExpressionEvaluator.condition(source, context)
         }
         preview.onReset = {
+            playback.close()
             viewer.resetPreviewScene()
             session.timeline.applyCurrentTime(0f)
         }
@@ -510,6 +511,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
 
     fun close() {
         gizmo.cancel()
+        playback.close()
         viewer.close()
     }
 
@@ -534,6 +536,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
         previewTarget = wanted
         framedModel = null
         gizmo.cancel()
+        playback.close()
         viewer = viewerFor(wanted)
         RenderSystem.recordRenderCall { previous.close() }
     }
@@ -543,37 +546,11 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
         AnimationAssets.put(animationId(path), document.animation)
     }
 
-    private fun viewerFor(model: String): ModelViewerState = ModelViewerState(model).also { viewer ->
-        viewer.animator.add(PreviewLayer())
-        viewer.effectClock = { session.timeline.currentTime }
-        viewer.playsSounds = true
-        viewer.effectEmitting = { owner, bindingId, seconds ->
-            val targetPath = viewer.mount.sceneRoot.selfAddressOf(owner)?.path
-            val attachment = document.animation.attachments.firstOrNull {
-                it.id == bindingId && (targetPath == null || it.target.path == targetPath)
-            }
-            attachment?.isActive(seconds) ?: true
-        }
-    }
+    private fun viewerFor(model: String) = ModelViewerState(model).apply { playsSounds = true }
 
-    /** Plays the animation where the playhead is, and lays what it holds over the scene. */
-    private inner class PreviewLayer : AnimationLayer {
-        override val id: String = "anim-preview"
-        override val priority: Int = 200
-        override val blendMode: LayerBlendMode = LayerBlendMode.Override
-
-        override fun sample(target: PoseTarget, context: AnimatorEvaluationContext): LayerPose {
-            val animation = session.withHeldAnimation(document.animation)
-            val time = session.timeline.currentTime.coerceIn(0f, animation.duration)
-            AnimationNla.collectMoments(animation, time, 1f, target, context.isClientSide, context.animations)
-            return LayerPose(
-                AuthoredAnimationClip("preview", animation).samplePose(
-                    target,
-                    time,
-                    target.poseNodesByIndex.keys,
-                ),
-            )
-        }
+    fun evaluatePreview() {
+        viewer.mount.ensureReady()
+        session.evaluate(playback, viewer.mount.sceneRoot, preview.values)
     }
 }
 

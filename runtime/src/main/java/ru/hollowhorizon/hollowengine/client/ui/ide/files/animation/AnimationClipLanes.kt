@@ -10,10 +10,7 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import java.util.*
 
-/**
- * Owns NLA [AnimationClipPlacement] lanes (root + per-actor), clipboard, CRUD operations,
- * weight curves, and segment batch commits for [AnimationTimelineSession] — mirroring [PlaybackLanes].
- */
+/** NLA clip lanes, placements and weight curves. */
 internal class AnimationClipLanes(
     private val document: HollowIdeAnimationDocument,
     private val timeline: TimelineController,
@@ -31,7 +28,6 @@ internal class AnimationClipLanes(
     )
 
     private val objectLanes = LinkedHashMap<List<String>, SegmentLane>()
-    private var clipboard: List<AnimationClipPlacement> = emptyList()
 
     private val animation get() = document.animation
 
@@ -175,30 +171,6 @@ internal class AnimationClipLanes(
         onPickClip(copy.id)
     }
 
-    fun duplicateClips(ids: List<String>): List<AnimationClipPlacement> {
-        val targets = ids.mapNotNull(::clipById)
-        if (targets.isEmpty()) return emptyList()
-        val minStart = targets.minOf { it.start }
-        val maxEnd = targets.maxOf { it.end }
-        val shift = (maxEnd - minStart).coerceAtLeast(0.05f)
-        val copies = targets.map { target ->
-            target.copy(
-                id = UUID.randomUUID().toString(),
-                start = target.start + shift,
-            )
-        }
-        document.edit(label = UndoLabel(animationKey("duplicate_clip"))) { current ->
-            val maxCopyEnd = copies.maxOf { it.end }
-            current.copy(
-                clips = current.clips + copies,
-                duration = maxOf(current.duration, maxCopyEnd),
-            )
-        }
-        onSyncRequested()
-        selectClipsById(copies.map { it.id })
-        return copies
-    }
-
     fun removeClip(id: String) = removeClips(setOf(id))
 
     fun removeClips(ids: Set<String>) {
@@ -213,30 +185,9 @@ internal class AnimationClipLanes(
         }
     }
 
-    fun pasteClips(atTime: Float): List<AnimationClipPlacement> {
-        if (clipboard.isEmpty()) return emptyList()
-        val anchor = atTime.coerceAtLeast(0f)
-        val minStart = clipboard.minOf { it.start }
-        val pasted = clipboard.map { clip ->
-            clip.copy(
-                id = UUID.randomUUID().toString(),
-                start = (anchor + (clip.start - minStart)).coerceAtLeast(0f),
-            )
-        }
-        document.edit(label = UndoLabel(animationKey("add_clip"))) { current ->
-            val maxCopyEnd = pasted.maxOf { it.end }
-            current.copy(
-                clips = current.clips + pasted,
-                duration = maxOf(current.duration, maxCopyEnd),
-            )
-        }
-        pasted.forEach { clip ->
-            val path = clip.target?.selfPathOrEmpty().orEmpty()
-            if (path.isEmpty()) rootLane.isListed = true else onTouchTarget(path)
-        }
-        onSyncRequested()
-        selectClipsById(pasted.map { it.id })
-        return pasted
+    fun reveal(clip: AnimationClipPlacement) {
+        val path = clip.target?.selfPathOrEmpty().orEmpty()
+        if (path.isEmpty()) rootLane.isListed = true else onTouchTarget(path)
     }
 
     fun toggleWeightCurve(id: String, enable: Boolean) {
@@ -346,63 +297,6 @@ internal class AnimationClipLanes(
             }
         }
 
-    fun createSegmentActions(): SegmentActions = object : SegmentActions {
-        override val hasClipboard: Boolean get() = clipboard.isNotEmpty()
-
-        override fun clearClipboard() {
-            clipboard = emptyList()
-        }
-
-        override fun copy(picks: List<TimelineController.SegmentPick>): Boolean {
-            val clips = picks.filter { isClipLane(it.lane) }.mapNotNull { clipById(it.segment.id) }
-            if (clips.isEmpty()) return false
-            clipboard = clips
-            return true
-        }
-
-        override fun cut(picks: List<TimelineController.SegmentPick>): Boolean {
-            if (!copy(picks)) return false
-            val ids = picks.filter { isClipLane(it.lane) }.mapTo(LinkedHashSet()) { it.segment.id }
-            removeClips(ids)
-            return true
-        }
-
-        override fun paste(atTime: Float): Boolean = pasteClips(atTime).isNotEmpty()
-
-        override fun duplicate(picks: List<TimelineController.SegmentPick>): Boolean {
-            val ids = picks.filter { isClipLane(it.lane) }.map { it.segment.id }
-            return duplicateClips(ids).isNotEmpty()
-        }
-
-        override fun delete(picks: List<TimelineController.SegmentPick>): Boolean {
-            val clipIds = picks.filter { isClipLane(it.lane) }.mapTo(LinkedHashSet()) { it.segment.id }
-            if (clipIds.isEmpty()) return false
-            removeClips(clipIds)
-            return true
-        }
-
-        override fun commitBatch(picks: List<TimelineController.SegmentPick>): Boolean {
-            val clipEdits = picks.filter { isClipLane(it.lane) }.associate { it.segment.id to it.segment }
-            val otherEdits = picks.filterNot { isClipLane(it.lane) }
-            if (clipEdits.isNotEmpty()) {
-                document.edit(label = UndoLabel(animationKey("edit_clip"))) { current ->
-                    val updated = current.clips.map { clip ->
-                        val seg = clipEdits[clip.id]
-                        if (seg != null) applySegmentToPlacement(clip, seg) else clip
-                    }
-                    val maxEnd = updated.maxOfOrNull { it.end } ?: 0f
-                    current.copy(clips = updated, duration = maxOf(current.duration, maxEnd))
-                }
-            }
-            if (otherEdits.isNotEmpty()) {
-                document.beginGesture()
-                otherEdits.forEach { it.lane.onEdit?.invoke(it.segment) }
-                document.endGesture()
-            }
-            return true
-        }
-    }
-
     private fun onSegmentEdited(segment: TimelineSegment) {
         editClip(segment.id) { current -> applySegmentToPlacement(current, segment) }
     }
@@ -419,7 +313,7 @@ internal class AnimationClipLanes(
         }
     }
 
-    private fun applySegmentToPlacement(
+    internal fun applySegmentToPlacement(
         current: AnimationClipPlacement,
         segment: TimelineSegment,
     ): AnimationClipPlacement = current.copy(

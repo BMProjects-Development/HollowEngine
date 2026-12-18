@@ -447,13 +447,9 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
             return null
         }
         val sampleTime = currentTime
-        if (authored != null) {
-            AnimationNla.collectMoments(authored, sampleTime, currentWeight * fadeOut, target, context.isClientSide, context.animations)
-        }
-
         val allowed = mask(target)
         return LayerPose(
-            pose = animation.samplePose(target, sampleTime, allowed, context.molang),
+            pose = animation.sampleAt(target, context, sampleTime, allowed, currentWeight * fadeOut),
             weightScale = fadeOut,
             reference = clip.referencePose?.let { target.resolveAnimation(it, context.isClientSide) }
                 ?.samplePose(target, 0f, allowed, context.molang),

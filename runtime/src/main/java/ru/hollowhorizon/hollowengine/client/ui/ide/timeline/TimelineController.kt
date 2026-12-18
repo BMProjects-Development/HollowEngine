@@ -271,12 +271,12 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     /**
-     * Moves the playhead to the nearest key after it ([direction] > 0) or before it, on the tracks the
+     * Moves the playhead to the nearest key or segment edge after it ([direction] > 0) or before it, on the tracks the
      * list shows. Returns false when there is none that way.
      */
     fun jumpToKey(direction: Int): Boolean {
         val now = currentTime
-        val times = TimelineTracks(this).curves.flatMap { it.keyframes }.map { it.time }
+        val times = TimelineTracks(this).times()
         val target = if (direction > 0) {
             times.filter { it > now + KEYFRAME_TIME_EPSILON }.minOrNull()
         } else {

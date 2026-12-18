@@ -124,7 +124,7 @@ internal class SceneViewportRenderer {
                         simulation?.let { effects ->
                             if (externalVfxUpdate && space == null) {
                                 effects.camera.set(eye.x, eye.y, eye.z)
-                                effects.updateFrame()
+                                if (!effects.timelineDriven) effects.updateFrame()
                             } else {
                                 effects.updatePreview(
                                     viewport.effectClock?.invoke(),

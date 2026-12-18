@@ -7,6 +7,7 @@ import net.minecraft.world.entity.player.Player
 import ru.hollowhorizon.hollowengine.client.models.bedrock.Query
 import ru.hollowhorizon.hollowengine.client.models.bedrock.MolangDefaults
 import ru.hollowhorizon.hollowengine.common.animation.AnimationMoment
+import ru.hollowhorizon.hollowengine.common.scene.pose.SceneAnimationSample
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import kotlin.math.abs
 
@@ -68,7 +69,22 @@ class AnimatorEvaluationContext() : Query {
     /** Numeric entity data by path, refilled once per frame and read through `d.`. */
     var data: Map<String, Float> = emptyMap()
     val animations = ArrayList<AnimationMoment>()
-    val isClientSide: Boolean get() = entity?.level()?.isClientSide ?: true
+    internal var sceneSample: SceneAnimationSample? = null
+        private set
+    val isClientSide: Boolean get() = sceneSample?.client ?: entity?.level()?.isClientSide ?: true
+
+    internal fun sample(frame: SceneAnimationSample, values: Map<String, Float>) {
+        sceneSample = frame
+        data = values
+        layerTime = frame.seconds
+        layerAge = frame.seconds
+        stateTime = frame.seconds
+        layerWeight = 1f
+        time = frame.seconds * TICKS_PER_SECOND
+        gameTime = time
+        gameTicks = time.toLong()
+        partialTick = time - gameTicks
+    }
 
     /** Entity-free previews can supply query values through named variables. */
     internal fun override(name: String): Float = storedVariable(name)

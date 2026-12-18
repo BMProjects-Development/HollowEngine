@@ -17,6 +17,13 @@ internal const val TimelineChannelRowHeight = 14f
 
 /** The height of one row of segments within a lane; overlapping segments add rows. */
 internal const val TimelineSegmentRowHeight = 32f
+internal const val TimelineKeyframeSize = 10f
+
+internal val SegmentLane.levelHeight get() = when {
+    markers -> TimelinePropertyRowHeight
+    compact -> 21f
+    else -> TimelineSegmentRowHeight
+}
 internal const val TimelineLeftPadding = 40f
 internal const val CurveValueGutter = 40f
 internal const val TimelineMinContentWidth = 600f
@@ -62,6 +69,7 @@ internal data class TimelineRow(
     val property: AnimProperty<*>? = null,
     val curve: ChannelCurve? = null,
     val lane: SegmentLane? = null,
+    val levels: Map<TimelineSegment, Int> = emptyMap(),
     val locked: Boolean = false,
     val visible: Boolean = true,
     val color: Color? = null,
@@ -89,7 +97,9 @@ internal fun timelineRows(
 
     fun appendLane(lane: SegmentLane, depth: Int, locked: Boolean, visible: Boolean) {
         if (lane !in shown.lanes) return
-        val height = lane.rowCount * TimelineSegmentRowHeight
+        val levels = lane.levels(TimelineKeyframeSize / controller.pixelsPerSecond)
+        val count = (levels.values.maxOrNull() ?: 0) + if (lane.isRearranging) 2 else 1
+        val height = count * lane.levelHeight
         rows += TimelineRow(
             id = "timeline-lane-${System.identityHashCode(lane)}",
             label = lane.nameState,
@@ -98,6 +108,7 @@ internal fun timelineRows(
             height = height,
             kind = TimelineRowKind.SEGMENTS,
             lane = lane,
+            levels = levels,
             locked = locked,
             visible = visible,
             pinned = lane.isPinned,
@@ -370,8 +381,5 @@ private const val PlayheadMagnetPixels = 6f
 internal fun TimelineController.snapPlayhead(time: Float, pxPerSec: Float): Float {
     if (TimelineSnap.isFree) return time
     val reach = PlayheadMagnetPixels / pxPerSec
-    val shown = TimelineTracks(this)
-    val keys = shown.curves.flatMap { curve -> curve.keyframes.map { it.time } }
-    val edges = shown.lanes.flatMap { lane -> lane.segments.flatMap { listOf(it.start, it.end) } }
-    return (keys + edges).minByOrNull { abs(it - time) }?.takeIf { abs(it - time) <= reach } ?: time
+    return TimelineTracks(this).times().minByOrNull { abs(it - time) }?.takeIf { abs(it - time) <= reach } ?: time
 }

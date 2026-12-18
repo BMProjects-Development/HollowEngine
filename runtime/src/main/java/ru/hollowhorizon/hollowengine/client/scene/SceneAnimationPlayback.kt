@@ -1,0 +1,134 @@
+package ru.hollowhorizon.hollowengine.client.scene
+
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
+import ru.hollowhorizon.hollowengine.client.vfx.SceneVfxEffects
+import ru.hollowhorizon.hollowengine.client.vfx.VfxBudget
+import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
+import ru.hollowhorizon.hollowengine.common.animation.AnimationNla
+import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
+import ru.hollowhorizon.hollowengine.common.models.ComponentFields
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.pose.SceneAnimationSample
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
+import ru.hollowhorizon.hollowengine.common.vfx.DEFAULT_MAX_STEP
+
+internal inline fun Scene.forEachSceneEffect(action: (SceneVfxEffects) -> Unit) {
+    vfxEffects?.let(action)
+    for (binding in activeBindings(UiSceneView::class)) {
+        val view = binding.owner.component(binding.id) as? UiSceneView ?: continue
+        view.extensionOrNull(SceneVfxEffects::class)?.let(action)
+    }
+}
+
+/** One owner advances an isolated scene. Any number of views may draw its last frame. */
+internal class SceneAnimationPlayback : AutoCloseable {
+    private var root: SceneObject? = null
+    private var source: AnimationClip? = null
+    private var inputs: Map<String, Float>? = null
+    private var simulatedStep = 0
+    private val controlled = mutableSetOf<SceneVfxEffects>()
+
+    fun invalidate() {
+        source = null
+    }
+
+    override fun close() {
+        controlled.forEach { it.releaseTimeline() }
+        controlled.clear()
+        val previous = root
+        root = null
+        source = null
+        inputs = null
+        if (previous != null && !previous.isRemoved && !previous.scene.isClosed) {
+            previous.poseDriverOrNull()?.reset()
+        }
+    }
+
+    /** Unrecorded edits at the playhead affect only the final pose, never the history of the simulation. */
+    fun seek(
+        target: SceneObject, animation: AnimationAsset, seconds: Float, data: Map<String, Float> = emptyMap(),
+        displayed: AnimationAsset = animation,
+    ) {
+        val clip = source?.takeIf { it.asset === animation } ?: AuthoredAnimationClip(animation.previewTarget, animation)
+        val frame = if (displayed === animation) clip else AuthoredAnimationClip(displayed.previewTarget, displayed)
+        seek(target, clip, seconds, data, frame)
+    }
+
+    fun seek(
+        target: SceneObject, animation: AnimationClip, seconds: Float, data: Map<String, Float> = emptyMap(),
+        displayed: AnimationClip = animation,
+    ) {
+        require(seconds.isFinite())
+        if (target !== root) close()
+        if (target.isRemoved || target.scene.isClosed) return
+        root = target
+        val scene = target.scene
+        val frame = SceneAnimationSample(target, displayed, seconds, data)
+        val targetStep = (frame.seconds / DEFAULT_MAX_STEP + STEP_EPSILON).toInt()
+        val reset = source !== animation || inputs !== data || targetStep < simulatedStep
+        controlled.removeAll { it.isClosed }
+        if (reset) {
+            simulatedStep = 0
+            if (targetStep > 0) SceneAnimationSample(target, animation, 0f, data).evaluate()
+            scene.forEachSceneEffect { controlled.add(it) }
+            controlled.forEach { it.restart() }
+        }
+
+        val remaining = targetStep - simulatedStep
+        val start = simulatedStep
+        var needsSteps = false
+        scene.forEachSceneEffect { if (it.hasSimulation) needsSteps = true }
+        if (!needsSteps && remaining > 1) {
+            needsSteps = animation.asset?.canActivateEffects(frame.client) == true
+        }
+        val count = if (needsSteps) remaining.coerceAtMost(SceneVfxEffects.MAX_SEEK_STEPS) else 0
+        for (i in 1..count) {
+            val next = start + (remaining.toLong() * i / count).toInt()
+            val time = simulatedStep * DEFAULT_MAX_STEP
+            if (!reset || i != 1) SceneAnimationSample(target, animation, time, data).evaluate()
+            val dt = (next - simulatedStep) * DEFAULT_MAX_STEP
+            scene.forEachSceneEffect { effects ->
+                controlled.add(effects)
+                effects.useData(data)
+                effects.budget = VfxBudget.share(1)
+                effects.advanceTimeline(time, dt)
+            }
+            simulatedStep = next
+        }
+        frame.evaluate()
+        scene.forEachSceneEffect { effects ->
+            val first = controlled.add(effects)
+            effects.useData(data)
+            effects.finishTimelineFrame(frame.seconds, first || reset || remaining > 0)
+        }
+        simulatedStep = targetStep
+        source = animation
+        inputs = data
+    }
+
+    /** An empty simulation at the start of a seek may gain emitters before the destination. */
+    private fun AnimationAsset.canActivateEffects(
+        client: Boolean, depth: Int = 0, visited: MutableMap<String, Int> = mutableMapOf(),
+    ): Boolean {
+        if (attachments.isNotEmpty() || nodes.any { it.property == NodeTrackProperty.ENABLED } ||
+            properties.any { it.property == ComponentFields.ENABLED_PROPERTY }) return true
+        if (depth >= AnimationNla.MAX_NESTING_DEPTH) return false
+        for (placement in clips) {
+            val id = placement.clip
+            if ((visited[id] ?: Int.MAX_VALUE) <= depth) continue
+            visited[id] = depth
+            val nested = AnimationAssets.of(id, client) ?: continue
+            if (nested.canActivateEffects(client, depth + 1, visited)) return true
+        }
+        return false
+    }
+
+    private companion object {
+        const val STEP_EPSILON = 0.0001f
+    }
+}

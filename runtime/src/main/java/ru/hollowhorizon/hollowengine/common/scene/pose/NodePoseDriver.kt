@@ -33,7 +33,11 @@ internal class NodePoseDriver(
     private var wasPosed: Boolean = false
 
     init {
-        pipeline.register(animator, animator.asContributor(PosePriorities.ANIMATOR))
+        pipeline.register(animator, poseContributor(PosePriorities.ANIMATOR, keepsPoseLive = { !animator.isEmpty }) { target, context ->
+            val sample = context.sceneSample
+            if (sample == null) animator.applyTo(target, context, prepareContext = false)
+            else if (activeRoot === sample.root) sample.apply(target, context)
+        })
         pipeline.register(
             scenePlayer,
             poseContributor(
@@ -129,7 +133,7 @@ internal class NodePoseDriver(
         val instance = model?.takeIf { it.isMounted }?.prepareInstance()
         activeInstance = instance
 
-        val hasWork = !pipeline.isEmpty || hasLiveEffects
+        val hasWork = context.sceneSample != null || !pipeline.isEmpty || hasLiveEffects
         if (!hasWork && !wasPosed && (model == null || model.isSettledValid())) {
             return null
         }
@@ -183,7 +187,7 @@ internal class NodePoseDriver(
 
     private fun completePose(pending: PendingPose, hasLiveEffects: Boolean) {
         pending.model?.onPosed()
-        wasPosed = !pipeline.isEmpty || hasLiveEffects
+        wasPosed = pending.context.sceneSample != null || !pipeline.isEmpty || hasLiveEffects
     }
 
     fun reset() {

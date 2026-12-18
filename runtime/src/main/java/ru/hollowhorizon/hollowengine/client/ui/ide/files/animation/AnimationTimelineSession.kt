@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
+import ru.hollowhorizon.hollowengine.client.scene.SceneAnimationPlayback
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxDrivenValue
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
@@ -82,7 +83,7 @@ internal class AnimationTimelineSession(
 
         timeline.onTimeChanged = preview::clear
         playback.onPick = { pick -> onPick?.invoke(pick?.let(AnimationPick::Playback)) }
-        timeline.segmentActions = clips.createSegmentActions()
+        timeline.segmentActions = AnimationSegmentActions(this)
         timeline.lanes += clips.rootLane
         timeline.lanes += playback.lanes
         timeline.advance = playback::advance
@@ -121,7 +122,7 @@ internal class AnimationTimelineSession(
         }
     }
 
-    private fun refreshSegments() {
+    internal fun refreshSegments() {
         val picks = timeline.selectedSegments.map { it.lane.id to it.segment.id }
         playback.refresh()
         clips.refreshSegments()
@@ -481,6 +482,11 @@ internal class AnimationTimelineSession(
     }
 
     fun withHeldAnimation(asset: AnimationAsset) = preview.apply(asset)
+
+    fun evaluate(playback: SceneAnimationPlayback, root: SceneObject, data: Map<String, Float>) {
+        val asset = animation
+        playback.seek(root, asset, time, data, withHeldAnimation(asset))
+    }
 
     fun keyBone(address: SceneAddress, property: NodeTrackProperty, value: Vec3f) {
         if (!timeline.isRecording) return

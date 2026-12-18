@@ -17,7 +17,6 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 import kotlin.math.abs
 
-private const val TimelineKeyframeSize = 10f
 internal const val LaneContentId = "timeline-lane-content"
 
 @Composable
@@ -39,6 +38,11 @@ internal fun TimelineLanes(
     val pan = remember { TimelinePanGesture() }
 
     val zoom = remember { TimelineZoomDrag() }
+    val band = marquee.bounds()?.takeIf { it.isDrag }
+    val hotKeys = band?.let { keysInMarquee(controller, rows, pxPerSec, it).toSet() }.orEmpty()
+    val hotSegments = if (band != null && hotKeys.isEmpty()) {
+        segmentsInMarquee(controller, rows, pxPerSec, band).mapTo(hashSetOf()) { it.segment }
+    } else emptySet()
     val keysRevision = controller.keysRevision
     val drawnRows = visibleRows(rows, scroll.offsetY, viewportHeight)
     val surfaceHeight = maxOf(contentHeight, viewportHeight).coerceAtLeast(1f)
@@ -106,6 +110,8 @@ internal fun TimelineLanes(
                     pxPerSec,
                     contentWidth,
                     visibleTimes,
+                    hotKeys,
+                    hotSegments,
                     refresh,
                     onSegmentMenu = { event, segment ->
                         // Where on the segment it was clicked, which is where "split here" splits it.
@@ -118,7 +124,7 @@ internal fun TimelineLanes(
             }
         }
         WorkAreaShade(controller, pxPerSec, contentWidth, surfaceHeight)
-        MarqueeOverlay(marquee.bounds())
+        MarqueeOverlay(band)
         Playhead(controller, pxPerSec, rowsHeight)
         if (segmentTransforms.isActive) {
             DopeTransformLayer(
@@ -163,14 +169,18 @@ internal fun segmentsInMarquee(
     val result = ArrayList<TimelineController.SegmentPick>()
     rows.filter { it.kind == TimelineRowKind.SEGMENTS && !it.locked }.forEach { row ->
         val lane = row.lane ?: return@forEach
-        val levels = lane.levels()
+        val levels = row.levels
         val rowTop = row.y - TimelineRulerHeight
         lane.segments.forEach { segment ->
             val level = levels[segment] ?: 0
             val segLeft = controller.timeX(segment.start, pxPerSec)
-            val segRight = if (lane.markers) segLeft + 10f else segLeft + (segment.length * pxPerSec).coerceAtLeast(4f)
-            val segTop = rowTop + level * TimelineSegmentRowHeight + 2f
-            val segBottom = segTop + (TimelineSegmentRowHeight - 4f)
+            val segRight = segLeft + (segment.length * pxPerSec).coerceAtLeast(2f)
+            val segTop = rowTop + level * lane.levelHeight + 2f
+            val segBottom = segTop + (lane.levelHeight - 4f)
+            if (lane.markers) {
+                if (marquee.contains(segLeft, (segTop + segBottom) / 2f)) result += TimelineController.SegmentPick(lane, segment)
+                return@forEach
+            }
             if (segRight >= left && segLeft <= right && segBottom >= top && segTop <= bottom) {
                 result += TimelineController.SegmentPick(lane, segment)
             }
@@ -198,6 +208,8 @@ private fun TimelineLane(
     pxPerSec: Float,
     contentWidth: Float,
     visibleTimes: ClosedFloatingPointRange<Float>,
+    hotKeys: Set<Keyframe>,
+    hotSegments: Set<TimelineSegment>,
     refresh: () -> Unit,
     onSegmentMenu: (UiEvent, TimelineSegment) -> Unit,
     onContextMenu: (UiEvent, ChannelCurve?, Float) -> Unit,
@@ -221,7 +233,7 @@ private fun TimelineLane(
         )
         val lane = row.lane
         if (lane != null) {
-            SegmentLaneContent(row, lane, controller, pxPerSec, refresh, onSegmentMenu)
+            SegmentLaneContent(row, lane, controller, pxPerSec, hotSegments, refresh, onSegmentMenu)
             return@Box
         }
         val curve = row.curve ?: return@Box
@@ -240,7 +252,7 @@ private fun TimelineLane(
             key(keyframe) {
                 TimelineKeyframe(
                     keyframe, keysRevision, keys, curve, row, controller, pxPerSec,
-                    leftHalfWidth, rightHalfWidth, refresh, onContextMenu,
+                    leftHalfWidth, rightHalfWidth, keyframe in hotKeys, refresh, onContextMenu,
                 )
             }
         }
@@ -258,6 +270,7 @@ private fun TimelineKeyframe(
     pxPerSec: Float,
     leftHalfWidth: Float,
     rightHalfWidth: Float,
+    preview: Boolean,
     refresh: () -> Unit,
     onContextMenu: (UiEvent, ChannelCurve?, Float) -> Unit,
 ) {
@@ -273,6 +286,7 @@ private fun TimelineKeyframe(
         id = "key-${System.identityHashCode(curve)}-${System.identityHashCode(keyframe)}",
         tags = buildList {
             add("timeline-keyframe")
+            if (preview) add("marquee-hit")
             if (selected) add("selected")
             if (row.locked) add("locked")
         },

@@ -111,6 +111,7 @@ class SegmentLane(
     val arranged: Boolean = false,
     /** Whether segments on one row may not overlap: a drag stops at the neighbor, as clips on a track do. */
     val exclusive: Boolean = false,
+    val compact: Boolean = markers,
 ) {
     var nameState by mutableStateOf(name)
     val segments = mutableStateListOf<TimelineSegment>()
@@ -155,14 +156,14 @@ class SegmentLane(
     }
 
     /** Which row of the lane each segment goes on. */
-    fun levels(): Map<TimelineSegment, Int> {
+    fun levels(markerSpan: Float = 0f): Map<TimelineSegment, Int> {
         if (arranged) return segments.associateWith { it.row.coerceAtLeast(0) }
         val ends = ArrayList<Float>()
         val levels = HashMap<TimelineSegment, Int>()
         segments.sortedBy { it.start }.forEach { segment ->
             val free = ends.indexOfFirst { it <= segment.start + OVERLAP_EPSILON }
             val level = if (free >= 0) free else ends.size.also { ends += 0f }
-            ends[level] = if (markers) segment.start + MARKER_SPAN else segment.end
+            ends[level] = if (markers) segment.start + markerSpan else segment.end
             levels[segment] = level
         }
         return levels
@@ -177,9 +178,6 @@ class SegmentLane(
 
     private companion object {
         const val OVERLAP_EPSILON = 1e-4f
-
-        /** Markers closer than this go on rows of their own, so their flags do not cover each other. */
-        const val MARKER_SPAN = 0.15f
     }
 }
 
