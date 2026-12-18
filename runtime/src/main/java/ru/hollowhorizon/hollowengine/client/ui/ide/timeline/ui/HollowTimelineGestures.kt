@@ -87,6 +87,7 @@ internal class TimelinePanGesture {
     }
 
     fun advance(event: UiEvent): Boolean {
+        if (!pressed) return false
         if (abs(event.dragTotalX) > MinDragUnit || abs(event.dragTotalY) > MinDragUnit) moved = true
         return moved
     }

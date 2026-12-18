@@ -649,8 +649,9 @@ private fun drag(
         SegmentGrip.START -> {
             val left = if (lane.exclusive) lane.gap(segment).first else 0f
             val wanted = snapTimelineTime(drag.start + delta).let { stick(it) ?: it }
-            val start = wanted.coerceIn(left, end - MinLength)
-            val nextLength = (end - start).coerceAtLeast(MinLength)
+            val minimum = minOf(MinLength, drag.length)
+            val start = wanted.coerceIn(left, (end - minimum).coerceAtLeast(left))
+            val nextLength = (end - start).coerceAtLeast(minimum)
             segment.start = start
             segment.length = nextLength
             segment.fadeIn = drag.fadeIn.coerceAtMost(segment.length - segment.fadeOut)
@@ -679,7 +680,7 @@ private fun drag(
                 )
             }
             val wanted = snapTimelineTime(end + delta).let { stick(it, cycleMagnets) ?: it }
-            val nextLength = (wanted.coerceAtMost(right) - drag.start).coerceAtLeast(MinLength)
+            val nextLength = (wanted.coerceAtMost(right) - drag.start).coerceAtLeast(minOf(MinLength, drag.length))
             segment.length = nextLength
             segment.fadeOut = drag.fadeOut.coerceAtMost(segment.length - segment.fadeIn)
             segment.trimIn = drag.trimIn

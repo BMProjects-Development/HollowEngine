@@ -48,7 +48,7 @@ internal fun TimelineCurveGraph(
     refresh: () -> Unit,
 ) {
     var menu by remember { mutableStateOf<TimelineMenuState?>(null) }
-    var marquee by remember { mutableStateOf<TimelineMarquee?>(null) }
+    val marquee = rememberMarquee(controller, scroll)
     val pan = remember { TimelinePanGesture() }
     val revision = LocalTimelineRevision.current to controller.keysRevision
     val center = controller.curveValueCenter
@@ -86,19 +86,14 @@ internal fun TimelineCurveGraph(
                 guides.forEach { drawShape(it, UiPaint.Color(TimelineColors.Handle), UiDrawStyle.Stroke(1f)) }
             }.panCurveOnDrag(controller, scroll, pxPerValue, pan, refresh).onPress { event ->
                 if (!event.isLeftButton()) {
-                    marquee = null
+                    marquee.finish()
                     return@onPress
                 }
-                marquee =
-                    TimelineMarquee(event.localX, event.localY, event.localX, event.localY, event.isAdditiveSelection())
-                if (!event.isAdditiveSelection()) controller.clearSelection()
+                marquee.begin(event)
                 refresh()
             }.onDrag { event ->
                 if (!event.isLeftButton()) return@onDrag
-                val band = marquee ?: return@onDrag
-                marquee = band.copy(toX = event.localX, toY = event.localY)
-                event.consume()
-                refresh()
+                marquee.drag(event)
             }.onRelease { event ->
                 if (event.isRightButton()) {
                     if (pan.release()) {
@@ -109,8 +104,7 @@ internal fun TimelineCurveGraph(
                     refresh()
                     return@onRelease
                 }
-                val band = marquee ?: return@onRelease
-                marquee = null
+                val band = marquee.finish() ?: return@onRelease
                 if (band.isDrag) {
                     controller.select(
                         keysInCurveMarquee(controller, lanes, pxPerSec, center, span, height, band),
@@ -136,7 +130,7 @@ internal fun TimelineCurveGraph(
             }
         }
         WorkAreaShade(controller, pxPerSec, contentWidth, height)
-        MarqueeOverlay(marquee)
+        MarqueeOverlay(marquee.bounds())
         CurveValueLabels(center, span, height, scrollX, commonValueFormatter(lanes))
         Playhead(controller, pxPerSec, height)
         transforms.active?.let { transform -> CurveTransformLayer(transform, transforms, contentWidth, height, refresh) }

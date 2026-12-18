@@ -4,11 +4,12 @@ import kotlin.math.abs
 
 /** Keys available to selection commands, including channels inside folded groups. */
 private fun TimelineController.selectableCurves(respectFocus: Boolean = true): List<ChannelCurve> = buildList {
+    val shown = TimelineTracks(this@selectableCurves).curves
     fun visit(group: TrackGroup) {
-        if (!group.hasListedContent || group.isLocked || !group.isVisible) return
-        group.properties.filter { it.isListed && it.isVisible && !it.isLocked }.forEach { property ->
+        if (group.isLocked || !group.isVisible) return
+        group.properties.filter { it.isVisible && !it.isLocked }.forEach { property ->
             property.curves.filterTo(this) { curve ->
-                curve.isListed && curve.isVisible && (viewMode != TimelineViewMode.CURVES ||
+                curve in shown && curve.isVisible && (viewMode != TimelineViewMode.CURVES ||
                         curve.spec.supportsCurveEditor && (!respectFocus || focusedCurves.isEmpty() || isFocused(curve)))
             }
         }

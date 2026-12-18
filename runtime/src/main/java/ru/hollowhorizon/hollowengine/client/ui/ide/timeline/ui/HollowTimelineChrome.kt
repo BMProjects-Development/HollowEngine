@@ -374,6 +374,7 @@ internal fun TimelineHeaders(
     var menu by remember { mutableStateOf<TrackMenu?>(null) }
     val ownsVerticalScroll = scroll === trackScroll
     val drawnRows = visibleRows(rows, trackScroll.offsetY, viewportHeight)
+    val selectedKeys = remember(controller.selectedKeyframes.toList()) { controller.selectedKeyframes.toSet() }
 
     Column(
         id = "timeline-headers",
@@ -388,7 +389,7 @@ internal fun TimelineHeaders(
             val scopeLabel = listing?.scopes
                 ?.firstOrNull { it.id == listing.activeScope && it.id != TrackListing.ALL_SCOPE }
                 ?.labelKey?.lang
-            val title = if (scopeLabel != null) "${TimelineLang.TRACKS.lang}: $scopeLabel" else TimelineLang.TRACKS.lang
+            val title = scopeLabel ?: TimelineLang.TRACKS.lang
             Text(title, tags = listOf("timeline-corner-label"), modifier = Modifier.align(vertical = UiAlign.CENTER))
             if (listing != null) {
                 TrackListingButton(controller, listing, refresh, Modifier.align(horizontal = UiAlign.END, vertical = UiAlign.CENTER))
@@ -410,7 +411,7 @@ internal fun TimelineHeaders(
             ) {
                 drawnRows.forEach { row ->
                     key(row.id) {
-                        TimelineHeaderRow(row, controller, labelWidth, refresh, readOnly) { event ->
+                        TimelineHeaderRow(row, controller, selectedKeys, labelWidth, refresh, readOnly) { event ->
                             if (!readOnly) menu = TrackMenu(event.x, event.y, row)
                         }
                     }
@@ -440,7 +441,7 @@ private fun TrackListingButton(
 ) {
     var open by remember { mutableStateOf(false) }
     var anchor by remember { mutableStateOf(UiRect.Zero) }
-    val filtered = listing.onlySelected ||
+    val filtered = listing.onlySelected || controller.onlyKeyed || controller.onlyAtPlayhead ||
         listing.activeScope != TrackListing.ALL_SCOPE ||
         controller.hasPinnedTracks ||
         controller.trackSearchQuery.isNotBlank()
@@ -495,9 +496,15 @@ private fun TrackListingButton(
                     refresh()
                 },
             )
+            add(UiDropdownItem(TimelineLang.TRACKS_ONLY_KEYED.lang, mark = UiMenuParts.check(controller.onlyKeyed)) {
+                controller.onlyKeyed = !controller.onlyKeyed
+                refresh()
+            })
+            add(UiDropdownItem(TimelineLang.TRACKS_ONLY_AT_PLAYHEAD.lang, mark = UiMenuParts.check(controller.onlyAtPlayhead)) {
+                controller.onlyAtPlayhead = !controller.onlyAtPlayhead
+                refresh()
+            })
             add(UiDropdownItem(TimelineLang.TRACKS_SHOW_ALL.lang, separatorBefore = true) {
-                listing.activeScope = TrackListing.ALL_SCOPE
-                controller.trackSearchQuery = ""
                 listing.showAll()
                 refresh()
             })
@@ -532,6 +539,7 @@ private fun headerControlsWidth(row: TimelineRow): Float = when (row.kind) {
 private fun TimelineHeaderRow(
     row: TimelineRow,
     controller: TimelineController,
+    selectedKeys: Set<Keyframe>,
     width: Float,
     refresh: () -> Unit,
     readOnly: Boolean,
@@ -540,7 +548,8 @@ private fun TimelineHeaderRow(
     val top = row.y - TimelineRulerHeight
     val isCurveView = controller.viewMode == TimelineViewMode.CURVES
     val rowCurves = if (isCurveView) row.curves.filter { it.spec.supportsCurveEditor } else row.curves
-    val isFocused = isCurveView && rowCurves.isNotEmpty() && rowCurves.all { controller.isFocused(it) }
+    val isFocused = if (isCurveView) rowCurves.isNotEmpty() && rowCurves.all { controller.isFocused(it) }
+    else row.curve?.keyframes?.let { it.isNotEmpty() && it.all(selectedKeys::contains) } == true
     val clicks = remember(row.id) { TimelineTrackClicks() }
     val tags = buildList {
         add("timeline-row")
@@ -561,21 +570,20 @@ private fun TimelineHeaderRow(
                 return@onClick
             }
             if (!event.isLeftButton()) return@onClick
-            val now = event.frame?.nowMillis ?: return@onClick
-            if (clicks.click(now)) {
-                controller.selectTrackKeys(row.curves, additive = event.isAdditiveSelection())
-                event.consume()
-                refresh()
-                return@onClick
-            }
-            // In the graph a click picks what the graph shows; ctrl adds to it. Everywhere else
-            // the row list is what it always was.
-            if (isCurveView && rowCurves.isNotEmpty()) {
-                controller.focusCurves(rowCurves, additive = event.modifiers and GLFW.GLFW_MOD_CONTROL != 0)
-            }
+            val doubleClick = clicks.click(event.frame?.nowMillis ?: return@onClick)
             when {
-                row.group != null -> row.group.isCollapsed = !row.group.isCollapsed
-                else -> if (!isCurveView && !event.isAdditiveSelection()) controller.clearSelection()
+                doubleClick || (!isCurveView && row.curve != null) -> {
+                    if (!row.locked && row.visible) {
+                        controller.selectTrackKeys(rowCurves, additive = event.isAdditiveSelection())
+                    }
+                }
+                else -> {
+                    if (isCurveView && rowCurves.isNotEmpty()) {
+                        controller.focusCurves(rowCurves, additive = event.modifiers and GLFW.GLFW_MOD_CONTROL != 0)
+                    }
+                    if (row.group != null) row.group.isCollapsed = !row.group.isCollapsed
+                    else if (!isCurveView && !event.isAdditiveSelection()) controller.clearSelection()
+                }
             }
             event.consume()
             refresh()

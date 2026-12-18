@@ -432,7 +432,7 @@ internal class SegmentTransformHost {
                     }
                     val snappedEnd =
                         snapTimelineTime(rawEnd).let { nearestMagnet(it, magnets, reach, cycleMagnets) ?: it }
-                    val nextLength = (snappedEnd - snap.start).coerceAtLeast(MinSegmentLength)
+                    val nextLength = (snappedEnd - snap.start).coerceAtLeast(minOf(MinSegmentLength, snap.length))
                     seg.length = nextLength
                     seg.speed = snap.speed
                     seg.fadeIn = snap.fadeIn.coerceAtMost(nextLength)
@@ -446,7 +446,7 @@ internal class SegmentTransformHost {
                     val seg = snap.pick.segment
                     val rawEnd = snap.start + snap.length + rawDelta
                     val snappedEnd = snapTimelineTime(rawEnd).let { nearestMagnet(it, magnets, reach) ?: it }
-                    val nextLength = (snappedEnd - snap.start).coerceAtLeast(MinSegmentLength)
+                    val nextLength = (snappedEnd - snap.start).coerceAtLeast(minOf(MinSegmentLength, snap.length))
                     seg.length = nextLength
                     seg.fadeIn = snap.fadeIn.coerceAtMost(nextLength)
                     seg.fadeOut = snap.fadeOut.coerceAtMost((nextLength - seg.fadeIn).coerceAtLeast(0f))

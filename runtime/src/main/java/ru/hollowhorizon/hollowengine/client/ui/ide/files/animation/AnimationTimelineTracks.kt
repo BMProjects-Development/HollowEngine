@@ -69,6 +69,40 @@ internal class AnimationTimelineTracks(
     private val boneGroups = hashMapOf<SceneAddress, TrackGroup>()
     private val specs = hashMapOf<AnimationComponentKey, Any>()
 
+    fun selectedChannels(): ClipSelection? {
+        val picked = timeline.selectedKeyframes.toSet()
+        if (picked.isEmpty() || timeline.selectedSegments.isNotEmpty()) return null
+        val nodes = mutableMapOf<Int, ClipKeys>()
+        val fields = mutableMapOf<Int, ClipKeys>()
+        val types = mutableMapOf<Int, String>()
+        var count = 0
+        fun channels(property: AnimProperty<*>): ClipKeys = buildMap {
+            if (timeline.isLocked(property)) return@buildMap
+            property.curves.forEachIndexed { channel, curve ->
+                val selected = curve.keyframes.indices.filterTo(linkedSetOf()) { curve.keyframes[it] in picked }
+                count += selected.size
+                if (selected.isNotEmpty()) put(channel, selected)
+            }
+        }
+        for ((index, track) in animation.nodes.withIndex()) {
+            val bound = bones[track.targetAddress() to track.property] ?: continue
+            val selected = channels(bound)
+            if (selected.isNotEmpty()) nodes[index] = selected
+        }
+        for ((index, track) in animation.properties.withIndex()) {
+            val key = track.componentKey() ?: continue
+            val spec = specs[key] ?: continue
+            val id = fieldId(key, ComponentFields.fieldName(spec, track.property))
+            val selected = channels(properties[id] ?: continue)
+            if (selected.isNotEmpty()) {
+                fields[index] = selected
+                types[index] = valueTypes.getValue(id)
+            }
+        }
+        if (count != picked.size) return null
+        return ClipSelection(picked.minOf { it.time }, picked.maxOf { it.time }, nodes, fields, types)
+    }
+
     fun specOf(key: AnimationComponentKey) = specs[key]
 
     fun propertyOf(id: String) = properties[id]

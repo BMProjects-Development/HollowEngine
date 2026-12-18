@@ -208,7 +208,7 @@ internal class AnimationScenePlayer {
                     result = ComponentFields.applyTrack(result, track.property, moment.time, track, moment.weight) { name ->
                         val index = schema?.get(name.substringBefore('.'))?.index ?: return@applyTrack null
                         val field = AnimationRestState.Field(entry, index, name.substringAfter('.', ""))
-                        if (!fields.visit(field) || moment.weight >= 1f) return@applyTrack null
+                        if (!fields.visit(field) || moment.weight >= 1f && track.curves.all { it.influence >= 1f }) return@applyTrack null
                         if (field.path.isNotEmpty() && fields.seen(field.copy(path = ""))) return@applyTrack null
                         entry.owner.scene.animationRest.initial(field)
                     } ?: result

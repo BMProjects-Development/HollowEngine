@@ -172,7 +172,7 @@ internal class SceneAnimationHost(
             ?: AnimationAssets.of(option.animId, client = true)?.let(AnimationFormat::write)
             ?: AnimationFormat.write(AnimationAsset(duration = 5f))
 
-        val doc = HollowIdeAnimationDocument(bytes, locked = option.filePath == null, history = prefabDocument.history)
+        val doc = HollowIdeAnimationDocument(bytes, locked = option.filePath == null, history = prefabDocument.history, sourceId = option.animId)
         val nextSession = AnimationTimelineSession(doc, selfIdProvider = { option.animId }) { preview.previewRoot }.apply {
             onPick = { pick ->
                 playbackPick = if (pick is AnimationPick.Playback) pick.pick else null

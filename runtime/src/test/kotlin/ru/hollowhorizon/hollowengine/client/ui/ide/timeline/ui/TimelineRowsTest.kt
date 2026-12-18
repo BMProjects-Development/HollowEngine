@@ -1,6 +1,9 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui
 
 import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.client.ui.BaseUiNode
+import ru.hollowhorizon.hollowengine.client.ui.UiEvent
+import ru.hollowhorizon.hollowengine.client.ui.UiEventKind
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.AnimProperty
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ChannelSampling
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ChannelSpec
@@ -10,7 +13,12 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.PropertyType
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.SegmentLane
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineController
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineSegment
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineViewMode
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TranslationPropertyType
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.selectAllKeys
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.Collections
@@ -234,6 +242,79 @@ class TimelineRowsTest {
         host.pointerY = 50f
         assertFalse(host.key(timeline, GLFW.GLFW_KEY_T, 0, 100f))
         assertFalse(host.isActive)
+    }
+
+    @Test
+    fun `filters narrow individual axes nested lanes and bulk selection together`() {
+        val controller = TimelineController()
+        val path = listOf("Rig", "Hand")
+        val position = controller.addProperty(path, AnimProperty("p", "Position", TranslationPropertyType(), Vec3f.ZERO))
+        val (x, y, z) = position.curves
+        x.keyframes += Keyframe(1f, 4f)
+        z.keyframes += Keyframe(2f, 8f)
+        val lane = SegmentLane("clips", "Clips")
+        controller.group(path).lanes += lane
+        controller.onlyKeyed = true
+        assertEquals(listOf(x, z), timelineRows(controller).mapNotNull { it.curve })
+        assertTrue(controller.allShownLanes().isEmpty())
+        lane.segments += TimelineSegment("jump", 0f, 1.5f, "Jump", Color("61AFEF"))
+        controller.onlyAtPlayhead = true
+        controller.applyCurrentTime(1f)
+        assertEquals(listOf(lane), controller.allShownLanes())
+        assertEquals(listOf(x), timelineRows(controller).mapNotNull { it.curve })
+        controller.applyCurrentTime(2f)
+        assertTrue(controller.allShownLanes().isEmpty())
+        controller.selectAllKeys()
+        assertEquals(z.keyframes.toList(), controller.selectedKeyframes.toList())
+        controller.trackSearchQuery = "Position X"
+        assertTrue(timelineRows(controller).isEmpty())
+        controller.onlyAtPlayhead = false
+        controller.selectAllKeys()
+        assertEquals(x.keyframes.toList(), controller.selectedKeyframes.toList())
+        controller.trackSearchQuery = ""
+        y.keyframes += Keyframe(3f, 0f)
+        assertEquals(listOf(x, y, z), timelineRows(controller).mapNotNull { it.curve })
+    }
+
+    @Test
+    fun `zoom at the right edge never exposes space beyond the shaded content`() {
+        val timeline = TimelineController().apply {
+            workAreaEnd = 5f
+            pixelsPerSecond = 35f
+        }
+        val width = 850f
+        val scroll = UiScrollHandle().apply { viewport = UiRect(0f, 0f, width, 200f) }
+        val zoom = TimelineZoomGlide()
+        zoom.zoomBy(timeline, scroll, width, -10f)
+        repeat(30) {
+            zoom.advance((it + 1) * 16_000_000L, timeline, scroll)
+            assertTrue(scroll.offsetX + width <= timeline.timelineContentWidth(width) + 0.001f)
+        }
+        assertTrue(scroll.offsetX > 0f)
+    }
+
+    @Test
+    fun `graph marquee keeps its time and value during wheel zoom and pan`() {
+        val controller = TimelineController().apply {
+            viewMode = TimelineViewMode.CURVES
+            pixelsPerSecond = 100f
+            curveAxis.snapTo(0f, 20f)
+        }
+        val scroll = UiScrollHandle().apply { viewport = UiRect(0f, 0f, 600f, 200f) }
+        val gesture = TimelineMarqueeGesture(controller, scroll)
+        val press = UiEvent(UiEventKind.PRESS, BaseUiNode("box"), localX = 140f, localY = 80f)
+        gesture.begin(press)
+        gesture.drag(press.copy(kind = UiEventKind.DRAG, dragTotalX = 200f, dragTotalY = 118f))
+        controller.pixelsPerSecond = 200f
+        scroll.jumpTo(x = 75f)
+        controller.curveAxis.snapTo(1f, 10f)
+        gesture.advance(0.02f)
+        val box = checkNotNull(gesture.finish())
+        assertEquals(240f, box.fromX)
+        assertEquals(415f, box.toX)
+        assertTrue(controller.curveValueCenter < 1f)
+        assertEquals(2f, curveYToValue(box.fromY, controller.curveValueCenter, 10f, 200f), 1e-4f)
+        assertEquals(198f, box.toY)
     }
 
     private object StepPropertyType : PropertyType<Float> {

@@ -340,6 +340,19 @@ class AnimationNlaClipsTest {
         session.listing.activeScope = "bones"
         assertFalse(npcGroup.lanes.first().isListed)
         assertTrue(npcGroup.properties.any { it.isListed })
+
+        session.listing.activeScope = "playback"
+        assertTrue(session.clips.rootLane.isFiltered)
+        assertFalse(session.playback.eventLane.isFiltered)
+        assertFalse(npcGroup.lanes.first().isListed)
+        session.listing.activeScope = "clips"
+        assertTrue(session.playback.eventLane.isFiltered)
+        session.timeline.onHideLane!!.invoke(npcGroup.lanes.first())
+        session.listing.activeScope = "bones"
+        session.listing.activeScope = "clips"
+        assertFalse(npcGroup.lanes.first().isListed)
+        session.listing.showAll()
+        assertTrue(npcGroup.lanes.first().isListed)
     }
 
     @Test

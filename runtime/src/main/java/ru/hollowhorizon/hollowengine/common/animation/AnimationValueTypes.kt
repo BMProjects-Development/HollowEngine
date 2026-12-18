@@ -39,7 +39,7 @@ class NumericType<T : Any>(
     id: String, type: KClass<T>, val kind: Kind,
     private val decompose: (T) -> FloatArray,
     private val compose: (T, FloatArray, Int) -> T,
-    private val blend: (Float, Float, Float) -> Float = { from, to, weight -> from + (to - from) * weight },
+    internal val blend: (Float, Float, Float) -> Float = { from, to, weight -> from + (to - from) * weight },
 ) : AnimationValueType<T>(id, type) {
     init { require(kind != Kind.DISCRETE) }
 
@@ -53,7 +53,8 @@ class NumericType<T : Any>(
             val i = curve.channel
             if (i !in values.indices || !curve.visible || curve.keys.isEmpty()) continue
             val target = AnimCurve(curve.keys).valueAt(time, values[i], stepped = kind == Kind.TOGGLE)
-            values[i] = if (weight >= 1f) target else blend(values[i], target, weight)
+            val amount = weight * curve.influence
+            values[i] = if (amount >= 1f) target else blend(values[i], target, amount)
             mask = mask or (1 shl i)
         }
         return if (mask == 0) null else compose(original, values, mask)

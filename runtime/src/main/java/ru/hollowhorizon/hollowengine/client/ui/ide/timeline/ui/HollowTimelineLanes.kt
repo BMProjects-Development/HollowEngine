@@ -35,78 +35,10 @@ internal fun TimelineLanes(
     refresh: () -> Unit,
 ) {
     var menu by remember { mutableStateOf<TimelineMenuState?>(null) }
-    var marquee by remember { mutableStateOf<TimelineMarquee?>(null) }
+    val marquee = rememberMarquee(controller, scroll)
     val pan = remember { TimelinePanGesture() }
 
-    val canvas = object : LaneCanvas {
-        override fun onPress(event: UiEvent, row: TimelineRow) {
-            if (segmentTransforms.click(event.button)) {
-                event.consume()
-                refresh()
-                return
-            }
-            if (event.isRightButton() || event.isMiddleButton()) {
-                marquee = null
-                pan.begin(event, controller, scroll, 0f)
-                event.consume()
-                return
-            }
-            if (!event.isLeftButton()) return
-            val x = event.contentX()
-            val y = event.contentY(row)
-            marquee = TimelineMarquee(x, y, x, y, event.isAdditiveSelection())
-            if (!event.isAdditiveSelection()) controller.clearSelection()
-            refresh()
-        }
-
-        override fun onDrag(event: UiEvent, row: TimelineRow) {
-            if (segmentTransforms.isActive) {
-                segmentTransforms.trackPointer(event.contentX())
-                event.consume()
-                refresh()
-                return
-            }
-            if (event.isRightButton() || event.isMiddleButton()) {
-                if (!pan.advance(event)) return
-                scroll.scrollTo(
-                    x = pan.scrollX(controller, event),
-                    y = (pan.scrollY - event.dragTotalY).coerceAtLeast(0f),
-                )
-                event.consume()
-                refresh()
-                return
-            }
-            val band = marquee ?: return
-            marquee = band.copy(toX = event.contentX(), toY = event.contentY(row))
-            event.consume()
-            refresh()
-        }
-
-        override fun onRelease(event: UiEvent, row: TimelineRow) {
-            if (segmentTransforms.isActive) return
-            if (event.isRightButton()) {
-                if (pan.release()) {
-                    val time = controller.timelineTimeAt(pan.pressLocalX, pxPerSec)
-                    menu = TimelineMenuState(pan.pressX, pan.pressY, row.curve, time, row.locked, row.lane)
-                }
-                refresh()
-                return
-            }
-            val band = marquee ?: return
-            marquee = null
-            if (band.isDrag) {
-                val pickedKeys = keysInMarquee(controller, rows, pxPerSec, band)
-                val pickedSegments = segmentsInMarquee(controller, rows, pxPerSec, band)
-                if (pickedKeys.isNotEmpty()) {
-                    controller.select(pickedKeys, additive = band.additive)
-                } else if (pickedSegments.isNotEmpty()) {
-                    controller.selectSegments(pickedSegments, additive = band.additive)
-                }
-            }
-            refresh()
-        }
-    }
-
+    val zoom = remember { TimelineZoomDrag() }
     val keysRevision = controller.keysRevision
     val drawnRows = visibleRows(rows, scroll.offsetY, viewportHeight)
     val surfaceHeight = maxOf(contentHeight, viewportHeight).coerceAtLeast(1f)
@@ -116,7 +48,54 @@ internal fun TimelineLanes(
     Box(
         id = LaneContentId,
         modifier = Modifier.size(contentWidth.px, surfaceHeight.px).onPlaced { segmentTransforms.content = it }
-            .panOnDrag(controller, scroll, refresh),
+            .input(draggable = true)
+            .onPress { event ->
+                when {
+                    segmentTransforms.click(event.button) -> Unit
+                    zoom.begin(event, controller, scroll, event.localX) -> Unit
+                    event.isRightButton() || event.isMiddleButton() ||
+                        HollowKeys.DRAG_PAN.matchesMouse(event.button, event.modifiers) -> {
+                        marquee.finish()
+                        pan.begin(event, controller, scroll, 0f)
+                    }
+                    event.isLeftButton() -> marquee.begin(event)
+                    else -> return@onPress
+                }
+                event.consume()
+                refresh()
+            }.onDrag { event ->
+                when {
+                    segmentTransforms.isActive -> segmentTransforms.trackPointer(event.localX)
+                    zoom.drag(event, controller, scroll, values = false) -> Unit
+                    pan.advance(event) -> scroll.scrollTo(
+                        x = pan.scrollX(controller, event),
+                        y = (pan.scrollY - event.dragTotalY).coerceAtLeast(0f),
+                    )
+                    else -> marquee.drag(event)
+                }
+                event.consume()
+                refresh()
+            }.onRelease { event ->
+                zoom.end()
+                if (pan.release() && event.isRightButton()) {
+                    val time = controller.timelineTimeAt(pan.pressLocalX, pxPerSec)
+                    val row = rows.firstOrNull {
+                        val top = it.y - TimelineRulerHeight
+                        event.localY >= top && event.localY < top + it.height
+                    }
+                    if (row != null) menu = TimelineMenuState(event.x, event.y, row.curve, time, row.locked, row.lane)
+                }
+                val band = marquee.finish()
+                if (band != null && band.isDrag) {
+                    val keys = keysInMarquee(controller, rows, pxPerSec, band)
+                    if (keys.isNotEmpty()) controller.select(keys, additive = band.additive)
+                    else {
+                        val segments = segmentsInMarquee(controller, rows, pxPerSec, band)
+                        if (segments.isNotEmpty()) controller.selectSegments(segments, additive = band.additive)
+                    }
+                }
+                refresh()
+            },
     ) {
         drawnRows.forEach { row ->
             key(row.id) {
@@ -127,7 +106,6 @@ internal fun TimelineLanes(
                     pxPerSec,
                     contentWidth,
                     visibleTimes,
-                    canvas,
                     refresh,
                     onSegmentMenu = { event, segment ->
                         // Where on the segment it was clicked, which is where "split here" splits it.
@@ -139,8 +117,8 @@ internal fun TimelineLanes(
                 }
             }
         }
-        WorkAreaShade(controller, pxPerSec, contentWidth, rowsHeight)
-        MarqueeOverlay(marquee)
+        WorkAreaShade(controller, pxPerSec, contentWidth, surfaceHeight)
+        MarqueeOverlay(marquee.bounds())
         Playhead(controller, pxPerSec, rowsHeight)
         if (segmentTransforms.isActive) {
             DopeTransformLayer(
@@ -159,16 +137,7 @@ internal fun TimelineLanes(
     }
 }
 
-private interface LaneCanvas {
-    fun onPress(event: UiEvent, row: TimelineRow)
-    fun onDrag(event: UiEvent, row: TimelineRow)
-    fun onRelease(event: UiEvent, row: TimelineRow)
-}
-
 private fun UiEvent.contentX(): Float = localXInAncestor(LaneContentId) ?: localX
-
-private fun UiEvent.contentY(row: TimelineRow): Float =
-    localYInAncestor(LaneContentId) ?: (row.y - TimelineRulerHeight + localY)
 
 private fun keysInMarquee(
     controller: TimelineController,
@@ -221,41 +190,6 @@ internal class TimelineMenuState(
     val segment: TimelineSegment? = null,
 )
 
-/** The keymap's drags over the lanes: the pan drag moves the view, the zoom drag zooms the time. */
-@Composable
-internal fun Modifier.panOnDrag(controller: TimelineController, scroll: UiScrollHandle, refresh: () -> Unit): Modifier {
-    val start = remember { FloatArray(2) }
-    val panning = remember { booleanArrayOf(false) }
-    val zoom = remember { TimelineZoomDrag() }
-    return this.onPress { event ->
-        if (zoom.begin(event, controller, scroll, event.localX)) {
-            event.consume()
-            return@onPress
-        }
-        panning[0] = HollowKeys.DRAG_PAN.matchesMouse(event.button, event.modifiers)
-        if (!panning[0]) return@onPress
-        start[0] = controller.timeAtX(scroll.offsetX)
-        start[1] = scroll.offsetY
-        event.consume()
-    }.onDrag { event ->
-        if (zoom.drag(event, controller, scroll, values = false)) {
-            event.consume()
-            refresh()
-            return@onDrag
-        }
-        if (!panning[0]) return@onDrag
-        scroll.scrollTo(
-            x = (controller.timeX(start[0]) - event.dragTotalX).coerceAtLeast(0f),
-            y = (start[1] - event.dragTotalY).coerceAtLeast(0f),
-        )
-        event.consume()
-        refresh()
-    }.onRelease {
-        zoom.end()
-        panning[0] = false
-    }
-}
-
 @Composable
 private fun TimelineLane(
     row: TimelineRow,
@@ -264,7 +198,6 @@ private fun TimelineLane(
     pxPerSec: Float,
     contentWidth: Float,
     visibleTimes: ClosedFloatingPointRange<Float>,
-    canvas: LaneCanvas,
     refresh: () -> Unit,
     onSegmentMenu: (UiEvent, TimelineSegment) -> Unit,
     onContextMenu: (UiEvent, ChannelCurve?, Float) -> Unit,
@@ -280,9 +213,7 @@ private fun TimelineLane(
     }
     Box(
         id = "lane-${row.id}",
-        modifier = Modifier.position(0.px, top.px).size(contentWidth.px, row.height.px).background(background)
-            .onPress { event -> canvas.onPress(event, row) }.onDrag { event -> canvas.onDrag(event, row) }
-            .onRelease { event -> canvas.onRelease(event, row) },
+        modifier = Modifier.position(0.px, top.px).size(contentWidth.px, row.height.px).background(background),
     ) {
         Box(
             modifier = Modifier.position(0.px, (row.height - 1f).px).size(contentWidth.px, 1.px)
@@ -524,6 +455,7 @@ internal fun TimelineContextMenu(
             return@list
         }
 
+        if (hasSelection) controller.keyMenuItems?.let { addAll(it()) }
         val curve = state.curve
         if (curve != null) {
             add(UiDropdownItem(TimelineLang.ADD_KEYFRAME.lang, mark = UiMenuParts.icon(PulseIcon)) {

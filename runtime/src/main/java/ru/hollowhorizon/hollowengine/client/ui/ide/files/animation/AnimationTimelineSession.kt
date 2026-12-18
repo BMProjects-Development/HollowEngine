@@ -24,7 +24,7 @@ internal sealed interface AnimationPick {
 }
 
 internal class AnimationTimelineSession(
-    private val document: HollowIdeAnimationDocument,
+    internal val document: HollowIdeAnimationDocument,
     selfIdProvider: () -> String? = { null },
     sceneRoot: () -> SceneObject?,
 ) {
@@ -71,7 +71,10 @@ internal class AnimationTimelineSession(
 
     val isRecording: Boolean get() = timeline.isRecording
 
+    internal val extraction = ClipExtraction(this, tracks::selectedChannels)
+
     init {
+        timeline.keyMenuItems = extraction::menu
         timeline.onChanged = {
             commit()
             listing.applyListing()
@@ -98,7 +101,7 @@ internal class AnimationTimelineSession(
             } ||
             previous.clips.map { it.target }.distinct() != asset.clips.map { it.target }.distinct() ||
             previous.clips.filter { it.weightCurve.isNotEmpty() } != asset.clips.filter { it.weightCurve.isNotEmpty() }
-        timeline.workAreaEnd = asset.duration.coerceAtLeast(MIN_DURATION)
+        timeline.workAreaEnd = asset.duration.takeIf { it > AnimationClipPlacement.DURATION_EPSILON } ?: MIN_DURATION
         if (rebuild) listing.reload(componentEntries())
         refreshSegments()
         builtFor = document.revision
@@ -144,15 +147,17 @@ internal class AnimationTimelineSession(
 
     fun addressFor(node: SceneObject, rootOverride: SceneObject? = currentSceneRoot()) = tracks.addressFor(node, rootOverride)
 
+    private fun sampled() = animation.channelView(time, client = true)
+
     private fun keyedSpec(key: AnimationComponentKey, base: Any): Any {
         timeline.observeKeys()
-        return ComponentFields.driveAll(base, animation.properties.filter(key::matches), time, 1f)
+        return ComponentFields.driveAll(base, sampled().properties.filter(key::matches), time, 1f)
     }
 
     fun shownSpec(key: AnimationComponentKey, base: Any): Any {
         if (!preview.hasComponent(key)) return keyedSpec(key, base)
         timeline.observeKeys()
-        val tracks = animation.properties.filter(key::matches)
+        val tracks = sampled().properties.filter(key::matches)
         return ComponentFields.driveAll(base, preview.properties(tracks, key), time, 1f)
     }
 
@@ -170,7 +175,7 @@ internal class AnimationTimelineSession(
     /** Keyed runtime enabled state of component [key] at the playhead, falling back to [baseEnabled]. */
     private fun keyedComponentEnabled(key: AnimationComponentKey, baseEnabled: Boolean): Boolean {
         timeline.observeKeys()
-        val track = animation.properties.firstOrNull {
+        val track = sampled().properties.firstOrNull {
             key.matches(it) && it.property == ComponentFields.ENABLED_PROPERTY
         } ?: return baseEnabled
         return ComponentFields.evaluateEnabled(track, timeline.currentTime, baseEnabled)
@@ -282,6 +287,9 @@ internal class AnimationTimelineSession(
     fun isBoneShown(address: SceneAddress, baseEnabled: Boolean = true): Boolean {
         timeline.observeKeys()
         preview.visibility(address)?.let { return it }
+        val frame = sampled()
+        if (frame !== animation) return frame.nodes.firstOrNull { it.targetAddress() == address && it.property == NodeTrackProperty.ENABLED }
+            ?.enabledAt(time) ?: baseEnabled
         val track = tracks.propertyOf(boneId(address, NodeTrackProperty.ENABLED))?.takeIf { it.isKeyed() }
             ?: return baseEnabled
         @Suppress("UNCHECKED_CAST") return (track as AnimProperty<Float>).valueAt(timeline.currentTime) >= 0.5f
@@ -420,6 +428,9 @@ internal class AnimationTimelineSession(
         timeline.observeKeys()
         val time = timeline.currentTime
         val rest = Vec3f(property.rest, property.rest, property.rest)
+        val frame = sampled()
+        if (frame !== animation) return frame.nodes.firstOrNull { it.targetAddress() == address && it.property == property }
+            ?.valueAt(time) ?: rest
         val track = tracks.propertyOf(boneId(address, property)) ?: return rest
         @Suppress("UNCHECKED_CAST") return (track as AnimProperty<Vec3f>).valueAt(time)
     }

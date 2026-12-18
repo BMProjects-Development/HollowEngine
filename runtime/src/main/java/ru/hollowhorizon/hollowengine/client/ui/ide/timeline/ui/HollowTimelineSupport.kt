@@ -85,36 +85,10 @@ internal fun timelineRows(
 ): List<TimelineRow> {
     val rows = mutableListOf<TimelineRow>()
     var y = TimelineRulerHeight
-    val query = controller.trackSearchQuery.trim()
+    val shown = TimelineTracks(controller, curveEditorOnly)
 
-    fun matchesText(text: String): Boolean = query.isEmpty() || text.contains(query, ignoreCase = true)
-
-    fun laneMatches(lane: SegmentLane, parentMatched: Boolean): Boolean =
-        lane.isPinned || parentMatched || matchesText(lane.nameState) || lane.segments.any { matchesText(it.label) }
-
-    fun propertyMatches(property: AnimProperty<*>, parentMatched: Boolean): Boolean =
-        property.isPinned || parentMatched || matchesText(property.nameState) || property.curves.any { matchesText("${property.nameState} ${it.name}") }
-
-    fun groupMatches(group: TrackGroup, parentMatched: Boolean): Boolean {
-        val selfMatched = parentMatched || group.isPinned || matchesText(group.nameState)
-        if (group.hasPinnedContent) return true
-        if (!group.hasListedContent) return false
-        if (query.isEmpty()) return true
-        return (group.isListed && selfMatched) || group.lanes.any {
-            it.isShown && laneMatches(
-                it,
-                selfMatched
-            )
-        } || group.properties.any {
-            (it.isListed || it.isPinned) && propertyMatches(
-                it,
-                selfMatched
-            )
-        } || group.children.any { groupMatches(it, selfMatched) }
-    }
-
-    fun appendLane(lane: SegmentLane, depth: Int, locked: Boolean, visible: Boolean, parentMatched: Boolean = false) {
-        if (curveEditorOnly || !lane.isShown || !laneMatches(lane, parentMatched)) return
+    fun appendLane(lane: SegmentLane, depth: Int, locked: Boolean, visible: Boolean) {
+        if (lane !in shown.lanes) return
         val height = lane.rowCount * TimelineSegmentRowHeight
         rows += TimelineRow(
             id = "timeline-lane-${System.identityHashCode(lane)}",
@@ -140,17 +114,10 @@ internal fun timelineRows(
         depth: Int,
         parentLocked: Boolean,
         parentVisible: Boolean,
-        parentMatched: Boolean = false,
-        parentPinned: Boolean = false,
     ) {
-        if (!group.hasListedContent || !groupMatches(group, parentMatched)) return
-        if (curveEditorOnly && group.allProperties().none { property ->
-                property.channels.any { it.supportsCurveEditor }
-            }) return
+        if (group !in shown.groups) return
         val locked = parentLocked || group.isLocked
         val visible = parentVisible && group.isVisible
-        val selfMatched = parentMatched || group.isPinned || matchesText(group.nameState)
-        val effectiveGroupPinned = parentPinned || group.isPinned
         rows += TimelineRow(
             id = "timeline-group-${System.identityHashCode(group)}",
             label = group.nameState,
@@ -168,19 +135,17 @@ internal fun timelineRows(
         if (group.isCollapsed) return
 
         group.lanes.sortedByDescending { it.isPinned }
-            .forEach { appendLane(it, depth + 1, locked, visible, selfMatched) }
+            .forEach { appendLane(it, depth + 1, locked, visible) }
         group.children.sortedByDescending { it.hasPinnedContent }.forEach {
-            appendGroup(it, depth + 1, locked, visible, selfMatched, effectiveGroupPinned)
+            appendGroup(it, depth + 1, locked, visible)
         }
         group.properties.sortedByDescending { it.isPinned }.forEach { property ->
-            if (!property.isListed && !property.isPinned && !effectiveGroupPinned) return@forEach
-            if (!propertyMatches(property, selfMatched)) return@forEach
-            if (curveEditorOnly && property.channels.none { it.supportsCurveEditor }) return@forEach
             val propertyVisible = visible && property.isVisible
             val propertyLocked = locked || property.isLocked
 
             val singleCurve = property.curves.singleOrNull()
             if (singleCurve != null) {
+                if (singleCurve !in shown.curves) return@forEach
                 rows += TimelineRow(
                     id = "timeline-property-${System.identityHashCode(property)}",
                     label = property.nameState,
@@ -201,11 +166,7 @@ internal fun timelineRows(
             }
 
             // A property of several channels has no row of its own: each channel is a track named after both.
-            property.curves.filter {
-                (it.isListed || property.isPinned || effectiveGroupPinned) && (!curveEditorOnly || it.spec.supportsCurveEditor) && (property.isPinned || selfMatched || matchesText(
-                    property.nameState
-                ) || matchesText("${property.nameState} ${it.name}"))
-            }.forEach { curve ->
+            property.curves.filter { it in shown.curves }.forEach { curve ->
                 rows += TimelineRow(
                     id = "timeline-channel-${System.identityHashCode(curve)}",
                     label = "${property.nameState} ${curve.name}",
@@ -409,12 +370,8 @@ private const val PlayheadMagnetPixels = 6f
 internal fun TimelineController.snapPlayhead(time: Float, pxPerSec: Float): Float {
     if (TimelineSnap.isFree) return time
     val reach = PlayheadMagnetPixels / pxPerSec
-    val keys = allProperties().filter { it.isListed }
-        .flatMap { property -> property.curves.flatMap { curve -> curve.keyframes.map { it.time } } }
-    val lanes = lanes.filter { it.isShown } + groups.flatMap(::listedLanes)
-    val edges = lanes.flatMap { lane -> lane.segments.flatMap { listOf(it.start, it.end) } }
+    val shown = TimelineTracks(this)
+    val keys = shown.curves.flatMap { curve -> curve.keyframes.map { it.time } }
+    val edges = shown.lanes.flatMap { lane -> lane.segments.flatMap { listOf(it.start, it.end) } }
     return (keys + edges).minByOrNull { abs(it - time) }?.takeIf { abs(it - time) <= reach } ?: time
 }
-
-private fun listedLanes(group: TrackGroup): List<SegmentLane> =
-    group.lanes.filter { it.isShown } + group.children.flatMap(::listedLanes)

@@ -46,6 +46,7 @@ internal class HollowIdePrefabDocument(
     private var reloadingBase = false
     private var batchDepth = 0
     private var editorState: Any? = null
+    internal val existingEditorState: Any? get() = editorState
 
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> editorState(create: () -> T): T = (editorState as? T) ?: create().also { editorState = it }

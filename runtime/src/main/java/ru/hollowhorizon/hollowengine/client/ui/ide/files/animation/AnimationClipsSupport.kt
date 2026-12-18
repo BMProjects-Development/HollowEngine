@@ -263,6 +263,12 @@ internal fun clipInspectorTarget(
                     clips.editClip(clipId) { it.copy(blendMode = mode) }
                 }
 
+                if (placement.blendMode == LayerBlendMode.Override && placement.target == null &&
+                    placement.mask.includes.isEmpty() && placement.mask.excludes.isEmpty()) {
+                    ToggleRow(animationText("channel_override"), placement.channelOverride) { enabled ->
+                        clips.editClip(clipId) { it.copy(channelOverride = enabled) }
+                    }
+                }
                 NumberRow(
                     animationText("clip_row"),
                     placement.row.toFloat(),
