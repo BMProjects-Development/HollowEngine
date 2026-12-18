@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.timeline
 
+import ru.hollowhorizon.hollowengine.common.animation.DiscreteValue
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 
@@ -10,12 +11,14 @@ internal data class KeyframeState(
     val handleMode: HandleMode,
     val incoming: KeyTangent,
     val outgoing: KeyTangent,
+    val discrete: DiscreteValue?,
 ) {
-    fun toKeyframe() = Keyframe(time, value, interpolation, handleMode, incoming, outgoing)
+    fun toKeyframe() = Keyframe(time, value, interpolation, handleMode, incoming, outgoing, discrete)
 
     fun applyTo(keyframe: Keyframe) {
         keyframe.time = time
         keyframe.value = value
+        keyframe.discrete = discrete
         keyframe.interpolation = interpolation
         keyframe.handleMode = handleMode
         keyframe.incoming = incoming
@@ -30,6 +33,7 @@ internal data class KeyframeState(
             handleMode = keyframe.handleMode,
             incoming = keyframe.incoming,
             outgoing = keyframe.outgoing,
+            discrete = keyframe.discrete,
         )
     }
 }
@@ -56,7 +60,7 @@ internal data class PropertyState(
 
 internal data class PropertySnapshot(
     val property: AnimProperty<*>,
-    val type: PropertyType<*>,
+    val type: TimelineValueType<*>,
     val state: PropertyState,
     val curves: List<ChannelCurve>,
     val keys: List<List<KeyframeState>>,

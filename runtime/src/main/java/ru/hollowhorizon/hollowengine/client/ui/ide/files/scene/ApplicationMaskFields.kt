@@ -44,7 +44,7 @@ internal fun ApplicationMaskFields(
         }
         is Input.Image -> {
             TextureSourceField(state, node, "mask-$id", surfaceText("texture"), input.source,
-                extensions = VfxTextureExtensions) { set(mask.copy(input = input.copy(source = it))) }
+                extensions = VfxTextureExtensions, field = "mask.input.source") { set(mask.copy(input = input.copy(source = it))) }
             var channels by remember(id) { mutableStateOf(false) }
             fun label(channel: MaskChannel) = surfaceText("mask_${channel.name.lowercase()}")
             UiDropdown("mask-channel-$id", label(input.channel), channels, { channels = it }, MaskChannel.entries.map { channel ->

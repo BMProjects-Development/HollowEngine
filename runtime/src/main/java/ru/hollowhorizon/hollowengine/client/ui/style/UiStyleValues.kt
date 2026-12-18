@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.common.animation.ClipClock
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.ui.scene.TextureSource
 import kotlin.math.PI
 
@@ -225,7 +226,7 @@ sealed interface UiFilterEffect : SchemaCopyable {
     @Serializable
     @SchemaType
     data class Shader(
-        val name: String,
+        @EditorNotAnimated val name: String,
         val arguments: Map<String, Float> = emptyMap(),
         val vectors: Map<String, List<Float>> = emptyMap(),
         val textures: Map<String, String> = emptyMap(),

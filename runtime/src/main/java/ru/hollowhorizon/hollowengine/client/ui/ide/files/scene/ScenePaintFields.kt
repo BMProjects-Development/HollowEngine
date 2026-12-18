@@ -47,7 +47,7 @@ internal fun PaintFields(state: SceneEditorState, node: SceneObject, id: UUID, s
         null, UiPaint.None -> Unit
         is UiPaint.Color -> ColorSwatch("fill-$id", surfaceText("color"), paint.color) { set(it?.let(UiPaint::Color)) }
         is UiPaint.Image -> TextureSourceField(state, node, "fill-$id", surfaceText("texture"),
-            paint.provider ?: TextureSource.Asset(paint.source), extensions = uiImageExtensions) {
+            paint.provider ?: TextureSource.Asset(paint.source), extensions = uiImageExtensions, field = "background") {
             set(UiPaint.Image((it as? TextureSource.Asset)?.location.orEmpty(), it as? TextureSource.Output))
         }
         is UiPaint.Shader -> MaterialFields(state, node, id, paint.material, "background.material") {

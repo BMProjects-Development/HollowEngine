@@ -110,7 +110,7 @@ class CutsceneEditorSession {
 
     private fun <T> T.decomposedBy(property: AnimProperty<T>): List<Float> {
         val values = FloatArray(property.channels.size)
-        property.type.decompose(this, values)
+        property.numericType.decompose(this, values)
         return values.toList()
     }
 

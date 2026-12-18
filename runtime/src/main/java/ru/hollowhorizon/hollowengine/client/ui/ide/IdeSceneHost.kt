@@ -145,6 +145,24 @@ internal fun SceneHeaderActions() {
     }
 }
 
+/** Search expands matching paths independently of the hierarchy's regular expansion state. */
+internal fun List<UiTreeItem<Any?>>.collapseSearchBranches(collapsed: Set<String>): List<UiTreeItem<Any?>> {
+    if (collapsed.isEmpty()) return this
+    return buildList {
+        var hiddenBelow = Int.MAX_VALUE
+        for (row in this@collapseSearchBranches) {
+            if (row.depth > hiddenBelow) continue
+            if (row.hasChildren && row.id in collapsed) {
+                hiddenBelow = row.depth
+                add(row.copy(expanded = false))
+            } else {
+                hiddenBelow = Int.MAX_VALUE
+                add(row)
+            }
+        }
+    }
+}
+
 /** An item of a scene tree being dragged: which hierarchy it came from, so another cannot take it. */
 private data class SceneDrag(val scene: String, val item: String)
 
@@ -180,7 +198,13 @@ internal fun SceneTreePanel(target: SceneTarget?, onFilterOpened: (String) -> Un
         val search = target.search
         val filter = SceneFilters.of(target.id)
         val query = filter.query.trim()
-        val items = if (search != null && query.isNotEmpty()) search(query) else target.items
+        val matches = if (query.isNotEmpty()) search?.invoke(query) else null
+        val collapsed = remember(target.id, query) { mutableStateMapOf<String, Unit>() }
+        val items = matches?.collapseSearchBranches(collapsed.keys) ?: target.items
+        fun toggle(id: String) {
+            if (matches == null) target.onToggle(id)
+            else if (collapsed.remove(id) == null) collapsed[id] = Unit
+        }
         val empty = target.items.isEmpty()
 
         Box(modifier = Modifier.size(100.percent, 0.px).grow(1f)) {
@@ -190,7 +214,7 @@ internal fun SceneTreePanel(target: SceneTarget?, onFilterOpened: (String) -> Un
                 filterState = filter.takeIf { search != null },
                 filterPlaceholder = "hollowengine.message.filter".lang,
                 onFilterOpened = onFilterOpened,
-                onToggle = { item -> target.onToggle(item.id) },
+                onToggle = { item -> toggle(item.id) },
                 onSelect = { item, event ->
                     if (event.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
                         if (!item.selected) target.onSelect(item.id)
@@ -205,7 +229,7 @@ internal fun SceneTreePanel(target: SceneTarget?, onFilterOpened: (String) -> Un
                         if (lastClickId == item.id && now - lastClickAt <= SceneDoubleClickMillis) {
                             lastClickId = ""
                             lastClickAt = 0L
-                            target.onToggle(item.id)
+                            toggle(item.id)
                         } else {
                             lastClickId = item.id
                             lastClickAt = now

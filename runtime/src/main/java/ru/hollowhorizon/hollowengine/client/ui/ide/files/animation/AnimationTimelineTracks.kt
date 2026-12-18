@@ -61,6 +61,7 @@ internal class AnimationTimelineTracks(
     private val attachments: AnimationAttachments,
 ) {
     private val animation get() = document.animation
+    private val valueTypes = mutableMapOf<String, String>()
     private val properties = linkedMapOf<String, AnimProperty<*>>()
     private val bones = linkedMapOf<Pair<SceneAddress, NodeTrackProperty>, AnimProperty<*>>()
     val fieldTargets = linkedMapOf<String, Pair<AnimationComponentKey, String>>()
@@ -82,6 +83,7 @@ internal class AnimationTimelineTracks(
         boneGroups.clear()
         fieldTargets.clear()
         properties.clear()
+        valueTypes.clear()
         bones.clear()
         specs.clear()
 
@@ -92,10 +94,31 @@ internal class AnimationTimelineTracks(
             val group = group(componentGroupPath(key, entry.spec), componentKey(key))
             if (entry.owned) group.lanes += attachments.windowLane(key)
             val stored = byComponent[key].orEmpty().associateBy { ComponentFields.fieldName(entry.spec, it.property) }
-            fun add(name: String, property: AnimProperty<*>) {
+            fun add(name: String, property: AnimProperty<*>, field: ComponentFields.Field? = null) {
+                val track = stored[name]
+                val type = field?.type
+                if (track != null && track.valueType.isNotEmpty() && track.valueType != type?.id) return
+                val steps = when (type) {
+                    is DiscreteType<*> -> {
+                        if (!track?.curves.isNullOrEmpty()) return
+                        track?.discrete.orEmpty().map { key ->
+                            key.copy(value = key.value.boundTo(type, field.schema, field.current) ?: return)
+                        }
+                    }
+                    else -> {
+                        if (!track?.discrete.isNullOrEmpty()) return
+                        null
+                    }
+                }
+                valueTypes[property.id] = type?.id.orEmpty()
                 fieldTargets[property.id] = key to name
                 group.properties += property
-                fill(property, stored[name]?.curves)
+                if (steps == null) return fill(property, track?.curves)
+                properties[property.id] = property
+                val curve = property.curves.single()
+                curve.isVisible = track?.discreteVisible ?: true
+                val keys = steps.associateBy { it.time }
+                curve.keyframes.addAll(keys.values.sortedBy { it.time }.map { Keyframe(it.time, it.value) })
             }
             val enabled = ComponentFields.ENABLED_PROPERTY
             add(enabled, AnimProperty(
@@ -103,7 +126,7 @@ internal class AnimationTimelineTracks(
                 TogglePropertyType, entry.enabled.channel(),
             ))
             for (field in ComponentFields.animatable(entry.spec)) {
-                add(field.name, buildProperty(fieldId(key, field.name), field))
+                add(field.name, buildProperty(key, fieldId(key, field.name), field), field)
             }
         }
 
@@ -203,12 +226,11 @@ internal class AnimationTimelineTracks(
                 }
                 val bound = fields.remove(key to ComponentFields.fieldName(spec, track.property))
                 if (bound == null) add(track)
-                else bound.stored(track.curves)?.let { add(track.copy(curves = it)) }
+                else bound.storedField(track)?.let(::add)
             }
             for ((target, bound) in fields) {
-                val curves = bound.stored() ?: continue
                 val (key, field) = target
-                add(PropertyAnimationTrack(sceneTargetOf(key.path), key.id, field, curves))
+                bound.storedField(PropertyAnimationTrack(sceneTargetOf(key.path), key.id, field))?.let(::add)
             }
         }
         val pending = bones.toMutableMap()
@@ -247,9 +269,14 @@ internal class AnimationTimelineTracks(
         return addressFor(PrefabOpEditor.relativePath(root, node), fallbackName)
     }
 
-    private fun buildProperty(propertyId: String, field: ComponentFields.Field): AnimProperty<*> {
+    private fun buildProperty(key: AnimationComponentKey, propertyId: String, field: ComponentFields.Field): AnimProperty<*> {
         val values = field.values
         return when (field.kind) {
+            ComponentFields.Kind.DISCRETE -> AnimProperty(
+                propertyId, field.name, DiscretePropertyType(field.name) { value, set ->
+                    DiscreteKeyEditor(propertyId, field, clips.currentSceneRoot(), key.path, value, set)
+                }, checkNotNull(field.discrete),
+            )
             ComponentFields.Kind.TOGGLE -> AnimProperty(propertyId, field.name, TogglePropertyType, values[0])
             ComponentFields.Kind.NUMBER -> AnimProperty(
                 propertyId,
@@ -283,6 +310,18 @@ internal class AnimationTimelineTracks(
             stored.keys.forEach { key -> curve.keyframes.add(key.toEditor()) }
             curve.sort()
         }
+    }
+
+    private fun AnimProperty<*>.storedField(track: PropertyAnimationTrack): PropertyAnimationTrack? {
+        val typeId = valueTypes.getValue(id)
+        if (type !is DiscretePropertyType) return stored(track.curves)?.let { track.copy(curves = it, valueType = typeId) }
+        val curve = curves.single()
+        if (curve.keyframes.isEmpty()) return null
+        return track.copy(
+            discrete = curve.keyframes.map { DiscreteKey(it.time, checkNotNull(it.discrete)) },
+            discreteVisible = curve.isVisible,
+            valueType = typeId,
+        )
     }
 
     private fun AnimProperty<*>.stored(original: List<TrackCurve> = emptyList()): List<TrackCurve>? {

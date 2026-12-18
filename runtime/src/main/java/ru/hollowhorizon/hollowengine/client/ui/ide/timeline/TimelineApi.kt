@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.timeline
 
+import ru.hollowhorizon.hollowengine.common.animation.DiscreteValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,7 +56,7 @@ internal val ChannelSpec.isToggle: Boolean
     get() = sampling == ChannelSampling.DISCRETE && valueOptions.size == 2 &&
         valueOptions.any { it.value == 0f } && valueOptions.any { it.value == 1f }
 
-/** A scalar keyframe on one channel curve. */
+/** Typed keys use [discrete] instead of the scalar value. */
 class Keyframe(
     var time: Float,
     var value: Float,
@@ -63,7 +64,10 @@ class Keyframe(
     var handleMode: HandleMode = HandleMode.AUTO,
     var incoming: KeyTangent = KeyTangent.ZERO,
     var outgoing: KeyTangent = KeyTangent.ZERO,
+    var discrete: DiscreteValue? = null,
 ) {
+    constructor(time: Float, value: DiscreteValue) : this(time, 0f, CurveInterpolation.CONSTANT, discrete = value)
+
     fun tangent(side: TangentSide): KeyTangent = when (side) {
         TangentSide.INCOMING -> incoming
         TangentSide.OUTGOING -> outgoing
@@ -76,7 +80,7 @@ class Keyframe(
         }
     }
 
-    fun copy(time: Float = this.time) = Keyframe(time, value, interpolation, handleMode, incoming, outgoing)
+    fun copy(time: Float = this.time) = Keyframe(time, value, interpolation, handleMode, incoming, outgoing, discrete)
 }
 
 /** A handle of a key picked in the graph on its own. */
@@ -87,9 +91,7 @@ enum class TangentSide {
     INCOMING, OUTGOING,
 }
 
-/**
- * One scalar component of a property, with the curve, that graph editor draws.
- */
+/** One timeline lane. Only continuous scalar channels can be drawn in the curve editor. */
 class ChannelCurve(val spec: ChannelSpec) {
     val keyframes = mutableStateListOf<Keyframe>()
     var isVisible by mutableStateOf(true)
@@ -218,7 +220,7 @@ data class ChannelBounds(val minimum: Float? = null, val maximum: Float? = null)
 class AnimProperty<T>(
     val id: String,
     name: String,
-    type: PropertyType<T>,
+    type: TimelineValueType<T>,
     val defaultValue: T,
     val apply: ((T) -> Unit)? = null,
 ) {
@@ -235,13 +237,14 @@ class AnimProperty<T>(
     /** Whether the author pinned this property so it stays visible regardless of selection, scope, or search filters. */
     var isPinned by mutableStateOf(false)
 
-    var type: PropertyType<T> by mutableStateOf(type)
+    var type: TimelineValueType<T> by mutableStateOf(type)
         private set
 
     var curves: List<ChannelCurve> = type.channels.map { ChannelCurve(it) }
         private set
 
     val channels: List<ChannelSpec> get() = type.channels
+    val numericType: PropertyType<T> get() = requireNotNull(type as? PropertyType<T>) { "No numeric channels on $id" }
 
     val keyframes: List<Keyframe> get() = curves.flatMap { it.keyframes }
 
@@ -251,7 +254,7 @@ class AnimProperty<T>(
             return
         }
 
-        val resampled = resample(type, next)
+        val resampled = resample(numericType, next)
         type = next
         curves = next.channels.mapIndexed { channel, spec ->
             ChannelCurve(spec).also { curve -> curve.keyframes.addAll(resampled[channel]) }
@@ -259,8 +262,8 @@ class AnimProperty<T>(
     }
 
     @Suppress("UNCHECKED_CAST")
-    internal fun restoreState(type: PropertyType<*>, curves: List<ChannelCurve>) {
-        this.type = type as PropertyType<T>
+    internal fun restoreState(type: TimelineValueType<*>, curves: List<ChannelCurve>) {
+        this.type = type as TimelineValueType<T>
         this.curves = curves
     }
 
@@ -299,20 +302,7 @@ class AnimProperty<T>(
 
     fun bounds(channel: Int): ChannelBounds = type.bounds(channel)
 
-    fun valueAt(time: Float): T {
-        val size = type.channels.size
-        val values = FloatArray(size)
-        type.decompose(defaultValue, values)
-        for (channel in 0 until size) {
-            val curve = curves.getOrNull(channel)?.takeIf { it.isVisible } ?: continue
-            val base = values[channel]
-            val sampled = curve.valueAt(time, base)
-            values[channel] = type.bounds(channel).clamp(
-                if (curve.spec.sampling == ChannelSampling.DISCRETE) curve.spec.normalize(sampled) else sampled
-            )
-        }
-        return type.compose(values)
-    }
+    fun valueAt(time: Float): T = type.sample(curves, time, defaultValue)
 
     fun update(time: Float) {
         apply?.invoke(valueAt(time))
@@ -322,11 +312,28 @@ class AnimProperty<T>(
         curves.firstOrNull { curve -> curve.keyframes.any { it === keyframe } }
 }
 
-interface PropertyType<T> {
+interface TimelineValueType<T> {
     val id: String
     val channels: List<ChannelSpec>
-
     fun bounds(channel: Int): ChannelBounds = ChannelBounds.Unbounded
+    fun sample(curves: List<ChannelCurve>, time: Float, defaultValue: T): T
+}
+
+interface PropertyType<T> : TimelineValueType<T> {
+    override fun sample(curves: List<ChannelCurve>, time: Float, defaultValue: T): T {
+        val size = channels.size
+        val values = FloatArray(size)
+        decompose(defaultValue, values)
+        for (channel in 0 until size) {
+            val curve = curves.getOrNull(channel)?.takeIf { it.isVisible } ?: continue
+            val base = values[channel]
+            val sampled = curve.valueAt(time, base)
+            values[channel] = bounds(channel).clamp(
+                if (curve.spec.sampling == ChannelSampling.DISCRETE) curve.spec.normalize(sampled) else sampled
+            )
+        }
+        return compose(values)
+    }
 
     val isChannelSpaceLinear: Boolean get() = true
 

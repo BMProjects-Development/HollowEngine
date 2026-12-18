@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.timeline
 
+import androidx.compose.runtime.Composable
+import ru.hollowhorizon.hollowengine.common.animation.DiscreteValue
 import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 import ru.hollowhorizon.hollowengine.common.animation.CurveKey
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -129,6 +131,20 @@ fun AnimProperty<*>.setRotationMode(mode: RotationMode) {
 }
 
 /** On or off, held between keys; the editor draws it as a step curve and never interpolates it. */
+internal class DiscretePropertyType(
+    name: String,
+    val editor: @Composable (DiscreteValue, (DiscreteValue) -> Unit) -> Unit,
+) : TimelineValueType<DiscreteValue> {
+    override val id = "discrete"
+    override val channels = listOf(ChannelSpec(name, ChannelColors.SCALAR, sampling = ChannelSampling.DISCRETE))
+
+    override fun sample(curves: List<ChannelCurve>, time: Float, defaultValue: DiscreteValue): DiscreteValue {
+        val curve = curves.single()
+        if (!curve.isVisible) return defaultValue
+        return curve.keyframes.lastOrNull { it.time <= time }?.discrete ?: defaultValue
+    }
+}
+
 internal object TogglePropertyType : PropertyType<Float> {
     override val id = "toggle"
 

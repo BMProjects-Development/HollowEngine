@@ -368,7 +368,7 @@ internal class SceneAnimationHost(
         val shown = inspectorSpec(node, componentId, beforeSpec)
         val changed = ComponentFields.changed(shown, afterSpec)
         if (changed.isEmpty()) return SpecRecordResult.HandledByAnimation
-        val animatable = ComponentFields.animatable(beforeSpec).mapTo(HashSet()) { it.name }
+        val animatable = ComponentFields.keyableChanges(beforeSpec, afterSpec)
         val (animChanges, staticChanges) = changed.partition { it in animatable }
         if (animChanges.isEmpty() && shown === beforeSpec) return SpecRecordResult.ApplyToPrefab(afterSpec)
 

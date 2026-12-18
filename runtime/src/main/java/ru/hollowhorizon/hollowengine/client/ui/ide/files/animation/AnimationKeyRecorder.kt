@@ -30,7 +30,16 @@ internal class AnimationKeyRecorder(
         return true
     }
 
-    fun toggle(id: String, values: FloatArray?): Boolean {
+    fun record(id: String, value: DiscreteValue): Boolean {
+        val track = tracks.propertyOf(id) ?: return false
+        if (!timeline.isRecording || timeline.isLocked(track)) return false
+        if ((track.defaultValue as? DiscreteValue)?.accepts(value) != true) return false
+        listing.pin(id)
+        timeline.recordDiscrete(track, value)
+        return true
+    }
+
+    fun toggle(id: String, values: FloatArray?, discrete: DiscreteValue? = null): Boolean {
         val property = tracks.propertyOf(id) ?: return false
         if (timeline.isLocked(property)) return false
         if (property.isKeyed()) {
@@ -39,19 +48,19 @@ internal class AnimationKeyRecorder(
             timeline.edit(TimelineEdits.DELETE_KEYS) { property.curves.forEach { it.keyframes.clear() } }
         } else {
             listing.pin(id)
-            timeline.addKeyframes(property, timeline.currentTime, values)
+            timeline.addKeyframes(property, timeline.currentTime, values, discrete)
         }
         return true
     }
 
-    fun keyPicked(keys: List<Pair<AnimProperty<*>, FloatArray?>>) {
+    fun keyPicked(keys: List<Pair<AnimProperty<*>, FloatArray?>>, steps: Map<String, DiscreteValue>) {
         val editable = keys.filterNot { timeline.isLocked(it.first) }
         if (editable.isEmpty()) return
         timeline.edit(TimelineEdits.ADD_KEY) {
             val added = editable.flatMap { (property, values) ->
                 listing.pin(property.id)
                 tracks.fieldTargets[property.id]?.let { (key, field) -> preview.releaseField(key, field) }
-                timeline.insertKeys(property, timeline.currentTime, values)
+                timeline.insertKeys(property, timeline.currentTime, values, steps[property.id])
             }
             timeline.select(added, additive = false)
         }
