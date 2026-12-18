@@ -12,9 +12,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.vfxText
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
-import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
@@ -29,46 +27,27 @@ internal const val SceneRootId = "scene-root"
  */
 internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): SceneTarget {
     val document = state.prefabDocument
-    val nodesByKey = HashMap<String, SceneObject>()
-    val addressesByKey = HashMap<String, SceneAddress>()
-    val componentsByKey = HashMap<String, Pair<SceneObject, UUID>>()
-    val items = buildList {
-        val rootIcon = if (state.isVfxFile) VfxIcons.EFFECT else WorldObjectParts.nodeIcon(document.root)
-        val rootSelected = !state.selectionCleared && state.selectedAddress == null || state.selectedAddress == document.root.address && document.root.isUiNode()
-        val hasRootChildren = hasVisibleTreeChildren(document.root, isRoot = true)
-        add(
-            UiTreeItem(
-                id = SceneRootId,
-                label = title,
-                depth = 0,
-                payload = null,
-                icon = rootIcon,
-                hasChildren = hasRootChildren,
-                expanded = state.rootExpanded,
-                selected = rootSelected,
-            ),
-        )
-        if (state.rootExpanded) {
-            appendTreeNode(document.root, isRoot = true, depth = 1, state, nodesByKey, addressesByKey, componentsByKey)
-        }
-    }
+    val visible = SceneTreeRows(state, title)
+    val full = lazy { SceneTreeRows(state, title, expandAll = true) }
+    fun rows() = if (full.isInitialized()) full.value else visible
 
     return SceneTarget(
-        id = "scene-${document.root.address}",
+        id = "scene-${state.assetPath.ifBlank { document.root.address.toString() }}",
         readOnly = document.readOnly,
         history = document.history,
-        items = items,
+        items = visible.items,
+        search = { query -> if (query.isBlank()) visible.items else full.value.search(query.trim()) },
         onSelect = { id ->
             when (id) {
                 null -> state.clearSelection()
                 SceneRootId -> state.selectNode(null)
                 else -> {
-                    val comp = componentsByKey[id]
+                    val comp = rows().components[id]
                     if (comp != null) {
                         val (owner, compId) = comp
                         state.selectComponent(owner.address, compId)
                     } else {
-                        nodesByKey[id]?.let { state.selectNode(it.address) }
+                        rows().nodes[id]?.let { state.selectNode(it.address) }
                     }
                 }
             }
@@ -76,42 +55,42 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
         onToggle = { id ->
             when {
                 id == SceneRootId -> state.rootExpanded = !state.rootExpanded
-                id in nodesByKey -> if (!state.expanded.add(id)) state.expanded.remove(id)
+                id in rows().nodes -> if (!state.expanded.add(id)) state.expanded.remove(id)
             }
         },
         menu = { id ->
             when (id) {
                 null, SceneRootId -> nodeMenu(state, document.root)
                 else -> {
-                    val comp = componentsByKey[id]
+                    val comp = rows().components[id]
                     if (comp != null) componentMenu(state, comp.first, comp.second)
-                    else nodesByKey[id]?.let { nodeMenu(state, it) }.orEmpty()
+                    else rows().nodes[id]?.let { nodeMenu(state, it) }.orEmpty()
                 }
             }
         },
         onKey = { input -> handleKey(state, input.key, input.modifiers, input.repeat) },
         onMove = { dragged, destination ->
-            val draggedNode = nodesByKey[dragged] ?: return@SceneTarget false
+            val draggedNode = rows().nodes[dragged] ?: return@SceneTarget false
             val targetNode =
-                if (destination == SceneRootId) document.root else nodesByKey[destination] ?: return@SceneTarget false
+                if (destination == SceneRootId) document.root else rows().nodes[destination] ?: return@SceneTarget false
             moveNode(state, draggedNode, targetNode)
         },
         canMove = { dragged, destination ->
-            val draggedNode = nodesByKey[dragged] ?: return@SceneTarget false
+            val draggedNode = rows().nodes[dragged] ?: return@SceneTarget false
             val targetNode =
-                if (destination == SceneRootId) document.root else nodesByKey[destination] ?: return@SceneTarget false
+                if (destination == SceneRootId) document.root else rows().nodes[destination] ?: return@SceneTarget false
             canMoveNode(draggedNode, targetNode)
         },
         canDropAsset = { id, file ->
-            val target = if (id == SceneRootId) document.root else nodesByKey[id] ?: return@SceneTarget false
+            val target = if (id == SceneRootId) document.root else rows().nodes[id] ?: return@SceneTarget false
             canDropSceneAsset(target, file)
         },
         onAssetDrop = { id, file ->
-            val target = if (id == SceneRootId) document.root else nodesByKey[id] ?: return@SceneTarget false
+            val target = if (id == SceneRootId) document.root else rows().nodes[id] ?: return@SceneTarget false
             dropAsset(state, target, file)
         },
         rowTail = { item ->
-            val address = addressesByKey[item.id] ?: return@SceneTarget
+            val address = (item.payload as? SceneObject)?.takeUnless { it.isRemoved }?.address ?: return@SceneTarget
             val visible = state.nodeEnabled(address)
             SceneNodeEyeButton("scene-eye-${item.id}", visible) {
                 state.setNodeEnabled(address, !visible)
@@ -124,71 +103,6 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
             } else addNodeItems(state, selected)
         },
     )
-}
-
-internal fun visibleTreeComponents(node: SceneObject, isRoot: Boolean): List<Map.Entry<UUID, Any>> {
-    val settingsId = if (isRoot) null else VfxBranch.settingsBinding(node)
-    val vfxMeshId = if (settingsId == null) null else VfxBranch.renderedMeshBinding(node)
-    val inline = node.isUiNode()
-    return node.components.entries.filterNot { (id, value) ->
-        inline && value.isUiComponent() || value is ModelArmature || id == settingsId || id == vfxMeshId ||
-            ComponentRegistry.ofOrNull(value::class)?.codec?.descriptor?.let(ComponentLabels::isHidden) == true
-    }
-}
-
-private fun hasVisibleTreeChildren(node: SceneObject, isRoot: Boolean): Boolean =
-    visibleTreeComponents(node, isRoot).isNotEmpty() || node.children.isNotEmpty()
-
-private fun MutableList<UiTreeItem<Any?>>.appendTreeNode(
-    node: SceneObject,
-    isRoot: Boolean,
-    depth: Int,
-    state: SceneEditorState,
-    nodesByKey: MutableMap<String, SceneObject>,
-    addressesByKey: MutableMap<String, SceneAddress>,
-    componentsByKey: MutableMap<String, Pair<SceneObject, UUID>>,
-) {
-    val nodeKey = if (isRoot) SceneRootId else node.address.keyString()
-    for ((componentId, value) in visibleTreeComponents(node, isRoot)) {
-        val compKey = "$nodeKey/$componentId"
-        componentsByKey[compKey] = node to componentId
-        val selected =
-            state.selectedComponent == componentId && (if (isRoot) state.selectedAddress == null || state.selectedAddress == node.address else state.selectedAddress == node.address)
-        add(
-            UiTreeItem(
-                id = compKey,
-                label = componentLabel(value),
-                depth = depth,
-                payload = null,
-                icon = componentIcon(value),
-                selected = selected,
-            ),
-        )
-    }
-    for (child in node.children) {
-        val childAddress = child.address
-        val childKey = childAddress.keyString()
-        nodesByKey[childKey] = child
-        addressesByKey[childKey] = childAddress
-        val open = childKey in state.expanded
-        val visible = state.nodeEnabled(childAddress)
-        val icon = child.componentOfType<UiWidget>(true)?.let(::componentIcon)
-            ?: VfxBranch.settings(child)?.let(::componentIcon) ?: WorldObjectParts.nodeIcon(child)
-        add(
-            UiTreeItem(
-                id = childKey,
-                label = WorldObjectParts.nodeLabel(child),
-                depth = depth,
-                payload = child,
-                icon = icon,
-                hasChildren = hasVisibleTreeChildren(child, isRoot = false),
-                expanded = open,
-                selected = (state.selectedComponent == null || state.selectedComponent?.let(child::component)?.isUiComponent() == true) && state.selectedAddress == childAddress,
-                tags = if (visible) emptyList() else listOf("scene-node-hidden"),
-            ),
-        )
-        if (open) appendTreeNode(child, isRoot = false, depth + 1, state, nodesByKey, addressesByKey, componentsByKey)
-    }
 }
 
 private fun componentMenu(state: SceneEditorState, owner: SceneObject, componentId: UUID): List<UiDropdownItem> =

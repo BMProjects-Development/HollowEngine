@@ -91,14 +91,7 @@ internal fun ComponentEditors.registerSurfaceEditors() {
         Details("camera") { Fields(only = camera) }
     }
     register(UiImage::class) {
-        TextureSourceField(state, node, "texture-$id", surfaceText("texture"),
-            current.provider ?: TextureSource.Asset(current.texture), current.refAddress("surface"), uiImageExtensions) { source ->
-            change(current.edited {
-                provider = source as? TextureSource.Output
-                texture = (source as? TextureSource.Asset)?.location.orEmpty()
-                setRefAddress("surface", null)
-            })
-        }
+        ImageSourceField(state.root, node, id, current) { change(it) }
         Fields(exclude = setOf("texture", "slice", "surface", "provider"))
         if (current.fit.isSliced && !current.texture.endsWith(".svg", true)) SliceFields(state, node, id, current)
     }

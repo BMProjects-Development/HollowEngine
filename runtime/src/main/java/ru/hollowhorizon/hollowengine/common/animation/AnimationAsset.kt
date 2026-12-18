@@ -40,7 +40,10 @@ class AnimationMoment(
     val time: Float,
     val weight: Float,
     val scopePath: List<String> = emptyList(),
-)
+) {
+    internal var contributions: List<ClipContribution> = emptyList()
+    internal var additive = false
+}
 
 /**
  * One authored `.anim` file laid out on a timeline: nested NLA [clips], node/bone transform and morph tracks,
@@ -158,15 +161,30 @@ data class NodeAnimationTrack(
 
 /**
  * One field of one component an animation drives: found by [target] (`null` = root) and [componentId].
- * [property] names the field as the component is stored; one curve per number in it.
+ * [property] names the field as the component is stored; use either numeric curves or typed steps.
  */
-@Serializable
+@Serializable(with = PropertyTrackSerializer::class)
 data class PropertyAnimationTrack(
     override val target: SceneAddress? = null,
     val componentId: @Serializable(ForUuid::class) UUID? = null,
     val property: String,
     val curves: List<TrackCurve> = emptyList(),
-) : AnimationTarget
+    val discrete: List<DiscreteKey> = emptyList(),
+    val discreteVisible: Boolean = true,
+    val valueType: String = discrete.firstOrNull()?.value?.typeId.orEmpty(),
+) : AnimationTarget {
+    init {
+        require(discrete.all { it.value.typeId == valueType }) { "Mixed value types for $property" }
+        require(curves.isEmpty() || discrete.isEmpty()) { "Mixed channel types for $property" }
+    }
+
+    fun discreteAt(time: Float): DiscreteValue? {
+        if (!discreteVisible) return null
+        var latest: DiscreteKey? = null
+        for (key in discrete) if (key.time <= time && (latest == null || key.time >= latest.time)) latest = key
+        return latest?.value
+    }
+}
 
 object AnimationFormat {
     fun read(bytes: ByteArray): AnimationAsset {

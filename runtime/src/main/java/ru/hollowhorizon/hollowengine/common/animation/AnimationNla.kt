@@ -345,6 +345,8 @@ object AnimationNla {
         scopePath: List<String>,
         visited: MutableSet<AnimationAsset>,
         depth: Int,
+        contributions: List<ClipContribution> = emptyList(),
+        additive: Boolean = false,
     ) {
         if (weight <= WEIGHT_EPSILON || depth > MAX_NESTING_DEPTH || !visited.add(asset)) return
         try {
@@ -362,11 +364,18 @@ object AnimationNla {
                         val duration = resolvedClip?.duration ?: nestedAsset.duration
                         val localTime = placement.localTimeAt(time, duration) ?: continue
                         val childScope = scopePath + placementPath
-                        collectMomentsRecursive(nestedAsset, localTime, combinedWeight, clipTarget, client, out, childScope, visited, depth + 1)
+                        val contribution = ClipContribution(rowClips, placement.start, rowClips.indexOfFirst { it === placement })
+                        collectMomentsRecursive(
+                            nestedAsset, localTime, combinedWeight, clipTarget, client, out, childScope, visited,
+                            depth + 1, contributions + contribution, additive || placement.blendMode == LayerBlendMode.Additive,
+                        )
                     }
                 }
             }
-            out += AnimationMoment(asset, time, weight, scopePath)
+            out += AnimationMoment(asset, time, weight, scopePath).also {
+                it.contributions = contributions
+                it.additive = additive
+            }
         } finally {
             visited.remove(asset)
         }

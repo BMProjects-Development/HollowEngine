@@ -18,6 +18,8 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.playbackIns
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.ImageSourceField
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiImage
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.ChildOf
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
@@ -267,7 +269,14 @@ private fun ComponentEditorBody(state: AnimationEditorState, entry: AnimationCom
         override fun toggle(name: String) = session.toggle(key, name)
     }
     CompositionLocalProvider(LocalAnimatedFields provides animated) {
-        AutoFields(descriptor.id, descriptor.codec.descriptor, shown, "/${key.storageKey()}") { changed ->
+        val node = state.nodeAt(key.path)
+        val excluded = if (shown is UiImage && node != null) {
+            ImageSourceField(state.viewer.mount.sceneRoot, node, key.id, shown) {
+                session.editComponentSpec(key, entry, it)
+            }
+            setOf("texture", "provider", "surface")
+        } else emptySet()
+        AutoFields(descriptor.id, descriptor.codec.descriptor, shown, "/${key.storageKey()}", excluded = excluded) { changed ->
             session.editComponentSpec(key, entry, changed, mergeKey = "comp-${key.storageKey()}")
         }
     }

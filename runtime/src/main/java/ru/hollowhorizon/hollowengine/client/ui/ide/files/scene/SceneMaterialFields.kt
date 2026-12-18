@@ -78,8 +78,8 @@ internal fun MaterialFields(
     }
     val unmatched = tracks.filter {
         val field = it.property.removePrefix("$prefix.")
-        ComponentFields.read(effect, field) == null || invalid.any { key ->
-            val segment = ComponentFields.mapSegment(key, effect.arguments[key] ?: effect.vectors[key])
+        (ComponentFields.read(effect, field) == null && ComponentFields.readDiscrete(effect, field) == null) || invalid.any { key ->
+            val segment = ComponentFields.mapSegment(key, effect.arguments[key] ?: effect.vectors[key] ?: effect.source(key))
             field.substringAfter('.').substringBefore('.') == segment
         }
     }
@@ -91,8 +91,12 @@ internal fun MaterialFields(
         if (key in invalid) continue
         val overridden = key in effect.arguments || key in effect.vectors || effect.source(key) != null || key in effect.colors || key in sources
         val vector = effect.vectors[key]
-        val segment = ComponentFields.mapSegment(key, vector ?: effect.arguments[key])
-        val path = if (vector == null) "$prefix.arguments.$segment" else "$prefix.vectors.$segment"
+        val segment = ComponentFields.mapSegment(key, vector ?: effect.arguments[key] ?: effect.source(key))
+        val path = when {
+            property.type == ShaderType.TEXTURE -> "$prefix.textures.$segment"
+            vector != null -> "$prefix.vectors.$segment"
+            else -> "$prefix.arguments.$segment"
+        }
         val tracked = tracks.firstOrNull { it.property == path || it.property.startsWith("$path.") }
         Row(tags = listOf("insp-input-row")) {
             Checkbox(overridden, id = "material-override-$id-$key", onCheckedChange = {
@@ -114,7 +118,7 @@ internal fun MaterialFields(
         if (!overridden) continue
         if (property.type == ShaderType.TEXTURE) {
             TextureSourceField(state, node, "material-$id-$key", key, effect.source(key), sources[key],
-                VfxTextureExtensions) { next ->
+                VfxTextureExtensions, path) { next ->
                 update(effect.withSource(key, next), sources - key)
             }
         }

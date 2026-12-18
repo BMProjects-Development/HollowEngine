@@ -83,7 +83,7 @@ private fun SchemaValue(
 }
 
 @Composable
-private fun SchemaControl(
+internal fun SchemaControl(
     owner: ResourceLocation?, type: KType?, codec: KSerializer<Any?>?, descriptor: SerialDescriptor,
     label: String?, description: String?, hints: FieldHints, value: Any, path: String, widget: String?,
     onChange: (Any?) -> Unit,

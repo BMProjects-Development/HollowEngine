@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerSpec
+import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 
 /**
  * Animator for one layer stack: reconciles [AnimatorLayerSpec]s by id and contributes them to a pose frame.
@@ -85,7 +86,12 @@ class ModelAnimator {
             val weight = layer.weight(context)
             if (weight <= 0f) return@forEach
 
-            val sampled = layer.sample(target, context) ?: return@forEach
+            val first = context.animations.size
+            val sampled = layer.sample(target, context)
+            if (layer.blendMode == LayerBlendMode.Additive) {
+                for (i in first until context.animations.size) context.animations[i].additive = true
+            }
+            if (sampled == null) return@forEach
             val finalWeight = weight * sampled.weightScale
             if (finalWeight <= 0f) return@forEach
 

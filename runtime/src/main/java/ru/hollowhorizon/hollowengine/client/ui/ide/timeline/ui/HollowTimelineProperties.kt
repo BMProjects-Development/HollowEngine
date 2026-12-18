@@ -72,7 +72,14 @@ private fun KeyframeSection(
             controller.nudgeSelectedKeyframes(snapTimelineTime(time) - keyframe.time)
             refresh()
         }
-        if (curve.spec.valueOptions.isEmpty()) {
+        val type = controller.propertyOf(keyframe)?.type
+        val value = keyframe.discrete
+        if (type is DiscretePropertyType && value != null) {
+            type.editor(value) { next ->
+                controller.setSelectedKeyframeValue(keyframe, next)
+                refresh()
+            }
+        } else if (curve.spec.valueOptions.isEmpty()) {
             val owner = controller.propertyOf(keyframe)
             val channel = owner?.curves?.indexOfFirst { it === curve } ?: -1
             val bounds = (if (channel >= 0) owner?.bounds(channel) else null) ?: ChannelBounds.Unbounded

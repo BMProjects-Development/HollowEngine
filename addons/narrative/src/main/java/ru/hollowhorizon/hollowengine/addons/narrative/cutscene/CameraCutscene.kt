@@ -162,7 +162,7 @@ class CutscenePlaybackController {
      * Resamples the keys of a property using [convert]
      */
     private fun <T> rebase(property: AnimProperty<T>, convert: (T) -> T) {
-        val type = property.type
+        val type = property.numericType
         val size = type.channels.size
         val times = property.curves.flatMap { curve -> curve.keyframes.map { it.time } }.distinct().sorted()
         if (times.isEmpty()) return
@@ -190,7 +190,7 @@ class CutscenePlaybackController {
         convert: (T) -> T,
         times: List<Float>,
     ) {
-        val type = property.type
+        val type = property.numericType
         if (!type.isChannelSpaceLinear) return
         val size = type.channels.size
         val linear = linearPart(type, convert, size)

@@ -2,6 +2,7 @@
 
 package ru.hollowhorizon.hollowengine.client.ui.ide.timeline
 
+import ru.hollowhorizon.hollowengine.common.animation.DiscreteValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -533,11 +534,20 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         setSelectedKeyframeValue(key, options[(index + 1) % options.size].value)
     }
 
+    internal fun setSelectedKeyframeValue(reference: Keyframe, value: DiscreteValue) {
+        val property = propertyOf(reference) ?: return
+        if (isLocked(property) || reference.discrete?.accepts(value) != true) return
+        edit(TimelineEdits.EDIT_VALUE) {
+            for (key in selectedKeyframes) if (property.curveOf(key) != null) key.discrete = value
+        }
+    }
+
     fun setSelectedKeyframeValue(reference: Keyframe, value: Float) {
         val referenceCurve = curveOf(reference) ?: return
         val delta = value - reference.value
         edit(TimelineEdits.EDIT_VALUE) {
             selectedKeyframes.forEach { key ->
+                if (key.discrete != null) return@forEach
                 val property = propertyOf(key) ?: return@forEach
                 if (isLocked(property)) return@forEach
                 val curve = property.curveOf(key) ?: return@forEach
@@ -556,16 +566,28 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
      * Keys every channel of [property] at [time]: with [values] when given, as what the edited thing shows there,
      * otherwise with what the curves already hold.
      */
-    fun addKeyframes(property: AnimProperty<*>, time: Float, values: FloatArray? = null): List<Keyframe> {
+    fun addKeyframes(property: AnimProperty<*>, time: Float, values: FloatArray? = null, discrete: DiscreteValue? = null): List<Keyframe> {
         if (isLocked(property)) return emptyList()
         return edited(TimelineEdits.ADD_KEY) {
-            insertKeys(property, time, values).also { select(it, additive = false) }
+            insertKeys(property, time, values, discrete).also { select(it, additive = false) }
         }
     }
 
     /** Inserts one property's channels inside a caller-owned edit, without changing the selection. */
-    internal fun insertKeys(property: AnimProperty<*>, time: Float, values: FloatArray?): List<Keyframe> =
+    internal fun insertKeys(property: AnimProperty<*>, time: Float, values: FloatArray?, discrete: DiscreteValue? = null): List<Keyframe> =
         property.curves.mapIndexed { channel, curve ->
+            if (property.type is DiscretePropertyType) {
+                val step = discrete ?: property.valueAt(time) as DiscreteValue
+                val existing = curve.keyAt(time)
+                if (existing != null) {
+                    existing.discrete = step
+                    return@mapIndexed existing
+                }
+                return@mapIndexed Keyframe(time, step).also {
+                    curve.keyframes.add(it)
+                    curve.sort()
+                }
+            }
             val current = curve.valueAt(time, defaultChannel(property, channel))
             val value = values?.getOrNull(channel)?.let { curve.spec.unwrap(it, current) } ?: current
             setKey(curve, time, value, selectKey = false)
@@ -593,9 +615,20 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
                 setKey(curve, time, curve.spec.unwrap(value, curve.valueAt(time, before)), selectKey = false)
             }
         }
+        revealRecording(property, values.keys, time)
+    }
+
+    internal fun recordDiscrete(property: AnimProperty<*>, value: DiscreteValue) {
+        if (isLocked(property)) return
+        val time = currentTime
+        edit(TimelineEdits.RECORD_KEYS) { insertKeys(property, time, null, value) }
+        revealRecording(property, setOf(0), time)
+    }
+
+    private fun revealRecording(property: AnimProperty<*>, channels: Set<Int>, time: Float) {
         if (isRecording) {
             generateSequence(groupOf(property), ::parentOf).forEach { it.isCollapsed = false }
-            pendingRecording = RecordedKeys(property.id, values.keys.toSet(), time)
+            pendingRecording = RecordedKeys(property.id, channels.toSet(), time)
         }
     }
 
@@ -956,7 +989,8 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
                     curve.keyframes.addAll(keys.map { it.toKeyframe() })
                 }
             }
-            property.restoreState(propertySnapshot.type, curves)
+            val type = if (property.type is DiscretePropertyType) property.type else propertySnapshot.type
+            property.restoreState(type, curves)
         }
         val liveKeys = allCurves().flatMap { it.keyframes }
         selectedKeyframes.retainAll { key -> liveKeys.any { it === key } }
@@ -980,12 +1014,12 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
 
 /** Writes the channels of the property's default value into [into]. */
 fun AnimProperty<*>.decomposeDefault(into: FloatArray) {
-    (type as PropertyType<Any?>).decompose(defaultValue, into)
+    (numericType as PropertyType<Any?>).decompose(defaultValue, into)
 }
 
 internal fun AnimProperty<*>.decomposeAt(time: Float): FloatArray {
     val values = FloatArray(channels.size)
-    (type as PropertyType<Any?>).decompose(valueAt(time), values)
+    (numericType as PropertyType<Any?>).decompose(valueAt(time), values)
     return values
 }
 

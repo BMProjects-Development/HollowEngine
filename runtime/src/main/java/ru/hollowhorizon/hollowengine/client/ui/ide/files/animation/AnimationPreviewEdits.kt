@@ -53,6 +53,11 @@ internal class AnimationPreviewEdits(private val timeline: TimelineController) {
 
     fun holdFields(key: AnimationComponentKey, before: Any, after: Any, names: Collection<String>) = edit {
         names.fold(this) { current, field ->
+            val step = ComponentFields.readDiscrete(after, field)
+            if (step != null) {
+                val track = PropertyAnimationTrack(sceneTargetOf(key.path), key.id, field, discrete = listOf(DiscreteKey(0f, step)))
+                return@fold current.copy(fields = current.fields + ((key to field) to track))
+            }
             val old = ComponentFields.read(before, field) ?: return@fold current
             val next = ComponentFields.read(after, field) ?: return@fold current
             val changes = next.indices.filter { next[it] != old.getOrNull(it) }.associateWith { next[it] }
@@ -106,6 +111,7 @@ internal class AnimationPreviewEdits(private val timeline: TimelineController) {
         val patched = original.map { track ->
             val key = track.componentKey() ?: return@map track
             val held = overrides.remove(key to track.property) ?: return@map track
+            if (held.discrete.isNotEmpty()) return@map held
             val remaining = track.curves.filterNot { curve -> held.curves.any { it.channel == curve.channel } }
             track.copy(curves = held.curves + remaining)
         }

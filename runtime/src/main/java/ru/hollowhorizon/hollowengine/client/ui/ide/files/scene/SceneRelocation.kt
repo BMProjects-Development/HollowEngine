@@ -64,7 +64,12 @@ internal fun AnimationAsset.relocated(from: List<String>, to: List<String>): Ani
             val rename = next != it.target && it.target?.path == from && it.node == from.last()
             it.copy(target = next, node = if (rename) to.last() else it.node)
         },
-        properties = properties.map { it.copy(target = it.target?.let(::move)) },
+        properties = properties.map { track ->
+            track.copy(
+                target = track.target?.let(::move),
+                discrete = track.discrete.map { it.copy(value = it.value.remap(::move)) },
+            )
+        },
         clips = clips.map { it.copy(target = it.target?.let(::move)) },
         attachments = attachments.map {
             val data = it.component.copy()

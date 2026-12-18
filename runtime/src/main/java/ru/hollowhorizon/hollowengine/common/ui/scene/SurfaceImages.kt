@@ -25,6 +25,7 @@ internal fun SceneObject.surfaceAt(address: SceneAddress): UiSurface? =
 internal object SurfaceImages {
     private fun outputs(value: Any): List<TextureSource.Output> = buildList {
         when (value) {
+            is TextureSource.Output -> add(value)
             is UiImage -> value.provider?.let(::add)
             is UiFilter -> {
                 (value.effect as? UiFilterEffect.Shader)?.let { addAll(it.providers.values) }

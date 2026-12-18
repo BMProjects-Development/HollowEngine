@@ -527,7 +527,10 @@ internal fun TimelineContextMenu(
         val curve = state.curve
         if (curve != null) {
             add(UiDropdownItem(TimelineLang.ADD_KEYFRAME.lang, mark = UiMenuParts.icon(PulseIcon)) {
-                controller.edit(TimelineEdits.ADD_KEY) {
+                val property = controller.propertyOf(curve)
+                if (property != null && property.type is DiscretePropertyType) {
+                    controller.addKeyframes(property, state.time)
+                } else controller.edit(TimelineEdits.ADD_KEY) {
                     controller.setKey(curve, state.time, curve.valueAt(state.time, 0f))
                 }
                 refresh()

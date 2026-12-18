@@ -2,16 +2,12 @@ package ru.hollowhorizon.hollowengine.common.models
 
 import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
-import ru.hollowhorizon.hollowengine.api.schema.GeneratedData
-import ru.hollowhorizon.hollowengine.api.schema.setLocal
-import ru.hollowhorizon.hollowengine.common.scene.Component
-import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
-import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
-import ru.hollowhorizon.hollowengine.common.animation.PropertyAnimationTrack
+import ru.hollowhorizon.hollowengine.api.schema.SchemaField
+import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.decals.Decal
-import ru.hollowhorizon.hollowengine.common.utils.Color
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.vfx.*
+import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
 
 object ComponentFields {
     /** Synthetic property name used by [PropertyAnimationTrack] to animate any component's enabled flag. */
@@ -25,74 +21,44 @@ object ComponentFields {
     }
 
     /** What kind of value a field holds, as a timeline keys it. */
-    enum class Kind { NUMBER, TOGGLE, VECTOR, COLOR }
+    enum class Kind { NUMBER, TOGGLE, VECTOR, COLOR, DISCRETE }
 
     /** One field of a component an animation can drive, with what it holds now. */
-    class Field(val name: String, val kind: Kind, val values: FloatArray)
+    class Field(
+        val name: String, val kind: Kind, val values: FloatArray,
+        val discrete: DiscreteValue? = null, val schema: SchemaField? = null,
+        val type: AnimationValueType<*>, val current: Any,
+    )
 
     internal fun fieldName(spec: Any, stored: String): String =
         if (spec is Decal) stored.removePrefix("decal.") else stored
 
-    private fun numbers(value: Any?): FloatArray? = when (value) {
-        is Number -> floatArrayOf(value.toFloat())
-        is Boolean -> floatArrayOf(if (value) 1f else 0f)
-        is Vec3f -> floatArrayOf(value.x, value.y, value.z)
-        is Color -> floatArrayOf(value.r, value.g, value.b, value.a)
-        is AnimationExpression -> floatArrayOf(value.source.toFloatOrNull() ?: 0f)
-        is VfxValue -> floatArrayOf(value.constantOr(0f))
-        is VfxVec3Value -> value.constants()
-        is VfxColorValue -> value.constants()
-        is VfxUniformValue.Scalar -> numbers(value.value)
-        is VfxUniformValue.Vector -> numbers(value.value)
-        is VfxUniformValue.Color -> numbers(value.value)
-        else -> null
-    }
-
-    private fun sampled(old: Any?, v: FloatArray, mask: Int): Any? {
-        fun channel(i: Int, original: VfxValue) =
-            if (mask and (1 shl i) == 0) original else VfxValue.of(v[i])
-
-        return when (old) {
-            is Float -> v[0]
-            is Double -> v[0].toDouble()
-            is Int -> v[0].toInt()
-            is Long -> v[0].toLong()
-            is Short -> v[0].toInt().toShort()
-            is Byte -> v[0].toInt().toByte()
-            is Boolean -> v[0] >= 0.5f
-            is Vec3f -> Vec3f(v[0], v[1], v[2])
-            is Color -> Color(v[0], v[1], v[2], v[3])
-            is AnimationExpression -> AnimationExpression(v[0].toString())
-            is VfxValue -> VfxValue.of(v[0])
-            is VfxVec3Value -> VfxVec3Value(channel(0, old.x), channel(1, old.y), channel(2, old.z))
-            is VfxColorValue.Channels -> VfxColorValue.Channels(
-                channel(0, old.r), channel(1, old.g), channel(2, old.b), channel(3, old.a),
-            )
-            is VfxColorValue -> VfxColorValue.Solid(Color(v[0], v[1], v[2], v[3]))
-            is VfxUniformValue.Scalar -> VfxUniformValue.Scalar(VfxValue.of(v[0]))
-            is VfxUniformValue.Vector -> VfxUniformValue.Vector(sampled(old.value, v, mask) as VfxVec3Value)
-            is VfxUniformValue.Color -> VfxUniformValue.Color(sampled(old.value, v, mask) as VfxColorValue)
-            else -> old
-        }
+    private fun numbers(value: Any?): FloatArray? {
+        val type = AnimationValueTypes.of(value) as? NumericType<*> ?: return null
+        return type.channels(requireNotNull(value))
     }
 
     fun animatable(spec: Any): List<Field> = buildList {
         if (spec !is AnimatorComponent) collect(spec, "", this)
     }
 
-    private fun collect(value: Any?, path: String, result: MutableList<Field>) {
-        val values = numbers(value)
-        if (values != null) {
-            val kind = when {
-                value is Boolean -> Kind.TOGGLE
-                values.size == 4 -> Kind.COLOR
-                values.size == 3 -> Kind.VECTOR
-                else -> Kind.NUMBER
+    private fun collect(value: Any?, path: String, result: MutableList<Field>, schema: SchemaField? = null) {
+        if (value == null) return
+        when (val type = AnimationValueTypes.of(value)) {
+            is NumericType<*> -> result += Field(path, type.kind, type.channels(value), type = type, current = value)
+            is DiscreteType<*> -> {
+                val step = type.encode(value, schema) ?: return
+                result += Field(path, Kind.DISCRETE, floatArrayOf(), step, schema, type, value)
             }
-            result += Field(path, kind, values)
-        } else when (value) {
-            is GeneratedAccess -> for (field in checkNotNull(ComponentSchema.of(value)).configuration) {
-                if (field.animatable) collect(value.heRead(field.index), join(path, field.key), result)
+            else -> collectChildren(value, path, result)
+        }
+    }
+
+    private fun collectChildren(value: Any?, path: String, result: MutableList<Field>) {
+        when (value) {
+            is GeneratedAccess -> for (field in value.animationFields()) {
+                if (!field.animatable) continue
+                collect(value.animationValue(field), join(path, field.key), result, field)
             }
             is Map<*, *> -> for ((key, entry) in value) {
                 val segment = mapSegment(key, entry) ?: continue
@@ -109,7 +75,7 @@ object ComponentFields {
         return when (entry) {
             is Number -> escaped
             is List<*> if entry.all { it is Number } -> "$escaped#${entry.size}"
-            else -> null
+            else -> escaped.takeIf { AnimationValueTypes.of(entry) is DiscreteType<*> }
         }
     }
 
@@ -120,11 +86,15 @@ object ComponentFields {
 
     private fun join(path: String, key: String) = if (path.isEmpty()) key else "$path.$key"
 
-    private fun at(root: Any, keys: List<String>): Any? {
+    private fun at(root: Any, keys: List<String>, animated: Boolean = false): Any? {
         var node: Any? = root
         for (key in keys) {
             node = when (val current = node) {
-                is GeneratedAccess -> current.heRead(ComponentSchema.of(current)?.get(key)?.index ?: return null)
+                is GeneratedAccess -> {
+                    val field = ComponentSchema.of(current)?.get(key) ?: return null
+                    if (animated && !field.animatable) return null
+                    current.animationValue(field)
+                }
                 is Map<*, *> -> current[current.parameter(key) ?: return null]
                 is List<*> -> current.getOrNull(key.toIntOrNull() ?: return null)
                 else -> return null
@@ -135,18 +105,30 @@ object ComponentFields {
 
     fun read(spec: Any, property: String): FloatArray? = numbers(at(spec, fieldName(spec, property).split('.')))
 
+    fun readDiscrete(spec: Any, property: String): DiscreteValue? {
+        val keys = fieldName(spec, property).split('.')
+        val owner = at(spec, keys.dropLast(1), animated = true) ?: return null
+        val field = ComponentSchema.of(owner)?.get(keys.last())
+        val value = at(owner, listOf(keys.last()), animated = true) ?: return null
+        return AnimationValueTypes.discrete(value, field)
+    }
+
+    /** Changes of shape, such as an image fill becoming a gradient, belong to the component. */
+    fun keyableChanges(before: Any, after: Any): Set<String> = animatable(before).mapNotNullTo(hashSetOf()) { field ->
+        val step = field.discrete
+        if (step == null || readDiscrete(after, field.name)?.let(step::accepts) == true) field.name else null
+    }
+
     /** Immutable configuration rebuilds only the addressed branch. Live fields use the generated setter. */
     private fun replace(node: Any?, keys: List<String>, depth: Int, value: Any?): Any? {
         if (depth == keys.size) return value
         val key = keys[depth]
         return when (node) {
             is GeneratedAccess -> {
-                val index = ComponentSchema.of(node)?.get(key)?.index ?: return node
-                val old = node.heRead(index)
+                val field = ComponentSchema.of(node)?.get(key) ?: return node
+                val old = node.animationValue(field)
                 val next = replace(old, keys, depth + 1, value)
-                if (old == next) node
-                else if (node is GeneratedData) node.heCopy { if (it == index) next else node.heRead(it) }
-                else node.also { it.setLocal(index, next) }
+                if (old == next) node else node.writeAnimationValue(field, next)
             }
             is Map<*, *> -> {
                 val name = node.parameter(key) ?: return node
@@ -183,8 +165,14 @@ object ComponentFields {
     ): Any? {
         if (weight <= 0f) return spec
         val name = fieldName(spec, property)
+        if (track.discrete.isNotEmpty()) {
+            val step = track.discreteAt(time) ?: return spec
+            return applyDiscrete(spec, name, step, initial = initial)
+        }
         val keys = name.split('.')
         val current = at(spec, keys) ?: return null
+        val type = AnimationValueTypes.of(current) as? NumericType<*> ?: return null
+        if (track.valueType.isNotEmpty() && type.id != track.valueType) return null
         if (track.curves.none { it.visible && it.keys.isNotEmpty() }) return spec
         val base = initial?.invoke(name)
         val source = when {
@@ -192,16 +180,31 @@ object ComponentFields {
             keys.size == 1 -> base
             else -> at(base, keys.drop(1)) ?: current
         }
-        val v = numbers(source) ?: return null
-        var mask = 0
-        for (curve in track.curves) {
-            val i = curve.channel
-            if (i !in v.indices || !curve.visible || curve.keys.isEmpty()) continue
-            val target = AnimCurve(curve.keys).valueAt(time, v[i], stepped = source is Boolean)
-            v[i] = if (weight >= 1f) target else v[i] + (target - v[i]) * weight
-            mask = mask or (1 shl i)
-        }
-        return if (mask == 0) spec else replace(spec, keys, 0, sampled(source, v, mask))
+        if (!type.type.isInstance(source)) return null
+        val next = type.sample(source, track, time, weight) ?: return spec
+        return replace(spec, keys, 0, next)
+    }
+
+    internal fun applyDiscrete(
+        spec: Any, name: String, value: DiscreteValue,
+        sample: DiscreteSample? = null, scope: SceneObject? = null, initial: ((String) -> Any?)? = null,
+    ): Any? {
+        val keys = name.split('.')
+        if (spec is AnimatorComponent) return null
+        val owner = at(spec, keys.dropLast(1), animated = true) ?: return null
+        val field = ComponentSchema.of(owner)?.get(keys.last())
+        val current = at(owner, listOf(keys.last()), animated = true) ?: return null
+        val type = AnimationValueTypes.of(current) as? DiscreteType<*> ?: return null
+        val bound = value.boundTo(type, field, current) ?: return null
+        val codec = type.serializer(field, current) ?: return null
+        val decoded = (if (sample == null) bound.decode(codec) else sample.read(bound, codec)) ?: return null
+        if (!type.type.isInstance(decoded)) return null
+        val node = (spec as? Component)?.sceneObject
+        val next = if (node != null && scope != null) type.scoped(decoded, node, scope) else decoded
+        if (node != null && next != current && !type.valid(node, next)) return null
+        initial?.invoke(name)
+        if (initial != null) AnimationFieldAdapters.of(spec)?.companions(name)?.forEach { initial(it) }
+        return replace(spec, keys, 0, next)
     }
 
     fun driveAll(spec: Any, tracks: List<PropertyAnimationTrack>, time: Float, weight: Float): Any =
@@ -217,10 +220,14 @@ object ComponentFields {
 
     private fun diff(a: Any?, b: Any?, path: String, changes: MutableList<String>) {
         if (a == b) return
+        if (AnimationValueTypes.of(a) != null && AnimationValueTypes.of(b) != null) {
+            changes += path
+            return
+        }
         when (a) {
             is GeneratedAccess if b is GeneratedAccess && a.javaClass == b.javaClass -> {
-                for (field in checkNotNull(ComponentSchema.of(a)).configuration) {
-                    diff(a.heRead(field.index), b.heRead(field.index), join(path, field.key), changes)
+                for (field in a.animationFields(b)) {
+                    diff(a.animationValue(field), b.animationValue(field), join(path, field.key), changes)
                 }
             }
 

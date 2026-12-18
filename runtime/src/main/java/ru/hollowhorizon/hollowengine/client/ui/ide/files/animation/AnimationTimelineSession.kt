@@ -242,6 +242,11 @@ internal class AnimationTimelineSession(
         val keyed = keyedSpec(key, base)
         document.history.transaction {
             for (field in fields) {
+                val step = ComponentFields.readDiscrete(after, field)
+                if (step != null) {
+                    if (recorder.record(fieldId(key, field), step)) preview.releaseField(key, field)
+                    continue
+                }
                 val value = ComponentFields.read(after, field) ?: continue
                 val was = ComponentFields.read(keyed, field) ?: continue
                 keyField(key, field, value, was)
@@ -259,7 +264,7 @@ internal class AnimationTimelineSession(
         val changed = ComponentFields.changed(shown, after)
         if (changed.isEmpty()) return
 
-        val animatable = ComponentFields.animatable(shown).mapTo(HashSet()) { it.name }
+        val animatable = ComponentFields.keyableChanges(shown, after)
         val (timed, unkeyed) = changed.partition { it in animatable && (isRecording || isAnimated(key, it)) }
         if (isRecording) {
             recordComponentFields(key, entry.spec, after, timed)
@@ -334,7 +339,8 @@ internal class AnimationTimelineSession(
     fun toggle(key: AnimationComponentKey, field: String) {
         val shown = componentEntry(key)?.let { shownSpec(key, it.spec) }
         val values = shown?.let { ComponentFields.read(it, field) }
-        if (recorder.toggle(fieldId(key, field), values)) preview.releaseField(key, field)
+        val step = shown?.let { ComponentFields.readDiscrete(it, field) }
+        if (recorder.toggle(fieldId(key, field), values, step)) preview.releaseField(key, field)
     }
 
     /** Whether [address] has held pose or visibility edits waiting at the playhead. */
@@ -474,13 +480,15 @@ internal class AnimationTimelineSession(
     fun keyPicked(path: List<String>, picked: AnimationComponentKey?, parts: KeyParts = KeyParts.ALL) {
         val entry = picked?.let { componentEntry(it) }
         val nodeAddress = if (entry == null && path.isNotEmpty()) addressFor(path) else null
+        val steps = mutableMapOf<String, DiscreteValue>()
         val keys: List<Pair<AnimProperty<*>, FloatArray?>> = when {
             entry != null -> {
                 listing.touchComponent(entry.key)
                 val shown = shownSpec(entry.key, entry.spec)
                 ComponentFields.animatable(shown).filter { field -> parts.covers(field.name) }.mapNotNull { field ->
                     tracks.propertyOf(fieldId(entry.key, field.name))?.let {
-                        it to ComponentFields.read(shown, field.name)
+                        if (field.discrete != null) steps[it.id] = field.discrete
+                        it to field.values
                     }
                 }
             }
@@ -495,7 +503,7 @@ internal class AnimationTimelineSession(
 
             else -> emptyList()
         }
-        recorder.keyPicked(keys)
+        recorder.keyPicked(keys, steps)
         if (nodeAddress != null && !hasHeldBone(nodeAddress)) preview.releaseBone(nodeAddress)
     }
 

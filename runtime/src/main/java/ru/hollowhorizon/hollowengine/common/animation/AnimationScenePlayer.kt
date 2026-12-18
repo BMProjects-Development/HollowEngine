@@ -72,6 +72,7 @@ internal class AnimationScenePlayer {
         removal?.close()
         removal = null
         activeRoot = null
+        samples.clear()
         detachStaleComponents(emptySet(), failures)
         windows.forEach { it.clear(failures) }
         failures.throwIfAny()
@@ -160,19 +161,38 @@ internal class AnimationScenePlayer {
         }
     }
 
+    private data class TargetField(val entry: ComponentEntry, val name: String)
+    private class Step(val moment: AnimationMoment, val value: DiscreteValue, val scope: SceneObject)
+    private val samples = mutableMapOf<TargetField, DiscreteSample>()
+
     private fun applyTracks(
         root: SceneObject,
         moments: List<AnimationMoment>,
     ) {
-        if (moments.none { it.animation.properties.isNotEmpty() }) return
+        if (moments.none { it.animation.properties.isNotEmpty() }) {
+            samples.clear()
+            return
+        }
+        val steps = linkedMapOf<TargetField, Step>()
         for (moment in moments) {
             val scopedRoot = root.resolveRelative(moment.scopePath) ?: continue
             val grouped = LinkedHashMap<ComponentEntry, MutableList<PropertyAnimationTrack>>()
             for (track in moment.animation.properties) {
                 val componentId = track.componentId ?: continue
+                if (track.valueType.isNotEmpty() && AnimationValueTypes.byId(track.valueType) == null) continue
                 val targetNode = resolveTarget(scopedRoot, track.target) ?: continue
                 if (targetNode.isRemoved) continue
                 val entry = targetNode.componentSet.entry(componentId) ?: continue
+                if (track.discrete.isNotEmpty()) {
+                    if (moment.additive || moment.weight <= 0f) continue
+                    val value = track.discreteAt(moment.time) ?: continue
+                    val key = TargetField(entry, ComponentFields.fieldName(entry.data, track.property))
+                    val previous = steps[key]
+                    if (previous == null || moment.supersedes(previous.moment)) {
+                        steps[key] = Step(moment, value, scopedRoot)
+                    }
+                    continue
+                }
                 sampleClock(entry, moment.time)
                 if (track.property == ComponentFields.ENABLED_PROPERTY) {
                     setEnabled(entry, ComponentFields.evaluateEnabled(track, moment.time, entry.enabled))
@@ -195,6 +215,20 @@ internal class AnimationScenePlayer {
                 }
                 if (result !== input) entry.store.set(entry.id, result, replicate = false)
             }
+        }
+        samples.keys.retainAll(steps.keys)
+        for ((key, step) in steps) {
+            val (entry, name) = key
+            val input = entry.data
+            val schema = ComponentSchema.of(input) ?: continue
+            val sample = samples.getOrPut(key, ::DiscreteSample)
+            val result = ComponentFields.applyDiscrete(input, name, step.value, sample, step.scope) { path ->
+                val field = schema[path.substringBefore('.')] ?: return@applyDiscrete null
+                fields.visit(AnimationRestState.Field(entry, field.index, path.substringAfter('.', "")))
+                null
+            } ?: continue
+            sampleClock(entry, step.moment.time)
+            if (result !== input) entry.store.set(entry.id, result, replicate = false)
         }
     }
 
