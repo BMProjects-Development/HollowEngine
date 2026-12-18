@@ -21,6 +21,7 @@ internal data class CurveLane(
     val curve: ChannelCurve,
     val color: UiColor,
     val locked: Boolean,
+    val readOnly: Boolean = false,
 )
 
 internal fun curveLanes(rows: List<TimelineRow>, controller: TimelineController): List<CurveLane> {
@@ -28,7 +29,7 @@ internal fun curveLanes(rows: List<TimelineRow>, controller: TimelineController)
         .mapNotNull { row ->
             val property = row.property ?: return@mapNotNull null
             val curve = row.curve?.takeIf { it.isVisible && it.spec.supportsCurveEditor } ?: return@mapNotNull null
-            CurveLane(property, curve, curve.color.toUiColor(), row.locked)
+            CurveLane(property, curve, curve.color.toUiColor(), row.locked, row.readOnly)
         }
     if (controller.focusedCurves.isEmpty()) return lanes
     return lanes.filter { controller.isFocused(it.curve) }
@@ -219,7 +220,7 @@ private fun CurveKeyPoint(
         modifier = Modifier.position((x - half).px, (y - half).px).size(CurvePointSize.px, CurvePointSize.px)
             .cursor(if (lane.locked) UiCursorShape.DEFAULT else UiCursorShape.MOVE).shape(TimelineDiamondShape)
             .shapeFill(if (preview) UiColor.White else keyframeColor(lane.color, selected, visible = true)).onPress { event ->
-                if (lane.locked) return@onPress
+                if (lane.locked && !lane.readOnly) return@onPress
                 if (event.isRightButton()) {
                     if (!selected) controller.select(listOf(keyframe), additive = false)
                     onContextMenu(event, lane.curve, keyframe.time)
@@ -229,6 +230,11 @@ private fun CurveKeyPoint(
                 }
                 if (!event.isLeftButton()) return@onPress
                 event.consume()
+                if (lane.readOnly) {
+                    controller.selectStacked(keyframe, listOf(keyframe), event.isAdditiveSelection())
+                    refresh()
+                    return@onPress
+                }
                 press.begin(keyframe, event.modifiers, controller) {
                     stackedInGraph(controller, lanes, keyframe, pxPerSec, center, span, height)
                 }
@@ -511,7 +517,7 @@ private fun keysInCurveMarquee(
     span: Float,
     height: Float,
     marquee: TimelineMarquee,
-): List<Keyframe> = lanes.filterNot { it.locked }.flatMap { lane ->
+): List<Keyframe> = lanes.filter { !it.locked || it.readOnly }.flatMap { lane ->
     lane.curve.keyframes.filter { key ->
         marquee.contains(
             controller.timeX(key.time, pxPerSec),

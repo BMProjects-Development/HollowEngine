@@ -108,12 +108,39 @@ internal class AnimationTrackListing(
         applyListing()
     }
 
-    private fun sceneBones() = buildList {
+    private fun sceneBones() = scenePaths().map { tracks.addressFor(it) }
+
+    /** Imported model clips may address a bone by name alone. Only use that alias when it is unique. */
+    fun resolvePasteTracks(ids: Set<String>): Map<String, PasteTrack> {
+        if (ids.none { it.startsWith(BONE) }) return emptyMap()
+        val paths = scenePaths()
+        val counts = paths.groupingBy { it.last() }.eachCount()
+        val result = mutableMapOf<String, PasteTrack>()
+        for (path in paths) {
+            val full = SceneAddress.self(path)
+            val short = if (path.size > 1 && counts[path.last()] == 1) SceneAddress.self(path.last()) else null
+            val matches = mutableMapOf<String, NodeTrackProperty>()
+            for (property in NodeTrackProperty.entries) {
+                val id = boneId(full, property)
+                if (id in ids) matches[id] = property
+                if (short != null) {
+                    val alias = boneId(short, property)
+                    if (alias in ids) matches[alias] = property
+                }
+            }
+            if (matches.isEmpty()) continue
+            val pending = tracks.pasteTracks(tracks.addressFor(path))
+            for ((id, property) in matches) pending[property]?.let { result[id] = it }
+        }
+        return result
+    }
+
+    private fun scenePaths() = buildList {
         fun collectBones(parent: SceneObject, path: List<String>) {
             for (child in parent.children) {
                 if (child.isRemoved) continue
                 val childPath = path + child.name
-                add(tracks.addressFor(childPath))
+                add(childPath)
                 collectBones(child, childPath)
             }
         }

@@ -133,9 +133,10 @@ fun AnimProperty<*>.setRotationMode(mode: RotationMode) {
 /** On or off, held between keys; the editor draws it as a step curve and never interpolates it. */
 internal class DiscretePropertyType(
     name: String,
+    current: Any? = null,
     val editor: @Composable (DiscreteValue, (DiscreteValue) -> Unit) -> Unit,
 ) : TimelineValueType<DiscreteValue> {
-    override val id = "discrete"
+    override val id = (current as? Enum<*>)?.declaringJavaClass?.name ?: "discrete"
     override val channels = listOf(ChannelSpec(name, ChannelColors.SCALAR, sampling = ChannelSampling.DISCRETE))
 
     override fun sample(curves: List<ChannelCurve>, time: Float, defaultValue: DiscreteValue): DiscreteValue {
