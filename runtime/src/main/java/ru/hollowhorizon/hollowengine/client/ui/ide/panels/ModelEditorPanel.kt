@@ -8,7 +8,7 @@ import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClipConverter
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
+import ru.hollowhorizon.hollowengine.client.scene.SceneAnimationPlayback
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
@@ -30,7 +30,6 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
-import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -80,13 +79,14 @@ internal fun ModelEditorPanel(path: String) {
                 val session = state.activeSession
                 val animPlaying = session != null && session.timeline.isPlaying
                 if (animPlaying) session.timeline.onUpdate(delta)
+                state.evaluatePreview()
                 if (animPlaying || viewer.autoRotate) state.frame++
             }
         }
     }
 
     DisposableEffect(state) {
-        onDispose { RenderSystem.recordRenderCall { viewer.close() } }
+        onDispose { RenderSystem.recordRenderCall { state.close() } }
     }
 
     viewer.viewport.showSkeleton = state.showSkeleton
@@ -216,7 +216,7 @@ internal fun ModelEditorPanel(path: String) {
                         activeSession?.timeline?.currentTime,
                     ),
                 ) {
-                    viewer.draw(this)
+                    viewer.viewport.drawScene(this, viewer.mount.sceneRoot, externalVfxUpdate = activeSession != null)
                 },
         ) {
             ModelViewportToolbar(state, path)
@@ -230,7 +230,8 @@ internal fun ModelEditorPanel(path: String) {
 
 private class ModelEditorState(val path: String, val modelId: String) {
     val title: String = HollowIdeVirtualSubfiles.displayName(path).substringBeforeLast('.')
-    val viewer = ModelViewerState(modelId).apply { animator.add(PreviewLayer()) }
+    val viewer = ModelViewerState(modelId)
+    private val playback = SceneAnimationPlayback()
     val emptyTimeline = TimelineController(UndoHistory())
     val expanded = mutableStateSetOf<String>()
 
@@ -279,19 +280,19 @@ private class ModelEditorState(val path: String, val modelId: String) {
         session.listing.select(nodePath, emptyList(), selectedComponent = null)
     }
 
-    private inner class PreviewLayer : AnimationLayer {
-        override val id: String = "model-editor-preview"
-        override val priority: Int = 200
-        override val blendMode: LayerBlendMode = LayerBlendMode.Override
-
-        override fun sample(target: PoseTarget, context: AnimatorEvaluationContext): LayerPose {
-            val emptyPose = LayerPose(AnimationPose(), weightScale = 0f)
-            val clipName = activeClipName ?: return emptyPose
-            val clip = viewer.animations.firstOrNull { it.name == clipName } ?: return emptyPose
-            val session = activeSession ?: return emptyPose
-            val time = session.timeline.currentTime.coerceIn(0f, clip.duration)
-            return LayerPose(clip.samplePose(target, time, target.poseNodesByIndex.keys))
+    fun evaluatePreview() {
+        val session = activeSession
+        val clip = session?.let { viewer.animations.firstOrNull { it.name == activeClipName } }
+        if (clip == null) {
+            playback.close()
+            return
         }
+        playback.seek(viewer.mount.sceneRoot, clip, session.time)
+    }
+
+    fun close() {
+        playback.close()
+        viewer.close()
     }
 }
 

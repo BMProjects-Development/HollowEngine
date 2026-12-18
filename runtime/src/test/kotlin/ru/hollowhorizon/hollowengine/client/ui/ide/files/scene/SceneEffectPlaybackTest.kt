@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 import net.minecraft.world.phys.Vec3
 import org.junit.jupiter.api.io.TempDir
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.scene.SceneAnimationPlayback
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
 import ru.hollowhorizon.hollowengine.client.ui.scene.ClientUiSceneView
@@ -14,6 +15,7 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.UUID
 import kotlin.test.*
 
 class SceneEffectPlaybackTest : UiSceneFixture() {
@@ -21,7 +23,8 @@ class SceneEffectPlaybackTest : UiSceneFixture() {
     fun `preview counts active emitters in the world and each nested view once`() {
         val registrations = registerVfxDescriptorsForTest()
         val preview = VfxPreviewState()
-        val playback = SceneEffectPlayback(preview)
+        val playback = SceneAnimationPlayback()
+        val asset = AnimationAsset()
         try {
             Scene(ClientSceneContext()).use { scene ->
                 val root = scene.create("demo")
@@ -38,18 +41,104 @@ class SceneEffectPlaybackTest : UiSceneFixture() {
                 first.emitter(3)
                 second.emitter(5)
                 preview.sync(root, "")
-                playback.seek(scene, 0.1f) {}
+                playback.seek(root, asset, 0.1f)
+                preview.timelineAdvanced(0.1f)
                 assertEquals(10, preview.liveParticles)
                 first.enabled = false
-                playback.seek(scene, 0.2f) {}
+                playback.seek(root, asset, 0.2f)
+                preview.timelineAdvanced(0.2f)
                 assertEquals(7, preview.liveParticles)
                 world.enabled = false
                 preview.advanceBy(0f)
                 assertEquals(5, preview.liveParticles)
             }
         } finally {
-            playback.release()
+            playback.close()
             preview.close()
+            registrations.asReversed().forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun `nested motion leaves the same world space trail after seek replay and two presentations`() {
+        val registrations = registerVfxDescriptorsForTest()
+        try {
+            Scene(ClientSceneContext()).use { scene ->
+                val root = scene.create("stage").apply { addComponent<UiSurface>() }
+                val panel = root.create("panel").apply { addComponent<UiSceneView>() }
+                val hand = panel.create("hand")
+                hand.create("smoke").attach(VfxEmitterSpec(
+                    space = VfxSimulationSpace.WORLD,
+                    emission = VfxEmission(rate = VfxValue.Const(60f)),
+                    spawn = VfxSpawn(lifetime = VfxValue.Const(2f), speed = VfxValue.ZERO),
+                ))
+                val view = assertIs<ClientUiSceneView>(panel.childScope)
+                val effects = assertNotNull(view.extensionOrNull(SceneVfxEffects::class))
+                val ref = "test:hand_motion.anim"
+                AnimationAssets.put(ref, AnimationAsset(nodes = listOf(
+                    NodeAnimationTrack("hand", NodeTrackProperty.POSITION, listOf(TrackCurve(keys = listOf(
+                        CurveKey(0f, 0f, CurveInterpolation.LINEAR), CurveKey(1f, 6f),
+                    ))), target = root.targetAddressOf(hand)),
+                )))
+                val asset = AnimationAsset(clips = listOf(AnimationClipPlacement(clip = ref)))
+                fun positions(): List<Float> {
+                    val particles = effects.emitters.single().particles
+                    return particles.positionX.take(particles.count)
+                }
+                SceneAnimationPlayback().use { playback ->
+                    playback.seek(root, asset, 0.75f)
+                    assertEquals(4.5f, hand.localTransform.translation.x, 1e-4f)
+                    val smoke = positions()
+                    assertTrue(smoke.size in 44..46)
+                    assertTrue(smoke.last() - smoke.first() > 4f, smoke.toString())
+                    val time = effects.time
+                    repeat(2) { i ->
+                        view.prepare(view, 100L + i, 100L + i, 0f)
+                        playback.seek(root, asset, 0.75f)
+                        assertEquals(time, effects.time)
+                        assertEquals(smoke, positions())
+                    }
+                    playback.seek(root, asset, 0f)
+                    assertTrue(positions().isEmpty())
+                    for (step in 1..45) playback.seek(root, asset, step / 60f)
+                    assertEquals(smoke, positions())
+                }
+                assertFalse(effects.timelineDriven)
+                assertEquals(0f, hand.localTransform.translation.x)
+            }
+        } finally {
+            registrations.asReversed().forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun `a nested clip can introduce the first emitter partway through a seek`() {
+        val registrations = registerVfxDescriptorsForTest()
+        try {
+            Scene(ClientSceneContext()).use { scene ->
+                val root = scene.create("stage").apply { addComponent<UiSurface>() }
+                val panel = root.create("panel").apply { addComponent<UiSceneView>() }
+                val socket = panel.create("hand")
+                val view = assertIs<ClientUiSceneView>(panel.childScope)
+                val effects = assertNotNull(view.extensionOrNull(SceneVfxEffects::class))
+                val ref = "test:pose/late_emitter.anim"
+                val smoke = VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.Const(60f)))
+                val attachment = AnimationAttachment(root.targetAddressOf(socket), UUID.randomUUID(),
+                    assertNotNull(SceneComponentData.encode(smoke, true)), listOf(AnimationWindow(0.25f)))
+                AnimationAssets.put(ref, AnimationAsset(attachments = listOf(attachment)))
+                val asset = AnimationAsset(clips = listOf(AnimationClipPlacement(clip = ref, start = 0.25f)))
+                SceneAnimationPlayback().use { playback ->
+                    playback.seek(root, asset, 0.75f)
+                    val jumped = effects.particleCount
+                    playback.seek(root, asset, 0f)
+                    assertTrue(effects.emitters.isEmpty())
+                    for (step in 1..45) playback.seek(root, asset, step / 60f)
+                    assertTrue(effects.particleCount in 14..16)
+                    assertEquals(effects.particleCount, jumped)
+                }
+                assertTrue(effects.emitters.isEmpty())
+            }
+        } finally {
             registrations.asReversed().forEach { it.close() }
         }
     }

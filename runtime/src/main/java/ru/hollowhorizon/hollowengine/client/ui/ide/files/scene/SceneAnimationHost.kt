@@ -3,7 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
-import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
+import ru.hollowhorizon.hollowengine.client.scene.SceneAnimationPlayback
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.client.ui.*
@@ -27,7 +27,6 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
-import ru.hollowhorizon.hollowengine.common.animation.AnimationNla
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.writeProjectFile
@@ -35,10 +34,6 @@ import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
-import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
-import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriver
-import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
-import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.*
@@ -81,27 +76,11 @@ internal class SceneAnimationHost(
 
     val hasActiveTimeline: Boolean get() = session != null
 
-    private val previewAnimator = ModelAnimator().apply { add(PreviewLayer()) }
-    private var boundPreviewRoot: SceneObject? = null
     private val evalContext = AnimatorEvaluationContext()
-    private var frameCounter = 0L
-    private val effects = SceneEffectPlayback(preview)
-    private var sampleTime = 0f
+    private val playback = SceneAnimationPlayback()
 
     init {
-        preview.onSourceChanged = effects::invalidate
-    }
-
-    private fun detachPreviewAnimator() {
-        effects.release()
-        val previous = boundPreviewRoot ?: return
-        boundPreviewRoot = null
-        if (!previous.isRemoved && !previous.scene.isClosed) {
-            previous.poseDriverOrNull()?.let { driver ->
-                driver.pipeline.unregister(previewAnimator)
-                driver.reset()
-            }
-        }
+        preview.onSourceChanged = playback::invalidate
     }
 
     fun refreshOptions() {
@@ -160,7 +139,7 @@ internal class SceneAnimationHost(
         saveIfModified()
         playbackPick = null
         clipPickId = null
-        detachPreviewAnimator()
+        playback.close()
         if (option == null) {
             activeOption = null
             document = null
@@ -181,11 +160,6 @@ internal class SceneAnimationHost(
             playback.condition = { source ->
                 evalContext.data = preview.data
                 AnimatorExpressionEvaluator.condition(source, evalContext)
-            }
-            val commit = timeline.onChanged
-            timeline.onChanged = {
-                commit?.invoke()
-                effects.invalidate()
             }
             sync(prefabDocument.revision)
         }
@@ -315,23 +289,8 @@ internal class SceneAnimationHost(
         }
         val displayRoot = preview.previewRoot ?: return
         if (displayRoot.isRemoved || displayRoot.scene.isClosed) return
-        if (boundPreviewRoot !== displayRoot) {
-            detachPreviewAnimator()
-            displayRoot.poseDriver().pipeline.register(
-                previewAnimator,
-                previewAnimator.asContributor(PosePriorities.EXTRA_LAYERS),
-            )
-            boundPreviewRoot = displayRoot
-        }
-        evalContext.data = preview.data
-        effects.seek(displayRoot.scene, activeSession.timeline.currentTime) { time ->
-            sampleTime = time
-            displayRoot.scene.evaluatePoses(
-                frame = ++frameCounter,
-                scopeRoot = displayRoot,
-                extraTargets = listOf(displayRoot),
-            ) { evalContext }
-        }
+        activeSession.evaluate(playback, displayRoot, preview.data)
+        preview.timelineAdvanced(activeSession.time)
     }
 
     /** UI gestures edit the evaluated value, including when a key returns to the authored default. */
@@ -386,7 +345,7 @@ internal class SceneAnimationHost(
     fun close() {
         saveIfModified()
         preview.onSourceChanged = null
-        detachPreviewAnimator()
+        playback.close()
     }
 
     private fun addClipOption(
@@ -409,35 +368,6 @@ internal class SceneAnimationHost(
         if (trimmed.isEmpty()) return null
         if ('/' in trimmed || '\\' in trimmed || ".." in trimmed || ':' in trimmed) return null
         return trimmed
-    }
-
-    private inner class PreviewLayer : AnimationLayer {
-        override val id: String = "scene-anim-preview"
-        override val priority: Int = 200
-        override val blendMode: LayerBlendMode = LayerBlendMode.Override
-
-        override fun sample(target: PoseTarget, context: AnimatorEvaluationContext): LayerPose {
-            val activeSession = session ?: return LayerPose(AnimationPose())
-            val doc = document ?: return LayerPose(AnimationPose())
-            val root = target.root
-            if (root != null && !root.isRemoved && !root.scene.isClosed) {
-                root.scene.poseEngineOrNull?.activeModels?.forEach { subModel ->
-                    if (subModel.isMounted && subModel.root !== root && subModel.root.isInBranch(root)) {
-                        val subDriver = subModel.root.poseDriverOrNull()
-                        if (subDriver == null || subDriver.pipeline.isEmpty) {
-                            subModel.prepareInstance()?.resetPose()
-                            subModel.onPosed()
-                        }
-                    }
-                }
-            }
-            val animation = activeSession.withHeldAnimation(doc.animation)
-            val time = sampleTime.coerceIn(0f, animation.duration)
-            AnimationNla.collectMoments(animation, time, 1f, target, context.isClientSide, context.animations)
-            return LayerPose(
-                AuthoredAnimationClip("preview", animation).samplePose(target, time, target.poseNodesByIndex.keys),
-            )
-        }
     }
 
     sealed interface SpecRecordResult {

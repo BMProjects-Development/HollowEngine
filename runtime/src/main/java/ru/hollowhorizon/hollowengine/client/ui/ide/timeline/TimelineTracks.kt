@@ -18,6 +18,14 @@ internal class TimelineTracks(
         controller.groups.forEach { visit(it, false, false) }
     }
 
+    fun times(): Sequence<Float> = sequence {
+        for (curve in curves) for (key in curve.keyframes) yield(key.time)
+        for (lane in lanes) for (segment in lane.segments) {
+            yield(segment.start)
+            if (!lane.markers) yield(segment.end)
+        }
+    }
+
     private fun matches(label: String) = query.isEmpty() || label.contains(query, ignoreCase = true)
 
     private fun visit(lane: SegmentLane, matched: Boolean): Boolean {

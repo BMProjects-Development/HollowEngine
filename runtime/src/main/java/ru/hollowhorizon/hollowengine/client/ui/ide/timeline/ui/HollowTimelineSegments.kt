@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.shape.GenericShape
 import ru.hollowhorizon.hollowengine.client.ui.shape.Shape
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.common.animation.AnimationClipPlacement
 import java.util.*
 import kotlin.math.abs
@@ -41,8 +42,6 @@ private const val RowDragThreshold = 4f
 /** How quickly a dropped segment settles into its row, per second. */
 private const val SettleRate = 18f
 
-private const val MarkerWidth = 9f
-
 /** What a press on a segment does as it is dragged. */
 private enum class SegmentGrip { MOVE, START, END, FADE_IN, FADE_OUT }
 
@@ -56,6 +55,7 @@ private class SegmentDrag {
     var trimIn = 0f
     var speed = 1f
     var row = 0
+    var active = false
     var moved = false
     var openOnRelease = false
     var multiStarts: List<Pair<TimelineController.SegmentPick, Float>> = emptyList()
@@ -70,6 +70,7 @@ private class SegmentDrag {
         multiStarts: List<Pair<TimelineController.SegmentPick, Float>> = emptyList(),
     ) {
         this.grip = grip
+        active = true
         start = segment.start
         length = segment.length
         fadeIn = segment.fadeIn
@@ -91,15 +92,15 @@ internal fun SegmentLaneContent(
     lane: SegmentLane,
     controller: TimelineController,
     pxPerSec: Float,
+    hotSegments: Set<TimelineSegment>,
     refresh: () -> Unit,
     onMenu: (UiEvent, TimelineSegment) -> Unit,
 ) {
-    val levels = lane.levels()
+    val levels = row.levels
     lane.segments.forEach { segment ->
         key(segment.id) {
             val level = levels[segment] ?: 0
-            if (lane.markers) Marker(row, lane, segment, level, controller, pxPerSec, refresh, onMenu)
-            else Block(row, lane, segment, level, levels, controller, pxPerSec, refresh, onMenu)
+            Block(row, lane, segment, level, levels, controller, pxPerSec, segment in hotSegments, refresh, onMenu)
         }
     }
 }
@@ -113,6 +114,7 @@ private fun Block(
     levels: Map<TimelineSegment, Int>,
     controller: TimelineController,
     pxPerSec: Float,
+    preview: Boolean,
     refresh: () -> Unit,
     onMenu: (UiEvent, TimelineSegment) -> Unit,
 ) {
@@ -120,9 +122,9 @@ private fun Block(
     val selected = controller.isSegmentSelected(segment)
     val x = controller.timeX(segment.start, pxPerSec)
     val width = (segment.length * pxPerSec).coerceAtLeast(2f)
-    val height = TimelineSegmentRowHeight - 4f
+    val height = lane.levelHeight - 4f
     val color = segment.color.toUiColor(if (row.visible) 1f else 0.4f)
-    val slot = level * TimelineSegmentRowHeight + 2f
+    val slot = level * lane.levelHeight + 2f
 
     var shownY by remember { mutableStateOf(slot) }
     var dragY by remember { mutableStateOf(0f) }
@@ -138,7 +140,7 @@ private fun Block(
         }
         shownY = slot
     }
-    val y = if (drag.acrossRows) drag.row * TimelineSegmentRowHeight + 2f + dragY else shownY
+    val y = if (drag.acrossRows) drag.row * lane.levelHeight + 2f + dragY else shownY
 
     fun press(event: UiEvent, grip: SegmentGrip): Boolean {
         val openShortcut =
@@ -149,7 +151,7 @@ private fun Block(
             return true
         }
         if (row.locked) return false
-        val additive = grip == SegmentGrip.MOVE && (event.modifiers and GLFW.GLFW_MOD_SHIFT) != 0
+        val additive = grip == SegmentGrip.MOVE && event.isAdditiveSelection()
         if (event.isRightButton()) {
             if (!controller.isSegmentSelected(segment)) controller.selectSegment(lane, segment)
             onMenu(event, segment)
@@ -177,7 +179,7 @@ private fun Block(
     }
 
     fun move(event: UiEvent) {
-        if (row.locked || drag.openOnRelease || !event.isLeftButton()) return
+        if (!drag.active || row.locked || drag.openOnRelease || !event.isLeftButton()) return
         if (abs(event.dragTotalX) <= MinDragUnit && abs(event.dragTotalY) <= MinDragUnit && !drag.moved) return
         val isMultiMove = drag.grip == SegmentGrip.MOVE && drag.multiStarts.size > 1
         var wanted: Int? = null
@@ -186,7 +188,7 @@ private fun Block(
             lane.isRearranging = true
             dragY = event.dragTotalY
             val lowest = lane.segments.filter { it !== segment }.maxOfOrNull { it.row } ?: -1
-            wanted = (drag.row + (event.dragTotalY / TimelineSegmentRowHeight).roundToInt()).coerceIn(0, lowest + 1)
+            wanted = (drag.row + (event.dragTotalY / lane.levelHeight).roundToInt()).coerceIn(0, lowest + 1)
         }
         val timeStretchHeld = HollowKeys.TIMELINE_TIME_STRETCH.isHeld()
         drag(
@@ -204,10 +206,12 @@ private fun Block(
     }
 
     fun release() {
+        if (!drag.active) return
+        drag.active = false
         val shouldOpen = !drag.moved && drag.openOnRelease
         drag.openOnRelease = false
         if (drag.acrossRows) {
-            shownY = drag.row * TimelineSegmentRowHeight + 2f + dragY
+            shownY = drag.row * lane.levelHeight + 2f + dragY
             drag.acrossRows = false
             lane.isRearranging = false
         }
@@ -227,22 +231,45 @@ private fun Block(
         refresh()
     }
 
+    if (lane.markers) {
+        Box(
+            id = "marker-${lane.id}-${segment.id}",
+            tags = buildList {
+                add("timeline-keyframe")
+                add("timeline-marker")
+                if (selected) add("selected")
+                if (preview) add("marquee-hit")
+            },
+            modifier = Modifier.position((x - TimelineKeyframeSize / 2f).px, (y + (height - TimelineKeyframeSize) / 2f).px)
+                .size(TimelineKeyframeSize.px, TimelineKeyframeSize.px)
+                .input(hoverable = true, clickable = true, draggable = true).cursor(UiCursorShape.MOVE)
+                .tooltipOnHover("${segment.label}: ${keyTimeLabel(segment.start)}")
+                .onPress { press(it, SegmentGrip.MOVE) }.onDrag(::move).onRelease { release() },
+        ) {
+            Box(tags = listOf("timeline-keyframe-visual"), modifier = Modifier.size(100.percent, 100.percent)
+                .shape(TimelineDiamondShape).shapeFill(keyframeColor(color, selected, row.visible)).inputTransparent())
+        }
+        return
+    }
+
     val alphaScale = if (row.visible) 1f else 0.45f
     val bodyFill = color.interpolate(DarkClipBase, if (selected) 0.40f else 0.56f).withAlpha(0.94f * alphaScale)
-    val borderColor = (if (selected) color.interpolate(UiColor.White, 0.55f) else color).withAlpha(0.95f * alphaScale)
+    val borderColor = (if (preview) UiColor.White else if (selected) color.interpolate(UiColor.White, 0.55f) else color).withAlpha(0.95f * alphaScale)
     val stripeColor = color.withAlpha((if (selected) 0.19f else 0.14f) * alphaScale)
-    val showSubtitle = width >= 40f
+    val showSubtitle = !lane.compact && width >= 40f
 
     Box(
         id = "segment-${lane.id}-${segment.id}",
         tags = buildList {
             add("timeline-segment")
+            if (preview) add("marquee-hit")
             if (selected) add("selected")
         },
         modifier = Modifier.position(x.px, y.px).size(width.px, height.px).background(bodyFill)
             .border(1.px, borderColor, radius = 4f).clip()
+            .then(if (lane.compact) Modifier.tooltipOnHover("${segment.label} · ${formatSegmentRange(segment)}") else Modifier)
             .drawBehind(key = listOf(width.roundToInt(), height.roundToInt(), selected, color, row.visible)) {
-                drawDiagonalHatching(width, height, stripeColor)
+                if (!lane.compact) drawDiagonalHatching(width, height, stripeColor)
                 if (width > 4f) {
                     drawRect(
                         UiRect(1f, 1f, (width - 2f).coerceAtLeast(0f), 1f),
@@ -351,65 +378,6 @@ private fun Fade(x: Float, width: Float, height: Float, rising: Boolean) {
                 drawShape(if (rising) FadeInShape else FadeOutShape, UiPaint.Color(FadeShade))
             },
     )
-}
-
-@Composable
-private fun Marker(
-    row: TimelineRow,
-    lane: SegmentLane,
-    segment: TimelineSegment,
-    level: Int,
-    controller: TimelineController,
-    pxPerSec: Float,
-    refresh: () -> Unit,
-    onMenu: (UiEvent, TimelineSegment) -> Unit,
-) {
-    val drag = remember { SegmentDrag() }
-    val selected = controller.isSegmentSelected(segment)
-    val x = controller.timeX(segment.start, pxPerSec) - MarkerWidth / 2f
-    val color = segment.color.toUiColor(if (row.visible) 1f else 0.4f)
-
-    Row(
-        id = "marker-${lane.id}-${segment.id}",
-        tags = buildList {
-            add("timeline-marker")
-            if (selected) add("selected")
-        },
-        modifier = Modifier.position(x.px, (level * TimelineSegmentRowHeight + 9f).px)
-            .input(hoverable = true, clickable = true, draggable = true).cursor(UiCursorShape.RESIZE_HORIZONTAL)
-            .onPress { event ->
-                if (row.locked) return@onPress
-                controller.selectSegment(lane, segment)
-                if (event.isRightButton()) {
-                    onMenu(event, segment)
-                    event.consume()
-                    refresh()
-                    return@onPress
-                }
-                if (!event.isLeftButton()) return@onPress
-                drag.begin(segment, SegmentGrip.MOVE)
-                event.consume()
-                refresh()
-            }.onDrag { event ->
-                if (row.locked || !event.isLeftButton()) return@onDrag
-                drag(
-                    drag, segment, timelineTimeDelta(event.dragTotalX, pxPerSec), lane, controller, pxPerSec
-                )
-                event.consume()
-                refresh()
-            }.onRelease {
-                if (row.locked || !drag.moved) return@onRelease
-                drag.moved = false
-                lane.onEdit?.invoke(segment)
-                refresh()
-            },
-    ) {
-        Box(
-            modifier = Modifier.size(MarkerWidth.px, MarkerWidth.px).shape(TimelineDiamondShape)
-                .shapeFill(if (selected) TimelineColors.Text else color).inputTransparent(),
-        )
-        Text(segment.label, tags = listOf("timeline-segment-label"), modifier = Modifier.inputTransparent())
-    }
 }
 
 private const val MinNotchSpacingPx = 10f

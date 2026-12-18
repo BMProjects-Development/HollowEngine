@@ -74,10 +74,10 @@ class PosePipeline {
     val isEmpty: Boolean get() = contributors.values.none { it.keepsPoseLive }
 
     fun prepare(target: PoseTarget, context: AnimatorEvaluationContext) {
-        context.modelVariables = variables
+        context.modelVariables = if (context.sceneSample == null) variables else null
         context.variableDefaults = target.molangDefaults
         context.temporaries.clear()
-        context.deltaTime = deltaSeconds(context.time)
+        context.deltaTime = if (context.sceneSample == null) deltaSeconds(context.time) else 0f
         context.animations.clear()
     }
 

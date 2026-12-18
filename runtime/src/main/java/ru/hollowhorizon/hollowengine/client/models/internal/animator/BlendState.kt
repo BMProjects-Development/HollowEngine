@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
-import ru.hollowhorizon.hollowengine.common.animation.AnimationNla
 import ru.hollowhorizon.hollowengine.common.models.AnimationControllerStateSpec
 import ru.hollowhorizon.hollowengine.common.models.BlendMotion
 import ru.hollowhorizon.hollowengine.common.models.BlendStateSpec
@@ -50,10 +49,7 @@ class BlendState(private var spec: BlendStateSpec) : AnimationState {
             if (clip == null || weights[i] < MIN_WEIGHT) return@forEachIndexed
             val along = if (spec.motions[i].speed < 0f) 1f - phase else phase
             val sampleTime = along * clip.duration
-            clip.asset?.let {
-                AnimationNla.collectMoments(it, sampleTime, weights[i] / total, target, context.isClientSide, context.animations)
-            }
-            poses += clip.samplePose(target, sampleTime, allowed, context.molang)
+            poses += clip.sampleAt(target, context, sampleTime, allowed, weights[i] / total)
             used += weights[i]
         }
         return AnimationPose.blend(poses, used)

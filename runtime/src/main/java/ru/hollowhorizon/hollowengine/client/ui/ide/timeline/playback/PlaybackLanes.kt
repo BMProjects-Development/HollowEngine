@@ -35,7 +35,7 @@ internal class PlaybackLanes(
     var onPick: ((PlaybackPick?) -> Unit)? = null
 
     val eventLane = SegmentLane("events", playbackText("lane_events"), markers = true)
-    val sectionLane = SegmentLane("sections", playbackText("lane_sections"), exclusive = true)
+    val sectionLane = SegmentLane("sections", playbackText("lane_sections"), exclusive = true, compact = true)
     val lanes: List<SegmentLane> get() = listOf(sectionLane, eventLane)
 
     /** Answers the conditions while the editor plays the timeline, from the preview data. */

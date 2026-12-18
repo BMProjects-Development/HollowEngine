@@ -88,20 +88,25 @@ class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, 
         }
 
     val hasDraws: Boolean get() = !isClosed && activeBehaviors.isNotEmpty()
-    internal val hasEmitters: Boolean get() = registered.any { it is VfxEmitter }
+    internal val hasSimulation: Boolean get() = registered.isNotEmpty()
     internal var timelineDriven = false
         private set
 
-    internal fun advanceTimeline(seconds: Float, dt: Float) {
+    private fun setTimelineTime(seconds: Float) {
         timelineDriven = true
         environment = PreviewFloor
         gameTime = seconds * TICKS_PER_SECOND
         partialTick = gameTime.mod(1f)
+    }
+
+    internal fun advanceTimeline(seconds: Float, dt: Float) {
+        setTimelineTime(seconds)
         update(dt)
     }
 
-    internal fun finishTimelineFrame(seconds: Float) {
-        advanceTimeline(seconds, 0f)
+    internal fun finishTimelineFrame(seconds: Float, changed: Boolean) {
+        setTimelineTime(seconds)
+        if (changed) update(0f) else repose()
         updateFrame()
     }
 

@@ -630,7 +630,8 @@
         shadow 160ms ease-out;
 }
 
-.timeline-keyframe:hover .timeline-keyframe-visual {
+.timeline-keyframe:hover .timeline-keyframe-visual,
+.timeline-keyframe.marquee-hit .timeline-keyframe-visual {
     scale: 1.12;
     stroke: $text-strong;
     shadow: 0px 0px 3px 0px alpha($accent, 0.48);

@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
-import ru.hollowhorizon.hollowengine.common.animation.AnimationNla
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator as evaluator
 
@@ -166,10 +165,7 @@ class ClipState(private var spec: ClipStateSpec) : AnimationState {
             playback.advance(animation.duration, spec.playMode, speed, context.deltaTime)
         }
         currentTime = if (authored != null && authored.hasRules) sampleTime else playback.time
-        if (authored != null) {
-            AnimationNla.collectMoments(authored, sampleTime, 1f, target, context.isClientSide, context.animations)
-        }
-        return animation.samplePose(target, sampleTime, allowed, context.molang)
+        return animation.sampleAt(target, context, sampleTime, allowed, 1f)
     }
 
     private fun throughSections(animation: AnimationAsset, speed: Float, context: AnimatorEvaluationContext): Float {
