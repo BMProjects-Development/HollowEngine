@@ -19,6 +19,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.animationText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorStylesheet
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.vfxText
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.ClipExtractionDialog
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.KeyInsertMenu
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineController
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineKeys
@@ -268,6 +269,13 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
             }
             if (hasLivePreview && state.ui.mode == SurfaceMode.WORLD) ParticleCounter(state.preview)
         }
+        if (!file.isRemote && !prefabDocument.readOnly) {
+            val host = state.animations
+            val path = host.activeOption?.filePath
+            if (path != null && activeSession != null) {
+                ClipExtractionDialog(activeSession, path, host)
+            }
+        }
         if (state.newAnimDialogOpen) {
             NewSceneAnimationDialog(state) { state.newAnimDialogOpen = false }
         }
@@ -490,12 +498,13 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
             state.readout = null
             pressX = event.localX
             pressY = event.localY
-            pressButton = event.button
+            pressButton = -1
             preview.captureProjector(session.projector)
             if (session.press(target(), event.localX, event.localY, event.button, sceneHost)) {
                 event.consume()
                 return@onPress
             }
+            pressButton = event.button
             preview.beginCameraDrag()
         }.onDrag { event ->
             when {
@@ -505,7 +514,8 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
                     state.readout = session.readout()
                 }
 
-                event.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT -> preview.pan(event.dragTotalX, event.dragTotalY)
+                pressButton == -1 -> Unit
+                pressButton == GLFW.GLFW_MOUSE_BUTTON_RIGHT -> preview.pan(event.dragTotalX, event.dragTotalY)
                 else -> preview.orbit(event.dragTotalX, event.dragTotalY)
             }
             event.consume()

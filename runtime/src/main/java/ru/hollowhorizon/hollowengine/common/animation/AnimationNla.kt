@@ -38,6 +38,8 @@ data class AnimationClipPlacement(
     val fadeIn: Float = 0f,
     val fadeOut: Float = 0f,
     val weightCurve: List<CurveKey> = emptyList(),
+    /** Mix the authored channels before converting Euler angles to a pose. */
+    val channelOverride: Boolean = false,
 ) : AnimationTarget {
     val end: Float get() = start + length
     val safeSpeed: Float get() = speed.coerceIn(MIN_SPEED, MAX_SPEED)
@@ -111,7 +113,7 @@ data class EvaluatedClipPlacement(
  * subtree scoping, recursive `.anim` scene moment collection, and cycle protection.
  */
 object AnimationNla {
-    private const val MAX_NESTING_DEPTH = 8
+    internal const val MAX_NESTING_DEPTH = 8
     private const val OVERLAP_EPSILON = 1e-4f
     private const val WEIGHT_EPSILON = 1e-5f
 
@@ -177,6 +179,7 @@ object AnimationNla {
         client: Boolean = true,
         visited: MutableSet<AnimationAsset>? = null,
         depth: Int = 0,
+        includeChannels: Boolean = true,
     ) {
         if (depth >= MAX_NESTING_DEPTH) return
         val guard = visited ?: Collections.newSetFromMap(IdentityHashMap<AnimationAsset, Boolean>())
@@ -195,7 +198,8 @@ object AnimationNla {
 
             val rootTracks = ArrayList<NodeAnimationTrack>()
             val nestedTracks = LinkedHashMap<ScenePoseModel, MutableList<Pair<SceneObject, NodeAnimationTrack>>>()
-            for (track in asset.nodes) {
+            val tracks = if (includeChannels) asset.channelView(time, client, target, depth).nodes else emptyList()
+            for (track in tracks) {
                 val nestedTarget = resolveTrackNestedModel(target.root, track)
                 if (nestedTarget != null) {
                     nestedTracks.getOrPut(nestedTarget.first) { ArrayList() } += nestedTarget.second to track
@@ -347,6 +351,7 @@ object AnimationNla {
         depth: Int,
         contributions: List<ClipContribution> = emptyList(),
         additive: Boolean = false,
+        includeChannels: Boolean = true,
     ) {
         if (weight <= WEIGHT_EPSILON || depth > MAX_NESTING_DEPTH || !visited.add(asset)) return
         try {
@@ -361,6 +366,7 @@ object AnimationNla {
                         else target?.root?.let(placement::resolveTargetNode)?.let { target.scopedTo(it) } ?: target
                         val resolvedClip = clipTarget?.resolveAnimation(placement.clip, client)
                         val nestedAsset = resolvedClip?.asset ?: AnimationAssets.of(placement.clip, client) ?: continue
+                        if (placement.overridesChannels && nestedAsset.clips.isEmpty() && nestedAsset.attachments.isEmpty()) continue
                         val duration = resolvedClip?.duration ?: nestedAsset.duration
                         val localTime = placement.localTimeAt(time, duration) ?: continue
                         val childScope = scopePath + placementPath
@@ -368,11 +374,15 @@ object AnimationNla {
                         collectMomentsRecursive(
                             nestedAsset, localTime, combinedWeight, clipTarget, client, out, childScope, visited,
                             depth + 1, contributions + contribution, additive || placement.blendMode == LayerBlendMode.Additive,
+                            includeChannels = !placement.overridesChannels,
                         )
                     }
                 }
             }
-            out += AnimationMoment(asset, time, weight, scopePath).also {
+            if (!includeChannels && asset.attachments.isEmpty()) return
+            val frame = if (includeChannels) asset.channelView(time, client, target, depth)
+                else asset.copy(nodes = emptyList(), properties = emptyList())
+            out += AnimationMoment(frame, time, weight, scopePath).also {
                 it.contributions = contributions
                 it.additive = additive
             }
@@ -403,13 +413,14 @@ object AnimationNla {
         for ((placement, weight) in active) {
             val clipTarget = if (resolveRelativePaths) resolvePlacementTarget(target, placement) ?: continue else target
             val resolved = clipTarget.resolveAnimation(placement.clip, client) ?: continue
+            if (placement.overridesChannels && resolved.asset?.clips?.isEmpty() == true) continue
             val localTime = placement.localTimeAt(time, resolved.duration) ?: continue
             val maskSet = clipTarget.mask(placement.mask)
             val effectiveAllowed = if (allowedNodes != null) maskSet.intersect(allowedNodes) else maskSet
             if (effectiveAllowed.isEmpty() && clipTarget.poseNodesByIndex.isNotEmpty()) continue
 
             val pose = sampleClipWithGuard(
-                resolved, clipTarget, localTime, effectiveAllowed, context, client, visited, depth + 1
+                resolved, clipTarget, localTime, effectiveAllowed, context, client, visited, depth + 1, !placement.overridesChannels
             )
             if (!pose.isEmpty) {
                 sampled += SampledRowClip(placement, pose, weight)
@@ -511,11 +522,12 @@ object AnimationNla {
         client: Boolean,
         visited: MutableSet<AnimationAsset>,
         depth: Int,
+        includeChannels: Boolean,
     ): AnimationPose {
         val authored = clip.asset ?: return clip.samplePose(target, localTime, allowedNodes, context)
         if (authored in visited || depth > MAX_NESTING_DEPTH) return AnimationPose()
         val pose = AnimationPose()
-        sampleAssetInto(authored, pose, target, localTime, allowedNodes, context, client, visited, depth)
+        sampleAssetInto(authored, pose, target, localTime, allowedNodes, context, client, visited, depth, includeChannels)
         return pose
     }
 
@@ -703,11 +715,12 @@ object AnimationNla {
         var z = fallback.z
         for (curve in track.curves) {
             if (!curve.visible || curve.keys.isEmpty()) continue
-            val animCurve = AnimCurve(curve.keys)
+            val sampled = AnimCurve(curve.keys).valueAt(time)
+            fun axis(rest: Float) = if (curve.influence >= 1f) sampled else rest + (sampled - rest) * curve.influence
             when (curve.channel) {
-                0 -> x = animCurve.valueAt(time, x)
-                1 -> y = animCurve.valueAt(time, y)
-                2 -> z = animCurve.valueAt(time, z)
+                0 -> x = axis(x)
+                1 -> y = axis(y)
+                2 -> z = axis(z)
             }
         }
         return Vec3f(x, y, z)

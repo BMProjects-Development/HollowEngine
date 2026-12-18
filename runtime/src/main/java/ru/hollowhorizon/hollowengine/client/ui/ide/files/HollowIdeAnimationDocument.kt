@@ -19,6 +19,7 @@ class HollowIdeAnimationDocument(
     bytes: ByteArray,
     private val locked: Boolean = false,
     val history: UndoHistory = UndoHistory(),
+    private val sourceId: String = "",
 ) : HollowIdeFileDocument {
     var animation by mutableStateOf(AnimationAsset.EMPTY)
         private set
@@ -90,7 +91,7 @@ class HollowIdeAnimationDocument(
     private fun load(bytes: ByteArray) {
         original = bytes.copyOf()
         try {
-            animation = AnimationFormat.read(original)
+            animation = AnimationFormat.read(original).relativeTo(sourceId)
             error = null
         } catch (e: Exception) {
             animation = AnimationAsset.EMPTY

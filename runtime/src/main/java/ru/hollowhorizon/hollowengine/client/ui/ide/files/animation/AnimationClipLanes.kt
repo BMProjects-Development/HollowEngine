@@ -75,7 +75,7 @@ internal class AnimationClipLanes(
         val scopeRoot =
             targetPath.takeIf { it.isNotEmpty() }?.let { currentSceneRoot()?.resolveRelative(it) } ?: currentSceneRoot()
         val sourceLen = AnimationClipCatalog.sourceDurationOf(clipRef, scopeRoot, animation.previewTarget) ?: 1f
-        val length = sourceLen.coerceAtLeast(MIN_DURATION)
+        val length = sourceLen.takeIf { it > AnimationClipPlacement.DURATION_EPSILON } ?: MIN_DURATION
         val targetAddress = sceneTargetOf(targetPath)
         val sameTargetClips = animation.clips.filter { it.target == targetAddress }
         val freeRow = run {
@@ -286,7 +286,7 @@ internal class AnimationClipLanes(
             targetLane.segments += TimelineSegment(
                 id = placement.id,
                 start = placement.start,
-                length = placement.length.coerceAtLeast(0.05f),
+                length = placement.length,
                 label = AnimationClipCatalog.clipLabel(placement.clip),
                 color = AnimationClipCatalog.clipColor(placement),
                 fadeIn = placement.fadeIn,
@@ -407,7 +407,7 @@ internal class AnimationClipLanes(
         editClip(segment.id) { current -> applySegmentToPlacement(current, segment) }
     }
 
-    private fun selectClipsById(ids: List<String>) {
+    internal fun selectClipsById(ids: List<String>) {
         val picks = ids.mapNotNull { id ->
             val clip = clipById(id) ?: return@mapNotNull null
             val lane = laneFor(clip.target?.selfPathOrEmpty().orEmpty())
@@ -424,7 +424,7 @@ internal class AnimationClipLanes(
         segment: TimelineSegment,
     ): AnimationClipPlacement = current.copy(
         start = segment.start.coerceAtLeast(0f),
-        length = segment.length.coerceAtLeast(0.05f),
+        length = segment.length.coerceAtLeast(minOf(0.05f, current.length)),
         fadeIn = segment.fadeIn.coerceAtLeast(0f),
         fadeOut = segment.fadeOut.coerceAtLeast(0f),
         trimIn = segment.trimIn.coerceAtLeast(0f),

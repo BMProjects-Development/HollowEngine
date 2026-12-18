@@ -176,7 +176,7 @@ object ComponentFields {
         if (track.curves.none { it.visible && it.keys.isNotEmpty() }) return spec
         val base = initial?.invoke(name)
         val source = when {
-            base == null || weight >= 1f -> current
+            base == null || weight >= 1f && track.curves.all { it.influence >= 1f } -> current
             keys.size == 1 -> base
             else -> at(base, keys.drop(1)) ?: current
         }

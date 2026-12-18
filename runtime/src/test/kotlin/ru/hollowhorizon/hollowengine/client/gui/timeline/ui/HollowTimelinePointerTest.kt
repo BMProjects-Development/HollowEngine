@@ -53,6 +53,50 @@ class HollowTimelinePointerTest {
     }
 
     @Test
+    fun `marquee follows a stationary pointer past virtualized rows and across time`() {
+        val controller = TimelineController().apply {
+            workAreaEnd = 30f
+            pixelsPerSecond = 100f
+        }
+        val curves = List(80) { i ->
+            controller.addProperty(listOf("Body"), AnimProperty("p$i", "Property $i", FloatPropertyType(), 0f))
+                .curves.single().apply { keyframes.addAll(listOf(Keyframe(1f, 0f), Keyframe(8f, 1f))) }
+        }
+        HollowUiSurface().use { surface ->
+            surface.setContent { HollowTimelineEditor(controller, refresh = {}) }
+            var time = 0L
+            fun frame() = surface.frame(800f, 280f, -1f, -1f, time.also { time += 16_000_000L })
+            frame()
+            val initial = frame()
+            val viewport = initial.layout[initial.nodes.single { it.id == "timeline-lane-viewport" }].rect
+            val startX = viewport.x + 42f
+            val startY = viewport.y + 8f
+            val endX = viewport.x + viewport.width - 4f
+            val endY = viewport.y + viewport.height - 4f
+            assertTrue(surface.runtime.mouseClicked(startX, startY, 0), "Start marquee")
+            surface.runtime.mouseDragged(endX, endY, 0, endX - startX, endY - startY, 0)
+            repeat(60) { frame() }
+            val moved = frame()
+            assertTrue(moved.nodes.none { it.id == "lane-timeline-group-${System.identityHashCode(controller.groups.single())}" }, "First row should have scrolled away")
+            surface.runtime.mouseReleased(endX, endY, 0)
+            assertTrue(controller.isSelected(curves.first().keyframes.first()), "Start key")
+            assertTrue(controller.isSelected(curves[20].keyframes.last()), "Key beyond both initial edges")
+            assertTrue(!controller.isSelected(curves.last().keyframes.last()), "Key outside the marquee")
+
+            val right = endX - 40f
+            val bottom = endY - 40f
+            val left = viewport.x + 4f
+            val top = viewport.y + 4f
+            assertTrue(surface.runtime.mouseClicked(right, bottom, 0))
+            surface.runtime.mouseDragged(left, top, 0, left - right, top - bottom, 0)
+            repeat(70) { frame() }
+            surface.runtime.mouseReleased(left, top, 0)
+            assertTrue(controller.isSelected(curves.first().keyframes.first()), "Reverse drag to the origin")
+            assertTrue(controller.isSelected(curves[20].keyframes.last()), "Reverse drag anchor")
+        }
+    }
+
+    @Test
     fun `recording respects the track filter and visible toggles can be edited on their lane`() {
         val controller = TimelineController()
         val property = controller.addProperty(listOf("Smoke", "Emitter"), AnimProperty("enabled", "Active", TogglePropertyType, 1f))
@@ -156,7 +200,7 @@ class HollowTimelinePointerTest {
     }
 
     @Test
-    fun `double clicking a channel name selects its keys and scene selection marks its rows`() {
+    fun `a single click on a channel name selects its keys and scene selection marks its rows`() {
         val (controller, curve) = timelineWithKeys(1f, 2f)
         controller.groups.single().isSelected = true
         HollowUiSurface().use { surface ->
@@ -169,9 +213,9 @@ class HollowTimelinePointerTest {
             val y = rect.y + rect.height * 0.5f
             surface.runtime.mouseClicked(x, y, GLFW.GLFW_MOUSE_BUTTON_LEFT)
             surface.runtime.mouseReleased(x, y, GLFW.GLFW_MOUSE_BUTTON_LEFT)
-            surface.frame(800f, 500f, x, y, 100_000_000L)
-            surface.runtime.mouseClicked(x, y, GLFW.GLFW_MOUSE_BUTTON_LEFT)
             assertEquals(curve.keyframes.toSet(), controller.selectedKeyframes.toSet())
+            val selected = surface.frame(800f, 500f, x, y, 100_000_000L)
+            assertTrue("focused" in selected.nodes.single { it.id == header.id }.tags)
         }
     }
 

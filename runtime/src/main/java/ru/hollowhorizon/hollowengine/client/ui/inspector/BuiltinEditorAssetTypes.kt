@@ -125,11 +125,8 @@ private object AnimationAssetType : EditorAssetType {
                 if (namespace.isNotEmpty() && path.isNotEmpty()) "$namespace:$path" else null
             }
 
-            projectPath.startsWith(ScenePrefabs.PREFIX) -> ResourceLocation.tryBuild(
-                ScenePrefabs.sandboxNamespace,
-                projectPath,
-            )?.toString()
-
+            projectPath.startsWith(ScenePrefabs.PREFIX) || CompanionMeta.isInsideCompanionFolder(projectPath) ->
+                ResourceLocation.tryBuild(ScenePrefabs.sandboxNamespace, projectPath)?.toString()
             else -> null
         } ?: return null
         return CompanionMeta.toHashReference(raw)
@@ -137,7 +134,8 @@ private object AnimationAssetType : EditorAssetType {
 
     override fun toLocalPaths(location: ResourceLocation): List<String> = buildList {
         val base = location.path.removeSuffix(".anim")
-        if (location.path.startsWith(ScenePrefabs.PREFIX)) {
+        if (location.path.startsWith(ScenePrefabs.PREFIX) ||
+            location.namespace == ScenePrefabs.sandboxNamespace && CompanionMeta.isInsideCompanionFolder(location.path)) {
             add("$base.anim")
         }
         add("assets/${location.namespace}/$base.anim")

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.animationId
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorPanel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.AudioFileExtensions
@@ -75,7 +76,7 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
             id = "anim",
             extensions = EditorAssetRegistry.dotExtensionsOf("anim"),
             priority = 275,
-            loader = { path, bytes -> HollowIdeAnimationDocument(bytes, locked = path.startsWith("resource://")) },
+            loader = { path, bytes -> HollowIdeAnimationDocument(bytes, locked = path.startsWith("resource://"), sourceId = animationId(path)) },
             editor = animationEditor,
         ),
     )

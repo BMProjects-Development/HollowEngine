@@ -7,6 +7,9 @@ import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtIo
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
+import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
+import java.nio.file.Files
+import java.nio.file.Path
 import ru.hollowhorizon.hollowengine.common.models.SharedAssets
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSection
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackSections
@@ -61,7 +64,24 @@ data class AnimationAsset(
     val events: List<TimelineEvent> = emptyList(),
     val sections: List<PlaybackSection> = emptyList(),
     @EncodeDefault private val formatVersion: Int = 2,
+    val companionOwner: String = "",
 ) {
+    /** Companion references remain local when the owning asset and its folder move together. */
+    internal fun relativeTo(id: String): AnimationAsset {
+        if (companionOwner.isEmpty()) return this
+        val owner = CompanionMeta.toHashReference(id).substringBefore('#', "")
+        if (owner.isEmpty() || owner == companionOwner) return this
+        fun moved(reference: String): String {
+            val path = CompanionMeta.toHashReference(reference)
+            return if (path == companionOwner || path.startsWith("$companionOwner#"))
+                owner + path.removePrefix(companionOwner) else reference
+        }
+        return copy(
+            companionOwner = owner, previewTarget = moved(previewTarget),
+            clips = clips.map { it.copy(clip = moved(it.clip)) },
+        )
+    }
+
     /** Every condition of its sections, to compile before playback asks them. */
     fun conditions(): List<String> = sections.flatMap(PlaybackSection::conditions).distinct()
 
@@ -201,21 +221,37 @@ object AnimationFormat {
 
 /** Authored `.anim` assets by id. */
 object AnimationAssets {
-    private val animAssets = SharedAssets("anim") { AnimationFormat.read(it.readBytes()) }
+    private val animAssets = SharedAssets<AnimationAsset>("anim", resolve = { location, asset ->
+        asset?.relativeTo(location.toString()) ?: readCompanion(location, DirectoryManager.HOLLOW_ENGINE)
+    }) { AnimationFormat.read(it.readBytes()) }
 
-    fun of(id: String, client: Boolean): AnimationAsset? {
-        val loc = locationOf(id) ?: return null
-        return animAssets.of(loc, client) ?: readPrefabCompanion(loc)?.also { animAssets.put(loc, it) }
+    fun of(id: String, client: Boolean): AnimationAsset? = locationOf(id)?.let { animAssets.of(it, client) }
+
+    internal fun readCompanion(location: ResourceLocation, root: Path): AnimationAsset? {
+        val path = location.path
+        if (!path.endsWith(SUFFIX)) return null
+        return runCatching {
+            val bytes = when {
+                path.startsWith(ScenePrefabs.PREFIX) || !CompanionMeta.isInsideCompanionFolder(path) ||
+                    location.namespace != ScenePrefabs.sandboxNamespace ->
+                    ScenePrefabs.readCompanion(location)
+                else -> {
+                    val file = root.resolve(path).normalize()
+                    if (!file.startsWith(root) || !Files.isRegularFile(file) || !file.toRealPath().startsWith(root.toRealPath())) return null
+                    Files.readAllBytes(file)
+                }
+            } ?: return null
+            AnimationFormat.read(bytes).relativeTo(location.toString())
+        }.getOrNull()
     }
 
-    private fun readPrefabCompanion(location: ResourceLocation): AnimationAsset? {
-        val bytes = ScenePrefabs.readCompanion(location) ?: return null
-        return runCatching { AnimationFormat.read(bytes) }.getOrNull()
+    internal fun invalidate(id: String) {
+        locationOf(id)?.let(animAssets::invalidate)
     }
 
     /** Puts an edited animation in place on both sides, as the editor does after saving it. */
     fun put(id: String, animation: AnimationAsset) {
-        locationOf(id)?.let { animAssets.put(it, animation) }
+        locationOf(id)?.let { animAssets.put(it, animation.relativeTo(it.toString())) }
     }
 
     fun locationOf(id: String): ResourceLocation? {

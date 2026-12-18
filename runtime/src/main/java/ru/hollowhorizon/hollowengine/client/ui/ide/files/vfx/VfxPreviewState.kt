@@ -18,6 +18,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.SceneVfxEffects
 import ru.hollowhorizon.hollowengine.client.vfx.VfxBudget
 import ru.hollowhorizon.hollowengine.client.vfx.VfxPlaneEnvironment
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
+import ru.hollowhorizon.hollowengine.common.models.SceneModelIndex
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
@@ -161,7 +162,9 @@ class VfxPreviewState(
         val current = previewRoot?.takeIf { sourceRoot === root && (it.parent != null) == widget }
         val next = if (current != null) {
             current.scene.poseEngineOrNull?.resetDrivers()
-            PrefabOverrides.replace(current, ScenePrefab.branch(root))
+            val branch = ScenePrefab.branch(root)
+            current.useModelPlacements(branch)
+            PrefabOverrides.replace(current, branch)
             current
         } else {
             val scene = Scene(ClientSceneContext())
@@ -170,6 +173,7 @@ class VfxPreviewState(
                     scene.create("preview").apply { addComponent<UiSurface>() }.create(root.name)
                 } else scene.create(root.name)
                 display.also {
+                    it.useModelPlacements(document.prefab)
                     PrefabOpApplier.mountForEditing(it, document.prefab)
                 }
             } catch (failure: Throwable) {
@@ -190,6 +194,14 @@ class VfxPreviewState(
         runtime?.repose()
         changes.markChanged()
         return false
+    }
+
+    /** The editable prefab is a separate layer above the mounted source in this mirror. */
+    private fun SceneObject.useModelPlacements(prefab: ScenePrefab) {
+        val poses = prefab.placements.poses
+        scene.extension(::SceneModelIndex).setPlacements { bone ->
+            if (bone.isSynthetic || poses.isEmpty()) null else selfAddressOf(bone)?.let { poses[it.path] }
+        }
     }
 
     internal fun sync(source: SceneObject, asset: String): Boolean {

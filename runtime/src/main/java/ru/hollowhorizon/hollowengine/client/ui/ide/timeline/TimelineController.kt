@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
 import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
+import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 import kotlin.math.abs
 import kotlin.math.max
@@ -57,6 +58,8 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     var viewMode by mutableStateOf(TimelineViewMode.DOPE_SHEET)
     var headerWidth by mutableStateOf(240f)
     var trackSearchQuery by mutableStateOf("")
+    var onlyKeyed by mutableStateOf(false)
+    var onlyAtPlayhead by mutableStateOf(false)
     val curveAxis = TimelineCurveAxis(DEFAULT_CURVE_SPAN)
 
     val curveValueCenter: Float get() = curveAxis.center
@@ -273,7 +276,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
      */
     fun jumpToKey(direction: Int): Boolean {
         val now = currentTime
-        val times = allProperties().filter { it.isListed }.flatMap { it.curves }.flatMap { it.keyframes }.map { it.time }
+        val times = TimelineTracks(this).curves.flatMap { it.keyframes }.map { it.time }
         val target = if (direction > 0) {
             times.filter { it > now + KEYFRAME_TIME_EPSILON }.minOrNull()
         } else {
@@ -345,21 +348,12 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         get() = selectedSegments.lastOrNull()?.segment
 
     /** Optional owner hooks for segment copy/cut/paste/duplicate/delete and multi-segment batch commits. */
+    internal var keyMenuItems: (() -> List<UiDropdownItem>)? = null
     var segmentActions: SegmentActions? = null
 
     fun isSegmentSelected(segment: TimelineSegment): Boolean = selectedSegments.any { it.segment === segment }
 
-    fun allShownLanes(): List<SegmentLane> {
-        val result = ArrayList<SegmentLane>()
-        lanes.forEach { if (it.isShown) result += it }
-        fun visit(group: TrackGroup) {
-            if (!group.isListed && !group.hasPinnedContent) return
-            group.lanes.forEach { if (it.isShown) result += it }
-            group.children.forEach(::visit)
-        }
-        groups.forEach(::visit)
-        return result
-    }
+    fun allShownLanes(): List<SegmentLane> = TimelineTracks(this, graph = false).lanes.toList()
 
     /**
      * Picks [segment] on [lane], or nothing. Without [notify] the lanes are not told, as when the owner rebuilt
@@ -439,7 +433,8 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
             selectedKeyframes.clear()
             selectedHandles.clear()
         }
-        keys.forEach { key -> if (!isSelected(key)) selectedKeyframes.add(key) }
+        val picked = selectedKeyframes.toMutableSet()
+        selectedKeyframes.addAll(keys.filter(picked::add))
         isWorkAreaSelected = false
     }
 
@@ -904,11 +899,12 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     fun frameCurves() {
         var lowest = Float.MAX_VALUE
         var highest = -Float.MAX_VALUE
+        val shown = TimelineTracks(this, graph = true).curves
         allProperties().forEach { property ->
             if (!property.isVisible) return@forEach
             property.curves.forEach { curve ->
                 if (!curve.isVisible) return@forEach
-                if (!curve.spec.supportsCurveEditor) return@forEach
+                if (curve !in shown) return@forEach
                 if (focusedCurves.isNotEmpty() && !isFocused(curve)) return@forEach
                 curve.keyframes.forEach { key ->
                     lowest = min(lowest, key.value)

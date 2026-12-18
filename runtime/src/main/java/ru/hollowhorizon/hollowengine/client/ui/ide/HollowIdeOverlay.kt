@@ -359,6 +359,8 @@ object HollowIdeOverlay {
     /** Refreshes the IDE project tree (e.g. after companion `.hemeta` files are created on disk). */
     fun refreshProject() = model.tree.refresh()
 
+    internal fun localProjectFiles() = model.files.values.filter { !it.virtual && !it.isRemote }
+
     internal fun activeProjectPath(): String? = ideContext.activeFile?.projectPath
 
     internal fun reloadOpenFile(path: String) {

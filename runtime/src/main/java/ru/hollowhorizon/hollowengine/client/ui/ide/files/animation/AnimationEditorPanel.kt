@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 
+import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import androidx.compose.runtime.*
 import com.mojang.blaze3d.systems.RenderSystem
 import kotlinx.coroutines.delay
@@ -240,7 +241,7 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
                     state.readout = null
                     pressX = event.localX
                     pressY = event.localY
-                    pressButton = event.button
+                    pressButton = -1
                     if (!readOnly) {
                         viewer.viewport.captureProjector(gizmo.projector)
                         if (gizmo.press(gizmoTarget(), event.localX, event.localY, event.button, gizmoHost)) {
@@ -248,6 +249,7 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
                             return@onPress
                         }
                     }
+                    pressButton = event.button
                     viewer.viewport.beginCameraDrag()
                 }.onDrag { event ->
                     when {
@@ -257,7 +259,8 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
                             state.readout = gizmo.readout()
                         }
 
-                        event.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT -> {
+                        pressButton == -1 -> Unit
+                        pressButton == GLFW.GLFW_MOUSE_BUTTON_RIGHT -> {
                             viewer.viewport.pan(event.dragTotalX, event.dragTotalY)
                         }
 
@@ -359,6 +362,7 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
                     .inputTransparent(),
             )
         }
+        if (!file.isRemote && !document.readOnly) ClipExtractionDialog(session, file.projectPath)
         if (state.importDialogOpen) {
             AnimationTrackImportDialog(state) { state.importDialogOpen = false }
         }
@@ -724,7 +728,7 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String, 
 
 /** The asset id an animation file goes by in scripts and animators. */
 internal fun animationId(path: String): String =
-    path.substringAfter("assets/").replaceFirst("/", ":").removeSuffix(AnimationAssets.SUFFIX)
+    SceneAssetDrop.animationReference(path) ?: path.substringAfter("assets/").replaceFirst("/", ":").removeSuffix(AnimationAssets.SUFFIX)
 
 
 internal fun animationKey(name: String): String = "hollowengine.gui.montage_editor.$name"

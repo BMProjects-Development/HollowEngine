@@ -13,7 +13,11 @@ import java.io.InputStream
  * packs, the server from the hollowengine folder and the jars. A resource pack only changes what the
  * client draws; the server keeps playing its own copy.
  */
-class SharedAssets<T : Any>(private val kind: String, private val decode: (InputStream) -> T) {
+class SharedAssets<T : Any>(
+    private val kind: String,
+    private val resolve: (ResourceLocation, T?) -> T? = { _, value -> value },
+    private val decode: (InputStream) -> T,
+) {
     private val client = SideCache<T>()
     private val server = SideCache<T>()
 
@@ -24,7 +28,7 @@ class SharedAssets<T : Any>(private val kind: String, private val decode: (Input
     fun of(location: ResourceLocation, client: Boolean): T? {
         val cache = if (client) this.client else server
         cache.entries[location]?.let { return it.value }
-        val value = read(location, client)
+        val value = resolve(location, read(location, client))
         cache.entries += location to Entry(value)
         return value
     }
@@ -33,6 +37,11 @@ class SharedAssets<T : Any>(private val kind: String, private val decode: (Input
     fun put(location: ResourceLocation, value: T) {
         client.entries += location to Entry(value)
         server.entries += location to Entry(value)
+    }
+
+    internal fun invalidate(location: ResourceLocation) {
+        client.entries -= location
+        server.entries -= location
     }
 
     internal fun clear(client: Boolean) {

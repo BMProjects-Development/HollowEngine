@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.common.animation
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlin.math.abs
 
 /** How the segment starting at a key reaches the next one. */
@@ -150,4 +151,5 @@ data class TrackCurve(
     val channel: Int = 0,
     val visible: Boolean = true,
     val keys: List<CurveKey> = emptyList(),
+    @Transient internal val influence: Float = 1f,
 )
