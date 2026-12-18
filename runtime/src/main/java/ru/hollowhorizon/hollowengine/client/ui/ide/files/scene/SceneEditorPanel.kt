@@ -215,6 +215,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
             TimelineTarget(
                 id = "scene-anim-${file.path}:${state.animations.activeOption?.animId}",
                 controller = session.timeline,
+                readOnly = prefabDocument.readOnly || session.document.readOnly,
                 recordable = true,
                 toolbarCenter = { SceneAnimationDropdown(state) },
             )

@@ -38,5 +38,10 @@ fun TimelineController.selectKeyColumns() {
 
 fun TimelineController.selectTrackKeys(curves: List<ChannelCurve>, additive: Boolean = false) {
     val available = selectableCurves(respectFocus = false).toSet()
-    select(curves.filter { it in available }.flatMap { it.keyframes }, additive)
+    val rows = curves.filter { it in available }
+    val targets = if (additive) targetTracks.toList() else emptyList()
+    if (!additive && selectedSegments.isNotEmpty()) selectSegment(null, null)
+    select(rows.flatMap { it.keyframes }, additive)
+    val destinations = if (curves.size == 1) curves else rows
+    targetTracks.addAll((targets + destinations).distinct())
 }

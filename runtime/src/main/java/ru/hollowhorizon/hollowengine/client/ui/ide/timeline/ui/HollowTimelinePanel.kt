@@ -368,7 +368,7 @@ private fun TimeRuler(
             .onPress { event ->
                 if (event.button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return@onPress
                 onScrubbingChange(true)
-                controller.clearSelection()
+                controller.clearSelectedItems()
                 controller.applyCurrentTime(
                     controller.snapPlayhead(controller.timelineTimeAt(event.localX, pxPerSec), pxPerSec)
                 )
@@ -453,7 +453,7 @@ private fun WorkAreaHandle(controller: TimelineController, pxPerSec: Float, refr
             .size(8.px, TimelineRulerHeight.px)
             .cursor(UiCursorShape.RESIZE_HORIZONTAL)
             .onPress {
-                controller.selectedKeyframes.clear()
+                controller.clearSelection()
                 controller.isWorkAreaSelected = true
                 dragStartEnd = controller.workAreaEnd
                 refresh()

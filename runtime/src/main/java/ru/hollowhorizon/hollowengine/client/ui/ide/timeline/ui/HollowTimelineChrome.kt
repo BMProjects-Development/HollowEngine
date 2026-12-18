@@ -549,7 +549,8 @@ private fun TimelineHeaderRow(
     val isCurveView = controller.viewMode == TimelineViewMode.CURVES
     val rowCurves = if (isCurveView) row.curves.filter { it.spec.supportsCurveEditor } else row.curves
     val isFocused = if (isCurveView) rowCurves.isNotEmpty() && rowCurves.all { controller.isFocused(it) }
-    else row.curve?.keyframes?.let { it.isNotEmpty() && it.all(selectedKeys::contains) } == true
+    else row.curve != null && (row.curve in controller.targetTracks ||
+        row.curve.keyframes.let { it.isNotEmpty() && it.all(selectedKeys::contains) })
     val clicks = remember(row.id) { TimelineTrackClicks() }
     val tags = buildList {
         add("timeline-row")
@@ -573,7 +574,7 @@ private fun TimelineHeaderRow(
             val doubleClick = clicks.click(event.frame?.nowMillis ?: return@onClick)
             when {
                 doubleClick || (!isCurveView && row.curve != null) -> {
-                    if (!row.locked && row.visible) {
+                    if (row.curve != null || (readOnly || !row.locked) && row.visible) {
                         controller.selectTrackKeys(rowCurves, additive = event.isAdditiveSelection())
                     }
                 }
@@ -810,6 +811,12 @@ private fun trackMenu(controller: TimelineController, row: TimelineRow, refresh:
         }
 
         val property = row.property.takeIf { row.kind == TimelineRowKind.PROPERTY || row.kind == TimelineRowKind.CHANNEL }
+        if (row.curve != null && controller.canPaste) {
+            add(UiDropdownItem(TimelineLang.PASTE.lang, enabled = !row.locked && controller.canPasteTo(row.curve)) {
+                controller.pasteKeyframes(controller.currentTime, row.curve)
+                refresh()
+            })
+        }
         val type = property?.type as? RotationPropertyType
         if (property != null && type != null) {
             add(

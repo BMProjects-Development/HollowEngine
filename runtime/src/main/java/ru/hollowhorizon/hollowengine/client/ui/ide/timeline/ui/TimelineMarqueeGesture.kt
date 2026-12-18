@@ -47,6 +47,8 @@ internal class TimelineMarqueeGesture(
         event.consume()
     }
 
+    val clickedRowY: Float? get() = ordinate.takeIf { pressed && !graph && !dragging && !additive }
+
     fun finish(): TimelineMarquee? {
         val result = bounds()
         pressed = false

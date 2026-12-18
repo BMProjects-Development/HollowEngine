@@ -184,7 +184,7 @@ fun TimelineDock(keyboardActive: Boolean = true) {
                 refresh = refresh,
                 onKeyInput = { key, modifiers ->
                     val handled = if (target.readOnly) {
-                        TimelineKeys.handlePlayback(controller, key, modifiers)
+                        TimelineKeys.handleReadOnly(controller, key, modifiers)
                     } else {
                         target.onKeyInput(key, modifiers) || TimelineKeys.handle(controller, key, modifiers)
                     }

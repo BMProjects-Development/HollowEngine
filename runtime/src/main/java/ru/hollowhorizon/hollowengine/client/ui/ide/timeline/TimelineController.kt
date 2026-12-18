@@ -68,6 +68,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     val selectedKeyframes = mutableStateListOf<Keyframe>()
 
     val focusedCurves = mutableStateListOf<ChannelCurve>()
+    internal val targetTracks = mutableStateListOf<ChannelCurve>()
     var isWorkAreaSelected by mutableStateOf(false)
     var isCameraPreviewEnabled by mutableStateOf(false)
 
@@ -318,6 +319,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
 
     /** Picks the [side] handle of [keyframe] alone, or adds it to what is picked, or takes it off. */
     fun selectHandle(keyframe: Keyframe, side: TangentSide, additive: Boolean) {
+        targetTracks.clear()
         if (additive) {
             if (isSelected(keyframe, side)) selectedHandles.removeAll { it.keyframe === keyframe && it.side == side }
             else selectedHandles += HandlePick(keyframe, side)
@@ -331,6 +333,11 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     fun clearSelection() {
+        targetTracks.clear()
+        clearSelectedItems()
+    }
+
+    internal fun clearSelectedItems() {
         selectedKeyframes.clear()
         selectedHandles.clear()
         isWorkAreaSelected = false
@@ -371,6 +378,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
             selectedSegments.clear()
         }
         if (picks.isNotEmpty()) {
+            targetTracks.clear()
             selectedKeyframes.clear()
             selectedHandles.clear()
             isWorkAreaSelected = false
@@ -428,6 +436,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     fun select(keys: List<Keyframe>, additive: Boolean) {
+        targetTracks.clear()
         if (keys.isNotEmpty()) selectSegment(null, null)
         if (!additive) {
             selectedKeyframes.clear()
@@ -447,11 +456,13 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
             val allFocused = editable.all { isFocused(it) }
             if (allFocused) editable.forEach { curve -> focusedCurves.removeAll { it === curve } }
             else editable.forEach { curve -> if (!isFocused(curve)) focusedCurves.add(curve) }
-            return
+        } else {
+            val alreadyExactly = focusedCurves.size == editable.size && editable.all { isFocused(it) }
+            focusedCurves.clear()
+            if (!alreadyExactly) focusedCurves.addAll(editable)
         }
-        val alreadyExactly = focusedCurves.size == editable.size && editable.all { isFocused(it) }
-        focusedCurves.clear()
-        if (!alreadyExactly) focusedCurves.addAll(editable)
+        targetTracks.clear()
+        targetTracks.addAll(focusedCurves)
     }
 
     fun selectStacked(pressed: Keyframe, stacked: List<Keyframe>, additive: Boolean) {
@@ -471,6 +482,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     fun toggleSelection(keys: List<Keyframe>) {
+        targetTracks.clear()
         val allSelected = keys.all { isSelected(it) }
         if (allSelected) keys.forEach { key -> selectedKeyframes.removeAll { it === key } }
         else keys.forEach { key -> if (!isSelected(key)) selectedKeyframes.add(key) }
@@ -633,56 +645,38 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         return values.getOrElse(channel) { 0f }
     }
 
-    private class KeyframeClip(val curve: ChannelCurve, val offset: Float, val state: KeyframeState)
+    internal val clipboardOwner = Any()
+    internal var keyClipboard = TimelineClipboard()
+    internal var canEditKeys: () -> Boolean = { true }
+    internal var resolvePasteTracks: (Set<String>) -> Map<String, PasteTrack> = { emptyMap() }
 
-    private var clipboard: List<KeyframeClip> = emptyList()
+    val canPaste: Boolean get() = keyClipboard.keys != null
 
-    val canPaste: Boolean get() = clipboard.isNotEmpty()
+    internal fun canPasteTo(curve: ChannelCurve?) = keyClipboard.keys?.canPaste(this, curve) == true
 
     fun clearKeyframeClipboard() {
-        clipboard = emptyList()
+        keyClipboard.keys = null
     }
 
     fun copySelectedKeyframes() {
-        val keys = selectedKeyframes.toList()
-        if (keys.isEmpty()) return
+        copyKeys()
+    }
+
+    private fun copyKeys(): Boolean {
+        keyClipboard.keys = KeyframeClipboard.copy(this) ?: return false
+        targetTracks.clear()
         segmentActions?.clearClipboard()
-        val earliest = keys.minOf { it.time }
-        clipboard = keys.mapNotNull { key ->
-            val curve = curveOf(key) ?: return@mapNotNull null
-            KeyframeClip(curve, key.time - earliest, KeyframeState.of(key))
-        }
+        return true
     }
 
     fun cutSelectedKeyframes() {
-        copySelectedKeyframes()
-        deleteSelectedKeyframes()
+        if (canEditKeys() && copyKeys()) deleteSelectedKeyframes()
     }
 
-    fun pasteKeyframes(time: Float = currentTime) {
-        if (clipboard.isEmpty()) return
-        val live = allCurves()
-        val lastStart = workAreaEnd - clipboard.maxOf { it.offset }
-        if (lastStart < 0f) return
-        val start = time.coerceIn(0f, lastStart)
-        edit(TimelineEdits.PASTE_KEYS) {
-            val created = mutableListOf<Keyframe>()
-            clipboard.forEach { clip ->
-                if (live.none { it === clip.curve }) return@forEach
-                val owner = propertyOf(clip.curve)
-                if (owner != null && isLocked(owner)) return@forEach
-                val target = start + clip.offset
-                clip.curve.keyframes.removeAll { abs(it.time - target) <= KEYFRAME_TIME_EPSILON }
-                val key = clip.state.toKeyframe().also {
-                    it.time = target
-                    it.value = boundsOf(clip.curve).clamp(it.value)
-                }
-                clip.curve.keyframes.add(key)
-                clip.curve.sort()
-                created += key
-            }
-            select(created, additive = false)
-        }
+    fun pasteKeyframes(time: Float = currentTime) = pasteKeyframes(time, null)
+
+    internal fun pasteKeyframes(time: Float, destination: ChannelCurve?) {
+        keyClipboard.keys?.paste(this, time, destination)
     }
 
     internal fun boundsOf(curve: ChannelCurve?): ChannelBounds {

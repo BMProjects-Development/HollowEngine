@@ -212,6 +212,7 @@ internal class AnimationTimelineTracks(
             addAll(next)
         }
         timeline.focusedCurves.remap(curves::get)
+        timeline.targetTracks.remap(curves::get)
         timeline.selectedKeyframes.remap(keys::get)
         timeline.selectedHandles.remap { handle -> keys[handle.keyframe]?.let { handle.copy(keyframe = it) } }
     }
@@ -226,25 +227,51 @@ internal class AnimationTimelineTracks(
         return group
     }
 
-    fun addBone(address: SceneAddress, stored: List<NodeAnimationTrack> = emptyList()): TrackGroup {
-        boneGroups[address]?.let { return it }
-        val group = group(nodeGroupPath(address), boneKey(address))
-        boneGroups[address] = group
-        for (property in NodeTrackProperty.entries) {
-            if (property == NodeTrackProperty.WEIGHTS) continue
+    fun addBone(address: SceneAddress, stored: List<NodeAnimationTrack> = emptyList()): TrackGroup =
+        boneGroups[address] ?: bindBone(address, boneTracks(address), stored)
+
+    private fun boneTracks(address: SceneAddress) = NodeTrackProperty.entries
+        .filterNot { it == NodeTrackProperty.WEIGHTS }
+        .associateWith { property ->
             val rest = property.rest
             val id = boneId(address, property)
             val name = animationText("bone_${property.name.lowercase()}")
-            val track = when (property) {
+            when (property) {
                 NodeTrackProperty.ENABLED -> AnimProperty(id, name, TogglePropertyType, rest)
-                NodeTrackProperty.ROTATION -> AnimProperty(id, name, RotationPropertyType(RotationMode.EULER), Vec3f(rest, rest, rest))
+                NodeTrackProperty.ROTATION -> AnimProperty(id, name, RotationPropertyType(), Vec3f(rest, rest, rest))
                 else -> AnimProperty(id, name, TranslationPropertyType(), Vec3f(rest, rest, rest))
             }
+        }
+
+    private fun bindBone(
+        address: SceneAddress, entries: Map<NodeTrackProperty, AnimProperty<*>>, stored: List<NodeAnimationTrack>,
+    ): TrackGroup {
+        val group = group(nodeGroupPath(address), boneKey(address))
+        boneGroups[address] = group
+        for ((property, track) in entries) {
             group.properties += track
             bones[address to property] = track
             fill(track, stored.firstOrNull { it.property == property }?.curves)
         }
         return group
+    }
+
+    /** Plan missing bone rows without changing the scene or the track list during menu composition. */
+    fun pasteTracks(address: SceneAddress): Map<NodeTrackProperty, PasteTrack> {
+        if (address in boneGroups) {
+            return NodeTrackProperty.entries.mapNotNull { property ->
+                bones[address to property]?.let { property to PasteTrack(it) }
+            }.toMap()
+        }
+        var groups: List<TrackGroup> = timeline.groups
+        for (parent in nodeGroupPath(address).dropLast(1)) {
+            val group = groups.firstOrNull { it.nameState == parent } ?: break
+            if (group.isLocked) return emptyMap()
+            groups = group.children
+        }
+        val entries = boneTracks(address)
+        val attach: () -> Unit = { bindBone(address, entries, emptyList()) }
+        return entries.mapValues { PasteTrack(it.value, attach) }
     }
 
     /** Leave unavailable components, unsupported fields and morph tracks in their original order. */
@@ -307,7 +334,7 @@ internal class AnimationTimelineTracks(
         val values = field.values
         return when (field.kind) {
             ComponentFields.Kind.DISCRETE -> AnimProperty(
-                propertyId, field.name, DiscretePropertyType(field.name) { value, set ->
+                propertyId, field.name, DiscretePropertyType(field.name, field.current) { value, set ->
                     DiscreteKeyEditor(propertyId, field, clips.currentSceneRoot(), key.path, value, set)
                 }, checkNotNull(field.discrete),
             )

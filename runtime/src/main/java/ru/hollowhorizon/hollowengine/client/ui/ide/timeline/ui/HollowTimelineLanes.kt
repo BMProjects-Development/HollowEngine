@@ -37,6 +37,11 @@ internal fun TimelineLanes(
     val marquee = rememberMarquee(controller, scroll)
     val pan = remember { TimelinePanGesture() }
 
+    fun rowAt(y: Float) = rows.firstOrNull {
+        val top = it.y - TimelineRulerHeight
+        y >= top && y < top + it.height
+    }
+
     val zoom = remember { TimelineZoomDrag() }
     val band = marquee.bounds()?.takeIf { it.isDrag }
     val hotKeys = band?.let { keysInMarquee(controller, rows, pxPerSec, it).toSet() }.orEmpty()
@@ -83,12 +88,10 @@ internal fun TimelineLanes(
                 zoom.end()
                 if (pan.release() && event.isRightButton()) {
                     val time = controller.timelineTimeAt(pan.pressLocalX, pxPerSec)
-                    val row = rows.firstOrNull {
-                        val top = it.y - TimelineRulerHeight
-                        event.localY >= top && event.localY < top + it.height
-                    }
+                    val row = rowAt(event.localY)
                     if (row != null) menu = TimelineMenuState(event.x, event.y, row.curve, time, row.locked, row.lane)
                 }
+                marquee.clickedRowY?.let { rowAt(it)?.curve }?.let { controller.targetTracks.add(it) }
                 val band = marquee.finish()
                 if (band != null && band.isDrag) {
                     val keys = keysInMarquee(controller, rows, pxPerSec, band)
@@ -150,7 +153,7 @@ private fun keysInMarquee(
     rows: List<TimelineRow>,
     pxPerSec: Float,
     marquee: TimelineMarquee,
-): List<Keyframe> = rows.filter { it.kind != TimelineRowKind.SEGMENTS && !it.locked }.flatMap { row ->
+): List<Keyframe> = rows.filter { it.kind != TimelineRowKind.SEGMENTS && (!it.locked || it.readOnly) }.flatMap { row ->
     val curve = row.curve ?: return@flatMap emptyList()
     val y = row.y - TimelineRulerHeight + row.height * 0.5f
     curve.keyframes.filter { key -> marquee.contains(controller.timeX(key.time, pxPerSec), y) }
@@ -292,7 +295,7 @@ private fun TimelineKeyframe(
         },
         modifier = Modifier.position(x.px, y.px).size((leftHalfWidth + rightHalfWidth).px, TimelineKeyframeSize.px)
             .cursor(if (row.locked) UiCursorShape.DEFAULT else UiCursorShape.MOVE).onPress { event ->
-                if (row.locked) return@onPress
+                if (row.locked && !row.readOnly) return@onPress
                 if (event.isRightButton()) {
                     if (!selected) controller.select(listOf(keyframe), additive = false)
                     onContextMenu(event, curve, keyframe.time)
@@ -302,6 +305,11 @@ private fun TimelineKeyframe(
                 }
                 if (!event.isLeftButton()) return@onPress
                 event.consume()
+                if (row.readOnly) {
+                    controller.selectStacked(keyframe, stackedOnLane(keys, keyframe, pxPerSec), event.isAdditiveSelection())
+                    refresh()
+                    return@onPress
+                }
                 press.begin(keyframe, event.modifiers, controller) { stackedOnLane(keys, keyframe, pxPerSec) }
                 if (event.modifiers == 0 && clicks.isDoubleClick(keyframe)) controller.cycleKeyValue(curve, keyframe)
                 refresh()
@@ -447,7 +455,15 @@ internal fun TimelineContextMenu(
     val hasCurveSelection = controller.canEditSelectedCurves
 
     val items = buildList list@{
-        if (state.locked) return@list
+        if (state.locked) {
+            if (state.curve != null && hasSelection) {
+                add(UiDropdownItem(TimelineLang.COPY_SELECTED.lang, mark = UiMenuParts.icon(CopyIcon)) {
+                    controller.copySelectedKeyframes()
+                    refresh()
+                })
+            }
+            return@list
+        }
         if (state.lane != null) {
             addAll(state.lane.menu?.invoke(state.time, state.segment).orEmpty())
             return@list
@@ -519,9 +535,9 @@ internal fun TimelineContextMenu(
             UiDropdownItem(
                 TimelineLang.PASTE.lang,
                 mark = UiMenuParts.icon(PasteIcon),
-                enabled = controller.canPaste
+                enabled = controller.canPasteTo(curve)
             ) {
-                controller.pasteKeyframes(state.time)
+                controller.pasteKeyframes(state.time, curve)
                 refresh()
             })
         add(

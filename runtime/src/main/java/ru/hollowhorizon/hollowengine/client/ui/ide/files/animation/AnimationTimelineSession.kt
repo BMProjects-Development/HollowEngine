@@ -24,6 +24,8 @@ internal sealed interface AnimationPick {
     data class Clip(val id: String) : AnimationPick
 }
 
+private val animationClipboard = TimelineClipboard()
+
 internal class AnimationTimelineSession(
     internal val document: HollowIdeAnimationDocument,
     selfIdProvider: () -> String? = { null },
@@ -75,6 +77,9 @@ internal class AnimationTimelineSession(
     internal val extraction = ClipExtraction(this, tracks::selectedChannels)
 
     init {
+        timeline.keyClipboard = animationClipboard
+        timeline.canEditKeys = { !document.readOnly }
+        timeline.resolvePasteTracks = listing::resolvePasteTracks
         timeline.keyMenuItems = extraction::menu
         timeline.onChanged = {
             commit()

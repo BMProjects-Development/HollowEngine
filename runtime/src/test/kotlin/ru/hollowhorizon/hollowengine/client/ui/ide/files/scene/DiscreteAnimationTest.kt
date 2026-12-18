@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import org.junit.jupiter.api.io.TempDir
 import ru.hollowhorizon.hollowengine.client.ui.UiColor
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.selectAllKeys
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.decals.Decal
@@ -15,6 +16,37 @@ import kotlin.test.*
 
 class DiscreteAnimationTest : SceneEditorFixture() {
     private fun step(value: Any) = assertNotNull(AnimationValueTypes.discrete(value))
+
+    @Test
+    fun `switching companion animations pastes text into the same component of the new file`(@TempDir dir: Path) = editor {
+        preview.sync(vfxDocument, "")
+        val label = root.child("label")!!
+        val id = label.componentOfType<UiButton>()!!.componentId
+        val track = PropertyAnimationTrack(
+            SceneAddress.self("label"), id, "label", discrete = listOf(DiscreteKey(0.5f, step("Hello"))),
+        )
+        fun option(name: String, asset: AnimationAsset): SceneAnimOption {
+            val path = dir.resolve("$name.anim")
+            Files.write(path, AnimationFormat.write(asset))
+            return SceneAnimOption(name, path.toString(), "test:$name.anim", true)
+        }
+        val source = option("first", AnimationAsset(properties = listOf(track)))
+        val dest = option("second", AnimationAsset())
+        animations.select(source)
+        animations.session!!.timeline.run {
+            selectAllKeys()
+            assertEquals(1, selectedKeyframes.size)
+            copySelectedKeyframes()
+        }
+        animations.select(dest)
+        animations.session!!.timeline.pasteKeyframes(0.75f)
+        animations.select(source)
+        assertEquals(0.5f, animations.document!!.animation.properties.single().discrete.single().time)
+        animations.select(dest)
+        val saved = animations.document!!.animation.properties.single()
+        assertEquals(id, saved.componentId)
+        assertEquals(listOf(DiscreteKey(0.75f, step("Hello"))), saved.discrete)
+    }
 
     @Test
     fun `record replace undo and reopen discrete keys without changing rest`(@TempDir dir: Path) = editor {

@@ -78,9 +78,7 @@ object TimelineKeys {
         },
         HollowKeys.PASTE to { timeline ->
             val actions = timeline.segmentActions
-            if (actions != null && actions.hasClipboard && (!timeline.canPaste || timeline.selectedSegments.isNotEmpty())) {
-                actions.paste(timeline.currentTime)
-            } else if (timeline.canPaste) {
+            if (timeline.canPaste) {
                 timeline.pasteKeyframes().let { true }
             } else {
                 actions?.paste(timeline.currentTime) == true
@@ -94,7 +92,15 @@ object TimelineKeys {
         HollowKeys.CENTER_PLAYHEAD to { it.requestCenterPlayhead().let { true } },
     )
 
+    internal fun handleReadOnly(timeline: TimelineController, key: Int, modifiers: Int): Boolean = when {
+        HollowKeys.SELECT_ALL.matches(key, modifiers) -> timeline.selectAllKeys().let { true }
+        HollowKeys.COPY.matches(key, modifiers) -> timeline.copySelectedKeyframes().let { true }
+        key == GLFW.GLFW_KEY_ESCAPE -> timeline.clearSelection().let { true }
+        else -> handlePlayback(timeline, key, modifiers)
+    }
+
     fun handle(timeline: TimelineController, key: Int, modifiers: Int): Boolean {
+        if (!timeline.canEditKeys()) return handleReadOnly(timeline, key, modifiers)
         if (UndoKeys.handle(timeline.history, key, modifiers) || handlePlayback(timeline, key, modifiers)) return true
         if (key == GLFW.GLFW_KEY_ESCAPE) {
             timeline.clearSelection()
