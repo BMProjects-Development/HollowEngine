@@ -74,6 +74,11 @@ internal object SceneCameraImages {
         }
     }
 
+    fun worldReady(camera: SceneCamera): Boolean {
+        val view = outputs[camera]?.world ?: return false
+        return !view.prepareOnly && view.texture != 0 && camera.isActive && camera.sceneObject?.isVisible == true
+    }
+
     fun image(camera: SceneCamera): ResourceLocation? {
         val output = outputs[camera] ?: return null
         if (!camera.isActive || output.drawing || camera.sceneObject?.isVisible != true) return emptyImage()

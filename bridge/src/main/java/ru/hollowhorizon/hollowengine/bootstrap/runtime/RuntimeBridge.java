@@ -420,13 +420,15 @@ public interface RuntimeBridge extends AutoCloseable {
 
     default void onBeforeLevelFrame(Minecraft minecraft, DeltaTracker deltaTracker) {}
 
+    default boolean shouldRenderPlayerWorld() { return true; }
+
     default boolean isRenderingWorldPreview() { return false; }
 
     default void markWorldPreviewSectionDirty(int x, int y, int z, boolean immediate) {}
 
     default @Nullable Camera getWorldPreviewCamera() { return null; }
 
-    default void drawWorldPreviewGuides() {}
+    default void onPlayerViewReady(Camera camera, Matrix4f projection) {}
 
     default MultiBufferSource worldPreviewEntityBuffers(Entity entity, float partialTick, MultiBufferSource buffers) {
         return buffers;

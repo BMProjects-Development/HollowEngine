@@ -46,6 +46,7 @@
   "earlier": "Apply earlier",
   "later": "Apply later",
   "missing_graph": "POST graph unavailable",
+  "player_view_required": "This material uses player view data. The game will still render the player view with the background off.",
   "stale": "Unmatched tracks",
   "changed": "Graph parameters have changed. Check the types before updating.",
   "align": "Update parameters",

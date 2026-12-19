@@ -57,6 +57,13 @@ internal fun MaterialFields(
         return
     }
 
+    if (state.animations.embedded?.previewWorldBackground == false) {
+        val needsPlayer = remember(graph) {
+            ShaderGraphCompiler.compile(graph).inputs.any { it in worldInputs }
+        }
+        if (needsPlayer) surfaceHint(surfaceText("player_view_required"))
+    }
+
     val samplers = graph.properties.filter { it.type == ShaderType.TEXTURE }.map { it.name }
     val sources = filter?.surfaces.orEmpty()
     val invalid = effect.problems(graph).keys + (sources.keys - samplers.toSet())

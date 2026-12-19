@@ -47,7 +47,6 @@ internal object WorldCameraPreviewRenderer {
     private val playerSections = ObjectArrayList<SectionRenderDispatcher.RenderSection>()
     private val sodium by lazy { ModList.isLoaded("sodium") }
     private var shadersInvalidated = false
-    private var guideView: Pair<Camera, Matrix4f>? = null
     var activeCamera: Camera? = null
         private set
     var isRendering: Boolean = false
@@ -86,19 +85,11 @@ internal object WorldCameraPreviewRenderer {
             resources.close()
         }
         resources.clear()
-        guideView = null
         camera.reset()
     }
 
-    fun captureGuideView(camera: Camera, projection: Matrix4f) {
-        if (!isRendering && views.isNotEmpty() && HollowIdeOverlay.showsEditorSurfaces()) {
-            guideView = camera to Matrix4f(projection)
-        }
-    }
-
-    fun drawGuides() {
-        val (camera, projection) = guideView ?: return
-        guideView = null
+    fun drawGuides(camera: Camera, projection: Matrix4f) {
+        if (views.isEmpty() || !HollowIdeOverlay.showsEditorSurfaces()) return
         drawWorldCameraGuides(camera, projection, views.mapNotNull { it.guide })
     }
 
@@ -109,7 +100,6 @@ internal object WorldCameraPreviewRenderer {
         activeCamera?.let { previewEntityOpacity(it.position, entity, partialTick) } ?: 1f
 
     fun beginFrame(minecraft: Minecraft) {
-        guideView = null
         SceneCameraImages.beginFrame(minecraft.level)
         if (views.isEmpty() && resources.isEmpty() && !SceneCameraImages.pending) return
         status = when {

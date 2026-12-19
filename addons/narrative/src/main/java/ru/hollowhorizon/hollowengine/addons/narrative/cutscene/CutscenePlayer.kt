@@ -7,9 +7,13 @@ import ru.hollowhorizon.hollowengine.client.render.WorldSceneBinding
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiFrame
 import ru.hollowhorizon.hollowengine.client.ui.render.MinecraftUiRenderer
+import ru.hollowhorizon.hollowengine.client.ui.scene.CameraPresentation
+import ru.hollowhorizon.hollowengine.client.ui.scene.cameraPresentation
 import ru.hollowhorizon.hollowengine.client.ui.scene.prepareCameraImages
+import ru.hollowhorizon.hollowengine.client.ui.scene.requestPlayerInputs
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
+import ru.hollowhorizon.hollowengine.common.events.client.render.PlayerViewEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderHudEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
@@ -103,7 +107,25 @@ object CutscenePlayer {
         val height = window.guiScaledHeight.toFloat()
         active.frame = if (width > 0f && height > 0f) active.view.frame(width, height, System.nanoTime()).also {
             it.prepareCameraImages(window.guiScale.toFloat())
+            it.requestPlayerInputs()
         } else null
+    }
+
+    @SubscribeEvent
+    fun onPlayerView(event: PlayerViewEvent) = present { active ->
+        val frame = active.frame ?: return@present
+        if (active.run.asset.playerBackground) {
+            event.requirePlayerView()
+            return@present
+        }
+        when (frame.cameraPresentation()) {
+            CameraPresentation.READY -> event.replacePlayerView()
+            CameraPresentation.UNAVAILABLE -> {
+                active.frame = null
+                event.requirePlayerView()
+            }
+            CameraPresentation.NONE -> Unit
+        }
     }
 
     // RenderHudEvent runs after HUD projections. Story fades use the default priority.

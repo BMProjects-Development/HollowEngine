@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.coroutines.dispatcher
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
+import ru.hollowhorizon.hollowengine.common.events.client.render.PlayerViewEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderItemInHandEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
 import kotlin.time.Duration.Companion.seconds
@@ -57,6 +58,11 @@ object FrameCapture {
                 if (waitScreen != null && minecraft.screen === waitScreen) minecraft.setScreen(previousScreen)
             }
         }
+    }
+
+    @SubscribeEvent
+    fun onPlayerView(event: PlayerViewEvent) {
+        if (pending?.worldOnly == true) event.requirePlayerView()
     }
 
     @SubscribeEvent
