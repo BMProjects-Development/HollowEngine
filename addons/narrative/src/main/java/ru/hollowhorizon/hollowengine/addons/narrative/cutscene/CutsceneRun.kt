@@ -19,9 +19,10 @@ class CutsceneRun(
     val anchor: CutsceneAnchor = CutsceneAnchor.WHERE_RECORDED,
     context: SceneContext? = null,
     location: CutsceneLocation? = null,
+    serverPlacement: CutsceneBasis? = null,
 ) : AutoCloseable {
     val id: UUID = UUID.randomUUID()
-    val placement: CutsceneBasis = resolvePlacement(asset.placement, location, anchor, path)
+    val placement: CutsceneBasis = serverPlacement ?: resolvePlacement(asset.placement, location, anchor, path)
     private val space = placement.space
     private val scene = Scene(when (context) {
         null -> ClientSceneContext(placement = { space })

@@ -1,7 +1,9 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
 import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.level.Level
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
@@ -10,14 +12,20 @@ import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.UUID
 
-/** Read on the client thread. Editor snapshots never retain an entity or create an attachment. */
+/** Read on the level's owner thread. Snapshots never retain an entity or create an attachment. */
 internal object CutsceneLandmarks {
     fun supports(entity: Entity) = entity is WorldObjectEntity || entity is NpcEntity
 
-    fun capture(level: ClientLevel, only: UUID? = null): CutsceneLocation {
+    fun capture(level: ClientLevel, only: UUID? = null): CutsceneLocation =
+        capture(level, level.entitiesForRendering(), only)
+
+    fun capture(level: ServerLevel, only: UUID?): CutsceneLocation =
+        capture(level, listOfNotNull(only?.let(level::getEntity)), only)
+
+    private fun capture(level: Level, entities: Iterable<Entity>, only: UUID?): CutsceneLocation {
         val invalid = mutableSetOf<UUID>()
         val landmarks = buildMap {
-            for (entity in level.entitiesForRendering()) {
+            for (entity in entities) {
                 if (only != null && entity.uuid != only) continue
                 if (entity.level() !== level || entity.isRemoved || !entity.isAlive) continue
                 val kind = when (entity) {

@@ -59,10 +59,22 @@ internal class CameraImageRequest(
         else CameraPresentation.UNAVAILABLE
     }
 
+    fun visibleWorldCamera(frame: HollowUiFrame): SceneCamera? {
+        val eye = camera?.sceneObject ?: return null
+        return camera.takeIf { it.validClipRange && eye.spatialScope == null && output(frame)?.visible == true }
+    }
+
     override fun invoke() = camera?.texture("color", context)
 }
 
 enum class CameraPresentation { NONE, UNAVAILABLE, READY }
+
+/** Includes visible sampler inputs, but excludes local scene views and Iris warmups. */
+fun HollowUiFrame.forEachVisibleWorldCamera(visit: (SceneCamera) -> Unit) {
+    for (request in textureRequests.values) {
+        if (request is CameraImageRequest) request.visibleWorldCamera(this)?.let(visit)
+    }
+}
 
 /** A crossfade can still display one available shot. Samplers and hidden warmups never replace the player. */
 fun HollowUiFrame.cameraPresentation(): CameraPresentation {

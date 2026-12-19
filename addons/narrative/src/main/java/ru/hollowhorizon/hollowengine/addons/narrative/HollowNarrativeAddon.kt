@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.addons.narrative
 
 import kotlinx.coroutines.CoroutineScope
 import ru.hollowhorizon.hollowengine.addons.narrative.client.NarrativeClient
+import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneStreams
 import ru.hollowhorizon.hollowengine.addons.narrative.scene.DialogueCommands
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryCommands
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryScripts
@@ -13,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.events.registry.RegisterCommandsEven
 import ru.hollowhorizon.hollowengine.common.scripting.*
 import ru.hollowhorizon.hollowengine.common.scripting.reload.ServerReloadScriptsEvent
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptTranslators
+import ru.hollowhorizon.hollowengine.common.utils.currentServerOrNull
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
 
 /**
@@ -25,6 +27,7 @@ class HollowNarrativeAddon : HollowAddonEntrypoint {
         context.extensions.onUnload {
             ScriptTranslators.unregister(StoryScripts.EXTENSION)
             StoryScripts.stop()
+            currentServerOrNull()?.let { server -> server.execute { CutsceneStreams.close(server) } }
         }
         if (isPhysicalClient) NarrativeClient.register(context.extensions)
     }

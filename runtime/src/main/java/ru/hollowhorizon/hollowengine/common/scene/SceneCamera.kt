@@ -29,6 +29,7 @@ class SceneCamera(
     var environment: SceneEnvironment? by componentRef()
 
     override val textureOutputs get() = COLOR
+    val validClipRange get() = near.isFinite() && far.isFinite() && near > 0f && far > near
     override fun texture(output: String, context: TextureContext) = if (output in COLOR) context.camera(this) else null
 
     /** With adaptive resolution, width and height define only the aspect ratio. */

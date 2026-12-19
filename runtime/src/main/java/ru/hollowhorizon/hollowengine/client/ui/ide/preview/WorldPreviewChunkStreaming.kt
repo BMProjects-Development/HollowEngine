@@ -13,6 +13,10 @@ import ru.hollowhorizon.hollowengine.common.utils.PlayerPermissions
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.network.CommonNetworkManager
 
+/** Switches to tiled storage before any remote chunk can arrive. Notifications run on the client thread. */
+fun ClientLevel.watchCameraChunks(listener: (ChunkPos, Boolean) -> Unit): AutoCloseable =
+    (chunkSource as CameraChunkCache).`hollowengine$watchCameraChunks`(listener)
+
 internal class WorldPreviewChunkStreaming {
     private val channel =
         CustomPacketPayload.Type<CameraChunksPacket>(HollowPacket.nameFor(CameraChunksPacket::class).rl)

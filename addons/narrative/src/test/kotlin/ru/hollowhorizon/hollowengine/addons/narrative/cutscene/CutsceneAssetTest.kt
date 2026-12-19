@@ -5,6 +5,7 @@ import net.minecraft.locale.Language
 import net.minecraft.nbt.NbtIo
 import net.minecraft.network.chat.FormattedText
 import net.minecraft.resources.ResourceLocation
+import net.minecraft.world.level.ChunkPos
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
@@ -14,8 +15,7 @@ import ru.hollowhorizon.hollowengine.client.ui.DrawBoxCommand
 import ru.hollowhorizon.hollowengine.client.ui.DrawTextCommand
 import ru.hollowhorizon.hollowengine.client.ui.UiCommandRenderer
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
-import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
-import ru.hollowhorizon.hollowengine.common.animation.AnimationClipPlacement
+import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.hud.HudLayerRegistry
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
@@ -48,6 +48,47 @@ class CutsceneAssetTest {
     private fun saved(asset: CutsceneAsset) = assertIs<CutsceneAsset>(CutsceneStorage.read(CutsceneStorage.encode(asset), path))
     private fun run(asset: CutsceneAsset, loop: Boolean = false) =
         CutsceneRun(path, asset, loop, context = SceneContext.CLIENT_DATA)
+
+    @Test
+    fun `server derives current and upcoming camera areas from the placed animated prefab`() {
+        val movement = NodeAnimationTrack(
+            target = SceneAddress.self("Camera"), property = NodeTrackProperty.POSITION,
+            curves = listOf(TrackCurve(keys = listOf(
+                CurveKey(0f, 0f, CurveInterpolation.CONSTANT), CurveKey(1f, 160f, CurveInterpolation.CONSTANT),
+            ))),
+        )
+        val asset = saved(CutsceneTemplates.camera().copy(animation = AnimationAsset(duration = 2f, nodes = listOf(movement))))
+        CutsceneChunkPlan(asset, CutsceneBasis(-0.25, 30.0, 49.0), loop = true).use { plan ->
+            assertEquals(listOf(ChunkPos(-1, 3), ChunkPos(9, 3)), plan.centers(0f).toList())
+            assertEquals(listOf(ChunkPos(9, 3), ChunkPos(-1, 3)), plan.centers(1.5f).toList())
+            assertFailsWith<IllegalArgumentException> { plan.centers(Float.NaN) }
+        }
+    }
+
+    @Test
+    fun `camera readiness responds to arrivals and drops without polling or blocking indefinitely`() {
+        val absent = ChunkPos(-1, 0)
+        var reads = 0
+        val gate = CameraChunkGate { reads++; it != absent }
+        val views = setOf(ChunkPos(0, 0), ChunkPos(1, 0))
+        var timeouts = 0
+        fun ready(nanos: Long): Boolean {
+            views.forEach(gate::request)
+            return gate.ready(nanos) { timeouts++ }
+        }
+        assertFalse(ready(0))
+        assertTrue(gate.waiting)
+        assertFalse(ready(10_000_000_000L))
+        assertFalse(gate.waiting)
+        assertFalse(ready(11_000_000_000L))
+        assertEquals(1, timeouts)
+        gate.changed(absent, true)
+        assertTrue(ready(12_000_000_000L))
+        gate.changed(absent, false)
+        assertFalse(ready(13_000_000_000L))
+        assertTrue(gate.waiting)
+        assertEquals(12, reads)
+    }
 
     @Test
     fun `fullscreen template preserves the image and environment bindings after save`() {

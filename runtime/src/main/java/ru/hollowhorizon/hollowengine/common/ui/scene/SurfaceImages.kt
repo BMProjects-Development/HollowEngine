@@ -22,8 +22,11 @@ internal fun Component.availableTexture(consumer: Scene): Boolean {
 internal fun SceneObject.surfaceAt(address: SceneAddress): UiSurface? =
     resolveAddress(address)?.componentOfType<UiSurface>(includeDisabled = true)
 
+/** Includes image, paint, filter and mask samplers, without resolving any GPU resources. */
+fun textureOutputsOf(value: Any): List<TextureSource.Output> = SurfaceImages.outputs(value)
+
 internal object SurfaceImages {
-    private fun outputs(value: Any): List<TextureSource.Output> = buildList {
+    fun outputs(value: Any): List<TextureSource.Output> = buildList {
         when (value) {
             is TextureSource.Output -> add(value)
             is UiImage -> value.provider?.let(::add)

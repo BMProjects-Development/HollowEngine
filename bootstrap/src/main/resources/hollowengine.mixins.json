@@ -11,6 +11,8 @@
     "BrewingStandBlockEntityMixin",
     "BrewingStandMenuMixin",
     "CameraChunkMapMixin",
+    "CameraChunkSenderMixin",
+    "CameraEntityTrackingMixin",
     "DimensionDataStorageAccessor",
     "EntityBodyMixin",
     "LivingEntityMixin",

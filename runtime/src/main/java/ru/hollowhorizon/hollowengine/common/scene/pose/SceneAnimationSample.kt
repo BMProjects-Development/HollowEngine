@@ -9,7 +9,7 @@ import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 
 /** An explicit frame of an owned subtree. Nested models use the root's NLA instead of advancing their own animators. */
-internal class SceneAnimationSample(
+class SceneAnimationSample(
     val root: SceneObject,
     private val animation: AnimationClip,
     seconds: Float,
@@ -26,7 +26,7 @@ internal class SceneAnimationSample(
         }
     }
 
-    fun apply(target: PoseTarget, context: AnimatorEvaluationContext) {
+    internal fun apply(target: PoseTarget, context: AnimatorEvaluationContext) {
         val pose = animation.sampleAt(target, context, seconds, target.poseNodesByIndex.keys, 1f)
         target.apply(pose, LayerBlendMode.Override, 1f)
     }

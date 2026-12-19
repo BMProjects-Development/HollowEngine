@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.client
 
+import net.minecraft.client.Minecraft
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneCameraSystem
+import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutscenePlayer
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneStorage
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.CutsceneFileType
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.CutsceneIcon
@@ -26,6 +28,7 @@ internal object NarrativeClient {
     private const val CUTSCENE_CAMERA_PRIORITY = 10
 
     fun register(extensions: HollowAddonExtensions) {
+        extensions.onUnload { Minecraft.getInstance().execute(CutscenePlayer::unload) }
         extensions.register(CameraDirector.sources, "cutscene", CutsceneCameraSystem, CUTSCENE_CAMERA_PRIORITY)
         extensions.register(CameraDirector.sources, "story", StoryCameraSystem)
         extensions.registerIdeFileType(CutsceneFileType)

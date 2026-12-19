@@ -1,0 +1,98 @@
+package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
+
+import net.minecraft.core.BlockPos
+import net.minecraft.world.level.ChunkPos
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
+import ru.hollowhorizon.hollowengine.common.models.ComponentFields
+import ru.hollowhorizon.hollowengine.common.network.MAX_CHUNK_CAMERAS
+import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.pose.SceneAnimationSample
+import ru.hollowhorizon.hollowengine.common.ui.scene.*
+
+/** Evaluates only authored data. No entity attachments, behaviors, scripts or VFX run on this scene. */
+internal class CutsceneChunkPlan(
+    asset: CutsceneAsset, basis: CutsceneBasis, private val loop: Boolean,
+) : AutoCloseable {
+    private val space = basis.space
+    private val scene = Scene(object : SceneContext by SceneContext.SERVER_DATA {
+        override val mountsSources = true
+        override fun worldSpace() = space
+    })
+    private val root = scene.create("cutscene")
+    private val clip = AuthoredAnimationClip(asset.animation.previewTarget, asset.animation)
+    private val consumers = mutableListOf<SceneObject>()
+    var hasCameras = false
+        private set
+    private var sampledTime = Float.NaN
+    private var sampledCenters = emptySet<ChunkPos>()
+
+    init {
+        try {
+            asset.scene.applyTo(root)
+            fun visit(node: SceneObject) {
+                if (node.spatialScope == null && node.componentOfType<SceneCamera>(includeDisabled = true) != null)
+                    hasCameras = true
+                if (node.components.values.any { it is UiImage || it is UiFilter || it is UiBackground }) consumers += node
+                node.children.forEach(::visit)
+            }
+            visit(root)
+        } catch (failure: Exception) {
+            scene.close()
+            throw failure
+        }
+    }
+
+    private fun sample(seconds: Float, centers: MutableSet<ChunkPos>) {
+        SceneAnimationSample(root, clip, seconds).evaluate()
+        for (node in consumers) {
+            if (!node.isActive || !node.isVisible || !node.visibleOpacity()) continue
+            for ((id, component) in node.components) {
+                if (!node.componentEnabled(id)) continue
+                for (link in textureOutputsOf(component)) {
+                    if (link.target.node.isExternal) continue
+                    val eye = node.resolveAddress(link.target.node) ?: continue
+                    if (eye.spatialScope != null || !eye.isActive || !eye.isVisible) continue
+                    val camera = eye.component(link.target.id) as? SceneCamera ?: continue
+                    if (!eye.componentEnabled(link.target.id) || link.output !in camera.textureOutputs) continue
+                    if (!camera.validClipRange) continue
+                    val point = eye.worldPosition()
+                    if (!point.isFinite) continue
+                    centers.add(ChunkPos(BlockPos.containing(point.x, point.y, point.z)))
+                    if (centers.size == MAX_CHUNK_CAMERAS) return
+                }
+            }
+        }
+    }
+
+    private fun SceneObject.visibleOpacity(): Boolean {
+        var node: SceneObject? = this
+        while (node != null) {
+            val opacity = node.componentOfType<UiOpacity>()
+            if (opacity != null && (ComponentFields.read(opacity, "opacity")?.firstOrNull() ?: 1f) <= 0f) return false
+            node = node.parent
+        }
+        return true
+    }
+
+    /** Current shots take precedence over the next second of camera movement and cuts. */
+    fun centers(seconds: Float): Set<ChunkPos> {
+        require(seconds in 0f..clip.duration)
+        if (sampledTime == seconds) return sampledCenters
+        val result = linkedSetOf<ChunkPos>()
+        sample(seconds, result)
+        if (result.size < MAX_CHUNK_CAMERAS && clip.duration > 0f) {
+            val ahead = seconds + PRELOAD_SECONDS
+            val next = if (loop) ahead % clip.duration else ahead.coerceAtMost(clip.duration)
+            if (next != seconds) sample(next, result)
+        }
+        sampledTime = seconds
+        sampledCenters = result
+        return result
+    }
+
+    override fun close() = scene.close()
+
+    private companion object {
+        const val PRELOAD_SECONDS = 1f
+    }
+}
