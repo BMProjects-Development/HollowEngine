@@ -7,6 +7,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
@@ -23,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 @Mixin(ClientChunkCache.class)
@@ -39,6 +41,23 @@ public abstract class ClientChunkCacheMixin implements CameraChunkCache {
     ClientLevel level;
     @Unique
     private volatile Map<Long, ClientChunkCache.Storage> hollowengine$tiles;
+    @Unique
+    private final List<BiConsumer<ChunkPos, Boolean>> hollowengine$listeners = new ArrayList<>();
+
+    @Override
+    public AutoCloseable hollowengine$watchCameraChunks(BiConsumer<ChunkPos, Boolean> listener) {
+        hollowengine$enableCameraChunks();
+        hollowengine$listeners.add(listener);
+        return () -> hollowengine$listeners.remove(listener);
+    }
+
+    @Inject(method = "replaceWithPacketData", at = @At("RETURN"))
+    private void hollowengine$chunkAvailable(CallbackInfoReturnable<LevelChunk> cir) {
+        var chunk = cir.getReturnValue();
+        if (chunk != null && !hollowengine$listeners.isEmpty()) {
+            for (var listener : hollowengine$listeners) listener.accept(chunk.getPos(), true);
+        }
+    }
 
     @Unique
     private static long hollowengine$tileKey(int x, int z) {
@@ -109,6 +128,7 @@ public abstract class ClientChunkCacheMixin implements CameraChunkCache {
         var tiles = hollowengine$tiles;
         if (tiles != null) {
             tiles.computeIfPresent(hollowengine$tileKey(pos.x, pos.z), (key, tile) -> tile.chunkCount == 0 ? null : tile);
+            for (var listener : hollowengine$listeners) listener.accept(pos, false);
         }
     }
 

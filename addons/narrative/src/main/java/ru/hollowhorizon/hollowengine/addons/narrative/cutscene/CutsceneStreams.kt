@@ -1,0 +1,160 @@
+package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
+
+import kotlinx.serialization.Serializable
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.entity.player.Player
+import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
+import ru.hollowhorizon.hollowengine.common.events.entity.player.PlayerEvent
+import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
+import ru.hollowhorizon.hollowengine.common.events.server.ServerEvent
+import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
+import ru.hollowhorizon.hollowengine.common.network.HollowAddonPacket
+import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
+import ru.hollowhorizon.hollowengine.common.network.trackCameraChunks
+import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
+import java.io.FileNotFoundException
+import java.util.UUID
+
+@Serializable
+data class CutsceneStream(
+    @Serializable(with = ForUuid::class) val id: UUID,
+    val dimension: String,
+    val basis: CutsceneBasis,
+)
+
+/** The client can report a playhead or release its own session. It never supplies a file, pose or chunk. */
+@Serializable
+@HollowPacketHandler(HollowPacketHandler.Direction.TO_SERVER)
+internal class CutsceneProgressPacket(
+    @Serializable(with = ForUuid::class) val id: UUID,
+    val seconds: Float?,
+) : HollowAddonPacket {
+    override fun handle(player: Player) {
+        if (player is ServerPlayer) CutsceneStreams.progress(player, id, seconds)
+    }
+}
+
+/** Owned by the server thread. A replacement gets a fresh ID even when replaying the same file. */
+internal object CutsceneStreams {
+    private const val REPORT_TIMEOUT_TICKS = 20 * 15
+    private const val UPDATE_TICKS = 4
+    private val sessions = mutableMapOf<ServerPlayer, Session>()
+
+    private class Session(
+        val player: ServerPlayer, val stream: CutsceneStream, asset: CutsceneAsset, loop: Boolean,
+    ) : AutoCloseable {
+        val level = player.serverLevel()
+        val duration = asset.duration
+        val plan = CutsceneChunkPlan(asset, stream.basis, loop)
+        var lastReport = level.server.tickCount
+        var lastUpdate = lastReport - UPDATE_TICKS
+        var pending: Float? = null
+
+        override fun close() {
+            try {
+                if (level === player.level() && !player.hasDisconnected()) player.trackCameraChunks(stream.id, emptyList())
+            } finally {
+                plan.close()
+            }
+        }
+    }
+
+    fun start(player: ServerPlayer, path: String, loop: Boolean, anchor: CutsceneAnchor) {
+        val level = player.serverLevel()
+        check(level.server.isSameThread)
+        if (player.hasDisconnected()) return
+        val asset = try {
+            CutsceneStorage.load(path) as? CutsceneAsset
+        } catch (_: FileNotFoundException) {
+            // A client-only asset may still use the player's existing chunks.
+            null
+        }
+        val next = asset?.let {
+            val location = CutsceneLandmarks.capture(level, asset.placement.reference?.uuid)
+            val authored = asset.placement.resolve(location)
+            val basis = requireNotNull(authored.basis) { "Cannot place $path: ${authored.problem}" }
+            val placement = when {
+                asset.placement.reference != null || anchor.kind == CutsceneAnchorKind.WORLD -> basis
+                anchor.kind == CutsceneAnchorKind.PLAYER ->
+                    CutsceneBasis.from(CutsceneAnchors.resolveEntityAnchor(CutsceneOrigin(), anchor, player))
+                else -> CutsceneBasis.from(CutsceneAnchors.resolveEntityAnchor(CutsceneOrigin(),
+                    anchor.copy(hasFallbackPosition = true), null))
+            }
+            val session = Session(player, CutsceneStream(UUID.randomUUID(), location.dimension, placement), asset, loop)
+            if (session.plan.hasCameras) session else {
+                session.close()
+                null
+            }
+        }
+        try {
+            PlayCutscenePacket(path, loop, anchor, next?.stream).send(player)
+        } catch (failure: Exception) {
+            next?.close()
+            throw failure
+        }
+        stop(player)
+        if (next != null) sessions[player] = next
+    }
+
+    fun progress(player: ServerPlayer, id: UUID, seconds: Float?) {
+        val session = sessions[player] ?: return
+        if (id != session.stream.id || player.level() !== session.level) return
+        if (seconds == null) return stop(player)
+        if (seconds !in 0f..session.duration) return
+        session.lastReport = session.level.server.tickCount
+        session.pending = seconds
+    }
+
+    @SubscribeEvent
+    fun tick(event: TickEvent.Server) {
+        if (sessions.isEmpty()) return
+        val now = event.server.tickCount
+        val iterator = sessions.values.iterator()
+        while (iterator.hasNext()) {
+            val session = iterator.next()
+            val player = session.player
+            if (session.level.server !== event.server) continue
+            if (player.level() !== session.level || player.hasDisconnected() || !player.isAlive ||
+                now - session.lastReport > REPORT_TIMEOUT_TICKS) {
+                iterator.remove()
+                session.close()
+                continue
+            }
+            val seconds = session.pending ?: continue
+            if (now - session.lastUpdate < UPDATE_TICKS) continue
+            session.pending = null
+            session.lastUpdate = now
+            try {
+                player.trackCameraChunks(session.stream.id, session.plan.centers(seconds))
+            } catch (failure: Exception) {
+                iterator.remove()
+                session.close()
+                HollowEngine.LOGGER.error("Failed to stream cutscene cameras for {}", player.uuid, failure)
+            }
+        }
+    }
+
+    fun stop(player: ServerPlayer) {
+        sessions.remove(player)?.close()
+    }
+
+    @SubscribeEvent
+    fun leave(event: PlayerEvent.Leave) {
+        (event.player as? ServerPlayer)?.let(::stop)
+    }
+
+    @SubscribeEvent
+    fun unload(event: LevelEvent.Unload) {
+        if (event.level.isClientSide) return
+        sessions.values.filter { it.level === event.level }.forEach { stop(it.player) }
+    }
+
+    @SubscribeEvent
+    fun shutdown(event: ServerEvent.Stoping) = close(event.server)
+
+    fun close(server: MinecraftServer) {
+        sessions.values.filter { it.level.server === server }.forEach { stop(it.player) }
+    }
+}

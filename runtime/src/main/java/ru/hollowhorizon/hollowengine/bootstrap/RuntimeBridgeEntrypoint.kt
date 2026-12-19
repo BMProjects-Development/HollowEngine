@@ -98,6 +98,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeGameViewport
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
 import ru.hollowhorizon.hollowengine.bridge.world.CameraChunkTracker
 import ru.hollowhorizon.hollowengine.common.network.mayStreamCameraChunks
+import ru.hollowhorizon.hollowengine.common.network.trackCameraChunks
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlayPoint
 import ru.hollowhorizon.hollowengine.client.ui.notification.NotificationOverlay
@@ -280,10 +281,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onPlayerPermissionsChanged(player: ServerPlayer) {
         if (!player.mayStreamCameraChunks()) {
-            (player.serverLevel().chunkSource.chunkMap as CameraChunkTracker).`hollowengine$trackCameraChunks`(
-                    player,
-                    emptyList()
-                )
+            player.trackCameraChunks(CameraChunkTracker.EDITOR, emptyList())
         }
         PlayerEvent.PermissionsChanged.post(PlayerEvent.PermissionsChanged(player))
     }

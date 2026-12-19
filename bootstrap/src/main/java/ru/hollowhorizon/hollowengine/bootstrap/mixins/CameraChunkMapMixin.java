@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.bootstrap.mixins;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket;
@@ -12,6 +13,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import ru.hollowhorizon.hollowengine.bridge.world.CameraChunkRequests;
 import ru.hollowhorizon.hollowengine.bridge.world.CameraChunkTracker;
 import ru.hollowhorizon.hollowengine.bridge.world.CameraChunkTrackingView;
 
@@ -25,7 +27,9 @@ public abstract class CameraChunkMapMixin implements CameraChunkTracker {
     @Unique
     private static final int SENDABLE_CHUNK_LEVEL = ChunkLevel.byStatus(FullChunkStatus.BLOCK_TICKING);
     @Unique
-    private final Map<ServerPlayer, List<ChunkTrackingView.Positioned>> hollowengine$cameras = new HashMap<>();
+    private final Map<ServerPlayer, CameraChunkRequests> hollowengine$cameras = new HashMap<>();
+    @Unique
+    private final Set<ServerPlayer> hollowengine$changedViewers = new HashSet<>();
     @Shadow
     @Final
     private ServerLevel level;
@@ -52,22 +56,51 @@ public abstract class CameraChunkMapMixin implements CameraChunkTracker {
     }
 
     @Override
-    public void hollowengine$trackCameraChunks(ServerPlayer player, List<ChunkTrackingView.Positioned> cameras) {
+    public void hollowengine$trackCameraChunks(ServerPlayer player, Object owner, List<ChunkTrackingView.Positioned> cameras) {
         if (player.level() != level || player.hasDisconnected()) return;
-        if (hollowengine$setCameras(player, cameras)) {
-            applyChunkTrackingView(player, ChunkTrackingView.of(player.chunkPosition(), getPlayerViewDistance(player)));
+        var requests = hollowengine$cameras.get(player);
+        if (requests == null) {
+            if (cameras.isEmpty()) return;
+            requests = new CameraChunkRequests();
+            hollowengine$cameras.put(player, requests);
         }
+        var previous = requests.views();
+        requests.update(owner, cameras);
+        var next = requests.views();
+        if (previous.equals(next)) return;
+        if (next.isEmpty()) hollowengine$cameras.remove(player);
+        hollowengine$updateTickets(player, previous, next);
+        applyChunkTrackingView(player, ChunkTrackingView.of(player.chunkPosition(), getPlayerViewDistance(player)));
+        hollowengine$changedViewers.add(player);
+    }
+
+    @Override
+    public void hollowengine$cameraChunkSent(ServerPlayer player) {
+        if (hollowengine$cameras.containsKey(player)) hollowengine$changedViewers.add(player);
+    }
+
+    @ModifyExpressionValue(method = "tick()V", at = @At(value = "INVOKE", target = "Lcom/google/common/collect/Lists;newArrayList()Ljava/util/ArrayList;", remap = false))
+    private ArrayList<ServerPlayer> hollowengine$refreshViewers(ArrayList<ServerPlayer> moved) {
+        if (!hollowengine$changedViewers.isEmpty()) {
+            moved.addAll(hollowengine$changedViewers);
+            hollowengine$changedViewers.clear();
+        }
+        return moved;
     }
 
     @Inject(method = "updatePlayerStatus", at = @At("HEAD"))
     private void hollowengine$releaseCameraTickets(ServerPlayer player, boolean track, CallbackInfo ci) {
-        if (!track) hollowengine$setCameras(player, List.of());
+        if (track) return;
+        hollowengine$changedViewers.remove(player);
+        var requests = hollowengine$cameras.remove(player);
+        if (requests != null) hollowengine$updateTickets(player, requests.views(), List.of());
     }
 
     @WrapMethod(method = "applyChunkTrackingView")
     private void hollowengine$mergeTrackingViews(ServerPlayer player, ChunkTrackingView next, Operation<Void> original) {
         var previous = player.getChunkTrackingView();
-        var cameras = hollowengine$cameras.get(player);
+        var requests = hollowengine$cameras.get(player);
+        var cameras = requests == null ? null : requests.views();
         if (cameras == null && !(previous instanceof CameraChunkTrackingView)) {
             original.call(player, next);
             return;
@@ -90,9 +123,8 @@ public abstract class CameraChunkMapMixin implements CameraChunkTracker {
     }
 
     @Unique
-    private boolean hollowengine$setCameras(ServerPlayer player, List<ChunkTrackingView.Positioned> cameras) {
-        var previous = hollowengine$cameras.getOrDefault(player, List.of());
-        if (previous.equals(cameras)) return false;
+    private void hollowengine$updateTickets(ServerPlayer player, List<ChunkTrackingView.Positioned> previous,
+                                            List<ChunkTrackingView.Positioned> cameras) {
         var before = hollowengine$chunks(previous);
         var after = hollowengine$chunks(cameras);
         var distanceManager = getDistanceManager();
@@ -104,8 +136,5 @@ public abstract class CameraChunkMapMixin implements CameraChunkTracker {
             if (!after.contains(pos))
                 distanceManager.removeTicket(CAMERA_TICKET, pos, SENDABLE_CHUNK_LEVEL, player.getUUID());
         }
-        if (cameras.isEmpty()) hollowengine$cameras.remove(player);
-        else hollowengine$cameras.put(player, List.copyOf(cameras));
-        return true;
     }
 }

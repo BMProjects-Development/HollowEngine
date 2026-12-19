@@ -1,4 +1,5 @@
 # User-specific stuff
+.openidea/*
 .idea/*
 !.idea/icon.svg
 .idea/liveTemplates/

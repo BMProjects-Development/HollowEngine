@@ -6,5 +6,9 @@ import net.minecraft.server.level.ServerPlayer;
 import java.util.List;
 
 public interface CameraChunkTracker {
-    void hollowengine$trackCameraChunks(ServerPlayer player, List<ChunkTrackingView.Positioned> cameras);
+    String EDITOR = "hollowengine:editor";
+
+    void hollowengine$trackCameraChunks(ServerPlayer player, Object owner, List<ChunkTrackingView.Positioned> cameras);
+
+    void hollowengine$cameraChunkSent(ServerPlayer player);
 }

@@ -20,7 +20,7 @@ internal data class SceneCameraFrame(val view: Matrix4f, val eye: Vec3f, val len
 
 internal fun SceneCamera.capture(size: SurfaceResolution): SceneCameraFrame? {
     val node = sceneObject ?: return null
-    if (!isActive || !node.isVisible || !near.isFinite() || !far.isFinite() || near <= 0f || far <= near) return null
+    if (!isActive || !node.isVisible || !validClipRange) return null
     val transform = node.worldTransform
     val eye = transform.getTranslation()
     val q = transform.getRotation()
