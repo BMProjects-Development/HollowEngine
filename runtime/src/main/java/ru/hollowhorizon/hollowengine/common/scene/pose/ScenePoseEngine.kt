@@ -51,6 +51,15 @@ internal class ScenePoseEngine : AutoCloseable {
         return null
     }
 
+    /** Discard the previous rest transform without releasing unrelated animation layers or attachments. */
+    fun forgetRestPose(node: SceneObject) {
+        var root: SceneObject? = node
+        while (root != null) {
+            drivers[root]?.activeTarget?.forgetRestPose(node)
+            root = root.physicalParent
+        }
+    }
+
     fun resetDrivers() {
         drivers.values.toList().forEach(NodePoseDriver::reset)
     }

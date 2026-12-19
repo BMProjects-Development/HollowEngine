@@ -106,6 +106,7 @@ class SceneViewportState(
             viewRevision++
         }
 
+    internal var hasPreviewFloor by mutableStateOf(true)
     private var showFloorValue by mutableStateOf(true)
     private var showWireframeValue by mutableStateOf(false)
     private var showBoundingBoxValue by mutableStateOf(false)
@@ -115,7 +116,7 @@ class SceneViewportState(
     private var autoRotateValue by mutableStateOf(false)
 
     var showFloor: Boolean
-        get() = showFloorValue
+        get() = hasPreviewFloor && showFloorValue
         set(value) {
             if (showFloorValue == value) return
             showFloorValue = value

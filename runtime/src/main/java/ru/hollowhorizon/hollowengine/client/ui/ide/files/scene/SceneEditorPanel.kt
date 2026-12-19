@@ -129,8 +129,8 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         }
     }
 
-    LaunchedEffect(prefabDocument.revision, state.animations.document?.revision) {
-        state.animations.session?.sync(prefabDocument.revision)
+    LaunchedEffect(prefabDocument.nonPoseRevision, state.animations.document?.revision) {
+        state.animations.session?.sync(prefabDocument.nonPoseRevision)
         val animDoc = state.animations.document ?: return@LaunchedEffect
         if (animDoc.isModified && state.animations.activeOption?.embedded != true) {
             delay(AutoSaveDelayMillis.milliseconds)
@@ -177,7 +177,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         key = listOf(
             selected,
             state.selectedComponent,
-            prefabDocument.revision,
+            prefabDocument.nonPoseRevision,
             prefabDocument.prefab.base,
             prefabDocument.diagnostics,
             hasLivePreview,
@@ -194,7 +194,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
     PublishScene(
         source = source,
         key = listOf(
-            prefabDocument.revision,
+            prefabDocument.nonPoseRevision,
             state.selectedAddress,
             state.selectedComponent,
             state.expanded.toList(),
@@ -365,8 +365,10 @@ private fun SceneToolbar(state: SceneEditorState, hasLivePreview: Boolean, posit
         IconButton(ShapeIcon, vfxText("toggle_shape"), iconSize = 12f, active = preview.showShape) {
             preview.showShape = !preview.showShape
         }
-        IconButton(FloorIcon, vfxText("toggle_floor"), iconSize = 12f, active = preview.showFloor) {
-            preview.showFloor = !preview.showFloor
+        if (preview.viewport.hasPreviewFloor) {
+            IconButton(FloorIcon, vfxText("toggle_floor"), iconSize = 12f, active = preview.showFloor) {
+                preview.showFloor = !preview.showFloor
+            }
         }
         IconButton(
             SkeletonIcon,

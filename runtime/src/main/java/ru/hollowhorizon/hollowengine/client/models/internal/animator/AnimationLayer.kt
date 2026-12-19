@@ -137,6 +137,10 @@ class PoseTarget private constructor(
         return true
     }
 
+    internal fun forgetRestPose(node: SceneObject) {
+        initialPoses.remove(node)
+    }
+
     fun restTransformOf(node: SceneObject): TrsTransformF =
         node.modelRestPose() ?: initialPoses.getOrPut(node) { TrsTransformF().set(node.localTransform) }
 

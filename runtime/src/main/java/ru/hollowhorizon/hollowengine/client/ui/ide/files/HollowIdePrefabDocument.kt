@@ -45,6 +45,7 @@ internal class HollowIdePrefabDocument(
     private var original = bytes.copyOf()
     private var reloadingBase = false
     private var batchDepth = 0
+    private var diagnosticsPending = false
     private var editorState: Any? = null
     internal val existingEditorState: Any? get() = editorState
 
@@ -54,6 +55,13 @@ internal class HollowIdePrefabDocument(
     override val history = UndoHistory()
     private val changes = ChangeSignal()
     val revision: Int get() = changes.version
+    private val nonPoseChanges = ChangeSignal()
+    val nonPoseRevision: Int get() = nonPoseChanges.version
+
+    private fun changed(poseOnly: Boolean = false) {
+        if (!poseOnly) nonPoseChanges.markChanged()
+        changes.markChanged()
+    }
 
     override val readOnly: Boolean get() = error != null
     override var isModified by mutableStateOf(false)
@@ -78,8 +86,7 @@ internal class HollowIdePrefabDocument(
         val canonical = edit.withResult(root, syncOnly = false)
         val nextPrefab = if (structuralBefore || canonical == edit) precomputed
         else PrefabOpEditor.applySceneEdit(previousPrefab, root, canonical)
-        prefab = nextPrefab
-        if (batchDepth == 0) refreshDiagnostics()
+        commitPrefab(nextPrefab, canonical is SceneEdit.Pose)
         if (recorded) history.record(
             PrefabEditStep(
                 SceneEditStep(this, UndoLabel.EDIT, canonical, ::apply),
@@ -97,15 +104,16 @@ internal class HollowIdePrefabDocument(
             action()
         } finally {
             batchDepth--
-            if (batchDepth == 0 && !readOnly) refreshDiagnostics()
+            if (batchDepth == 0 && diagnosticsPending && !readOnly) refreshDiagnostics()
         }
     }
 
     fun setPose(node: SceneObject, pose: TrsTransformF): Boolean {
         if (readOnly || !belongsToRoot(node)) return false
         val path = PrefabOpEditor.relativePath(root, node)
-        node.applyAuthoredPose(pose)
-        commitDirectOp(PrefabOpEditor.setPose(prefab, path, pose))
+        val validated = pose.copyValidatedPoseTo(TrsTransformF()) ?: return false
+        node.applyAuthoredPose(validated)
+        commitDirectOp(PrefabOpEditor.setPose(prefab, path, validated), poseOnly = true)
         return true
     }
 
@@ -181,10 +189,20 @@ internal class HollowIdePrefabDocument(
         return false
     }
 
-    private fun commitDirectOp(nextPrefab: ScenePrefab) {
-        prefab = nextPrefab
-        changes.markChanged()
-        if (batchDepth == 0) refreshDiagnostics()
+    private fun commitDirectOp(nextPrefab: ScenePrefab, poseOnly: Boolean = false) {
+        commitPrefab(nextPrefab, poseOnly)
+        changed(poseOnly)
+    }
+
+    private fun commitPrefab(next: ScenePrefab, poseOnly: Boolean) {
+        val previous = prefab
+        prefab = next
+        if (poseOnly && previous.ops.size == next.ops.size) {
+            val before = previous.ops.lastOrNull() as? PrefabOp.SetPose
+            val after = next.ops.lastOrNull() as? PrefabOp.SetPose
+            if (before != null && before.path == after?.path && diagnostics.none { it.op == before }) return
+        }
+        if (batchDepth == 0) refreshDiagnostics() else diagnosticsPending = true
     }
 
     fun setBase(base: String?): Boolean = applyPrefabTransform { it.withBase(base) }
@@ -246,7 +264,7 @@ internal class HollowIdePrefabDocument(
 
     private fun apply(edit: SceneEdit): Boolean {
         if (readOnly || !runCatching { edit.applyTo(root) }.getOrDefault(false)) return false
-        changes.markChanged()
+        changed(edit is SceneEdit.Pose)
         return true
     }
 
@@ -263,7 +281,7 @@ internal class HollowIdePrefabDocument(
         root.localTransform.setIdentity()
         root.enabled = root.defaultEnabled
         diagnostics = PrefabOpApplier.mountForEditing(root, target)
-        changes.markChanged()
+        changed()
     }
 
     private fun reloadFromBase() {
@@ -277,7 +295,7 @@ internal class HollowIdePrefabDocument(
                 for (child in root.children.toList()) reloadNestedSources(child)
                 refreshDiagnostics()
             }
-            changes.markChanged()
+            changed()
         } finally {
             reloadingBase = false
         }
@@ -314,6 +332,7 @@ internal class HollowIdePrefabDocument(
     }
 
     internal fun refreshDiagnostics() {
+        diagnosticsPending = false
         diagnostics = ScenePrefabs.evaluate(prefab, "<editor>", emptySet(), root.scene.context.side).diagnostics +
             ComponentHierarchy.diagnostics(root)
     }
@@ -332,7 +351,7 @@ internal class HollowIdePrefabDocument(
         original = bytes.copyOf()
         history.clear()
         load(bytes)
-        changes.markChanged()
+        changed()
     }
 
     internal fun markSnapshotSaved() {

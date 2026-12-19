@@ -92,6 +92,7 @@ internal class SceneAnimationHost(
 
     fun bindPrimary(document: EmbeddedSceneDocument<*>) {
         embedded = document
+        preview.viewport.hasPreviewFloor = false
     }
 
     fun refreshOptions() {
@@ -176,7 +177,7 @@ internal class SceneAnimationHost(
                 evalContext.data = preview.data
                 AnimatorExpressionEvaluator.condition(source, evalContext)
             }
-            sync(prefabDocument.revision)
+            sync(prefabDocument.nonPoseRevision)
         }
         activeOption = option
         document = doc

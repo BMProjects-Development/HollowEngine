@@ -190,7 +190,9 @@ internal class SceneViewportRenderer {
                     shake.fill(0f)
                 }
 
-                if (local == null && worldProjection == null && (vfxFrame.decals.isNotEmpty() || sceneDecals.isNotEmpty())) drawFloorDepth()
+                if (viewport.hasPreviewFloor && local == null && worldProjection == null &&
+                    (vfxFrame.decals.isNotEmpty() || sceneDecals.isNotEmpty())
+                ) drawFloorDepth()
                 if (sceneDecals.isNotEmpty()) DecalRenderer.render(sceneDecals, vfxView)
                 if (!vfxFrame.isEmpty) VfxFrameRenderer.render(vfxFrame, vfxView, offscreen)
 

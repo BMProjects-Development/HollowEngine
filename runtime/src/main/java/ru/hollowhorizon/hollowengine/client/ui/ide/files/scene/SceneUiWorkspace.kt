@@ -238,8 +238,8 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
     }
 
     fun update(time: Long) {
-        if (revision != state.prefabDocument.revision) {
-            revision = state.prefabDocument.revision
+        if (revision != state.prefabDocument.nonPoseRevision) {
+            revision = state.prefabDocument.nonPoseRevision
             indexedRoot = null
             refreshSources()
         }
