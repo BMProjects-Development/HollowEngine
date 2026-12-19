@@ -35,7 +35,7 @@ class CutsceneAssetTest {
         fun register() {
             for (type in listOf(UiSurface::class, UiText::class, UiTextStyle::class, UiOpacity::class, UiSize::class,
                 UiBox::class, UiRow::class, UiLayer::class, UiBackground::class, UiPadding::class, UiMargin::class,
-                UiAlign::class, UiImage::class, ScreenProjection::class)) {
+                UiAlign::class, UiImage::class, SceneCamera::class, SceneEnvironment::class, ScreenProjection::class)) {
                 if (ComponentRegistry.ofOrNull(type) == null) registrations += ComponentRegistry.registerAnnotated(type.java)
             }
         }
@@ -48,6 +48,22 @@ class CutsceneAssetTest {
     private fun saved(asset: CutsceneAsset) = assertIs<CutsceneAsset>(CutsceneStorage.read(CutsceneStorage.encode(asset), path))
     private fun run(asset: CutsceneAsset, loop: Boolean = false) =
         CutsceneRun(path, asset, loop, context = SceneContext.CLIENT_DATA)
+
+    @Test
+    fun `fullscreen template preserves the image and environment bindings after save`() {
+        val saved = saved(CutsceneTemplates.camera())
+        assertFalse(saved.playerBackground)
+        run(saved).use { run ->
+            val camera = requireNotNull(run.root.child("Camera")?.componentOfType<SceneCamera>())
+            val environment = run.root.child("Environment")?.componentOfType<SceneEnvironment>()
+            assertSame(assertNotNull(environment), camera.environment)
+            val image = requireNotNull(run.root.child("Screen")?.child("View"))
+            val output = requireNotNull(image.componentOfType<UiImage>()?.provider)
+            assertSame(camera, output.resolve(image))
+            val frame = run.openView().frame(800f, 600f, 0L)
+            assertEquals(1, frame.textureRequests.size)
+        }
+    }
 
     @Test
     fun `empty document has an independent lifetime and rejects newer formats`() {

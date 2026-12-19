@@ -15,6 +15,7 @@ import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.renderer.MultiBufferSource
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher
 import net.minecraft.world.entity.Entity
+import net.minecraft.core.BlockPos
 import net.minecraft.world.level.ChunkPos
 import org.joml.Matrix4f
 import org.joml.Quaternionf
@@ -77,6 +78,7 @@ internal object WorldCameraPreviewRenderer {
     }
 
     fun release(minecraft: Minecraft) {
+        SceneCameraImages.close()
         chunkStreaming.stop(minecraft)
         for ((view, resources) in resources) {
             view.texture = 0
@@ -108,16 +110,18 @@ internal object WorldCameraPreviewRenderer {
 
     fun beginFrame(minecraft: Minecraft) {
         guideView = null
-        if (views.isEmpty() && resources.isEmpty()) return
+        SceneCameraImages.beginFrame(minecraft.level)
+        if (views.isEmpty() && resources.isEmpty() && !SceneCameraImages.pending) return
         status = when {
             minecraft.level == null -> WorldCameraPreviewStatus.NO_WORLD
             else -> WorldCameraPreviewStatus.READY
         }
-        val enabled = HollowIdeOverlay.showsEditorSurfaces() && status == WorldCameraPreviewStatus.READY
+        val enabled = status == WorldCameraPreviewStatus.READY
+        val editor = HollowIdeOverlay.showsEditorSurfaces()
         val iterator = resources.iterator()
         while (iterator.hasNext()) {
             val (view, resources) = iterator.next()
-            if (enabled && view in views) {
+            if (enabled && (view.output || editor) && view in views) {
                 if (shadersInvalidated) resources.shader.close()
                 continue
             }
@@ -127,14 +131,20 @@ internal object WorldCameraPreviewRenderer {
             iterator.remove()
         }
         shadersInvalidated = false
-        if (!enabled || views.isEmpty()) {
+        if (!enabled || views.isEmpty() && !SceneCameraImages.pending) {
             chunkStreaming.update(minecraft, emptyList())
             camera.reset()
         }
     }
 
     fun render(minecraft: Minecraft, delta: DeltaTracker) {
-        if (views.isEmpty() || !HollowIdeOverlay.showsEditorSurfaces() || status != WorldCameraPreviewStatus.READY) return
+        SceneCameraImages.prepareWorld(minecraft.level)
+        if (views.isEmpty() && resources.isEmpty()) return
+        val editor = HollowIdeOverlay.showsEditorSurfaces()
+        if (views.none { it.output || editor }) {
+            chunkStreaming.update(minecraft, emptyList())
+            return
+        }
         val level = minecraft.level ?: return
         val player = minecraft.player ?: return
         val main = minecraft.mainRenderTarget
@@ -157,33 +167,42 @@ internal object WorldCameraPreviewRenderer {
         isRendering = true
         try {
             for (view in views) {
+                if (!view.output && !editor) continue
                 val bounds = view.bounds ?: continue
                 if (bounds.width <= 0f || bounds.height <= 0f) continue
                 // Iris's final pass leaves depth writes off. The next view must be able to clear its depth buffers.
                 RenderSystem.depthMask(true)
-                val scale = HollowIdeScale.factor()
+                val scale = if (view.output) 1f else HollowIdeScale.factor()
                 val width = (bounds.width * scale).roundToInt().coerceAtLeast(1)
                 val height = (bounds.height * scale).roundToInt().coerceAtLeast(1)
                 val frame = view.frame()
                 val pose = frame.pose
                 val aspect = width.toFloat() / height
                 view.guide = frame.cameraPath?.let { WorldCameraGuide(pose, aspect, it) }
-                val projection = Matrix4f().perspective(
-                    Math.toRadians(pose.fov.coerceIn(1f, 179f).toDouble()).toFloat(),
-                    aspect,
-                    NEAR_PLANE,
-                    minecraft.previewFarPlane,
-                )
+                val lens = frame.lens ?: CameraLens(pose.fov, NEAR_PLANE, minecraft.previewFarPlane, aspect)
+                val projection = lens.projection()
                 val resources = resources.getOrPut(view) { ViewResources(view, width, height) }
                 val targets = resources.targets
                 val shader = resources.shader
                 targets.resize(width, height)
+                if (view.prepareOnly) {
+                    if (editor && view.editorChunks) frame.worldEye?.let {
+                        centers.add(ChunkPos(BlockPos.containing(it.x, it.y, it.z)))
+                    }
+                    targets.bind()
+                    try {
+                        shader.prepare()
+                    } finally {
+                        targets.unbind()
+                    }
+                    continue
+                }
                 if (!sodium && dispatcher != null) targets.updateTerrain(level, dispatcher, previewDistance)
                 val restoreEnvironment = frame.environment?.apply(level)
                 minecraft.profiler.push("ide_camera_preview")
                 try {
                     prepareCamera(level, player, partialTick, frame)
-                    centers.add(ChunkPos(camera.blockPosition))
+                    if (editor && view.editorChunks) centers.add(ChunkPos(camera.blockPosition))
                     activeCamera = camera
                     WorldViews.withView(resources.world) {
                         targets.bind()

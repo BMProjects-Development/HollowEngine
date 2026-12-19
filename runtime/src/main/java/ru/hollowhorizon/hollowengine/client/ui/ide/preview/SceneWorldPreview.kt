@@ -71,7 +71,7 @@ internal inline fun SceneWorldSpace.rayDepth(
 }
 
 /** Convert the local orbit camera to Minecraft's world-space pitch, yaw and roll. */
-internal fun SceneWorldSpace.cameraPose(view: Matrix4f, absolute: Vector3d = Vector3d()): CameraPose {
+internal fun SceneWorldSpace.cameraPose(view: Matrix4f, absolute: Vector3d = Vector3d(), fov: Float = SceneViewportFieldOfView): CameraPose {
     val q = Quaternionf(rotation.x, rotation.y, rotation.z, rotation.w)
     val eye = view.originAffine(Vector3f())
     toWorld(Vec3f(eye.x, eye.y, eye.z), absolute)
@@ -81,7 +81,7 @@ internal fun SceneWorldSpace.cameraPose(view: Matrix4f, absolute: Vector3d = Vec
     return CameraPose(
         Vec3f(absolute.x.toFloat(), absolute.y.toFloat(), absolute.z.toFloat()),
         Vec3f(-angles.x * degrees, 180f - angles.y * degrees, angles.z * degrees),
-        SceneViewportFieldOfView,
+        fov,
     )
 }
 

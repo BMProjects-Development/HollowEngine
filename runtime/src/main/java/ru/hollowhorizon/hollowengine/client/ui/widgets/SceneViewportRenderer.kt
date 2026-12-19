@@ -24,6 +24,7 @@ import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.sounds.sounds
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.SceneCameraFrame
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.SceneWorldPreview
 import ru.hollowhorizon.hollowengine.client.ui.render.canvasPixelSize
 import ru.hollowhorizon.hollowengine.client.ui.render.withOwnRenderTarget
@@ -68,8 +69,9 @@ internal class SceneViewportRenderer {
         local: UiSceneView? = null,
         world: SceneWorldPreview? = null,
         guides: Boolean = true,
+        camera: SceneCameraFrame? = null,
     ) {
-        val size = canvasPixelSize(rect, stack, MAX_SIZE) ?: return
+        val size = camera?.size?.let { it.width to it.height } ?: canvasPixelSize(rect, stack, MAX_SIZE) ?: return
         if (local == null) viewport.tickAutoRotate()
 
         withOwnRenderTarget {
@@ -84,8 +86,8 @@ internal class SceneViewportRenderer {
 
             RenderSystem.depthFunc(GL33.GL_LEQUAL)
             val worldProjection = world?.copyTo(offscreen)
-            val view = if (worldProjection != null) world.localView else local?.viewMatrix() ?: viewport.viewMatrix(shake)
-            val projection = worldProjection ?: if (local == null) viewport.perspective(size.first.toFloat(), size.second.toFloat())
+            val view = if (worldProjection != null) world.localView else camera?.view ?: local?.viewMatrix() ?: viewport.viewMatrix(shake)
+            val projection = worldProjection ?: camera?.lens?.projection() ?: if (local == null) viewport.perspective(size.first.toFloat(), size.second.toFloat())
             else viewport.perspective(size.first.toFloat(), size.second.toFloat(), local.fov)
             RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN)
             RenderSystem.getModelViewStack().set(view)

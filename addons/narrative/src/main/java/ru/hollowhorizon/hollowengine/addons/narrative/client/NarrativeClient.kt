@@ -4,10 +4,9 @@ import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneCameraSys
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneStorage
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.CutsceneFileType
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.CutsceneIcon
-import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.CutsceneLang
+import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.CutsceneTemplate
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.createCutscene
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.createCutsceneItem
-import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.graph.StoryGraphFilePreview
 import ru.hollowhorizon.hollowengine.client.camera.CameraDirector
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
@@ -33,14 +32,11 @@ internal object NarrativeClient {
         extensions.register(HollowIdeExtensionPoints.WORLD_SCENE_ACTIONS, "cutscene", WorldSceneAction(::createCutsceneItem))
         extensions.registerIdeProjectActions("cutscene", { context ->
             val root = CutsceneStorage.ROOT_READABLE_PATH
-            if (context.isDirectory && (context.path == root || context.path.startsWith("$root/"))) listOf(
-                HollowIdeProjectAction("cutscene", CutsceneLang.CREATE.lang, CutsceneIcon) {
-                    createCutscene(it.ide, directory = it.path)
-                },
-                HollowIdeProjectAction("cutscene_example", "hollowengine.gui.ide.cutscene.example".lang, CutsceneIcon) {
-                    createCutscene(it.ide, example = true, directory = it.path)
-                },
-            ) else emptyList()
+            if (context.isDirectory && (context.path == root || context.path.startsWith("$root/"))) CutsceneTemplate.entries.map { template ->
+                HollowIdeProjectAction("cutscene_${template.name.lowercase()}", template.label, CutsceneIcon) {
+                    createCutscene(it.ide, template, it.path)
+                }
+            } else emptyList()
         })
         extensions.register(UiDefinitionRegistry.builtInOverlays, "speech", DialogueOverlays.speech)
         extensions.register(UiDefinitionRegistry.builtInOverlays, "choice", DialogueOverlays.choice)

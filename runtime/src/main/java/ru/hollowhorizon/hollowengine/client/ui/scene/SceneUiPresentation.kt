@@ -7,6 +7,7 @@ import java.util.UUID
 import ru.hollowhorizon.hollowengine.common.ui.hud.HudLayerRegistry
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.SceneCameraImages
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutAnchor
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutNode
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneImageRequest
@@ -231,18 +232,23 @@ class SceneUiPresentation internal constructor(
             }
         } else null
         val copy = widget.cloneConfig()
-        val viewport = if (copy is UiSceneView) SceneViewportContent(widget as? ClientUiSceneView, copy) else null
+        val cameraView = (widget as? UiSceneView)?.takeIf { it.refAddress("camera") != null }
+        val viewport = if (copy is UiSceneView && cameraView == null) SceneViewportContent(widget as? ClientUiSceneView, copy) else null
         val image = copy as? UiImage
-        if (image == null && effects.isEmpty() && background == null) {
+        if (cameraView == null && image == null && effects.isEmpty() && background == null) {
             images.remove(node)
             return WidgetFrame(copy, tags, modifier, scroll, click, panel, viewport)
         }
-        val inputs = ImageInputs(node, image, background, effects.sortedBy { it.order }) { texture, paint, filters ->
+        val inputs = ImageInputs(node, image, cameraView, background, effects.sortedBy { it.order }) { texture, paint, filters ->
             val base = if (paint == null) modifier else modifier.background(paint)
             val style = filters.entries.fold(base) { result, (backdrop, chain) ->
                 if (backdrop) result.backdropFilter(chain) else result.filter(chain)
             }
-            val content = if (copy is UiImage && texture != null) UiImage(texture, copy.fit, copy.slice) else copy
+            val content = when {
+                cameraView != null -> UiImage(texture.orEmpty())
+                copy is UiImage && texture != null -> UiImage(texture, copy.fit, copy.slice)
+                else -> copy
+            }
             WidgetFrame(content, tags, style, scroll, click, panel, viewport)
         }
         if (inputs.dynamic) images[node] = inputs else images.remove(node)
@@ -251,12 +257,13 @@ class SceneUiPresentation internal constructor(
 
     internal fun prepareImages(requests: MutableMap<String, () -> ResourceLocation?>?) {
         if (placement == null) return
-        for ((node, inputs) in images) nodes[node]?.frame = inputs.resolve(host, requests)
+        for ((node, inputs) in images) nodes[node]?.let { it.frame = inputs.resolve(host, requests, it.id) }
     }
 
     private class ImageInputs(
         val node: SceneObject,
         val image: UiImage?,
+        val cameraView: UiSceneView?,
         val background: UiPaint?,
         val filters: List<UiFilter>,
         val create: (String?, UiPaint?, Map<Boolean, UiFilterChain>) -> WidgetFrame,
@@ -275,28 +282,39 @@ class SceneUiPresentation internal constructor(
             oldImage?.let(::add)
             filters.forEach { addAll(it.surfaces.values) }
         }
-        val dynamic get() = links.isNotEmpty() || surfaces.isNotEmpty()
+        private var localImage: String? = null
+        val dynamic get() = cameraView != null || links.isNotEmpty() || surfaces.isNotEmpty()
         private val textures = mutableMapOf<TextureSource.Output, String>()
         private val legacy = mutableMapOf<SceneAddress, String>()
         var frame = build()
             private set
 
-        fun resolve(host: SceneUiHost, requests: MutableMap<String, () -> ResourceLocation?>?): WidgetFrame {
+        fun resolve(host: SceneUiHost, requests: MutableMap<String, () -> ResourceLocation?>?, nodeId: String): WidgetFrame {
             fun request(read: () -> ResourceLocation?): String {
                 if (requests == null) return (read() ?: SceneUiImages.missing).toString()
                 val slot = "hollowengine:ui_frame_image/${requests.size}"
                 requests[slot] = read
                 return slot
             }
-            val context = TextureContext { target ->
-                target.resolution?.takeIf { it.valid() && target.availableTo(node.scene) }?.let {
-                    host.images(target).image(SceneImageRequest(it))
-                }
+            val context = object : TextureContext {
+                override fun surface(surface: UiSurface) =
+                    surface.resolution?.takeIf { it.valid() && surface.availableTo(node.scene) }?.let {
+                        host.images(surface).image(SceneImageRequest(it))
+                    }
+
+                override fun camera(camera: SceneCamera) = SceneCameraImages.image(camera)
             }
+            fun cameraRequest(camera: SceneCamera) = CameraImageRequest(camera, nodeId, host.editorPreview, context)
             var changed = false
+            if (cameraView != null) {
+                val camera = cameraView.localCamera()
+                val next = if (camera != null) request(cameraRequest(camera)) else null
+                if (next != localImage) changed = true
+                localImage = next
+            }
             for (link in links) {
                 val target = link.resolve(node)?.takeIf { it is Component && it.availableTexture(node.scene) }
-                val location = request {
+                val location = if (target is SceneCamera) request(cameraRequest(target)) else request {
                     target?.takeIf { it is Component && it.availableTexture(node.scene) }?.texture(link.output, context)
                 }
                 if (textures.put(link, location) != location) changed = true
@@ -328,7 +346,7 @@ class SceneUiPresentation internal constructor(
             else -> background
         }
 
-        private fun build() = create(image?.provider?.let(textures::get) ?: oldImage?.let(legacy::get),
+        private fun build() = create(localImage ?: image?.provider?.let(textures::get) ?: oldImage?.let(legacy::get),
             paint(), filters.groupBy { it.backdrop }.mapValues { (_, group) ->
                 val effects = group.map { filter ->
                     val effect = filter.effect

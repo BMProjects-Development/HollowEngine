@@ -21,6 +21,7 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.render.render
 import ru.hollowhorizon.hollowengine.client.shadergraph.PostRegion
+import ru.hollowhorizon.hollowengine.client.ui.scene.prepareCameraImages
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutResult
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
@@ -263,6 +264,7 @@ class MinecraftUiRenderer {
         val depthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK)
         val blendEnabled = GL11.glIsEnabled(GL11.GL_BLEND)
         try {
+            frame.prepareCameraImages(target?.scale ?: Minecraft.getInstance().window.guiScale.toFloat(), beforeWorld = false)
             post.prepareImages(frame.textureRequests)
             UiGlyphFonts.pumpDynamicGlyphs()
             if (svgRasterGeneration != UiPathTileResources.generation) {

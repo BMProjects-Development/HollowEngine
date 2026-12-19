@@ -16,7 +16,10 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
 import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.api.schema.SchemaField
+import ru.hollowhorizon.hollowengine.common.scene.Component
 import java.util.UUID
+import kotlin.reflect.KClass
 
 /** The [SceneObject] whose component or attachment fields are currently being edited in the inspector. */
 val LocalInspectorSceneOwner: ProvidableCompositionLocal<SceneObject?> = compositionLocalOf { null }
@@ -26,6 +29,13 @@ private object SceneNodeIcons {
     const val BONE = "hollowengine:textures/gui/icons/graph.svg"
     const val MESH = "hollowengine:textures/gui/icons/box.svg"
 }
+
+/** Delegated component references serialize as addresses but retain the property's target type. */
+internal val SchemaField.componentTarget: KClass<*>?
+    get() = (declaredType?.classifier as? KClass<*>)?.takeIf { Component::class.java.isAssignableFrom(it.java) }
+
+private fun SceneObject.matchesTarget(type: KClass<*>?) =
+    type == null || components.values.any(type::isInstance)
 
 /** Pure scene tree option collection and readable path formatting for [SceneAddressField]. */
 internal object SceneAddressPicker {
@@ -46,10 +56,10 @@ internal object SceneAddressPicker {
 
     fun sceneRootOf(owner: SceneObject): SceneObject = generateSequence(owner) { it.parent }.last()
 
-    fun collectOptions(owner: SceneObject): List<Option> =
-        collectOptionsForRoot(sceneRootOf(owner), ownerId = null, selfNode = owner)
+    fun collectOptions(owner: SceneObject, type: KClass<*>? = null): List<Option> =
+        collectOptionsForRoot(sceneRootOf(owner), ownerId = null, selfNode = owner, type = type)
 
-    fun collectExternalOptions(owner: SceneObject): List<ExternalGroup> {
+    fun collectExternalOptions(owner: SceneObject, type: KClass<*>? = null): List<ExternalGroup> {
         val hostEntity = owner.scene.extensionOrNull<Entity>() ?: return emptyList()
         val level = hostEntity.level() as? ClientLevel ?: return emptyList()
         return buildList {
@@ -57,12 +67,14 @@ internal object SceneAddressPicker {
                 if (entity.isRemoved || entity === hostEntity) continue
                 val root = AttachmentRegistry.attachmentsOrNull(entity)?.sceneObjectOrNull ?: continue
                 if (root.isRemoved || root.scene.isClosed || root.scene === owner.scene) continue
+                val options = collectOptionsForRoot(root, ownerId = entity.uuid, selfNode = null, type = type)
+                if (options.isEmpty()) continue
                 val label = entity.displayName?.string?.takeIf { it.isNotBlank() } ?: root.name
                 add(
                     ExternalGroup(
                         ownerId = entity.uuid,
                         label = label,
-                        options = collectOptionsForRoot(root, ownerId = entity.uuid, selfNode = null),
+                        options = options,
                     ),
                 )
             }
@@ -73,21 +85,24 @@ internal object SceneAddressPicker {
         root: SceneObject,
         ownerId: UUID?,
         selfNode: SceneObject?,
+        type: KClass<*>?,
     ): List<Option> {
         val result = ArrayList<Option>()
         fun walk(node: SceneObject, depth: Int, trail: List<String>) {
             val label = nodeLabel(node)
             val nextTrail = trail + label
-            val localAddress = (selfNode ?: root).targetAddressOf(node)
-            val address = if (ownerId != null) localAddress.withOwner(ownerId) else localAddress
-            result += Option(
-                address = address,
-                displayName = label,
-                pathLabel = nextTrail.joinToString(" / "),
-                depth = depth,
-                icon = nodeIcon(node),
-                isSelf = selfNode != null && node === selfNode,
-            )
+            if (node.matchesTarget(type)) {
+                val localAddress = (selfNode ?: root).targetAddressOf(node)
+                val address = if (ownerId != null) localAddress.withOwner(ownerId) else localAddress
+                result += Option(
+                    address = address,
+                    displayName = label,
+                    pathLabel = nextTrail.joinToString(" / "),
+                    depth = if (type == null) depth else 0,
+                    icon = nodeIcon(node),
+                    isSelf = selfNode != null && node === selfNode,
+                )
+            }
             for (child in node.children) {
                 walk(child, depth + 1, nextTrail)
             }
@@ -110,12 +125,13 @@ internal object SceneAddressPicker {
         noneText: String = sceneNodeText("none"),
         selfSuffix: String = sceneNodeText("self"),
         missingSuffix: String = sceneNodeText("missing"),
+        type: KClass<*>? = null,
     ): String {
         if (address == null) return noneText
         val ownerPrefix = address.owner?.let { "[${formatOwnerId(owner, it)}] " }.orEmpty()
         if (owner != null) {
             val resolved = owner.resolveAddress(address)
-            if (resolved != null) {
+            if (resolved != null && resolved.matchesTarget(type)) {
                 val pathText = generateSequence(resolved) { it.parent }.toList().asReversed()
                     .joinToString(" / ", transform = ::nodeLabel)
                 return if (resolved === owner) "$ownerPrefix$pathText ($selfSuffix)" else "$ownerPrefix$pathText"
@@ -148,13 +164,14 @@ internal fun SceneAddressField(
     value: SceneAddress?,
     nullable: Boolean,
     id: String,
+    type: KClass<*>? = null,
     onChange: (SceneAddress?) -> Unit,
 ) {
     val owner = LocalInspectorSceneOwner.current
     var open by remember(id) { mutableStateOf(false) }
     var anchor by remember(id) { mutableStateOf(UiRect.Zero) }
-    val display = SceneAddressPicker.formatDisplay(owner, value)
-    val isMissing = value != null && owner != null && owner.resolveAddress(value) == null
+    val display = SceneAddressPicker.formatDisplay(owner, value, type = type)
+    val isMissing = value != null && owner != null && owner.resolveAddress(value)?.matchesTarget(type) != true
 
     Column(tags = listOf("insp-field")) {
         FieldLabel(label, description)
@@ -182,6 +199,7 @@ internal fun SceneAddressField(
             anchor = anchor,
             id = id,
             owner = owner,
+            type = type,
             selected = value,
             nullable = nullable,
             onDismiss = { open = false },
@@ -199,6 +217,7 @@ private fun SceneAddressPopup(
     anchor: UiRect,
     id: String,
     owner: SceneObject?,
+    type: KClass<*>?,
     selected: SceneAddress?,
     nullable: Boolean,
     onDismiss: () -> Unit,
@@ -212,12 +231,12 @@ private fun SceneAddressPopup(
     }
     var query by remember(id) { mutableStateOf("") }
     val sceneChanges = owner?.scene?.onChanged.observe { it !is SceneChangedEvent.Transform }
-    val options = remember(owner, sceneChanges) {
-        owner?.let(SceneAddressPicker::collectOptions).orEmpty()
+    val options = remember(owner, sceneChanges, type) {
+        owner?.let { SceneAddressPicker.collectOptions(it, type) }.orEmpty()
     }
-    val externalGroups = remember(owner, sceneChanges, scope) {
+    val externalGroups = remember(owner, sceneChanges, scope, type) {
         if (scope == AddressPickScope.EXTERNAL && owner != null) {
-            SceneAddressPicker.collectExternalOptions(owner)
+            SceneAddressPicker.collectExternalOptions(owner, type)
         } else {
             emptyList()
         }
@@ -299,7 +318,7 @@ private fun SceneAddressPopup(
                         matches.forEachIndexed { index, option ->
                             key("local-$index-${option.address}") {
                                 val rowText = buildString {
-                                    append(if (query.isBlank()) option.displayName else option.pathLabel)
+                                    append(if (query.isBlank() && type == null) option.displayName else option.pathLabel)
                                     if (option.isSelf) append(" ($selfText)")
                                 }
                                 SceneAddressRow(
@@ -325,7 +344,7 @@ private fun SceneAddressPopup(
                             Text(group.label, tags = listOf("insp-hint"))
                             group.options.forEachIndexed { index, option ->
                                 key("ext-$groupIndex-$index-${option.address}") {
-                                    val rowText = if (query.isBlank()) option.displayName else option.pathLabel
+                                    val rowText = if (query.isBlank() && type == null) option.displayName else option.pathLabel
                                     SceneAddressRow(
                                         id = "$id-ext-$groupIndex-$index",
                                         label = rowText,

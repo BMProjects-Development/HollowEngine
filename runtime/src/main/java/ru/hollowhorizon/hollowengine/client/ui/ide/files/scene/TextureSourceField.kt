@@ -22,6 +22,43 @@ internal fun SceneObject.samplerSources(root: SceneObject): List<TextureSource.O
     visit(root)
 }
 
+internal fun SceneObject.localCameras(): List<SceneObject> = buildList {
+    val scope = childScope as? UiSceneView ?: return@buildList
+    fun visit(child: SceneObject) {
+        if (child.spatialScope !== scope) return
+        if (child.componentOfType<SceneCamera>(true) != null) add(child)
+        child.children.forEach(::visit)
+    }
+    children.forEach(::visit)
+}
+
+@Composable
+internal fun SceneComponentScope<UiSceneView>.CameraSource() {
+    var open by remember(id) { mutableStateOf(false) }
+    val address = current.refAddress("camera")
+    val selected = address?.let(node::resolveAddress)?.takeIf {
+        it.spatialScope === node.childScope && it.componentOfType<SceneCamera>(true) != null
+    }
+    val fallback = surfaceText("inline_camera")
+    fun choose(next: SceneAddress?) {
+        if (address != next) change(current.edited { setRefAddress("camera", next) }, null)
+    }
+    fun label(value: SceneAddress) = value.path.joinToString("/")
+    val title = when {
+        address == null -> fallback
+        selected == null -> "${label(address)} (${surfaceText("missing_target")})"
+        else -> label(address)
+    }
+    val items = if (!open) emptyList() else buildList {
+        add(UiDropdownItem(fallback, mark = UiMenuParts.radio(address == null)) { choose(null) })
+        for (camera in node.localCameras()) {
+            val path = node.targetAddressOf(camera)
+            add(UiDropdownItem(label(path), mark = UiMenuParts.radio(camera === selected)) { choose(path) })
+        }
+    }
+    UiDropdown("camera-source-$id", title, open, { open = it }, items, tags = listOf("texture-source"))
+}
+
 @Composable
 internal fun ImageSourceField(root: SceneObject, node: SceneObject, id: UUID, image: UiImage, change: (UiImage) -> Unit) {
     AnimatedField(LocalAnimatedFields.current, "texture") {
@@ -57,7 +94,10 @@ internal fun TextureSourceField(
     fun SceneAddress.label() = path.joinToString("/").ifBlank { root.name }
     fun TextureSource.Output.title(): String {
         val provider = resolve(node) ?: return "${target.node.label()} (${surfaceText("missing_target")})"
-        val suffix = if (provider is UiSurface) "" else " (${target.id.toString().take(8)}/${this.output})"
+        val suffix = when {
+            provider is UiSurface || provider is SceneCamera -> ""
+            else -> " (${target.id.toString().take(8)}/${this.output})"
+        }
         return target.node.label() + suffix
     }
     val items = if (!open) emptyList() else buildList {
@@ -70,7 +110,8 @@ internal fun TextureSourceField(
             add(UiDropdownItem(choice.title(), mark = UiMenuParts.radio(active)) { set(choice) })
         }
     }
-    UiDropdown("source-$id", output?.title() ?: legacy?.label() ?: asset, open, { open = it }, items)
+    UiDropdown("source-$id", output?.title() ?: legacy?.label() ?: asset, open, { open = it }, items,
+        tags = listOf("texture-source"))
     if (output == null && legacy == null) {
         VfxAssetRow(label, (source as? TextureSource.Asset)?.location.orEmpty(), extensions, id = id) {
             set(TextureSource.Asset(it))

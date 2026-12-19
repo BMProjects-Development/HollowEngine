@@ -84,7 +84,7 @@ internal fun SurfaceViewControls(state: SceneEditorState) {
                 IconButton(Icons + "zoom_in.svg", hint, "surface-focus", iconSize = 12f) { ui.focusSelected() }
             }
             if (ui.mode == SurfaceMode.UI) {
-                if (widget != null) IconButton(Icons + "camera.svg", surfaceText("orbit"), "view-orbit",
+                if (widget != null && widget.refAddress("camera") == null) IconButton(Icons + "camera.svg", surfaceText("orbit"), "view-orbit",
                     active = ui.orbit, iconSize = 12f) { ui.orbit = !ui.orbit }
                 IconButton(Icons + "gizmo_scale.svg", surfaceText("scaling"), "surface-scale",
                     active = ui.scaling, iconSize = 12f) { ui.scaling = !ui.scaling }

@@ -1,0 +1,48 @@
+package ru.hollowhorizon.hollowengine.client.ui.ide.preview
+
+import net.minecraft.world.level.Level
+import org.joml.Matrix4f
+import org.joml.Quaternionf
+import org.joml.Vector3d
+import ru.hollowhorizon.hollowengine.common.scene.SceneCamera
+import ru.hollowhorizon.hollowengine.common.scene.SceneWeather
+import ru.hollowhorizon.hollowengine.common.ui.scene.SurfaceResolution
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+
+data class CameraLens(val fov: Float, val near: Float, val far: Float, val aspect: Float) {
+    fun projection(): Matrix4f {
+        val degrees = fov.takeIf(Float::isFinite)?.coerceIn(1f, 179f) ?: 50f
+        return Matrix4f().perspective(Math.toRadians(degrees.toDouble()).toFloat(), aspect, near, far)
+    }
+}
+
+internal data class SceneCameraFrame(val view: Matrix4f, val eye: Vec3f, val lens: CameraLens, val size: SurfaceResolution)
+
+internal fun SceneCamera.capture(size: SurfaceResolution): SceneCameraFrame? {
+    val node = sceneObject ?: return null
+    if (!isActive || !node.isVisible || !near.isFinite() || !far.isFinite() || near <= 0f || far <= near) return null
+    val transform = node.worldTransform
+    val eye = transform.getTranslation()
+    val q = transform.getRotation()
+    val view = Matrix4f().rotation(Quaternionf(q.x, q.y, q.z, q.w).normalize().conjugate())
+        .translate(-eye.x, -eye.y, -eye.z)
+    if (!view.isFinite) return null
+    val lens = CameraLens(fov, near, far, width.toFloat() / height)
+    return SceneCameraFrame(view, eye, lens, size)
+}
+
+internal fun SceneCamera.worldFrame(frame: SceneCameraFrame): WorldCameraPreviewFrame {
+    val absolute = Vector3d()
+    val pose = scene.context.worldSpace().cameraPose(frame.view, absolute, frame.lens.fov)
+    val overrides = environment?.takeIf { it.isActive }?.let {
+        val weather = when (it.weather) {
+            SceneWeather.INHERIT -> null
+            SceneWeather.CLEAR -> WorldPreviewWeather.CLEAR
+            SceneWeather.RAIN -> WorldPreviewWeather.RAIN
+            SceneWeather.THUNDER -> WorldPreviewWeather.THUNDER
+        }
+        val time = it.timeOfDay.takeIf { time -> it.overrideTime && time.isFinite() }?.toLong()?.mod(Level.TICKS_PER_DAY.toLong())
+        WorldPreviewEnvironment(time, weather)
+    }
+    return WorldCameraPreviewFrame(pose, overrides, worldEye = absolute, lens = frame.lens)
+}

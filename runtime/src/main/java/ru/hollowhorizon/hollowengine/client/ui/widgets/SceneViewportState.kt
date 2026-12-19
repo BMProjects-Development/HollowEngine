@@ -24,6 +24,7 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
 import ru.hollowhorizon.hollowengine.client.ui.scene.ClientUiSceneView
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.CameraLens
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.scene.LocalSceneScope
 import ru.hollowhorizon.hollowengine.common.scene.spatialScope
@@ -366,8 +367,7 @@ class SceneViewportState(
         Matrix4f().setPerspective(FIELD_OF_VIEW, (width / height.coerceAtLeast(1f)).coerceAtLeast(0.01f), NEAR, FAR)
 
     internal fun perspective(width: Float, height: Float, degrees: Float): Matrix4f {
-        val safeFov = if (degrees.isFinite()) degrees.coerceIn(1f, 179f) else SceneViewportFieldOfView
-        return Matrix4f().setPerspective(Math.toRadians(safeFov.toDouble()).toFloat(), width / height, NEAR, FAR)
+        return CameraLens(degrees, NEAR, FAR, width / height).projection()
     }
 
     private fun pixels(rect: UiRect): Matrix4f {

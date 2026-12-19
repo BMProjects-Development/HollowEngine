@@ -17,7 +17,10 @@ private const val KEY = "hollowengine.gui.ide.cutscene.placement."
 @Composable
 internal fun PlacementInspector(document: CutsceneSceneDocument) {
     val location = document.location
-    val current = document.settings
+    ToggleRow("hollowengine.gui.ide.cutscene.player_background".lang, document.previewWorldBackground) {
+        document.setPlayerBackground(it)
+    }
+    val current = document.placement
     val trial = document.trial
     val reference = document.shown.reference
     val choices = location?.landmarks.orEmpty()

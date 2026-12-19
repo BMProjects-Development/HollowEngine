@@ -4,8 +4,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
-import ru.hollowhorizon.hollowengine.client.ui.HollowUiFrame
-import ru.hollowhorizon.hollowengine.client.ui.HollowUiSurface
+import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneImageSource
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneUiImages
 import ru.hollowhorizon.hollowengine.client.ui.script.UiOverlaySession
@@ -43,12 +42,17 @@ class SceneUiHost internal constructor(
     private val mounts = sortedMapOf<String, SceneUiPresentation>()
     private var content by mutableStateOf<List<SceneUiPresentation>>(emptyList())
     internal var sceneInput by mutableStateOf(true)
+    internal var editorPreview = false
+    var backdrop by mutableStateOf<UiColor?>(null)
     private var overlays by mutableStateOf<List<UiOverlaySession>>(emptyList())
     private val dirty = linkedSetOf<SceneUiPresentation>()
     private var closed = false
 
     init {
         surface.setContent {
+            backdrop?.let { color ->
+                Box(modifier = Modifier.size(100.percent, 100.percent).background(color).inputTransparent())
+            }
             for (mount in content) key(mount) { mount.Content() }
             for (overlay in overlays) key(overlay) { overlay.Content(this@SceneUiHost) }
         }

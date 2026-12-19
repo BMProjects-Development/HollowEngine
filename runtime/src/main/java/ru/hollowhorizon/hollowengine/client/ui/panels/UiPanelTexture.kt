@@ -31,15 +31,7 @@ internal class UiPanelTexture(private val publish: Boolean = true) : AutoCloseab
         panel: UiPanelView? = null,
     ) {
         withOwnRenderTarget {
-            val previous = target
-            val result = previous?.takeIf { it.width == width && it.height == height } ?: pool.acquire(width, height).also {
-                target = it
-                if (publish) {
-                    view.show(it.texture)
-                    if (previous == null) Minecraft.getInstance().textureManager.register(location, view)
-                }
-                if (previous != null) pool.release(previous)
-            }
+            val result = targetOf(width, height)
             val canvas = if (publish) pool.acquire(width, height) else result
             try {
                 canvas.bind()
@@ -67,6 +59,37 @@ internal class UiPanelTexture(private val publish: Boolean = true) : AutoCloseab
             } finally {
                 if (publish) pool.release(canvas)
             }
+        }
+    }
+
+    fun clear() {
+        check(publish)
+        withOwnRenderTarget {
+            targetOf(1, 1).bind()
+            GL30.glClearColor(0f, 0f, 0f, 0f)
+            GL30.glClear(GL30.GL_COLOR_BUFFER_BIT)
+        }
+    }
+
+    private fun targetOf(width: Int, height: Int): UiFramebuffer {
+        val previous = target
+        return previous?.takeIf { it.width == width && it.height == height } ?: pool.acquire(width, height).also {
+            target = it
+            if (publish) {
+                view.show(it.texture)
+                if (previous == null) Minecraft.getInstance().textureManager.register(location, view)
+            }
+            if (previous != null) pool.release(previous)
+        }
+    }
+
+    /** Publishes framebuffer color with the same UV and alpha conventions as a surface image. */
+    fun publishColor(texture: Int, size: SurfaceResolution, opaque: Boolean) {
+        check(publish)
+        withOwnRenderTarget {
+            targetOf(size.width, size.height).bind()
+            uiWriteAlpha(true)
+            UiTextureEffects.publishImage(texture, size.width.toFloat(), size.height.toFloat(), opaque)
         }
     }
 

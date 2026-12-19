@@ -32,9 +32,12 @@ internal data class UiTexturedQuad(
 
 internal object UiTextureEffects {
     /** Convert the composited layer to straight alpha and top-left UVs in one pass. */
-    fun publishImage(texture: Int, width: Float, height: Float) {
+    fun publishImage(texture: Int, width: Float, height: Float, opaque: Boolean = false) {
+        configureLayerProjection(width, height)
+        RenderSystem.disableDepthTest()
+        RenderSystem.disableCull()
         RenderSystem.setShaderTexture(0, texture)
-        setTextureShader(width, height, premultiplied = true, straightOutput = true)
+        setTextureShader(width, height, premultiplied = !opaque, straightOutput = true, opaqueSource = opaque)
         RenderSystem.disableBlend()
         val buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR)
         addTexturedQuad(buffer, UiMatrix4.identity(), ImagePlacement(0f, 0f, width, height), false, UiColor.White)

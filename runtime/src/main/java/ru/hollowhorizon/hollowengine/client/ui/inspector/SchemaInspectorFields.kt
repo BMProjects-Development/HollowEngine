@@ -68,7 +68,7 @@ private fun SchemaValue(
     }
 
     if (kind.serialName == SceneAddress.serializer().descriptor.serialName) {
-        SceneAddressField(label, description, current as? SceneAddress, descriptor.isNullable, path, ::update)
+        SceneAddressField(label, description, current as? SceneAddress, descriptor.isNullable, path, field.componentTarget, ::update)
         return
     }
     val widget = hints.widget ?: kind.annotations.filterIsInstance<EditorWidget>().firstOrNull()?.id

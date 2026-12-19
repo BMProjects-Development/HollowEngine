@@ -98,6 +98,15 @@
     foreground: $white;
 }
 
+.dropdown-button.texture-source {
+    width: 100%;
+}
+
+.dropdown-button.texture-source .dropdown-button-label {
+    size: 0px fit;
+    text-overflow: dots;
+}
+
 .dropdown-button[expanded="true"] .dropdown-button-arrow {
     rotate: 0px 0px 180px;
     stroke: $white;

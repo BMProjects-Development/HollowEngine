@@ -37,6 +37,19 @@ class CutscenePlacementTest {
         CutsceneRun(path, data, context = SceneContext.CLIENT_DATA, location = world)
 
     @Test
+    fun `player background is independent of placement and participates in undo`() {
+        val original = CutsceneStorage.encode(asset)
+        CutsceneSceneDocument(path, asset, original).use { doc ->
+            assertTrue(doc.previewWorldBackground)
+            doc.setPlayerBackground(false)
+            assertFalse(doc.previewWorldBackground)
+            assertEquals(asset.copy(playerBackground = false), read(doc.encode()))
+            assertTrue(doc.history.undo())
+            assertEquals(asset, read(doc.encode()))
+        }
+    }
+
+    @Test
     fun `a rotated preview is local and applying it is one undo step`() {
         val original = CutsceneStorage.encode(asset)
         CutsceneSceneDocument(path, asset, original).use { doc ->
@@ -82,12 +95,12 @@ class CutscenePlacementTest {
             assertTrue(doc.history.undo())
             doc.refresh(location.copy(invalid = setOf(first.key.uuid)))
             assertNull(doc.previewSpace)
-            assertEquals(PlacementProblem.INCOMPATIBLE, doc.settings.resolve(doc.location).problem)
+            assertEquals(PlacementProblem.INCOMPATIBLE, doc.placement.resolve(doc.location).problem)
             doc.preview(second)
             doc.commit(second.key, preserveWorld = true)
-            assertEquals(start, doc.settings)
+            assertEquals(start, doc.placement)
             doc.commit(second.key, preserveWorld = false)
-            assertEquals(second.key, doc.settings.reference)
+            assertEquals(second.key, doc.placement.reference)
             assertTrue(doc.history.undo())
             assertEquals(asset, read(doc.encode()))
         }

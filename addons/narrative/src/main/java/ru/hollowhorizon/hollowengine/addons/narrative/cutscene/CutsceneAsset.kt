@@ -14,6 +14,7 @@ data class CutsceneAsset(
     val scene: ScenePrefab = ScenePrefab.empty(),
     val animation: AnimationAsset = AnimationAsset(duration = 5f),
     val placement: CutscenePlacement = CutscenePlacement(),
+    val playerBackground: Boolean = true,
 ) : CutsceneResource {
     override val duration get() = animation.duration
 

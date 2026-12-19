@@ -86,9 +86,11 @@ internal fun ComponentEditors.registerSurfaceEditors() {
         Fields(exclude = setOf("panel"))
     }
     register(UiSceneView::class) {
-        val camera = setOf("cameraPosition", "cameraRotation")
-        Fields(exclude = camera + "transparent")
-        Details("camera") { Fields(only = camera) }
+        CameraSource()
+        if (current.refAddress("camera") == null) {
+            Fields(only = setOf("fov"))
+            Details("camera") { Fields(only = setOf("cameraPosition", "cameraRotation")) }
+        }
     }
     register(UiImage::class) {
         ImageSourceField(state.root, node, id, current) { change(it) }
