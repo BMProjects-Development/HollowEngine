@@ -3,12 +3,12 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 import net.minecraft.client.Minecraft
 import net.minecraft.world.level.Level
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.client.render.RenderManager
+import ru.hollowhorizon.hollowengine.client.render.WorldSceneBinding
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.ui.render.MinecraftUiRenderer
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderHudEvent
-import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
 
@@ -46,6 +46,7 @@ object CutscenePlayer {
                     val next = Showing(level, run, run.openView(gameHud = true))
                     release(CutsceneResult.REPLACED)
                     CutsceneCameraSystem.stop()
+                    WorldSceneBinding.of(run.root.scene).attach(WorldViews.game(level))
                     showing = next
                 } catch (failure: Exception) {
                     run.finish(CutsceneResult.FAILED)
@@ -91,11 +92,6 @@ object CutscenePlayer {
         }
         if (!client.isPaused) active.run.advance(client.timer.realtimeDeltaTicks / 20f)
         active.run.result?.let(::release)
-    }
-
-    @SubscribeEvent(priority = 1)
-    fun onWorld(event: RenderLevelStageEvent) = present { active ->
-        RenderManager.drawWorldScene(active.run.root.scene, event)
     }
 
     // RenderHudEvent runs after HUD projections. Story fades use the default priority.

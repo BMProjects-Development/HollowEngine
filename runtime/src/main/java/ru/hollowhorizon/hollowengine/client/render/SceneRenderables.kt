@@ -22,10 +22,10 @@ internal class SceneRenderables {
         entries.remove(SceneComponentKey(owner, id))
     }
 
-    fun collect(frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
+    fun collect(frame: RenderFrame, sceneToView: Matrix4fc, light: Int, sample: ((SceneObject) -> Int)? = null) {
         if (entries.isEmpty()) return
         for ((key, renderable) in entries) {
-            if (renderable.hasDraws) renderable.collect(key.owner, key.id, frame, sceneToView, light)
+            if (renderable.hasDraws) renderable.collect(key.owner, key.id, frame, sceneToView, sample?.invoke(key.owner) ?: light)
         }
     }
 
@@ -51,7 +51,10 @@ internal class SceneRenderables {
 val Scene.hasDraws: Boolean
     get() = SceneRenderables.ofOrNull(this)?.hasDraws == true || (context as? ClientSceneContext)?.hasDrawSystems == true
 
-fun Scene.collectDraws(frame: RenderFrame, sceneToView: Matrix4fc, light: Int = LightTexture.FULL_BRIGHT) {
+fun Scene.collectDraws(
+    frame: RenderFrame, sceneToView: Matrix4fc, light: Int = LightTexture.FULL_BRIGHT,
+    sample: ((SceneObject) -> Int)? = null,
+) {
     (context as? ClientSceneContext)?.collectDrawSystems(frame, sceneToView, light)
-    SceneRenderables.ofOrNull(this)?.collect(frame, sceneToView, light)
+    SceneRenderables.ofOrNull(this)?.collect(frame, sceneToView, light, sample)
 }

@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMeshData
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMeshes
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshesOrNull
 import ru.hollowhorizon.hollowengine.client.models.renderModel
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.collectDraws
@@ -53,6 +54,11 @@ class SceneMeshTest {
                 val binding = node.attach(mesh)
                 val bytes = ByteArrayOutputStream().also(ScenePrefab.capture(node)::write).toByteArray()
                 val prefab = ScenePrefab.read(bytes.inputStream())
+                assertEquals(BuiltInMeshIds.PLANE, collect(scene).single().geometry.id)
+                val world = RenderFrame(worldGeometry = true)
+                scene.collectDraws(world, Matrix4f(), 71)
+                assertTrue(world.modelMeshesOrNull()?.isEmpty == false)
+                assertTrue(world.meshesOrNull()?.draws.isNullOrEmpty())
                 assertEquals(BuiltInMeshIds.PLANE, collect(scene).single().geometry.id)
 
                 renderModel(NodeDefinition(0, "hand", mutableListOf(), TrsTransformF().translate(3f, 0f, 0f))).use { model ->

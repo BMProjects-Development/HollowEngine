@@ -70,7 +70,7 @@ class SceneObject internal constructor(
             checkAttached()
             if (field == value) return@mutate
             field = value
-            hierarchyChanged(false)
+            activityChanged(false)
             val failures = SceneFailures()
             refreshActivity(failures)
             failures.throwIfAny()
@@ -86,7 +86,7 @@ class SceneObject internal constructor(
             checkAttached()
             if (localVisible == value) return@mutate
             localVisible = value
-            hierarchyChanged(true)
+            activityChanged(true)
             if (physicalParent?.isVisible != false) notifyBranchVisibility()
         }
     override var isRemoved: Boolean = false

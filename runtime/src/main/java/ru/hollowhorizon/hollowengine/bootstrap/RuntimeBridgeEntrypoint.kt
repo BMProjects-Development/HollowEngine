@@ -83,9 +83,11 @@ import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.input.ClientKeyWaitManager
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSources
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.InstanceBatchManager
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ProceduralWorldMeshes
 import ru.hollowhorizon.hollowengine.client.render.CameraFovEvent
 import ru.hollowhorizon.hollowengine.client.render.CameraSetupEvent
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.sounds.ClientSounds
 import ru.hollowhorizon.hollowengine.client.sounds.SoundAttachments
 import ru.hollowhorizon.hollowengine.client.sounds.SoundResourceConverter
@@ -684,7 +686,8 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun onClientStopping(client: Minecraft) {
         HollowIdeOverlay.flushDocumentAutosaves()
         WorldCameraPreviewRenderer.release(client)
-        VfxWorldRenderer.release()
+        WorldViews.release()
+        ProceduralWorldMeshes.clear()
         HollowIdeOverlay.closeDetachedWindows()
         DiscordRichPresence.stop()
         RuntimeDispatcherState.stopClient(client)
@@ -712,6 +715,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun onLevelClosed(level: Level) {
         if (level.isClientSide) {
             WorldCameraPreviewRenderer.release(Minecraft.getInstance())
+            WorldViews.release(level)
             ClientSounds.clear()
             SoundAttachments.clear()
         }
@@ -1035,6 +1039,10 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun onIrisShadowRenderStart() {
         InstanceBatchManager.clear()
         RenderManager.prepareModelFrames(TickHandler.partialTick, frustum = null)
+    }
+
+    override fun onIrisShadowEntities(stack: PoseStack, x: Double, y: Double, z: Double) {
+        RenderManager.drawWorldScenes(stack, x, y, z)
     }
 
     override fun onIrisShadowRenderBeforeEndBatch() {

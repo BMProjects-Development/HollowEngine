@@ -13,6 +13,9 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorit
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.poseContributor
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.PreparedModelUpdate
+import ru.hollowhorizon.hollowengine.client.ui.HollowUiSurface
+import ru.hollowhorizon.hollowengine.client.ui.PipelinedUiFrameBuilder
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.models.*
@@ -21,6 +24,10 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.*
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlin.test.*
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
@@ -479,7 +486,7 @@ class SceneModelsTest {
     }
 
     @Test
-    fun `HollowModelManager notifyModelPublished reloads pending SceneSource model and dependent prefab in live scenes`() {
+    fun `model publication waits for preview assembly before reloading the model and its dependent prefab`() {
         val ns = "test_notify_pub"
         val modelLoc = "$ns:models/actor.gltf".rl
         val variantId = "$ns:variants/actor".rl
@@ -511,12 +518,45 @@ class SceneModelsTest {
                 assertNull(direct.child("head"))
                 assertNull(variant.child("head"))
 
-                flow.value = AssetModel(
+                val model = AssetModel(
                     0,
                     listOf(ModelScene(listOf(NodeDefinition(0, "head", mutableListOf(), TrsTransformF())))),
                     emptySet(),
                 )
-                HollowModelManager.notifyModelPublished(modelLoc)
+                val update = PreparedModelUpdate(exists = true, loaded = Result.success(model))
+                val building = CountDownLatch(1)
+                val release = CountDownLatch(1)
+                val publishing = CountDownLatch(1)
+                val render = CompletableFuture.runAsync {
+                    val pipeline = PipelinedUiFrameBuilder()
+                    pipeline.schedule(50f, 50f) {
+                        scene.mutate {
+                            building.countDown()
+                            check(release.await(10, TimeUnit.SECONDS))
+                        }
+                        HollowUiSurface().use { surface ->
+                            surface.setContent {}
+                            surface.frame(50f, 50f, 0f, 0f)
+                        }
+                    }
+                    try {
+                        check(building.await(10, TimeUnit.SECONDS))
+                        publishing.countDown()
+                        HollowModelManager.applyModelUpdate(modelLoc, flow, update)
+                    } finally {
+                        release.countDown()
+                        assertNotNull(pipeline.take(50f, 50f))
+                    }
+                }
+                try {
+                    assertTrue(publishing.await(10, TimeUnit.SECONDS))
+                    assertFailsWith<TimeoutException> { render.get(150, TimeUnit.MILLISECONDS) }
+                    assertSame(AssetModel.EMPTY, flow.value)
+                } finally {
+                    release.countDown()
+                    render.get(10, TimeUnit.SECONDS)
+                }
+                assertSame(model, flow.value)
 
                 assertTrue(direct.sourceReady)
                 assertTrue(variant.sourceReady)

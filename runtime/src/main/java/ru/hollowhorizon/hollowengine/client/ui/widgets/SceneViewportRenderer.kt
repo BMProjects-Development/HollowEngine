@@ -121,6 +121,11 @@ internal class SceneViewportRenderer {
                 var sceneDecals: List<DecalDraw> = emptyList()
                 if (sceneRoot != null && !sceneRoot.isRemoved && !sceneRoot.scene.isClosed) {
                     val space = sceneRoot.childScope as? LocalSceneScope
+                    if (worldProjection != null) {
+                        (sceneRoot.scene.context as? ClientSceneContext)?.sounds?.updateAudition(viewport.playsSounds)
+                        if (guides) drawDebugOverlays(viewport, sceneRoot, buffers)
+                        return@withOwnRenderTarget
+                    }
                     if (local == null) {
                         sceneRoot.ensureModelsReady()
                         (sceneRoot.scene.context as? ClientSceneContext)?.sounds?.updateAudition(viewport.playsSounds)

@@ -283,15 +283,13 @@ class SceneViewportState(
 
     internal fun zoomWorld(scrollY: Float, cursor: OrbitPointer) {
         if (scrollY == 0f || !scrollY.isFinite()) return
-        if (!zoomSpring.moving) cursor.depth?.let { depth ->
-            val before = distance
-            val forward = cameraBasis().forward
-            snapDistance(depth)
-            targetX += forward.x * (distance - before)
-            targetY += forward.y * (distance - before)
-            targetZ += forward.z * (distance - before)
-        }
-        zoomSpring.scroll(scrollY, cursor)
+        val before = distance
+        val forward = cameraBasis().forward
+        zoomSpring.scrollWorld(scrollY, cursor)
+        if (before == distance) return
+        targetX += forward.x * (distance - before)
+        targetY += forward.y * (distance - before)
+        targetZ += forward.z * (distance - before)
     }
 
     fun advanceCamera(frameNanos: Long) {

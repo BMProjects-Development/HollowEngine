@@ -7,8 +7,6 @@ import ru.hollowhorizon.hollowengine.client.scene.SceneAnimationPlayback
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
-import ru.hollowhorizon.hollowengine.common.scene.SceneTransformParent
-import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import java.util.UUID
 
 enum class CutsceneResult { COMPLETED, CANCELLED, REPLACED, FAILED }
@@ -19,17 +17,19 @@ class CutsceneRun(
     val asset: CutsceneAsset,
     val loop: Boolean = false,
     val anchor: CutsceneAnchor = CutsceneAnchor.WHERE_RECORDED,
-    context: SceneContext = ClientSceneContext(),
+    context: SceneContext? = null,
     location: CutsceneLocation? = null,
 ) : AutoCloseable {
     val id: UUID = UUID.randomUUID()
     val placement: CutsceneBasis = resolvePlacement(asset.placement, location, anchor, path)
-    private val parent = object : SceneTransformParent {
-        override val matrix = MutableMat4f().translate(placement.x.toFloat(), placement.y.toFloat(), placement.z.toFloat())
-            .rotate(placement.rotation)
-        override val version = 0
-    }
-    private val scene = Scene(context, parent)
+    private val space = placement.space
+    private val scene = Scene(when (context) {
+        null -> ClientSceneContext(placement = { space })
+        is ClientSceneContext -> ClientSceneContext(context.hostEntity, context.preserveUnresolvedBindings) { space }
+        else -> object : SceneContext by context {
+            override fun worldSpace() = space
+        }
+    })
     val root = scene.create("cutscene")
     private val playback = SceneAnimationPlayback()
     private val views = mutableSetOf<CutsceneView>()
@@ -48,7 +48,7 @@ class CutsceneRun(
 
     init {
         try {
-            require(context.side == LogicalSide.CLIENT)
+            require(scene.context.side == LogicalSide.CLIENT)
             asset.scene.applyTo(root)
             sample(0f)
         } catch (failure: Exception) {

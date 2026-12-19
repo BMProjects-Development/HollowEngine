@@ -1,10 +1,10 @@
 package ru.hollowhorizon.hollowengine.client.editor
 
-import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
 import ru.hollowhorizon.hollowengine.client.decals.decals
-import ru.hollowhorizon.hollowengine.client.render.RenderFrames
+import ru.hollowhorizon.hollowengine.client.render.RenderManager
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectParts
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
@@ -31,6 +31,9 @@ internal object DecalPartOverlay {
             (world.m31() - camera.y).toFloat(),
             (world.m32() - camera.z).toFloat(),
         )
-        RenderFrames.worldTarget()?.decals()?.add(DecalDraw(decal, placement, overlay = true))
+
+        if (RenderManager.isWorldPass && !RenderManager.isShadowPass) {
+            WorldViews.current.frame.decals().add(DecalDraw(decal, placement, overlay = true))
+        }
     }
 }

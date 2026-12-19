@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import org.joml.Vector3d
+import ru.hollowhorizon.hollowengine.client.render.WorldViewContext
 import ru.hollowhorizon.hollowengine.client.camera.CameraPose
 import ru.hollowhorizon.hollowengine.client.ui.Modifier
 import ru.hollowhorizon.hollowengine.client.ui.drawBehind
@@ -19,6 +21,7 @@ data class WorldCameraPreviewFrame(
     val pose: CameraPose,
     val environment: WorldPreviewEnvironment? = null,
     val cameraPath: List<Vec3f>? = null,
+    val worldEye: Vector3d? = null,
 )
 
 /** Adds a live view of the loaded world to a dock surface. Input belongs to the caller. */
@@ -41,6 +44,7 @@ fun Modifier.worldCameraPreview(frame: () -> WorldCameraPreviewFrame): Modifier 
 }
 
 internal class WorldPreviewView(val frame: () -> WorldCameraPreviewFrame) {
+    val context = WorldViewContext()
     @Volatile
     var bounds: UiRect? = null
 

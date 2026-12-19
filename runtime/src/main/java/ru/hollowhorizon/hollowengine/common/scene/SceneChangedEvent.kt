@@ -30,6 +30,8 @@ sealed interface SceneChangedEvent : Event {
 
     class Hierarchy(override val owner: ComponentOwner, override val replicate: Boolean) : SceneChangedEvent
 
+    class Activity(override val owner: SceneObject, override val replicate: Boolean) : SceneChangedEvent
+
     class Transform(override val owner: SceneObject, override val replicate: Boolean = true) : SceneChangedEvent
 
     class Component(
@@ -43,6 +45,10 @@ sealed interface SceneChangedEvent : Event {
     class RemovedDefaults(override val owner: SceneObject, val ids: Set<UUID>) : SceneChangedEvent {
         override val replicate = true
     }
+}
+
+internal fun SceneObject.activityChanged(replicate: Boolean) {
+    scene.onChanged.post { SceneChangedEvent.Activity(this, replicate) }
 }
 
 internal fun ComponentOwner.hierarchyChanged(replicate: Boolean) {

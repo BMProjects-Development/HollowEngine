@@ -67,7 +67,7 @@ class SceneUiPresentation internal constructor(
         val node = event.owner as? SceneObject ?: return@register
         if (closed) return@register
         when (event) {
-            is SceneChangedEvent.Hierarchy -> {
+            is SceneChangedEvent.Hierarchy, is SceneChangedEvent.Activity -> {
                 if (node !in nodes && !node.isInBranch(root) && !root.isInBranch(node)) return@register
                 rebuild = true
             }

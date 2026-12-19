@@ -79,6 +79,7 @@ internal class SceneEditorState(
     private var needsFrame = true
 
     init {
+        preview.worldSpace = { animations.embedded?.previewSpace ?: SceneWorldSpace.IDENTITY }
         preview.viewport.effectClock = { animations.session?.timeline?.currentTime ?: preview.time }
         preview.viewport.debugDraw = { lines ->
             val selected = selectedAddress?.let(preview::node) ?: preview.previewRoot
@@ -200,10 +201,13 @@ internal class SceneEditorState(
 
     private val stageCamera get() = animations.hasPrimary && ui.mode != SurfaceMode.VIEW
 
+    private fun cameraPointer(event: UiEvent, rect: UiRect) =
+        preview.viewport.worldPointer(rect, event.localX, event.localY, viewportRoot, animations.embedded?.previewSpace)
+
     fun beginCameraDrag(event: UiEvent, rect: UiRect) {
         cameraTurn.cancel()
         val depth = if (stageCamera && event.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
-            preview.viewport.worldPointer(rect, event.localX, event.localY, viewportRoot).depth
+            cameraPointer(event, rect).navigationDepth(preview.distance)
         } else null
         preview.viewport.beginCameraDrag(rect.height, depth ?: preview.distance)
     }
@@ -218,8 +222,7 @@ internal class SceneEditorState(
         if (event.scrollY == 0f) return
         needsFrame = false
         if (stageCamera) {
-            val viewport = preview.viewport
-            viewport.zoomWorld(event.scrollY, viewport.worldPointer(rect, event.localX, event.localY, viewportRoot))
+            preview.viewport.zoomWorld(event.scrollY, cameraPointer(event, rect))
         } else preview.zoom(event.scrollY)
     }
 

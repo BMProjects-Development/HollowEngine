@@ -29,6 +29,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.renameMaterials
 import ru.hollowhorizon.hollowengine.client.models.obj.ObjModelLoader
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.textures.GlTexture
+import ru.hollowhorizon.hollowengine.client.ui.PipelinedUiFrameBuilder
 import ru.hollowhorizon.hollowengine.client.utils.stream
 import ru.hollowhorizon.hollowengine.common.coroutines.scopeAsync
 import ru.hollowhorizon.hollowengine.common.events.ClientEvent
@@ -115,6 +116,7 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
         manager: ResourceManager,
         profiler: ProfilerFiller,
     ) {
+        PipelinedUiFrameBuilder.awaitPendingBuilds()
         MaterialTexelMasks.invalidate()
         ModelPrefabImporter.invalidate(LogicalSide.CLIENT)
         prepared.forEach { (location, update) ->
@@ -127,11 +129,17 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
         flow: MutableStateFlow<Model>,
         update: PreparedModelUpdate<Model>,
     ) {
-        if (!RenderSystem.isOnRenderThreadOrInit()) {
-            RenderSystem.recordRenderCall { publish(location, flow, update) }
-            return
-        }
+        if (RenderSystem.isOnRenderThread()) applyModelUpdate(location, flow, update)
+        else RenderSystem.recordRenderCall { applyModelUpdate(location, flow, update) }
+    }
 
+    /** Commits a completed load on the render thread. */
+    internal fun applyModelUpdate(
+        location: ResourceLocation,
+        flow: MutableStateFlow<Model>,
+        update: PreparedModelUpdate<Model>,
+    ) {
+        PipelinedUiFrameBuilder.awaitPendingBuilds()
         val previous = flow.value
         val swap = ModelReloadCoordinator.resolveSwap(previous, update, Model.EMPTY)
         flow.value = swap.next
@@ -169,6 +177,11 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
 
     /** Updates cached [ModelMetadata] in place (e.g. after editing `<model>.hemeta/index.toml` in the IDE). */
     fun updateMetadata(location: ResourceLocation, metadata: ModelMetadata) {
+        if (!RenderSystem.isOnRenderThread()) {
+            RenderSystem.recordRenderCall { updateMetadata(location, metadata) }
+            return
+        }
+        PipelinedUiFrameBuilder.awaitPendingBuilds()
         catalog = catalog.withMetadata(location, metadata)
         notifyModelPublished(location)
     }

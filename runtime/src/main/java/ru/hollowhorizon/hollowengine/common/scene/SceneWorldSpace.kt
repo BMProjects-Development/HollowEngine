@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import net.minecraft.world.entity.Entity
+import org.joml.Quaterniond
 import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
 import ru.hollowhorizon.hollowengine.common.colliders.hostPosition
@@ -19,6 +20,14 @@ data class SceneWorldSpace(
     val rotation: QuatF = QuatF.IDENTITY,
     val scale: Vec3f = Vec3f.ONES,
 ) {
+    fun toWorld(local: Vec3f, out: Vector3d = Vector3d()): Vector3d {
+        out.set(local.x.toDouble(), local.y.toDouble(), local.z.toDouble())
+        out.mul(scale.x.toDouble(), scale.y.toDouble(), scale.z.toDouble())
+        Quaterniond(rotation.x.toDouble(), rotation.y.toDouble(), rotation.z.toDouble(), rotation.w.toDouble())
+            .normalize().transform(out)
+        return out.add(position)
+    }
+
     /**
      * Builds the transform matrix mapping points/frames from [other]'s scene space into `this` scene's space:
      * `S_this^-1 * R_this^-1 * T(other.position - this.position) * R_other * S_other`.
@@ -53,3 +62,7 @@ data class SceneWorldSpace(
         }
     }
 }
+
+/** Absolute coordinates of this node's origin, including the scene's placement. */
+fun SceneObject.worldPosition(out: Vector3d = Vector3d()): Vector3d =
+    scene.context.worldSpace().toWorld(worldTransform.getTranslation(), out)

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
+import ru.hollowhorizon.hollowengine.common.scene.worldPosition
 import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.CutsceneSceneDocument
 import ru.hollowhorizon.hollowengine.common.animation.*
@@ -55,9 +56,9 @@ class CutscenePlacementTest {
             assertEquals(second.key, moved.placement.reference)
             launch(moved).use { run ->
                 run.seek(0f)
-                val point = run.root.child("prop")!!.worldTransform.getTranslation()
-                assertEquals(-80f, point.x, 0.001f)
-                assertEquals(17f, point.z, 0.001f)
+                val point = run.root.child("prop")!!.worldPosition()
+                assertEquals(-80.0, point.x, 0.001)
+                assertEquals(17.0, point.z, 0.001)
             }
             assertTrue(doc.history.undo())
             assertFalse(doc.isModified)
@@ -103,11 +104,11 @@ class CutscenePlacementTest {
                     val time = i / 40f
                     before.seek(time)
                     after.seek(time)
-                    val a = before.root.child("prop")!!.worldTransform.getTranslation()
-                    val b = after.root.child("prop")!!.worldTransform.getTranslation()
-                    assertEquals(a.x, b.x, 0.0001f)
-                    assertEquals(a.y, b.y, 0.0001f)
-                    assertEquals(a.z, b.z, 0.0001f)
+                    val a = before.root.child("prop")!!.worldPosition()
+                    val b = after.root.child("prop")!!.worldPosition()
+                    assertEquals(a.x, b.x, 0.0001)
+                    assertEquals(a.y, b.y, 0.0001)
+                    assertEquals(a.z, b.z, 0.0001)
                 }
             }
         }
@@ -122,7 +123,7 @@ class CutscenePlacementTest {
             assertEquals(PlacementProblem.UNLOADED, start.resolve(world).problem)
             assertFailsWith<IllegalArgumentException> { launch(asset, world) }
             active.seek(1f)
-            assertEquals(36f, active.root.child("prop")!!.worldTransform.getTranslation().x)
+            assertEquals(36.0, active.root.child("prop")!!.worldPosition().x, 0.0001)
             mutable[first.key.uuid] = first.copy(key = first.key.copy(kind = LandmarkKind.NPC))
             assertEquals(PlacementProblem.INCOMPATIBLE, start.resolve(world).problem)
             assertEquals(PlacementProblem.WRONG_DIMENSION, start.resolve(world.copy(dimension = "test:other")).problem)

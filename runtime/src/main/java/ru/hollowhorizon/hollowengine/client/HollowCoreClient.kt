@@ -17,6 +17,7 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeReloadListener
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.sounds.SceneSounds
+import ru.hollowhorizon.hollowengine.client.ui.PipelinedUiFrameBuilder
 import ru.hollowhorizon.hollowengine.client.ui.ide.recipe.RecipeEditorsReloadListener
 import ru.hollowhorizon.hollowengine.client.ui.render.UiPathTileResources
 import ru.hollowhorizon.hollowengine.client.ui.scene.UiHudHost
@@ -81,6 +82,7 @@ object HollowCoreClient {
         event.register(UiPathTileResources)
         event.register(UiFontResources)
         event.register(ResourceManagerReloadListener { manager: ResourceManager ->
+            PipelinedUiFrameBuilder.awaitPendingBuilds()
             ShaderMaterials.reload(manager)
             SceneUiImages.reload()
             ScenePrefabs.reloadSandbox()

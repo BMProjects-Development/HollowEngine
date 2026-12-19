@@ -129,8 +129,8 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         }
     }
 
-    LaunchedEffect(prefabDocument.nonPoseRevision, state.animations.document?.revision) {
-        state.animations.session?.sync(prefabDocument.nonPoseRevision)
+    LaunchedEffect(prefabDocument.configurationRevision, state.animations.document?.revision) {
+        state.animations.session?.sync(prefabDocument.configurationRevision)
         val animDoc = state.animations.document ?: return@LaunchedEffect
         if (animDoc.isModified && state.animations.activeOption?.embedded != true) {
             delay(AutoSaveDelayMillis.milliseconds)
@@ -177,7 +177,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         key = listOf(
             selected,
             state.selectedComponent,
-            prefabDocument.nonPoseRevision,
+            prefabDocument.configurationRevision,
             prefabDocument.prefab.base,
             prefabDocument.diagnostics,
             hasLivePreview,
@@ -194,7 +194,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
     PublishScene(
         source = source,
         key = listOf(
-            prefabDocument.nonPoseRevision,
+            prefabDocument.treeRevision,
             state.selectedAddress,
             state.selectedComponent,
             state.expanded.toList(),
@@ -282,8 +282,10 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
                 id = "scene-viewport-focus-${System.identityHashCode(state)}",
                 modifier = Modifier.size(100.percent, 100.percent).focusScope(),
             ) {
-                val space = if (state.ui.showsStage) state.animations.embedded?.previewSpace else null
-                val world = space?.let { rememberSceneWorldPreview(state.preview.viewport, it) }
+                val stage = state.preview.previewRoot?.scene?.takeIf {
+                    state.ui.showsStage && state.animations.embedded?.previewSpace != null && !it.isClosed
+                }
+                val world = stage?.let { rememberSceneWorldPreview(state.preview.viewport, it) }
                 if (state.ui.mode.spatial) SceneViewport(state, selected, hasLivePreview, world)
                 else SceneUiCanvas(state, world)
             }
@@ -553,9 +555,11 @@ private fun SceneViewport(
             }
             event.consume()
         }.onRelease { event ->
+            val button = pressButton
+            pressButton = -1
             val releasedGizmo = session.release()
             state.readout = null
-            if (!releasedGizmo && pressButton == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            if (!releasedGizmo && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                 val dx = event.localX - pressX
                 val dy = event.localY - pressY
                 if (dx * dx + dy * dy <= BONE_PICK_DRAG_THRESHOLD_SQ) {
@@ -580,7 +584,6 @@ private fun SceneViewport(
                     }
                 }
             }
-            pressButton = -1
         }.onHover { event ->
             state.pointerX = event.localX
             state.pointerY = event.localY

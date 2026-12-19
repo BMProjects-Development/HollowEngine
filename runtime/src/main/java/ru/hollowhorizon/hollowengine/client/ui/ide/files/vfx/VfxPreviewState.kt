@@ -137,7 +137,8 @@ class VfxPreviewState(
         sourceRevision = -1
     }
     internal var onSourceChanged: (() -> Unit)? = null
-    internal var previewRoot: SceneObject? = null
+    internal var worldSpace: () -> SceneWorldSpace = { SceneWorldSpace.IDENTITY }
+    internal var previewRoot by mutableStateOf<SceneObject?>(null)
         private set
     private var runtimeRoot: SceneObject? = null
 
@@ -163,7 +164,7 @@ class VfxPreviewState(
             }
             current
         } else {
-            val scene = Scene(ClientSceneContext())
+            val scene = Scene(ClientSceneContext(placement = worldSpace))
             try {
                 val display = if (widget) {
                     scene.create("preview").apply { addComponent<UiSurface>() }.create(root.name)
@@ -181,7 +182,7 @@ class VfxPreviewState(
                 previewRoot?.scene?.close()
                 previewRoot = it
                 hierarchySubscription = scene.onChanged.register { event ->
-                    if (event is SceneChangedEvent.Hierarchy) changes.markChanged()
+                    if (event is SceneChangedEvent.Hierarchy || event is SceneChangedEvent.Activity) changes.markChanged()
                 }
             }
         }

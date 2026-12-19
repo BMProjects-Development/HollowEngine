@@ -454,6 +454,9 @@ internal fun TimelineContextMenu(
     val hasSelection = controller.selectedKeyframes.isNotEmpty()
     val hasCurveSelection = controller.canEditSelectedCurves
 
+    val laneItems = remember(state) {
+        if (state.locked) emptyList() else state.lane?.menu?.invoke(state.time, state.segment).orEmpty()
+    }
     val items = buildList list@{
         if (state.locked) {
             if (state.curve != null && hasSelection) {
@@ -465,7 +468,7 @@ internal fun TimelineContextMenu(
             return@list
         }
         if (state.lane != null) {
-            addAll(state.lane.menu?.invoke(state.time, state.segment).orEmpty())
+            addAll(laneItems)
             return@list
         }
         if (showPresets && presetCategory != null) {
@@ -554,10 +557,12 @@ internal fun TimelineContextMenu(
         return
     }
 
+    val picker = items.singleOrNull()?.takeIf { it.childSearch != null && !it.children.isNullOrEmpty() }
     ContextMenu(
         id = "cutscene-timeline-menu",
         anchorBounds = UiRect(state.x, state.y, 0f, 0f),
-        items = items,
+        items = picker?.children ?: items,
+        search = picker?.childSearch,
         onExpandedChange = { open -> if (!open) onClose() },
     )
 }

@@ -345,6 +345,8 @@ public interface RuntimeBridge extends AutoCloseable {
 
     void onIrisShadowRenderStart();
 
+    void onIrisShadowEntities(PoseStack stack, double x, double y, double z);
+
     void onIrisShadowRenderBeforeEndBatch();
 
     void onIrisShadowRenderEnd();

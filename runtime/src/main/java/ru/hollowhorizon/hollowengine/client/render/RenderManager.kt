@@ -78,21 +78,17 @@ object RenderManager {
     private val modelCullingBounds = IdentityHashMap<Entity, AABB>()
     private val modelOrigin = MutableVec3f()
     private val frustumCullingDisabledHosts = Collections.newSetFromMap(IdentityHashMap<Entity, Boolean>())
-    private val entityFrame = RenderFrame(isPreview = false)
 
     fun onInitialize() {
         HollowModelManager.initialize()
         AnimatorAssets.register(StandardPlayerAnimatorPreset.ID.rl, StandardPlayerAnimatorPreset.create())
     }
 
-    /** Whether the stages of the level are running: from the sky to the end of the level. */
-    private var isLevelStage = false
-
     /**
      * Whether entities are being drawn into the level now, rather than into an interface. Iris draws its shadows
      * before the sky, outside the level stages, so its shadow pass counts here on its own.
      */
-    val isWorldPass: Boolean get() = isLevelStage || isShadowPass
+    val isWorldPass: Boolean get() = WorldViews.current.inLevel || isShadowPass
 
     /**
      * Whether a shader pack draws the level from its light now. Models drawn then are not where the camera sees
@@ -102,7 +98,7 @@ object RenderManager {
 
     @SubscribeEvent
     fun onTrackWorldPass(event: RenderLevelStageEvent) {
-        isLevelStage = event.stage != RenderStage.AFTER_LEVEL
+        WorldViews.current.inLevel = event.stage != RenderStage.AFTER_LEVEL
     }
 
     @SubscribeEvent
@@ -326,25 +322,40 @@ object RenderManager {
         poseStack.popPose()
     }
 
-    /** Submit a temporary scene whose transform parent is already in world space. */
-    fun drawWorldScene(scene: Scene, event: RenderLevelStageEvent) {
-        if (event.stage != RenderStage.AFTER_ENTITIES || isShadowPass || WorldCameraPreviewRenderer.isRendering ||
-            scene.isClosed || !scene.hasDraws) return
+    @SubscribeEvent(priority = 1)
+    fun onWorldScenes(event: RenderLevelStageEvent) {
+        if (event.stage != RenderStage.AFTER_ENTITIES || isShadowPass) return
         val eye = event.camera.position
-        val matrix = Matrix4f(event.poseStack.last().pose()).translate(-eye.x.toFloat(), -eye.y.toFloat(), -eye.z.toFloat())
+        drawWorldScenes(event.poseStack, eye.x, eye.y, eye.z)
+    }
+
+    internal fun drawWorldScenes(stack: PoseStack, x: Double, y: Double, z: Double) {
+        val view = WorldViews.current
         val level = Minecraft.getInstance().level ?: return
-        val point = scene.children.firstOrNull()?.worldTransform?.getTranslation() ?: return
-        val block = BlockPos.containing(point.x.toDouble(), point.y.toDouble(), point.z.toDouble())
-        val light = if (level.hasChunkAt(block)) LevelRenderer.getLightColor(level, block) else LightTexture.FULL_BRIGHT
-        submitScene(scene, matrix, light, OverlayTexture.NO_OVERLAY, 1f, false)
+        val shadows = isShadowPass
+        view.lights.clear()
+        for (connection in view.context.snapshot()) {
+            val scene = connection.binding.scene
+            if (scene.isClosed) continue
+            scene.children.forEach { it.ensureModelsReady() }
+            if (!scene.hasDraws) continue
+            val space = scene.context.worldSpace()
+            val matrix = space.relativeTo(stack.last().pose(), x, y, z)
+            val sample: ((SceneObject) -> Int)? = if (shadows) null else { node ->
+                view.lights.lightAt(level, space, node)
+            }
+            submitScene(scene, matrix, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1f, true, sample)
+        }
     }
 
     private fun submitScene(
         drawnScene: Scene, sceneToView: Matrix4f, light: Int, overlay: Int, opacity: Float, allowInstancing: Boolean,
+        sample: ((SceneObject) -> Int)? = null,
     ) {
+        val entityFrame = if (isWorldPass) WorldViews.current.entityFrame else WorldViews.current.localFrame
         entityFrame.clear()
         try {
-            drawnScene.collectDraws(entityFrame, sceneToView, light)
+            drawnScene.collectDraws(entityFrame, sceneToView, light, sample)
             val view = RenderView(
                 modelView = Matrix4f(RenderSystem.getModelViewMatrix()),
                 projection = Matrix4f(RenderSystem.getProjectionMatrix()),
@@ -361,7 +372,7 @@ object RenderManager {
             )
             entityFrame.execute(view) { it == RenderPasses.OPAQUE }
             if (isWorldPass && !isShadowPass) {
-                entityFrame.transferPendingTo(RenderFrames.world)
+                entityFrame.transferPendingTo(WorldViews.current.frame)
             } else if (!isWorldPass) {
                 entityFrame.execute(view) { it.order > RenderPasses.OPAQUE.order }
             }

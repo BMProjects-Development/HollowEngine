@@ -7,6 +7,7 @@ import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.packedLight
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.utils.InstancingEntityInfo
 import ru.hollowhorizon.hollowengine.client.utils.instancingBackend
 import ru.hollowhorizon.hollowengine.client.utils.instancingEntityInfo
@@ -90,7 +91,7 @@ enum class InstancedShaderLayoutMode {
 }
 
 object InstanceBatchManager {
-    private val batches = LinkedHashMap<StaticBatchKey, MutableList<StaticInstance>>()
+    private val batches get() = WorldViews.current.batches
 
     fun canBatch(): Boolean = instancingBackend.canBatch()
 

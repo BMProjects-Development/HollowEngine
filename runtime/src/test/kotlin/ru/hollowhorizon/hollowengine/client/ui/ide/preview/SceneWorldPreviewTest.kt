@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.preview
 import org.joml.Vector3d
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitPointer
 import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportState
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
 import ru.hollowhorizon.hollowengine.common.models.Mesh
@@ -76,6 +77,75 @@ class SceneWorldPreviewTest {
         assertTrue(far > 60f)
         assertTrue(scroll(1f, 1) > far)
         assertTrue(scroll(-1f, 2) < far)
+    }
+
+    @Test
+    fun `terrain under an off-center cursor sets forward depth even in a rotated stage`() {
+        val space = SceneWorldSpace(Vector3d(22_000_000.0, 60.0, 3.0), QuatF(90f.deg, Vec3f.Y_AXIS))
+        val eye = Vector3f(0f, 4f, 0f)
+        val ray = Vector3f(0.5f, -0.5f, -1f)
+        val depth = space.rayDepth(eye, ray, 128.0) { from, to ->
+            assertEquals(64.0, from.y, 1e-6)
+            assertEquals(128.0, from.x - to.x, 1e-6)
+            assertTrue(from.distanceTo(to) > 128.0)
+            val hit = from.lerp(to, (from.y - 60.0) / (from.y - to.y))
+            assertEquals(21_999_992.0, hit.x, 1e-5)
+            hit
+        }
+        assertEquals(8f, assertNotNull(depth), 0.0001f)
+        assertNull(space.rayDepth(eye, ray, 128.0) { _, _ -> null })
+    }
+
+    @Test
+    fun `a high oblique view zooms to terrain past the camera chunk radius`() {
+        val camera = SceneViewportState(initialPitch = 27.5f, initialTargetY = 183.5f, initialDistance = 4.25f)
+        val basis = camera.cameraBasis()
+        val terrain = SceneWorldSpace.IDENTITY.rayDepth(basis.eye, basis.forward, 640.0) { from, to ->
+            val t = (from.y - 63.0) / (from.y - to.y)
+            if (t in 0.0..1.0) from.lerp(to, t) else null
+        }
+        assertTrue(assertNotNull(terrain) > 250f)
+        camera.zoomWorld(-1f, OrbitPointer(Vector3f(), terrain))
+        repeat(80) { camera.advanceCamera(it * 16_666_667L) }
+        val step = basis.eye.distance(camera.cameraBasis().eye)
+        assertEquals(terrain / 11f, step, 0.001f)
+    }
+
+    @Test
+    fun `a near hit retargets a running far zoom and reversal cancels unfinished travel`() {
+        val camera = SceneViewportState(initialYaw = 0f, initialPitch = 0f)
+        var time = 0L
+        fun advance(frames: Int) = repeat(frames) { camera.advanceCamera(time.also { time += 16_666_667L }) }
+        camera.zoomWorld(-1f, OrbitPointer(Vector3f(), 100f))
+        advance(3)
+        val eye = camera.cameraBasis().eye.z
+        val near = OrbitPointer(Vector3f(), 2f)
+        camera.zoomWorld(-1f, near)
+        assertEquals(eye, camera.cameraBasis().eye.z, 0.0001f)
+        advance(3)
+        val closer = camera.cameraBasis().eye.z
+        assertTrue(eye - closer in 0.01f..0.4f)
+        camera.zoomWorld(1f, near)
+        advance(80)
+        assertEquals(closer + 0.2f, camera.cameraBasis().eye.z, 0.001f)
+    }
+
+    @Test
+    fun `empty sky navigation stays local after prolonged zoom in either direction`() {
+        val camera = SceneViewportState(initialYaw = 0f, initialPitch = 0f)
+        val sky = OrbitPointer(Vector3f(), null)
+        var time = 0L
+        for (direction in listOf(1f, -1f)) {
+            repeat(160) { camera.zoomWorld(direction, sky) }
+            repeat(100) { camera.advanceCamera(time.also { time += 16_666_667L }) }
+            val eye = camera.cameraBasis().eye.z
+            val depth = sky.navigationDepth(camera.distance)
+            camera.zoomWorld(direction, sky)
+            repeat(100) { camera.advanceCamera(time.also { time += 16_666_667L }) }
+            val travel = (camera.cameraBasis().eye.z - eye) * direction
+            assertTrue(travel in 0.08f..1.7f, "travel = $travel")
+            assertTrue(depth in 1f..16f)
+        }
     }
 
     @Test

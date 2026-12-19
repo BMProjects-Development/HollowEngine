@@ -177,7 +177,7 @@ internal class SceneAnimationHost(
                 evalContext.data = preview.data
                 AnimatorExpressionEvaluator.condition(source, evalContext)
             }
-            sync(prefabDocument.nonPoseRevision)
+            sync(prefabDocument.configurationRevision)
         }
         activeOption = option
         document = doc
