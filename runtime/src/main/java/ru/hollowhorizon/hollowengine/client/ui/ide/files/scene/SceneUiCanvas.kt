@@ -1,8 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import androidx.compose.runtime.*
-import net.minecraft.client.Minecraft
-import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeGameViewport
+import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.SceneWorldPreview
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.*
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -78,9 +78,12 @@ internal fun SurfaceViewControls(state: SceneEditorState) {
             )
             Button("${view.size.width} × ${view.size.height}", "surface-size",
                 active = sizing, tooltip = sizeLabel) { sizing = !sizing }
+            if (ui.navigatesStage || ui.mode == SurfaceMode.UI && state.selectedAddress != null) {
+                val label = surfaceText("focus")
+                val hint = if (ui.navigatesStage) HollowKeys.VIEW_SELECTED.hint(label) else label
+                IconButton(Icons + "zoom_in.svg", hint, "surface-focus", iconSize = 12f) { ui.focusSelected() }
+            }
             if (ui.mode == SurfaceMode.UI) {
-                if (state.selectedAddress != null) IconButton(Icons + "zoom_in.svg", surfaceText("focus"), "surface-focus",
-                    iconSize = 12f) { ui.focusSelected() }
                 if (widget != null) IconButton(Icons + "camera.svg", surfaceText("orbit"), "view-orbit",
                     active = ui.orbit, iconSize = 12f) { ui.orbit = !ui.orbit }
                 IconButton(Icons + "gizmo_scale.svg", surfaceText("scaling"), "surface-scale",
@@ -118,9 +121,12 @@ private class CanvasTexture {
 }
 
 @Composable
-internal fun SceneUiCanvas(state: SceneEditorState) {
+internal fun SceneUiCanvas(state: SceneEditorState, world: SceneWorldPreview? = null) {
     val ui = state.ui
     val image = ui.current
+    val stage = if (ui.showsStage) state.preview.previewRoot else null
+    val live = stage != null && state.hasLivePreview
+    SideEffect { world?.view?.bounds = image?.view?.renderBounds }
     val texture = remember(ui) { CanvasTexture() }
     DisposableEffect(texture) {
         onDispose { RenderSystem.recordRenderCall { texture.close() } }
@@ -163,27 +169,29 @@ internal fun SceneUiCanvas(state: SceneEditorState) {
             .onRelease { ui.release(it); it.consume() }
             .onScroll { ui.scroll(it); it.consume() }
             .onKeyInput {
-                if (edit && state.branchShortcut(it.key, it.modifiers, it.repeat)) {
+                if (ui.navigatesStage && HollowKeys.VIEW_SELECTED.matches(it.key, it.modifiers)) {
+                    ui.focusSelected()
+                    it.consume()
+                } else if (edit && state.branchShortcut(it.key, it.modifiers, it.repeat)) {
                     it.consume()
                 } else if (edit && it.key == GLFW.GLFW_KEY_F && it.modifiers == 0) {
                     ui.focusSelected()
                     it.consume()
                 }
-                if (!edit && ui.runtime?.keyPressed(it.key, it.scanCode, it.modifiers, it.repeat) == true) it.consume()
+                if (!edit && !ui.navigatesStage && ui.runtime?.keyPressed(it.key, it.scanCode, it.modifiers, it.repeat) == true) it.consume()
             }
             .onCharTyped {
-                if (!edit && ui.runtime?.charTyped(it.codePoint.toChar(), it.modifiers) == true) it.consume()
+                if (!edit && !ui.navigatesStage && ui.runtime?.charTyped(it.codePoint.toChar(), it.modifiers) == true) it.consume()
             }
-            .draw(key = listOf(image, selected, handles, checker, target, active, hovered, guides, radius)) {
+            .draw(key = listOf(image, stage, world, live, selected, handles, checker, target, active, hovered, guides, radius)) {
                 if (image == null) return@draw
                 val view = image.view
                 if (checker) drawCheckerboard(view.rect, 12f, gridLight, gridDark)
-                else if (state.animations.hasPrimary) {
-                    HollowIdeGameViewport.imageRect(view.rect)?.let { rect ->
-                        drawTexture(rect, {
-                            if (HollowIdeGameViewport.isWindowPass()) Minecraft.getInstance().mainRenderTarget.colorTextureId else 0
-                        }, flipY = true, opaque = true)
-                    }
+                else if (stage != null) {
+                    state.preview.viewport.drawScene(
+                        this, externalVfxUpdate = live, world = world, guides = false,
+                        renderBounds = view.renderBounds, destination = view.rect,
+                    ) { stage }
                 }
                 drawGl { texture.render(image, this) }
                 drawTexture(bounds, { texture.id }, UiTextureAlpha.PREMULTIPLIED, flipY = true)

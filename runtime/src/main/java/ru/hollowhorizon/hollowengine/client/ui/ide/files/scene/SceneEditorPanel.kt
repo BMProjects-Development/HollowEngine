@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.EmbeddedSceneDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.SceneWorldPreview
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.rememberSceneWorldPreview
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
@@ -281,8 +282,10 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
                 id = "scene-viewport-focus-${System.identityHashCode(state)}",
                 modifier = Modifier.size(100.percent, 100.percent).focusScope(),
             ) {
-                if (state.ui.mode.spatial) SceneViewport(state, selected, hasLivePreview)
-                else SceneUiCanvas(state)
+                val space = if (state.ui.showsStage) state.animations.embedded?.previewSpace else null
+                val world = space?.let { rememberSceneWorldPreview(state.preview.viewport, it) }
+                if (state.ui.mode.spatial) SceneViewport(state, selected, hasLivePreview, world)
+                else SceneUiCanvas(state, world)
             }
             if (!state.ui.mode.spatial) SurfaceViewControls(state)
             SceneOverlayTools(state, hasLivePreview)
@@ -435,10 +438,10 @@ private fun SceneNoAnimationTimelineBody() {
 }
 
 @Composable
-private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasLivePreview: Boolean) {
+private fun SceneViewport(
+    state: SceneEditorState, selected: SceneAddress?, hasLivePreview: Boolean, world: SceneWorldPreview?,
+) {
     val preview = state.preview
-    val space = state.animations.embedded?.previewSpace?.takeIf { state.ui.mode == SurfaceMode.WORLD }
-    val world = space?.let { rememberSceneWorldPreview(preview.viewport, it) }
     SideEffect { world?.view?.bounds = state.viewportBounds }
     val prefabDoc = state.prefabDocument
     val vfxDoc = state.vfxDocument
@@ -534,7 +537,7 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
                 return@onPress
             }
             pressButton = event.button
-            preview.beginCameraDrag()
+            state.beginCameraDrag(event, UiRect(0f, 0f, event.width, event.height))
         }.onDrag { event ->
             when {
                 session.drag != null || session.customDrag != null -> {
@@ -544,8 +547,7 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
                 }
 
                 pressButton == -1 -> Unit
-                pressButton == GLFW.GLFW_MOUSE_BUTTON_RIGHT -> preview.pan(event.dragTotalX, event.dragTotalY)
-                else -> preview.orbit(event.dragTotalX, event.dragTotalY)
+                else -> state.dragCamera(pressButton == GLFW.GLFW_MOUSE_BUTTON_RIGHT, event)
             }
             event.consume()
         }.onRelease { event ->
@@ -589,7 +591,7 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
         }.onExit {
             session.clearHover()
         }.onScroll { event ->
-            preview.zoom(event.scrollY)
+            if (pressButton == -1 && !session.isBusy) state.zoomCamera(event, UiRect(0f, 0f, event.width, event.height))
             event.consume()
         }
             .drawBehind(key = "$world-${state.ui.viewAddress}-${preview.revision}-$sceneChanges-$hasLivePreview-${preview.showSkeleton}-${preview.showColliders}-${state.animations.document?.revision}-${activeSession?.timeline?.currentTime}-${session.drawRevision}") {

@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 
 class UiScrollModifierInputTest {
     @Test
-    fun `scroll event exposes keyboard modifiers`() {
+    fun `scroll event exposes keyboard modifiers and the receiving viewport size`() {
         var receivedModifiers = 0
         HollowUiSurface().use { surface ->
             surface.setContent {
@@ -17,6 +17,8 @@ class UiScrollModifierInputTest {
                     modifier = Modifier.size(100.px, 100.px)
                         .then(scrollModifier(horizontal = false))
                         .onScroll { event ->
+                            assertEquals(100f, event.width)
+                            assertEquals(100f, event.height)
                             receivedModifiers = event.modifiers
                             event.consume()
                         },

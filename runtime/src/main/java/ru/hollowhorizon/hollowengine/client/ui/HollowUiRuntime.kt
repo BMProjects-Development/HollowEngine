@@ -438,8 +438,9 @@ class HollowUiRuntime(
         input: QueuedUiInput.MouseScrolled,
         horizontalModifier: Boolean,
     ): UiEvent {
-        val delta = scrollWheelDelta(frame.layout[node].scrollRange, input.scrollX, input.scrollY, horizontalModifier)
-        val local = frame.layout[node].inputTransform.inverse()?.transform(input.mouseX, input.mouseY, 0f)
+        val layout = frame.layout[node]
+        val delta = scrollWheelDelta(layout.scrollRange, input.scrollX, input.scrollY, horizontalModifier)
+        val local = layout.inputTransform.inverse()?.transform(input.mouseX, input.mouseY, 0f)
         return UiEvent(
             kind = UiEventKind.SCROLL,
             node = node,
@@ -448,6 +449,8 @@ class HollowUiRuntime(
             y = input.mouseY,
             localX = local?.x ?: 0f,
             localY = local?.y ?: 0f,
+            width = layout.rect.width,
+            height = layout.rect.height,
             scrollX = delta.x,
             scrollY = delta.y,
             rawScrollX = input.scrollX,

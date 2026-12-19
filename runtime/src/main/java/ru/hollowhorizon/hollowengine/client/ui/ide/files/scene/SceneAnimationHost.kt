@@ -86,7 +86,7 @@ internal class SceneAnimationHost(
         preview.onSourceChanged = playback::invalidate
     }
 
-    var embedded: EmbeddedSceneDocument<*>? = null
+    var embedded by mutableStateOf<EmbeddedSceneDocument<*>?>(null)
         private set
     val hasPrimary get() = embedded != null
 

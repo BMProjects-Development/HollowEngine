@@ -67,6 +67,7 @@ internal class SceneViewportRenderer {
         stack: PoseStack,
         local: UiSceneView? = null,
         world: SceneWorldPreview? = null,
+        guides: Boolean = true,
     ) {
         val size = canvasPixelSize(rect, stack, MAX_SIZE) ?: return
         if (local == null) viewport.tickAutoRotate()
@@ -108,11 +109,11 @@ internal class SceneViewportRenderer {
             renderFrame.clear()
             vfxFrame.clear()
             try {
-                if (local == null && viewport.showFloor) {
+                if (guides && local == null && viewport.showFloor) {
                     drawFloor(DebugLines.batch(buffers, PoseStack(), DebugLines.PANEL_DEPTH))
                     buffers.endBatch(DebugLines.PANEL_DEPTH)
                 }
-                viewport.debugBackdrop?.let { hook ->
+                if (guides) viewport.debugBackdrop?.let { hook ->
                     hook(DebugLines.batch(buffers, PoseStack(), DebugLines.PANEL_DEPTH))
                     buffers.endBatch(DebugLines.PANEL_DEPTH)
                 }
@@ -140,7 +141,8 @@ internal class SceneViewportRenderer {
                     else space.extensionOrNull(SceneRenderables::class)
                         ?.collect(renderFrame, Matrix4f(), LightTexture.FULL_BRIGHT)
 
-                    if (viewport.showWireframe) GL33.glPolygonMode(GL33.GL_FRONT_AND_BACK, GL33.GL_LINE)
+                    val wireframe = guides && viewport.showWireframe
+                    if (wireframe) GL33.glPolygonMode(GL33.GL_FRONT_AND_BACK, GL33.GL_LINE)
                     try {
                         val opaqueView = RenderView(
                             modelView = Matrix4f(view),
@@ -148,15 +150,15 @@ internal class SceneViewportRenderer {
                             isPreview = true,
                             target = offscreen,
                         ).with(VIEW_BUFFERS, buffers)
-                            .with(MODEL_RENDER_PARAMS_KEY, ModelRenderParams(wireframe = viewport.showWireframe))
+                            .with(MODEL_RENDER_PARAMS_KEY, ModelRenderParams(wireframe = wireframe))
                         renderFrame.execute(opaqueView) { it == RenderPasses.OPAQUE }
                         buffers.endBatch()
                     } finally {
-                        if (viewport.showWireframe) GL33.glPolygonMode(GL33.GL_FRONT_AND_BACK, GL33.GL_FILL)
+                        if (wireframe) GL33.glPolygonMode(GL33.GL_FRONT_AND_BACK, GL33.GL_FILL)
                     }
 
                     val collectedDecals = renderFrame.decalsOrNull()?.draws.orEmpty()
-                    val overlayFilter = viewport.decalOverlay
+                    val overlayFilter = if (guides) viewport.decalOverlay else null
                     sceneDecals = if (overlayFilter == null) {
                         collectedDecals
                     } else {
@@ -169,7 +171,7 @@ internal class SceneViewportRenderer {
                         entry.behavior.collect(vfxFrame, entry.placement)
                     }
 
-                    if (viewport.showBoundingBox) {
+                    if (guides && viewport.showBoundingBox) {
                         sceneRoot.calculateBounds(space)?.let { (minCorner, maxCorner) ->
                             OpenGLUtils.renderBoundingBox(
                                 PoseStack(),
@@ -179,7 +181,7 @@ internal class SceneViewportRenderer {
                             )
                         }
                     }
-                    if (local == null) drawDebugOverlays(viewport, sceneRoot, buffers)
+                    if (guides && local == null) drawDebugOverlays(viewport, sceneRoot, buffers)
                 }
 
                 if (externalVfxUpdate) {
