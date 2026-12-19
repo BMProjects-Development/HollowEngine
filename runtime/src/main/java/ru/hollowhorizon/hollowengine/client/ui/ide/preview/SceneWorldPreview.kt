@@ -2,30 +2,40 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.preview
 
 import androidx.compose.runtime.*
 import com.mojang.blaze3d.pipeline.TextureTarget
+import net.minecraft.client.Minecraft
+import net.minecraft.world.level.ClipContext
+import net.minecraft.world.phys.HitResult
+import net.minecraft.world.phys.Vec3
+import net.minecraft.world.phys.shapes.CollisionContext
 import org.joml.Intersectionf
 import org.joml.Matrix4f
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import org.joml.Vector3d
+import ru.hollowhorizon.hollowengine.client.render.WorldSceneBinding
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.camera.CameraPose
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitPointer
 import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportFieldOfView
 import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportState
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
-/** Measure depth on the staged actor under the pointer, falling back to the orbit plane in empty space. */
-internal fun SceneViewportState.worldPointer(rect: UiRect, x: Float, y: Float, root: SceneObject?): OrbitPointer {
+/** The ray parameter is forward depth, including at the edges of the viewport. */
+internal fun SceneViewportState.worldPointer(
+    rect: UiRect, x: Float, y: Float, root: SceneObject?, space: SceneWorldSpace? = null,
+): OrbitPointer {
     val basis = cameraBasis()
     val scale = unitsPerPixel(rect.height)
     val offset = Vector3f(basis.right).mul((x - rect.x - rect.width / 2f) * scale)
         .fma((rect.y + rect.height / 2f - y) * scale, basis.up)
     val eye = basis.eye
     val direction = Vector3f(basis.forward).add(offset)
-    var nearest: Float? = null
+    var nearest = space?.terrainDepth(eye, direction)
     if (root != null && !root.isRemoved) for (actor in root.physicalChildren) {
         val box = actor.calculateBounds() ?: continue
         val min = box.min
@@ -39,27 +49,50 @@ internal fun SceneViewportState.worldPointer(rect: UiRect, x: Float, y: Float, r
     return OrbitPointer(offset, nearest)
 }
 
+private fun SceneWorldSpace.terrainDepth(eye: Vector3f, direction: Vector3f): Float? {
+    val minecraft = Minecraft.getInstance() ?: return null
+    val level = minecraft.level ?: return null
+    return rayDepth(eye, direction, minecraft.previewFarPlane.toDouble()) { from, to ->
+        val hit = level.clip(ClipContext(from, to, ClipContext.Block.VISUAL, ClipContext.Fluid.ANY, CollisionContext.empty()))
+        hit.location.takeIf { hit.type == HitResult.Type.BLOCK && !hit.isInside }
+    }
+}
+
+internal inline fun SceneWorldSpace.rayDepth(
+    eye: Vector3f, direction: Vector3f, farDepth: Double, trace: (Vec3, Vec3) -> Vec3?,
+): Float? {
+    val origin = toWorld(Vec3f(eye.x, eye.y, eye.z))
+    val ray = toWorld(Vec3f(direction.x, direction.y, direction.z)).sub(position)
+    if (ray.lengthSquared() <= 0.0 || farDepth <= 0.0) return null
+    val from = Vec3(origin.x, origin.y, origin.z)
+    val step = Vec3(ray.x, ray.y, ray.z)
+    val hit = trace(from, from.add(step.scale(farDepth))) ?: return null
+    return (hit.subtract(from).dot(step) / step.lengthSqr()).toFloat().takeIf { it > 0f && it.isFinite() }
+}
+
 /** Convert the local orbit camera to Minecraft's world-space pitch, yaw and roll. */
-internal fun SceneWorldSpace.cameraPose(view: Matrix4f): CameraPose {
+internal fun SceneWorldSpace.cameraPose(view: Matrix4f, absolute: Vector3d = Vector3d()): CameraPose {
     val q = Quaternionf(rotation.x, rotation.y, rotation.z, rotation.w)
-    val eye = q.transform(view.originAffine(Vector3f()))
+    val eye = view.originAffine(Vector3f())
+    toWorld(Vec3f(eye.x, eye.y, eye.z), absolute)
     val orientation = q.mul(view.getNormalizedRotation(Quaternionf()).conjugate())
     val angles = orientation.getEulerAnglesYXZ(Vector3f())
     val degrees = 180f / Math.PI.toFloat()
     return CameraPose(
-        Vec3f((position.x + eye.x).toFloat(), (position.y + eye.y).toFloat(), (position.z + eye.z).toFloat()),
+        Vec3f(absolute.x.toFloat(), absolute.y.toFloat(), absolute.z.toFloat()),
         Vec3f(-angles.x * degrees, 180f - angles.y * degrees, angles.z * degrees),
         SceneViewportFieldOfView,
     )
 }
 
 /** Both attachments use the same local view and projection as the terrain pass. Render thread only. */
-internal class SceneWorldPreview(viewport: SceneViewportState, origin: () -> SceneWorldSpace) {
+internal class SceneWorldPreview(viewport: SceneViewportState, scene: Scene) {
     var localView = Matrix4f()
         private set
     val view = WorldPreviewView {
         localView = viewport.viewMatrix()
-        WorldCameraPreviewFrame(origin().cameraPose(localView))
+        val eye = Vector3d()
+        WorldCameraPreviewFrame(scene.context.worldSpace().cameraPose(localView, eye), worldEye = eye)
     }
 
     fun copyTo(destination: TextureTarget): Matrix4f? {
@@ -78,12 +111,15 @@ internal class SceneWorldPreview(viewport: SceneViewportState, origin: () -> Sce
 }
 
 @Composable
-internal fun rememberSceneWorldPreview(viewport: SceneViewportState, space: SceneWorldSpace): SceneWorldPreview {
-    val latest = rememberUpdatedState(space)
-    val preview = remember(viewport) { SceneWorldPreview(viewport) { latest.value } }
+internal fun rememberSceneWorldPreview(viewport: SceneViewportState, scene: Scene): SceneWorldPreview {
+    val preview = remember(viewport, scene) { SceneWorldPreview(viewport, scene) }
     DisposableEffect(preview) {
+        val connection = WorldSceneBinding.of(scene).attach(preview.view.context)
         WorldCameraPreviewRenderer.add(preview.view)
-        onDispose { WorldCameraPreviewRenderer.remove(preview.view) }
+        onDispose {
+            WorldCameraPreviewRenderer.remove(preview.view)
+            connection.close()
+        }
     }
     return preview
 }

@@ -31,6 +31,7 @@ class PipelinedUiFrameBuilder {
     fun take(width: Float, height: Float): HollowUiFrame? {
         val future = pending ?: return null
         pending = null
+        if (lastScheduled === this) lastScheduled = null
         val frame = future.join()
         return frame.takeIf { pendingWidth == width && pendingHeight == height }
     }
@@ -40,6 +41,7 @@ class PipelinedUiFrameBuilder {
         pendingWidth = width
         pendingHeight = height
         pending = CompletableFuture.supplyAsync(build, Executor)
+        lastScheduled = this
     }
 
     /**
@@ -50,6 +52,7 @@ class PipelinedUiFrameBuilder {
     fun await() {
         val future = pending ?: return
         runCatching { future.join() }
+        if (lastScheduled === this) lastScheduled = null
     }
 
     /** Waits out any in-flight build and drops it, call on teardown, content reset or resize. */
@@ -59,6 +62,14 @@ class PipelinedUiFrameBuilder {
     }
 
     internal companion object {
+        // Only the render thread schedules and consumes frames. All hosts use the same FIFO executor.
+        private var lastScheduled: PipelinedUiFrameBuilder? = null
+
+        /** Waits for every submitted UI build before the render thread replaces shared scene resources. */
+        fun awaitPendingBuilds() {
+            lastScheduled?.await()
+        }
+
         /** Builds a surface without a frame of latency while still sharing the layout thread. */
         fun buildSerialized(build: () -> HollowUiFrame): HollowUiFrame =
             CompletableFuture.supplyAsync(build, Executor).join()

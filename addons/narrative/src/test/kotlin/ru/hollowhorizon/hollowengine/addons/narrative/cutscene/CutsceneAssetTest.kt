@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
+import ru.hollowhorizon.hollowengine.common.scene.worldPosition
 import net.minecraft.locale.Language
 import net.minecraft.nbt.NbtIo
 import net.minecraft.network.chat.FormattedText
@@ -110,10 +111,10 @@ class CutsceneAssetTest {
         CutsceneRun(path, asset, anchor = anchor, context = SceneContext.CLIENT_DATA).use { active ->
             val actor = active.root.create("actor")
             actor.localTransform.translate(1f, 0f, 0f)
-            val position = actor.worldTransform.getTranslation()
-            assertEquals(20f, position.x, 0.001f)
-            assertEquals(64f, position.y, 0.001f)
-            assertEquals(-31f, position.z, 0.001f)
+            val position = actor.worldPosition()
+            assertEquals(20.0, position.x, 0.001)
+            assertEquals(64.0, position.y, 0.001)
+            assertEquals(-31.0, position.z, 0.001)
             assertEquals(baseline.rect, title(active).rect)
         }
     }

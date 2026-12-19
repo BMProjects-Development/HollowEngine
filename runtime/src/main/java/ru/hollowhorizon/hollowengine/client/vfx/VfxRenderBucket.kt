@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
 import org.joml.Matrix4f
+import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.render.RenderBucket
 import ru.hollowhorizon.hollowengine.client.render.RenderBucketKey
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
@@ -16,14 +17,8 @@ class VfxRenderBucket : RenderBucket {
 
     override val isEmpty: Boolean get() = entries.isEmpty()
 
-    fun submit(frame: RenderFrame, behavior: VfxBehaviorComponent<*>, sourcePlacement: Matrix4f): Matrix4f {
-        if (!frame.isPreview) {
-            entries += VfxRenderEntry(behavior, sourcePlacement)
-            return sourcePlacement
-        }
-        val placement = Matrix4f()
-        entries += VfxRenderEntry(behavior, placement)
-        return placement
+    fun submit(behavior: VfxBehaviorComponent<*>, placement: Matrix4fc) {
+        entries += VfxRenderEntry(behavior, Matrix4f(placement))
     }
 
     override fun transferTo(target: RenderFrame) {

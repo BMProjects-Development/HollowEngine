@@ -159,7 +159,7 @@ internal class UiHudHost(private val localViewport: Boolean = false) : SceneComp
         if (state == ComponentActivity.ACTIVE) {
             observed.add(binding)
             if (scene !in subscriptions) subscriptions[scene] = scene.onChanged.register { event ->
-                if (event is SceneChangedEvent.Hierarchy || event is SceneChangedEvent.Component && event.change !is ComponentChange.Properties) dirty =
+                if (event is SceneChangedEvent.Hierarchy || event is SceneChangedEvent.Activity || event is SceneChangedEvent.Component && event.change !is ComponentChange.Properties) dirty =
                     true
             }
         } else if (observed.remove(binding) && observed.none { it.owner.scene === scene }) {

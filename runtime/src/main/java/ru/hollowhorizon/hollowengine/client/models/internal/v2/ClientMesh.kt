@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.meshExtrusionBoundsMargin
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ProceduralWorldMeshes
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshes
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
@@ -39,8 +40,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 /**
  * Unified client-side [Renderable] implementation of [Mesh].
  *
- * Handles both procedural meshes (submitted to [MeshRenderBucket]) and imported/referenced model
- * primitives (submitted to [ModelMeshBucket], preserving [StaticGeometry] instancing and GPU skinning).
+ * World geometry uses model programs, including during shadow passes. Local procedural previews use mesh batches.
  */
 internal class ClientMesh : Mesh(), Renderable {
     private var cachedMount: ClientModelMount? = null
@@ -160,6 +160,15 @@ internal class ClientMesh : Mesh(), Renderable {
     ) {
         if (VfxBranch.drawsMesh(owner, id)) return
         val geom = geometry ?: return
+        if (frame.worldGeometry) {
+            val primitive = ProceduralWorldMeshes.primitive(geom)
+            val surface = cachedSurface?.takeIf { it.primitive === primitive } ?: MeshSurface(
+                primitive, owner, primitive.material, ::emptyMap, id, ::resolveStandaloneMaterialRef,
+            ).also { cachedSurface = it }
+            surface.image = surfaceTexture()
+            frame.modelMeshes().submitStandalone(surface, sceneToView, light)
+            return
+        }
         val (materialSpec, drawColor) = resolveProceduralMaterial(material)
         val texture = surfaceTexture()
         val resolved = if (texture != null) materialSpec.copy(texture = texture.toString()) else materialSpec

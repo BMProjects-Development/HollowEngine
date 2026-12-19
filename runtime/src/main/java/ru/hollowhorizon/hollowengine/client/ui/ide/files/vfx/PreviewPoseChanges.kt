@@ -12,7 +12,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 internal class PreviewPoseChanges : AutoCloseable {
     private val pending = linkedSetOf<SceneObject>()
     private var subscription: EventSubscription? = null
-    private var nonPoseRevision = -1
+    private var configurationRevision = -1
     private var placements = mutableMapOf<List<String>, TrsTransformF>()
 
     fun bind(document: HollowIdePrefabDocument, mirror: SceneObject, prefab: ScenePrefab) {
@@ -22,7 +22,7 @@ internal class PreviewPoseChanges : AutoCloseable {
         mirror.scene.extension(::SceneModelIndex).setPlacements { bone ->
             if (bone.isSynthetic || poses.isEmpty()) null else mirror.selfAddressOf(bone)?.let { poses[it.path] }
         }
-        nonPoseRevision = document.nonPoseRevision
+        configurationRevision = document.configurationRevision
         subscription = document.root.scene.onChanged.register { event ->
             if (event is SceneChangedEvent.Transform) pending += event.owner
         }
@@ -30,7 +30,7 @@ internal class PreviewPoseChanges : AutoCloseable {
 
     /** Return false when the mirror needs full reconciliation, e.g. after a source reload. */
     fun applyChanges(document: HollowIdePrefabDocument, mirror: SceneObject): Boolean {
-        if (document.nonPoseRevision != nonPoseRevision || pending.isEmpty()) return false
+        if (document.configurationRevision != configurationRevision || pending.isEmpty()) return false
         val index = mirror.scene.extension(::SceneModelIndex)
         for (source in pending) {
             if (source.isRemoved) return false

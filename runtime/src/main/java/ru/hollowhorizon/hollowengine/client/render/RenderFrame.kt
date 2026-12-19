@@ -34,6 +34,7 @@ class RenderBucketKey<B : RenderBucket>(
 class RenderFrame(
     val isPreview: Boolean = false,
     val viewToPreview: Matrix4fc? = null,
+    internal val worldGeometry: Boolean = false,
 ) {
     private class Command(val order: Int, val sequence: Int, val run: (RenderView) -> Unit)
 
@@ -157,14 +158,4 @@ class RenderFrame(
         nextSequence = 0
         executedThroughOrder = Int.MIN_VALUE
     }
-}
-
-/** Holds the world pass's [RenderFrame], cleared after sky and drained after weather. */
-object RenderFrames {
-    val world = RenderFrame(isPreview = false)
-
-    fun worldTarget(): RenderFrame? =
-        world.takeIf { RenderManager.isWorldPass && !RenderManager.isShadowPass }
-
-    fun clearWorld() = world.clear()
 }

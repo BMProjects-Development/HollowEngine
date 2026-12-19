@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.client.vfx
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
+import org.joml.Vector3f
+import ru.hollowhorizon.hollowengine.client.render.WorldSceneBinding
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
@@ -108,7 +110,6 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
         private set
     private var bound = false
     private var compiledSources: List<String> = emptyList()
-    private val framePlacement = Matrix4f()
 
     internal var parentEmitter: VfxEmitter? = null
         private set
@@ -197,9 +198,7 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
         ensureBound()
         val host = runtime ?: return
         if (host.isPaused && parentEmitter == null && this !is VfxEmitter) return
-        framePlacement.set(sceneToView)
-        val bucketPlacement = frame.vfx().submit(frame, this, framePlacement)
-        if (bucketPlacement !== framePlacement) bucketPlacement.set(framePlacement)
+        frame.vfx().submit(this, sceneToView)
     }
 
     internal fun activateBlueprint(host: SceneVfxEffects, parent: VfxEmitter, childSeed: Int) {
@@ -299,7 +298,10 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
         val x = host.camera.x
         val y = host.camera.y
         val z = host.camera.z
-        host.setCamera(viewCamera)
+        if (owner.scene.extensionOrNull<WorldSceneBinding>() != null) {
+            val eye = placement.originAffine(Vector3f())
+            host.camera.set(eye.x, eye.y, eye.z)
+        } else host.setCamera(viewCamera)
         fillContext(host)
         try {
             if (!host.isPaused || parentEmitter != null || this is VfxEmitter) {

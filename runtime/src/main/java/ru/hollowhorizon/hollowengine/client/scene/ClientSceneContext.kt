@@ -38,6 +38,7 @@ interface SceneDrawSystem : SceneComponentSystem {
 class ClientSceneContext(
     hostEntity: Entity? = null,
     override val preserveUnresolvedBindings: Boolean = false,
+    private val placement: (() -> SceneWorldSpace)? = null,
 ) : SceneContext {
     var hostEntity: Entity? = hostEntity
         set(value) {
@@ -62,6 +63,7 @@ class ClientSceneContext(
         get() = drawSystems?.any { it.hasDraws } == true
 
     override fun worldSpace(): SceneWorldSpace {
+        placement?.let { return it() }
         val entity = hostEntity?.takeUnless { it.isRemoved } ?: return SceneWorldSpace.IDENTITY
         return SceneWorldSpace.ofEntity(entity, TickHandler.partialTick)
     }

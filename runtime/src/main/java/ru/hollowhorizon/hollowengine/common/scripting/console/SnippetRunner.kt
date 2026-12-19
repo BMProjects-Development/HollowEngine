@@ -7,8 +7,12 @@ import org.apache.logging.log4j.Logger
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptingEnvironment
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.ScriptResult
 import ru.hollowhorizon.hollowengine.common.scripting.ide.ScriptCompilationException
+import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import java.util.concurrent.Executors
+import kotlin.script.experimental.api.ScriptEvaluationConfiguration
 import kotlin.script.experimental.api.constructorArgs
+import kotlin.script.experimental.jvm.baseClassLoader
+import kotlin.script.experimental.jvm.jvm
 
 /**
  * What one snippet left behind: the lines it printed while it ran, and either its result or why it did
@@ -48,7 +52,11 @@ class SnippetRunner(private val scriptName: String, private val logger: Logger, 
             capture = output
             val result = try {
                 compiled.mapCatching { script ->
-                    script.evaluate { constructorArgs(*arguments().toTypedArray()) }.getOrThrow()
+                    val loader = ScriptRegistry.classLoader(ScriptRegistry.sandboxNamespace)
+                    script.evaluate {
+                        loader?.let { ScriptEvaluationConfiguration.jvm.baseClassLoader(it) }
+                        constructorArgs(*arguments().toTypedArray())
+                    }.getOrThrow()
                 }
             } finally {
                 capture = null

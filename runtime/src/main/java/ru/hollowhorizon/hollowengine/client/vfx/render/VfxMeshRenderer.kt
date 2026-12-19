@@ -11,6 +11,7 @@ import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMeshData
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMeshes
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ProceduralWorldMeshes
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
 import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
@@ -55,6 +56,7 @@ object VfxMeshRenderer {
 
     /** Frees the GL objects; the next draw builds them again. */
     fun invalidate() {
+        ProceduralWorldMeshes.clear()
         vaos.values.forEach(GL33::glDeleteVertexArrays)
         vaos.clear()
         meshes.values.forEach {

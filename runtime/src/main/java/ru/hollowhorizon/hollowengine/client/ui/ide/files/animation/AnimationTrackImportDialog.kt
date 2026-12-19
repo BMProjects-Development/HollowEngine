@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.Animation
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationTrackImporter.ConflictMode
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
+import ru.hollowhorizon.hollowengine.client.ui.ide.projectFiles
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdown
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
@@ -15,10 +16,8 @@ import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
 import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
-import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.toReadablePath
-import java.nio.file.Files
 
 private enum class ImportSourceKind { MODEL_CLIP, ANIM_FILE }
 
@@ -187,15 +186,7 @@ internal fun listAvailableAnimAssets(): List<String> = buildList {
             }
         }
     }
-    val projectRoot = DirectoryManager.HOLLOW_ENGINE
-    if (Files.isDirectory(projectRoot)) {
-        runCatching {
-            Files.walk(projectRoot, 8).use { stream ->
-                stream.filter { Files.isRegularFile(it) && EditorAssetRegistry.matchesType("anim", it.fileName.toString()) }
-                    .forEach { file ->
-                        SceneAssetDrop.animationReference(file.toReadablePath())?.let(::add)
-                    }
-            }
-        }
-    }
+    projectFiles()
+        .filter { EditorAssetRegistry.matchesType("anim", it.name) }
+        .mapNotNullTo(this) { SceneAssetDrop.animationReference(it.toReadablePath()) }
 }.distinct().sorted()

@@ -14,6 +14,7 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.packs.resources.ResourceProvider
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSources
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
@@ -185,7 +186,18 @@ object VfxShaders {
  * `SceneColor` for distortion and post effects, `SceneDepth` for soft intersections.
  */
 object VfxSceneTextures {
+    fun capture(source: RenderTarget) = WorldViews.current.sceneTextures.capture(source)
+    internal val colorTexture: Int get() = WorldViews.current.sceneTextures.colorTexture
+    fun bind(shader: ShaderInstance) = WorldViews.current.sceneTextures.bind(shader)
+}
+
+internal class SceneTextureCopy : AutoCloseable {
     private var copy: TextureTarget? = null
+
+    override fun close() {
+        copy?.destroyBuffers()
+        copy = null
+    }
 
     /** Copies what [source] holds right now; everything drawn afterwards is not in the copy. */
     fun capture(source: RenderTarget) {

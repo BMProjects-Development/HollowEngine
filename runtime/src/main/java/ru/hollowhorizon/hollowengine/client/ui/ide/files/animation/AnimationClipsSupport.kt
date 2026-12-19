@@ -15,6 +15,14 @@ import ru.hollowhorizon.hollowengine.common.animation.sceneTargetOf
 import ru.hollowhorizon.hollowengine.common.models.*
 import kotlin.math.abs
 
+internal fun clipMenuItems(choices: List<String>, select: (String) -> Unit): List<UiDropdownItem> {
+    val labels = choices.groupingBy(AnimationClipCatalog::clipLabel).eachCount()
+    return choices.map { ref ->
+        val label = AnimationClipCatalog.clipLabel(ref)
+        UiDropdownItem(if (labels[label] == 1) label else ref, searchText = ref) { select(ref) }
+    }
+}
+
 internal fun buildClipContextMenu(
     clips: AnimationClipLanes,
     time: Float,
@@ -26,13 +34,9 @@ internal fun buildClipContextMenu(
         val scopeRoot = targetPath.takeIf { it.isNotEmpty() }?.let { clips.currentSceneRoot()?.resolveRelative(it) }
             ?: clips.currentSceneRoot()
         val choices = AnimationClipCatalog.candidates(scopeRoot, clips.previewTargetId(), clips.selfAnimationId())
-        val quickChoices = choices.take(20).map { candidate ->
-            UiDropdownItem(AnimationClipCatalog.clipLabel(candidate)) {
-                clips.addClip(candidate, time, targetPath)
-            }
-        }
-        return if (quickChoices.isNotEmpty()) {
-            listOf(UiDropdownItem(label = animationText("add_clip"), children = quickChoices))
+        return if (choices.isNotEmpty()) {
+            val items = clipMenuItems(choices) { clips.addClip(it, time, targetPath) }
+            listOf(UiDropdownItem(animationText("add_clip"), children = items, childSearch = animationText("search_clip")))
         } else {
             listOf(UiDropdownItem(animationText("add_clip")) { clips.addClip("", time, targetPath) })
         }

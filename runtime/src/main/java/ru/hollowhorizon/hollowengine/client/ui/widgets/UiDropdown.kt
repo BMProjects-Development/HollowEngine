@@ -6,6 +6,7 @@ import net.minecraft.world.item.ItemStack
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.scroll.rememberScrollState
 
 data class UiDropdownSlider(
     val value: Float,
@@ -37,6 +38,8 @@ data class UiDropdownItem(
     val closeOnClick: Boolean = true,
     val separatorBefore: Boolean = false,
     val children: List<UiDropdownItem>? = null,
+    val childSearch: String? = null,
+    val searchText: String? = null,
     val onClick: () -> Unit = {},
 ) {
     companion object {
@@ -186,7 +189,9 @@ fun ContextMenu(
     }
     var query by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf(0) }
-    val found = remember(items, query) { if (search == null || query.isBlank()) null else UiMenuSearch.find(items, query) }
+    val scroll = rememberScrollState()
+    val resultBounds = remember(query) { mutableMapOf<Int, UiRect>() }
+    val found = remember(items, query, search) { if (search == null || query.isBlank()) null else UiMenuSearch.find(items, query) }
     Popup(
         anchorBounds = anchorBounds,
         alignment = alignment,
@@ -194,7 +199,7 @@ fun ContextMenu(
         animated = layer == 0,
         id = "$id-popup",
         tags = listOf("dropdown-popup"),
-        modifier = Modifier.maxSize(height = maxHeight.px).scrollable(horizontal = false).onPlaced(onBounds),
+        modifier = Modifier.maxSize(height = maxHeight.px).scrollable(horizontal = false, state = scroll).onPlaced(onBounds),
         onDismiss = { onExpandedChange(false) },
     ) {
         if (search != null) {
@@ -205,6 +210,7 @@ fun ContextMenu(
                     placeholder = search,
                     onChange = {
                         query = it
+                        scroll.scrollTo(y = 0f)
                         picked = 0
                         openSubmenu = null
                     },
@@ -224,6 +230,15 @@ fun ContextMenu(
 
                             else -> return@onKeyInput
                         }
+                        if (input.key == GLFW.GLFW_KEY_UP || input.key == GLFW.GLFW_KEY_DOWN) {
+                            resultBounds[picked]?.let { row ->
+                                val viewport = scroll.viewport
+                                val above = row.y - viewport.y
+                                val below = above + row.height - viewport.height
+                                if (above < 0f) scroll.scrollTo(y = scroll.offsetY + above)
+                                else if (below > 0f) scroll.scrollTo(y = scroll.offsetY + below)
+                            }
+                        }
                         input.consume()
                     },
                 )
@@ -239,6 +254,7 @@ fun ContextMenu(
                     tags = listOfNotNull("dropdown-item", "picked".takeIf { index == picked }),
                     modifier = Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
                         .alignItems(vertical = UiAlign.CENTER)
+                        .onPlaced { resultBounds[index] = it }
                         .onClick { event ->
                             dismiss()
                             match.item.onClick()
@@ -293,11 +309,12 @@ fun ContextMenu(
     val open = openSubmenu
     val children = open?.let { items.getOrNull(it)?.children }
     val anchor = open?.let(anchors::get)
-    if (children != null && anchor != null) {
+    if (children != null && anchor != null) key(open) {
         ContextMenu(
             id = "$id-sub-$open",
             anchorBounds = anchor,
             items = children,
+            search = items[open].childSearch,
             onExpandedChange = onExpandedChange,
             alignment = SubmenuAlignment,
             layer = layer + 1,

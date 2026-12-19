@@ -24,7 +24,7 @@ class CutsceneView internal constructor(
     private var closed = false
     private val subscription = root.scene.onChanged.register { event ->
         when (event) {
-            is SceneChangedEvent.Hierarchy -> dirty = true
+            is SceneChangedEvent.Hierarchy, is SceneChangedEvent.Activity -> dirty = true
             is SceneChangedEvent.Component -> {
                 if (event.change !is ComponentChange.Properties || event.owner.component(event.id) is ScreenProjection)
                     dirty = true

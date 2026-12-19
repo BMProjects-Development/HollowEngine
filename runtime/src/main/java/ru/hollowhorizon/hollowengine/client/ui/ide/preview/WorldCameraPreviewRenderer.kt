@@ -25,7 +25,8 @@ import ru.hollowhorizon.hollowengine.bridge.client.WorldPreviewTargets
 import ru.hollowhorizon.hollowengine.bridge.mixins.client.CameraInvoker
 import ru.hollowhorizon.hollowengine.bridge.mixins.client.LevelRendererInvoker
 import ru.hollowhorizon.hollowengine.bridge.mixins.client.LightTextureAccessor
-import ru.hollowhorizon.hollowengine.client.camera.CameraPose
+import ru.hollowhorizon.hollowengine.client.render.WorldView
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeScale
 import ru.hollowhorizon.hollowengine.common.network.CAMERA_CHUNK_RADIUS
@@ -33,6 +34,9 @@ import ru.hollowhorizon.hollowengine.common.utils.ModList
 import ru.hollowhorizon.hollowengine.fabric.internal.rendering.IrisPreviewPipeline
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.math.roundToInt
+
+/** Forward depth in blocks, shared by projection and cursor picking. */
+internal val Minecraft.previewFarPlane: Float get() = gameRenderer.depthFar.coerceAtLeast(1f)
 
 internal object WorldCameraPreviewRenderer {
     private val views = CopyOnWriteArraySet<WorldPreviewView>()
@@ -168,9 +172,9 @@ internal object WorldCameraPreviewRenderer {
                     Math.toRadians(pose.fov.coerceIn(1f, 179f).toDouble()).toFloat(),
                     aspect,
                     NEAR_PLANE,
-                    renderer.depthFar.coerceAtLeast(1f),
+                    minecraft.previewFarPlane,
                 )
-                val resources = resources.getOrPut(view) { ViewResources(width, height) }
+                val resources = resources.getOrPut(view) { ViewResources(view, width, height) }
                 val targets = resources.targets
                 val shader = resources.shader
                 targets.resize(width, height)
@@ -178,20 +182,22 @@ internal object WorldCameraPreviewRenderer {
                 val restoreEnvironment = frame.environment?.apply(level)
                 minecraft.profiler.push("ide_camera_preview")
                 try {
-                    prepareCamera(level, player, partialTick, pose)
+                    prepareCamera(level, player, partialTick, frame)
                     centers.add(ChunkPos(camera.blockPosition))
                     activeCamera = camera
-                    targets.bind()
-                    shader.bind()
-                    if (restoreEnvironment != null) lightState.`hollowengine$setDirty`(true)
-                    light.updateLightTexture(partialTick)
-                    val viewMatrix = Matrix4f().rotation(camera.rotation().conjugate(Quaternionf()))
-                    RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN)
-                    targets.target().bindWrite(true)
-                    if (sodium) levelRenderer.needsUpdate()
-                    levelRenderer.prepareCullFrustum(camera.position, viewMatrix, projection)
-                    levelRenderer.renderLevel(delta, false, camera, renderer, light, viewMatrix, projection)
-                    shader.finish()
+                    WorldViews.withView(resources.world) {
+                        targets.bind()
+                        shader.bind()
+                        if (restoreEnvironment != null) lightState.`hollowengine$setDirty`(true)
+                        light.updateLightTexture(partialTick)
+                        val viewMatrix = Matrix4f().rotation(camera.rotation().conjugate(Quaternionf()))
+                        RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN)
+                        targets.target().bindWrite(true)
+                        if (sodium) levelRenderer.needsUpdate()
+                        levelRenderer.prepareCullFrustum(camera.position, viewMatrix, projection)
+                        levelRenderer.renderLevel(delta, false, camera, renderer, light, viewMatrix, projection)
+                        shader.finish()
+                    }
                     if (view in views) {
                         resources.image = Image(targets.target(), projection)
                         view.texture = targets.target().colorTextureId
@@ -221,22 +227,26 @@ internal object WorldCameraPreviewRenderer {
         chunkStreaming.update(minecraft, centers)
     }
 
-    private fun prepareCamera(level: ClientLevel, player: Entity, partialTick: Float, pose: CameraPose) {
+    private fun prepareCamera(level: ClientLevel, player: Entity, partialTick: Float, frame: WorldCameraPreviewFrame) {
+        val pose = frame.pose
+        val eye = frame.worldEye
         camera.setup(level, player, false, false, partialTick)
         val accessor = camera as CameraInvoker
         accessor.`hollowengine$setDetached`(true)
         accessor.`hollowcore$setPosition`(
-            pose.position.x.toDouble(), pose.position.y.toDouble(), pose.position.z.toDouble()
+            eye?.x ?: pose.position.x.toDouble(), eye?.y ?: pose.position.y.toDouble(), eye?.z ?: pose.position.z.toDouble()
         )
         CameraTransforms.setRotation(camera, pose.yaw, pose.pitch, pose.roll)
     }
 
-    private class ViewResources(width: Int, height: Int) : AutoCloseable {
+    private class ViewResources(view: WorldPreviewView, width: Int, height: Int) : AutoCloseable {
+        val world = WorldView(view.context)
         val targets = WorldPreviewTargets(width, height)
         val shader = IrisPreviewPipeline()
         var image: Image? = null
 
         override fun close() {
+            world.close()
             shader.close()
             targets.close()
         }

@@ -54,7 +54,7 @@ abstract class EmbeddedSceneDocument<S : Any>(
     override val history get() = prefabDocument.history
     val timeline = EditableAnimation(initial.animation, history)
     internal val missingTargets by derivedStateOf {
-        prefabDocument.nonPoseRevision
+        prefabDocument.targetsRevision
         timeline.animation.unresolvedTargets(prefabDocument.root)
     }
     private var originalBytes by mutableStateOf(original)
