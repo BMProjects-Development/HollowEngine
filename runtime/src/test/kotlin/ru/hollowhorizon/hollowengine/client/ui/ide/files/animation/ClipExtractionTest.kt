@@ -4,7 +4,9 @@ import org.junit.jupiter.api.io.TempDir
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileTree
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.EmbeddedSceneDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneAnimationHost
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorFixture
 import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
@@ -60,6 +62,71 @@ class ClipExtractionTest : SceneEditorFixture() {
                 assertEquals(1f, before.rotation!!.dot(after.rotation!!), 0.0001f)
             }
         }
+    }
+
+    @Test
+    fun `primary timeline shares scene undo and survives switching to a companion without autosaving over the owner`(
+        @TempDir dir: Path,
+    ) = editor {
+        val path = "cutscenes/intro.dat"
+        val file = dir.resolve(path)
+        Files.createDirectories(file.parent)
+        val bytes = prefabDocument.encode()
+        Files.write(file, bytes)
+        val companion = dir.resolve("$path.hemeta/gesture.anim")
+        Files.createDirectories(companion.parent)
+        Files.write(companion, AnimationFormat.write(source))
+        val content = EmbeddedSceneDocument.Content(prefabDocument.prefab, AnimationAsset(duration = 4f))
+        val doc = object : EmbeddedSceneDocument(content, "intro", bytes) {
+            override fun readContent(bytes: ByteArray) = content
+            override fun writeContent(content: Content) = AnimationFormat.write(content.animation)
+        }
+        doc.use {
+            val hierarchy = doc.prefabDocument
+            val vfx = HollowIdeVfxDocument(hierarchy)
+            val host = SceneAnimationHost(path, hierarchy, preview, dir)
+            try {
+                host.bindPrimary(doc)
+                host.refreshOptions()
+                val primary = host.options.single { it.embedded }
+                host.select(primary)
+                assertSame(doc.timeline, host.document)
+                doc.timeline.edit { it.copy(duration = 7f) }
+                assertTrue(vfx.shiftNode(hierarchy.root.child("label")!!.address, -1))
+                assertEquals("label", hierarchy.root.children.first().name)
+                host.select(host.options.single { it.isCompanion })
+                host.select(primary)
+                assertEquals(7f, host.document!!.animation.duration)
+                assertContentEquals(bytes, Files.readAllBytes(file))
+                assertTrue(doc.history.undo())
+                assertEquals("target", hierarchy.root.children.first().name)
+                assertTrue(doc.isModified)
+                assertTrue(doc.history.undo())
+                assertFalse(doc.isModified)
+            } finally {
+                host.close()
+            }
+        }
+    }
+
+    @Test
+    fun `an embedded clip extracts to its owner folder without writing raw animation over the document`(@TempDir root: Path) {
+        val path = "cutscenes/intro.dat"
+        val doc = HollowIdeAnimationDocument(AnimationFormat.write(source))
+        val file = root.resolve(path)
+        Files.createDirectories(file.parent)
+        val original = byteArrayOf(1, 2, 3)
+        Files.write(file, original)
+        val project = ClipProject(root, path, owner = path)
+        val extracted = project.extract(doc, range, "take") {}
+        val reference = extracted.placement.clip
+        assertEquals("${ScenePrefabs.sandboxNamespace}:$path#take.anim", reference)
+        assertEquals(reference.substringBefore('#'), doc.animation.companionOwner)
+        assertTrue(doc.history.undo())
+        assertFalse(Files.exists(root.resolve("$path.hemeta/take.anim")))
+        assertTrue(doc.history.redo())
+        assertContentEquals(original, Files.readAllBytes(file))
+        assertEquals(extracted.parent, doc.animation)
     }
 
     @Test

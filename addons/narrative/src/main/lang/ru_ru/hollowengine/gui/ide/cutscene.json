@@ -1,4 +1,11 @@
 {
+  "templates.caption": "Титры",
+  "templates.dialogue": "Реплика с портретом",
+  "templates.letterbox": "Кинополосы",
+  "templates.fade": "Затемнение",
+  "example": "Новая катсцена с примером",
+  "caption": "На краю леса показались первые огни.",
+  "next_caption": "Кто-то ждал нас у ворот.",
   "dialog.load_title": "Загрузка катсцены",
   "dialog.name": "Название",
   "dialog.no_cutscenes": "Сохранённых катсцен нет",

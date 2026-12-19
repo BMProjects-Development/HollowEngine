@@ -318,8 +318,10 @@ internal class HollowIdePrefabDocument(
             ComponentHierarchy.diagnostics(root)
     }
 
-    override fun encode(): ByteArray = if (readOnly) original.copyOf()
-    else prefab.withOps(SceneAddressRewriter.normalizeInternalAddresses(root, prefab.ops)).bytes()
+    internal fun authoredPrefab(): ScenePrefab =
+        prefab.withOps(SceneAddressRewriter.normalizeInternalAddresses(root, prefab.ops))
+
+    override fun encode(): ByteArray = if (readOnly) original.copyOf() else authoredPrefab().bytes()
 
     override fun reload(bytes: ByteArray) {
         if (bytes.contentEquals(encode())) return

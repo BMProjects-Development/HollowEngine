@@ -89,6 +89,7 @@
   "orbit": "Orbit the camera by dragging. Scroll to change FOV.",
   "actual": "Show at 100%",
   "preview_size": "Preview resolution",
+  "preview_aspect": "Preview aspect ratio",
   "focus": "Frame selection (F)",
   "details": "All properties",
   "panel_id": "Panel",

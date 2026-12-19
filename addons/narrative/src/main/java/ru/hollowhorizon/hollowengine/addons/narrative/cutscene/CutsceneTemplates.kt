@@ -1,0 +1,61 @@
+package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
+
+import ru.hollowhorizon.hollowengine.common.animation.*
+import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiOpacity
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiText
+
+/** Templates are copied into a new document so every component and key stays editable. */
+internal object CutsceneTemplates {
+    fun blank() = create { AnimationAsset(duration = 5f) }
+
+    fun example() = create { surface ->
+        val fade = surface.create("Fade")
+        val caption = surface.create("Caption")
+        widget("fade").applyTo(fade)
+        widget("caption").applyTo(caption)
+        val opacity = requireNotNull(fade.componentOfType<UiOpacity>())
+        val label = requireNotNull(caption.componentOfType<UiText>())
+        val target = SceneAddress.self(surface.name, caption.name)
+        fun text(at: Float, key: String) = DiscreteKey(at, requireNotNull(AnimationValueTypes.discrete(key)))
+        AnimationAsset(
+            duration = 5f,
+            nodes = listOf(NodeAnimationTrack(
+                target = target, property = NodeTrackProperty.ENABLED,
+                curves = listOf(TrackCurve(keys = listOf(
+                    CurveKey(0f, 0f, CurveInterpolation.CONSTANT),
+                    CurveKey(1f, 1f, CurveInterpolation.CONSTANT),
+                    CurveKey(4f, 0f, CurveInterpolation.CONSTANT),
+                ))),
+            )),
+            properties = listOf(
+                PropertyAnimationTrack(
+                    SceneAddress.self(surface.name, fade.name), opacity.componentId, "opacity",
+                    curves = listOf(TrackCurve(keys = listOf(
+                        CurveKey(2f, 0f, CurveInterpolation.LINEAR),
+                        CurveKey(2.5f, 1f, CurveInterpolation.LINEAR),
+                        CurveKey(3f, 0f, CurveInterpolation.LINEAR),
+                    ))),
+                ),
+                PropertyAnimationTrack(
+                    target, label.componentId, "text",
+                    discrete = listOf(text(1f, label.text), text(2.5f, "hollowengine.gui.ide.cutscene.next_caption")),
+                ),
+            ),
+        )
+    }
+
+    private fun create(build: (SceneObject) -> AnimationAsset) = Scene(SceneContext.SERVER_DATA).use { scene ->
+        val root = scene.create("cutscene")
+        val surface = root.create("Screen")
+        surface.attach(UiSurface())
+        val animation = build(surface)
+        CutsceneAsset(ScenePrefab.capture(root), animation)
+    }
+
+    fun widget(name: String): ScenePrefab {
+        val path = "/assets/hollowengine-narrative/prefabs/cutscenes/$name.prefab"
+        return requireNotNull(javaClass.getResourceAsStream(path)) { "Missing cutscene template $path" }.use(ScenePrefab::read)
+    }
+}

@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import androidx.compose.runtime.*
+import net.minecraft.client.Minecraft
+import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeGameViewport
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.*
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -42,13 +44,17 @@ internal fun SceneSurfaceToolbar(ui: SceneUiWorkspace) {
 internal fun SurfaceViewControls(state: SceneEditorState) {
     val ui = state.ui
     val view = ui.current?.view ?: return
+    val sizeLabel = surfaceText(if (view.aspect == null) "preview_size" else "preview_aspect")
     var sizing by remember { mutableStateOf(false) }
     var sources by remember { mutableStateOf(false) }
     val widget = state.selectedAddress?.let(state.vfxDocument::node)?.componentOfType<UiSceneView>()
     Column(modifier = Modifier.align(UiAlign.END, UiAlign.END).padding(5.px)) {
         if (sizing) Column(tags = listOf("surface-tools"), modifier = Modifier.size(206.px).align(horizontal = UiAlign.END)) {
-            Text(surfaceText("preview_size"), tags = listOf("insp-label"))
-            ResolutionFields("preview", view.size) { ui.manual = it; ui.fit() }
+            Text(sizeLabel, tags = listOf("insp-label"))
+            ResolutionFields("preview", view.aspect ?: view.size, ratio = view.aspect != null) {
+                ui.manual = it
+                ui.fit()
+            }
             Row(modifier = Modifier.gap(3.px)) {
                 Button(surfaceText("source"), "preview-source", active = !ui.viewportSize && ui.manual == null) {
                     ui.viewportSize = false
@@ -71,7 +77,7 @@ internal fun SurfaceViewControls(state: SceneEditorState) {
                 }, icon = Icons + "layers.svg",
             )
             Button("${view.size.width} × ${view.size.height}", "surface-size",
-                active = sizing, tooltip = surfaceText("preview_size")) { sizing = !sizing }
+                active = sizing, tooltip = sizeLabel) { sizing = !sizing }
             if (ui.mode == SurfaceMode.UI) {
                 if (state.selectedAddress != null) IconButton(Icons + "zoom_in.svg", surfaceText("focus"), "surface-focus",
                     iconSize = 12f) { ui.focusSelected() }
@@ -172,6 +178,13 @@ internal fun SceneUiCanvas(state: SceneEditorState) {
                 if (image == null) return@draw
                 val view = image.view
                 if (checker) drawCheckerboard(view.rect, 12f, gridLight, gridDark)
+                else if (state.animations.hasPrimary) {
+                    HollowIdeGameViewport.imageRect(view.rect)?.let { rect ->
+                        drawTexture(rect, {
+                            if (HollowIdeGameViewport.isWindowPass()) Minecraft.getInstance().mainRenderTarget.colorTextureId else 0
+                        }, flipY = true, opaque = true)
+                    }
+                }
                 drawGl { texture.render(image, this) }
                 drawTexture(bounds, { texture.id }, UiTextureAlpha.PREMULTIPLIED, flipY = true)
                 if (edit) {

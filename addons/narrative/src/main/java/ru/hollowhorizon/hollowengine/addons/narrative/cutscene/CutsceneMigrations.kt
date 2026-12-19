@@ -22,9 +22,10 @@ object CutsceneMigrations {
     const val CURRENT_VERSION = 4
 
     fun read(payload: Tag, version: Int): CutsceneData = when {
-        version >= CURRENT_VERSION -> NBTFormat.deserialize(payload)
+        version == CURRENT_VERSION -> NBTFormat.deserialize(payload)
         version == 3 -> flattenLayers(NBTFormat.deserialize<LayeredCutsceneData, Tag>(payload))
-        else -> convert(NBTFormat.deserialize<LegacyCutsceneData, Tag>(payload), version)
+        version in 1..2 -> convert(NBTFormat.deserialize<LegacyCutsceneData, Tag>(payload), version)
+        else -> error("Unsupported legacy cutscene version: $version")
     }
 
     /**

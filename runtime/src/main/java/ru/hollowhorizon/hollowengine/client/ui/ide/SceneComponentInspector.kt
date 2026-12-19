@@ -65,7 +65,10 @@ internal fun sceneComponentInspector(
         if (current is VfxNodeSpec && (fields == null || ComponentEditors.sceneEditor(current) == null)) {
             val state = remember { VfxInspectorState() }
             DisposableEffect(state) {
-                onDispose { RenderSystem.recordRenderCall { state.materialPreview.close() } }
+                onDispose {
+                    val previous = state.materialPreview.detach()
+                    RenderSystem.recordRenderCall { previous.close() }
+                }
             }
             val underEmitter = owner?.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true
             val editing = remember(key, owner, history, change) {

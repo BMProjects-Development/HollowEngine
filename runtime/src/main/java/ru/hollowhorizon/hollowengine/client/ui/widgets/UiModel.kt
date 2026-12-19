@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.widgets
 
 import androidx.compose.runtime.*
-import com.mojang.blaze3d.systems.RenderSystem
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import net.minecraft.client.Minecraft
@@ -334,7 +333,7 @@ fun Model(
         while (isActive) withFrameNanos(state.viewport::advanceCamera)
     }
     DisposableEffect(state) {
-        onDispose { RenderSystem.recordRenderCall { state.close() } }
+        onDispose { state.viewport.retireRenderer() }
     }
     Box(
         id = id,

@@ -8,6 +8,7 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
+import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.entities.objects.registry.WorldObjectRecord
 import ru.hollowhorizon.hollowengine.common.entities.objects.registry.WorldObjectRef
 import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjectsOrNull
@@ -191,8 +192,11 @@ class PlayCutscenePacket(
     val anchor: CutsceneAnchor = CutsceneAnchor.WHERE_RECORDED,
 ) : HollowAddonPacket {
     override fun handle(player: Player) {
-        val data = CutsceneStorage.load(path)
-        CutsceneCameraSystem.play(data, loop, anchor)
+        try {
+            CutscenePlayer.play(path, loop, anchor)
+        } catch (failure: Exception) {
+            HollowEngine.LOGGER.error("Could not start cutscene {}", path, failure)
+        }
     }
 }
 
@@ -200,6 +204,6 @@ class PlayCutscenePacket(
 @Serializable
 object StopCutscenePacket : HollowAddonPacket {
     override fun handle(player: Player) {
-        CutsceneCameraSystem.stop()
+        CutscenePlayer.stop()
     }
 }

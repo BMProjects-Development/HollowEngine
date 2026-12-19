@@ -2,7 +2,9 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtIo
+import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.nbt.save
 import ru.hollowhorizon.hollowengine.common.utils.serialization.serialize
@@ -14,44 +16,64 @@ import java.io.File
 object CutsceneStorage {
     const val ROOT_READABLE_PATH = "cutscenes"
     const val EXTENSION = "dat"
-
-    private const val VERSION = CutsceneMigrations.CURRENT_VERSION
+    const val VERSION = 5
 
     private val root: File
         get() = DirectoryManager.HOLLOW_ENGINE.resolve(ROOT_READABLE_PATH).toFile().apply {
             if (!exists()) mkdirs()
         }
 
-    fun save(path: String, name: String, data: CutsceneData): File {
+    fun save(path: String, name: String, data: CutsceneResource): File {
         val file = resolve(path, name)
         file.parentFile?.mkdirs()
 
-        val cutscene = data.copy(name = normalizeName(name).ifBlank { data.name })
+        val cutscene = if (data is CutsceneData) data.copy(name = normalizeName(name)) else data
         file.writeBytes(encode(cutscene))
         return file
     }
 
-    fun encode(cutscene: CutsceneData): ByteArray {
-        val tag = CompoundTag().apply {
-            putInt("version", VERSION)
-            putString("name", cutscene.name)
-            put("data", NBTFormat.serialize(cutscene))
+    fun encode(cutscene: CutsceneResource): ByteArray {
+        val tag = CompoundTag()
+        when (cutscene) {
+            is CutsceneData -> {
+                tag.putInt("version", CutsceneMigrations.CURRENT_VERSION)
+                tag.putString("name", cutscene.name)
+                tag.put("data", NBTFormat.serialize(cutscene))
+            }
+            is CutsceneAsset -> {
+                tag.putInt("version", VERSION)
+                tag.put("data", NBTFormat.serialize(cutscene))
+            }
         }
-
         return ByteArrayOutputStream().also { tag.save(it) }.toByteArray()
     }
 
-    fun load(readablePath: String): CutsceneData {
+    fun load(readablePath: String): CutsceneResource {
         val file = resolveReadablePath(withExtension(readablePath))
-        return file.inputStream().buffered().let(::DataInputStream).use { decode(NbtIo.read(it), readablePath) }
+        return file.inputStream().buffered().let(::DataInputStream).use { read(NbtIo.read(it), readablePath) }
     }
 
-    fun decode(bytes: ByteArray, readablePath: String): CutsceneData =
-        DataInputStream(ByteArrayInputStream(bytes)).use { decode(NbtIo.read(it), readablePath) }
+    fun read(bytes: ByteArray, readablePath: String): CutsceneResource =
+        DataInputStream(ByteArrayInputStream(bytes)).use { read(NbtIo.read(it), readablePath) }
 
-    private fun decode(tag: CompoundTag, readablePath: String): CutsceneData {
-        val payload = tag.get("data") ?: error("Cutscene file has no `data` payload: $readablePath")
-        return CutsceneMigrations.read(payload, tag.getInt("version"))
+    /** Legacy camera documents stay editable in their own format until their channels can be migrated. */
+    fun decode(bytes: ByteArray, readablePath: String): CutsceneData =
+        read(bytes, readablePath) as? CutsceneData ?: error("Expected a camera cutscene: $readablePath")
+
+    private fun read(tag: CompoundTag, readablePath: String): CutsceneResource {
+        val payload = tag.get("data") ?: error("Missing cutscene data: $readablePath")
+        val version = tag.getInt("version")
+        return when (version) {
+            VERSION -> {
+                val asset = NBTFormat.deserialize(CutsceneAsset.serializer(), payload)
+                val path = withExtension(readablePath).removePrefix("$ROOT_READABLE_PATH/")
+                val owner = ResourceLocation.tryBuild(ScenePrefabs.sandboxNamespace, "$ROOT_READABLE_PATH/$path")
+                if (owner == null || asset.animation.companionOwner.isEmpty()) asset
+                else asset.copy(animation = asset.animation.relativeToOwner(owner.toString()))
+            }
+            in 1..CutsceneMigrations.CURRENT_VERSION -> CutsceneMigrations.read(payload, version)
+            else -> error("Unsupported cutscene version $version: $readablePath")
+        }
     }
 
     fun normalizeFileName(name: String): String {

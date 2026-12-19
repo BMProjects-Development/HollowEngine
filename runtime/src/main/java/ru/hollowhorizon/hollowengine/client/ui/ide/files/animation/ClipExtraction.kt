@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.EmbeddedSceneDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
@@ -48,6 +49,7 @@ internal class ClipExtraction(
 
 private fun animationHost(document: Any): SceneAnimationHost? {
     val prefab = when (document) {
+        is EmbeddedSceneDocument -> document.prefabDocument
         is HollowIdeVfxDocument -> document.prefabDocument
         is HollowIdePrefabDocument -> document
         else -> return null

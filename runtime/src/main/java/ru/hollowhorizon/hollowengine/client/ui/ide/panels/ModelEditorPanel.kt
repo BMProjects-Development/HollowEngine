@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.panels
 
 import androidx.compose.runtime.*
-import com.mojang.blaze3d.systems.RenderSystem
 import kotlinx.coroutines.isActive
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
@@ -86,7 +85,7 @@ internal fun ModelEditorPanel(path: String) {
     }
 
     DisposableEffect(state) {
-        onDispose { RenderSystem.recordRenderCall { state.close() } }
+        onDispose { state.close() }
     }
 
     viewer.viewport.showSkeleton = state.showSkeleton
@@ -292,7 +291,7 @@ private class ModelEditorState(val path: String, val modelId: String) {
 
     fun close() {
         playback.close()
-        viewer.close()
+        viewer.viewport.retireRenderer()
     }
 }
 

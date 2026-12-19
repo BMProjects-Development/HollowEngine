@@ -1,0 +1,260 @@
+package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
+
+import net.minecraft.locale.Language
+import net.minecraft.nbt.NbtIo
+import net.minecraft.network.chat.FormattedText
+import net.minecraft.resources.ResourceLocation
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Test
+import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.CutsceneSceneDocument
+import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
+import ru.hollowhorizon.hollowengine.client.ui.DrawBoxCommand
+import ru.hollowhorizon.hollowengine.client.ui.DrawTextCommand
+import ru.hollowhorizon.hollowengine.client.ui.UiCommandRenderer
+import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
+import ru.hollowhorizon.hollowengine.common.animation.AnimationClipPlacement
+import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.ui.hud.HudLayerRegistry
+import ru.hollowhorizon.hollowengine.common.ui.scene.*
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import kotlin.test.*
+
+class CutsceneAssetTest {
+    private val path = "cutscenes/intro.dat"
+
+    companion object {
+        private val registrations = mutableListOf<ExtensionHandle>()
+
+        @BeforeAll
+        @JvmStatic
+        fun register() {
+            for (type in listOf(UiSurface::class, UiText::class, UiTextStyle::class, UiOpacity::class, UiSize::class,
+                UiBox::class, UiRow::class, UiLayer::class, UiBackground::class, UiPadding::class, UiMargin::class,
+                UiAlign::class, UiImage::class, ScreenProjection::class)) {
+                if (ComponentRegistry.ofOrNull(type) == null) registrations += ComponentRegistry.registerAnnotated(type.java)
+            }
+        }
+
+        @AfterAll
+        @JvmStatic
+        fun unregister() = registrations.asReversed().forEach { it.close() }
+    }
+
+    private fun saved(asset: CutsceneAsset) = assertIs<CutsceneAsset>(CutsceneStorage.read(CutsceneStorage.encode(asset), path))
+    private fun run(asset: CutsceneAsset, loop: Boolean = false) =
+        CutsceneRun(path, asset, loop, context = SceneContext.CLIENT_DATA)
+
+    @Test
+    fun `empty document has an independent lifetime and rejects newer formats`() {
+        val asset = saved(CutsceneAsset())
+        run(asset).use {
+            it.paused = true
+            it.advance(1f)
+            assertEquals(0f, it.seconds)
+            it.paused = false
+            it.speed = 2f
+            it.advance(asset.duration / 2f)
+            assertEquals(CutsceneResult.COMPLETED, it.result)
+            assertTrue(it.root.isRemoved)
+        }
+        val tag = DataInputStream(CutsceneStorage.encode(asset).inputStream()).use { NbtIo.read(it) }
+        assertFalse(tag.contains("name"))
+        tag.putInt("version", CutsceneStorage.VERSION + 1)
+        val bytes = ByteArrayOutputStream().also { NbtIo.write(tag, DataOutputStream(it)) }.toByteArray()
+        assertFailsWith<IllegalStateException> { CutsceneStorage.read(bytes, path) }
+        assertFailsWith<IllegalStateException> { CutsceneStorage.decode(CutsceneStorage.encode(asset), path) }
+    }
+
+    private fun CutsceneRun.state(): Triple<Boolean, String, Float?> {
+        val surface = assertNotNull(root.child("Screen"))
+        val caption = assertNotNull(surface.child("Caption"))
+        val text = assertNotNull(caption.componentOfType<UiText>(true))
+        assertTrue(text.translate)
+        val opacity = assertNotNull(surface.child("Fade")?.componentOfType<UiOpacity>())
+        return Triple(caption.enabled, text.text, SceneStyleModifiers.read(opacity, UiProps.Opacity))
+    }
+
+    @Test
+    fun `letterbox leaves the middle eighty percent visible`() {
+        val scene = Scene(SceneContext.SERVER_DATA).use { author ->
+            val root = author.create("screen")
+            root.attach(UiSurface())
+            CutsceneTemplates.widget("letterbox").applyTo(root.create("bars"))
+            ScenePrefab.capture(root)
+        }
+        run(CutsceneAsset(scene)).use { active ->
+            val view = active.openView()
+            for (height in listOf(180f, 420f)) {
+                val frame = view.frame(640f, height, 0)
+                val bars = UiCommandRenderer().collect(frame.root, frame.layout).filterIsInstance<DrawBoxCommand>()
+                    .filter { it.rect.width == 640f && it.rect.height == height / 10f }
+                assertEquals(listOf(0f, height * 0.9f), bars.map { it.rect.y }.sorted())
+            }
+        }
+    }
+
+    @Test
+    fun `a world anchor places actors but leaves viewport coordinates unchanged`() {
+        val anchor = CutsceneAnchor(kind = CutsceneAnchorKind.BLOCK, x = 20f, y = 64f, z = -32f, yaw = 90f)
+        val asset = CutsceneTemplates.example()
+        fun title(run: CutsceneRun): DrawTextCommand {
+            run.seek(2.5f)
+            val frame = run.openView().frame(320f, 180f, 0)
+            return UiCommandRenderer().collect(frame.root, frame.layout).filterIsInstance<DrawTextCommand>().first()
+        }
+        val baseline = run(asset).use(::title)
+        CutsceneRun(path, asset, anchor = anchor, context = SceneContext.CLIENT_DATA).use { active ->
+            val actor = active.root.create("actor")
+            actor.localTransform.translate(1f, 0f, 0f)
+            val position = actor.worldTransform.getTranslation()
+            assertEquals(20f, position.x, 0.001f)
+            assertEquals(64f, position.y, 0.001f)
+            assertEquals(-31f, position.z, 0.001f)
+            assertEquals(baseline.rect, title(active).rect)
+        }
+    }
+
+    @Test
+    fun `seeking matches playback and two viewports share one sample without taking input`() {
+        val asset = saved(CutsceneTemplates.example())
+        run(asset, loop = true).use { playing ->
+            val wide = playing.openView()
+            val small = playing.openView()
+            assertFalse(playing.state().first)
+            playing.advance(1f)
+            assertTrue(playing.state().first)
+            playing.advance(1.25f)
+            val midway = playing.state()
+            assertEquals(0.5f, midway.third)
+            playing.advance(0.25f)
+            val frame = playing.state()
+            assertEquals(1f, frame.third)
+            assertNotEquals(midway.second, frame.second)
+            run(asset).use { preview ->
+                preview.seek(2.5f)
+                assertEquals(frame, preview.state())
+                preview.seek(4f)
+                assertFalse(preview.state().first)
+            }
+            for ((view, width) in listOf(wide to 640f, small to 320f)) {
+                val output = view.frame(width, 180f, 100000000L)
+                val commands = UiCommandRenderer().collect(output.root, output.layout)
+                val box = commands.indexOfFirst { it is DrawBoxCommand && it.rect.width == width && it.opacity == 1f }
+                assertTrue(box >= 0)
+                assertTrue(commands.indexOfFirst { it is DrawTextCommand } > box)
+                assertNull(output.hitTest(20f, 20f))
+            }
+            wide.close()
+            assertEquals(frame, playing.state())
+            playing.advance(3.5f)
+            assertEquals(1f, playing.seconds)
+            assertTrue(playing.state().first)
+            assertEquals(0f, playing.state().third)
+        }
+    }
+
+    @Test
+    fun `language and layer order belong to the presentation and authored hierarchy`() {
+        val asset = saved(CutsceneTemplates.example())
+        val reordered = asset.copy(scene = asset.scene.withOps(asset.scene.ops.sortedBy {
+            when (it) {
+                is PrefabOp.AddNode -> it.name == "Fade"
+                is PrefabOp.SetComponent -> it.path.lastOrNull() == "Fade"
+                else -> false
+            }
+        }))
+        val original = Language.getInstance()
+        try {
+            for ((document, line) in listOf(asset to "At the gate", reordered to "У ворот")) {
+                Language.inject(object : Language() {
+                    override fun getOrDefault(key: String, fallback: String) =
+                        if (key == "hollowengine.gui.ide.cutscene.next_caption") line else original.getOrDefault(key, fallback)
+                    override fun has(key: String) = original.has(key) || key == "hollowengine.gui.ide.cutscene.next_caption"
+                    override fun isDefaultRightToLeft() = false
+                    override fun getVisualOrder(text: FormattedText) = original.getVisualOrder(text)
+                })
+                run(document).use { active ->
+                    active.seek(2.5f)
+                    val output = active.openView().frame(320f, 180f, 0)
+                    val commands = UiCommandRenderer().collect(output.root, output.layout)
+                    val text = commands.indexOfFirst { it is DrawTextCommand && it.text == line }
+                    val box = commands.indexOfFirst { it is DrawBoxCommand && it.rect.width == 320f }
+                    assertTrue(box >= 0 && text >= 0)
+                    assertEquals(document === asset, text > box)
+                }
+            }
+        } finally {
+            Language.inject(original)
+        }
+    }
+
+    @Test
+    fun `moving the document only rebases its own companions`() {
+        val owner = "${ScenePrefabs.sandboxNamespace}:cutscenes/old.dat"
+        val other = "test:walk.anim"
+        val clips = listOf(AnimationClipPlacement(clip = "$owner#intro.anim"), AnimationClipPlacement(clip = other))
+        val moved = saved(CutsceneAsset(animation = AnimationAsset(clips = clips, companionOwner = owner)))
+        assertEquals(listOf("${ScenePrefabs.sandboxNamespace}:cutscenes/intro.dat#intro.anim", other),
+            moved.animation.clips.map { it.clip })
+    }
+
+    @Test
+    fun `bundled widgets mount under a surface and a HUD request only belongs to its view`() {
+        val layer = ResourceLocation.parse("test:hotbar")
+        val markers = List(3) { "marker-$it" }
+        markers.forEach { HudLayerRegistry.hide(layer, it) }
+        try {
+            val prefab = Scene(SceneContext.SERVER_DATA).use { scene ->
+                val root = scene.create("screen")
+                root.attach(UiSurface())
+                root.attach(ScreenProjection(hiddenLayers = setOf(layer)))
+                CutsceneTemplates.widget("dialogue").applyTo(root.create("dialogue"))
+                CutsceneTemplates.widget("letterbox").applyTo(root.create("bars"))
+                ScenePrefab.capture(root)
+            }
+            run(saved(CutsceneAsset(prefab))).use { active ->
+                assertNotNull(active.root.child("dialogue")?.child("Portrait")?.componentOfType<UiImage>())
+                assertNotNull(active.root.child("bars")?.child("Top")?.componentOfType<UiBackground>())
+                val preview = active.openView()
+                val a = active.openView(gameHud = true)
+                val b = active.openView(gameHud = true)
+                a.close()
+                for (id in markers) {
+                    assertTrue(HudLayerRegistry.isHidden(layer))
+                    HudLayerRegistry.releaseAll(id)
+                }
+                assertTrue(HudLayerRegistry.isHidden(layer))
+                b.close()
+                assertFalse(HudLayerRegistry.isHidden(layer))
+                preview.close()
+                active.close()
+                assertEquals(CutsceneResult.CANCELLED, active.result)
+            }
+        } finally {
+            markers.forEach(HudLayerRegistry::releaseAll)
+        }
+    }
+
+    @Test
+    fun `saving an earlier cutscene snapshot keeps subsequent timeline edits dirty`() {
+        val asset = CutsceneTemplates.example()
+        val bytes = CutsceneStorage.encode(asset)
+        CutsceneSceneDocument(path, asset, bytes).use { doc ->
+            assertNull(doc.error)
+            assertFalse(doc.isModified)
+            doc.timeline.edit { it.copy(duration = 8f) }
+            val snapshot = assertNotNull(doc.autosaveSnapshot())
+            doc.timeline.edit { it.copy(duration = 9f) }
+            doc.markSaved(snapshot, snapshot.encode())
+            assertTrue(doc.isModified)
+            assertEquals(8f, CutsceneStorage.read(snapshot.encode(), path).duration)
+            assertEquals(9f, CutsceneStorage.read(doc.encode(), path).duration)
+            doc.markSaved()
+            assertFalse(doc.isModified)
+        }
+    }
+}

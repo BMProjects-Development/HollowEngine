@@ -177,6 +177,60 @@ class SceneUiEditorTest : SceneEditorFixture() {
     }
 
     @Test
+    fun `a delayed render cleanup cannot close the next preview of the same tab`() = editor {
+        frame()
+        ui.switch(SurfaceMode.UI)
+        frame()
+        val previous = assertNotNull(preview.previewRoot)
+        ui.close()
+        animations.close()
+        val release = preview.detach()
+        assertNull(preview.previewRoot)
+        frame()
+        val active = assertNotNull(preview.previewRoot)
+        assertNotSame(previous, active)
+        val surface = assertNotNull(active.componentOfType<UiSurface>())
+        release.close()
+        assertTrue(previous.scene.isClosed)
+        assertSame(active, preview.previewRoot)
+        assertEquals(SurfaceResolution(320, 180), surface.resolution)
+        frame()
+        assertNotNull(ui.current?.layouts?.get(root.child("label")!!.address))
+    }
+
+    @Test
+    fun `a cutscene fits the current canvas around its center and keeps the requested aspect across dock changes`() = editor {
+        val content = EmbeddedSceneDocument.Content(prefabDocument.prefab, AnimationAsset())
+        val document = object : EmbeddedSceneDocument(content, "intro", prefabDocument.encode()) {
+            override fun readContent(bytes: ByteArray) = content
+            override fun writeContent(content: Content) = content.scene.bytes()
+        }
+        document.use {
+            animations.bindPrimary(it)
+            ui.viewport = UiRect(0f, 0f, 854f, 492f)
+            ui.viewportSize = true
+            frame()
+            ui.switch(SurfaceMode.UI)
+            fun resize(width: Float, height: Float): SurfaceView {
+                ui.bounds = UiRect(246f, 30f, width, height)
+                ui.update(time)
+                time += 16_000_000L
+                val view = assertNotNull(ui.current).view
+                assertEquals(width / 2f, view.rect.x + view.rect.width / 2f, 0.001f)
+                assertEquals(height / 2f, view.rect.y + view.rect.height / 2f, 0.001f)
+                assertEquals(1f, view.scale, 0.005f)
+                return view
+            }
+            assertEquals(SurfaceResolution(262, 151), resize(262f, 438f).size)
+            assertEquals(SurfaceResolution(584, 336), resize(584f, 438f).size)
+            ui.manual = SurfaceResolution(16, 9)
+            assertEquals(SurfaceResolution(640, 360), resize(800f, 360f).size)
+            assertEquals(SurfaceResolution(320, 180), resize(320f, 360f).size)
+            assertEquals(SurfaceResolution(320, 180), root.componentOfType<UiSurface>()!!.resolution)
+        }
+    }
+
+    @Test
     fun `a rejected widget drop preserves its instance and obsolete inspector callbacks cannot edit a replacement`() = editor {
         assertTrue(insertWidget(this, root, "view", UiSceneView(), ""))
         assertTrue(insertWidget(this, root, "box", UiBox(), ""))
