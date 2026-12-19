@@ -6,6 +6,7 @@ import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.StringTag
 import net.minecraft.nbt.Tag
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NbtFormatNull
+import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 
 /** Rewrites internal [SceneAddress] and relative references across authored subtrees and copies. */
 internal object SceneAddressRewriter {
@@ -18,6 +19,19 @@ internal object SceneAddressRewriter {
         }
         require(current === root) { "Node '${node.name}' is outside prefab root '${root.name}'" }
         return segments.asReversed()
+    }
+
+    /** Projects references in a private component payload, including references between actors. */
+    fun remapBindings(tag: CompoundTag, transform: (SceneAddress) -> SceneAddress) {
+        rewriteAddresses(tag, includeExternal = true) { data, _, _ ->
+            val old = NBTFormat.deserialize(SceneAddress.serializer(), data)
+            val next = transform(old)
+            if (next != old) {
+                val encoded = NBTFormat.serialize(SceneAddress.serializer(), next) as CompoundTag
+                data.remove("owner")
+                data.merge(encoded)
+            }
+        }
     }
 
     /** Visits only local references, leaving external owners and unknown payloads intact. */
@@ -71,29 +85,30 @@ internal object SceneAddressRewriter {
 
     private fun rewriteAddresses(
         tag: Tag?,
+        includeExternal: Boolean = false,
         transform: (addressTag: CompoundTag, path: List<String>, relative: Boolean) -> Unit,
     ) {
         when (tag) {
             is CompoundTag -> {
-                readAddressTag(tag)?.let { (path, relative) ->
+                readAddressTag(tag, includeExternal)?.let { (path, relative) ->
                     transform(tag, path, relative)
                     return
                 }
-                for (key in tag.allKeys) rewriteAddresses(tag.get(key), transform)
+                for (key in tag.allKeys) rewriteAddresses(tag.get(key), includeExternal, transform)
             }
 
             is ListTag -> {
-                for (i in tag.indices) rewriteAddresses(tag[i], transform)
+                for (i in tag.indices) rewriteAddresses(tag[i], includeExternal, transform)
             }
         }
     }
 
-    private fun readAddressTag(tag: CompoundTag): Pair<List<String>, Boolean>? {
+    private fun readAddressTag(tag: CompoundTag, includeExternal: Boolean): Pair<List<String>, Boolean>? {
         if (!tag.contains("path", Tag.TAG_LIST.toInt())) return null
         if (!tag.contains("relative", Tag.TAG_BYTE.toInt())) return null
         if (!tag.allKeys.all { it == "path" || it == "relative" || it == "owner" }) return null
         val ownerTag = tag.get("owner")
-        if (ownerTag != null && (ownerTag !is ByteTag || ownerTag.asByte != NbtFormatNull)) return null
+        if (!includeExternal && ownerTag != null && (ownerTag !is ByteTag || ownerTag.asByte != NbtFormatNull)) return null
         val list = tag.get("path") as? ListTag ?: return null
         val path = ArrayList<String>(list.size)
         for (i in list.indices) {

@@ -30,7 +30,9 @@ interface AnimationTarget {
     val target: SceneAddress?
 
     /** Resolves the addressed node under [root], or `null` when targeting the root itself (`null`) or unresolvable. */
-    fun resolveTargetNode(root: SceneObject): SceneObject? = target?.let(root::resolveAddress)
+    fun resolveTargetNode(root: SceneObject): SceneObject? = target?.let {
+        if (it.relative && !it.isExternal) root.resolveRelative(it.path) else root.resolveAddress(it)
+    }
 }
 
 /** Builds a local relative [SceneAddress] for non-empty [path], or `null` for the root itself. */

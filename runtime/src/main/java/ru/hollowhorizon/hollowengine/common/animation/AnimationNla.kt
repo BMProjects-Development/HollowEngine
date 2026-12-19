@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.animation
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
@@ -41,6 +42,15 @@ data class AnimationClipPlacement(
     /** Mix the authored channels before converting Euler angles to a pose. */
     val channelOverride: Boolean = false,
 ) : AnimationTarget {
+    @Transient
+    internal var boundClip: AnimationClip? = null
+        private set
+
+    internal fun bound(address: SceneAddress?, resolved: AnimationClip) =
+        copy(target = address).also { it.boundClip = resolved }
+
+    internal fun resolveClip(target: PoseTarget?, client: Boolean) = boundClip ?: target?.resolveAnimation(clip, client)
+
     val end: Float get() = start + length
     val safeSpeed: Float get() = speed.coerceIn(MIN_SPEED, MAX_SPEED)
 
@@ -188,6 +198,7 @@ object AnimationNla {
             val rootClips = ArrayList<AnimationClipPlacement>()
             val nestedClips = LinkedHashMap<ScenePoseModel, MutableList<AnimationClipPlacement>>()
             for (placement in asset.clips) {
+                if (placement.target?.isExternal == true) continue
                 val nested = resolveClipNestedModel(target.root, placement)
                 if (nested != null) {
                     nestedClips.getOrPut(nested) { ArrayList() } += placement
@@ -200,6 +211,7 @@ object AnimationNla {
             val nestedTracks = LinkedHashMap<ScenePoseModel, MutableList<Pair<SceneObject, NodeAnimationTrack>>>()
             val tracks = if (includeChannels) asset.channelView(time, client, target, depth).nodes else emptyList()
             for (track in tracks) {
+                if (track.target?.isExternal == true) continue
                 val nestedTarget = resolveTrackNestedModel(target.root, track)
                 if (nestedTarget != null) {
                     nestedTracks.getOrPut(nestedTarget.first) { ArrayList() } += nestedTarget.second to track
@@ -361,10 +373,22 @@ object AnimationNla {
                     for ((placement, clipWeight) in evaluateRow(rowClips, time)) {
                         val combinedWeight = weight * clipWeight
                         if (combinedWeight <= WEIGHT_EPSILON) continue
-                        val placementPath = placement.target?.selfPathOrEmpty().orEmpty()
-                        val clipTarget = if (placement.target == null) target
-                        else target?.root?.let(placement::resolveTargetNode)?.let { target.scopedTo(it) } ?: target
-                        val resolvedClip = clipTarget?.resolveAnimation(placement.clip, client)
+                        val address = placement.target
+                        if (address?.isExternal == true) continue
+                        val placementPath = when {
+                            address == null -> emptyList()
+                            address.relative -> address.path
+                            else -> {
+                                val base = target?.root ?: continue
+                                val node = base.scene.resolve(address) ?: continue
+                                base.selfAddressOf(node)?.path ?: continue
+                            }
+                        }
+                        val clipTarget = if (placementPath.isEmpty() || target == null) target else {
+                            val node = target.root?.resolveRelative(placementPath) ?: continue
+                            target.scopedTo(node)
+                        }
+                        val resolvedClip = placement.resolveClip(clipTarget, client)
                         val nestedAsset = resolvedClip?.asset ?: AnimationAssets.of(placement.clip, client) ?: continue
                         if (placement.overridesChannels && nestedAsset.clips.isEmpty() && nestedAsset.attachments.isEmpty()) continue
                         val duration = resolvedClip?.duration ?: nestedAsset.duration
@@ -412,7 +436,7 @@ object AnimationNla {
         val sampled = ArrayList<SampledRowClip>(active.size)
         for ((placement, weight) in active) {
             val clipTarget = if (resolveRelativePaths) resolvePlacementTarget(target, placement) ?: continue else target
-            val resolved = clipTarget.resolveAnimation(placement.clip, client) ?: continue
+            val resolved = placement.resolveClip(clipTarget, client) ?: continue
             if (placement.overridesChannels && resolved.asset?.clips?.isEmpty() == true) continue
             val localTime = placement.localTimeAt(time, resolved.duration) ?: continue
             val maskSet = clipTarget.mask(placement.mask)

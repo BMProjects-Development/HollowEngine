@@ -8,7 +8,7 @@ import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.vfx.ClientVfxBridge
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.*
@@ -70,7 +70,7 @@ class ClientSceneContext(
         val level = hostEntity?.level() as? ClientLevel ?: return null
         for (entity in level.entitiesForRendering()) {
             if (entity.isRemoved || entity.uuid != ownerId) continue
-            return AttachmentRegistry.attachments(entity).sceneObject.takeUnless { it.isRemoved || it.scene.isClosed }
+            return entity.sceneObjectOrNull?.takeUnless { it.isRemoved || it.scene.isClosed }
         }
         return null
     }

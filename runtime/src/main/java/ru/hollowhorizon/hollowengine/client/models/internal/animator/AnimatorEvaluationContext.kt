@@ -7,6 +7,7 @@ import net.minecraft.world.entity.player.Player
 import ru.hollowhorizon.hollowengine.client.models.bedrock.Query
 import ru.hollowhorizon.hollowengine.client.models.bedrock.MolangDefaults
 import ru.hollowhorizon.hollowengine.common.animation.AnimationMoment
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.pose.SceneAnimationSample
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import kotlin.math.abs
@@ -71,16 +72,22 @@ class AnimatorEvaluationContext() : Query {
     val animations = ArrayList<AnimationMoment>()
     internal var sceneSample: SceneAnimationSample? = null
         private set
-    val isClientSide: Boolean get() = sceneSample?.client ?: entity?.level()?.isClientSide ?: true
+    internal var refreshSide: LogicalSide? = null
+    val isClientSide: Boolean get() = sceneSample?.client ?: entity?.level()?.isClientSide ?: (refreshSide != LogicalSide.SERVER)
 
     internal fun sample(frame: SceneAnimationSample, values: Map<String, Float>) {
         sceneSample = frame
+        sampleAt(frame.seconds, frame.root.scene.context.side, values)
+    }
+
+    internal fun sampleAt(seconds: Float, side: LogicalSide, values: Map<String, Float>) {
+        refreshSide = side
         data = values
-        layerTime = frame.seconds
-        layerAge = frame.seconds
-        stateTime = frame.seconds
+        layerTime = seconds
+        layerAge = seconds
+        stateTime = seconds
         layerWeight = 1f
-        time = frame.seconds * TICKS_PER_SECOND
+        time = seconds * TICKS_PER_SECOND
         gameTime = time
         gameTicks = time.toLong()
         partialTick = time - gameTicks

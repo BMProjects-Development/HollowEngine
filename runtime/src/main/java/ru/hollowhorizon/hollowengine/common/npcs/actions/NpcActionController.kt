@@ -32,6 +32,13 @@ class NpcActionController(private val scope: CoroutineScope) {
         block: suspend CoroutineScope.() -> R,
     ): NpcAction<R> = launch(key, leaseFor(owner), concurrent = true, base = null, block)
 
+    /** Hold a channel for a scene operation and deliver loss on the NPC's own dispatcher. */
+    internal fun hold(key: NpcActionKey, owner: NpcActionOwner, onLost: () -> Unit): NpcAction<Unit> {
+        val action = launch<Unit>(key, leaseFor(owner), concurrent = false, base = null) { awaitCancellation() }
+        action.deferred.invokeOnCompletion { scope.launch { onLost() } }
+        return action
+    }
+
     /** Runs [block] on [key] for the owner or bundle of the calling coroutine and waits for its result. */
     suspend fun <R> act(key: NpcActionKey, block: suspend CoroutineScope.() -> R): R {
         val context = currentCoroutineContext()
@@ -84,7 +91,7 @@ class NpcActionController(private val scope: CoroutineScope) {
         concurrent: Boolean,
         base: NpcActionLeases?,
         block: suspend CoroutineScope.() -> R,
-    ): NpcAction<R> {
+    ): NpcActionImpl<R> {
         val action = NpcActionImpl<R>(key, lease, concurrent)
         action.attach(scope.async(lease.context(this, base), CoroutineStart.LAZY) {
             action.gate?.await()

@@ -7,6 +7,7 @@ package ru.hollowhorizon.hollowengine.client.models.internal.animator
 object PosePriorities {
     const val ANIMATOR = 0
     const val EXTRA_LAYERS = 100
+    const val BOUND_ANIMATION = 150
     const val SCENE_POSE = 200
     const val PROCEDURAL = 300
     const val CONSTRAINT = 400
@@ -77,7 +78,7 @@ class PosePipeline {
         context.modelVariables = if (context.sceneSample == null) variables else null
         context.variableDefaults = target.molangDefaults
         context.temporaries.clear()
-        context.deltaTime = if (context.sceneSample == null) deltaSeconds(context.time) else 0f
+        context.deltaTime = if (context.sceneSample == null && context.refreshSide == null) deltaSeconds(context.time) else 0f
         context.animations.clear()
     }
 

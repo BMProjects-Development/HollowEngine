@@ -31,7 +31,7 @@ private fun AnimationAsset.channelView(
         if (row.none { it.overridesChannels }) continue
         val samples = AnimationNla.evaluateRow(row, time).mapNotNull { (placement, weight) ->
             if (!placement.overridesChannels) return@mapNotNull null
-            val asset = target?.resolveAnimation(placement.clip, client)?.asset
+            val asset = placement.resolveClip(target, client)?.asset
                 ?: AnimationAssets.of(placement.clip, client) ?: return@mapNotNull null
             if (asset in stack) return@mapNotNull null
             val local = placement.localTimeAt(time, asset.duration) ?: return@mapNotNull null

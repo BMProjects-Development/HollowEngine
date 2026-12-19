@@ -11,6 +11,7 @@ import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.BodyComponent
 import ru.hollowhorizon.hollowengine.common.colliders.CollidersComponent
 import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
@@ -74,7 +75,7 @@ interface SceneContext {
         override fun resolveExternalScene(ownerId: UUID): SceneObject? {
             val level = hostEntity?.level() as? ServerLevel ?: return null
             val entity = level.getEntity(ownerId)?.takeUnless { it.isRemoved } ?: return null
-            return AttachmentRegistry.attachments(entity).sceneObject.takeUnless { it.isRemoved || it.scene.isClosed }
+            return entity.sceneObjectOrNull?.takeUnless { it.isRemoved || it.scene.isClosed }
         }
 
         override fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) {

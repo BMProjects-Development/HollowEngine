@@ -22,13 +22,26 @@ import ru.hollowhorizon.hollowengine.common.utils.math.deg
 import java.util.*
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator as evaluator
 
-class PoseTarget(
+class PoseTarget private constructor(
     val poseNodesByIndex: Map<Int, SceneObject>,
-    val animations: Map<String, AnimationClip> = emptyMap(),
-    val aliases: Map<String, String> = emptyMap(),
-    val molangDefaults: MolangDefaults = MolangDefaults.EMPTY,
-    val root: SceneObject? = null,
+    val animations: Map<String, AnimationClip>,
+    val molangDefaults: MolangDefaults,
+    val root: SceneObject?,
+    private val state: State,
 ) {
+    constructor(
+        poseNodesByIndex: Map<Int, SceneObject>,
+        animations: Map<String, AnimationClip> = emptyMap(),
+        molangDefaults: MolangDefaults = MolangDefaults.EMPTY,
+        root: SceneObject? = null,
+    ) : this(poseNodesByIndex, animations, molangDefaults, root, State())
+
+    private class State {
+        val animated = BitSet()
+        val initial = IdentityHashMap<SceneObject, TrsTransformF>()
+        val morphs = HashMap<Int, MorphState>()
+    }
+
     init {
         require(poseNodesByIndex.all { (index, node) -> node.modelSource == null || index == node.poseIndex }) {
             "Model pose node indices must match their map keys"
@@ -38,9 +51,22 @@ class PoseTarget(
     private class MorphState(val base: FloatArray, val current: FloatArray = base.copyOf())
 
     private val masks = HashMap<BoneMask, Set<Int>>()
-    private val animatedNodes = BitSet()
-    private val initialPoses = IdentityHashMap<SceneObject, TrsTransformF>()
-    private val fallbackMorphs = HashMap<Int, MorphState>()
+    private val animatedNodes = state.animated
+    private val initialPoses = state.initial
+    private val fallbackMorphs = state.morphs
+    private var sceneView: PoseTarget? = null
+
+    /** Scene clips may address the model holder itself. Rig and physics indices remain bone-only. */
+    internal fun includingRoot(): PoseTarget {
+        val holder = root ?: return this
+        if (nodeIndex(holder) != null) return this
+        sceneView?.let { return it }
+        val index = maxOf(-1, poseNodesByIndex.keys.maxOrNull() ?: -1) + 1
+        return PoseTarget(poseNodesByIndex + (index to holder), animations, molangDefaults, holder, state)
+            .also { sceneView = it }
+    }
+
+    private val animatedTarget get() = sceneView ?: this
     private val authoredClipCache = IdentityHashMap<AnimationAsset, AuthoredAnimationClip>()
     private val scopedTargets = IdentityHashMap<SceneObject, PoseTarget>()
 
@@ -63,7 +89,6 @@ class PoseTarget(
             PoseTarget(
                 poseNodesByIndex = subset,
                 animations = animations,
-                aliases = aliases,
                 molangDefaults = molangDefaults,
                 root = subRoot,
             )
@@ -82,14 +107,14 @@ class PoseTarget(
     fun isNodeAnimated(index: Int): Boolean = index >= 0 && animatedNodes.get(index)
 
     internal fun animatedRestPose(node: SceneObject): TrsTransformF? {
-        val index = nodeIndex(node) ?: return null
+        val index = animatedTarget.nodeIndex(node) ?: return null
         return if (isNodeAnimated(index)) restTransformOf(node) else null
     }
 
     internal fun collectRestPoses(into: MutableMap<SceneObject, TrsTransformF>) {
         var index = animatedNodes.nextSetBit(0)
         while (index >= 0) {
-            val node = poseNodesByIndex[index]
+            val node = animatedTarget.poseNodesByIndex[index]
             if (node != null && !node.isRemoved) into[node] = restTransformOf(node)
             index = animatedNodes.nextSetBit(index + 1)
         }
@@ -174,21 +199,46 @@ class PoseTarget(
         }
     }
 
-    fun resetPose() {
-        for ((index, node) in poseNodesByIndex) {
-            if (!acceptsPose(node)) continue
-            SceneConstraintSolver.restore(node)
-            val rest = initialPoses.remove(node) ?: node.modelRestPose()
-            if (rest != null && !node.localTransform.hasSamePoseAs(rest)) {
-                node.localTransform.set(rest)
-            }
-            if (node.modelSource == null) continue
-            node.resetMeshMorphWeights()
-            fallbackMorphs[index]?.let { state ->
-                if (state.current.isNotEmpty()) state.base.copyInto(state.current)
-            }
+    internal var hierarchyChanged = false
+
+    /** Hierarchy edits may renumber plain nodes while their transforms still contain the last sample. */
+    internal fun inheritPose(previous: PoseTarget?) {
+        if (previous == null || previous.root !== root || previous.animatedNodes.isEmpty) return
+        val destination = if (previous.sceneView != null) includingRoot() else this
+        for ((oldIndex, node) in previous.animatedTarget.poseNodesByIndex) {
+            if (!previous.isNodeAnimated(oldIndex) || node.isRemoved) continue
+            val index = destination.nodeIndex(node) ?: continue
+            markNodeAnimated(index)
+            previous.initialPoses[node]?.let { initialPoses[node] = it }
         }
-        animatedNodes.clear()
+    }
+
+    private fun restore(index: Int, node: SceneObject) {
+        if (index >= 0) animatedNodes.clear(index)
+        SceneConstraintSolver.restore(node)
+        val rest = initialPoses.remove(node) ?: node.modelRestPose()
+        if (rest != null && !node.localTransform.hasSamePoseAs(rest)) node.localTransform.set(rest)
+        if (node.modelSource == null) return
+        node.resetMeshMorphWeights()
+        fallbackMorphs[index]?.let { state ->
+            if (state.current.isNotEmpty()) state.base.copyInto(state.current)
+        }
+    }
+
+    /** Hidden branches normally freeze. A released actor must not keep a borrowed pose when shown again. */
+    internal fun releaseFrozen(nodes: Set<SceneObject>) {
+        var index = animatedNodes.nextSetBit(0)
+        while (index >= 0) {
+            val node = animatedTarget.poseNodesByIndex[index]
+            if (node != null && node in nodes && !node.isRemoved && !acceptsPose(node)) restore(index, node)
+            index = animatedNodes.nextSetBit(index + 1)
+        }
+    }
+
+    fun resetPose() {
+        for ((index, node) in animatedTarget.poseNodesByIndex) {
+            if (acceptsPose(node)) restore(index, node)
+        }
         val baseRoot = root
         if (baseRoot != null && !baseRoot.isRemoved && !baseRoot.scene.isClosed) {
             baseRoot.scene.poseEngineOrNull?.resetDescendantModels(baseRoot)
@@ -219,7 +269,6 @@ class PoseTarget(
                     putIfAbsent(node.name, index)
                 }
             }
-            aliases.forEach { (alias, name) -> this[name]?.let { putIfAbsent(alias, it) } }
         }
     }
 
@@ -269,7 +318,6 @@ class PoseTarget(
         fun forHierarchy(
             root: SceneObject,
             animations: Map<String, AnimationClip> = emptyMap(),
-            aliases: Map<String, String> = emptyMap(),
             molangDefaults: MolangDefaults = MolangDefaults.EMPTY,
             includeRoot: Boolean = true,
         ): PoseTarget {
@@ -300,7 +348,6 @@ class PoseTarget(
             return PoseTarget(
                 poseNodesByIndex = byIndex,
                 animations = animations,
-                aliases = aliases,
                 molangDefaults = molangDefaults,
                 root = root,
             )
