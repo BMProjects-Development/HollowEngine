@@ -1,0 +1,9 @@
+{
+  ops: [
+    {set_component: {id: [I; 1082499332, 340752416, 1358506010, -864833169], component: {type: "hollowengine:ui/text", enabled: 1b, data: {text: "hollowengine.gui.ide.cutscene.caption", translate: 1b}}}},
+    {set_component: {id: [I; 157421924, -460733831, 129770896, -697646880], component: {type: "hollowengine:ui/align", enabled: 1b, data: {alignHorizontal: "CENTER", alignVertical: "END"}}}},
+    {set_component: {id: [I; 1994450728, 812090499, 1162668101, 1382097032], component: {type: "hollowengine:ui/layer", enabled: 1b, data: {layer: 0}}}},
+    {set_component: {id: [I; 1913252246, 1668578882, -1236353036, -1274716581], component: {type: "hollowengine:ui/margin", enabled: 1b, data: {margin: {bottom: {px: {value: 16f}}}}}}},
+    {set_component: {id: [I; -76743952, 351926391, -1823904052, -1174771341], component: {type: "hollowengine:ui/text_style", enabled: 1b, data: {foreground: {red: 1f, green: 1f, blue: 1f, alpha: 1f}}}}}
+  ]
+}

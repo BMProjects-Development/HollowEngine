@@ -155,14 +155,14 @@ internal fun SurfaceOptions(state: SceneEditorState, node: SceneObject, id: UUID
 }
 
 @Composable
-internal fun ResolutionFields(id: String, size: SurfaceResolution, change: (SurfaceResolution) -> Unit) {
+internal fun ResolutionFields(id: String, size: SurfaceResolution, ratio: Boolean = false, change: (SurfaceResolution) -> Unit) {
     Row(modifier = Modifier.size(100.percent).gap(4.px).alignItems(vertical = Alignment.CENTER)) {
         for (width in listOf(true, false)) {
             NumberField((if (width) size.width else size.height).toDouble(), "$id-$width",
                 whole = true, min = 1.0, step = 1.0, modifier = Modifier.size(0.px, UiLength.Fit).grow(1f)) {
                 change(if (width) size.copy(width = it.toInt()) else size.copy(height = it.toInt()))
             }
-            if (width) Text("×")
+            if (width) Text(if (ratio) ":" else "×")
         }
         IconButton("hollowengine:textures/gui/icons/swap_axes.svg", surfaceText("swap"), "$id-swap", iconSize = 12f) {
             change(SurfaceResolution(size.height, size.width))

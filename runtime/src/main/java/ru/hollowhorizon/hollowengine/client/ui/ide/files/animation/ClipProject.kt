@@ -25,6 +25,7 @@ internal class ClipProject(
     private val source = this.root.resolve(sourcePath).normalize()
     private val directory = (owner?.let { this.root.resolve(CompanionMeta.companionFolderPath(it)) }
         ?: source.parent).normalize()
+    private val embedded = sourcePath == owner
     private val sourceId = animationId(pathOf(source))
     private fun pathOf(file: Path) = root.relativize(file).joinToString("/")
     private fun target(name: String): Path {
@@ -59,7 +60,7 @@ internal class ClipProject(
         val before = document.animation
         require(before.clips.none { AnimationAssets.locationOf(it.clip) == location })
         val result = selection.extract(before, reference)
-        val ownerId = CompanionMeta.toHashReference(sourceId).substringBefore('#', "")
+        val ownerId = if (embedded) reference.substringBefore('#', "") else CompanionMeta.toHashReference(sourceId).substringBefore('#', "")
         val extracted = if (ownerId.isNotBlank() && reference.startsWith("$ownerId#")) {
             result.copy(parent = result.parent.copy(companionOwner = ownerId), clip = result.clip.copy(companionOwner = ownerId))
         } else result
@@ -102,7 +103,7 @@ internal class ClipProject(
                 update(document, result.parent, result.clip)
             } catch (failure: Exception) {
                 document.edit(recorded = false) { before }
-                AnimationAssets.put(sourceId, before)
+                if (!embedded) AnimationAssets.put(sourceId, before)
                 removeUnchanged()
                 throw failure
             }
@@ -111,7 +112,7 @@ internal class ClipProject(
         private fun update(doc: HollowIdeAnimationDocument, parent: AnimationAsset, child: AnimationAsset?) {
             if (child != null) AnimationAssets.put(id, child)
             doc.edit(recorded = false) { parent }
-            AnimationAssets.put(sourceId, parent)
+            if (!embedded) AnimationAssets.put(sourceId, parent)
             refresh(if (child == null) null else result.placement)
             changed()
         }
@@ -129,7 +130,7 @@ internal class ClipProject(
         override fun undo(): Boolean {
             val doc = current() ?: document
             if (doc.readOnly || doc.animation != result.parent) return false
-            val persisted = runCatching {
+            val persisted = !embedded && runCatching {
                 Files.isRegularFile(source, NOFOLLOW_LINKS) && source.toRealPath().startsWith(root.toRealPath()) &&
                     Files.readAllBytes(source).contentEquals(AnimationFormat.write(result.parent))
             }.getOrDefault(false)
@@ -160,7 +161,7 @@ internal class ClipProject(
                 } catch (failure: Exception) {
                     if (persist) writeProjectFile(source, AnimationFormat.write(before))
                     doc.edit(recorded = false) { before }
-                    AnimationAssets.put(sourceId, before)
+                    if (!embedded) AnimationAssets.put(sourceId, before)
                     if (create) removeUnchanged()
                     throw failure
                 }

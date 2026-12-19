@@ -18,6 +18,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.SceneVfxEffects
 import ru.hollowhorizon.hollowengine.client.vfx.VfxBudget
 import ru.hollowhorizon.hollowengine.client.vfx.VfxPlaneEnvironment
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
+import ru.hollowhorizon.hollowengine.common.events.factory.EventSubscription
 import ru.hollowhorizon.hollowengine.common.models.SceneModelIndex
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
@@ -129,6 +130,7 @@ class VfxPreviewState(
     private var lastFrameNanos = 0L
     private var sourceRoot: SceneObject? = null
     private var sourceRevision = -1
+    private var hierarchySubscription: EventSubscription? = null
 
     /** Drop local interactions on the next sync without moving the playback clock. */
     internal fun invalidateSource() {
@@ -172,9 +174,10 @@ class VfxPreviewState(
                 scene.close()
                 throw failure
             }.also {
+                hierarchySubscription?.close()
                 previewRoot?.scene?.close()
                 previewRoot = it
-                scene.onChanged.register { event ->
+                hierarchySubscription = scene.onChanged.register { event ->
                     if (event is SceneChangedEvent.Hierarchy) changes.markChanged()
                 }
             }
@@ -292,15 +295,22 @@ class VfxPreviewState(
 
     fun draw(scope: UiCanvasDrawScope) = drawScene(scope, root = runtimeRoot, externalVfxUpdate = true)
 
-    /** Releases the viewport GPU target and closes the preview scene. */
-    fun close() {
+    /** Detach on the UI owner before queuing disposal of this particular scene and its GPU resources. */
+    internal fun detach(): AutoCloseable {
+        hierarchySubscription?.close()
+        hierarchySubscription = null
+        val scene = previewRoot?.scene
+        val renderer = viewport.detachRenderer()
         runtimeRoot = null
-        liveParticles = 0
-        previewRoot?.scene?.close()
         previewRoot = null
         sourceRoot = null
-        viewport.close()
+        sourceRevision = -1
+        lastFrameNanos = 0L
+        liveParticles = 0
+        return AutoCloseable { renderer.use { scene?.close() } }
     }
+
+    fun close() = detach().close()
 
     private companion object {
         const val NANOS_PER_SECOND = 1_000_000_000.0

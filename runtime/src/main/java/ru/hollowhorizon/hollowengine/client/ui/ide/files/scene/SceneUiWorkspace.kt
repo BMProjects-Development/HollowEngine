@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeGameViewport
 import ru.hollowhorizon.hollowengine.client.ui.layout.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.DoubleClickTracker
 import ru.hollowhorizon.hollowengine.client.ui.widgets.TextFieldState
@@ -16,7 +17,16 @@ internal enum class SurfaceMode {
     val spatial get() = this == WORLD || this == VIEW
 }
 
-internal data class SurfaceView(val size: SurfaceResolution, val scale: Float, val x: Float, val y: Float) {
+/** Logical pixels of the visible canvas, preserving the requested frame aspect as the dock resizes. */
+internal fun SurfaceResolution.fitInside(bounds: UiRect): SurfaceResolution {
+    val scale = min(bounds.width / width, bounds.height / height)
+    return SurfaceResolution((width * scale).roundToInt().coerceAtLeast(1), (height * scale).roundToInt().coerceAtLeast(1))
+}
+
+internal data class SurfaceView(
+    val size: SurfaceResolution, val scale: Float, val x: Float, val y: Float,
+    val aspect: SurfaceResolution? = null,
+) {
     val rect get() = UiRect(x, y, size.width * scale, size.height * scale)
     fun local(px: Float, py: Float) = UiVec3((px - x) / scale, (py - y) / scale)
     fun visibleWindow(bounds: UiRect) = UiRect(-x / scale, -y / scale, bounds.width / scale, bounds.height / scale)
@@ -236,8 +246,14 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         }
         val available = viewport.takeIf { it.width >= 1 && it.height >= 1 } ?: bounds
         val window = SurfaceResolution(available.width.roundToInt(), available.height.roundToInt())
-        val size = manual ?: source.resolution?.takeIf { !viewportSize && it.valid() } ?: window
-        if (!size.valid()) return
+        val adaptive = state.animations.hasPrimary
+        val game = if (adaptive) HollowIdeGameViewport.metrics()?.let {
+            SurfaceResolution(it.framebufferWidth(), it.framebufferHeight()).takeIf(SurfaceResolution::valid)
+        } else null
+        val requested = manual ?: source.resolution?.takeIf { !viewportSize && it.valid() } ?: game ?: window
+        if (!requested.valid()) return
+        val aspect = requested.takeIf { adaptive }
+        val size = aspect?.fitInside(bounds) ?: requested
         val fitScale = min(bounds.width / size.width, bounds.height / size.height)
         val before = zoom
         zoomSpring.advance(time)
@@ -249,9 +265,9 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         }
         val scale = fitScale * zoom
         val view = SurfaceView(size, scale, (bounds.width - size.width * scale) / 2 + pan.x,
-            (bounds.height - size.height * scale) / 2 + pan.y)
+            (bounds.height - size.height * scale) / 2 + pan.y, aspect)
         val preview = host ?: SceneUiHost().also { host = it }
-        val interactive = mode == SurfaceMode.RESULT
+        val interactive = mode == SurfaceMode.RESULT && !state.animations.hasPrimary
         val mount = preview.show("editor", source, interactive = interactive)
         val mouse = if (interactive) view.local(pointer.x, pointer.y) else UiVec3(Float.NaN, Float.NaN)
         val live = preview.frame(size.width.toFloat(), size.height.toFloat(), mouse.x, mouse.y, time)

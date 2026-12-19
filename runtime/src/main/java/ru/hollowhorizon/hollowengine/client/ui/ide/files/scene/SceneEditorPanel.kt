@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.EmbeddedSceneDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
@@ -34,6 +35,7 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.PrefabDiagnostic
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.spatialScope
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val AutoSaveDelayMillis = 900L
@@ -80,6 +82,7 @@ internal fun SceneDiagnosticsBanner(
 internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
     val (prefabDocument, vfxDocument, isVfxFile) = when (val doc = file.document) {
         is HollowIdeVfxDocument -> Triple(doc.prefabDocument, doc, true)
+        is EmbeddedSceneDocument -> Triple(doc.prefabDocument, remember(doc) { HollowIdeVfxDocument(doc.prefabDocument) }, false)
         is HollowIdePrefabDocument -> Triple(doc, remember(doc) { HollowIdeVfxDocument(doc) }, false)
         else -> return
     }
@@ -99,15 +102,25 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
     val hasLivePreview = state.hasLivePreview
 
     LaunchedEffect(file.path) {
+        if (state.root.isRemoved || state.root.scene.isClosed) return@LaunchedEffect
         state.preview.sync(vfxDocument, file.path)
+        val embedded = file.document as? EmbeddedSceneDocument
+        if (embedded != null) {
+            if (!state.animations.hasPrimary) {
+                state.ui.checker = false
+                val screen = state.root.children.firstOrNull { it.childScope is UiSurface }
+                if (screen != null) state.ui.switch(SurfaceMode.UI, screen.address)
+            }
+            state.animations.bindPrimary(embedded)
+        }
         state.animations.refreshOptions()
-        if (isVfxFile && state.animations.activeOption == null && state.animations.options.isNotEmpty()) {
+        if ((isVfxFile || embedded != null) && state.animations.activeOption == null && state.animations.options.isNotEmpty()) {
             state.animations.select(state.animations.options.first())
         }
     }
 
-    LaunchedEffect(prefabDocument.revision, hasLivePreview) {
-        file.updateDirty(prefabDocument.isModified)
+    LaunchedEffect(prefabDocument.revision, hasLivePreview, file.document.isModified) {
+        file.updateDirty(file.document.isModified)
         if (isVfxFile && prefabDocument.isModified) {
             delay(AutoSaveDelayMillis.milliseconds)
             if (prefabDocument.isModified) file.save()
@@ -117,7 +130,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
     LaunchedEffect(prefabDocument.revision, state.animations.document?.revision) {
         state.animations.session?.sync(prefabDocument.revision)
         val animDoc = state.animations.document ?: return@LaunchedEffect
-        if (animDoc.isModified) {
+        if (animDoc.isModified && state.animations.activeOption?.embedded != true) {
             delay(AutoSaveDelayMillis.milliseconds)
             state.animations.saveIfModified()
         }
@@ -127,16 +140,16 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         onDispose {
             state.ui.close()
             state.animations.close()
-            RenderSystem.recordRenderCall {
-                state.preview.close()
-                state.materialPreview.close()
-            }
+            val preview = state.preview.detach()
+            val material = state.materialPreview.detach()
+            RenderSystem.recordRenderCall { material.use { preview.close() } }
         }
     }
 
     LaunchedEffect(state) {
         while (isActive) {
             withFrameNanos { frameNanos ->
+                if (state.root.isRemoved || state.root.scene.isClosed) return@withFrameNanos
                 state.preview.advanceCamera(frameNanos)
                 state.frameIfNeeded()
                 val activeSession = state.animations.session

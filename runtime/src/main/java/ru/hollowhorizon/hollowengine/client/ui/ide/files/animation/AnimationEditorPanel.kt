@@ -2,7 +2,6 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import androidx.compose.runtime.*
-import com.mojang.blaze3d.systems.RenderSystem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import org.lwjgl.glfw.GLFW
@@ -72,9 +71,7 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
     }
 
     DisposableEffect(state) {
-        onDispose {
-            RenderSystem.recordRenderCall { state.close() }
-        }
+        onDispose { state.close() }
     }
 
     LaunchedEffect(document, viewer) {
@@ -512,7 +509,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
     fun close() {
         gizmo.cancel()
         playback.close()
-        viewer.close()
+        viewer.viewport.retireRenderer()
     }
 
     fun nodeAt(path: List<String>): SceneObject? {
@@ -538,7 +535,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
         gizmo.cancel()
         playback.close()
         viewer = viewerFor(wanted)
-        RenderSystem.recordRenderCall { previous.close() }
+        previous.viewport.retireRenderer()
     }
 
     /** Hands the saved animation to both sides, so what plays it in the world plays it as it is now. */

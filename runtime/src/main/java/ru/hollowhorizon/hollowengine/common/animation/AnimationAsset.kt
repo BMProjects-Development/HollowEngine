@@ -69,9 +69,12 @@ data class AnimationAsset(
     val companionOwner: String = "",
 ) {
     /** Companion references remain local when the owning asset and its folder move together. */
-    internal fun relativeTo(id: String): AnimationAsset {
+    internal fun relativeTo(id: String): AnimationAsset =
+        if (companionOwner.isEmpty()) this else relativeToOwner(CompanionMeta.toHashReference(id).substringBefore('#', ""))
+
+    /** Rebase only references inside the owning document's companion directory. */
+    fun relativeToOwner(owner: String): AnimationAsset {
         if (companionOwner.isEmpty()) return this
-        val owner = CompanionMeta.toHashReference(id).substringBefore('#', "")
         if (owner.isEmpty() || owner == companionOwner) return this
         fun moved(reference: String): String {
             val path = CompanionMeta.toHashReference(reference)

@@ -180,6 +180,14 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
             val label = ComponentLabels.componentName(type.id, type.codec.descriptor)
             insertWidget(state, node, type.id.path.substringAfterLast('/'), type.create() as UiWidget, label)
         })
+        if (path.canCreateChild(UiBox::class.java)) {
+            for (template in state.animations.embedded?.widgetTemplates.orEmpty()) {
+                add(UiDropdownItem(template.labelKey.lang) {
+                    val edit = SceneEdit.Branch(node.address, node.uniqueChildName(template.name), null, template.create())
+                    insertBranch(state, node, edit)
+                })
+            }
+        }
         return@buildList
     }
 

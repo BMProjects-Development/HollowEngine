@@ -25,7 +25,11 @@ internal val CutsceneFileType = HollowIdeFileType(
     priority = 280,
     pathMatcher = ::isCutscenePath,
     matcher = { path, _ -> isCutscenePath(path) },
-    loader = { path, bytes -> CutsceneDocument(path, bytes, ::starterCutscene) },
+    loader = { path, bytes ->
+        val asset = if (bytes.isEmpty()) CutsceneTemplates.blank() else runCatching { CutsceneStorage.read(bytes, path) }.getOrNull()
+        if (asset is CutsceneAsset) CutsceneSceneDocument(path, asset, bytes)
+        else CutsceneDocument(path, bytes)
+    },
     editor = ::CutsceneFileEditor,
     icon = CutsceneIcon,
     openBesideGame = true,
@@ -33,38 +37,31 @@ internal val CutsceneFileType = HollowIdeFileType(
     tracksDocumentChanges = true,
 )
 
-private fun createCutsceneItem(ide: HollowIdeContext): UiDropdownItem =
+internal fun createCutsceneItem(ide: HollowIdeContext): UiDropdownItem =
     UiDropdownItem(
         CutsceneLang.CREATE.lang,
         mark = UiMenuParts.icon(CutsceneIcon),
-        enabled = Minecraft.getInstance().player != null,
     ) { createCutscene(ide) }
 
-private fun createCutscene(ide: HollowIdeContext) {
+internal fun createCutscene(ide: HollowIdeContext, example: Boolean = false, directory: String = CutsceneStorage.ROOT_READABLE_PATH) {
     ide.createFile(
-        directory = CutsceneStorage.ROOT_READABLE_PATH,
+        directory = directory,
         title = CutsceneLang.CREATE.lang,
         suggestedName = "cutscene",
         extension = CutsceneExtension,
-    ) { fileName ->
-        val name = fileName.dropLast(CutsceneExtension.length)
-        CutsceneStorage.encode(starterCutscene(name))
+    ) {
+        CutsceneStorage.encode(if (example) CutsceneTemplates.example() else CutsceneTemplates.blank())
     }
-}
-
-private fun starterCutscene(name: String): CutsceneData {
-    val minecraft = Minecraft.getInstance()
-    val player = minecraft.player ?: return CutsceneData(name = name)
-    val pose = CutsceneCameraSystem.capturePlayerPose(minecraft) ?: return CutsceneData(name = name)
-    val origin = CutsceneOrigin(player.x.toFloat(), player.y.toFloat(), player.z.toFloat(), pose.yaw)
-    val session = CutsceneEditorSession()
-    session.load(CutsceneData(name = name, origin = origin))
-    session.captureCamera(0f, pose)
-    return session.playback.toData(name)
 }
 
 @Composable
 private fun CutsceneFileEditor(file: HollowIdeOpenFile) {
+    val embedded = file.document as? CutsceneSceneDocument
+    if (embedded != null) {
+        val error = embedded.error
+        if (error == null) embedded.Editor(file) else CutscenePreviewMessage(CutsceneLang.LOAD_FAILED.lang(error))
+        return
+    }
     val document = file.document as CutsceneDocument
     val ide = LocalHollowIdeContext.current
     val session = document.session

@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.mojang.blaze3d.systems.RenderSystem
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.joml.Quaternionf
@@ -211,7 +212,9 @@ class SceneViewportState(
     private var dragPitch = 0f
     private val dragTarget = Vector3f()
 
-    private val renderer = SceneViewportRenderer()
+    // The UI builder swaps the holder on disposal. Only the render thread uses its GPU resources.
+    @Volatile
+    private var renderer = lazy(::SceneViewportRenderer)
 
     override val selectionCenter: Vec3f? get() = selection()
 
@@ -411,6 +414,7 @@ class SceneViewportState(
         local: UiSceneView? = null,
         root: () -> SceneObject?,
     ) {
+        val renderer = renderer.value
         scope.drawGl {
             if (rect.width > 1f && rect.height > 1f) {
                 viewportWidth = rect.width
@@ -425,10 +429,19 @@ class SceneViewportState(
         scope.drawTexture(scope.bounds, { renderer.texture }, alpha, flipY = true, radius = scope.cornerRadius)
     }
 
-    /** Releases the offscreen GPU render target held by this viewport. */
-    fun close() {
-        renderer.close()
+    /** Capture only the current target. A later draw may already belong to a reopened tab. */
+    internal fun detachRenderer(): AutoCloseable {
+        val previous = renderer
+        renderer = lazy(::SceneViewportRenderer)
+        return AutoCloseable { if (previous.isInitialized()) previous.value.close() }
     }
+
+    internal fun retireRenderer() {
+        val previous = detachRenderer()
+        RenderSystem.recordRenderCall { previous.close() }
+    }
+
+    fun close() = detachRenderer().close()
 
     private fun distanceToSegment(x: Float, y: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
         val dx = bx - ax

@@ -53,10 +53,10 @@ data class CutsceneNodeData(
 @Serializable
 data class CutsceneData(
     val name: String = "New Cutscene",
-    val duration: Float = 10f,
+    override val duration: Float = 10f,
     val origin: CutsceneOrigin = CutsceneOrigin(),
     val nodes: List<CutsceneNodeData> = emptyList(),
-)
+) : CutsceneResource
 
 object CutsceneEnums {
     const val DEFAULT_INTERPOLATION = "bezier"

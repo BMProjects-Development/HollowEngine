@@ -1,4 +1,11 @@
 {
+  "templates.caption": "Caption",
+  "templates.dialogue": "Dialogue with portrait",
+  "templates.letterbox": "Letterbox bars",
+  "templates.fade": "Fade",
+  "example": "New cutscene from example",
+  "caption": "Lights appeared at the edge of the forest.",
+  "next_caption": "Someone was waiting at the gate.",
   "dialog.load_title": "Load cutscene",
   "dialog.name": "Name",
   "dialog.no_cutscenes": "No saved cutscenes",

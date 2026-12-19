@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.EmbeddedSceneDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationComponentKey
@@ -45,6 +46,7 @@ internal data class SceneAnimOption(
     val filePath: String?,
     val animId: String,
     val isCompanion: Boolean,
+    val embedded: Boolean = false,
 )
 
 /**
@@ -83,9 +85,20 @@ internal class SceneAnimationHost(
         preview.onSourceChanged = playback::invalidate
     }
 
+    var embedded: EmbeddedSceneDocument? = null
+        private set
+    val hasPrimary get() = embedded != null
+
+    fun bindPrimary(document: EmbeddedSceneDocument) {
+        embedded = document
+    }
+
     fun refreshOptions() {
         val discovered = ArrayList<SceneAnimOption>()
         val seenIds = HashSet<String>()
+        embedded?.let {
+            discovered += SceneAnimOption(it.title, assetPath, assetPath, isCompanion = false, embedded = true)
+        }
 
         if (assetPath.isNotBlank()) {
             val metaDir = rootDir.resolve(CompanionMeta.companionFolderPath(assetPath))
@@ -147,11 +160,12 @@ internal class SceneAnimationHost(
             return
         }
 
-        val bytes = option.filePath?.let(rootDir::resolve)?.takeIf { Files.isRegularFile(it) }?.let(Files::readAllBytes)
-            ?: AnimationAssets.of(option.animId, client = true)?.let(AnimationFormat::write)
-            ?: AnimationFormat.write(AnimationAsset(duration = 5f))
-
-        val doc = HollowIdeAnimationDocument(bytes, locked = option.filePath == null, history = prefabDocument.history, sourceId = option.animId)
+        val doc = if (option.embedded) checkNotNull(embedded).timeline else {
+            val bytes = option.filePath?.let(rootDir::resolve)?.takeIf { Files.isRegularFile(it) }?.let(Files::readAllBytes)
+                ?: AnimationAssets.of(option.animId, client = true)?.let(AnimationFormat::write)
+                ?: AnimationFormat.write(AnimationAsset(duration = 5f))
+            HollowIdeAnimationDocument(bytes, locked = option.filePath == null, history = prefabDocument.history, sourceId = option.animId)
+        }
         val nextSession = AnimationTimelineSession(doc, selfIdProvider = { option.animId }) { preview.previewRoot }.apply {
             onPick = { pick ->
                 playbackPick = if (pick is AnimationPick.Playback) pick.pick else null
@@ -238,6 +252,7 @@ internal class SceneAnimationHost(
     fun saveIfModified(): Boolean {
         val doc = document ?: return false
         val option = activeOption ?: return false
+        if (option.embedded) return false
         val filePath = option.filePath ?: return false
         if (!doc.isModified) return false
 
@@ -344,7 +359,6 @@ internal class SceneAnimationHost(
 
     fun close() {
         saveIfModified()
-        preview.onSourceChanged = null
         playback.close()
     }
 

@@ -26,7 +26,7 @@ internal inline fun Scene.forEachSceneEffect(action: (SceneVfxEffects) -> Unit) 
 }
 
 /** One owner advances an isolated scene. Any number of views may draw its last frame. */
-internal class SceneAnimationPlayback : AutoCloseable {
+class SceneAnimationPlayback : AutoCloseable {
     private var root: SceneObject? = null
     private var source: AnimationClip? = null
     private var inputs: Map<String, Float>? = null
