@@ -76,6 +76,7 @@ import ru.hollowhorizon.hollowengine.client.colliders.ClientColliderHooks
 import ru.hollowhorizon.hollowengine.client.colliders.ClientColliderPoses
 import ru.hollowhorizon.hollowengine.client.colliders.ColliderDebugRenderer
 import ru.hollowhorizon.hollowengine.client.discord.DiscordRichPresence
+import ru.hollowhorizon.hollowengine.client.editor.EditorMode
 import ru.hollowhorizon.hollowengine.client.editor.TransformGizmoEditor
 import ru.hollowhorizon.hollowengine.client.editor.WorldInspector
 import ru.hollowhorizon.hollowengine.client.editor.WorldObjectContextMenu
@@ -88,6 +89,7 @@ import ru.hollowhorizon.hollowengine.client.render.CameraFovEvent
 import ru.hollowhorizon.hollowengine.client.render.CameraSetupEvent
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
+import ru.hollowhorizon.hollowengine.client.shadergraph.WorldPostInputs
 import ru.hollowhorizon.hollowengine.client.sounds.ClientSounds
 import ru.hollowhorizon.hollowengine.client.sounds.SoundAttachments
 import ru.hollowhorizon.hollowengine.client.sounds.SoundResourceConverter
@@ -152,6 +154,7 @@ import ru.hollowhorizon.hollowengine.common.ui.hud.HudLayerRegistry
 import ru.hollowhorizon.hollowengine.common.ui.hud.EngineHudLayers
 import ru.hollowhorizon.hollowengine.common.utils.*
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
+import ru.hollowhorizon.hollowengine.fabric.internal.rendering.IrisPreviewPipeline
 import ru.hollowhorizon.hollowengine.network.CommonNetworkManager
 import ru.hollowhorizon.hollowengine.runtime.bootstrap.ClassGraphRuntimeAnnotationIndex
 import java.nio.file.Path
@@ -559,6 +562,13 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         WorldCameraPreviewRenderer.render(minecraft, deltaTracker)
     }
 
+    override fun shouldRenderPlayerWorld(): Boolean {
+        val view = PlayerViewEvent.post { PlayerViewEvent() } ?: return true
+        return view.shouldRender || WorldPostInputs.pending || HollowIdeOverlay.showsEditorSurfaces() ||
+            EditorMode.isActive() || CameraDirector.heldPose != null ||
+            (IrisHelper.areShadersEnabled() && !IrisPreviewPipeline.active)
+    }
+
     override fun isRenderingWorldPreview(): Boolean = WorldCameraPreviewRenderer.isRendering
 
     override fun markWorldPreviewSectionDirty(x: Int, y: Int, z: Int, immediate: Boolean) =
@@ -567,7 +577,11 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun getWorldPreviewCamera(): Camera? =
         if (RenderSystem.isOnRenderThread()) WorldCameraPreviewRenderer.activeCamera else null
 
-    override fun drawWorldPreviewGuides() = WorldCameraPreviewRenderer.drawGuides()
+    override fun onPlayerViewReady(camera: Camera, projection: Matrix4f) {
+        if (WorldCameraPreviewRenderer.isRendering || IrisHelper.isShadowRendering()) return
+        UiHudHost.current()?.prepareWorld(Minecraft.getInstance(), camera, projection)
+        WorldCameraPreviewRenderer.drawGuides(camera, projection)
+    }
 
     override fun worldPreviewEntityBuffers(
         entity: Entity,
@@ -1244,12 +1258,6 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
             RenderLevelStageEvent(
                 renderer, poseStack, projectionMatrix, ticks, partialTick, camera, frustum, stage.toRenderStage()
             )
-        }
-        if (stage == RuntimeBridge.RenderLevelStage.AFTER_LEVEL) {
-            if (!WorldCameraPreviewRenderer.isRendering && !IrisHelper.isShadowRendering()) {
-                UiHudHost.current()?.prepareWorld(Minecraft.getInstance(), camera, projectionMatrix)
-            }
-            WorldCameraPreviewRenderer.captureGuideView(camera, projectionMatrix)
         }
     }
 

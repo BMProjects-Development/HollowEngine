@@ -304,18 +304,25 @@ class SceneUiPresentation internal constructor(
 
                 override fun camera(camera: SceneCamera) = SceneCameraImages.image(camera)
             }
-            fun cameraRequest(camera: SceneCamera) = CameraImageRequest(camera, nodeId, host.editorPreview, context)
+            fun cameraRequest(camera: SceneCamera?, displayed: Boolean) =
+                CameraImageRequest(camera, nodeId, host.editorPreview, context, displayed)
             var changed = false
             if (cameraView != null) {
                 val camera = cameraView.localCamera()
-                val next = if (camera != null) request(cameraRequest(camera)) else null
+                val next = if (camera != null) request(cameraRequest(camera, false)) else null
                 if (next != localImage) changed = true
                 localImage = next
             }
             for (link in links) {
-                val target = link.resolve(node)?.takeIf { it is Component && it.availableTexture(node.scene) }
-                val location = if (target is SceneCamera) request(cameraRequest(target)) else request {
-                    target?.takeIf { it is Component && it.availableTexture(node.scene) }?.texture(link.output, context)
+                val provider = link.resolve(node)
+                val target = provider?.takeIf { it is Component && it.availableTexture(node.scene) }
+                val displayed = image?.provider == link || (background as? UiPaint.Image)?.provider == link
+                val location = when {
+                    provider is SceneCamera || (provider == null && displayed) ->
+                        request(cameraRequest(target as? SceneCamera, displayed))
+                    else -> request {
+                        target?.takeIf { it is Component && it.availableTexture(node.scene) }?.texture(link.output, context)
+                    }
                 }
                 if (textures.put(link, location) != location) changed = true
             }

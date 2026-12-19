@@ -28,6 +28,14 @@ object WorldPostInputs {
     private val viewProjection = Matrix4f()
     private val inverse = Matrix4f()
 
+    internal val pending get() = projectionRequested || requested != 0
+
+    internal fun request(inputs: Set<ShaderInput>) {
+        if (ShaderInput.SCENE_COLOR in inputs) requested = requested or GL33.GL_COLOR_BUFFER_BIT
+        if (ShaderInput.SCREEN_PROJECTION in inputs) projectionRequested = true
+        if (inputs.any { it in depthInputs }) requested = requested or GL33.GL_DEPTH_BUFFER_BIT
+    }
+
     fun clear() {
         target?.destroyBuffers()
         target = null
@@ -81,11 +89,8 @@ object WorldPostInputs {
         available.remove(ShaderInput.NODE_POSITION)
         if (mc.level == null) available.removeAll(worldInputs)
         else if (inputs.any { it in worldInputs }) {
-            if (ShaderInput.SCENE_COLOR in inputs) requested = requested or GL33.GL_COLOR_BUFFER_BIT
-            if (ShaderInput.SCREEN_PROJECTION in inputs) projectionRequested = true
+            request(inputs)
             if (frame != TickHandler.renderFrame) available.remove(ShaderInput.SCREEN_PROJECTION)
-            if (inputs.any { it in depthInputs })
-                requested = requested or GL33.GL_DEPTH_BUFFER_BIT
             if (frame != TickHandler.renderFrame || captured and GL33.GL_COLOR_BUFFER_BIT == 0)
                 available.remove(ShaderInput.SCENE_COLOR)
             if (frame != TickHandler.renderFrame || captured and GL33.GL_DEPTH_BUFFER_BIT == 0) {
