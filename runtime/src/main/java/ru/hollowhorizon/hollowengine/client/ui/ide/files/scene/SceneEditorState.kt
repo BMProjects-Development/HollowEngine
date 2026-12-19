@@ -4,12 +4,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.setValue
+import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.editor.*
+import ru.hollowhorizon.hollowengine.client.ui.UiEvent
 import ru.hollowhorizon.hollowengine.client.ui.UiPointer
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationBoneGizmoTarget
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.worldPointer
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackPreview
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitCameraTurn
@@ -18,6 +21,7 @@ import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiWidget
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
@@ -70,7 +74,8 @@ internal class SceneEditorState(
     var readout by mutableStateOf<GizmoReadout?>(null)
 
     private val initialView = preview.viewport.viewpoint()
-    private val viewpoints = mutableMapOf<SceneAddress?, SceneViewportState.Viewpoint>()
+    private data class SavedView(val camera: SceneViewportState.Viewpoint, val needsFrame: Boolean)
+    private val viewpoints = mutableMapOf<SceneAddress?, SavedView>()
     private var needsFrame = true
 
     init {
@@ -193,27 +198,55 @@ internal class SceneEditorState(
     val viewportRoot: SceneObject?
         get() = if (ui.mode == SurfaceMode.VIEW) ui.viewAddress?.let(preview::node) else preview.previewRoot
 
-    fun changeView(next: SurfaceMode, view: SceneAddress?) {
-        if (ui.mode.spatial) viewpoints[ui.viewAddress] = preview.viewport.viewpoint()
+    private val stageCamera get() = animations.hasPrimary && ui.mode != SurfaceMode.VIEW
+
+    fun beginCameraDrag(event: UiEvent, rect: UiRect) {
         cameraTurn.cancel()
-        if (!next.spatial) return
+        val depth = if (stageCamera && event.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+            preview.viewport.worldPointer(rect, event.localX, event.localY, viewportRoot).depth
+        } else null
+        preview.viewport.beginCameraDrag(rect.height, depth ?: preview.distance)
+    }
+
+    fun dragCamera(pan: Boolean, event: UiEvent) {
+        needsFrame = false
+        if (pan) preview.pan(event.dragTotalX, event.dragTotalY)
+        else preview.orbit(event.dragTotalX, event.dragTotalY)
+    }
+
+    fun zoomCamera(event: UiEvent, rect: UiRect) {
+        if (event.scrollY == 0f) return
+        needsFrame = false
+        if (stageCamera) {
+            val viewport = preview.viewport
+            viewport.zoomWorld(event.scrollY, viewport.worldPointer(rect, event.localX, event.localY, viewportRoot))
+        } else preview.zoom(event.scrollY)
+    }
+
+    fun changeView(view: SceneAddress?) {
+        cameraTurn.cancel()
+        if (ui.viewAddress == view) return
+        viewpoints[ui.viewAddress] = SavedView(preview.viewport.viewpoint(), needsFrame)
         val saved = viewpoints[view]
-        preview.viewport.restore(saved ?: initialView)
-        needsFrame = saved == null
+        preview.viewport.restore(saved?.camera ?: initialView)
+        needsFrame = saved?.needsFrame ?: true
     }
 
     fun frameIfNeeded() {
-        if (!needsFrame || !ui.mode.spatial || isVfxFile) return
+        if (!needsFrame || (!ui.mode.spatial && !ui.showsStage) || isVfxFile) return
         val display = viewportRoot ?: return
-        if (preview.frameBounds(display)) needsFrame = false
+        if (preview.viewport.frameBounds(display, world = stageCamera)) needsFrame = false
     }
 
     fun frameSelection(): Boolean {
         val selected = selectedAddress?.let(::displayNode) ?: viewportRoot ?: return false
         val root = viewportRoot ?: return false
         val space = root.childScope as? LocalSceneScope ?: root.spatialScope
-        val node = selected.takeIf { it.spatialScope === space } ?: root
-        if (!preview.frameBounds(node)) preview.focus(node.worldTransform.getTranslation())
+        val node = selected.takeIf { it.spatialScope === space && !(stageCamera && it.childScope is UiSurface) } ?: root
+        cameraTurn.cancel()
+        if (!preview.viewport.frameBounds(node, world = stageCamera)) {
+            preview.focus(node.worldTransform.getTranslation())
+        }
         needsFrame = false
         return true
     }

@@ -16,7 +16,6 @@ import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.render.DebugLines
 import ru.hollowhorizon.hollowengine.client.render.DebugShapes
 import ru.hollowhorizon.hollowengine.client.render.SkeletonLayout
-import ru.hollowhorizon.hollowengine.client.ui.SpringZoom
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.SceneWorldPreview
 import ru.hollowhorizon.hollowengine.client.ui.UiCanvasDrawScope
 import ru.hollowhorizon.hollowengine.client.ui.UiTextureAlpha
@@ -79,8 +78,8 @@ class SceneViewportState(
         }
     override val pitchLimit: Float get() = PITCH_LIMIT
 
-    private val zoomSpring = SpringZoom(initialDistance, MIN_DISTANCE, MAX_DISTANCE, perNotch = ZOOM_PER_NOTCH)
-    val distance: Float get() = zoomSpring.value
+    private val zoomSpring = SceneOrbitZoom(initialDistance, FAR)
+    val distance: Float get() = zoomSpring.distance
 
     private var targetXValue by mutableStateOf(0f)
     private var targetYValue by mutableStateOf(initialTargetY)
@@ -212,6 +211,7 @@ class SceneViewportState(
     private var dragYaw = 0f
     private var dragPitch = 0f
     private val dragTarget = Vector3f()
+    private var dragScale = 0f
 
     // The UI builder swaps the holder on disposal. Only the render thread uses its GPU resources.
     @Volatile
@@ -232,23 +232,30 @@ class SceneViewportState(
 
     private fun snapDistance(value: Float) {
         val before = distance
-        zoomSpring.snapTo(value.coerceIn(MIN_DISTANCE, MAX_DISTANCE))
+        zoomSpring.snapTo(value)
         if (distance != before) viewRevision++
     }
 
     /** Frames [root] by centering on its bounds and snapping camera distance to fill [share] vertically. */
-    fun frameBounds(root: SceneObject, share: Float = DEFAULT_FRAME_SHARE): Boolean {
+    fun frameBounds(root: SceneObject, share: Float = DEFAULT_FRAME_SHARE): Boolean =
+        frameBounds(root, share, world = false)
+
+    internal fun frameBounds(root: SceneObject, share: Float = DEFAULT_FRAME_SHARE, world: Boolean): Boolean {
         val bounds = root.calculateBounds(root.childScope as? LocalSceneScope ?: root.spatialScope) ?: return false
         focus(bounds.center)
         val span = bounds.span.coerceAtLeast(MIN_FRAME_SPAN)
         val halfFov = tan(FIELD_OF_VIEW * 0.5f)
         val idealDistance = (span * 0.5f) / (share.coerceAtLeast(0.1f) * halfFov)
-        snapDistance(idealDistance)
+        snapDistance(if (world) idealDistance else idealDistance.coerceAtMost(SceneOrbitZoom.MODEL_LIMIT))
         return true
     }
 
     /** Captures the camera state at pointer drag start; subsequent drags use total pointer displacement. */
-    fun beginCameraDrag() {
+    fun beginCameraDrag() = beginCameraDrag(viewportHeight, distance)
+
+    internal fun beginCameraDrag(height: Float, depth: Float) {
+        snapDistance(distance)
+        dragScale = depth * unitsPerPixel(height)
         dragYaw = yaw
         dragPitch = pitch
         dragTarget.set(targetX, targetY, targetZ)
@@ -263,24 +270,33 @@ class SceneViewportState(
     /** Pans the orbit pivot along the screen plane relative to [beginCameraDrag]. */
     fun pan(totalX: Float, totalY: Float) {
         val basis = cameraBasis()
-        val scale = distance * PAN_SPEED
+        val scale = dragScale
         targetX = dragTarget.x + (-basis.right.x * totalX + basis.up.x * totalY) * scale
         targetY = dragTarget.y + (-basis.right.y * totalX + basis.up.y * totalY) * scale
         targetZ = dragTarget.z + (-basis.right.z * totalX + basis.up.z * totalY) * scale
     }
 
-    /** Applies one mouse-wheel zoom notch through the smooth zoom spring. */
-    fun zoom(scrollY: Float) {
-        val before = zoomSpring.value
-        zoomSpring.scroll(scrollY)
-        if (zoomSpring.value != before) viewRevision++
+    internal fun unitsPerPixel(height: Float) = 2f * tan(FIELD_OF_VIEW * 0.5f) / height.coerceAtLeast(1f)
+
+    fun zoom(scrollY: Float) = zoomSpring.scroll(scrollY)
+
+    internal fun zoomWorld(scrollY: Float, cursor: OrbitPointer) {
+        if (scrollY == 0f || !scrollY.isFinite()) return
+        if (!zoomSpring.moving) cursor.depth?.let { depth ->
+            val before = distance
+            val forward = cameraBasis().forward
+            snapDistance(depth)
+            targetX += forward.x * (distance - before)
+            targetY += forward.y * (distance - before)
+            targetZ += forward.z * (distance - before)
+        }
+        zoomSpring.scroll(scrollY, cursor)
     }
 
-    /** Advances zoom spring and optional turntable auto-rotation for [frameNanos]. */
     fun advanceCamera(frameNanos: Long) {
-        val before = zoomSpring.value
-        zoomSpring.advance(frameNanos)
-        if (zoomSpring.value != before) viewRevision++
+        val before = distance
+        zoomSpring.advance(frameNanos, this)
+        if (distance != before) viewRevision++
     }
 
     internal fun tickAutoRotate() {
@@ -303,6 +319,7 @@ class SceneViewportState(
     }
 
     override fun focus(point: Vec3f) {
+        snapDistance(distance)
         targetX = point.x
         targetY = point.y
         targetZ = point.z
@@ -414,21 +431,25 @@ class SceneViewportState(
         externalVfxUpdate: Boolean = false,
         local: UiSceneView? = null,
         world: SceneWorldPreview? = null,
+        guides: Boolean = true,
+        renderBounds: UiRect = scope.bounds,
+        destination: UiRect = scope.bounds,
         root: () -> SceneObject?,
     ) {
         val renderer = renderer.value
-        scope.drawGl {
+        scope.drawGl(renderBounds) {
             if (rect.width > 1f && rect.height > 1f) {
-                viewportWidth = rect.width
-                viewportHeight = rect.height
+                viewportWidth = destination.width
+                viewportHeight = destination.height
                 val target = root()
                 val view = target?.childScope as? ClientUiSceneView
-                val draw = { renderer.render(this@SceneViewportState, target, externalVfxUpdate, rect, poseStack, local, world) }
+                val draw = { renderer.render(this@SceneViewportState, target, externalVfxUpdate, rect, poseStack, local, world, guides) }
                 if (view == null) draw() else view.render(draw)
             }
         }
         val alpha = if (local?.transparent == true) UiTextureAlpha.PREMULTIPLIED else UiTextureAlpha.OPAQUE
-        scope.drawTexture(scope.bounds, { renderer.texture }, alpha, flipY = true, radius = scope.cornerRadius)
+        val radius = if (destination == scope.bounds) scope.cornerRadius else 0f
+        scope.drawTexture(destination, { renderer.texture }, alpha, flipY = true, radius = radius)
     }
 
     /** Capture only the current target. A later draw may already belong to a reopened tab. */
@@ -462,10 +483,6 @@ class SceneViewportState(
         const val PANEL_DEPTH = 500f
 
         const val ORBIT_SPEED = 0.35f
-        const val PAN_SPEED = 0.0025f
-        const val MIN_DISTANCE = 0.3f
-        const val MAX_DISTANCE = 60f
-        const val ZOOM_PER_NOTCH = 1.1f
         const val AUTO_ROTATE_DEGREES_PER_SEC = 20f
 
         const val DEFAULT_FRAME_SHARE = 0.72f

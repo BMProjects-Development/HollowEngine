@@ -2,15 +2,42 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.preview
 
 import androidx.compose.runtime.*
 import com.mojang.blaze3d.pipeline.TextureTarget
+import org.joml.Intersectionf
 import org.joml.Matrix4f
 import org.joml.Quaternionf
 import org.joml.Vector3f
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.camera.CameraPose
+import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitPointer
 import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportFieldOfView
 import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportState
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
+import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+
+/** Measure depth on the staged actor under the pointer, falling back to the orbit plane in empty space. */
+internal fun SceneViewportState.worldPointer(rect: UiRect, x: Float, y: Float, root: SceneObject?): OrbitPointer {
+    val basis = cameraBasis()
+    val scale = unitsPerPixel(rect.height)
+    val offset = Vector3f(basis.right).mul((x - rect.x - rect.width / 2f) * scale)
+        .fma((rect.y + rect.height / 2f - y) * scale, basis.up)
+    val eye = basis.eye
+    val direction = Vector3f(basis.forward).add(offset)
+    var nearest: Float? = null
+    if (root != null && !root.isRemoved) for (actor in root.physicalChildren) {
+        val box = actor.calculateBounds() ?: continue
+        val min = box.min
+        val max = box.max
+        if (!Intersectionf.testRayAab(eye.x, eye.y, eye.z, direction.x, direction.y, direction.z,
+                min.x, min.y, min.z, max.x, max.y, max.z)) continue
+        val center = box.center
+        val depth = Vector3f(center.x, center.y, center.z).sub(eye).dot(basis.forward)
+        if (depth > 0f && (nearest == null || depth < nearest)) nearest = depth
+    }
+    return OrbitPointer(offset, nearest)
+}
 
 /** Convert the local orbit camera to Minecraft's world-space pitch, yaw and roll. */
 internal fun SceneWorldSpace.cameraPose(view: Matrix4f): CameraPose {
