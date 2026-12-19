@@ -54,7 +54,7 @@ abstract class EmbeddedSceneDocument<S : Any>(
     override val history get() = prefabDocument.history
     val timeline = EditableAnimation(initial.animation, history)
     internal val missingTargets by derivedStateOf {
-        prefabDocument.revision
+        prefabDocument.nonPoseRevision
         timeline.animation.unresolvedTargets(prefabDocument.root)
     }
     private var originalBytes by mutableStateOf(original)
@@ -62,10 +62,11 @@ abstract class EmbeddedSceneDocument<S : Any>(
     val error get() = reloadError ?: prefabDocument.error
     override val readOnly get() = error != null
 
-    private val current by derivedStateOf {
+    private val authoredScene by derivedStateOf {
         prefabDocument.revision
-        Content(prefabDocument.authoredPrefab(), timeline.animation, settings)
+        prefabDocument.authoredPrefab()
     }
+    private val current by derivedStateOf { Content(authoredScene, timeline.animation, settings) }
     private var saved by mutableStateOf<Content<*>>(current)
     override val isModified by derivedStateOf { !readOnly && (originalBytes.isEmpty() || current != saved) }
 
