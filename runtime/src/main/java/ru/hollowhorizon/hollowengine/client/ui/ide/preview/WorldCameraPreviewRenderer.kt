@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.preview
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.mojang.blaze3d.pipeline.TextureTarget
 import com.mojang.blaze3d.platform.GlStateManager
 import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.VertexSorting
@@ -48,6 +49,11 @@ internal object WorldCameraPreviewRenderer {
         private set
     var status by mutableStateOf(WorldCameraPreviewStatus.NO_WORLD)
         private set
+
+    internal class Image(val target: TextureTarget, val projection: Matrix4f)
+
+    internal fun image(view: WorldPreviewView): Image? =
+        if (view.texture == 0) null else resources[view]?.image
 
     fun add(view: WorldPreviewView) {
         views += view
@@ -186,7 +192,10 @@ internal object WorldCameraPreviewRenderer {
                     levelRenderer.prepareCullFrustum(camera.position, viewMatrix, projection)
                     levelRenderer.renderLevel(delta, false, camera, renderer, light, viewMatrix, projection)
                     shader.finish()
-                    if (view in views) view.texture = targets.target().colorTextureId
+                    if (view in views) {
+                        resources.image = Image(targets.target(), projection)
+                        view.texture = targets.target().colorTextureId
+                    }
                 } finally {
                     shader.unbind()
                     targets.unbind()
@@ -225,6 +234,7 @@ internal object WorldCameraPreviewRenderer {
     private class ViewResources(width: Int, height: Int) : AutoCloseable {
         val targets = WorldPreviewTargets(width, height)
         val shader = IrisPreviewPipeline()
+        var image: Image? = null
 
         override fun close() {
             shader.close()

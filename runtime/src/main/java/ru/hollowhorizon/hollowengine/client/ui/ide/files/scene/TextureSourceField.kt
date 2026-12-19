@@ -56,8 +56,8 @@ internal fun TextureSourceField(
     val output = source as? TextureSource.Output
     fun SceneAddress.label() = path.joinToString("/").ifBlank { root.name }
     fun TextureSource.Output.title(): String {
-        val provider = resolve(node) ?: return "${target.node.label()} · ${surfaceText("missing_target")}"
-        val suffix = if (provider is UiSurface) "" else " · ${target.id.toString().take(8)}/${this.output}"
+        val provider = resolve(node) ?: return "${target.node.label()} (${surfaceText("missing_target")})"
+        val suffix = if (provider is UiSurface) "" else " (${target.id.toString().take(8)}/${this.output})"
         return target.node.label() + suffix
     }
     val items = if (!open) emptyList() else buildList {

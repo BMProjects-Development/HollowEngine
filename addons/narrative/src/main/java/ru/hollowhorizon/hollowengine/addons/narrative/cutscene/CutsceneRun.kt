@@ -9,8 +9,6 @@ import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneTransformParent
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.utils.math.deg
 import java.util.UUID
 
 enum class CutsceneResult { COMPLETED, CANCELLED, REPLACED, FAILED }
@@ -22,11 +20,14 @@ class CutsceneRun(
     val loop: Boolean = false,
     val anchor: CutsceneAnchor = CutsceneAnchor.WHERE_RECORDED,
     context: SceneContext = ClientSceneContext(),
+    location: CutsceneLocation? = null,
 ) : AutoCloseable {
     val id: UUID = UUID.randomUUID()
+    val placement: CutsceneBasis = resolvePlacement(asset.placement, location, anchor, path)
     private val parent = object : SceneTransformParent {
-        override val matrix = MutableMat4f()
-        override var version = 0
+        override val matrix = MutableMat4f().translate(placement.x.toFloat(), placement.y.toFloat(), placement.z.toFloat())
+            .rotate(placement.rotation)
+        override val version = 0
     }
     private val scene = Scene(context, parent)
     val root = scene.create("cutscene")
@@ -34,13 +35,6 @@ class CutsceneRun(
     private val views = mutableSetOf<CutsceneView>()
     private val expressions = AnimatorEvaluationContext()
     private var entering = true
-    var placement = CutsceneFrame.IDENTITY
-        private set(next) {
-            if (field.origin == next.origin && field.yaw == next.yaw) return
-            field = next
-            parent.matrix.setIdentity().translate(next.origin).rotate((-next.yaw).deg, Vec3f.Y_AXIS)
-            parent.version++
-        }
     var seconds = 0f
         private set
     var speed = 1f
@@ -55,7 +49,6 @@ class CutsceneRun(
     init {
         try {
             require(context.side == LogicalSide.CLIENT)
-            placement = CutsceneAnchors.resolve(CutsceneOrigin(), anchor)
             asset.scene.applyTo(root)
             sample(0f)
         } catch (failure: Exception) {
@@ -80,7 +73,6 @@ class CutsceneRun(
     fun advance(deltaSeconds: Float) {
         require(deltaSeconds.isFinite() && deltaSeconds >= 0f)
         if (result != null || paused || speed == 0f) return
-        if (CutsceneAnchors.follows(anchor)) placement = CutsceneAnchors.resolve(CutsceneOrigin(), anchor)
         val duration = asset.duration
         if (duration == 0f) return finish(CutsceneResult.COMPLETED)
         val delta = speed * deltaSeconds
@@ -118,4 +110,15 @@ class CutsceneRun(
     }
 
     override fun close() = finish(CutsceneResult.CANCELLED)
+}
+
+private fun resolvePlacement(
+    placement: CutscenePlacement, location: CutsceneLocation?, anchor: CutsceneAnchor, path: String,
+): CutsceneBasis {
+    val result = placement.resolve(location)
+    val authored = requireNotNull(result.basis) {
+        "Cannot place $path: ${result.problem} (${placement.reference?.uuid ?: placement.dimension})"
+    }
+    return if (placement.reference != null || anchor.kind == CutsceneAnchorKind.WORLD) authored
+        else CutsceneBasis.from(CutsceneAnchors.resolve(CutsceneOrigin(), anchor))
 }

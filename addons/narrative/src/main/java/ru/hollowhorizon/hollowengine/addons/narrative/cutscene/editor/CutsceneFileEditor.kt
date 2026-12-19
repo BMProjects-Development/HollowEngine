@@ -44,13 +44,15 @@ internal fun createCutsceneItem(ide: HollowIdeContext): UiDropdownItem =
     ) { createCutscene(ide) }
 
 internal fun createCutscene(ide: HollowIdeContext, example: Boolean = false, directory: String = CutsceneStorage.ROOT_READABLE_PATH) {
+    val placement = currentMapPlacement() ?: CutscenePlacement()
     ide.createFile(
         directory = directory,
         title = CutsceneLang.CREATE.lang,
         suggestedName = "cutscene",
         extension = CutsceneExtension,
     ) {
-        CutsceneStorage.encode(if (example) CutsceneTemplates.example() else CutsceneTemplates.blank())
+        val scene = if (example) CutsceneTemplates.example() else CutsceneTemplates.blank()
+        CutsceneStorage.encode(scene.copy(placement = placement))
     }
 }
 
@@ -58,6 +60,10 @@ internal fun createCutscene(ide: HollowIdeContext, example: Boolean = false, dir
 private fun CutsceneFileEditor(file: HollowIdeOpenFile) {
     val embedded = file.document as? CutsceneSceneDocument
     if (embedded != null) {
+        DisposableEffect(embedded) {
+            val observation = embedded.observe()
+            onDispose { observation.close() }
+        }
         val error = embedded.error
         if (error == null) embedded.Editor(file) else CutscenePreviewMessage(CutsceneLang.LOAD_FAILED.lang(error))
         return

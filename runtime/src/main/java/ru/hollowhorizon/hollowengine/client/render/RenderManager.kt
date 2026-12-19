@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.PoseStack
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.LevelRenderer
+import net.minecraft.client.renderer.LightTexture
 import net.minecraft.client.renderer.MultiBufferSource
 import net.minecraft.client.renderer.culling.Frustum
 import net.minecraft.client.renderer.entity.LivingEntityRenderer
@@ -316,38 +317,57 @@ object RenderManager {
             val opacity = WorldCameraPreviewRenderer.entityOpacity(entity, partialTick)
             val sceneToView = poseStack.last().pose()
 
-            entityFrame.clear()
-            try {
-                drawnScene.collectDraws(entityFrame, sceneToView, light)
-                val view = RenderView(
-                    modelView = Matrix4f(RenderSystem.getModelViewMatrix()),
-                    projection = Matrix4f(RenderSystem.getProjectionMatrix()),
-                    isPreview = !isWorldPass,
-                    isShadow = isShadowPass,
-                ).with(
-                    MODEL_RENDER_PARAMS_KEY,
-                    ModelRenderParams(
-                        overlay = overlay,
-                        opacity = opacity,
-                        wireframe = false,
-                        allowInstancing = allowInstancing,
-                    ),
-                )
-                entityFrame.execute(view) { it == RenderPasses.OPAQUE }
-                if (isWorldPass && !isShadowPass) {
-                    entityFrame.transferPendingTo(RenderFrames.world)
-                } else if (!isWorldPass) {
-                    entityFrame.execute(view) { it.order > RenderPasses.OPAQUE.order }
-                }
-            } finally {
-                entityFrame.clear()
-            }
+            submitScene(drawnScene, sceneToView, light, overlay, opacity, allowInstancing)
         }
 
         if (showSkeleton) {
             DebugSkeletonRenderer.render(root, poseStack, bufferSource)
         }
         poseStack.popPose()
+    }
+
+    /** Submit a temporary scene whose transform parent is already in world space. */
+    fun drawWorldScene(scene: Scene, event: RenderLevelStageEvent) {
+        if (event.stage != RenderStage.AFTER_ENTITIES || isShadowPass || WorldCameraPreviewRenderer.isRendering ||
+            scene.isClosed || !scene.hasDraws) return
+        val eye = event.camera.position
+        val matrix = Matrix4f(event.poseStack.last().pose()).translate(-eye.x.toFloat(), -eye.y.toFloat(), -eye.z.toFloat())
+        val level = Minecraft.getInstance().level ?: return
+        val point = scene.children.firstOrNull()?.worldTransform?.getTranslation() ?: return
+        val block = BlockPos.containing(point.x.toDouble(), point.y.toDouble(), point.z.toDouble())
+        val light = if (level.hasChunkAt(block)) LevelRenderer.getLightColor(level, block) else LightTexture.FULL_BRIGHT
+        submitScene(scene, matrix, light, OverlayTexture.NO_OVERLAY, 1f, false)
+    }
+
+    private fun submitScene(
+        drawnScene: Scene, sceneToView: Matrix4f, light: Int, overlay: Int, opacity: Float, allowInstancing: Boolean,
+    ) {
+        entityFrame.clear()
+        try {
+            drawnScene.collectDraws(entityFrame, sceneToView, light)
+            val view = RenderView(
+                modelView = Matrix4f(RenderSystem.getModelViewMatrix()),
+                projection = Matrix4f(RenderSystem.getProjectionMatrix()),
+                isPreview = !isWorldPass,
+                isShadow = isShadowPass,
+            ).with(
+                MODEL_RENDER_PARAMS_KEY,
+                ModelRenderParams(
+                    overlay = overlay,
+                    opacity = opacity,
+                    wireframe = false,
+                    allowInstancing = allowInstancing,
+                ),
+            )
+            entityFrame.execute(view) { it == RenderPasses.OPAQUE }
+            if (isWorldPass && !isShadowPass) {
+                entityFrame.transferPendingTo(RenderFrames.world)
+            } else if (!isWorldPass) {
+                entityFrame.execute(view) { it.order > RenderPasses.OPAQUE.order }
+            }
+        } finally {
+            entityFrame.clear()
+        }
     }
 
     private fun lightAt(

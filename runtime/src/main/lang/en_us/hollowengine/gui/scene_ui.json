@@ -90,6 +90,7 @@
   "actual": "Show at 100%",
   "preview_size": "Preview resolution",
   "preview_aspect": "Preview aspect ratio",
+  "missing_targets": "Missing animation targets (%s): %s",
   "focus": "Frame selection (F)",
   "details": "All properties",
   "panel_id": "Panel",

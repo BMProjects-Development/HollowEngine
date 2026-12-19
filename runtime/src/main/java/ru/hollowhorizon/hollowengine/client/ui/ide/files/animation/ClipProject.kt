@@ -2,7 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoStep
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.EditableAnimation
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.writeProjectFile
@@ -19,7 +19,7 @@ internal class ClipProject(
     private val open: (String) -> Boolean = { false },
     private val referenced: (String) -> Boolean = { false },
     private val changed: () -> Unit = {},
-    private val current: () -> HollowIdeAnimationDocument? = { null },
+    private val current: () -> EditableAnimation? = { null },
 ) {
     private val root = root.toAbsolutePath().normalize()
     private val source = this.root.resolve(sourcePath).normalize()
@@ -49,7 +49,7 @@ internal class ClipProject(
     }
 
     fun extract(
-        document: HollowIdeAnimationDocument, selection: ClipSelection, name: String,
+        document: EditableAnimation, selection: ClipSelection, name: String,
         refresh: (AnimationClipPlacement?) -> Unit,
     ): ExtractedAnimation {
         check(!document.readOnly && !sourceOpenElsewhere())
@@ -85,7 +85,7 @@ internal class ClipProject(
     }
 
     private inner class ExtractionStep(
-        val document: HollowIdeAnimationDocument,
+        val document: EditableAnimation,
         val before: AnimationAsset,
         val result: ExtractedAnimation,
         val file: Path,
@@ -109,7 +109,7 @@ internal class ClipProject(
             }
         }
 
-        private fun update(doc: HollowIdeAnimationDocument, parent: AnimationAsset, child: AnimationAsset?) {
+        private fun update(doc: EditableAnimation, parent: AnimationAsset, child: AnimationAsset?) {
             if (child != null) AnimationAssets.put(id, child)
             doc.edit(recorded = false) { parent }
             if (!embedded) AnimationAssets.put(sourceId, parent)

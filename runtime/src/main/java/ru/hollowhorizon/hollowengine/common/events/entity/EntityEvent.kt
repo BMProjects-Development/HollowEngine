@@ -24,6 +24,11 @@ open class EntityEvent(val entity: Entity) : Event {
         companion object : EventHandler<Saving>()
     }
 
+    /** Fired before removing a client replica. Server ownership remains with [Removed]. */
+    class ClientRemoved(entity: Entity) : EntityEvent(entity) {
+        companion object : EventHandler<ClientRemoved>()
+    }
+
     /** The entity is leaving its level for [reason]; it is still whole when this is posted. */
     class Removed(entity: Entity, val reason: Entity.RemovalReason) : EntityEvent(entity) {
         companion object : EventHandler<Removed>()

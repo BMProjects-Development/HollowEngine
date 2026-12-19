@@ -49,7 +49,7 @@ internal class ClipExtraction(
 
 private fun animationHost(document: Any): SceneAnimationHost? {
     val prefab = when (document) {
-        is EmbeddedSceneDocument -> document.prefabDocument
+        is EmbeddedSceneDocument<*> -> document.prefabDocument
         is HollowIdeVfxDocument -> document.prefabDocument
         is HollowIdePrefabDocument -> document
         else -> return null

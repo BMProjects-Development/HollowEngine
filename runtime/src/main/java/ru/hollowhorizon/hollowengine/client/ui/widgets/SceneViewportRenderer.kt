@@ -24,6 +24,7 @@ import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.sounds.sounds
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.SceneWorldPreview
 import ru.hollowhorizon.hollowengine.client.ui.render.canvasPixelSize
 import ru.hollowhorizon.hollowengine.client.ui.render.withOwnRenderTarget
 import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
@@ -65,6 +66,7 @@ internal class SceneViewportRenderer {
         rect: UiRect,
         stack: PoseStack,
         local: UiSceneView? = null,
+        world: SceneWorldPreview? = null,
     ) {
         val size = canvasPixelSize(rect, stack, MAX_SIZE) ?: return
         if (local == null) viewport.tickAutoRotate()
@@ -80,8 +82,9 @@ internal class SceneViewportRenderer {
             offscreen.bindWrite(true)
 
             RenderSystem.depthFunc(GL33.GL_LEQUAL)
-            val view = local?.viewMatrix() ?: viewport.viewMatrix(shake)
-            val projection = if (local == null) viewport.perspective(size.first.toFloat(), size.second.toFloat())
+            val worldProjection = world?.copyTo(offscreen)
+            val view = if (worldProjection != null) world.localView else local?.viewMatrix() ?: viewport.viewMatrix(shake)
+            val projection = worldProjection ?: if (local == null) viewport.perspective(size.first.toFloat(), size.second.toFloat())
             else viewport.perspective(size.first.toFloat(), size.second.toFloat(), local.fov)
             RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN)
             RenderSystem.getModelViewStack().set(view)
@@ -89,7 +92,7 @@ internal class SceneViewportRenderer {
             RenderSystem.setShaderLights(PREVIEW_LIGHT_0, PREVIEW_LIGHT_1)
 
             val buffers = (viewportBuffers ?: ViewBuffers().also { viewportBuffers = it }).source
-            val eye = if (local == null) viewport.cameraBasis().eye else view.originAffine(Vector3f())
+            val eye = view.originAffine(Vector3f())
             val time = if (local == null) (System.nanoTime() - started) / NANOS_PER_SECOND
             else TickHandler.gameTime / TICKS_PER_SECOND
             val vfxView = VfxView(
@@ -185,7 +188,7 @@ internal class SceneViewportRenderer {
                     shake.fill(0f)
                 }
 
-                if (local == null && (vfxFrame.decals.isNotEmpty() || sceneDecals.isNotEmpty())) drawFloorDepth()
+                if (local == null && worldProjection == null && (vfxFrame.decals.isNotEmpty() || sceneDecals.isNotEmpty())) drawFloorDepth()
                 if (sceneDecals.isNotEmpty()) DecalRenderer.render(sceneDecals, vfxView)
                 if (!vfxFrame.isEmpty) VfxFrameRenderer.render(vfxFrame, vfxView, offscreen)
 

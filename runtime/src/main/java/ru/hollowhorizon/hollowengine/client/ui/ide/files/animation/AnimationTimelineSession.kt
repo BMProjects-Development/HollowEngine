@@ -2,7 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.scene.SceneAnimationPlayback
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.EditableAnimation
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxDrivenValue
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackLanes
@@ -27,7 +27,7 @@ internal sealed interface AnimationPick {
 private val animationClipboard = TimelineClipboard()
 
 internal class AnimationTimelineSession(
-    internal val document: HollowIdeAnimationDocument,
+    internal val document: EditableAnimation,
     selfIdProvider: () -> String? = { null },
     sceneRoot: () -> SceneObject?,
 ) {

@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.EmbeddedSceneDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.rememberSceneWorldPreview
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
@@ -82,7 +83,7 @@ internal fun SceneDiagnosticsBanner(
 internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
     val (prefabDocument, vfxDocument, isVfxFile) = when (val doc = file.document) {
         is HollowIdeVfxDocument -> Triple(doc.prefabDocument, doc, true)
-        is EmbeddedSceneDocument -> Triple(doc.prefabDocument, remember(doc) { HollowIdeVfxDocument(doc.prefabDocument) }, false)
+        is EmbeddedSceneDocument<*> -> Triple(doc.prefabDocument, remember(doc) { HollowIdeVfxDocument(doc.prefabDocument) }, false)
         is HollowIdePrefabDocument -> Triple(doc, remember(doc) { HollowIdeVfxDocument(doc) }, false)
         else -> return
     }
@@ -104,7 +105,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
     LaunchedEffect(file.path) {
         if (state.root.isRemoved || state.root.scene.isClosed) return@LaunchedEffect
         state.preview.sync(vfxDocument, file.path)
-        val embedded = file.document as? EmbeddedSceneDocument
+        val embedded = file.document as? EmbeddedSceneDocument<*>
         if (embedded != null) {
             if (!state.animations.hasPrimary) {
                 state.ui.checker = false
@@ -263,8 +264,18 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
     ) {
         SceneDiagnosticsBanner(
             error = vfxDocument.error ?: prefabDocument.error,
-            diagnostics = if (isVfxFile) prefabDocument.diagnostics else emptyList(),
+            diagnostics = if (isVfxFile || state.animations.hasPrimary) prefabDocument.diagnostics else emptyList(),
         )
+        val embedded = state.animations.embedded
+        val missing = embedded?.missingTargets.orEmpty()
+        if (missing.isNotEmpty()) {
+            Text("hollowengine.gui.scene_ui.missing_targets".lang(missing.size, missing.first()),
+                modifier = Modifier.size(100.percent).padding(6.px).fontSize(10f)
+                    .foreground(AnimatorColors.Muted).tooltipOnHover(missing.joinToString("\n")))
+        }
+        for (warning in embedded?.diagnostics.orEmpty()) {
+            Text(warning, modifier = Modifier.size(100.percent).padding(6.px).fontSize(10f).foreground(AnimatorColors.Muted))
+        }
         Box(modifier = Modifier.size(100.percent, 0.px).grow(1f)) {
             Box(
                 id = "scene-viewport-focus-${System.identityHashCode(state)}",
@@ -426,6 +437,9 @@ private fun SceneNoAnimationTimelineBody() {
 @Composable
 private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasLivePreview: Boolean) {
     val preview = state.preview
+    val space = state.animations.embedded?.previewSpace?.takeIf { state.ui.mode == SurfaceMode.WORLD }
+    val world = space?.let { rememberSceneWorldPreview(preview.viewport, it) }
+    SideEffect { world?.view?.bounds = state.viewportBounds }
     val prefabDoc = state.prefabDocument
     val vfxDoc = state.vfxDocument
     val session = state.gizmo
@@ -470,6 +484,7 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
             preview.viewportWidth = rect.width
             preview.viewportHeight = rect.height
             state.viewportBounds = rect
+            world?.view?.bounds = rect
         }.input(hoverable = true, draggable = true).cursor(UiCursorShape.HAND).focus().onKeyInput { input ->
             if (input.repeat) return@onKeyInput
             val idle = !session.isBusy
@@ -577,8 +592,8 @@ private fun SceneViewport(state: SceneEditorState, selected: SceneAddress?, hasL
             preview.zoom(event.scrollY)
             event.consume()
         }
-            .drawBehind(key = "${state.ui.viewAddress}-${preview.revision}-$sceneChanges-$hasLivePreview-${preview.showSkeleton}-${preview.showColliders}-${state.animations.document?.revision}-${activeSession?.timeline?.currentTime}-${session.drawRevision}") {
-                state.viewportRoot?.let { preview.drawScene(this, it, externalVfxUpdate = hasLivePreview) }
+            .drawBehind(key = "$world-${state.ui.viewAddress}-${preview.revision}-$sceneChanges-$hasLivePreview-${preview.showSkeleton}-${preview.showColliders}-${state.animations.document?.revision}-${activeSession?.timeline?.currentTime}-${session.drawRevision}") {
+                state.viewportRoot?.let { root -> preview.viewport.drawScene(this, externalVfxUpdate = hasLivePreview, world = world) { root } }
             },
     ) {
         Box(

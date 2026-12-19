@@ -1,7 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.EditableAnimation
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.common.animation.AnimationClipPlacement
 import ru.hollowhorizon.hollowengine.common.animation.TrackCurve
@@ -12,7 +12,7 @@ import java.util.*
 
 /** NLA clip lanes, placements and weight curves. */
 internal class AnimationClipLanes(
-    private val document: HollowIdeAnimationDocument,
+    private val document: EditableAnimation,
     private val timeline: TimelineController,
     private val sceneRoot: () -> SceneObject?,
     private val selfIdProvider: () -> String?,
