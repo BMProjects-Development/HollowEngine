@@ -17,6 +17,7 @@ import ru.hollowhorizon.hollowengine.client.render.DebugLines
 import ru.hollowhorizon.hollowengine.client.render.DebugShapes
 import ru.hollowhorizon.hollowengine.client.render.SkeletonLayout
 import ru.hollowhorizon.hollowengine.client.ui.SpringZoom
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.SceneWorldPreview
 import ru.hollowhorizon.hollowengine.client.ui.UiCanvasDrawScope
 import ru.hollowhorizon.hollowengine.client.ui.UiTextureAlpha
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
@@ -412,6 +413,7 @@ class SceneViewportState(
         scope: UiCanvasDrawScope,
         externalVfxUpdate: Boolean = false,
         local: UiSceneView? = null,
+        world: SceneWorldPreview? = null,
         root: () -> SceneObject?,
     ) {
         val renderer = renderer.value
@@ -421,7 +423,7 @@ class SceneViewportState(
                 viewportHeight = rect.height
                 val target = root()
                 val view = target?.childScope as? ClientUiSceneView
-                val draw = { renderer.render(this@SceneViewportState, target, externalVfxUpdate, rect, poseStack, local) }
+                val draw = { renderer.render(this@SceneViewportState, target, externalVfxUpdate, rect, poseStack, local, world) }
                 if (view == null) draw() else view.render(draw)
             }
         }

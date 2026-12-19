@@ -831,7 +831,8 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     }
 
     override fun onEntityRemoved(entity: Entity, reason: Entity.RemovalReason) {
-        if (!entity.level().isClientSide) EntityEvent.Removed.post(EntityEvent.Removed(entity, reason))
+        if (entity.level().isClientSide) EntityEvent.ClientRemoved.post { EntityEvent.ClientRemoved(entity) }
+        else EntityEvent.Removed.post(EntityEvent.Removed(entity, reason))
         AttachmentRegistry.onRemove(entity)
     }
 

@@ -438,6 +438,7 @@ private fun unifiedRootInspector(state: SceneEditorState, title: String): Inspec
     return InspectorTarget(rootId, title, icon, history = document.history) {
         document.revision
         val diagnostics = document.diagnostics
+        state.animations.embedded?.RootInspector()
         if (document.root.isUiNode()) {
             SurfaceNodeSection(state, document.root)
             if (diagnostics.isNotEmpty()) DiagnosticsSection(rootId, document, diagnostics)

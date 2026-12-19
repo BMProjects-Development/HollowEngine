@@ -76,10 +76,10 @@ class ClipExtractionTest : SceneEditorFixture() {
         val companion = dir.resolve("$path.hemeta/gesture.anim")
         Files.createDirectories(companion.parent)
         Files.write(companion, AnimationFormat.write(source))
-        val content = EmbeddedSceneDocument.Content(prefabDocument.prefab, AnimationAsset(duration = 4f))
-        val doc = object : EmbeddedSceneDocument(content, "intro", bytes) {
+        val content = EmbeddedSceneDocument.Content(prefabDocument.prefab, AnimationAsset(duration = 4f), Unit)
+        val doc = object : EmbeddedSceneDocument<Unit>(content, "intro", bytes) {
             override fun readContent(bytes: ByteArray) = content
-            override fun writeContent(content: Content) = AnimationFormat.write(content.animation)
+            override fun writeContent(content: Content<Unit>) = AnimationFormat.write(content.animation)
         }
         doc.use {
             val hierarchy = doc.prefabDocument
@@ -103,6 +103,23 @@ class ClipExtractionTest : SceneEditorFixture() {
                 assertTrue(doc.isModified)
                 assertTrue(doc.history.undo())
                 assertFalse(doc.isModified)
+
+                val placement = AnimationClipPlacement(clip = "test:gesture.anim", length = 2f)
+                doc.timeline.edit { it.copy(clips = listOf(placement)) }
+                doc.history.clear()
+                val child = SceneEdit.Branch(hierarchy.root.address, "shot", null, ScenePrefab.empty())
+                assertTrue(hierarchy.edit(child))
+                doc.timeline.edit { it.copy(nodes = listOf(NodeAnimationTrack(
+                    property = NodeTrackProperty.POSITION, target = SceneAddress.self("shot"), curves = listOf(x),
+                ))) }
+                host.session!!.clips.splitClip(placement.id, 1f)
+                assertEquals(2, doc.timeline.animation.clips.size)
+                assertTrue(doc.history.undo())
+                assertEquals(listOf(placement), doc.timeline.animation.clips)
+                assertTrue(doc.history.undo())
+                assertTrue(doc.timeline.animation.nodes.isEmpty())
+                assertTrue(doc.history.undo())
+                assertNull(hierarchy.root.child("shot"))
             } finally {
                 host.close()
             }

@@ -267,7 +267,7 @@ private fun Block(
         },
         modifier = Modifier.position(x.px, y.px).size(width.px, height.px).background(bodyFill)
             .border(1.px, borderColor, radius = 4f).clip()
-            .then(if (lane.compact) Modifier.tooltipOnHover("${segment.label} · ${formatSegmentRange(segment)}") else Modifier)
+            .then(if (lane.compact) Modifier.tooltipOnHover("${segment.label} | ${formatSegmentRange(segment)}") else Modifier)
             .drawBehind(key = listOf(width.roundToInt(), height.roundToInt(), selected, color, row.visible)) {
                 if (!lane.compact) drawDiagonalHatching(width, height, stripeColor)
                 if (width > 4f) {

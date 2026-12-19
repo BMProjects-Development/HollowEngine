@@ -84,6 +84,62 @@ class SceneUiEditorTest : SceneEditorFixture() {
     }
 
     @Test
+    fun `relocating a stage updates the primary clip even with a companion selected and preserves unresolved keys`(
+        @TempDir dir: Path,
+    ) = editor {
+        val path = dir.resolve("gesture.anim")
+        val track = NodeAnimationTrack("target", NodeTrackProperty.POSITION, target = SceneAddress.self("target"))
+        val id = root.child("target")!!.componentOfType<UiButton>()!!.componentId
+        val field = PropertyAnimationTrack(track.target, id, "label",
+            discrete = listOf(DiscreteKey(0f, AnimationValueTypes.discrete("Hi")!!)))
+        val asset = AnimationAsset(nodes = listOf(track.copy(target = null)), properties = listOf(field),
+            clips = listOf(AnimationClipPlacement(clip = "test:wave.anim", target = track.target)))
+        val original = AnimationFormat.write(asset)
+        Files.write(path, original)
+        val content = EmbeddedSceneDocument.Content(prefabDocument.prefab, asset, Unit)
+        val doc = object : EmbeddedSceneDocument<Unit>(content, "stage", prefabDocument.encode()) {
+            override fun readContent(bytes: ByteArray) = content
+            override fun writeContent(content: Content<Unit>) = AnimationFormat.write(content.animation)
+        }
+        doc.use {
+            val hierarchy = doc.prefabDocument
+            val state = SceneEditorState(hierarchy, HollowIdeVfxDocument(hierarchy), false)
+            try {
+                state.animations.bindPrimary(doc)
+                state.animations.select(SceneAnimOption("gesture", path.toString(), "test:gesture.anim", true))
+                val target = hierarchy.root.child("target")!!
+                val before = target.address
+                assertTrue(state.relocate(target, before.withLastSegment("other")) {
+                    state.vfxDocument.renameNode(before, "other")
+                })
+                val updated = doc.timeline.animation
+                val dest = SceneAddress.self("other")
+                assertEquals(dest, updated.clips.single().target)
+                assertEquals(dest, updated.nodes.single().target)
+                assertEquals(dest, updated.properties.single().target)
+                assertEquals(id, updated.properties.single().componentId)
+                assertTrue(doc.missingTargets.isEmpty())
+                assertEquals(asset, state.animations.document!!.animation)
+                assertFalse(state.animations.saveIfModified())
+                assertContentEquals(original, Files.readAllBytes(path))
+                assertTrue(doc.history.undo())
+                assertEquals(asset, doc.timeline.animation)
+                assertNotNull(hierarchy.root.child("target"))
+                assertFalse(doc.history.canUndo)
+                doc.timeline.edit { it.copy(properties = listOf(field.copy(componentId = UUID.randomUUID()))) }
+                assertContains(doc.missingTargets.single(), "label")
+                assertEquals(1, doc.timeline.animation.properties.single().discrete.size)
+                assertTrue(doc.history.undo())
+                assertTrue(doc.missingTargets.isEmpty())
+            } finally {
+                state.ui.close()
+                state.animations.close()
+                state.preview.close()
+            }
+        }
+    }
+
+    @Test
     fun `the hierarchy records node switches without changing the prefab`(@TempDir dir: Path) = editor {
         frame()
         val node = assertNotNull(root.child("label"))
@@ -200,10 +256,10 @@ class SceneUiEditorTest : SceneEditorFixture() {
 
     @Test
     fun `a cutscene fits the current canvas around its center and keeps the requested aspect across dock changes`() = editor {
-        val content = EmbeddedSceneDocument.Content(prefabDocument.prefab, AnimationAsset())
-        val document = object : EmbeddedSceneDocument(content, "intro", prefabDocument.encode()) {
+        val content = EmbeddedSceneDocument.Content(prefabDocument.prefab, AnimationAsset(), Unit)
+        val document = object : EmbeddedSceneDocument<Unit>(content, "intro", prefabDocument.encode()) {
             override fun readContent(bytes: ByteArray) = content
-            override fun writeContent(content: Content) = content.scene.bytes()
+            override fun writeContent(content: Content<Unit>) = content.scene.bytes()
         }
         document.use {
             animations.bindPrimary(it)

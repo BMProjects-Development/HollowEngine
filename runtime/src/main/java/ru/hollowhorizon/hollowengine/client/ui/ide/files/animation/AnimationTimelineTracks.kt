@@ -1,7 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.EditableAnimation
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
@@ -56,7 +56,7 @@ internal fun boneKey(address: SceneAddress) = "$BONE${address.storageKey()}"
 /** Binds editor properties to typed addresses. Display IDs are never parsed back into scene paths. */
 internal class AnimationTimelineTracks(
     private val timeline: TimelineController,
-    private val document: HollowIdeAnimationDocument,
+    private val document: EditableAnimation,
     private val clips: AnimationClipLanes,
     private val attachments: AnimationAttachments,
 ) {

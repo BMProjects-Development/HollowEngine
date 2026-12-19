@@ -2,7 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.EditableAnimation
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
@@ -39,7 +39,7 @@ private fun AnimationAttachment.componentKey() = AnimationComponentKey(target.pa
 
 /** Authored attachments, their active windows and the underlying scene components. */
 internal class AnimationAttachments(
-    private val document: HollowIdeAnimationDocument,
+    private val document: EditableAnimation,
     private val onPick: (AnimationPick?) -> Unit,
     private val onRemoved: (AnimationComponentKey) -> Unit,
 ) {

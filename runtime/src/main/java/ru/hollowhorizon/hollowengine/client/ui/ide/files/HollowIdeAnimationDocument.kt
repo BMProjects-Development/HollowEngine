@@ -12,41 +12,20 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
 
-/**
- * An open `.anim` file: one [AnimationAsset] the editor rewrites whole.
- */
-class HollowIdeAnimationDocument(
-    bytes: ByteArray,
-    private val locked: Boolean = false,
-    val history: UndoHistory = UndoHistory(),
-    private val sourceId: String = "",
-) : HollowIdeFileDocument {
-    var animation by mutableStateOf(AnimationAsset.EMPTY)
+/** Editable channels and history shared by standalone files and embedded timelines. */
+open class EditableAnimation(
+    initial: AnimationAsset,
+    val history: UndoHistory,
+) {
+    var animation by mutableStateOf(initial)
         private set
-
-    /** What went wrong reading the file, or null when it read fine. */
-    var error by mutableStateOf<String?>(null)
-        private set
-
-    private var saved = AnimationAsset.EMPTY
-    private var original: ByteArray = ByteArray(0)
-
-    override val readOnly: Boolean get() = locked || error != null
-
-    override var isModified by mutableStateOf(false)
-        private set
+    private var saved = initial
+    open val readOnly get() = false
+    private var modified by mutableStateOf(false)
+    open val isModified get() = modified
 
     private val changes = ChangeSignal()
     val revision: Int get() = changes.version
-
-    private var editorState: Any? = null
-
-    init {
-        load(bytes)
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    fun <T : Any> editorState(create: () -> T): T = (editorState as? T) ?: create().also { editorState = it }
 
     fun edit(mergeKey: String? = null, recorded: Boolean = true, label: UndoLabel? = null, change: (AnimationAsset) -> AnimationAsset) {
         if (readOnly) return
@@ -69,35 +48,59 @@ class HollowIdeAnimationDocument(
 
     private fun apply(next: AnimationAsset) {
         animation = next
-        isModified = next != saved
+        modified = next != saved
         changes.markChanged()
     }
 
+    internal fun replace(asset: AnimationAsset) {
+        saved = asset
+        apply(asset)
+    }
+
+    open fun markSaved() {
+        saved = animation
+        modified = false
+    }
+}
+
+class HollowIdeAnimationDocument(
+    bytes: ByteArray,
+    private val locked: Boolean = false,
+    history: UndoHistory = UndoHistory(),
+    private val sourceId: String = "",
+) : EditableAnimation(AnimationAsset.EMPTY, history), HollowIdeFileDocument {
+    var error by mutableStateOf<String?>(null)
+        private set
+    private var original = ByteArray(0)
+    private var editorState: Any? = null
+    override val readOnly get() = locked || error != null
+    override val isModified get() = super<EditableAnimation>.isModified
+
+    init {
+        load(bytes)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> editorState(create: () -> T): T = (editorState as? T) ?: create().also { editorState = it }
+
+    override fun markSaved() = super<EditableAnimation>.markSaved()
     override fun encode(): ByteArray = if (readOnly) original.copyOf() else AnimationFormat.write(animation)
 
     override fun reload(bytes: ByteArray) {
         if (!readOnly && bytes.contentEquals(AnimationFormat.write(animation))) return
         history.clear()
         load(bytes)
-        isModified = false
-        changes.markChanged()
-    }
-
-    override fun markSaved() {
-        saved = animation
-        isModified = false
     }
 
     private fun load(bytes: ByteArray) {
         original = bytes.copyOf()
         try {
-            animation = AnimationFormat.read(original).relativeTo(sourceId)
+            replace(AnimationFormat.read(original).relativeTo(sourceId))
             error = null
         } catch (e: Exception) {
-            animation = AnimationAsset.EMPTY
+            replace(AnimationAsset.EMPTY)
             error = e.message ?: e::class.simpleName
             HollowEngine.LOGGER.warn("Could not read animation: {}", error)
         }
-        saved = animation
     }
 }

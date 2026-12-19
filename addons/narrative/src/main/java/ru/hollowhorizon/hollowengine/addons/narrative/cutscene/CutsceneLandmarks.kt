@@ -1,0 +1,48 @@
+package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
+
+import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
+import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
+import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
+import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import java.util.UUID
+
+/** Read on the client thread. Editor snapshots never retain an entity or create an attachment. */
+internal object CutsceneLandmarks {
+    fun supports(entity: Entity) = entity is WorldObjectEntity || entity is NpcEntity
+
+    fun capture(level: ClientLevel, only: UUID? = null): CutsceneLocation {
+        val invalid = mutableSetOf<UUID>()
+        val landmarks = buildMap {
+            for (entity in level.entitiesForRendering()) {
+                if (only != null && entity.uuid != only) continue
+                if (entity.level() !== level || entity.isRemoved || !entity.isAlive) continue
+                val kind = when (entity) {
+                    is WorldObjectEntity -> LandmarkKind.OBJECT
+                    is NpcEntity -> LandmarkKind.NPC
+                    else -> continue
+                }
+                val root = entity.sceneObjectOrNull?.takeUnless { it.isRemoved || it.scene.isClosed }
+                val pose = root?.worldTransform
+                val translation = pose?.getTranslation() ?: Vec3f.ZERO
+                val rotation = pose?.getRotation() ?: QuatF.IDENTITY
+                if (!translation.sqrLength().isFinite() || !rotation.sqrLength().isFinite() || rotation.sqrLength() == 0f) {
+                    invalid += entity.uuid
+                    continue
+                }
+                val basis = fromRoot(SceneWorldSpace.ofEntity(entity), translation, rotation)
+                put(entity.uuid, LoadedLandmark(CutsceneLandmark(entity.uuid, kind), entity.name.string, basis))
+            }
+        }
+        return CutsceneLocation(level.dimension().location().toString(), landmarks, invalid)
+    }
+
+    fun fromRoot(host: SceneWorldSpace, translation: Vec3f, rotation: QuatF): CutsceneBasis {
+        val base = CutsceneBasis(host.position.x, host.position.y, host.position.z, host.rotation)
+        return base.compose(CutsceneBasis(translation.x.toDouble(), translation.y.toDouble(),
+            translation.z.toDouble(), rotation.normed()))
+    }
+}

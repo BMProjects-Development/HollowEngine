@@ -1,7 +1,9 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import net.minecraft.nbt.CompoundTag
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
+import ru.hollowhorizon.hollowengine.common.animation.AnimationTarget
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.UUID
 
@@ -12,18 +14,23 @@ internal fun SceneEditorState.relocate(node: SceneObject, destination: SceneAddr
     val rootPath = root.address.path
     val from = origin.path.drop(rootPath.size)
     val to = destination.path.drop(rootPath.size)
+    val owned = (animations.embedded?.timeline ?: animations.document)?.takeUnless { it.readOnly }
+    val relocated = owned?.animation?.relocated(from, to, root)
     val references = mutableListOf<LocalReferences>()
+    fun movedAddress(value: SceneObject): SceneAddress =
+        if (value.isInBranch(node)) destination.copy(path = destination.path + value.address.path.drop(origin.path.size))
+        else value.address
     fun visit(owner: SceneObject) {
         for ((id, component) in owner.components) {
             if (SceneComponentData.isUnknown(component)) continue
             val tag = owner.editComponentData(id, false) ?: continue
-            val targets = mutableMapOf<SceneAddress, SceneObject>()
+            val targets = mutableMapOf<SceneAddress, SceneAddress>()
             SceneAddressRewriter.remapLocal(tag) { address ->
                 val target = owner.resolveAddress(address)
-                if (target != null && (owner.isInBranch(node) || target.isInBranch(node))) targets[address] = target
+                if (target != null && (owner.isInBranch(node) || target.isInBranch(node))) targets[address] = movedAddress(target)
                 null
             }
-            if (targets.isNotEmpty()) references += LocalReferences(owner, id, tag, targets)
+            if (targets.isNotEmpty()) references += LocalReferences(movedAddress(owner), id, tag, targets)
         }
         owner.children.forEach(::visit)
     }
@@ -32,15 +39,16 @@ internal fun SceneEditorState.relocate(node: SceneObject, destination: SceneAddr
     val result = prefabDocument.history.transaction {
         if (!change()) return@transaction false
         prefabDocument.batch {
-            for ((owner, id, original, targets) in references) {
+            for ((ownerAddress, id, original, targets) in references) {
+                val owner = root.scene.resolve(ownerAddress) ?: continue
                 val next = original.copy()
                 SceneAddressRewriter.remapLocal(next) { old ->
-                    targets[old]?.let { if (old.relative) owner.targetAddressOf(it) else it.address }
+                    targets[old]?.let(root.scene::resolve)?.let { if (old.relative) owner.targetAddressOf(it) else it.address }
                 }
                 if (next != original) prefabDocument.edit(SceneEdit.Component(owner.address, id, original, next))
             }
         }
-        animations.document?.takeUnless { it.readOnly }?.edit { it.relocated(from, to) }
+        if (relocated != null) owned.edit { relocated }
         true
     }
     if (result) {
@@ -49,20 +57,52 @@ internal fun SceneEditorState.relocate(node: SceneObject, destination: SceneAddr
     return result
 }
 
+/** Keep unresolved tracks intact so that restoring the exact node or attachment repairs them. */
+internal fun AnimationAsset.unresolvedTargets(root: SceneObject): Set<String> = buildSet {
+    fun checkPath(track: AnimationTarget): SceneObject? {
+        val address = track.target ?: return root
+        if (address.isExternal) return null
+        return track.resolveTargetNode(root).also {
+            if (it == null) add(address.path.joinToString("/"))
+        }
+    }
+    val pose by lazy { PoseTarget.forHierarchy(root) }
+    for (track in nodes) {
+        if (track.target == null && track.node.isNotBlank()) {
+            if (pose.node(track.node) == null) add(track.node)
+        } else checkPath(track)
+    }
+    clips.forEach(::checkPath)
+    val temporary = attachments.mapNotNull { attachment ->
+        checkPath(attachment)?.let { ComponentAddress(it.address, attachment.id) }
+    }.toSet()
+    for (track in properties) {
+        val node = checkPath(track) ?: continue
+        val id = track.componentId
+        if (id == null || node.component(id) == null && ComponentAddress(node.address, id) !in temporary) {
+            add("${node.address.path.joinToString("/")}: ${track.property} ($id)")
+        }
+    }
+}
+
 private data class LocalReferences(
-    val owner: SceneObject, val id: UUID, val data: CompoundTag, val targets: Map<SceneAddress, SceneObject>,
+    val owner: SceneAddress, val id: UUID, val data: CompoundTag, val targets: Map<SceneAddress, SceneAddress>,
 )
 
-internal fun AnimationAsset.relocated(from: List<String>, to: List<String>): AnimationAsset {
+internal fun AnimationAsset.relocated(from: List<String>, to: List<String>, root: SceneObject? = null): AnimationAsset {
+    val pose by lazy { root?.let { PoseTarget.forHierarchy(it) } }
     fun move(address: SceneAddress): SceneAddress =
         if (address.relative && !address.isExternal && address.path.take(from.size) == from)
             address.copy(path = to + address.path.drop(from.size))
         else address
     return copy(
         nodes = nodes.map {
-            val next = it.target?.let(::move)
-            val rename = next != it.target && it.target?.path == from && it.node == from.last()
-            it.copy(target = next, node = if (rename) to.last() else it.node)
+            val original = it.target ?: it.node.takeIf(String::isNotBlank)?.let { name ->
+                pose?.node(name)?.let { resolved -> root?.selfAddressOf(resolved) }
+            }
+            val next = original?.let(::move)
+            if (next == original) it
+            else it.copy(target = next, node = if (original?.path == from && it.node == from.last()) to.last() else it.node)
         },
         properties = properties.map { track ->
             track.copy(

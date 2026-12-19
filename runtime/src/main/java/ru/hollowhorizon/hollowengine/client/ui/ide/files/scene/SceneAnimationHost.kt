@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.EmbeddedSceneDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.EditableAnimation
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationComponentKey
@@ -67,7 +68,7 @@ internal class SceneAnimationHost(
     var activeOption by mutableStateOf<SceneAnimOption?>(null)
         private set
 
-    var document by mutableStateOf<HollowIdeAnimationDocument?>(null)
+    var document by mutableStateOf<EditableAnimation?>(null)
         private set
 
     var session by mutableStateOf<AnimationTimelineSession?>(null)
@@ -85,11 +86,11 @@ internal class SceneAnimationHost(
         preview.onSourceChanged = playback::invalidate
     }
 
-    var embedded: EmbeddedSceneDocument? = null
+    var embedded: EmbeddedSceneDocument<*>? = null
         private set
     val hasPrimary get() = embedded != null
 
-    fun bindPrimary(document: EmbeddedSceneDocument) {
+    fun bindPrimary(document: EmbeddedSceneDocument<*>) {
         embedded = document
     }
 
@@ -258,7 +259,7 @@ internal class SceneAnimationHost(
 
         val targetFile = rootDir.resolve(filePath)
         targetFile.parent?.let { Files.createDirectories(it) }
-        writeProjectFile(targetFile, doc.encode())
+        writeProjectFile(targetFile, AnimationFormat.write(doc.animation))
         doc.markSaved()
         AnimationAssets.put(option.animId, doc.animation)
         return true

@@ -18,9 +18,6 @@ object CutsceneCameraSystem : CameraPoseSource {
     private var controller: CutscenePlaybackController? = null
     private val environmentOverride = CutsceneEnvironmentOverride()
 
-    val activeController: CutscenePlaybackController?
-        get() = controller
-
     override val currentPose: CameraPose?
         get() = controller?.currentPose
 

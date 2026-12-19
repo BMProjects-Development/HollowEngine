@@ -13,6 +13,7 @@ sealed interface CutsceneResource {
 data class CutsceneAsset(
     val scene: ScenePrefab = ScenePrefab.empty(),
     val animation: AnimationAsset = AnimationAsset(duration = 5f),
+    val placement: CutscenePlacement = CutscenePlacement(),
 ) : CutsceneResource {
     override val duration get() = animation.duration
 

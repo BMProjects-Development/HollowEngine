@@ -1,62 +1,90 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files
 
 import androidx.compose.runtime.*
+import ru.hollowhorizon.hollowengine.client.history.SnapshotStep
+import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileSnapshot
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOpenFile
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorPanel
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.unresolvedTargets
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
-import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
+import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import java.io.ByteArrayOutputStream
 
 /** A single file with an editable hierarchy and an embedded primary timeline. */
-abstract class EmbeddedSceneDocument(
-    initial: Content,
+abstract class EmbeddedSceneDocument<S : Any>(
+    initial: Content<S>,
     internal val title: String,
     original: ByteArray,
 ) : HollowIdeFileDocument, UndoOwner {
-    data class Content(val scene: ScenePrefab, val animation: AnimationAsset)
+    data class Content<S : Any>(val scene: ScenePrefab, val animation: AnimationAsset, val settings: S)
+
+    var settings by mutableStateOf(initial.settings)
+        private set
+
+    protected fun changeSettings(next: S, label: UndoLabel, mergeKey: String? = null) {
+        if (readOnly || next == settings) return
+        history.record(SnapshotStep(this, label, settings, { settings }, ::restoreSettings), mergeKey)
+        restoreSettings(next)
+    }
+
+    private fun restoreSettings(value: S) {
+        settings = value
+        onSettingsChanged()
+    }
+
+    protected open fun onSettingsChanged() = Unit
+    open val previewSpace: SceneWorldSpace? get() = null
+    open val diagnostics: List<String> get() = emptyList()
+
+    @Composable
+    open fun RootInspector() = Unit
 
     class WidgetTemplate(val name: String, val labelKey: String, val create: () -> ScenePrefab)
     open val widgetTemplates: List<WidgetTemplate> get() = emptyList()
 
-    protected abstract fun readContent(bytes: ByteArray): Content
-    protected abstract fun writeContent(content: Content): ByteArray
+    protected abstract fun readContent(bytes: ByteArray): Content<S>
+    protected abstract fun writeContent(content: Content<S>): ByteArray
 
     private fun ScenePrefab.binary() = ByteArrayOutputStream().also(::writeBinary).toByteArray()
     internal val prefabDocument = HollowIdePrefabDocument(initial.scene.binary())
     override val history get() = prefabDocument.history
-    val timeline = HollowIdeAnimationDocument(AnimationFormat.write(initial.animation), history = history)
+    val timeline = EditableAnimation(initial.animation, history)
+    internal val missingTargets by derivedStateOf {
+        prefabDocument.revision
+        timeline.animation.unresolvedTargets(prefabDocument.root)
+    }
     private var originalBytes by mutableStateOf(original)
     private var reloadError by mutableStateOf<String?>(null)
-    val error get() = reloadError ?: prefabDocument.error ?: timeline.error
+    val error get() = reloadError ?: prefabDocument.error
     override val readOnly get() = error != null
 
     private val current by derivedStateOf {
         prefabDocument.revision
-        Content(prefabDocument.authoredPrefab(), timeline.animation)
+        Content(prefabDocument.authoredPrefab(), timeline.animation, settings)
     }
-    private var saved by mutableStateOf(current)
+    private var saved by mutableStateOf<Content<*>>(current)
     override val isModified by derivedStateOf { !readOnly && (originalBytes.isEmpty() || current != saved) }
 
     @Composable
     fun Editor(file: HollowIdeOpenFile) = SceneEditorPanel(file)
 
-    private inner class Snapshot(val content: Content) : HollowIdeFileSnapshot {
-        override fun encode() = writeContent(content)
-        override fun equals(other: Any?) = other is Snapshot && content == other.content
+    private class Snapshot<S : Any>(val content: Content<S>, val write: (Content<S>) -> ByteArray) : HollowIdeFileSnapshot {
+        override fun encode() = write(content)
+        override fun equals(other: Any?) = other is Snapshot<*> && content == other.content
         override fun hashCode() = content.hashCode()
     }
 
     override fun encode() = if (readOnly) originalBytes.copyOf() else writeContent(current)
-    override fun autosaveSnapshot(): HollowIdeFileSnapshot? = if (readOnly) null else Snapshot(current)
+    override fun autosaveSnapshot(): HollowIdeFileSnapshot? = if (readOnly) null else Snapshot(current, ::writeContent)
 
-    override fun markSaved() = markSaved(Snapshot(current), encode())
+    override fun markSaved() = markSaved(Snapshot(current, ::writeContent), encode())
 
     override fun markSaved(snapshot: HollowIdeFileSnapshot, bytes: ByteArray) {
-        saved = (snapshot as Snapshot).content
+        saved = (snapshot as Snapshot<*>).content
         originalBytes = bytes
         if (saved == current) {
             prefabDocument.markSnapshotSaved()
@@ -70,7 +98,8 @@ abstract class EmbeddedSceneDocument(
         try {
             val next = readContent(bytes)
             prefabDocument.reload(next.scene.binary())
-            timeline.reload(AnimationFormat.write(next.animation))
+            timeline.replace(next.animation)
+            restoreSettings(next.settings)
             history.clear()
             reloadError = null
             saved = current
